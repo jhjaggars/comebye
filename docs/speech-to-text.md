@@ -51,8 +51,12 @@ stops itself at 30 s, Whisper's window), **transcribing**, **downloading**, and
 **error**, each with its own line above the box. Errors: microphone blocked,
 no microphone, microphone in use, no secure context ("open comebye through its
 https address, or localhost"), the model failed to load (tap to retry), not
-installed, and a text that has nowhere to go any more (shown with a Copy
-button, never dropped).
+installed, a text that has nowhere to go any more (shown with a Copy
+button, never dropped), and a silent microphone. A clip whose loudest sample
+is under about -54 dBFS is not transcribed (Whisper answers silence with a
+guess, usually "you"): the line names the microphone the browser picked
+("The microphone "Scarlett Solo (3rd Gen.) Input 1 Mic" sent only silence")
+and says to check its level and cable or choose another one.
 
 **Keyboard:** `Ctrl+Shift+Space` starts and stops, from the prompt box, an
 answer box or a focused mic button. `Esc` while listening cancels and throws

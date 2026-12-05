@@ -15,6 +15,12 @@
 (() => {
   const MAX_SECONDS = 30; // Whisper's window
   const MIN_SAMPLES = 16000 * 0.4; // shorter than this is a mis-tap
+  // A clip whose loudest sample is below this (about -54 dBFS) has no speech
+  // in it: Whisper would answer it with a guess ("you"), so it is not sent.
+  // Speech peaks far above it, and a live microphone's own hiss usually does
+  // too; a microphone that delivers digital zeros (seen with a USB audio
+  // interface in a bad state) peaks at exactly 0.
+  const SILENT_PEAK = 0.002;
   const READY_KEY = "comebye.stt.ready"; // "<version>:<backend>" once the user enabled it and it loaded
   const SHORTCUT = "Ctrl+Shift+Space";
 
@@ -394,6 +400,21 @@
     setUi({ kind: "error", target, text: `The voice model failed to load: ${e.message}. Tap the mic to try again.` });
   }
 
+  // micLabel names the microphone the browser picked, for the silence message.
+  function micLabel(stream) {
+    const t = stream && stream.getAudioTracks && stream.getAudioTracks()[0];
+    return (t && t.label) || "";
+  }
+
+  function peakOf(audio) {
+    let p = 0;
+    for (let i = 0; i < audio.length; i++) {
+      const v = Math.abs(audio[i]);
+      if (v > p) p = v;
+    }
+    return p;
+  }
+
   function startRecording(target, stream, anchor, info, backend) {
     let recorder;
     try {
@@ -403,7 +424,7 @@
       setUi({ kind: "error", target, text: ERR.unsupported });
       return;
     }
-    const r = { stream, recorder, chunks: [], t0: performance.now(), target, anchor, info, backend, cancelled: false };
+    const r = { stream, recorder, chunks: [], t0: performance.now(), target, anchor, info, backend, cancelled: false, label: micLabel(stream) };
     recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size) r.chunks.push(ev.data); };
     recorder.onstop = () => finishRecording(r);
     recorder.onerror = () => { r.cancelled = true; };
@@ -451,6 +472,13 @@
       return;
     }
     if (audio.length < MIN_SAMPLES) { setUi({ kind: "note", target: r.target, text: "That was too short to hear. Tap the mic and try again." }); return; }
+    // A silent microphone: say which one, rather than type Whisper's guess.
+    const peak = peakOf(audio);
+    if (peak < SILENT_PEAK) {
+      const who = r.label ? `The microphone "${r.label}"` : "The microphone";
+      setUi({ kind: "error", target: r.target, text: `${who} ${peak === 0 ? "sent only silence" : "was almost silent"}, so nothing was typed. Check its input level and cable, or choose another microphone from the browser's address bar (the mic icon), then tap the mic again.` });
+      return;
+    }
     // The model may still be loading (the download is the slow part the first time).
     try {
       if (!eng.isReady) {

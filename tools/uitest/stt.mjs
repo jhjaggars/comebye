@@ -34,10 +34,10 @@ const skip = (name, why) => { results.push([name, true, "skipped: " + why]); con
 
 // A browser whose "microphone" plays the clip. grant=false leaves the
 // permission prompt unanswered, which headless Chrome treats as a refusal.
-async function browser({ grant = true, width = 1280, height = 900, dark = true } = {}) {
+async function browser({ grant = true, width = 1280, height = 900, dark = true, clip: wav = clip } = {}) {
   const b = await chromium.launch({
     executablePath: CHROME, headless: true,
-    args: ["--no-sandbox", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${clip}`,
+    args: ["--no-sandbox", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${wav}`,
       ...(grant ? ["--use-fake-ui-for-media-stream"] : ["--deny-permission-prompts"]), ...gpu],
   });
   const ctx = await b.newContext({ viewport: { width, height }, colorScheme: dark ? "dark" : "light" });
@@ -106,7 +106,7 @@ async function openAlpha(page, base) {
 }
 
 if (!baseInst) {
-  for (const n of ["mic denied", "enable step, download progress, listening, transcript inserted and not sent", "later visit skips the download", "To do answer box", "hidden tab stops and discards the recording", "shortcut and Esc"]) skip(n, "no installed host given (BASE_INSTALLED)");
+  for (const n of ["mic denied", "enable step, download progress, listening, transcript inserted and not sent", "later visit skips the download", "To do answer box", "hidden tab stops and discards the recording", "shortcut and Esc", "a silent microphone"]) skip(n, "no installed host given (BASE_INSTALLED)");
 } else {
   // ---- mic denied ----
   {
@@ -270,6 +270,38 @@ if (!baseInst) {
     if (await mic(page).getAttribute("data-state") !== "idle") throw new Error("not idle after Esc");
   }, page);
   await b.close();
+
+  // ---- a microphone that sends only digital zeros ----
+  // (a USB audio interface in a bad state did this: Whisper answered "you".)
+  {
+    const silent = `${out}/stt-silent.wav`;
+    const n = 16000 * 4; // 4 s of 16 kHz mono, 16-bit zeros
+    const h = Buffer.alloc(44);
+    h.write("RIFF", 0); h.writeUInt32LE(36 + n * 2, 4); h.write("WAVE", 8); h.write("fmt ", 12);
+    h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(16000, 24);
+    h.writeUInt32LE(32000, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write("data", 36); h.writeUInt32LE(n * 2, 40);
+    fs.writeFileSync(silent, Buffer.concat([h, Buffer.alloc(n * 2)]));
+    const { b, ctx, page } = await browser({ clip: silent });
+    // Already enabled on this browser, as after the flow above: no offer.
+    const key = "base.en-v1:" + (backend === "gpu" ? "webgpu" : "wasm");
+    await ctx.addInitScript((k) => localStorage.setItem("comebye.stt.ready", k), key);
+    await check("a silent microphone: named in an error, nothing typed", async () => {
+      await openAlpha(page, baseInst);
+      await page.locator("#prompt-text").click();
+      await page.keyboard.type("Before ");
+      await mic(page).click();
+      await until(page, (ks) => ks.includes(document.querySelector(".stt-status:not([hidden])")?.dataset.kind), ["listening"], { timeout: 15000 });
+      await page.waitForTimeout(2500);
+      await mic(page).click();
+      await until(page, (ks) => ks.includes(document.querySelector(".stt-status:not([hidden])")?.dataset.kind), ["error", "note"], { timeout: 120000 });
+      const t = await text(status(page));
+      if (!/The microphone "[^"]+" (sent only silence|was almost silent)/.test(t) || !/address bar/.test(t)) throw new Error("message: " + t);
+      if ((await mic(page).getAttribute("data-state")) !== "error") throw new Error("button state " + (await mic(page).getAttribute("data-state")));
+      const got = await promptText(page);
+      if (got !== "Before") throw new Error("the box changed: " + got);
+    }, page);
+    await b.close();
+  }
 }
 
 const bad = results.filter((r) => !r[1]);
