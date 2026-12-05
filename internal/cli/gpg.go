@@ -260,6 +260,20 @@ func gpgStatus(e *Env, o *gpgOpts, pos []string) error {
 	}
 	fmt.Fprintf(e.Stdout, "GPG on %s: %s\nkey %s, %d passkey(s) pinned, passphrase %s\n", st.Host, state, st.Key, st.Passkeys,
 		map[bool]string{true: "stored (sealed)", false: "not stored yet"}[st.HasBlob])
+	for _, k := range st.PasskeyBlobs {
+		name := k.Name
+		if name == "" {
+			name = k.ID
+		}
+		has := "no passphrase stored for it"
+		if k.HasBlob {
+			has = "unlocks"
+		}
+		fmt.Fprintf(e.Stdout, "  passkey %s: %s\n", name, has)
+	}
+	if st.LegacyBlob {
+		fmt.Fprintln(e.Stdout, "  passphrase stored by an earlier version: the next unlock records which passkey opens it")
+	}
 	return nil
 }
 

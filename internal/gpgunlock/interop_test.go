@@ -91,9 +91,13 @@ func TestBrowserCryptoInterop(t *testing.T) {
 	if r.locked(t) {
 		t.Fatal("still locked after setup")
 	}
-	stored := new(Blob)
-	if err := r.h.readJSON(fileBlob, stored); err != nil {
+	blobs, err := r.h.blobs()
+	if err != nil {
 		t.Fatal(err)
+	}
+	stored, ok := blobs[r.auth.ID()]
+	if !ok {
+		t.Fatal("no blob stored for the passkey")
 	}
 	if p, err := stored.Decrypt(wantK); err != nil || string(p) != r.pass {
 		t.Fatalf("the stored blob does not open with Go's K: %v", err)

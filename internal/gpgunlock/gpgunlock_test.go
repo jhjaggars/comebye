@@ -5,6 +5,7 @@ import (
 	"crypto/ecdh"
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -184,19 +185,28 @@ func newRig(t *testing.T, lifetime time.Duration) *rig {
 	return r
 }
 
-// setup pins the test passkey and makes the config, as `gpg setup` does.
-func (r *rig) setup(t *testing.T) {
+// setup pins the test passkey (and any others given) and makes the config,
+// as `gpg setup` does.
+func (r *rig) setup(t *testing.T, more ...*passkeytest.Authenticator) {
 	t.Helper()
 	grips, err := r.g.Keygrips(r.fpr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ccd, att := r.auth.Create([]byte("reg-challenge"))
-	reg, err := passkey.VerifyRegistration(passkey.Options{RPID: testRP}, []byte("reg-challenge"), ccd, att)
-	if err != nil {
-		t.Fatal(err)
+	var keys []PinnedKey
+	for i, a := range append([]*passkeytest.Authenticator{r.auth}, more...) {
+		ccd, att := a.Create([]byte("reg-challenge"))
+		reg, err := passkey.VerifyRegistration(passkey.Options{RPID: testRP}, []byte("reg-challenge"), ccd, att)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pk := PinnedKey{ID: reg.ID, PublicKey: reg.PublicKey}
+		if i > 0 {
+			pk.Name = fmt.Sprintf("key%d", i+1)
+		}
+		keys = append(keys, pk)
 	}
-	err = r.h.Setup(Config{Host: "w1", FPR: r.fpr, Keygrips: grips}, Pinned{RPID: testRP, Passkeys: []PinnedKey{{ID: reg.ID, PublicKey: reg.PublicKey}}})
+	err = r.h.Setup(Config{Host: "w1", FPR: r.fpr, Keygrips: grips}, Pinned{RPID: testRP, Passkeys: keys})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,6 +226,12 @@ func (r *rig) locked(t *testing.T) bool {
 // PRF output, K sealed to the request's key, and the blob when setting up.
 func (r *rig) answer(t *testing.T, id string, req []byte, pass string, k []byte, setup bool) Answer {
 	t.Helper()
+	return r.answerWith(t, r.auth, req, pass, k, setup)
+}
+
+// answerWith is answer for a given authenticator.
+func (r *rig) answerWith(t *testing.T, auth *passkeytest.Authenticator, req []byte, pass string, k []byte, setup bool) Answer {
+	t.Helper()
 	var o struct {
 		Curve string `json:"curve"`
 		Pub   string `json:"pub"`
@@ -223,13 +239,13 @@ func (r *rig) answer(t *testing.T, id string, req []byte, pass string, k []byte,
 	}
 	_ = json.Unmarshal(req, &o)
 	ch := passkey.ApprovalChallenge(req)
-	cd, ad, sig := r.auth.Get(ch)
+	cd, ad, sig := auth.Get(ch)
 	pub, _ := passkey.UnB64(o.Pub)
 	sealed, err := Seal(o.Curve, pub, ch, k)
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := Answer{CredentialID: r.auth.ID(), ClientDataJSON: passkey.B64(cd), AuthenticatorData: passkey.B64(ad), Signature: passkey.B64(sig), Sealed: sealed}
+	a := Answer{CredentialID: auth.ID(), ClientDataJSON: passkey.B64(cd), AuthenticatorData: passkey.B64(ad), Signature: passkey.B64(sig), Sealed: sealed}
 	if setup {
 		c, _ := r.h.Config()
 		b, _ := EncryptBlob(k, o.Host, c.Keygrips, []byte(pass))
@@ -283,7 +299,7 @@ func TestGPGPresetSignExpiryRestart(t *testing.T) {
 	if !r.h.HasBlob() {
 		t.Fatal("blob not stored")
 	}
-	raw, _ := os.ReadFile(filepath.Join(r.h.Dir, fileBlob))
+	raw, _ := os.ReadFile(filepath.Join(r.h.Dir, fileBlobs))
 	if strings.Contains(string(raw), r.pass) {
 		t.Fatal("passphrase in blob file")
 	}
@@ -525,5 +541,152 @@ func TestParseMaxCacheTTL(t *testing.T) {
 	}
 	if _, err := parseMaxCacheTTL("default-cache-ttl:24:2:x:3:3:N:600::\n"); err == nil {
 		t.Error("no max-cache-ttl line, no error")
+	}
+}
+
+// unlockWith files an unlock request and answers it with one passkey's K.
+func (r *rig) unlockWith(t *testing.T, auth *passkeytest.Authenticator, k []byte) error {
+	t.Helper()
+	id, req, err := r.h.NewRequest(testRP, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = r.h.Complete(id, r.answerWith(t, auth, req, "", k, false))
+	return err
+}
+
+// Two passkeys, each with its own PRF and so its own K: each stores and
+// opens its own blob, neither opens the other's, and a third pinned passkey
+// with no blob is refused with a message that says what to do.
+func TestGPGOneBlobPerPasskey(t *testing.T) {
+	r := newRig(t, time.Hour)
+	second, third := passkeytest.New(testRP), passkeytest.New(testRP)
+	r.setup(t, second, third)
+	k1, k2 := newK(t), newK(t)
+	if _, err := r.doSetup(t, k1, r.pass); err != nil {
+		t.Fatal(err)
+	}
+	if !r.h.HasBlobFor(r.auth.ID()) || r.h.HasBlobFor(second.ID()) {
+		t.Fatal("first setup stored the wrong blobs")
+	}
+	// The second passkey adds its own blob (a setup request answered by it).
+	id, req, _ := r.h.NewRequest(testRP, true)
+	if _, err := r.h.Complete(id, r.answerWith(t, second, req, r.pass, k2, true)); err != nil {
+		t.Fatalf("second passkey's setup: %v", err)
+	}
+	if got := r.h.BlobCreds(); len(got) != 2 || !r.h.HasBlobFor(r.auth.ID()) || !r.h.HasBlobFor(second.ID()) {
+		t.Fatalf("blobs %v", got)
+	}
+	if _, err := os.Stat(filepath.Join(r.h.Dir, fileBlob)); err == nil {
+		t.Fatal("a legacy gpg-blob.json was written")
+	}
+
+	for _, c := range []struct {
+		name string
+		auth *passkeytest.Authenticator
+		k    []byte
+	}{{"first", r.auth, k1}, {"second", second, k2}} {
+		if err := r.h.Lock(); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.unlockWith(t, c.auth, c.k); err != nil {
+			t.Fatalf("%s passkey: %v", c.name, err)
+		}
+		if r.locked(t) || r.g.TestSign(r.fpr) != nil {
+			t.Fatalf("%s passkey did not unlock", c.name)
+		}
+	}
+
+	// Each K opens only its own passkey's blob.
+	_ = r.h.Lock()
+	if err := r.unlockWith(t, second, k1); err == nil || !strings.Contains(err.Error(), "does not open") {
+		t.Fatalf("first K with the second passkey: %v", err)
+	}
+	if err := r.unlockWith(t, r.auth, k2); err == nil || !strings.Contains(err.Error(), "does not open") {
+		t.Fatalf("second K with the first passkey: %v", err)
+	}
+	// Pinned, but no blob: refused, and the message names it and the fix.
+	err := r.unlockWith(t, third, newK(t))
+	if err == nil || !strings.Contains(err.Error(), `passkey "key3" has no passphrase stored on w1`) || !strings.Contains(err.Error(), "comebye gpg setup") {
+		t.Fatalf("pinned passkey without a blob: %v", err)
+	}
+	if !r.locked(t) {
+		t.Fatal("a refused answer unlocked")
+	}
+
+	s, err := r.h.Status()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.PasskeyBlobs) != 3 || !s.PasskeyBlobs[0].HasBlob || !s.PasskeyBlobs[1].HasBlob || s.PasskeyBlobs[2].HasBlob || s.PasskeyBlobs[2].Name != "key3" || s.LegacyBlob || !s.HasBlob {
+		t.Fatalf("status %+v", s)
+	}
+
+	// Reset drops every blob.
+	if err := r.h.Reset(); err != nil {
+		t.Fatal(err)
+	}
+	if r.h.HasBlob() || len(r.h.BlobCreds()) != 0 {
+		t.Fatal("reset left blobs")
+	}
+}
+
+// A host set up before one blob per passkey has a single gpg-blob.json. A
+// pinned passkey whose K does not open it changes nothing; the first unlock
+// that opens it records it under that passkey and removes the old file.
+func TestGPGLegacyBlobMigrates(t *testing.T) {
+	r := newRig(t, time.Hour)
+	second := passkeytest.New(testRP)
+	r.setup(t, second)
+	cfg, _ := r.h.Config()
+	k1 := newK(t)
+	old, err := EncryptBlob(k1, cfg.Host, cfg.Keygrips, []byte(r.pass))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.h.writeJSON(fileBlob, old); err != nil {
+		t.Fatal(err)
+	}
+	if !r.h.HasBlob() || len(r.h.BlobCreds()) != 0 {
+		t.Fatal("the legacy blob does not count as stored")
+	}
+	if s, _ := r.h.Status(); !s.LegacyBlob || !s.HasBlob || s.PasskeyBlobs[0].HasBlob {
+		t.Fatalf("status before migration %+v", s)
+	}
+
+	// The other passkey's K does not open it: nothing moves.
+	if err := r.unlockWith(t, second, newK(t)); err == nil || !strings.Contains(err.Error(), "does not open") {
+		t.Fatalf("other passkey on the legacy blob: %v", err)
+	}
+	if _, ok := r.h.legacyBlob(); !ok || len(r.h.BlobCreds()) != 0 {
+		t.Fatal("a failed unlock moved the legacy blob")
+	}
+
+	// Its own passkey opens it, and it becomes that passkey's blob.
+	if err := r.unlockWith(t, r.auth, k1); err != nil {
+		t.Fatalf("unlock from the legacy blob: %v", err)
+	}
+	if r.locked(t) {
+		t.Fatal("still locked")
+	}
+	if _, ok := r.h.legacyBlob(); ok {
+		t.Fatal("gpg-blob.json not removed")
+	}
+	m, _ := r.h.blobs()
+	if got, ok := m[r.auth.ID()]; !ok || got.CT != old.CT || got.IV != old.IV {
+		t.Fatalf("blobs after migration %v", m)
+	}
+	if s, _ := r.h.Status(); s.LegacyBlob || !s.PasskeyBlobs[0].HasBlob || s.PasskeyBlobs[1].HasBlob {
+		t.Fatalf("status after migration %+v", s)
+	}
+
+	// From now on: the blob is looked up by passkey, as for a new host.
+	_ = r.h.Lock()
+	if err := r.unlockWith(t, r.auth, k1); err != nil {
+		t.Fatalf("unlock after migration: %v", err)
+	}
+	_ = r.h.Lock()
+	if err := r.unlockWith(t, second, newK(t)); err == nil || !strings.Contains(err.Error(), "has no passphrase stored") {
+		t.Fatalf("second passkey after migration: %v", err)
 	}
 }

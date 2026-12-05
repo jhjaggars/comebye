@@ -113,7 +113,7 @@ func (h *Host) readJSON(name string, v any) error {
 const (
 	fileConfig  = "gpg-config.json"
 	filePinned  = "gpg-pinned.json"
-	fileBlob    = "gpg-blob.json"
+	fileBlob    = "gpg-blob.json" // the single blob from before one per passkey (blobs.go)
 	fileHostKey = "gpg-host-key.json"
 	fileState   = "gpg-unlock.json"
 	dirPending  = "gpg-pending"
@@ -139,12 +139,6 @@ func (h *Host) Pinned() Pinned {
 	var p Pinned
 	_ = h.readJSON(filePinned, &p)
 	return p
-}
-
-// HasBlob reports whether a passphrase blob is stored.
-func (h *Host) HasBlob() bool {
-	_, err := os.Stat(h.path(fileBlob))
-	return err == nil
 }
 
 // Setup writes the config and the pinned set and makes the host key. The

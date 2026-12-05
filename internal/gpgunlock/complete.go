@@ -2,6 +2,7 @@ package gpgunlock
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"time"
 
@@ -70,6 +71,7 @@ func (h *Host) Complete(id string, a Answer) (State, error) {
 	defer wipe(k)
 
 	blob := a.Blob
+	legacy := false // the blob is the old single gpg-blob.json
 	if p.Setup {
 		if blob == nil {
 			return State{}, errors.New("setup needs the passphrase blob")
@@ -78,11 +80,19 @@ func (h *Host) Complete(id string, a Answer) (State, error) {
 			return State{}, errors.New("the blob was made for another host or key")
 		}
 	} else {
-		var stored Blob
-		if err := h.readJSON(fileBlob, &stored); err != nil {
+		m, err := h.blobs()
+		if err != nil {
+			return State{}, err
+		}
+		if stored, ok := m[key.ID]; ok {
+			blob = &stored
+		} else if old, ok := h.legacyBlob(); ok {
+			blob, legacy = old, true
+		} else if len(m) > 0 {
+			return State{}, fmt.Errorf("passkey %s has no passphrase stored on %s: run `comebye gpg setup` to add it", keyName(*key), cfg.Host)
+		} else {
 			return State{}, errors.New("no passphrase is stored here: set up again")
 		}
-		blob = &stored
 	}
 	pass, err := blob.Decrypt(k)
 	if err != nil {
@@ -100,13 +110,30 @@ func (h *Host) Complete(id string, a Answer) (State, error) {
 		_ = h.GPG.ForgetAll(cfg.Keygrips)
 		return State{}, ErrBadPassphrase
 	}
-	if p.Setup {
-		if err := h.writeJSON(fileBlob, blob); err != nil {
+	if p.Setup || legacy {
+		// A setup stores its blob under the passkey that made it; the old
+		// single blob, now proven to be this passkey's, moves there too.
+		if err := h.putBlob(key.ID, *blob); err != nil {
 			_ = h.GPG.ForgetAll(cfg.Keygrips)
 			return State{}, err
 		}
+		if legacy {
+			_ = os.Remove(h.path(fileBlob))
+		}
 	}
 	return h.armLocked(cfg.Keygrips)
+}
+
+// keyName is how a message names a passkey: its name, else a short id.
+func keyName(k PinnedKey) string {
+	if k.Name != "" {
+		return fmt.Sprintf("%q", k.Name)
+	}
+	id := k.ID
+	if len(id) > 12 {
+		id = id[:12] + "…"
+	}
+	return id
 }
 
 func sameGrips(a, b []string) bool {
@@ -187,7 +214,7 @@ func (h *Host) Reset() error {
 	if cfg, e := h.Config(); e == nil {
 		err = h.GPG.ForgetAll(cfg.Keygrips)
 	}
-	for _, n := range []string{fileConfig, filePinned, fileBlob, fileHostKey, fileState, fileFiled} {
+	for _, n := range []string{fileConfig, filePinned, fileBlob, fileBlobs, fileHostKey, fileState, fileFiled} {
 		_ = os.Remove(h.path(n))
 	}
 	_ = os.RemoveAll(h.path(dirPending))
@@ -196,14 +223,19 @@ func (h *Host) Reset() error {
 
 // Status is the host's state for `comebye gpg status`.
 type Status struct {
-	SetUp      bool       `json:"set_up"`
-	Host       string     `json:"host,omitempty"`
-	Key        string     `json:"key,omitempty"`
-	Passkeys   int        `json:"passkeys"`
-	HasBlob    bool       `json:"has_blob"`
-	Locked     bool       `json:"locked"`
-	UnlockedTo *time.Time `json:"unlocked_until,omitempty"`
-	Keys       []KeyInfo  `json:"keys,omitempty"`
+	SetUp    bool   `json:"set_up"`
+	Host     string `json:"host,omitempty"`
+	Key      string `json:"key,omitempty"`
+	Passkeys int    `json:"passkeys"`
+	HasBlob  bool   `json:"has_blob"`
+	// PasskeyBlobs is each pinned passkey and whether it has its own
+	// passphrase blob here. LegacyBlob is a single blob from before one
+	// per passkey: the first unlock that opens it says whose it is.
+	PasskeyBlobs []PasskeyStatus `json:"passkey_blobs,omitempty"`
+	LegacyBlob   bool            `json:"legacy_blob,omitempty"`
+	Locked       bool            `json:"locked"`
+	UnlockedTo   *time.Time      `json:"unlocked_until,omitempty"`
+	Keys         []KeyInfo       `json:"keys,omitempty"`
 }
 
 func (h *Host) Status() (Status, error) {
@@ -213,7 +245,14 @@ func (h *Host) Status() (Status, error) {
 		return s, err
 	}
 	s.SetUp, s.Host, s.Key = true, cfg.Host, cfg.FPR
-	s.Passkeys, s.HasBlob = len(h.Pinned().Passkeys), h.HasBlob()
+	pin := h.Pinned()
+	s.Passkeys, s.HasBlob = len(pin.Passkeys), h.HasBlob()
+	m, _ := h.blobs()
+	for _, k := range pin.Passkeys {
+		_, ok := m[k.ID]
+		s.PasskeyBlobs = append(s.PasskeyBlobs, PasskeyStatus{ID: k.ID, Name: k.Name, HasBlob: ok})
+	}
+	_, s.LegacyBlob = h.legacyBlob()
 	if s.Locked, err = h.GPG.Locked(cfg.Keygrips); err != nil {
 		return s, err
 	}

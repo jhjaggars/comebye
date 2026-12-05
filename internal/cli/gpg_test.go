@@ -147,6 +147,13 @@ func TestGPGCommands(t *testing.T) {
 	if st.Locked || !st.HasBlob || st.Passkeys != 1 || st.UnlockedTo == nil {
 		t.Fatalf("status after: %+v", st)
 	}
+	if len(st.PasskeyBlobs) != 1 || st.PasskeyBlobs[0].ID != auth.ID() || !st.PasskeyBlobs[0].HasBlob || st.LegacyBlob {
+		t.Fatalf("per-passkey status after: %+v", st.PasskeyBlobs)
+	}
+	out.Reset()
+	if code := run(e, "gpg", "status"); code != 0 || !strings.Contains(out.String(), "passkey ") || !strings.Contains(out.String(), ": unlocks") {
+		t.Fatalf("status text after: %q", out)
+	}
 	// Already unlocked: unlock does nothing.
 	out.Reset()
 	if code := run(e, "gpg", "unlock"); code != 0 || !strings.Contains(out.String(), "already unlocked") {

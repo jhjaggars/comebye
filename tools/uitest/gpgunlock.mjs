@@ -230,7 +230,7 @@ for (const width of [390, 1280]) {
       const p = path.join(stateDir, f);
       if (fs.existsSync(p) && fs.readFileSync(p, "utf8").includes(PASS)) throw new Error(f + " holds the passphrase");
     }
-    const blob = fs.readFileSync(path.join(stateDir, "gpg-blob.json"), "utf8");
+    const blob = fs.readFileSync(path.join(stateDir, "gpg-blobs.json"), "utf8");
     if (blob.includes(PASS)) throw new Error("the stored blob is not encrypted");
   });
 

@@ -141,9 +141,21 @@ func TestGPGSetupAndUnlockRelay(t *testing.T) {
 	}
 	// What the hub keeps holds neither the passphrase, K, the PRF output nor the blob.
 	k, _ := gpgunlock.DeriveK(r.prf)
-	blobJSON, _ := os.ReadFile(r.host.Dir + "/gpg-blob.json")
+	blobJSON, _ := os.ReadFile(r.host.Dir + "/gpg-blobs.json")
+	var blobs struct {
+		Blobs map[string]gpgunlock.Blob `json:"blobs"`
+	}
+	_ = json.Unmarshal(blobJSON, &blobs)
+	if len(blobs.Blobs) != 1 {
+		t.Fatalf("stored blobs = %s", blobJSON)
+	}
 	var stored gpgunlock.Blob
-	_ = json.Unmarshal(blobJSON, &stored)
+	for _, b := range blobs.Blobs {
+		stored = b
+	}
+	if stored.CT == "" {
+		t.Fatal("the stored blob is empty")
+	}
 	for _, f := range []string{r.s.cfg.StateDir + "/approvals.json", r.s.cfg.StateDir + "/todos.json"} {
 		b, err := os.ReadFile(f)
 		if err != nil {
