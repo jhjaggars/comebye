@@ -53,7 +53,9 @@ you only want to drive existing agents.
 
 A **project** is a git repository. Its home agents work in the primary
 checkout; **workers** each get their own git worktree at
-`~/.worktrees/<repo>/<branch>` (slashes in the branch become `-`) and a
+`~/.worktrees/<repo>/<branch>` — or, with `-worktree-layout=origin`,
+`~/.worktrees/<host>/<owner>/<repo>/<branch>` from the repository's origin
+URL (slashes in the branch become `-`) — and a
 herdr workspace nested under the repository's primary workspace, the way
 herdr's own worktree flow does it. The branch is the worker's identity.
 The agent list groups agents by project (from herdr's checkout info, a
@@ -374,7 +376,11 @@ then says so.
 **Configuration.** Workers use the launch roots and agent kinds of
 [Launching agents](#launching-agents) (the repository must be a primary
 checkout inside a launch root). `-worktree-root` (`COMEBYE_WORKTREE_ROOT`,
-default `~/.worktrees`) is where worktrees are created; checks and removal
+default `~/.worktrees`) is where worktrees are created; `-worktree-layout`
+(`COMEBYE_WORKTREE_LAYOUT`, default `name`) picks the shape: `name` for
+`<root>/<repo>/<branch>`, `origin` for `<root>/<host>/<owner>/<repo>/<branch>`
+from the repository's origin URL (a repository without a usable origin falls
+back to the `name` shape). Checks and removal
 may also touch paths inside it, nothing else outside the launch roots. The
 ledger needs the state directory (`-state-dir`); a hub runs workers on its
 peers through their own `/api/worker`, `/api/checks` and `/api/remove`, so

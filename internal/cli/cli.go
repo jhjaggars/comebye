@@ -451,14 +451,19 @@ func baseName(p string) string {
 	return p
 }
 
-// worktreePath matches ~/.worktrees/<repo>/<branch>, a worker's checkout
-// by convention.
+// worktreeParts matches a worker's checkout under ~/.worktrees: <repo>/
+// <branch>, or <host>/<owner>/<repo>/<branch> when the host lays worktrees
+// out by their origin (a path with exactly four segments; deeper cd's are
+// not told apart).
 func worktreeParts(cwd string) (repo, branch string, ok bool) {
 	i := strings.Index(cwd, "/.worktrees/")
 	if i < 0 {
 		return "", "", false
 	}
-	parts := strings.Split(cwd[i+len("/.worktrees/"):], "/")
+	parts := strings.Split(strings.TrimRight(cwd[i+len("/.worktrees/"):], "/"), "/")
+	if len(parts) == 4 {
+		parts = parts[2:]
+	}
 	if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
 		return "", "", false
 	}

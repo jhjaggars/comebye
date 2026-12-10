@@ -481,13 +481,20 @@ func rank(r string) int {
 }
 
 // RepoFromCwd guesses the repository name from a working directory:
-// ~/.worktrees/<repo>/<branch> gives <repo>, otherwise the directory's
-// last element.
+// ~/.worktrees/<repo>/<branch> gives <repo> (or, with four segments,
+// an origin layout ~/.worktrees/<host>/<owner>/<repo>/<branch>), otherwise
+// the directory's last element.
 func RepoFromCwd(cwd string) string {
-	parts := strings.Split(filepath.ToSlash(cwd), "/")
+	parts := strings.Split(filepath.ToSlash(filepath.Clean(cwd)), "/")
 	for i, p := range parts {
-		if p == ".worktrees" && i+1 < len(parts) {
-			return parts[i+1]
+		if p == ".worktrees" {
+			rest := parts[i+1:]
+			if len(rest) == 4 {
+				rest = rest[2:]
+			}
+			if len(rest) > 0 && rest[0] != "" {
+				return rest[0]
+			}
 		}
 	}
 	if cwd == "" {

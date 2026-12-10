@@ -151,9 +151,8 @@ func (s *Server) gatherUsage(ctx context.Context) {
 }
 
 var (
-	worktreeRE = regexp.MustCompile(`/\.worktrees/([^/]+)/([^/]+)`)
-	scratchRE  = regexp.MustCompile(`^(tmp|pi-agent|\.playwright|comebye-pi\d*|pi\d+)`)
-	homeDirRE  = regexp.MustCompile(`^(/home/[^/]+|/Users/[^/]+|/root)$`)
+	scratchRE = regexp.MustCompile(`^(tmp|pi-agent|\.playwright|comebye-pi\d*|pi\d+)`)
+	homeDirRE = regexp.MustCompile(`^(/home/[^/]+|/Users/[^/]+|/root)$`)
 )
 
 // purposeOfPrefix is the purpose a branch prefix suggests.
@@ -225,13 +224,14 @@ func (s *Server) usageLabeler() func(host, home string, sess *usage.Session) usa
 			}
 			return l
 		}
-		switch m := worktreeRE.FindStringSubmatch(cwd); {
-		case m != nil:
+		wtRepo, wtBranch, isWT := worktreeOfDir(cwd, s.cfg.WorktreeLayout)
+		switch {
+		case isWT:
 			br := sess.Branch
 			if br == "" {
-				br = m[2]
+				br = wtBranch
 			}
-			l = usage.Labels{Project: m[1], Role: "worker", Name: m[2], Purpose: usagePurpose("", br)}
+			l = usage.Labels{Project: wtRepo, Role: "worker", Name: wtBranch, Purpose: usagePurpose("", br)}
 			if l.Purpose == "" {
 				l.Purpose = "other"
 			}

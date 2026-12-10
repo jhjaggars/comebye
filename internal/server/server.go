@@ -128,6 +128,10 @@ type Config struct {
 	// <root>/<repo>/<branch> (default ~/.worktrees). Checks and removals
 	// may touch it besides the launch roots.
 	WorktreeRoot string
+	// WorktreeLayout is the shape of workers' worktree paths: "name"
+	// (the default) for <root>/<repo>/<branch>, "origin" for
+	// <root>/<host>/<owner>/<repo>/<branch> from the checkout's origin.
+	WorktreeLayout string
 	// ScratchDir is the temporary directory whose leftovers are cleaned up
 	// when a session is removed and by the periodic prune (/tmp). Empty
 	// turns all of that off.

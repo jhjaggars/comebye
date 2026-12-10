@@ -195,7 +195,7 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 	if !filepath.IsAbs(wtRoot) {
 		return nil, &launchError{status: http.StatusInternalServerError, code: "no_worktree_root", message: "no worktree root (home directory unknown)"}
 	}
-	wtPath := filepath.Join(wtRoot, filepath.Base(repo), branchDirName(branch))
+	wtPath := s.worktreeDir(ctx, repo, branch)
 	label := filepath.Base(repo) + "/" + branchDirName(branch)
 
 	live, err := s.client.ListAgents(ctx)

@@ -226,7 +226,7 @@ type ParkHint struct {
 
 // WorktreeInfo describes the repository checkout hosting a workspace.
 // Branch is the trailing path segment of a linked worktree's checkout
-// (the ~/.worktrees/<repo>/<branch> convention); it is empty for the main
+// (any worktree layout: the trailing segments name the branch); it is empty for the main
 // checkout.
 type WorktreeInfo struct {
 	RepoName     string `json:"repo"`
@@ -302,8 +302,8 @@ func (c *Client) WorkspaceWorktrees(ctx context.Context) (map[string]*WorktreeIn
 			IsLinked:     w.Worktree.IsLinked,
 		}
 		if info.IsLinked && info.CheckoutPath != "" {
-			// ~/.worktrees/<repo>/<branch> convention: the trailing segment
-			// is the branch (or the worktree's label).
+			// any worktree layout: the trailing segment is the branch (or
+			// the worktree's label).
 			parts := strings.Split(strings.Trim(info.CheckoutPath, "/"), "/")
 			info.Branch = parts[len(parts)-1]
 		}

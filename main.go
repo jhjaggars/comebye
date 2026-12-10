@@ -94,6 +94,7 @@ func serverMain(args []string, bare bool) {
 		scratchEvery   = flag.Duration("scratch-prune-every", envDuration("COMEBYE_SCRATCH_PRUNE_EVERY", server.DefaultScratchEvery), "how often to prune scratchpads whose worktree is gone and old tmp.* directories (see `comebye scratch`); 0 turns the prune off")
 		tmpMaxAge      = flag.Duration("tmp-max-age", envDuration("COMEBYE_TMP_MAX_AGE", 48*time.Hour), "how long a tmp.* or hl.* directory of this user must be untouched before the prune removes it; negative leaves them alone")
 		worktreeRoot   = flag.String("worktree-root", envOr("COMEBYE_WORKTREE_ROOT", "~/.worktrees"), "where handed-off workers get their git worktrees (<root>/<repo>/<branch>)")
+		worktreeLayout = flag.String("worktree-layout", envOr("COMEBYE_WORKTREE_LAYOUT", server.LayoutName), "the shape of workers' worktree paths under -worktree-root: name (the default) for <root>/<repo>/<branch>, or origin for <root>/<host>/<owner>/<repo>/<branch> taken from the repository's origin URL (falling back to name when it has none)")
 		hubMode        = flag.Bool("hub-mode", envBool("COMEBYE_HUB_MODE", false), "make this instance a hub even with no peers yet, so peers can be added at runtime (comebye peer add); also implied by -peers or stored peers")
 		peerDomains    = flag.String("peer-domains", getenv("COMEBYE_PEER_DOMAINS"), "extra tailnet domain suffixes (comma-separated, e.g. mytailnet.example.com) allowed for peers added at runtime; *.ts.net is always allowed; tailnet IPs only as fallback addresses")
 		hubURL         = flag.String("hub", getenv("COMEBYE_HUB"), "on a peer: the hub's Tailscale Serve URL (https://hub.tailnet.ts.net); the coordinator CLI's ledger, handoff, mark and prompt requests are forwarded there and this instance keeps no ledger")
@@ -555,11 +556,13 @@ func serverMain(args []string, bare bool) {
 		// Images sent from the app, for agents on this host to read.
 		UploadDir:   filepath.Join(expandHome(*stateDir), "uploads"),
 		LaunchRoots: launchRootList(*launchOn, launchRoots),
-		// Workers' worktrees: <root>/<repo>/<branch>.
-		WorktreeRoot: expandHome(*worktreeRoot),
-		ScratchDir:   *scratchDir,
-		ScratchEvery: *scratchEvery,
-		TmpMaxAge:    *tmpMaxAge,
+		// Workers' worktrees: <root>/<repo>/<branch>, or <root>/<host>/
+		// <owner>/<repo>/<branch> with -worktree-layout=origin.
+		WorktreeRoot:   expandHome(*worktreeRoot),
+		WorktreeLayout: *worktreeLayout,
+		ScratchDir:     *scratchDir,
+		ScratchEvery:   *scratchEvery,
+		TmpMaxAge:      *tmpMaxAge,
 		// The handoff ledger, roles and handoff-template.md.
 		StateDir:               expandHome(*stateDir),
 		GPGWatch:               *gpgWatch,

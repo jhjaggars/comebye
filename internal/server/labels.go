@@ -519,8 +519,8 @@ func (s *Server) hostDefaultsOf(ctx context.Context, host string) (hostDefaults,
 }
 
 // agentProject is the project an agent works on: its worktree's repository,
-// else its ledger entry's, else what its directory says (a ~/.worktrees/REPO/
-// checkout, or the directory's own name), as comebye agents shows it.
+// else its ledger entry's, else what its directory says (a checkout under
+// the worktree root, or the directory's own name), as comebye agents shows it.
 //
 // The name is resolved with the agent's origin (origin.go): a checkout pinned
 // by its origin is that project whatever its folder is called.
@@ -538,21 +538,25 @@ func agentProjectName(s *Server, a herdr.AgentInfo) string {
 			return e.RepoName
 		}
 	}
-	return projectOfDir(a.CWD)
+	return s.projectOfDir(a.CWD)
 }
 
-// projectOfDir is the project a directory belongs to by its path alone.
-func projectOfDir(dir string) string {
+// projectOfDir is the project a directory belongs to by its path alone
+// (worktree layouts: worktreeDir).
+func projectOfDir(dir, layout string) string {
 	dir = strings.TrimRight(strings.TrimSpace(dir), "/")
 	if dir == "" {
 		return ""
 	}
-	if i := strings.Index(dir, "/.worktrees/"); i >= 0 {
-		if repo, _, _ := strings.Cut(dir[i+len("/.worktrees/"):], "/"); repo != "" {
-			return repo
-		}
+	if repo, _, ok := worktreeOfDir(dir, layout); ok {
+		return repo
 	}
 	return filepath.Base(dir)
+}
+
+// projectOfDirOf is projectOfDir with this host's worktree layout.
+func (s *Server) projectOfDir(dir string) string {
+	return projectOfDir(dir, s.cfg.WorktreeLayout)
 }
 
 // agentSide is a live agent's side: its host, its kind and the model its
@@ -891,5 +895,5 @@ func (s *Server) checkLaunch(ctx context.Context, host string, b launchBody) *si
 	if s.labels.get() == nil || b.Chat != "" || b.Dir == "" || (b.Coordinator && !b.NewCoordinator) {
 		return nil
 	}
-	return s.checkStart(ctx, host, b.Kind, b.Model, s.projectKey(projectOfDir(b.Dir), s.repoOrigin(ctx, host, b.Dir)))
+	return s.checkStart(ctx, host, b.Kind, b.Model, s.projectKey(s.projectOfDir(b.Dir), s.repoOrigin(ctx, host, b.Dir)))
 }

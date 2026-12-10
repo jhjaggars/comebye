@@ -99,7 +99,7 @@ func gitRefFormatOK(ctx context.Context, b string) bool {
 }
 
 // branchDirName is a branch's worktree directory name: slashes become '-'
-// (the ~/.worktrees/<repo>/<branch> convention).
+// (the last segment of every worktree layout; see worktreepath.go).
 func branchDirName(b string) string { return strings.ReplaceAll(b, "/", "-") }
 
 // gitDirs returns a checkout's top level, git dir and common dir, all
@@ -1058,8 +1058,9 @@ func itoa(n int) string { return strconv.Itoa(n) }
 
 // goneRepo finds the repository to check a gone worktree against: the
 // recorded one when it still exists inside the roots, else the repository
-// of a worktree beside the gone one. Worktrees live at <root>/<repo>/
-// <branch>, so a sibling that is still a linked worktree belongs to the same
+// of a worktree beside the gone one. Worktrees live one directory per
+// repository under the worktree root (see worktreepath.go), so a sibling
+// that is still a linked worktree belongs to the same
 // project even if the primary checkout was renamed or moved since (the
 // ledger records no origin to search for). Failing both, why says what
 // is missing.

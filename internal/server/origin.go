@@ -327,7 +327,7 @@ func (s *Server) pinOrigins() []string {
 			name = a.Worktree.RepoName
 		}
 		if name == "" {
-			name = projectOfDir(a.CWD)
+			name = s.projectOfDir(a.CWD)
 		}
 		note(name, a.Origin, "agent "+a.DisplayName()+" on "+a.Host)
 	}

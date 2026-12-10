@@ -351,7 +351,7 @@ func (rs *readScope) mark(m ledger.Mark) bool {
 	if p, coord := rs.idProject(m.AgentID); !coord && p != "" {
 		return rs.project(p)
 	}
-	return rs.project(projectOfDir(orDefault(m.Worktree, m.CWD)))
+	return rs.project(rs.s.projectOfDir(orDefault(m.Worktree, m.CWD)))
 }
 
 // parked: a park record, by its worktree (else its directory).
@@ -359,7 +359,7 @@ func (rs *readScope) parked(rec park.Record) bool {
 	if rs == nil {
 		return true
 	}
-	return rs.project(projectOfDir(orDefault(rec.Worktree, rec.CWD)))
+	return rs.project(rs.s.projectOfDir(orDefault(rec.Worktree, rec.CWD)))
 }
 
 // ---- list helpers ----

@@ -595,7 +595,8 @@ own ask, the acceptance criteria) and Spec (goal, context, constraints, what
 is out of scope, definition of done); the worker's report says in its Summary
 which intent it met. The coordinator picks the workflow, and runs `comebye handoff --workflow TYPE`
 (usually as `comebye backlog start ID`). The hub creates the worktree
-`~/.worktrees/<repo>/<branch>`, starts the agent and sends the brief
+`~/.worktrees/<repo>/<branch>` (`<root>/<host>/<owner>/<repo>/<branch>` with
+`-worktree-layout=origin`), starts the agent and sends the brief
 wrapped in the handoff template. A handoff for a branch that already has an
 active entry returns that entry and starts nothing.
 
