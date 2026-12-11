@@ -4334,14 +4334,38 @@ function todoSessionAgent(t) {
   if (c) return { id: c.id, name: c.name, live: true, why: "" };
   return { ...cands[0], live: false, why: `${cands[0].name || "The agent"} is no longer running, so there is no session to open.` };
 }
+// todoProposer: the agent whose words the item carries (proposed_by, proposer.go: the agent that filed it, or the worker whose
+// report, question or held-back send the hub filed it for), and where its "From" link leads: its session while it runs, else
+// its transcript (the handoff it worked on, else its latest one). null for a person's item and the hub's own.
+function todoProposer(t) {
+  const p = t.proposed_by;
+  if (!p || !p.id) return null;
+  const a = !p.gone ? agentById(p.id) : null;
+  const name = p.name || (a && a.name) || p.id;
+  if (a) return { id: p.id, name, live: true, hash: agentHash(a) };
+  return { id: p.id, name, live: false, hash: p.handoff ? "#/search/for?ledger=" + encodeURIComponent(p.handoff) : rcWorkHash(p.id) };
+}
+// todoFromHtml: the "From" link. strip: only the name (the strip's label says From). A live proposer's link opens its session
+// as "Open session" does; a gone one's opens its transcript and says so. The hub's own items say so in plain words.
+function todoFromHtml(t, strip) {
+  const p = todoProposer(t);
+  if (!p) return t.created_by === "hub" ? `<span class="td-from hub">${strip ? "" : "From "}the hub</span>` : "";
+  const label = esc((strip ? "" : "From ") + p.name);
+  return p.live
+    ? `<a class="td-from" href="${escAttr(p.hash)}" data-agent="${escAttr(p.id)}" title="${escAttr(`${p.name} proposed this item: open its session to read it and type to it`)}">${label} ↗</a>`
+    : `<a class="td-from gone" href="${escAttr(p.hash)}" title="${escAttr(`${p.name} proposed this item and is no longer running: open its transcript`)}">${label}<span class="td-fgone"> · gone, open transcript</span></a>`;
+}
 // The button: it opens that agent's session with the prompt box focused, and leaves the item as it is. With no live agent it is
-// greyed (still reachable by keyboard, so its reason can be read) and says why.
+// greyed (still reachable by keyboard, so its reason can be read) and says why. Left out when it would lead to the proposer,
+// whose "From" link does the same (or, gone, opens its transcript).
 function todoOpenBtn(t) {
   // A set that names a plan opens the plan instead (#151): the planner's chat with the Plan tab, its Page beside the set.
   const pid = t.set && t.set.plan;
   if (pid) return `<button type="button" class="td-open td-plan" data-plan="${escAttr(pid)}" title="${escAttr("Open the plan" + (planById(pid) ? " “" + planById(pid).title + "”" : "") + ": its Page, this set and its slices, beside the planner's chat. This item stays open.")}">Open plan</button>`;
   const s = todoSessionAgent(t);
   if (!s) return "";
+  const p = todoProposer(t);
+  if (p && p.id === s.id && p.live === s.live) return "";
   return s.live
     ? `<button type="button" class="td-open" data-agent="${escAttr(s.id)}" title="${escAttr(`Open ${s.name || "the agent"}'s session to read it and type to it. This item stays open.`)}">Open session</button>`
     : `<button type="button" class="td-open" aria-disabled="true" data-why="${escAttr(s.why)}" title="${escAttr(s.why)}">Open session</button>`;
@@ -4415,7 +4439,8 @@ function todoItemHtml(t, pfx, asPanel) {
     (t.kind === "review" && !ans && t.review && t.review.stale ? `<span class="td-chip st-warn" title="Open for 3 days or more">stale</span>` : "");
   let panel = "";
   if (open && !inSplit) {
-    const meta = [who && esc(`waiting: ${who}`), age && `<span class="td-mage" data-at="${at}">${esc(age)}</span>`].filter(Boolean).join(" · ");
+    const from = todoFromHtml(t, false);
+    const meta = [from, who && esc(`waiting: ${who}`), age && `<span class="td-mage" data-at="${at}">${esc(age)}</span>`].filter(Boolean).join(" · ");
     const repEntry = (l) => (ledger.entries || []).find((x) => x.id === l.handoff);
     // "Full report" is the hub's stored final report, shown in place; the transcript is a link of its own.
     const isRep = (l) => l.handoff && !l.url && (l.kind === "report" || (!l.kind && /^Full report/.test(l.label || "")));
@@ -4446,6 +4471,7 @@ function todoItemHtml(t, pfx, asPanel) {
     const agentId = t.waiting && t.waiting.id;
     const strip = `<div class="td-strip">
         ${who ? `<div><span class="td-sl">Waiting</span><span class="td-sv"><span class="td-adot"></span>${agentId && agentById(agentId) ? `<button type="button" class="td-agent" data-agent="${escAttr(agentId)}" title="Open ${escAttr(who)}">${esc(who)} ↗</button>` : esc(who)}${t.waiting && t.waiting.parked ? ' <span class="chip teal" title="Its pane is closed. Whatever is sent to it waits and is delivered when it is resumed.">parked</span>' : ""}</span></div>` : ""}
+        ${from ? `<div><span class="td-sl">From</span><span class="td-sv">${todoFromHtml(t, true)}</span></div>` : ""}
         ${age ? `<div><span class="td-sl">Asked</span><span class="td-sv td-asked" data-at="${at}">${esc(old ? age : age + " ago")}</span></div>` : ""}
         ${links.length ? `<div><span class="td-sl">Links</span><span class="td-sv td-dlinks">${links.join("")}</span></div>` : ""}</div>`;
     const dhead = `<div class="td-dh"><div class="td-dtop"><span class="td-kind">${esc(TODO_KIND[t.kind] || t.kind)}</span>${todoSrcChip(t)}${todoReplChip(t, true)}${ans ? todoStateChip(t) : `<span class="td-chip st-open">open</span>`}</div>
@@ -5789,8 +5815,9 @@ function onTodoClick(ev) {
   const item = ev.target.closest(".td-item");
   if (!item) return;
   const id = item.dataset.id;
-  const ob = ev.target.closest(".td-open");
-  if (ob) { todoOpenSession(ob); return; }
+  const ob = ev.target.closest(".td-open, .td-from[data-agent]");
+  if (ob) { if (ob.tagName === "A") { if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button) return; ev.preventDefault(); } todoOpenSession(ob); return; }
+  if (ev.target.closest(".td-from.gone")) rsLeave(); // the transcript route replaces the split's history entry
   const ag = ev.target.closest(".td-agent");
   if (ag) { rsLeave(); openDetail(ag.dataset.agent); return; }
   if (ev.target.closest(".td-reptog")) {
@@ -5811,7 +5838,7 @@ function onTodoClick(ev) {
   if (ev.target.closest(".rv-send")) { reviewVerdict(id, "changes", item); return; }
   if (ev.target.closest(".rv-cancel")) { todos.rv.delete(id); renderTodos(true); return; }
   const setT = todos.items.find((x) => x.id === id);
-  if (setT && setT.set && !ev.target.closest(".td-row, .td-agent, .td-open, .td-done, .td-drop") && setClick(ev, setT)) return;
+  if (setT && setT.set && !ev.target.closest(".td-row, .td-agent, .td-open, .td-from, .td-done, .td-drop") && setClick(ev, setT)) return;
   const opt = ev.target.closest(".td-opt");
   if (opt) {
     if (!item.querySelector(".td-text")) return;
