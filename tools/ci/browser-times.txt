@@ -43,6 +43,7 @@ stt 10
 usage 10
 todoanswer 8
 modelchip 8
+modelpicker 12
 ctxchip 7
 testruns 7
 peers 7

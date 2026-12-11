@@ -10846,6 +10846,7 @@ const prs = {
   hubVersion: "",
   cfg: {},       // name -> { state: "loading"|"ok"|"old"|"err", data, err }
   cats: {},      // name -> { kind -> catalog } once loaded
+  catsLoading: new Set(), // names whose catalogs are being read
   draft: null,   // the form being edited: { host, rev, default_kind, allowed: [], kinds: { kind: { model, thinking } } }
   saving: false,
 };
@@ -10895,10 +10896,12 @@ async function peersLoadCfg(name, force) {
 async function peersLoadCats(name) {
   if (prs.cats[name]) return;
   prs.cats[name] = {};
+  prs.catsLoading.add(name);
   try {
     const d = await api(modelsBase(isLocalHostName(name) ? null : name));
     prs.cats[name] = Object.fromEntries((d.catalogs || []).map((c) => [c.kind, c]));
   } catch { prs.cats[name] = {}; }
+  prs.catsLoading.delete(name);
   renderPeers();
 }
 
@@ -11078,6 +11081,142 @@ function sweepNote(d, sw) {
   const last = sw && sw.last_run_at ? `Last ran ${fmtWhen(sw.last_run_at)}: marked ${sw.last_marked}, ${sw.last_needs_look} need a look.` : "It has not run yet.";
   return `Removes finished sessions that have nothing to lose (clean, every commit in the default branch, nothing unpushed, checked on the host just before), and deletes their stale remote branches when git shows every commit is in the default branch and no pull request is open. Files no To do: what it did is on the board and in the removals review, and a deleted branch is logged with its SHA. Sessions that need a look stay in the review. ${last}`;
 }
+// ---- A model field: free text, with the host's model catalog in a list of its own (a combobox). Not a <datalist>:
+// a browser filters one by what the field already holds, so a field with a model in it showed nothing else (and
+// nothing at all once that model left the host's list), and Safari on iOS barely shows one. Opening the list (the
+// arrow, a tap or focus, ArrowDown) shows the whole catalog with the current model marked; typing filters it.
+// The open list is state (mcb), so a redraw of the screen draws it as it was; mcbPaint redraws one field in place.
+const mcb = { id: "", q: null, act: -1 }; // the open field's id; q: the filter (null: everything); act: the highlighted option
+const mcbReg = {};                        // field id -> { cat, saved, onPick } from its last draw
+function mcbModels(id) {
+  const r = mcbReg[id], cat = (r && r.cat) || {};
+  const q = mcb.id === id && mcb.q ? mcb.q.trim().toLowerCase() : "";
+  const terms = q.split(/\s+/).filter(Boolean);
+  return (cat.models || []).filter((m) => terms.every((t) => `${m.provider || ""} ${m.id} ${m.name || ""}`.toLowerCase().includes(t)));
+}
+function mcbListHTML(id, value) {
+  const r = mcbReg[id] || {}, cat = r.cat || {};
+  if (cat.error) return `<div class="mcb-empty">Could not list the models here.</div>`;
+  if (!cat.models) return `<div class="mcb-empty">Loading models…</div>`;
+  const models = mcbModels(id);
+  if (!models.length) return `<div class="mcb-empty">${cat.models.length ? `No model matches “${esc((mcb.q || "").trim())}”. Free text is kept as typed.` : "This host lists no models: type one."}</div>`;
+  let prov = null, html = "";
+  models.forEach((m, i) => {
+    const p = m.provider || "";
+    if (p && p !== prov) { html += `<div class="mcb-head" role="presentation">${esc(p)}</div>`; prov = p; }
+    const cur = m.id === value;
+    html += `<div class="mcb-opt${mcb.id === id && mcb.act === i ? " act" : ""}" role="option" id="${esc(id)}-o${i}" aria-selected="${cur}" data-mcb-opt="${esc(m.id)}">` +
+      `<span class="mcb-tick" aria-hidden="true">${cur ? "✓" : ""}</span><span class="mcb-id">${esc(m.id)}</span>` +
+      `${m.id === cat.default ? '<span class="mcb-badge">default</span>' : ""}</div>`;
+  });
+  return html;
+}
+// mcbWarn: a saved model the host no longer lists, with the catalog's default offered in its place.
+function mcbWarnHTML(id, value) {
+  const r = mcbReg[id] || {}, cat = r.cat || {};
+  if (!value || value !== r.saved || !cat.models || !cat.models.length || cat.models.some((m) => m.id === value)) return "";
+  const dflt = cat.default && cat.models.some((m) => m.id === cat.default) ? cat.default : "";
+  return `<div class="pr-note warn mcb-warn" role="status">Not in this host's model list any more.${dflt
+    ? ` Its default is <code>${esc(dflt)}</code>.<button type="button" class="mcb-use" data-mcb-use="${esc(dflt)}">Use ${esc(dflt)}</button>`
+    : " Pick one from the list."}</div>`;
+}
+function modelCombo({ id, value, cat, saved, placeholder, attrs = "", onPick }) {
+  mcbReg[id] = { cat: cat || {}, saved: saved || "", onPick };
+  const open = mcb.id === id;
+  const act = open && mcb.act >= 0 ? ` aria-activedescendant="${esc(id)}-o${mcb.act}"` : "";
+  return `<div class="mcb" data-mcb="${esc(id)}"><div class="mcb-box">` +
+    `<input type="text" id="${esc(id)}" ${attrs} value="${esc(value)}" role="combobox" aria-autocomplete="list" aria-expanded="${open}" aria-controls="${esc(id)}-list"${act} placeholder="${esc(placeholder || "")}" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="128">` +
+    `<button type="button" class="mcb-arrow" tabindex="-1" aria-label="Show the models" aria-expanded="${open}" aria-controls="${esc(id)}-list" data-mcb-toggle="${esc(id)}"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>` +
+    `<div class="mcb-list" id="${esc(id)}-list" role="listbox" aria-label="Models"${open ? "" : " hidden"}>${open ? mcbListHTML(id, value) : ""}</div>` +
+    `<div class="mcb-warnbox" data-mcb-warn="${esc(id)}">${mcbWarnHTML(id, value)}</div></div>`;
+}
+// mcbPaint redraws one field's list, its open state and its warning from mcb, in place (no redraw of the screen).
+function mcbPaint(id) {
+  const inp = document.getElementById(id), list = document.getElementById(id + "-list");
+  if (!inp || !list) return;
+  const open = mcb.id === id, box = inp.closest(".mcb");
+  inp.setAttribute("aria-expanded", String(open));
+  box.querySelector(".mcb-arrow").setAttribute("aria-expanded", String(open));
+  list.hidden = !open;
+  list.innerHTML = open ? mcbListHTML(id, inp.value) : "";
+  if (open && mcb.act >= 0) {
+    inp.setAttribute("aria-activedescendant", `${id}-o${mcb.act}`);
+    const o = document.getElementById(`${id}-o${mcb.act}`);
+    if (o) o.scrollIntoView({ block: "nearest" });
+  } else inp.removeAttribute("aria-activedescendant");
+  if (open && mcb.act < 0 && mcb.q == null) { const cur = list.querySelector('[aria-selected="true"]'); if (cur) cur.scrollIntoView({ block: "nearest" }); }
+  const w = box.querySelector("[data-mcb-warn]");
+  if (w) w.innerHTML = mcbWarnHTML(id, inp.value);
+}
+function mcbOpen(id, q = null) {
+  const was = mcb.id; mcb.id = id; mcb.q = q; mcb.act = -1;
+  if (was && was !== id) mcbPaint(was);
+  mcbPaint(id);
+  // On a phone the list opens under the fold (and above the keyboard): bring it into view once, as it opens.
+  const list = document.getElementById(id + "-list");
+  if (list && !was) requestAnimationFrame(() => { if (mcb.id === id) list.scrollIntoView({ block: "nearest" }); });
+}
+function mcbClose() { const was = mcb.id; if (!was) return; mcb.id = ""; mcb.q = null; mcb.act = -1; mcbPaint(was); }
+function mcbPick(id, model) {
+  const inp = document.getElementById(id), r = mcbReg[id];
+  if (!inp) return;
+  inp.value = model;
+  mcb.id = ""; mcb.q = null; mcb.act = -1;
+  if (r && r.onPick) r.onPick(model);
+  mcbPaint(id);
+}
+// initModelCombos binds the fields under root once (delegated, so a redrawn field needs nothing).
+function initModelCombos(root) {
+  const fieldOf = (t) => t && t.closest && t.closest("[data-mcb]");
+  root.addEventListener("focusin", (ev) => {
+    const t = ev.target;
+    if (t.getAttribute && t.getAttribute("role") === "combobox" && fieldOf(t) && mcb.id !== t.id) mcbOpen(t.id);
+  });
+  root.addEventListener("focusout", (ev) => {
+    const f = fieldOf(ev.target);
+    if (f && mcb.id === f.dataset.mcb && !(ev.relatedTarget && f.contains(ev.relatedTarget))) mcbClose();
+  });
+  root.addEventListener("input", (ev) => {
+    const t = ev.target;
+    if (t.getAttribute("role") !== "combobox" || !fieldOf(t)) return;
+    mcb.id = t.id; mcb.q = t.value; mcb.act = -1;
+    mcbPaint(t.id);
+  });
+  // A press on the list or the arrow keeps the focus in the field (a blur would close the list under the finger).
+  root.addEventListener("mousedown", (ev) => { if (ev.target.closest(".mcb-list, .mcb-arrow")) ev.preventDefault(); });
+  root.addEventListener("click", (ev) => {
+    const tg = ev.target.closest("[data-mcb-toggle]");
+    if (tg) { const id = tg.dataset.mcbToggle; if (mcb.id === id) mcbClose(); else mcbOpen(id); document.getElementById(id)?.focus({ preventScroll: true }); return; }
+    if (ev.target.getAttribute("role") === "combobox" && fieldOf(ev.target) && mcb.id !== ev.target.id) { mcbOpen(ev.target.id); return; } // a tap on a field whose list was closed
+    const o = ev.target.closest("[data-mcb-opt]");
+    if (o) { const id = fieldOf(o).dataset.mcb; mcbPick(id, o.dataset.mcbOpt); return; }
+    const u = ev.target.closest("[data-mcb-use]");
+    if (u) { const id = fieldOf(u).dataset.mcb; mcbPick(id, u.dataset.mcbUse); document.getElementById(id)?.focus({ preventScroll: true }); mcbClose(); }
+  });
+  root.addEventListener("keydown", (ev) => {
+    const t = ev.target;
+    if (t.getAttribute("role") !== "combobox" || !fieldOf(t)) return;
+    const id = t.id, open = mcb.id === id, n = open ? mcbModels(id).length : 0;
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      if (!open || ev.altKey) { if (!open) mcbOpen(id); return; }
+      if (!n) return;
+      if (mcb.act < 0) { const at = mcbModels(id).findIndex((m) => m.id === t.value); mcb.act = at >= 0 ? at : (ev.key === "ArrowDown" ? -1 : n); }
+      mcb.act = ev.key === "ArrowDown" ? Math.min(n - 1, mcb.act + 1) : Math.max(0, mcb.act - 1);
+      mcbPaint(id);
+    } else if ((ev.key === "Home" || ev.key === "End") && open && n && mcb.act >= 0) {
+      ev.preventDefault(); mcb.act = ev.key === "Home" ? 0 : n - 1; mcbPaint(id);
+    } else if (ev.key === "Enter" && open) {
+      ev.preventDefault(); // never submit the form from an open list
+      const m = mcbModels(id)[mcb.act];
+      if (m) mcbPick(id, m.id); else mcbClose();
+    } else if (ev.key === "Escape" && open) {
+      ev.preventDefault(); ev.stopPropagation(); // close the list, not the screen
+      mcbClose();
+    } else if (ev.key === "Tab" && open) mcbClose();
+  });
+}
+
 function peerSettingsForm(h, c, d) {
   const data = c.data;
   const installed = data.installed_kinds || [];
@@ -11087,14 +11226,15 @@ function peerSettingsForm(h, c, d) {
   const eff = data.effective || {};
   const dsrc = eff.default_source === "flag" ? "Unset here: this host's -default-kind applies" : eff.default_source === "auto" ? "Unset: this host uses the kind most of its running agents use" : "";
   const sel = (k) => `<option value="${esc(k)}"${d.default_kind === k ? " selected" : ""}>${esc(k)}${installed.includes(k) ? "" : " (not installed)"}</option>`;
+  const saved = Object.fromEntries(Object.entries((data.settings && data.settings.kinds) || {}).map(([k, v]) => [k, (v && v.model) || ""]));
   const lists = kindsAll.filter((k) => modelKinds.includes(k)).map((k) => {
     const v = d.kinds[k] || { model: "", thinking: "" }, cat = cats[k] || {};
-    const opts = (cat.models || []).map((m) => `<option value="${esc(m.id)}"></option>`).join("");
     const think = k === "pi" ? `<div class="pr-field"><label for="pr-th-${esc(k)}">Thinking</label><select id="pr-th-${esc(k)}" data-think="${esc(k)}">
         <option value="">Agent's own${cat.default_thinking ? " (" + esc(cat.default_thinking) + ")" : ""}</option>
         ${(cat.thinking_levels || THINKING_LEVELS).map((l) => `<option value="${esc(l)}"${v.thinking === l ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></div>` : "";
     return `<div class="pr-kind"><b>${esc(k)}</b><div class="pr-row">
-      <div class="pr-field"><label for="pr-m-${esc(k)}">Model</label><input type="text" id="pr-m-${esc(k)}" data-model="${esc(k)}" value="${esc(v.model)}" list="pr-dl-${esc(k)}" placeholder="${esc(cat.default ? "Agent's own (" + cat.default + ")" : "Agent's own default")}" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="128"><datalist id="pr-dl-${esc(k)}">${opts}</datalist></div>
+      <div class="pr-field"><label for="pr-m-${esc(k)}">Model</label>${modelCombo({ id: "pr-m-" + k, value: v.model, cat: prs.catsLoading.has(h.name) ? {} : { models: [], ...cat }, saved: saved[k] || "", attrs: `data-model="${esc(k)}"`,
+        placeholder: cat.default ? "Agent's own (" + cat.default + ")" : "Agent's own default", onPick: (m) => { if (prs.draft) { (prs.draft.kinds[k] ||= { model: "", thinking: "" }).model = m; refreshDirty(); } } })}</div>
       ${think}</div>${cat.error ? `<div class="pr-note warn">Could not list ${esc(k)} models here: ${esc(cat.error)}</div>` : ""}</div>`;
   }).join("");
   const dirty = draftDirty();
@@ -11440,6 +11580,7 @@ function initPeers() {
   });
   $("peers").addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.stopPropagation(); peersBack(); } });
   const v = $("pr-view");
+  initModelCombos(v);
   const touch = () => { v._html = ""; /* the dirty marks change; the fields keep what was typed */ };
   v.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter" && ev.target.id === "si-code") { ev.preventDefault(); sinSend(prs.route.name); }
