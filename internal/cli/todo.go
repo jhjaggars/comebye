@@ -76,6 +76,7 @@ type apiTodo struct {
 		SubmittedAt  *string  `json:"submitted_at"`
 		Replaces     string   `json:"replaces"`
 		SupersededBy string   `json:"superseded_by"`
+		Plan         string   `json:"plan"`
 	} `json:"set"`
 	Release *struct {
 		Version    string `json:"version"`
@@ -197,6 +198,12 @@ func todoAddJSON(e *Env, c *client, data []byte) error {
 			v["url"] = link
 			v["full"] = full
 		}
+		// A set that names a plan: the plan's focus too, where the user reads its Page beside the set (#151).
+		if st, ok := t["set"].(map[string]any); ok {
+			if pid, _ := st["plan"].(string); pid != "" {
+				v["plan_url"], _ = planLink(c, pid)
+			}
+		}
 	}
 	return jsonOut(e, v)
 }
@@ -205,6 +212,15 @@ func todoAddJSON(e *Env, c *client, data []byte) error {
 func printOpen(e *Env, c *client, id string) {
 	link, _ := todoLink(c, id)
 	fmt.Fprintf(e.Stdout, "Open: %s\n", link)
+}
+
+// printPlanOpen prints "Plan: URL" for an item whose set names a plan: the plan's focus, with its Page and the set (#151).
+func printPlanOpen(e *Env, c *client, t apiTodo) {
+	if t.Set == nil || t.Set.Plan == "" {
+		return
+	}
+	link, _ := planLink(c, t.Set.Plan)
+	fmt.Fprintf(e.Stdout, "Plan: %s\n", link)
 }
 
 // todoOpts are todo's flags (todoSpec.flags binds them).
@@ -519,6 +535,7 @@ func cmdTodo(e *Env, args []string) error {
 		if r.Duplicate {
 			fmt.Fprintf(e.Stdout, "Already on the list as %s.\n", r.Todo.ID)
 			printOpen(e, c, r.Todo.ID)
+			printPlanOpen(e, c, r.Todo)
 			return nil
 		}
 		fmt.Fprintf(e.Stdout, "Added decision set %s; it shows in the app's To do panel as one card. Waiting: %s.\n", r.Todo.ID, r.Todo.waiter())
@@ -532,6 +549,7 @@ func cmdTodo(e *Env, args []string) error {
 			fmt.Fprintf(e.Stdout, "It replaces %s, now superseded; %d answer%s carried over.\n", st.Replaces, n, map[bool]string{true: "", false: "s"}[n == 1])
 		}
 		printOpen(e, c, r.Todo.ID)
+		printPlanOpen(e, c, r.Todo)
 		return nil
 	case "set add":
 		// One more decision in an open set (internal/server/oneset.go).

@@ -306,6 +306,36 @@ func TestTodoLinkAndOpenLine(t *testing.T) {
 	}
 }
 
+// A set that names a plan prints the plan's link after the item's, and --json carries it as plan_url (#151 slice 4).
+func TestTodoSetPrintsItsPlanLink(t *testing.T) {
+	f, e, out, errb := newFake(t)
+	f.answers["GET /api/whoami"] = answer{body: `{"host":"w1","role":"agent","hub":"self","public_url":"https://pub.example.ts.net"}`}
+	f.answers["POST /api/todos"] = answer{code: 201, body: `{"todo":{"id":"t2","question":"q","kind":"decision","state":"open","created_by":"x","set":{"plan":"h0123456789a","decisions":[{"id":"D1"}]}}}`}
+	e.Stdin = strings.NewReader(`{"question":"pick","plan":"h0123456789a","decisions":[]}`)
+	if code := run(e, "todo", "set", "create", "--from", "-"); code != 0 {
+		t.Fatalf("set create: %d %s", code, errb)
+	}
+	if want := "Open: https://pub.example.ts.net/#/todo/t2\nPlan: https://pub.example.ts.net/#/plan/h0123456789a\n"; !strings.HasSuffix(out.String(), want) {
+		t.Fatalf("out = %q, want it to end %q", out, want)
+	}
+	out.Reset()
+	e.Stdin = strings.NewReader(`{"question":"pick","plan":"h0123456789a","decisions":[]}`)
+	if code := run(e, "todo", "set", "create", "--from", "-", "--json"); code != 0 {
+		t.Fatalf("set json: %d %s", code, errb)
+	}
+	var j map[string]any
+	if json.Unmarshal(out.Bytes(), &j); j["plan_url"] != "https://pub.example.ts.net/#/plan/h0123456789a" {
+		t.Fatalf("set json = %s", out)
+	}
+	// A set with no plan prints no Plan line.
+	f.answers["POST /api/todos"] = answer{code: 201, body: `{"todo":{"id":"t3","question":"q","kind":"decision","state":"open","created_by":"x","set":{"decisions":[{"id":"D1"}]}}}`}
+	out.Reset()
+	e.Stdin = strings.NewReader(`{"question":"pick","decisions":[]}`)
+	if code := run(e, "todo", "set", "create", "--from", "-"); code != 0 || strings.Contains(out.String(), "Plan: ") {
+		t.Fatalf("no plan: %d %q", code, out)
+	}
+}
+
 func TestTodoShowSaysTheHubRelayedIt(t *testing.T) {
 	f, e, out, _ := newFake(t)
 	f.answers["GET /api/todos/t9"] = answer{body: `{"todo":{"id":"t9","question":"q","kind":"decision","state":"done","created_by":"x","closed_by":"hub","waiting":{"id":"desk/w2:p1","name":"sweep-rebased"},"answer":{"text":"ok 1","by":"me","via":"app","at":"2026-11-21T12:19:00Z"},"relay":{"subject":"relay/t9/1","state":"delivered","to":"sweep-rebased","notice":"b4edba","at":"2026-11-21T12:20:00Z"}}}`}
