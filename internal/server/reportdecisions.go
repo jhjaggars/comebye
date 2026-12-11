@@ -25,10 +25,20 @@ import (
 //	   2. Reuse the old key
 //	   Recommend: 2
 //
-// or the single word "None.". A bullet that carries the id of an item the
-// worker already filed is skipped. At most reportMaxDecisions are filed per
-// report. A section that cannot be read files one item that points at the
-// report, so nothing is dropped silently.
+// or the single word "None.". One rule: related decisions reach the user as
+// one decision set, whichever way they come.
+//
+//   - A section that names a decision set (its id anywhere in the section),
+//     or a report from a worker with an open set of its own for this
+//     handoff, files nothing: the set is the report's decision item, and the
+//     report is linked from it. Relisting the set's decisions in the report
+//     does not file them again.
+//   - Two or more decisions become one set (reportSet); a decision without
+//     choices is an open decision in it, answered in the user's own words.
+//   - A single decision is one plain item.
+//
+// A bullet that carries the id of an item the worker already filed is
+// skipped. Prose with no bullet files nothing (the finished notice says so).
 
 const (
 	// SourceReport marks an item the hub filed from a worker's report.
@@ -259,11 +269,10 @@ func reportItemsSkip(e ledger.Entry, text string, w *TodoAgent, pages []TodoLink
 		return nil
 	}
 	var out []Todo
-	// Two or more decisions with choices become one decision set (todoset.go):
-	// one card, one answer. The rest stay loose items.
-	if set, rest := reportSet(e, ds, who, from, summary, w, link); set != nil {
-		out = append(out, *set)
-		ds = rest
+	// Two or more decisions are one decision set (todoset.go): one card, one
+	// answer, never loose items side by side.
+	if set := reportSet(e, ds, who, from, summary, w, link); set != nil {
+		return []Todo{*set}
 	}
 	for i, d := range ds {
 		if i >= reportMaxDecisions {
@@ -409,6 +418,15 @@ func (s *Server) fileReportDecisions(e ledger.Entry, text string) {
 	// this handoff. A question an earlier report of the handoff asked (open,
 	// answered or dropped) is not filed again, and the worker's own open
 	// `todo add` decisions for the handoff are folded into what the report filed.
+	if set, ok := s.todos.reportSetOf(e, text); ok {
+		// The worker filed its decisions as a set: that is the report's
+		// decision item. Nothing new is filed, even when the section relists
+		// the set's decisions as numbered lines.
+		if _, err := s.todos.linkReport(set.ID, reportLinks(e.ID, nil)); err != nil {
+			log.Printf("todo: link the report of %s to set %s: %v", e.ID, set.ID, err)
+		}
+		return
+	}
 	skip := func(q string) bool { return s.todos.handoffAsked(e, q) }
 	items := reportItemsSkip(e, text, w, pages, skip)
 	pointer := ""
@@ -569,50 +587,65 @@ func sameHandoff(a, b Todo) bool {
 	return false
 }
 
-// reportSet makes one set item of the decisions that carry 2 to 9 choices,
-// when there are at least two of them (at most setMaxDecisions). It returns
-// the item and the decisions left over; nil when the report does not make a
-// set.
-func reportSet(e ledger.Entry, ds []reportDecision, who, from, summary string, w *TodoAgent, link []TodoLink) (*Todo, []reportDecision) {
-	var chosen, rest []reportDecision
-	var opts [][]TodoOption
-	var recs [][]int
+// reportSet makes one set item of the decisions when there are two or more
+// (at most setMaxDecisions; the context names the rest). A decision whose
+// choices fit the rules (2 to 9) keeps them; one without choices, or whose
+// choices do not fit, is an open decision the user answers in words, its
+// choices kept as text. nil when the report does not make a set.
+func reportSet(e ledger.Entry, ds []reportDecision, who, from, summary string, w *TodoAgent, link []TodoLink) *Todo {
+	var chosen []reportDecision
 	for _, d := range ds {
-		o, rc, err := cleanOptions(d.Options, d.Rec)
-		if err != nil || len(o) == 0 || len(chosen) >= setMaxDecisions || oneLine(strings.ReplaceAll(d.Question, "**", ""), todoMaxQuestion) == "" {
-			rest = append(rest, d)
-			continue
+		if oneLine(strings.ReplaceAll(d.Question, "**", ""), todoMaxQuestion) != "" {
+			chosen = append(chosen, d)
 		}
-		chosen = append(chosen, d)
-		opts, recs = append(opts, o), append(recs, rc)
 	}
 	if len(chosen) < 2 {
-		return nil, ds
+		return nil
+	}
+	over := 0
+	if len(chosen) > setMaxDecisions {
+		over, chosen = len(chosen)-setMaxDecisions, chosen[:setMaxDecisions]
 	}
 	ts := &TodoSet{}
 	var keys []string
 	for i, d := range chosen {
 		q := strings.TrimSpace(strings.ReplaceAll(d.Question, "**", ""))
-		dec := SetDecision{ID: fmt.Sprintf("D%d", i+1), Title: oneLine(q, 120), Question: oneLine(q, 300)}
+		long := q
+		o, rc, err := cleanOptions(d.Options, d.Rec)
+		if err != nil || len(o) == 0 {
+			o, rc = nil, nil
+			if len(d.RawNest) > 0 {
+				// The choices, notes and recommendation, as text: the user
+				// answers in words.
+				long += " (" + strings.Join(d.RawNest, "; ") + ")"
+			}
+		} else if len(d.Notes) > 0 {
+			long += " (" + strings.Join(d.Notes, " ") + ")"
+		}
+		dec := SetDecision{ID: fmt.Sprintf("D%d", i+1), Title: oneLine(q, 120), Question: oneLine(strings.ReplaceAll(long, "**", ""), 300), Options: []SetOption{}}
 		if dec.Title == dec.Question {
 			dec.Question = ""
 		}
-		for _, o := range opts[i] {
-			dec.Options = append(dec.Options, SetOption{Label: o.Label, Detail: o.Detail})
+		for _, op := range o {
+			dec.Options = append(dec.Options, SetOption{Label: op.Label, Detail: op.Detail})
 		}
-		if len(recs[i]) == 1 { // a set suggests one answer per decision
-			dec.Recommend = recs[i][0]
+		if len(rc) == 1 { // a set suggests one answer per decision
+			dec.Recommend = rc[0]
 		}
 		ts.Decisions = append(ts.Decisions, dec)
 		keys = append(keys, d.Question)
 	}
 	set, err := cleanSet(ts)
 	if err != nil {
-		return nil, ds
+		log.Printf("todo: report %s: its decisions do not make a set: %v", e.ID, err)
+		return nil
 	}
 	ctx := []string{from}
 	if summary != "" {
 		ctx = append(ctx, "**What the report says it did:** "+summary)
+	}
+	if over > 0 {
+		ctx = append(ctx, fmt.Sprintf("The report lists %d more decisions that are not in this set: read the report.", over))
 	}
 	it := Todo{
 		Question:  oneLine(fmt.Sprintf("%s's report asks %d decisions of you", who, len(chosen)), todoMaxQuestion),
@@ -626,5 +659,53 @@ func reportSet(e ledger.Entry, ds []reportDecision, who, from, summary string, w
 	}
 	list := set.setMarkdown(false)
 	it.Context = block(block(strings.Join(ctx, "\n\n"), todoMaxContext-len(list)-2)+"\n\n"+list, todoMaxContext)
-	return &it, rest
+	return &it
+}
+
+// reportSetOf is the decision set a report's decisions already went to: a
+// set whose id the "Decisions for the user" section names, else an open
+// set the worker filed for itself during this handoff. ok is false when
+// there is none (or the report has no section, or says "None.").
+func (t *todoStore) reportSetOf(e ledger.Entry, text string) (Todo, bool) {
+	_, found, none, _, _, raw := parseReportDecisions(text)
+	if !found || none {
+		return Todo{}, false
+	}
+	for _, id := range repItemIDRE.FindAllString(raw, -1) {
+		if it, ok := t.get(id); ok && it.Set != nil {
+			return it, true
+		}
+	}
+	if e.AgentID == "" {
+		return Todo{}, false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for i := len(t.data.Items) - 1; i >= 0; i-- {
+		it := t.data.Items[i]
+		if it.Set == nil || it.State != TodoOpen || it.Source != SourceAgent || it.CreatedByID != e.AgentID {
+			continue
+		}
+		if linksHandoff(it, e.ID) || !it.CreatedAt.Before(e.CreatedAt) {
+			return it, true
+		}
+	}
+	return Todo{}, false
+}
+
+// linkReport adds the report's links (the stored report, the transcript)
+// to the item, unless it has them already or has no room.
+func (t *todoStore) linkReport(id string, links []TodoLink) (Todo, error) {
+	return t.mutate(id, func(it *Todo) error {
+		for _, l := range links {
+			have := false
+			for _, x := range it.Links {
+				have = have || (x.Handoff == l.Handoff && x.Kind == l.Kind && x.URL == l.URL)
+			}
+			if !have && len(it.Links) < todoMaxLinks {
+				it.Links = append(append([]TodoLink{}, it.Links...), l)
+			}
+		}
+		return nil
+	})
 }

@@ -852,10 +852,22 @@ func (s *Server) handleTodoAdd(w http.ResponseWriter, r *http.Request) {
 	if c.agent() {
 		it.Source = SourceAgent
 	}
+	// Two or more decisions for the user are one decision set (oneset.go).
+	// A coordinator relaying the user's or a worker's question is not held
+	// to it.
+	if c.agent() && !s.callerIsCoordinator(c) {
+		if msg := s.oneSetRefusal(it, b.Context, len(opts) > 0); msg != "" {
+			writeJSONStatus(w, http.StatusConflict, map[string]string{"code": "use_a_set", "message": msg})
+			return
+		}
+	}
 	out, dup, err := s.late(it)
 	if err != nil {
 		todoErr(w, err)
 		return
+	}
+	if !dup && out.Set != nil && c.agent() {
+		s.todos.absorbIntoSet(out)
 	}
 	if c.tagged && !todoVisible(out, c.host) {
 		// A duplicate another caller's item matched: the id says enough.

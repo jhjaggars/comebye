@@ -226,8 +226,10 @@ func cleanSet(in *TodoSet) (*TodoSet, error) {
 		if d.Title == "" {
 			return nil, fmt.Errorf("decision %s has no title", d.ID)
 		}
-		if len(d.Options) < todoMinOptions || len(d.Options) > todoMaxOptions {
-			return nil, fmt.Errorf("decision %s has %d to %d options, got %d", d.ID, todoMinOptions, todoMaxOptions, len(d.Options))
+		// No options at all is an open decision: the user answers it in
+		// words ("Other…").
+		if len(d.Options) != 0 && (len(d.Options) < todoMinOptions || len(d.Options) > todoMaxOptions) {
+			return nil, fmt.Errorf("decision %s has %d to %d options (or none, for a question answered in words), got %d", d.ID, todoMinOptions, todoMaxOptions, len(d.Options))
 		}
 		opts := make([]SetOption, 0, len(d.Options))
 		for i, o := range d.Options {
@@ -392,6 +394,8 @@ func (ts *TodoSet) setMarkdown(withDraft bool) string {
 			} else {
 				sb.WriteString(": open")
 			}
+		} else if len(d.Options) == 0 {
+			sb.WriteString(": answered in words")
 		} else {
 			labels := make([]string, len(d.Options))
 			for i, o := range d.Options {

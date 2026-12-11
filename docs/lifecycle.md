@@ -556,12 +556,28 @@ a force-push, never `main`, never a PR: it is only a backup), and ends with
 user can make, with the choices nested as a numbered list and a `Recommend: N`
 line, or `None.`. The section ends at the next heading of any level
 (`###` too), and one whose first sentence is "None" (`None. All are decided.`)
-files nothing, whatever follows. When the hub records the report it files one to-do
-item per bullet (at most 5; source `hub-report`, waiting on the worker, linked
-to the handoff, the choices as the item's options). A bullet that carries the
-id of an item the worker already filed is skipped; a repeated report files
-nothing it filed before; a section that cannot be read as bullets files one
-item that points at the report.
+files nothing, whatever follows. One rule holds whichever way the decisions
+come: two or more reach the user as one decision set, never as loose items.
+When the hub records the report, two or more bullets become one set (source
+`hub-report`, waiting on the worker, linked to the handoff; a decision with
+2 to 9 choices keeps them, one without is answered in the user's words), and
+a single bullet becomes one item with the choices as its options. A section
+that names a decision set's id ("Filed as decision set t0123456789."), or a
+report from a worker with an open set of its own for the handoff, files
+nothing: the set is the report's decision item and gets the report's links,
+even if the section relists its decisions. A bullet that carries the id of
+an item the worker already filed is skipped; a repeated report files nothing
+it filed before; prose with no bullet files nothing (the finished notice
+says so).
+
+A worker (any agent that is not a coordinator) that runs `comebye todo add
+--kind decision` while it already has an open decision for the user (in
+this handoff, or in the last 15 minutes outside one) is refused (409
+`use_a_set`) with a pointer to `comebye todo set create --from FILE`, or to
+`comebye todo set add ID` when that open decision is a set. So is a single
+decision whose context lists three or more numbered questions. A set an
+agent files drops its own open loose decision whose question is one of the
+set's decision titles.
 
 **Grading evidence.** Each Verification item names the command or action
 that produced it.

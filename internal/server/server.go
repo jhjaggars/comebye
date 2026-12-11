@@ -809,6 +809,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/todos/{id}", s.authWorker(s.handleTodoGet))
 	s.mux.HandleFunc("POST /api/todos/{id}/answer", s.authAgent(s.handleTodoAnswer))
 	s.mux.HandleFunc("PUT /api/todos/{id}/draft", s.authAgent(s.handleTodoDraft))
+	s.mux.HandleFunc("POST /api/todos/{id}/decisions", s.authAgent(s.handleSetAddDecision))
 	s.mux.HandleFunc("POST /api/todos/{id}/submit", s.authAgent(s.handleTodoSubmit))
 	s.mux.HandleFunc("POST /api/todos/{id}/verdict", s.authAgent(s.handleTodoVerdict))
 	s.mux.HandleFunc("POST /api/todos/{id}/undo", s.authAgent(s.handleTodoUndo))

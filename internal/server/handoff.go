@@ -76,7 +76,7 @@ const defaultHandoffTemplate = `You are a worker agent on {{repo}}, handed this 
    1. Mint a key - fresh, rotates
    2. Reuse the old key
    Recommend: 2
-A decision you already filed with ` + "`comebye todo add`" + ` needs no bullet, or carry its id (t plus 10 hex) in the item.>
+Two or more decisions reach the user as one decision set, never as separate items: list them here and the hub files them as one set. To ask before you report, file them all at once with ` + "`comebye todo set create --from FILE`" + ` (` + "`comebye todo set add ID`" + ` adds one more), never one ` + "`todo add`" + ` per question; then write only "Filed as decision set ID." here and do not list its decisions again.>
 `
 
 const (

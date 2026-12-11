@@ -266,7 +266,7 @@ const todoSetSchema = `Input (--from FILE|-): one JSON object. Options and recom
      "one_way": false,       // a one-way door: never accepted in bulk
      "release_early": false, // tell the coordinator once confirmed, ahead of Submit
      "after": ["D0"],        // shown after these are answered
-     "options": [{"label": "4 vCPU (required)", "detail": "...", "short": "a few words"}], // 2 to 9
+     "options": [{"label": "4 vCPU (required)", "detail": "...", "short": "a few words"}], // 2 to 9, or none: answered in words
      "recommend": 1}
   ],
   "facts": [{"id": "F1", "text": "...", "test": "how to find out", "affects": ["D1"]}], // up to 10
@@ -307,6 +307,9 @@ var todoSpec = &cmdSpec{
 			flags:    []string{"from", "waiting", "no-wait", "link", "page"},
 			examples: []string{`comebye todo set create --from set.json`, `comebye todo set create --from - --no-wait < set.json`},
 			schema:   todoSetSchema},
+		{name: "set add", args: "ID QUESTION", summary: "add one decision to an open decision set you filed, before it is submitted (related decisions go in one set, not separate items)",
+			flags:    []string{"option", "recommend", "context"},
+			examples: []string{`comebye todo set add t0123456789 "Which port?" --option "8080|the default" --option "9090|free on the build host" --recommend 1`}},
 		{name: "from-last", args: "[AGENT]", summary: "file one item per question in an agent's last message: yours by default",
 			examples: []string{`comebye todo from-last`, `comebye todo from-last myhost/w3:p1`}},
 		{name: "list", summary: "the open items (or --all, or one --state)", flags: []string{"all", "state", "fields", "limit", "full", "login"},
@@ -512,6 +515,47 @@ func cmdTodo(e *Env, args []string) error {
 			return nil
 		}
 		fmt.Fprintf(e.Stdout, "Added decision set %s; it shows in the app's To do panel as one card. Waiting: %s.\n", r.Todo.ID, r.Todo.waiter())
+		printOpen(e, c, r.Todo.ID)
+		return nil
+	case "set add":
+		// One more decision in an open set (internal/server/oneset.go).
+		if len(pos) != 2 || strings.TrimSpace(pos[1]) == "" {
+			return usageErr(`want todo set add ID "QUESTION" [--option "LABEL|DETAIL" ... --recommend N] [--context FILE|-]`)
+		}
+		body := map[string]any{"question": pos[1]}
+		if o.ctxFile != "" {
+			text, err := readInput(e, o.ctxFile, 16<<10)
+			if err != nil {
+				return err
+			}
+			body["context"] = text
+		}
+		if len(o.options) > 0 || len(o.recommends) > 0 {
+			opts, recs, err := parseAskOptions(o.options, o.recommends)
+			if err != nil {
+				return err
+			}
+			body["options"], body["recommend"] = opts, recs
+		}
+		data, err := c.raw("POST", "/api/todos/"+url.PathEscape(pos[0])+"/decisions", nil, body)
+		if err != nil {
+			return err
+		}
+		if o.json {
+			_, err := e.Stdout.Write(append(data, '\n'))
+			return err
+		}
+		var r struct {
+			Todo apiTodo `json:"todo"`
+		}
+		if err := json.Unmarshal(data, &r); err != nil {
+			return err
+		}
+		n := 0
+		if r.Todo.Set != nil {
+			n = len(r.Todo.Set.Decisions)
+		}
+		fmt.Fprintf(e.Stdout, "Added to decision set %s: it now asks %d decisions.\n", r.Todo.ID, n)
 		printOpen(e, c, r.Todo.ID)
 		return nil
 	case "from-last":

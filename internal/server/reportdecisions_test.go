@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -89,36 +90,40 @@ func TestReportFilesDecisions(t *testing.T) {
 	if c := report(t, s, text); c != http.StatusOK {
 		t.Fatalf("report = %d", c)
 	}
+	// Two decisions are one set: the one with choices keeps them, the open
+	// one is answered in words.
 	items := activeItems(s)
-	if len(items) != 2 {
+	if len(items) != 1 || items[0].Set == nil || len(items[0].Set.Decisions) != 2 {
 		t.Fatalf("items = %+v", items)
 	}
 	it := items[0]
-	if it.Question != "Which key should the service use?" || it.Source != SourceReport || it.CreatedBy != AutoCreator || it.Kind != "decision" ||
+	if it.Source != SourceReport || it.CreatedBy != AutoCreator || it.Kind != "decision" ||
 		it.Waiting == nil || it.Waiting.ID != "desk/w9:p1" || len(it.Links) != 2 || it.Links[0].Handoff != e.ID || it.Links[0].Label != "Full report" ||
-		len(it.Options) != 2 || it.Options[0].Label != "Mint a key" || it.Options[0].Detail != "fresh, rotates" || len(it.Recommend) != 1 || it.Recommend[0] != 2 ||
-		strings.Contains(it.Context, "1. **Mint a key**") || strings.Contains(it.Context, "My recommendation") ||
-		!strings.Contains(it.Context, "What the report says it did:** x") {
+		!strings.Contains(it.Context, "What the report says it did:** x") || !strings.Contains(it.Context, "D2 Delete the old branch?**: answered in words") {
 		t.Fatalf("item = %+v", it)
 	}
-	if items[1].Question != "Delete the old branch?" || len(items[1].Options) != 0 {
-		t.Fatalf("second = %+v", items[1])
+	d1, d2 := it.Set.Decisions[0], it.Set.Decisions[1]
+	if d1.Title != "Which key should the service use?" || len(d1.Options) != 2 || d1.Options[0].Label != "Mint a key" || d1.Options[0].Detail != "fresh, rotates" || d1.Recommend != 2 {
+		t.Fatalf("D1 = %+v", d1)
 	}
-	// The same report again files nothing; a changed bullet files one.
+	if d2.Title != "Delete the old branch?" || d2.Options == nil || len(d2.Options) != 0 || d2.Recommend != 0 {
+		t.Fatalf("D2 = %+v", d2)
+	}
+	// The same report again files nothing; one more bullet files one item.
 	report(t, s, text)
-	if n := len(activeItems(s)); n != 2 {
+	if n := len(activeItems(s)); n != 1 {
 		t.Fatalf("after repeat: %d items", n)
 	}
 	report(t, s, text+"- A brand new question?\n")
-	if n := len(activeItems(s)); n != 3 {
-		t.Fatalf("after change: %d items", n)
+	if items := activeItems(s); len(items) != 2 || items[1].Set != nil || items[1].Question != "A brand new question?" {
+		t.Fatalf("after change: %+v", items)
 	}
-	// A bullet already filed stays deduped after the user closed it.
-	if _, err := s.todos.close(items[1].ID, TodoDropped, "me", "moot"); err != nil {
+	// Asked already stays deduped after the user closed the set.
+	if _, err := s.todos.close(it.ID, TodoDropped, "me", "moot"); err != nil {
 		t.Fatal(err)
 	}
 	report(t, s, text)
-	if n := len(activeItems(s)); n != 3 {
+	if n := len(activeItems(s)); n != 2 {
 		t.Fatalf("after drop and repeat: %d items", n)
 	}
 }
@@ -139,16 +144,16 @@ func TestReportDecisionsCapAndFallback(t *testing.T) {
 	s, _ := decisionsServer(t)
 	var sb strings.Builder
 	sb.WriteString("## Decisions for the user\n")
-	for i := 0; i < 8; i++ {
-		sb.WriteString("- Question number " + string(rune('A'+i)) + "?\n")
+	for i := 0; i < setMaxDecisions+3; i++ {
+		sb.WriteString("- Question number " + strconv.Itoa(i+1) + "?\n")
 	}
 	report(t, s, sb.String())
 	items := activeItems(s)
-	if len(items) != reportMaxDecisions {
-		t.Fatalf("%d items, want %d", len(items), reportMaxDecisions)
+	if len(items) != 1 || items[0].Set == nil || len(items[0].Set.Decisions) != setMaxDecisions {
+		t.Fatalf("want one set of %d: %+v", setMaxDecisions, items)
 	}
-	if last := items[len(items)-1]; !strings.Contains(last.Context, "3 more decisions") {
-		t.Fatalf("overflow not mentioned: %q", last.Context)
+	if !strings.Contains(items[0].Context, "3 more decisions") {
+		t.Fatalf("overflow not mentioned: %q", items[0].Context)
 	}
 	// A prose-only section files nothing (the finished notice says so).
 	s2, e2 := decisionsServer(t)
@@ -170,6 +175,13 @@ func TestReportDecisionsCapAndFallback(t *testing.T) {
 	items = activeItems(s3)
 	if len(items) != 1 || len(items[0].Options) != 0 || !strings.Contains(items[0].Context, "1. only one") {
 		t.Fatalf("bad options = %+v", items)
+	}
+	// In a set, such a decision is answered in words, its choices as text.
+	s4, _ := decisionsServer(t)
+	report(t, s4, "## Decisions for the user\n- Pick?\n  1. only one\n  Recommend: 1\n- Other?\n  1. a\n  2. b\n")
+	items = activeItems(s4)
+	if len(items) != 1 || items[0].Set == nil || len(items[0].Set.Decisions[0].Options) != 0 || !strings.Contains(items[0].Set.Decisions[0].Question, "1. only one") {
+		t.Fatalf("set with bad options = %+v", items)
 	}
 }
 
@@ -240,35 +252,26 @@ func TestReportFilesNumberedDecisions(t *testing.T) {
 	}
 }
 
-// Decisions without choices stay loose items next to the set; a single
-// decision with choices stays a plain item.
+// Decisions without choices go into the set too (answered in words): never
+// loose items next to it. A single decision with choices stays a plain item.
 func TestReportSetAlongsideLooseItems(t *testing.T) {
 	s, _ := decisionsServer(t)
 	report(t, s, "## Decisions for the user\n- Open question with no choices?\n- First pick?\n  1. a\n  2. b\n  Recommend: 1+2\n- Second pick?\n  1. c\n  2. d\n")
 	items := activeItems(s)
-	if len(items) != 2 {
+	if len(items) != 1 || items[0].Set == nil || len(items[0].Set.Decisions) != 3 {
 		t.Fatalf("items = %+v", items)
 	}
-	var set, loose *Todo
-	for i := range items {
-		if items[i].Set != nil {
-			set = &items[i]
-		} else {
-			loose = &items[i]
-		}
+	ds := items[0].Set.Decisions
+	if ds[0].Title != "Open question with no choices?" || len(ds[0].Options) != 0 || len(ds[1].Options) != 2 {
+		t.Fatalf("decisions = %+v", ds)
 	}
-	if set == nil || loose == nil || loose.Question != "Open question with no choices?" || len(set.Set.Decisions) != 2 {
-		t.Fatalf("set %+v loose %+v", set, loose)
-	}
-	if set.Set.Decisions[0].Recommend != 0 {
-		t.Fatalf("a combined recommendation is not one suggestion: %+v", set.Set.Decisions[0])
+	if ds[1].Recommend != 0 {
+		t.Fatalf("a combined recommendation is not one suggestion: %+v", ds[1])
 	}
 	s2, _ := decisionsServer(t)
-	report(t, s2, "## Decisions for the user\n- Only pick?\n  1. a\n  2. b\n- Another?\n")
-	for _, it := range activeItems(s2) {
-		if it.Set != nil {
-			t.Fatalf("one decision with choices made a set: %+v", it)
-		}
+	report(t, s2, "## Decisions for the user\n- Only pick?\n  1. a\n  2. b\n")
+	if items := activeItems(s2); len(items) != 1 || items[0].Set != nil || len(items[0].Options) != 2 {
+		t.Fatalf("one decision with choices: %+v", items)
 	}
 }
 
@@ -353,22 +356,19 @@ func TestReportLinksPagesFirst(t *testing.T) {
 	}
 }
 
-// A worker that files its questions with `todo add` and also lists them in
-// its report leaves one visible item: the report's set. The worker's own
-// items (reworded, no handoff link) are dropped with a pointer to it.
+// A worker that files a question with `todo add` and also lists it in its
+// report leaves one visible item: the report's set. The worker's own item
+// (reworded, no handoff link) is dropped with a pointer to it.
 func TestReportAbsorbsSelfFiledItems(t *testing.T) {
 	s, _ := decisionsServer(t)
-	add := func(q string) {
-		b, _ := json.Marshal(map[string]any{"question": q, "kind": "decision"})
-		if c := do(s, "POST", "/api/todos", agentHdr("w9:p1"), string(b)).Code; c != http.StatusCreated {
-			t.Fatalf("add %q = %d", q, c)
-		}
+	b, _ := json.Marshal(map[string]any{"question": "Should I keep the CSV format for exports?", "kind": "decision"})
+	if c := do(s, "POST", "/api/todos", agentHdr("w9:p1"), string(b)).Code; c != http.StatusCreated {
+		t.Fatalf("add = %d", c)
 	}
-	add("Should I keep the CSV format for exports?")
-	add("gzip or zstd for the archive?")
 	// A question for someone else is not absorbed.
-	b, _ := json.Marshal(map[string]any{"question": "Release this?", "kind": "decision", "waiting": "desk/w1:p1"})
-	do(s, "POST", "/api/todos", agentHdr("w9:p1"), string(b))
+	if _, _, err := s.todos.add(Todo{Question: "Release this?", Kind: "decision", Source: SourceAgent, CreatedByID: "desk/w9:p1", Waiting: &TodoAgent{ID: "desk/w1:p1"}}); err != nil {
+		t.Fatal(err)
+	}
 	report(t, s, "## Decisions for the user\n1. Keep the CSV format?\n   1. yes\n   2. no\n2. Which compression?\n   1. gzip\n   2. zstd\n")
 	var open, dropped []Todo
 	for _, it := range activeItems(s) {
@@ -378,7 +378,7 @@ func TestReportAbsorbsSelfFiledItems(t *testing.T) {
 			dropped = append(dropped, it)
 		}
 	}
-	if len(open) != 2 || len(dropped) != 2 {
+	if len(open) != 2 || len(dropped) != 1 {
 		t.Fatalf("open=%d dropped=%d: %+v", len(open), len(dropped), activeItems(s))
 	}
 	var set Todo

@@ -156,7 +156,7 @@ func TestSetDraftValidatesAndGuardsRevision(t *testing.T) {
 	if w := do(s, "PUT", "/api/todos/"+it.ID+"/draft", agentHdr("w2:p1"), `{}`); w.Code != 403 {
 		t.Fatalf("agent draft = %d", w.Code)
 	}
-	plain := todoOf(t, do(s, "POST", "/api/todos", agentHdr("w2:p1"), `{"question":"plain"}`).Body.Bytes())
+	plain := todoOf(t, do(s, "POST", "/api/todos", agentHdr("w4:p1"), `{"question":"plain"}`).Body.Bytes())
 	if code, m := putDraft(s, plain.ID, `{}`); code != 400 || m["code"] != "not_a_set" {
 		t.Fatalf("plain = %d %v", code, m)
 	}

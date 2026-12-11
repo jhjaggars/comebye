@@ -317,7 +317,7 @@ func TestTodoStructuredAsk(t *testing.T) {
 		t.Fatalf("context = %q\nwant %q", it.Context, want)
 	}
 	// No context of its own: the list alone.
-	w = do(s, "POST", "/api/todos", agentHdr("w2:p1"), `{"question":"pick","options":[{"label":"a"},{"label":"b"}]}`)
+	w = do(s, "POST", "/api/todos", agentHdr("w4:p1"), `{"question":"pick","options":[{"label":"a"},{"label":"b"}]}`)
 	if it := todoOf(t, w.Body.Bytes()); it.Context != "1. **a**\n2. **b**" || it.Recommend != nil {
 		t.Fatalf("bare = %q %v", it.Context, it.Recommend)
 	}
@@ -370,7 +370,7 @@ func TestTodoWarnsAboutJargonButFiles(t *testing.T) {
 			t.Errorf("warning lacks %q: %s", want, w.Body)
 		}
 	}
-	w = do(s, "POST", "/api/todos", agentHdr("w2:p1"), `{"question":"Delete the old copy?","context":"My worktrees-free plain text"}`)
+	w = do(s, "POST", "/api/todos", agentHdr("w4:p1"), `{"question":"Delete the old copy?","context":"My worktrees-free plain text"}`)
 	if w.Code != 201 || strings.Contains(w.Body.String(), `"warning"`) {
 		t.Errorf("plain text warned: %d %s", w.Code, w.Body)
 	}

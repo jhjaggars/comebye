@@ -79,8 +79,12 @@ func stopReminder(in stopInput) string {
 	}
 	var b strings.Builder
 	n := len(ex.Items)
-	fmt.Fprintf(&b, "Comebye: your last message leaves %d question%s for the user, and this turn did not run `comebye todo add`. A question left only in the chat pane is easily missed. ", n, map[bool]string{true: "", false: "s"}[n == 1])
-	b.WriteString("File each one now, one item per question, in plain words (it is read cold on a phone: no worktree, ledger, teardown or handoff), one that stands alone: `comebye todo add \"<question>\" --kind decision --waiting \"$me\" --option \"label|detail\" ... --recommend N --context -` (the choices as --option, your pick as --recommend; $me is your agent id from `comebye whoami --json`). Then stop. This reminder comes once; do not repeat the questions in chat.\n\nWhat I found:\n")
+	fmt.Fprintf(&b, "Comebye: your last message leaves %d question%s for the user, and this turn filed no to-do (`comebye todo add`, or `comebye todo set create` for two or more). A question left only in the chat pane is easily missed. ", n, map[bool]string{true: "", false: "s"}[n == 1])
+	if n == 1 {
+		b.WriteString("File it now, in plain words (it is read cold on a phone: no worktree, ledger, teardown or handoff), one that stands alone: `comebye todo add \"<question>\" --kind decision --waiting \"$me\" --option \"label|detail\" ... --recommend N --context -` (the choices as --option, your pick as --recommend; $me is your agent id from `comebye whoami --json`). Then stop. This reminder comes once; do not repeat the question in chat.\n\nWhat I found:\n")
+	} else {
+		b.WriteString("File them now as ONE decision set, not one item per question: `comebye todo set create --from -` with JSON on stdin (`comebye todo set create --help` shows it): a question for the set, then one decision per question, in plain words (it is read cold on a phone: no worktree, ledger, teardown or handoff), each with its choices as options and your pick as recommend. Then stop. This reminder comes once; do not repeat the questions in chat.\n\nWhat I found:\n")
+	}
 	for i, it := range ex.Items {
 		fmt.Fprintf(&b, "%d. %s", i+1, it.Question)
 		if len(it.Options) > 0 {
@@ -99,7 +103,9 @@ func stopReminder(in stopInput) string {
 // real user message) ran a Bash call with `comebye todo add`. A transcript
 // it cannot read says no, so the reminder errs towards being given.
 func filedInTurn(path string) bool {
-	return turnRan(path, func(cmd string) bool { return strings.Contains(cmd, "comebye todo add") })
+	return turnRan(path, func(cmd string) bool {
+		return strings.Contains(cmd, "comebye todo add") || strings.Contains(cmd, "comebye todo set create") || strings.Contains(cmd, "comebye todo set add")
+	})
 }
 
 // reportedDecisions reports that the current turn ran `comebye report` whose

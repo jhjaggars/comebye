@@ -105,7 +105,7 @@ func TestWaitingOnAnotherAgentIsLimited(t *testing.T) {
 	if code := file(agentHdr("w2:p1"), "desk/w2:p1"); code != http.StatusCreated {
 		t.Errorf("worker naming itself = %d", code)
 	}
-	if code := do(s, "POST", "/api/todos", agentHdr("w2:p1"), `{"question":"Which key?","kind":"decision","waiting":"desk/w1:p1"}`).Code; code != http.StatusCreated {
+	if code := do(s, "POST", "/api/todos", agentHdr("w4:p1"), `{"question":"Which key?","kind":"decision","waiting":"desk/w1:p1"}`).Code; code != http.StatusCreated {
 		t.Errorf("worker naming the coordinator = %d", code)
 	}
 	// The coordinator and the user may name anyone.

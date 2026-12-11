@@ -44,10 +44,23 @@ func TestStopHookRemindsOnce(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil || got.Decision != "block" {
 		t.Fatalf("out = %q", out)
 	}
-	for _, want := range []string{"2 questions", "Keep the CSV format?", "comebye todo add", "gzip | zstd"} {
+	for _, want := range []string{"2 questions", "Keep the CSV format?", "ONE decision set", "comebye todo set create --from -", "gzip | zstd"} {
 		if !strings.Contains(got.Reason, want) {
 			t.Errorf("reason lacks %q:\n%s", want, got.Reason)
 		}
+	}
+	if strings.Contains(got.Reason, `comebye todo add \"<question>\"`) {
+		t.Errorf("two questions are told to file loose items:\n%s", got.Reason)
+	}
+	// One question is one item.
+	one := runStop(t, map[string]any{"last_assistant_message": "Built it.\n\nShould I keep the CSV format?", "transcript_path": tr})
+	if !strings.Contains(one, `comebye todo add`) || strings.Contains(one, "set create --from -") {
+		t.Errorf("one question: %s", one)
+	}
+	// A set filed in the turn counts as filing.
+	trSet := writeTranscript(t, rowPrompt, strings.Replace(rowAdd, `todo add \"q?\" --kind decision`, "todo set create --from set.json", 1), rowResult)
+	if out := runStop(t, map[string]any{"last_assistant_message": hookAsk, "transcript_path": trSet}); out != "" {
+		t.Errorf("set filed in the turn: %q", out)
 	}
 	// The Stop that follows the reminder comes with stop_hook_active: silence.
 	if out := runStop(t, map[string]any{"stop_hook_active": true, "last_assistant_message": hookAsk, "transcript_path": tr}); out != "" {
