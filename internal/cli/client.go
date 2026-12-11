@@ -555,6 +555,7 @@ type apiEntry struct {
 		Dirty    bool   `json:"dirty"`
 		Unmerged int    `json:"unmerged_commits"`
 		BaseUsed string `json:"base_used"`
+		Own      *int   `json:"own_commits"`
 	} `json:"checks"`
 }
 

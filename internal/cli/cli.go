@@ -940,6 +940,9 @@ func printLedger(e *Env, o *outOpts, lg *ledgerResp, entries []apiEntry, total s
 			if en.Checks.Unmerged > 0 {
 				notes = append(notes, fmt.Sprintf("not merged: %d commits not in %s", en.Checks.Unmerged, dash(en.Checks.BaseUsed)))
 			}
+			if en.Checks.Unmerged == 0 && en.Checks.Own != nil && *en.Checks.Own == 0 {
+				notes = append(notes, "no commits of its own: follows the idle clock")
+			}
 		}
 		if a := en.Approval; a != nil {
 			notes = append(notes, "landing approved by "+dash(a.By)+": "+dash(a.Note))
@@ -2652,17 +2655,25 @@ func cmdSweep(e *Env, args []string) error {
 	section("Gone: nothing left to lose or check ("+sweepGroupNote(true, r.DryRun, "")+")", r.Gone)
 	// Held workers are listed with what holds them (a to-do waiting on it, a
 	// cron, a loop, …: the hub's hold set); the rest of the skipped are counted.
-	var held []apiSweepItem
+	// So is a branch with no commits of its own (issue #154): it is not
+	// merged work, and the user should see why it was not marked.
+	var held, empty []apiSweepItem
 	other := 0
 	for _, it := range r.Skipped {
-		if strings.HasPrefix(it.Reason, "held: ") {
+		switch {
+		case strings.HasPrefix(it.Reason, "held: "):
 			held = append(held, it)
-		} else {
+		case strings.HasPrefix(it.Reason, "no commits of its own"):
+			empty = append(empty, it)
+		default:
 			other++
 		}
 	}
 	if len(held) > 0 {
 		section("Skipped, held (not marked)", held)
+	}
+	if len(empty) > 0 {
+		section("Skipped, no commits of its own (not marked)", empty)
 	}
 	fmt.Fprintf(e.Stdout, "Skipped: %d\n", other)
 	if r.Notified != "" {

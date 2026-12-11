@@ -439,6 +439,12 @@ func TestPromptMarkBrief(t *testing.T) {
 		t.Fatalf("sweep, held: %d %s %s", code, out, errb)
 	}
 	out.Reset()
+	// So is a branch with no commits of its own (issue #154).
+	f.answers["POST /api/sweep"] = answer{body: `{"dry_run":false,"ready":[],"needs_look":[],"delivered":[],"gone":[],"skipped":[{"id":"lab/w8:p1","name":"empty","branch":"fix/x","reason":"no commits of its own: follows the idle clock"}]}`}
+	if code := run(e, "sweep"); code != 0 || !strings.Contains(out.String(), "Skipped, no commits of its own (not marked) (1)\n  lab/w8:p1  empty  fix/x\n    no commits of its own: follows the idle clock\nSkipped: 0\n") {
+		t.Fatalf("sweep, empty: %d %s %s", code, out, errb)
+	}
+	out.Reset()
 
 	f.answers["POST /api/marks"] = answer{body: `{"mark":{}}`}
 	if code := run(e, "mark", "w2:p1", "--reason", "merged"); code != 0 {
