@@ -18,6 +18,10 @@
  * Desktop: a split beside the chat (drag the divider; D toggles it);
  * phone: a bottom sheet with Doc, Diff, Status, Pages and Settings tabs; the
  * tab strip scrolls sideways inside itself, the × stays outside it.
+ * Plan (#151) is a sixth tab, there only while the agent is a plan's planner or
+ * shepherd (app.js's plansOfAgent, by its handoff id): app.js's planFocusDraw
+ * draws the plan's header, Page, Decide and Slices into the body. #/plan/<id>
+ * opens it (besideNext with the plan's id).
  *
  * Uses app.js's globals: $, esc, escAttr, api, agentById, agentPath, state,
  * toast, renderMarkdown. Everything from the host is untrusted text: it goes
@@ -33,7 +37,7 @@
   // The Doc panel renders Markdown up to the host's own 1 MB cap (chat bubbles stop at MD_MAX_CHARS).
   const DOC_MD_MAX = 1100000;
   const reduced = () => matchMedia("(prefers-reduced-motion:reduce)").matches;
-  const TABS = ["doc", "diff", "status", "pages", "settings"];
+  const TABS = ["doc", "diff", "status", "pages", "settings", "plan"];
   // The Pages tab reads the hub's Pages list as often as the Pages screen does (every 20 s; faster in test mode).
   const PAGES_MS = 20000;
 
@@ -41,7 +45,8 @@
     id: null,          // the selected agent's id
     open: false,
     tab: "doc",
-    want: null,        // {id, tab}: open on this tab when this agent comes up next (Settings' "Beside <agent>'s chat")
+    want: null,        // {id, tab, plan}: open on this tab when this agent comes up next (Settings' "Beside <agent>'s chat", #/plan/<id>)
+    plan: null,        // the plan id the Plan tab shows (null: the agent's newest)
     timer: null,
     es: null,          // EventSource of live pushes (panel/events)
     esKey: "",
@@ -91,7 +96,7 @@
     if (!det || $("sp")) return;
     const btn = document.createElement("button");
     btn.id = "sp-btn"; btn.type = "button"; btn.className = "more"; btn.setAttribute("aria-pressed", "false");
-    btn.setAttribute("aria-label", "Side panel: document, diff, status, pages and settings"); btn.title = "Document, diff, status, pages and settings (D)";
+    btn.setAttribute("aria-label", "Side panel: document, diff, status, pages, settings and plan"); btn.title = "Document, diff, status, pages, settings and plan (D)";
     btn.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M14 4v16" stroke="currentColor" stroke-width="2"/></svg>';
     $("d-refresh").before(btn);
     const sp = document.createElement("aside");
@@ -104,6 +109,7 @@
         <button type="button" class="sp-tab" role="tab" id="sp-tab-status" data-tab="status">Status</button>
         <button type="button" class="sp-tab" role="tab" id="sp-tab-pages" data-tab="pages">Pages<span class="sp-badge" id="sp-pgn" hidden></span></button>
         <button type="button" class="sp-tab" role="tab" id="sp-tab-settings" data-tab="settings">Settings</button>
+        <button type="button" class="sp-tab" role="tab" id="sp-tab-plan" data-tab="plan" hidden>Plan</button>
         </div>
         <button type="button" class="sp-x" aria-label="Close the panel">&times;</button>
       </div>
@@ -116,7 +122,8 @@
     sp.querySelector(".sp-tl").addEventListener("keydown", (e) => {
       if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
       e.preventDefault();
-      setTab(TABS[(TABS.indexOf(st.tab) + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length]);
+      const tabs = shownTabs();
+      setTab(tabs[(tabs.indexOf(st.tab) + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]);
       $("sp-tab-" + st.tab).focus({ preventScroll: true });
       reveal();
     });
@@ -186,8 +193,9 @@
     if (st.open) tick(true); else stop();
   }
   // show: open the panel on one tab (the command palette's "Status beside the chat").
-  function show(t) {
+  function show(t, plan) {
     if (!st.id || !TABS.includes(t)) return;
+    if (plan) st.plan = plan;
     st.tab = t;
     remember({ tab: t });
     toggle(true);
@@ -195,8 +203,8 @@
   // besideNext: the next time agent id is shown, open the panel on tab t and focus that tab. The Settings screen's
   // "Beside <agent>'s chat" calls it just before it goes to the agent's route (the agent opens when route() runs, which a
   // view transition may defer). Showing any other agent first drops it.
-  function besideNext(id, t) {
-    st.want = id && TABS.includes(t) ? { id, tab: t } : null;
+  function besideNext(id, t, plan) {
+    st.want = id && TABS.includes(t) ? { id, tab: t, plan: plan || null } : null;
   }
   function setTab(t) {
     if (t === st.tab) return;
@@ -205,8 +213,28 @@
     sync();
     tick(true);
   }
+  // ---- the Plan tab: shown only while this agent is a plan's planner or shepherd ----
+  function plans() { return st.id && window.plansOfAgent ? window.plansOfAgent(st.id) : []; }
+  function planId() {
+    const ps = plans();
+    const p = ps.find((x) => x.plan.id === st.plan) || ps[0];
+    return p ? p.plan.id : null;
+  }
+  // Until the ledger is read the tab is not known either way: a remembered Plan tab waits for it rather than falling back.
+  const ledgerKnown = () => ledger.on === true || ledger.on === false;
+  function shownTabs() { return TABS.filter((t) => t !== "plan" || !!planId()); }
+  function syncPlanTab() {
+    const b = $("sp-tab-plan");
+    if (!b) return;
+    const has = !!planId();
+    b.hidden = !has;
+    if (!has && st.tab === "plan" && ledgerKnown()) { st.tab = "doc"; return true; }
+    return false;
+  }
+
   function sync() {
     const det = $("detail");
+    syncPlanTab();
     det.classList.toggle("sp-open", st.open);
     $("sp-btn").setAttribute("aria-pressed", String(st.open));
     $("sp-btn").hidden = !st.id;
@@ -243,9 +271,11 @@
     // "open" link in Status, j and k), and that agent remembers it. Doc, Diff and Pages are each agent's own and follow
     // that agent's memory.
     const want = id && st.want && st.want.id === id ? st.want.tab : "";
+    const wantPlan = want && st.want.plan;
     if (id) st.want = null;
     const carry = want || (!!id && !!st.id && st.open && (st.tab === "status" || st.tab === "settings") ? st.tab : "");
     st.id = id;
+    st.plan = wantPlan || null;
     Object.assign(st, { pick: null, doc: null, pin: null, pinSeen: "", list: null, docErr: "", diff: null, diffErr: "", closed: new Set(), opened: new Set(), known: new Set(), loaded: new Map(), loading: new Set(), loadErr: new Map() });
     newSources();
     const det = $("detail");
@@ -316,6 +346,7 @@
     if (!st.open || !st.id || document.hidden) return;
     if (st.tab === "status" || st.tab === "settings") return; // drawn by app.js (renderStatus, renderSettings), not polled here
     if (st.tab === "pages") { loadPages(now); return; }
+    if (st.tab === "plan") { loadPages(now && !pgs.loaded); return; } // the Page part's newest version; the ledger and To do are the app's polls
     // With the push stream up, a poll is only a safety net.
     if (!now && st.live && Date.now() - st.fetchedAt < SAFETY_MS) return;
     // A load is in flight. A poll just waits for the next one, but a click (a
@@ -349,6 +380,7 @@
   // app.js's pagesLoad read the list (for the Pages screen, the review split or this tab): draw what changed.
   function pagesChanged() {
     badge();
+    if (st.open && st.tab === "plan" && st.id) { planChanged(); return; }
     if (!st.open || st.tab !== "pages" || !st.id) return;
     renderBar();
     renderBody({ keepScroll: true });
@@ -516,6 +548,9 @@
         const n = pgs.loaded ? mine().length : 0;
         html = `<span class="sp-tot">${n ? `<b>${n} page${n === 1 ? "" : "s"}</b> <span class="muted">this agent published</span>` : `<span class="muted">Pages this agent publishes</span>`}</span>${liveTag(pagesSrc, pgs.err || pgs.pollErr, "live")}`;
       }
+    } else if (st.tab === "plan") {
+      const x = plans().find((y) => y.plan.id === planId());
+      html = `<span class="sp-tot">${x ? `<b>${x.role === "shepherd" ? "Shepherd" : "Planner"}</b> <span class="muted">of this plan: its chat is on the left</span>` : `<span class="muted">The plan this agent works on</span>`}</span>${liveTag(ledgerSrc, "", "live")}`;
     } else if (st.tab === "settings") {
       html = `<span class="sp-tot muted">Settings · saved on this device, passkeys on the hub</span><button type="button" id="sp-sxfull" title="Open Settings on its own screen">Full screen</button>`;
     } else if (st.tab === "status") {
@@ -632,8 +667,17 @@
     const body = $("sp-body");
     if (!body || !st.open) return;
     const top = body.scrollTop;
-    body.classList.toggle("sp-flush", st.tab === "pages" && !!st.pg && pgs.items.some((x) => x.id === st.pg));
+    body.classList.toggle("sp-flush", (st.tab === "pages" && !!st.pg && pgs.items.some((x) => x.id === st.pg)) || st.tab === "plan");
     if (st.tab !== "pages") st.pgKey = "";
+    if (st.tab === "plan") {
+      body._pgl = "";
+      const id = planId();
+      if (id) window.planFocusDraw(body, id, {}, opts.force);
+      else if (body._pfWait !== true || !body.querySelector(".skel, .empty")) { body._pf = null; body._pfWait = true; body.innerHTML = srcWaitHtml(ledgerSrc); }
+      renderBar();
+      return;
+    }
+    body._pfWait = false;
     if (st.tab === "pages") { pagesBody(body, opts, top); renderBar(); return; }
     if (st.tab === "settings") {
       // Made once per showing: app.js binds its handlers on it, resets the screen's state and reads the passkeys (sxPanel).
@@ -1004,9 +1048,19 @@
     if (matchMedia("(max-width:1099px)").matches) toggle(false); // the sheet covers the prompt
   }
 
+  // planChanged: the ledger, To do or the Pages list changed (app.js's planFocusChanged): the tab comes or goes, and the
+  // shown plan is drawn again (force: a click in Decide, which redraws even while a box has the focus).
+  function planChanged(force) {
+    if (!st.id) return;
+    const was = st.tab;
+    const fell = syncPlanTab();
+    if (fell && was === "plan" && st.open) { sync(); tick(true); return; }
+    if (st.open && st.tab === "plan") renderBody({ force });
+  }
   // hubChanged: the live connection came or went (app.js's strip): the bar's "live" follows it.
   const hubChanged = () => { if (st.open && st.id) renderBar(); };
   window.SP = { toggle, show, besideNext, onAgent, isOpen: () => st.open, statusShown: () => st.open && !!st.id && st.tab === "status" && !!$("sp-st"),
-    settingsShown: () => st.open && !!st.id && st.tab === "settings" && !!$("sp-sx"), pagesChanged, pageRefocus, hubChanged };
+    settingsShown: () => st.open && !!st.id && st.tab === "settings" && !!$("sp-sx"), pagesChanged, pageRefocus, hubChanged, planChanged,
+    planShown: () => (st.open && !!st.id && st.tab === "plan" ? planId() : null) };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", inject); else inject();
 })();

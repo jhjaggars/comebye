@@ -1764,13 +1764,13 @@
     .rs-page { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
     .rs-body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
     .rs-side { flex: 0 0 clamp(22rem, 34%, 30rem); min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-left: 1px solid var(--border); }
-    .rs-side > .td-item { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; border: 0; margin: 0; }
-    .rs-side .td-panel { flex: 1 1 0; min-height: 0; padding-bottom: var(--sp-12); }
-    .rs-side .td-dh { display: flex; flex-direction: column; flex: none; gap: var(--sp-6); padding: var(--sp-12) 0 var(--sp-4); }
-    .rs-side .td-form { flex: none; }
-    .rs-side .td-dtitle { font-size: var(--fs-16); }
-    .rs-side .td-strip { display: none; } /* the meta line under the title says who waits and since when */
-    .rs-side .td-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+    :is(.rs-side, .pf-dec) > .td-item { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; border: 0; margin: 0; }
+    :is(.rs-side, .pf-dec) .td-panel { flex: 1 1 0; min-height: 0; padding-bottom: var(--sp-12); }
+    :is(.rs-side, .pf-dec) .td-dh { display: flex; flex-direction: column; flex: none; gap: var(--sp-6); padding: var(--sp-12) 0 var(--sp-4); }
+    :is(.rs-side, .pf-dec) .td-form { flex: none; }
+    :is(.rs-side, .pf-dec) .td-dtitle { font-size: var(--fs-16); }
+    :is(.rs-side, .pf-dec) .td-strip { display: none; } /* the meta line under the title says who waits and since when */
+    :is(.rs-side, .pf-dec) .td-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
     .rs-notes { margin: var(--sp-8) 0; padding: var(--sp-6) var(--sp-10); border-radius: var(--r-8); background: var(--chip-blue); color: var(--blue); font-size: var(--fs-13); }
     .rs-notes[hidden] { display: none; }
     @media (max-width: 1099px) {
@@ -2320,7 +2320,7 @@
         border-left: 1px solid var(--border);
       }
       .screen header, #review header { padding-left: var(--sp-20); min-height: calc(var(--hit-48) + var(--sp-8)); }
-      #recall #rc-back, #review #rv-close, #pr-back, #us-back, #sx-back, #ar-back, #pages:not(.in-page) #pgs-back { display: none; }
+      #recall #rc-back, #review #rv-close, #pr-back, #us-back, #sx-back, #ar-back, #pf-back, #pages:not(.in-page) #pgs-back { display: none; }
       #recall #rc-form, #recall.in-session #rc-form { display: block; flex: 1 1 280px; order: 0; max-width: 640px; }
       #recall .rc-list { flex: 0 0 clamp(320px, 40%, 460px); display: block !important; border-right: 1px solid var(--border); }
       #recall .rc-session { display: block !important; }
@@ -2913,6 +2913,7 @@
     #us-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-12) max(var(--sp-12), env(safe-area-inset-right, 0px)) calc(var(--sp-24) + var(--safe-bottom)) max(var(--sp-12), env(safe-area-inset-left, 0px)); }
     /* Archived: finished work put away (#/archived). A screen of its own, like Settings; its rows are .rv-item cards. */
     #ar-back { margin: -10px 0 -10px -10px; color: var(--text); }
+    #pf-back { margin: -10px 0 -10px -10px; color: var(--text); }
     #ar-body:focus { outline: 0; }
     #ar-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-12) max(var(--sp-12), env(safe-area-inset-right, 0px)) calc(var(--sp-24) + var(--safe-bottom)) max(var(--sp-12), env(safe-area-inset-left, 0px)); }
     .ar-wrap { max-width: 900px; margin: 0; display: flex; flex-direction: column; gap: var(--sp-10); min-width: 0; }
@@ -3145,6 +3146,50 @@
     #sp .sp-pgl .pgs-title { font-size: var(--fs-14); }
     #sp .empty code { font: var(--fs-12) var(--ff-code); color: var(--text); }
     #sp .empty b { color: var(--text); }
+    /* The plan focus (#151): app.js's planFocusDraw, in the side panel's Plan tab and the full-screen #/plan/<id>. A header
+       (title, the phase stepper, links), part tabs, then one part edge to edge: the Page frame, the set's panel (the split
+       review mode's side, above) or the members (the plan card's rows). */
+    .pf { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+    .pf-hd { flex: none; display: flex; flex-direction: column; gap: var(--sp-8); padding: var(--sp-10) var(--sp-14) 0; border-bottom: 1px solid var(--border); min-width: 0; }
+    .pf-hd:empty { display: none; }
+    .pf-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-4) var(--sp-8); min-width: 0; }
+    .pf-title { margin: 0; min-width: 0; font-size: var(--fs-16); font-weight: 650; overflow-wrap: anywhere; }
+    .pf-who { font-size: var(--fs-12); color: var(--muted); }
+    .pf-steps { display: flex; gap: var(--sp-4); margin: 0; padding: 0; list-style: none; font-size: var(--fs-12); color: var(--muted); }
+    .pf-steps li { flex: 1 1 0; min-width: 0; position: relative; padding-top: var(--sp-8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pf-steps li::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 4px; border-radius: var(--r-pill); background: var(--border); }
+    .pf-steps li.past::before { background: color-mix(in srgb, var(--blue) 50%, var(--border)); }
+    .pf-steps li.cur { color: var(--text); font-weight: 650; }
+    .pf-steps li.cur::before { background: var(--blue); }
+    .pf-steps li.cur.partial { color: var(--orange); }
+    .pf-steps li.cur.partial::before { background: var(--orange); }
+    .pf-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-14); font-size: var(--fs-13); min-width: 0; }
+    .pf-l { display: inline-flex; align-items: center; min-height: var(--hit-32); color: var(--blue); font-weight: 600; text-decoration: none; }
+    .pf-l.pf-id { color: var(--muted); font-weight: 400; gap: var(--sp-4); }
+    .pf-l.pf-id code { font: var(--fs-12) var(--ff-code); color: var(--text); }
+    @media (hover: hover) { .pf-l:hover { text-decoration: underline; } }
+    .pf-gone { padding: var(--sp-8) var(--sp-10); border-radius: var(--r-8); background: var(--chip-yellow); color: var(--text); font-size: var(--fs-13); line-height: 1.45; }
+    .pf-gone a { color: var(--blue); font-weight: 600; }
+    .pf-tabs { display: flex; gap: var(--sp-2); margin: 0 calc(-1 * var(--sp-6)); }
+    .pf-tabs button { display: inline-flex; align-items: center; gap: var(--sp-6); font: inherit; font-size: var(--fs-13); font-weight: 600; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; padding: var(--sp-8) var(--sp-10); min-height: var(--hit-44); cursor: pointer; }
+    .pf-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--blue); }
+    .pf-tabs button:focus-visible { outline-offset: -2px; }
+    .pf-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); }
+    .pf-n { font-size: var(--fs-11); padding: 1px var(--sp-6); border-radius: var(--r-10); background: var(--panel2); color: var(--muted); }
+    .pf-part { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+    .pf-part > .empty, .pf-part > .src-wait { padding: var(--sp-20) var(--sp-14); overflow: auto; }
+    .pf-part[data-part="slices"] { overflow: auto; overscroll-behavior: contain; }
+    .pf-sl { padding: var(--sp-8) var(--sp-14) var(--sp-24); }
+    .pf-pgbar { flex: none; display: flex; align-items: center; gap: var(--sp-8); padding: var(--sp-4) var(--sp-14); border-bottom: 1px solid var(--border); font-size: var(--fs-12); min-width: 0; min-height: var(--hit-44); }
+    .pf-pgt { flex: 1 1 0; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pf-pgbar .pgs-pill { flex: none; color: var(--text); }
+    .pf-reload { flex: none; font: inherit; font-size: var(--fs-12); font-weight: 600; min-height: var(--hit-36); padding: 0 var(--sp-10); border-radius: var(--r-8); border: 1px solid var(--blue); background: var(--chip-blue); color: var(--blue); cursor: pointer; }
+    .pf-pgfull { flex: none; color: var(--blue); font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; min-height: var(--hit-36); }
+    .pf-pgv { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
+    .pf-pgv .pgs-tray { left: 0; top: auto; width: auto; max-height: 40%; border-left: 0; border-top: 1px solid var(--border); box-shadow: 0 -4px 14px var(--sh-md); }
+    .pf-dec { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; padding: 0 var(--sp-14); }
+    #pf-body { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; outline: none; padding-bottom: var(--safe-bottom, 0px); }
+    #planf header h1 { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #sp-grip { display: none; }
     @media (min-width: 1100px) {
       body.has-detail #detail.sp-open { display: grid !important; grid-template-columns: minmax(0, 1fr) var(--sp-w, 44%); grid-template-rows: auto minmax(0, 1fr); }
@@ -3563,6 +3608,15 @@
       <button type="button" class="btn sm" id="sx-beside" hidden><span>Beside </span><span id="sx-beside-name"></span><span>'s chat</span></button>
     </header>
     <div id="sx-body" tabindex="-1"><div class="sx-wrap" id="sx-view" aria-live="polite"></div></div>
+  </div>
+
+  <!-- A plan, full screen (#/plan/<id> when the plan's agent is gone; app.js's planFocusDraw) -->
+  <div id="planf" class="screen" hidden role="region" aria-label="Plan">
+    <header>
+      <button type="button" class="bell" id="pf-back" aria-label="Back"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <h1 id="pf-h1">Plan</h1>
+    </header>
+    <div id="pf-body" tabindex="-1"></div>
   </div>
 
   <!-- Archived: finished work put away (#/archived) -->

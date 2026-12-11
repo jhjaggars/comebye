@@ -2951,6 +2951,7 @@ function setLedger(d) {
   ledger.roles = new Map(d.roles && typeof d.roles === "object" ? Object.entries(d.roles) : []);
   ledger.scopesOn = !!d.scopes_on;
   ledgerOpt.each((e) => e.apply());
+  planFocusChanged();
 }
 
 // redrawMarks repaints what a mark or role change shows.
@@ -3389,6 +3390,266 @@ function initPlans() {
     const id = b.dataset.plan;
     if (planOpen.has(id)) planOpen.delete(id); else planOpen.add(id);
     renderPlans();
+  });
+}
+
+
+/* ---------- the plan focus (#151 slice 3): the Plan tab beside a planner's or shepherd's chat, and #/plan/<id> ---------- */
+//
+// One plan in one view: a header (the title, a stepper of the hub's phase, links to the plan's Page, its set, its issue
+// and its id), then three parts: Page (the plan's newest Page in the Pages frame, with "vN is out · reload"), Decide (the
+// open set's panel, the split review mode's todoItemHtml(asPanel)) and Slices (the members, as on the plan card). It is
+// drawn by planFocusDraw into a host: the side panel's body (sidepanel.js, the Plan tab) or the full-screen #planf, which
+// #/plan/<id> opens when the plan's current agent is gone. An agent is a plan's planner or shepherd by its handoff id
+// (its active ledger entry), never by its pane.
+const PLAN_PHASES = ["drafting", "deciding", "building", "done"];
+const pfPart = new Map();     // plan id -> the part the user picked (none: the phase picks)
+const pfFetched = new Map();  // set id -> the item, read once when it is not on the To do list any more
+const plf = { id: "", mode: "", timer: null }; // the full-screen view: mode "wait" (the ledger or the agents not read yet) or "gone"
+
+function planById(id) { return (ledger.plans || []).find((p) => p && p.id === id) || null; }
+function planEntry(id) { return id ? (ledger.entries || []).find((e) => e && e.id === id) || null : null; }
+// planPhase: the hub's phase; an older hub has none, so the state stands in.
+function planPhase(p) { return p.phase || (p.state && p.state !== "open" ? p.state : p.size ? "building" : "drafting"); }
+// The plans agent id is the planner or the shepherd of, newest first, with the role. Matched on the handoff id of its
+// active ledger entry: a pane a new agent took over is not the plan's.
+function plansOfAgent(id) {
+  const e = id && ledger.byAgent.get(id);
+  if (!e || ledger.on !== true) return [];
+  const out = [];
+  for (const p of ledger.plans || []) {
+    if (!p) continue;
+    if (p.shepherd && p.shepherd === e.id) out.push({ plan: p, role: "shepherd" });
+    else if (p.planner && p.planner === e.id) out.push({ plan: p, role: "planner" });
+  }
+  const open = (x) => (x.plan.state === "open" ? 1 : 0);
+  return out.sort((a, b) => open(b) - open(a) || String(b.plan.created_at).localeCompare(String(a.plan.created_at)));
+}
+// planCurrent: whose chat the plan is: the shepherd's once it is building (when it has one), the planner's before.
+function planCurrent(p) {
+  const ph = planPhase(p);
+  const role = p.shepherd && (ph === "building" || ph === "done" || ph === "partial") ? "shepherd" : "planner";
+  const handoff = role === "shepherd" ? p.shepherd : p.planner || "";
+  const e = planEntry(handoff);
+  const a = e && e.agent_id && ACTIVE_ENTRY.has(e.status) ? agentById(e.agent_id) : null;
+  return { role, handoff, entry: e, agent: a || null, name: (e && (e.agent_name || e.branch)) || (a && a.name) || "" };
+}
+function planDefaultPart(p) {
+  const ph = planPhase(p);
+  return ph === "drafting" ? "page" : ph === "deciding" ? "decide" : "slices";
+}
+// planSetItem: the set the Decide part shows: the newest open one, else the newest the app can read.
+function planSetItem(p) {
+  const ids = (p.sets || []).slice().reverse();
+  const items = ids.map((id) => todos.items.find((t) => t.id === id) || pfFetched.get(id)).filter(Boolean);
+  const newest = ids[0];
+  if (newest && todos.on === true && !items.some((t) => t.id === newest) && !pfFetched.has(newest)) {
+    pfFetched.set(newest, null);
+    api("/api/todos/" + encodeURIComponent(newest)).then((j) => { if (j && j.todo) { pfFetched.set(newest, j.todo); planFocusChanged(); } }, () => {});
+  }
+  return items.find((t) => t.state === "open") || items[0] || null;
+}
+const planIssueLabel = (u) => { const m = /\/(?:issues|pull)\/(\d+)/.exec(u || ""); return m ? "Issue #" + m[1] : "Issue"; };
+
+function planHeadHtml(p, part, ctx) {
+  const ph = planPhase(p), partial = ph === "partial";
+  const cur = partial ? 3 : Math.max(0, PLAN_PHASES.indexOf(ph));
+  const labels = ["Drafting", "Deciding", "Building", partial ? "Needs a look" : "Done"];
+  const steps = labels.map((l, i) => `<li class="${i < cur ? "past" : i === cur ? "cur" : ""}${i === 3 && partial ? " partial" : ""}"${i === cur ? ' aria-current="step"' : ""}>${esc(l)}</li>`).join("");
+  const pg = p.page && pgs.items.find((x) => x.id === p.page);
+  const set = (p.sets || [])[p.sets ? p.sets.length - 1 : 0];
+  const links = [
+    p.page ? `<a class="pf-l" href="${escAttr(pageHash(p.page))}" title="Open the plan's Page on the Pages screen">${esc(pg ? "Page v" + pg.version : "Page")}</a>` : "",
+    set ? `<a class="pf-l" href="/#/todo/${escAttr(set)}" title="The plan's decision set in To do">Set</a>` : "",
+    /^https?:\/\//i.test(p.issue || "") ? `<a class="pf-l" href="${escAttr(p.issue)}" target="_blank" rel="noopener noreferrer" title="${escAttr(p.issue)}">${esc(planIssueLabel(p.issue))} ↗</a>` : "",
+    `<a class="pf-l pf-id" href="#/plan/${escAttr(p.id)}" title="This plan's link">plan <code>${esc(p.id)}</code></a>`,
+  ].filter(Boolean).join("");
+  const set0 = planSetItem(p);
+  const open = set0 && set0.state === "open" && !set0.set?.submitted_at;
+  const nm = (p.members || []).length;
+  const tab = (k, l, extra) => `<button type="button" role="tab" data-pf-part="${k}" aria-selected="${part === k}" tabindex="${part === k ? 0 : -1}">${esc(l)}${extra || ""}</button>`;
+  return `<div class="pf-top"><h2 class="pf-title">${esc(p.title || p.id)}</h2>${ctx.who ? `<span class="pf-who">${esc(ctx.who)}</span>` : ""}</div>
+    <ol class="pf-steps" aria-label="Phase">${steps}</ol>
+    <div class="pf-links">${links}</div>
+    ${ctx.gone ? `<div class="pf-gone" role="note">${ctx.gone}</div>` : ""}
+    <div class="pf-tabs" role="tablist" aria-label="Plan">${tab("page", "Page")}${tab("decide", "Decide", open ? '<span class="pf-dot" aria-label="(open)"></span>' : "")}${tab("slices", "Slices", nm ? `<span class="pf-n">${nm}</span>` : "")}</div>`;
+}
+
+function planPagePart(box, p, s) {
+  const pg = p.page && pgs.items.find((x) => x.id === p.page);
+  if (pg) {
+    const ver = s.ver && s.ver <= pg.version ? s.ver : pg.version, key = pg.id + "/" + ver;
+    s.ver = ver;
+    if (s.frameKey !== key || !box.querySelector("iframe.pgs-frame")) {
+      s.frameKey = key; box._html = "";
+      box.innerHTML = `<div class="pf-pgbar"></div><div class="pf-pgv"><div class="pgs-sel" id="pgs-sel" hidden></div><div class="pgs-body">${pageFrameHtml(pg, ver)}<aside class="pgs-tray" id="pgs-tray" aria-label="Comments" hidden></aside></div></div>`;
+      pageFrameWire(box);
+      pgcOpen(pg, ver);
+      if (ver === pg.version) pgsMarkOpened(pg);
+    }
+    patchHTML(box.querySelector(".pf-pgbar"), `<span class="pf-pgt" title="${escAttr(pg.title || pg.id)}">${esc(pg.title || pg.id)}</span>` +
+      (ver < pg.version ? `<button type="button" class="pf-reload" title="Show the newest version">v${pg.version} is out · reload</button>` : `<span class="pgs-pill cur pf-ver">v${ver}</span>`) +
+      `<a class="pf-pgfull" href="${escAttr(pageHash(pg.id, ver < pg.version ? ver : 0))}" title="Open this Page on the Pages screen">Full screen</a>`);
+    return;
+  }
+  s.frameKey = ""; s.ver = 0;
+  const html = pgs.err ? `<div class="empty" role="status">${esc(pgs.err)}</div>`
+    : !pgs.loaded ? srcWaitHtml(pagesSrc)
+    : !p.page ? `<div class="empty" role="status"><b>No Page yet.</b><br>The planner's first <code>comebye publish</code> becomes the plan's Page.</div>`
+    : `<div class="empty" role="status"><b>The plan's Page is not on this hub's list.</b><br>It may have been deleted.</div>`;
+  if (box._html !== html) { box._html = html; box.innerHTML = html; }
+  if (!pgs.loaded && !pgs.err && !srcDown(pagesSrc) && !s.pgLoading) { s.pgLoading = true; pagesLoad().finally(() => { s.pgLoading = false; }); }
+}
+
+function planDecidePart(box, p, s, force) {
+  const t = planSetItem(p);
+  if (!t) {
+    s.sig = "";
+    const id = (p.sets || [])[(p.sets || []).length - 1];
+    const html = todos.on !== true ? srcWaitHtml(todosSrc)
+      : !id ? `<div class="empty" role="status"><b>No decision set yet.</b><br>When the planner files one with <code>comebye todo set create</code> naming this plan, it opens here.</div>`
+      : `<div class="empty" role="status">Reading the set… <a href="/#/todo/${escAttr(id)}">Open it in To do</a></div>`;
+    if (box._html !== html) { box._html = html; box.innerHTML = html; }
+    return;
+  }
+  if (!box.querySelector(":scope > .pf-dec")) { box._html = ""; box.innerHTML = `<div class="pf-dec"></div>`; s.sig = ""; }
+  const side = box.firstElementChild;
+  const ae = document.activeElement;
+  const typing = side.contains(ae) && /^(TEXTAREA|INPUT)$/.test(ae.tagName);
+  const sig = JSON.stringify([t, todoDraft(t.id), todos.pend.busy(t.id), todos.setBusy.has(t.id), todos.setStep.get(t.id), [...todos.setOther], pgsScheme(), srcStale(todosSrc)]);
+  if (force === true || (sig !== s.sig && !typing)) { s.sig = sig; todoPaint(side, todoItemHtml(t, "pf", true)); }
+}
+
+function planSlicesPart(box, p) {
+  const ms = p.members || [];
+  const html = ms.length
+    ? `<div class="pf-sl"><div class="plan-meta">${p.done} of ${p.size || ms.length} finished</div><ul class="plan-members">${ms.map((m) => planMemberHtml(m, p, true)).join("")}</ul></div>`
+    : `<div class="empty" role="status"><b>No slices yet.</b><br>The plan's workers show up here once its set is accepted.</div>`;
+  if (box._html !== html) { box._html = html; patchHTML(box, html); }
+}
+
+// planFocusDraw draws plan id into host (made once, then patched: the Page frame and a typed answer stay). ctx: who (a line
+// under the title), gone (HTML: the agent has gone, with its transcript).
+function planFocusDraw(host, id, ctx = {}, force) {
+  if (!host) return;
+  let s = host._pf;
+  if (!s || s.id !== id || !host.querySelector(":scope > .pf")) {
+    s = host._pf = { id, part: "", frameKey: "", ver: 0, sig: "" };
+    host.innerHTML = `<div class="pf" data-plan="${escAttr(id)}"><div class="pf-hd"></div><div class="pf-part"></div></div>`;
+  }
+  host._pfCtx = ctx;
+  if (!host._pfBound) { host._pfBound = true; planFocusBind(host); }
+  const p = planById(id);
+  const box = host.querySelector(".pf-part");
+  if (!p) {
+    host.querySelector(".pf-hd").replaceChildren();
+    const html = ledger.on !== true ? srcWaitHtml(ledgerSrc) : `<div class="empty" role="status"><b>No plan ${esc(id)} here.</b><br>It may have been cleared, or it is on another hub.</div>`;
+    if (box._html !== html) { box._html = html; box.innerHTML = html; s.part = ""; }
+    return;
+  }
+  const part = pfPart.get(id) || planDefaultPart(p);
+  patchHTML(host.querySelector(".pf-hd"), planHeadHtml(p, part, ctx));
+  if (s.part !== part) { s.part = part; s.frameKey = ""; s.sig = ""; box._html = ""; box.replaceChildren(); box.dataset.part = part; }
+  if (part === "page") planPagePart(box, p, s);
+  else if (part === "decide") planDecidePart(box, p, s, force);
+  else planSlicesPart(box, p);
+}
+function planFocusBind(host) {
+  const redraw = () => planFocusDraw(host, host._pf.id, host._pfCtx);
+  host.addEventListener("click", (ev) => {
+    const tb = ev.target.closest("[data-pf-part]");
+    if (tb) { pfPart.set(host._pf.id, tb.dataset.pfPart); redraw(); host.querySelector(`[data-pf-part="${tb.dataset.pfPart}"]`)?.focus({ preventScroll: true }); return; }
+    if (ev.target.closest(".pf-reload")) { host._pf.ver = 0; redraw(); return; }
+    if (ev.target.closest(".pf-dec")) onTodoClick(ev);
+  });
+  // The part tabs answer the arrows as a tab strip does.
+  host.addEventListener("keydown", (ev) => {
+    const tb = ev.target.closest && ev.target.closest("[data-pf-part]");
+    if (!tb || (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft")) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const ks = ["page", "decide", "slices"], k = ks[(ks.indexOf(tb.dataset.pfPart) + (ev.key === "ArrowRight" ? 1 : 2)) % 3];
+    pfPart.set(host._pf.id, k); redraw();
+    host.querySelector(`[data-pf-part="${k}"]`)?.focus({ preventScroll: true });
+  });
+  host.addEventListener("input", (ev) => { if (ev.target.closest(".pf-dec")) onTodoInput(ev); });
+  host.addEventListener("change", (ev) => { if (ev.target.closest(".pf-dec")) onTodoChange(ev); });
+}
+
+// planFocusChanged: the ledger, the To do list or the Pages list changed: the Plan tab and the full-screen view follow,
+// and a #/plan/<id> waiting for them is taken up.
+function planFocusChanged(force) {
+  if (plf.mode === "wait" && parsePlanRoute() !== null) planRouteResolve();
+  if (plf.route) renderPlanScreen(force);
+  if (window.SP && window.SP.planChanged) window.SP.planChanged(force);
+}
+
+// #/plan/<id>: the plan's current agent with the Plan tab open; with that agent gone, the plan full screen, with its
+// transcript. Taken up once the ledger and the agents are read.
+function parsePlanRoute() {
+  const m = location.hash.match(/^#\/plan\/([^/?]+)$/);
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch { return m[1]; }
+}
+function planRouteResolve() {
+  const id = parsePlanRoute();
+  if (id === null) return false;
+  const ready = ledger.on === true && !!agentsSrc.at;
+  if (!ready && ledger.on !== false) { plf.id = id; plf.mode = "wait"; syncScreens(); return true; }
+  const p = ready ? planById(id) : null;
+  const c = p && planCurrent(p);
+  if (c && c.agent) {
+    plf.id = ""; plf.mode = "";
+    const aid = agentId(c.agent);
+    history.replaceState(null, "", agentHash(c.agent));
+    syncScreens();
+    if (window.SP) window.SP.besideNext(aid, "plan", p.id);
+    if (state.selected === aid) { if (window.SP) window.SP.show("plan", p.id); } else openDetail(aid);
+    return true;
+  }
+  // Gone, or no such plan: the full screen says which.
+  plf.id = id; plf.mode = "gone";
+  if (state.selected) closeDetail();
+  if (isDesktop()) setView(null);
+  syncScreens();
+  return true;
+}
+function syncPlanScreen() {
+  const el = $("planf");
+  if (!el) return;
+  const id = parsePlanRoute();
+  if (id === null || id !== plf.id) { plf.id = ""; plf.mode = ""; }
+  const on = !!plf.mode;
+  const was = !el.hidden;
+  plf.route = on;
+  el.hidden = !on;
+  if (!on) {
+    clearInterval(plf.timer); plf.timer = null;
+    if (was) { $("pf-body").replaceChildren(); $("pf-body")._pf = null; }
+    return;
+  }
+  // The Page part reads the Pages list as often as the Pages screen does (a new version offers its reload).
+  if (!plf.timer) plf.timer = setInterval(() => { if (!document.hidden && plf.route && (pgs.loaded || !srcDown(pagesSrc))) pagesLoad(); }, pollMs(20000, 1000));
+  renderPlanScreen();
+  if (!was) ($("pf-back").offsetParent ? $("pf-back") : $("pf-body")).focus({ preventScroll: true });
+}
+function renderPlanScreen(force) {
+  if (!plf.route) return;
+  const p = planById(plf.id), c = p && planCurrent(p);
+  let gone = "";
+  if (plf.mode === "gone" && c) {
+    const who = c.name ? `${c.role === "shepherd" ? "The shepherd" : "The planner"} (${esc(c.name)})` : c.role === "shepherd" ? "The shepherd" : "The planner";
+    gone = c.handoff
+      ? `${who} is no longer running. <a class="pf-tr" href="#/search/for?ledger=${encodeURIComponent(c.handoff)}">Open its transcript</a>`
+      : "No agent is writing this plan yet.";
+  }
+  planFocusDraw($("pf-body"), plf.id, { gone }, force);
+}
+function initPlanScreen() {
+  $("pf-back").addEventListener("click", () => vtLeave(location.pathname + location.search));
+  $("planf").addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape" || anotherLayerOpen() || /^(TEXTAREA|INPUT)$/.test(ev.target.tagName)) return;
+    ev.stopPropagation();
+    vtLeave(location.pathname + location.search);
   });
 }
 
@@ -4392,6 +4653,7 @@ function renderTodos(force) {
     }
   }
   renderSplit(!!force);
+  planFocusChanged(!!force);
   todos.follow = false;
 }
 
@@ -8910,6 +9172,7 @@ const pagesSrc = srcNew("pages", () => pagesLoad(), () => {
   if (pgs.route) renderPages();
   if (window.SP) window.SP.pagesChanged();
   if (rs.el && !rs.el.hidden) renderSplit(true);
+  planFocusChanged();
 }, true);
 async function pagesLoad() {
   srcStart(pagesSrc);
@@ -8930,6 +9193,7 @@ async function pagesLoad() {
   pgs.at = Date.now();
   if (pgs.route) renderPages();
   if (window.SP) window.SP.pagesChanged(); // the Pages tab beside an agent's chat reads the same list
+  planFocusChanged(); // and so do the Plan tab and #/plan/<id>
 }
 
 // The search box's has:script term (also what the Interactive chip toggles): only the pages that run JavaScript.
@@ -9738,7 +10002,8 @@ function syncScreens() {
   syncSettings();
   syncReview();
   syncArchived();
-  document.body.classList.toggle("has-screen", !!(rc.route || pgs.route || prs.route || us.route || sx.route || review.open || arch.route));
+  syncPlanScreen();
+  document.body.classList.toggle("has-screen", !!(rc.route || pgs.route || prs.route || us.route || sx.route || review.open || arch.route || plf.route));
   renderNav();
   ptrSync();
 }
@@ -9930,6 +10195,7 @@ function route() {
   syncFresh();
   syncSwitch();
   syncChatPick();
+  if (planRouteResolve()) return;
   const r = parseRoute();
   if (!r) {
     state.pendingRoute = null;
@@ -9950,6 +10216,7 @@ function route() {
 
 // applyPendingRoute runs after each authoritative agent list.
 function applyPendingRoute() {
+  if (plf.mode === "wait" && parsePlanRoute() !== null) { planRouteResolve(); return; }
   const r = state.pendingRoute;
   if (!r) { openToSomething(); return; }
   const a = routedAgent(r);
@@ -17688,6 +17955,7 @@ window.addEventListener("DOMContentLoaded", () => {
   initStatusScreen();
   initRecall();
   initPlans();
+  initPlanScreen();
   initPages();
   initPeers();
   initUsage();
