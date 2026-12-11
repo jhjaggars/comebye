@@ -58,12 +58,8 @@ func sweepCleanVerdict(it *removal, f autoFacts) (bool, string) {
 		return false, "the mark proposes discarding work"
 	case sessionBusy(it):
 		return false, "the agent is " + string(it.Live.Status)
-	case f.Background > 0:
-		return false, "it has a background task running"
-	case f.TodoWaiting:
-		return false, "a to-do is waiting on it"
-	case f.Queued > 0:
-		return false, "it has queued prompts"
+	case f.Hold != "":
+		return false, f.Hold
 	case it.Live.Present:
 		return autoRemoveVerdict(it, f)
 	case m.Ask != nil && (m.Ask.State == ledger.AskAsking || m.Ask.ReaskedAt != nil || m.Ask.CleaningAt != nil):

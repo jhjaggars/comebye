@@ -30,10 +30,11 @@ import (
 //   - nothing is unpushed, and the worktree has no uncommitted or untracked
 //     files (ignored files do not count);
 //   - the session answered SAFE (not "did not answer", UNSAFE or unchecked);
-//   - no open to-do waits on the agent for an answer (a follow-up to-do is
-//     the user's and stays in their list) and it has no queued prompts;
-//   - it is not a coordinator, and is not working, blocked or running a
-//     background task.
+//   - nothing in the hold set holds it (holds.go): no hub loop, background
+//     task, wakeup or in-session cron, no open to-do or set waiting on it
+//     (a follow-up to-do is the user's and stays in their list), no queued
+//     prompt;
+//   - it is not a coordinator, and is not working or blocked.
 //
 // Anything else stays in the review exactly as before. The removal itself is
 // the ordinary one (removeSession), which keeps the worktree whenever anything
@@ -54,12 +55,10 @@ const (
 
 // autoFacts are what the verdict needs from outside the removal.
 type autoFacts struct {
-	// TodoWaiting: an open to-do waits on the agent for its answer (a
-	// follow-up does not: it is the user's alone). Queued: prompts queued
-	// for it. Background: tasks it runs in the background.
-	TodoWaiting bool
-	Queued      int
-	Background  int
+	// Hold is what the hold set says holds the agent (holds.go: a hub loop,
+	// a background task or wakeup, an in-session cron, a to-do or set
+	// waiting on it, a queued prompt); "" when nothing does.
+	Hold string
 	// AnswerTTL, with Now, makes an old SAFE answer not clean: the session is
 	// asked again instead (autoRemoveOne). Zero turns it off.
 	AnswerTTL time.Duration
@@ -80,12 +79,8 @@ func autoRemoveVerdict(it *removal, f autoFacts) (ok bool, why string) {
 		return false, "the session is not running: there is nothing to keep a record of for a resume"
 	case it.Live.Present && (it.Live.Status == herdr.StatusWorking || it.Live.Status == herdr.StatusBlocked):
 		return false, "the agent is " + string(it.Live.Status)
-	case f.Background > 0:
-		return false, "it has a background task running"
-	case f.TodoWaiting:
-		return false, "a to-do is waiting on it"
-	case f.Queued > 0:
-		return false, "it has queued prompts"
+	case f.Hold != "":
+		return false, f.Hold
 	case m.Discard:
 		return false, "the mark proposes discarding the work"
 	case m.Ask == nil || m.Ask.State != ledger.AskSafe:
@@ -194,24 +189,26 @@ func inBaseHow(c *worktreeChecks) string {
 // agent list's cache, which has nothing until its first read lands.
 func (s *Server) autoFactsOf(ctx context.Context, it *removal) autoFacts {
 	f := autoFacts{AnswerTTL: s.reaskCap, Now: time.Now()}
-	if s.todos != nil {
-		for _, t := range s.todos.list("") {
-			if todoNeedsSession(t, it.ID) {
-				f.TodoWaiting = true
+	e := ledger.Entry{AgentID: it.ID, PaneID: it.PaneID, Host: it.Host}
+	if it.EntryID != "" && s.ledger != nil {
+		if got, ok := s.ledger.Get(it.EntryID); ok {
+			e = got
+		}
+	}
+	e.AgentID, e.PaneID, e.Host = it.ID, orDefault(it.PaneID, e.PaneID), orDefault(it.Host, e.Host)
+	var agent *herdr.AgentInfo
+	if it.Live.Present && s.fleet != nil {
+		for _, a := range s.fleet.Agents() {
+			if a.ID == it.ID || (a.Host == it.Host && a.PaneID == it.PaneID && it.PaneID != "") {
+				a := a
+				agent = &a
 			}
 		}
 	}
-	if s.pq != nil {
-		f.Queued = len(s.pq.list(it.ID, false))
+	if it.Live.Present && agent == nil {
+		agent = &herdr.AgentInfo{ID: it.ID, Host: it.Host, PaneID: it.PaneID, Status: it.Live.Status}
 	}
-	for _, a := range s.fleet.Agents() {
-		if a.ID == it.ID || (a.Host == it.Host && a.PaneID == it.PaneID && it.PaneID != "") {
-			f.Background = len(s.backgroundOfAgent(a))
-		}
-	}
-	if it.Live.Present {
-		f.Background = max(f.Background, len(s.pendingTasks(ctx, it.Host, it.ID, it.PaneID)))
-	}
+	f.Hold = s.holdOf(ctx, e, agent, holdOpts{wait: true})
 	return f
 }
 

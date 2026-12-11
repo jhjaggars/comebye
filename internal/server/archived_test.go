@@ -12,6 +12,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/provision"
+	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
 const day = 24 * time.Hour
@@ -59,9 +60,10 @@ func TestArchiveBlock(t *testing.T) {
 		{"a blocked agent", fin("feat/x", 8*day), archiveFacts{knownHost: true, live: &herdr.AgentInfo{Status: herdr.StatusBlocked}}, false},
 		{"a coordinator", fin("feat/x", 8*day), archiveFacts{knownHost: true, coordinator: true}, false},
 		{"a pinned park record", fin("feat/x", 8*day), archiveFacts{knownHost: true, pinned: true}, false},
-		{"an open to-do", fin("feat/x", 8*day), archiveFacts{knownHost: true, openTodo: true}, false},
-		{"a queued prompt", fin("feat/x", 8*day), archiveFacts{knownHost: true, queued: true}, false},
-		{"a background task", fin("feat/x", 8*day), archiveFacts{knownHost: true, background: true}, false},
+		{"an open to-do", fin("feat/x", 8*day), archiveFacts{knownHost: true, holds: holdFacts{Todo: &Todo{ID: "t0123456789", Waiting: &TodoAgent{ID: "h/p1"}}}}, false},
+		{"a queued prompt", fin("feat/x", 8*day), archiveFacts{knownHost: true, holds: holdFacts{Queued: 1}}, false},
+		{"a background task", fin("feat/x", 8*day), archiveFacts{knownHost: true, holds: holdFacts{Background: []transcript.BackgroundTask{{Tool: "Bash", Desc: "go test"}}}}, false},
+		{"an in-session cron", fin("feat/x", 8*day), archiveFacts{knownHost: true, holds: holdFacts{Cron: true}}, false},
 		{"a waiting plan", fin("feat/x", 8*day), archiveFacts{knownHost: true, planWaiting: true}, false},
 		{"an unknown host", fin("feat/x", 8*day), archiveFacts{}, false},
 		{"a loop worker", looped, ok, false},

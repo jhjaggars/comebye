@@ -17,7 +17,8 @@ import (
 // coordinator in one short line. The user still confirms the removal in
 // the app. Anything uncertain (a host that cannot say whether the branch
 // is on origin, a dirty or detached-in-progress worktree, a session that
-// answers UNSAFE) leaves the entry as it was, to be handled as before.
+// answers UNSAFE) leaves the entry as it was, to be handled as before. So
+// does anything in the hold set (holds.go).
 
 const (
 	autoCleanEvery  = 3 * time.Minute // between looks at one entry
@@ -94,8 +95,8 @@ func (s *Server) autoCleanOne(e ledger.Entry) {
 			agent = &a
 		}
 	}
-	if agent != nil && len(s.pendingTasks(ctx, e.Host, e.AgentID, orDefault(agent.PaneID, e.PaneID))) > 0 {
-		return // still on its task (a CI watch, a wakeup): the ask would interrupt it
+	if s.holdOf(ctx, e, agent, holdOpts{wait: true}) != "" {
+		return // held (a CI watch, a wakeup, a cron, a to-do waiting on it…): the ask would interrupt it
 	}
 	m := ledger.Mark{AgentID: e.AgentID, By: AutoCreator, Reason: autoCleanReason}
 	if _, _, err := s.applyMark(m, agent, true); err != nil {

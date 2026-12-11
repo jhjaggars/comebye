@@ -2640,7 +2640,21 @@ func cmdSweep(e *Env, args []string) error {
 	section("Needs a look (not marked)", r.NeedsLook)
 	section("Work delivered in the report; branch has local commits ("+sweepGroupNote(*markDelivered, r.DryRun, "mark with --mark-delivered")+")", r.Delivered)
 	section("Gone: nothing left to lose or check ("+sweepGroupNote(true, r.DryRun, "")+")", r.Gone)
-	fmt.Fprintf(e.Stdout, "Skipped: %d\n", len(r.Skipped))
+	// Held workers are listed with what holds them (a to-do waiting on it, a
+	// cron, a loop, …: the hub's hold set); the rest of the skipped are counted.
+	var held []apiSweepItem
+	other := 0
+	for _, it := range r.Skipped {
+		if strings.HasPrefix(it.Reason, "held: ") {
+			held = append(held, it)
+		} else {
+			other++
+		}
+	}
+	if len(held) > 0 {
+		section("Skipped, held (not marked)", held)
+	}
+	fmt.Fprintf(e.Stdout, "Skipped: %d\n", other)
 	if r.Notified != "" {
 		fmt.Fprintf(e.Stdout, "Told %s.\n", r.Notified)
 	} else if r.NotifyError != "" {

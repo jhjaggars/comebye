@@ -267,6 +267,10 @@ type Server struct {
 	panels panelHub
 	// bgAgents caches each idle agent's background tasks (bgagents.go).
 	bgAgents bgAgents
+	// crons caches each session's in-session cron (holds.go); cronRead
+	// replaces the read in tests.
+	crons    cronCache
+	cronRead func(a herdr.AgentInfo) bool
 	// quiet follows working workers that stopped writing (quiet.go).
 	quiet *quietMon
 	loops *loopMon

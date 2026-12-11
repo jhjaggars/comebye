@@ -90,6 +90,31 @@ same call that moves the entry to `landing`.
 | `failed` | the worker never started | hub | (final) |
 | `lost` | the worker's host was removed from the hub, or its name taken over by another machine (a reused spot-worker name), before the work was reported. Entries follow one *instance* of a host (the hub's peer registry: a UUID, or the cloud instance id `worker create` records), so the new machine's panes never move an old entry. The branch and brief remain; `error` says why | hub | (final) |
 
+### Holds
+
+One hold set (`internal/server/holds.go`, issue #154) stops every path that
+moves an agent down by itself: the sweep's mark (by hand or scheduled), the
+auto clean-up's mark, the archive clock, the archive's daily proof (work that
+landed since stays archived while held) and the automatic removal (and the
+sweep loop's clean-up). Each path asks the same question, so an agent held for
+one is held for all:
+
+- a hub loop (`comebye loop`), even after an explicit report;
+- a background task its session started, or a pending `ScheduleWakeup`;
+- an in-session cron: a recurring `CronCreate` not deleted since (a `/loop`),
+  read from the whole session file (a daily cron is far older than the tail the
+  background read looks at). A peer reads its own agents' sessions and passes
+  the answer to the hub (`cron` on the agent record);
+- an open (or answered, not yet relayed) to-do or decision set waiting on it,
+  except a follow-up, which is the user's alone; or an open question it filed
+  for the user that the hub did not file for it;
+- a prompt queued for it.
+
+Background tasks and cron need the agent's session, so they hold only a live
+agent; the rest hold a gone one too. The sweep lists a held worker as skipped
+with the reason (`held: to-do t… is waiting on it`). Parking keeps its own
+guards (`parksuggest.go`), which these were built from.
+
 ### The scheduled sweep
 
 The hub runs `comebye sweep` for you and cleans up what it proves safe
@@ -232,10 +257,9 @@ build output inside the worktree is cleared, and the bytes freed are recorded.
   clean-up under way) or as delivered (a discard proposal), and whose last
   activity is older than that: the report, the latest progress note, the mark
   and its answer, a landing, a resume or a restore. Never a coordinator, a
-  session without a worktree of its own (a home checkout), a standing `--loop`
-  worker, an agent that is working, blocked or running a background task, one
-  with a queued prompt or an open to-do waiting on it, a pinned park record, or
-  a member of a plan with steps still waiting.
+  session without a worktree of its own (a home checkout), an agent that is
+  working or blocked, a held one (see [Holds](#holds)), a pinned park record,
+  or a member of a plan with steps still waiting.
 - **When the re-asks run out.** A marked session whose LEFT answer came back
   after the hub's last automatic re-ask (`reaskMax`, 3) is archived at the next
   step, without waiting out the clock, when its items, re-typed and re-checked,

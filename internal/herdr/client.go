@@ -195,6 +195,11 @@ type AgentInfo struct {
 	// host that owns it. Not from herdr: comebye stamps it on the full
 	// records a hub reads, and the hub passes a peer's through.
 	Background []BackgroundTask `json:"background,omitempty"`
+	// Cron is set when the agent's session has a recurring in-session cron
+	// in force (a Claude Code CronCreate not deleted since: a /loop), read
+	// from its session by the host that owns it, like Background. It holds
+	// the agent: nothing marks, archives or removes it by itself.
+	Cron bool `json:"cron,omitempty"`
 	// QuietSince is set when a working handoff worker has written nothing to
 	// its session file since then and runs no background task the hub knows
 	// of (quiet.go). The hub stamps it; herdr does not report it.

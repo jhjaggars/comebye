@@ -340,19 +340,25 @@ func (s *Server) sweepCandidates(agents []herdr.AgentInfo, idleAfter time.Durati
 	return cands, skipped
 }
 
-// sweepHold says why a worker that looks finished is still on its task, so
-// the sweep neither marks nor asks it ("" when nothing holds it). An idle
-// pane is not a finished task: Claude Code shows idle once a turn ends,
-// though a CI watch it started in the background, or a wakeup it
-// scheduled, will wake it to carry on (a lander re-running CI, 2026-11-23).
-// And a worker whose last turn ended without a report (the turn after its
-// report: a landing, a follow-up) gets the idle time a running one needs.
-func sweepHold(e ledger.Entry, live *herdr.AgentInfo, bg []transcript.BackgroundTask, idleAfter time.Duration, now time.Time) string {
+// sweepHold says why a worker that looks finished is not marked or asked
+// ("" when nothing stops it). First the hold set (holds.go: a hub loop, a
+// background task or wakeup, an in-session cron, a to-do or set waiting on
+// it, a queued prompt), which holds a gone agent too, except for what needs
+// its session. Then the turn: an idle pane is not a finished task. Claude
+// Code shows idle once a turn ends, though a CI watch it started in the
+// background, or a wakeup it scheduled, will wake it to carry on (a lander
+// re-running CI, 2026-11-23); and a worker whose last turn ended without a
+// report (the turn after its report: a landing, a follow-up) gets the idle
+// time a running one needs.
+func sweepHold(e ledger.Entry, live *herdr.AgentInfo, h holdFacts, idleAfter time.Duration, now time.Time) string {
+	if live == nil {
+		h.Background, h.Cron = nil, false // no session to wait on
+	}
+	if why := holdReason(e, h); why != "" {
+		return why
+	}
 	if live == nil {
 		return ""
-	}
-	if len(bg) > 0 {
-		return "still on its task: waiting on " + bgWhat(bg)
 	}
 	if idleAfter <= 0 {
 		idleAfter = defaultSweepIdle
@@ -460,6 +466,7 @@ func (s *Server) sweep(ctx context.Context, b sweepBody, self, by string) sweepR
 			}
 		}
 	}
+	todos := s.todoHoldMap()
 	items := make([]sweepItem, len(cands))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
@@ -475,12 +482,10 @@ func (s *Server) sweep(ctx context.Context, b sweepBody, self, by string) sweepR
 				items[i] = sweepItem{ID: e.AgentID, EntryID: e.ID, Host: e.Host, Name: e.AgentName, Repo: e.RepoName, Branch: e.Branch, Class: SweepNeedsLook, Reason: why, AdHoc: c.adHoc}
 				return
 			}
-			if c.agent != nil {
-				pane := orDefault(c.agent.PaneID, e.PaneID)
-				if why := sweepHold(e, c.agent, s.pendingTasks(ctx, e.Host, e.AgentID, pane), idle, time.Now()); why != "" {
-					items[i] = sweepItem{ID: e.AgentID, EntryID: e.ID, Host: e.Host, Name: e.AgentName, Repo: e.RepoName, Branch: e.Branch, Class: SweepSkip, Reason: why, AdHoc: c.adHoc}
-					return
-				}
+			h := s.holdFactsOf(ctx, e, c.agent, holdOpts{wait: true, todos: todos})
+			if why := sweepHold(e, c.agent, h, idle, time.Now()); why != "" {
+				items[i] = sweepItem{ID: e.AgentID, EntryID: e.ID, Host: e.Host, Name: e.AgentName, Repo: e.RepoName, Branch: e.Branch, Class: SweepSkip, Reason: why, AdHoc: c.adHoc}
+				return
 			}
 			// The host's checks fetch origin first, so a branch merged
 			// upstream since the last fetch is seen as merged.

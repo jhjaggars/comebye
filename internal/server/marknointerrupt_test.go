@@ -67,7 +67,7 @@ func TestSweepHold(t *testing.T) {
 		{"never reported, finished by going idle", ledger.Entry{Status: ledger.Finished, FinishedAt: tp(idleAt)}, idle, nil, sweepAt, "without a report"},
 		{"its agent is gone: nothing to interrupt", stuck, nil, ciWatch, sweepAt, ""},
 	} {
-		got := sweepHold(c.e, c.live, c.bg, defaultSweepIdle, c.now)
+		got := sweepHold(c.e, c.live, holdFacts{Background: c.bg}, defaultSweepIdle, c.now)
 		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
@@ -103,7 +103,7 @@ func TestSweepDoesNotMarkAWorkerWaitingOnABackgroundTask(t *testing.T) {
 		return nil
 	})
 	r := sweepOf(t, f.s, `{}`)
-	if c, why := classOf(r, f.ids["merged"]); c != SweepSkip || !strings.Contains(why, "still on its task: waiting on a background task (re-run CI and watch it)") {
+	if c, why := classOf(r, f.ids["merged"]); c != SweepSkip || !strings.Contains(why, "held: waiting on a background task (re-run CI and watch it)") {
 		t.Fatalf("a worker waiting on its CI watch: %s %q", c, why)
 	}
 	if st := statusOf(f.s, f.ids["merged"]); st != ledger.Finished {
@@ -308,7 +308,7 @@ func TestAutoFactsReadTasksLive(t *testing.T) {
 		return []transcript.BackgroundTask{{Tool: "Monitor", Desc: "CI"}}
 	})
 	it := &removal{ID: "desk/w2:p1", Host: "desk", PaneID: "w2:p1", Live: liveInfo{Present: true}}
-	if f := s.autoFactsOf(context.Background(), it); f.Background != 1 {
-		t.Fatalf("background = %d", f.Background)
+	if f := s.autoFactsOf(context.Background(), it); !strings.Contains(f.Hold, "waiting on a background task (CI)") {
+		t.Fatalf("hold = %q", f.Hold)
 	}
 }

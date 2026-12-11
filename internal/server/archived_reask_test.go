@@ -91,7 +91,7 @@ func TestArchiveBlockReasksOut(t *testing.T) {
 	if why := archiveBlock(e, out, now, 7*day, 3*day); why == "" {
 		t.Fatal("a coordinator is archived")
 	}
-	out.coordinator, out.openTodo = false, true
+	out.coordinator, out.holds.Todo = false, &Todo{ID: "t0123456789", Waiting: &TodoAgent{ID: "h/p1"}}
 	if why := archiveBlock(e, out, now, 7*day, 3*day); why == "" {
 		t.Fatal("a session with an open to-do is archived")
 	}

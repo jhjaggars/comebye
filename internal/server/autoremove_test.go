@@ -329,9 +329,7 @@ func TestAutoRemoveVerdict(t *testing.T) {
 	cases := map[string]func(it *removal, f *autoFacts){
 		"working":                   func(it *removal, _ *autoFacts) { it.Live = liveInfo{Present: true, Status: herdr.StatusWorking} },
 		"blocked":                   func(it *removal, _ *autoFacts) { it.Live = liveInfo{Present: true, Status: herdr.StatusBlocked} },
-		"background task":           func(_ *removal, f *autoFacts) { f.Background = 1 },
-		"to-do":                     func(_ *removal, f *autoFacts) { f.TodoWaiting = true },
-		"queued":                    func(_ *removal, f *autoFacts) { f.Queued = 2 },
+		"held":                      func(_ *removal, f *autoFacts) { f.Hold = "held: to-do t0123456789 is waiting on it" },
 		"coordinator":               func(it *removal, _ *autoFacts) { it.Coordinator = true },
 		"no entry":                  func(it *removal, _ *autoFacts) { it.EntryID = "" },
 		"re-asking":                 func(it *removal, _ *autoFacts) { n := time.Now(); it.Mark.Ask.ReaskedAt = &n },

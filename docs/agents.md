@@ -275,9 +275,10 @@ by hand, sweep (`comebye sweep`, or "Sweep for finished agents" in the
 ⋯ menu at the top right of the app's list). The hub looks at every ledger worker, on every
 host, that is `finished`, or still `running` but whose agent has been idle
 for 30 minutes (`--idle-after`; `0` turns it off), and that is not already
-marked. A worker still on its task is left alone, not marked or asked: one
-with a background task running or a wakeup scheduled (Claude sessions), and
-one whose last turn ended without a report (the turn after its report: a
+marked. A worker still on its task is left alone, not marked or asked: a held
+one (see [lifecycle: Holds](lifecycle.md#holds): a hub loop, a background task,
+a wakeup or an in-session cron, a to-do or decision set waiting on it, a queued
+prompt), and one whose last turn ended without a report (the turn after its report: a
 landing, a follow-up) or whose landing report is not filed yet, until its
 agent has been idle as long. It never takes a coordinator, the caller itself, or a worker without
 a worktree of its own. Each candidate is checked on its own host (origin is
@@ -335,10 +336,10 @@ commit was rebased onto it under another SHA with no merge carrying work of its
 own, see [lifecycle](lifecycle.md#the-scheduled-sweep); the checkout's own
 `main` is not trusted); nothing is unpushed and the worktree
 has no uncommitted or untracked files (ignored files do not count); the
-session answered SAFE (not "did not answer", UNSAFE or unchecked); no open
-to-do waits on it for an answer (a follow-up to-do is the user's and does not
-count) and it has no queued prompts; it is not a coordinator and
-is not working, blocked or running a background task. Anything else stays in
+session answered SAFE (not "did not answer", UNSAFE or unchecked); nothing
+holds it (see [lifecycle: Holds](lifecycle.md#holds); a follow-up to-do is the
+user's and does not count); it is not a coordinator and is not working or
+blocked. Anything else stays in
 the review as before. The removal keeps the worktree whenever anything is
 unmerged; when the worktree goes, its local branch goes with it (every commit
 is in the base), and the remote branch is not touched. Each one writes an audit entry

@@ -14,14 +14,24 @@ import (
 // CronDelete, or a ScheduleWakeup (without stop) whose time has not come. It is
 // the one signal there is for this; the harness keeps no list the hub can read.
 func pendingSchedule(path string, now time.Time) (pending bool, err error) {
-	f, err := os.Open(path)
+	cron, wakeAt, err := sessionSchedule(path)
 	if err != nil {
 		return false, err
 	}
+	return cron || wakeAt.After(now), nil
+}
+
+// sessionSchedule reads a claude session file for its schedule: whether a
+// recurring CronCreate is still in force (none of the session's CronDelete
+// calls followed it), and when the last ScheduleWakeup fires (zero: none, or
+// stopped).
+func sessionSchedule(path string) (cron bool, wakeAt time.Time, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, time.Time{}, err
+	}
 	defer f.Close()
 	r := bufio.NewReaderSize(f, 1<<20)
-	var cron bool
-	var wakeAt time.Time
 	for {
 		line, rerr := r.ReadBytes('\n')
 		if len(line) > 0 && (bytes.Contains(line, []byte(`"CronCreate"`)) || bytes.Contains(line, []byte(`"CronDelete"`)) || bytes.Contains(line, []byte(`"ScheduleWakeup"`))) {
@@ -31,10 +41,10 @@ func pendingSchedule(path string, now time.Time) (pending bool, err error) {
 			if rerr == io.EOF {
 				break
 			}
-			return false, rerr
+			return false, time.Time{}, rerr
 		}
 	}
-	return cron || wakeAt.After(now), nil
+	return cron, wakeAt, nil
 }
 
 func applyScheduleLine(line []byte, cron *bool, wakeAt *time.Time) {

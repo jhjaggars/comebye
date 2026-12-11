@@ -133,9 +133,8 @@ type archiveFacts struct {
 	live        *herdr.AgentInfo // nil: the agent is gone
 	coordinator bool
 	knownHost   bool
-	background  bool // a background task runs
-	queued      bool // a prompt is queued for it
-	openTodo    bool // an open to-do waits on it
+	// holds are the hold set's facts about it (holds.go).
+	holds       holdFacts
 	pinned      bool // its park record is pinned
 	planWaiting bool // its plan still has steps waiting
 	// reasksOut: the hub's automatic re-asks of its mark are used up, the last
@@ -215,20 +214,14 @@ func archiveBlock(e ledger.Entry, f archiveFacts, now time.Time, plain, delivere
 	switch {
 	case e.Worktree == "":
 		return "no worktree of its own"
-	case e.Loop != "":
-		return "a standing --loop worker"
 	case f.coordinator:
 		return "a coordinator"
 	case !f.knownHost:
 		return "its host is not in the fleet"
 	case f.live != nil && (f.live.Status == herdr.StatusWorking || f.live.Status == herdr.StatusBlocked):
 		return "the agent is " + string(f.live.Status)
-	case f.background:
-		return "a background task is running"
-	case f.queued:
-		return "a prompt is queued for it"
-	case f.openTodo:
-		return "an open to-do waits on it"
+	case holdReason(e, f.holds) != "":
+		return holdReason(e, f.holds)
 	case f.pinned:
 		return "its park record is pinned"
 	case f.planWaiting:
@@ -262,8 +255,8 @@ func archiveWhy(e ledger.Entry, plain, delivered time.Duration) string {
 }
 
 // archiveFactsOf gathers the facts for every entry from one fleet snapshot.
-func (s *Server) archiveFactsOf(ctx context.Context, e ledger.Entry, live map[string]*herdr.AgentInfo, openTodos map[string]bool, pinned map[string]bool) archiveFacts {
-	f := archiveFacts{live: live[e.AgentID], knownHost: s.knownHost(e.Host), openTodo: openTodos[e.AgentID]}
+func (s *Server) archiveFactsOf(ctx context.Context, e ledger.Entry, live map[string]*herdr.AgentInfo, todos map[string]*Todo, pinned map[string]bool) archiveFacts {
+	f := archiveFacts{live: live[e.AgentID], knownHost: s.knownHost(e.Host)}
 	if f.live != nil && e.AgentName != "" && f.live.Name != e.AgentName {
 		f.live = nil // another agent in the reused pane
 	}
@@ -272,15 +265,7 @@ func (s *Server) archiveFactsOf(ctx context.Context, e ledger.Entry, live map[st
 		name = f.live.Name
 	}
 	f.coordinator = s.isCoordinator(e.AgentID, name)
-	if f.live != nil {
-		if s.pq != nil && len(s.pq.list(e.AgentID, false)) > 0 {
-			f.queued = true
-		}
-		if f.live.Status == herdr.StatusIdle || f.live.Status == herdr.StatusDone {
-			tasks, known := s.backgroundOf(ctx, e, false)
-			f.background = known && len(tasks) > 0
-		}
-	}
+	f.holds = s.holdFactsOf(ctx, e, f.live, holdOpts{todos: todos})
 	for _, h := range e.ParkHistory {
 		if pinned[h.ID] {
 			f.pinned = true
@@ -312,14 +297,7 @@ func (s *Server) archiveStep(ctx context.Context, now time.Time) []sweepDone {
 	for i := range agents {
 		live[agents[i].ID] = &agents[i]
 	}
-	openTodos := map[string]bool{}
-	if s.todos != nil {
-		for _, t := range s.todos.list("") {
-			if t.State == TodoOpen && t.Waiting != nil {
-				openTodos[t.Waiting.ID] = true
-			}
-		}
-	}
+	todos := s.todoHoldMap()
 	pinned := map[string]bool{}
 	for _, pr := range s.parkSnapshot() {
 		if pr.Rec.Pinned {
@@ -335,7 +313,7 @@ func (s *Server) archiveStep(ctx context.Context, now time.Time) []sweepDone {
 		if ctx.Err() != nil {
 			break
 		}
-		f := s.archiveFactsOf(ctx, e, live, openTodos, pinned)
+		f := s.archiveFactsOf(ctx, e, live, todos, pinned)
 		if e.Status == ledger.ReadyToRemove && reasksSpent(e.Mark, s.reaskMax) {
 			if marks == nil {
 				marks = map[string]*removal{}
@@ -496,9 +474,15 @@ func (s *Server) archiveRecheck(ctx context.Context, e ledger.Entry, now time.Ti
 		}
 		return
 	}
-	if class, reason := sweepClassify(e, nil, chk, ""); class == SweepReady {
+	class, reason := sweepClassify(e, nil, chk, "")
+	held := ""
+	if class == SweepReady {
+		held = s.holdOf(ctx, e, nil, holdOpts{})
+	}
+	if class == SweepReady && held == "" {
 		// The work has landed since: the normal path, mark then proof then
-		// removal. Nothing is deleted here.
+		// removal. Nothing is deleted here. A hold keeps it in the archive
+		// until the next proof.
 		if _, err := s.ledger.Unarchive(e.ID, AutoCreator, "its work landed"); err != nil {
 			return
 		}
