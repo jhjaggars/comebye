@@ -119,7 +119,7 @@
     if (ledger.on !== false) L.push({ id: "a-panel-settings", label: "Settings beside the chat", run: () => window.SP && window.SP.show("settings") });
     if (ledger.on !== false) L.push({ id: "a-panel-pages", label: "This agent's Pages beside the chat", run: () => window.SP && window.SP.show("pages") });
     if (hasLedger()) {
-      L.push({ id: "a-mark", label: (marked ? "Unmark " : "Mark ready to remove: ") + nm, keys: ["m"], run: () => toggleMark() });
+      L.push({ id: "a-mark", label: (marked ? "Keep " : "Mark ready to remove: ") + nm, keys: ["m"], run: () => toggleMark() });
       L.push({ id: "a-role", label: "Set role for " + nm + "…", step: "role" });
     }
     if (canRename(a)) L.push({ id: "a-rename", label: "Rename " + nm + "…", keys: ["r"], step: "rename" });

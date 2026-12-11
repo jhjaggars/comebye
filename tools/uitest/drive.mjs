@@ -330,19 +330,22 @@ await check("mark: row menu opens an in-app sheet (no window.prompt) and marks w
   await page.waitForFunction(() => { const b = document.querySelector("#lf-rtr"); return b && !b.hidden && b.getAttribute("aria-label") === "Ready to remove, 1 open"; }, null, { timeout: 8000 }); // the phone's trash can, with its count
   await page.waitForFunction((p) => document.querySelector(`#agents .agent[data-id$="${p}"]`)?.classList.contains("marked"), PANES.alpha, { timeout: 8000 });
   const lbl = await rowOf(PANES.alpha).locator(".row-more").getAttribute("aria-label");
-  if (!/^Unmark/.test(lbl)) throw new Error("aria-label " + lbl);
+  if (!/^Keep /.test(lbl)) throw new Error("aria-label " + lbl);
   if (nativeDialogs) throw new Error("a native dialog opened");
 });
 
-await check("mark: the detail shows a marked badge with the reason and an Unmark button", async () => {
+await check("mark: the detail shows a marked badge with the reason and a Keep button; Keep shows kept", async () => {
   await openAgent("alpha");
   await page.waitForSelector("#d-markbar .lg-chip.rtr", { state: "visible", timeout: 8000 });
   const t = await page.locator("#d-markbar").innerText();
   if (!t.includes("merged and deployed")) throw new Error("bar text " + t);
   await noOverflow();
+  const kb = (await page.locator('#d-markbar [data-mb="unmark"]').innerText()).trim();
+  if (kb !== "Keep") throw new Error("bar button " + kb);
   await page.locator('#d-markbar [data-mb="unmark"]').click();
   await page.waitForFunction(() => document.querySelector("#d-markbar")?.hidden, null, { timeout: 8000 });
   if (await page.locator("#d-markbar .lg-chip.rtr").count()) throw new Error("badge still shown");
+  await page.waitForFunction(() => /^Kept by /.test(document.querySelector("#d-mark-state")?.textContent || ""), null, { timeout: 8000 });
   if (await page.locator('#d-markbar [data-mb="mark"]').count()) throw new Error("persistent mark button still present");
 });
 
@@ -356,7 +359,7 @@ await check("mark: the detail's ⋯ menu marks and the row menu unmarks", async 
   await page.locator("#back").click();
   await page.waitForSelector("#list", { state: "visible" });
   await rowOf(PANES.alpha).locator(".row-more").click();
-  if ((await page.locator("#row-mark").innerText()).trim() !== "Unmark (keep this session)") throw new Error("menu item " + (await page.locator("#row-mark").innerText()));
+  if ((await page.locator("#row-mark").innerText()).trim() !== "Keep (unmark this session)") throw new Error("menu item " + (await page.locator("#row-mark").innerText()));
   await page.locator("#row-mark").click();
   await page.waitForFunction((p) => !document.querySelector(`#agents .agent[data-id$="${p}"]`)?.classList.contains("marked"), PANES.alpha, { timeout: 8000 });
   await page.waitForFunction(() => /^Look for finished agents/.test(document.querySelector("#rtr-banner")?.textContent || ""), null, { timeout: 8000 }); // at zero the phone banner offers the sweep

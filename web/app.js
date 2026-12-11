@@ -2931,7 +2931,7 @@ function agentRow(a, worker) {
           ? `<br><span class="ago">${old ? frozenAt(activeMs(a)) : fmtAgo(activeMs(a))}</span>`
           : a.agent_status === "working" && sinceMs(a)
             ? `<br><span class="ago">${old ? frozenAt(sinceMs(a)) : "for " + fmtAgo(sinceMs(a))}</span>` : ""}</span>${
-      ledger.on === true ? `<button type="button" class="row-more" data-menu="${esc(id)}" aria-haspopup="menu" aria-label="${esc((marked ? "Unmark " : "Mark ready to remove: ") + nm)}">&#8942;</button>` : ""}
+      ledger.on === true ? `<button type="button" class="row-more" data-menu="${esc(id)}" aria-haspopup="menu" aria-label="${esc((marked ? "Keep " : "Mark ready to remove: ") + nm)}">&#8942;</button>` : ""}
     </div>`;
 }
 
@@ -2970,14 +2970,17 @@ function setLedger(d) {
   ledger.byAgent = new Map();
   ledger.marked = new Map();
   ledger.unmarked = new Map();
+  ledger.kept = new Map();
   for (const e of ledger.entries) {
     if (!e || !e.agent_id || !ACTIVE_ENTRY.has(e.status)) continue;
     ledger.byAgent.set(e.agent_id, e);
     if (e.status === "ready_to_remove") ledger.marked.set(e.agent_id, e.mark || {});
     else if (e.unmarked) ledger.unmarked.set(e.agent_id, e.unmarked);
+    if (e.kept && e.status !== "ready_to_remove") ledger.kept.set(e.agent_id, e.kept);
   }
   for (const m of ledger.marks) if (m && m.agent_id) ledger.marked.set(m.agent_id, m);
   for (const u of Array.isArray(d.unmarks) ? d.unmarks : []) if (u && u.agent_id && !ledger.marked.has(u.agent_id)) ledger.unmarked.set(u.agent_id, u);
+  for (const k of Array.isArray(d.kept) ? d.kept : []) if (k && k.agent_id && !ledger.marked.has(k.agent_id)) ledger.kept.set(k.agent_id, k);
   ledger.roles = new Map(d.roles && typeof d.roles === "object" ? Object.entries(d.roles) : []);
   ledger.scopesOn = !!d.scopes_on;
   ledgerOpt.each((e) => e.apply());
@@ -3200,9 +3203,23 @@ function unmarkedText(u) {
   return u.at ? `Unmarked: you chatted with it at ${fmtTime(u.at)}` : "Unmarked: you chatted with it";
 }
 
+// keptOf is the user's keep of agent id (an unmark: nothing marks it again
+// until its next round of work ends), or null.
+function keptOf(id) {
+  return (!ledger.marked.has(id) && ledger.kept && ledger.kept.get(id)) || null;
+}
+
+// keptText: "Kept by you at 3:04 PM: not marked again until its next round of work ends".
+function keptText(k) {
+  const by = !k.by || k.by === "the user" ? "you" : k.by;
+  return `Kept by ${by}${k.at ? " at " + fmtTime(k.at) : ""}: not marked again until its next round of work ends`;
+}
+
 function ledgerChip(a) {
   const id = agentId(a);
   if (ledger.marked.has(id)) return '<span class="lg-chip rtr">ready to remove</span>';
+  const kp = keptOf(id);
+  if (kp) return `<span class="lg-chip unm" title="${escAttr(keptText(kp))}">kept</span>`;
   const um = unmarkedOf(id, UNMARKED_CHIP_MS);
   if (um) return `<span class="lg-chip unm" title="${escAttr(unmarkedText(um) + (um.mark_reason ? ". It was marked ready to remove: " + um.mark_reason : ""))}">unmarked</span>`;
   const e = ledger.byAgent.get(id);
@@ -6081,11 +6098,13 @@ function renderDetailMenu() {
     return;
   }
   const m = ledger.marked.get(state.selected);
-  $("d-mark").textContent = m ? "Unmark (keep this session)" : "Mark ready to remove…";
+  $("d-mark").textContent = m ? "Keep (unmark this session)" : "Mark ready to remove…";
   renderMarkBar(m);
   const um = m ? null : unmarkedOf(state.selected, UNMARKED_NOTE_MS);
-  st.hidden = !m && !um;
+  const kp = m ? null : keptOf(state.selected);
+  st.hidden = !m && !um && !kp;
   if (m) st.textContent = "Marked ready to remove" + (m.reason ? ": " + m.reason : "");
+  else if (kp) st.textContent = keptText(kp);
   else if (um) st.textContent = unmarkedText(um);
   const coord = isCoordinator(agentById(state.selected));
   $("d-role").textContent = coord ? "Not coordinator" : "Make coordinator";
@@ -6157,7 +6176,7 @@ function renderMarkBar(m) {
   bar.hidden = !show;
   if (!show) { bar.innerHTML = ""; return; }
   // Marking lives in the "⋯" menu; the bar only appears once marked.
-  bar.innerHTML = `<span class="lg-chip rtr">ready to remove</span><span class="mb-why">${esc(m.reason || "no reason given")}</span><button type="button" class="btn" data-mb="unmark">Unmark</button>`;
+  bar.innerHTML = `<span class="lg-chip rtr">ready to remove</span><span class="mb-why">${esc(m.reason || "no reason given")}</span><button type="button" class="btn" data-mb="unmark">Keep</button>`;
 }
 
 function detailTranscript() {
@@ -6196,12 +6215,12 @@ async function unmarkAgent(id) {
   try {
     await api("/api/marks/clear", { method: "POST", body: JSON.stringify({ agent_id: id }) });
     ledgerOpt.settle(key);
-    toast("Unmarked");
+    toast("Kept: not marked again until its next round of work ends");
   } catch (e) {
     ledgerOpt.drop(key);
     if (was) ledger.marked.set(id, was);
     redrawMarks();
-    toast("Could not unmark: " + e.message, true);
+    toast("Could not keep it: " + e.message, true);
     return;
   }
   ledger.loadedAt = 0;
@@ -6475,7 +6494,7 @@ function openRowMenu(btn) {
   $("row-transcript").dataset.hash = rcWorkHash(id);
   $("row-park").hidden = !canPark(agentById(id));
   $("row-restart").hidden = !canRestart(agentById(id));
-  $("row-mark").textContent = ledger.marked.has(id) ? "Unmark (keep this session)" : "Mark ready to remove…";
+  $("row-mark").textContent = ledger.marked.has(id) ? "Keep (unmark this session)" : "Mark ready to remove…";
   menu.hidden = false;
   popOpened("row");
   const r = btn.getBoundingClientRect();
