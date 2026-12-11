@@ -257,6 +257,14 @@ if want planfocus; then
   fixture_hub planfocus 288 -plan-agents
   COMEBYE_BIN="$tmp/comebye" COMEBYE_STATE_DIR="$tmp/state-planfocus" node planfocus.mjs "http://127.0.0.1:$fxport" "$out" || rc=1
 fi
+# To-dos link back to the agent that proposed them: a live proposer, a gone one (its transcript), the hub's report decisions
+# (one item and a set), a coordinator's item, the plan focus's Decide panel and the split review mode.
+if want proposer; then
+  mkdir -p "$tmp/state-proposer" && node planfix.mjs "$tmp/state-proposer/ledger.json" uitest >/dev/null
+  node proposer.mjs seed "$tmp/state-proposer" uitest >/dev/null
+  fixture_hub proposer 289
+  COMEBYE_BIN="$tmp/comebye" COMEBYE_STATE_DIR="$tmp/state-proposer" node proposer.mjs "http://127.0.0.1:$fxport" "$out" || rc=1
+fi
 if want seenidle; then node seenidle.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 if want notes; then node notes.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 if want refused; then node refused.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
