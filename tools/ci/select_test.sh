@@ -79,7 +79,7 @@ o="$(sel web/stt-worker.js)"
 expect "the voice worker" "$o" scripts stt
 expect "the voice worker" "$o" smoke false
 o="$(sel web/keys.js)"
-expect "the keyboard layer" "$o" scripts "toolkeys coordnav shell"
+expect "the keyboard layer" "$o" scripts "toolkeys coordnav shell planfocus"
 o="$(sel web/unlockcrypto.js)"
 expect "the unlock crypto" "$o" scripts "gpgunlock passkeys shell"
 case " $(key "$o" go) " in *" ./internal/gpgunlock "*) ok "the unlock crypto: go names ./internal/gpgunlock" ;; *) bad "the unlock crypto: go is '$(key "$o" go)'" ;; esac

@@ -65,11 +65,12 @@ while IFS= read -r f; do
     web/themes.js) lint=true; smoke=true; visual=true; merge_browser=true; merge_go=true; add_pkg ./internal/pageskit ;;
     web/sidepanel.js) lint=true; smoke=true; add_script paneljourney; add_script offline; add_script saved; add_script shell; add_script planfocus; merge_browser=true; add_pkg ./web ;;
     web/test/*) lint=true; add_script markdown; merge_browser=true ;;
-    web/app.js) lint=true; smoke=true; visual=true; add_script offline; add_script saved; add_script shell; add_script pullrefresh; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit ;;
+    web/app.js) lint=true; smoke=true; visual=true; add_script offline; add_script saved; add_script shell; add_script pullrefresh; add_script planfocus; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit ;;
     web/sw.js|web/index.html|web/manifest.webmanifest) lint=true; smoke=true; visual=true; add_script shell; add_script offline; add_script saved; add_script pullrefresh; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit ;;
     # Every file in web/ has a rule of its own above web/* (select_test.sh checks): the generic rule is for a new file.
-    # The keyboard layer: the palette and shortcut sheet (drive's keyboard group), the keys-only scripts, the shell cache.
-    web/keys.js) lint=true; smoke=true; add_script toolkeys; add_script coordnav; add_script shell; merge_browser=true; merge_go=true; add_pkg ./web ;;
+    # The keyboard layer: the palette and shortcut sheet (drive's keyboard group), the keys-only scripts, the shell cache,
+    # and planfocus (Ctrl K's Plans…).
+    web/keys.js) lint=true; smoke=true; add_script toolkeys; add_script coordnav; add_script shell; add_script planfocus; merge_browser=true; merge_go=true; add_pkg ./web ;;
     # Voice input: stt.js loads on every page (and is in the shell cache); the worker and its engine only in stt.
     web/stt.js) lint=true; smoke=true; add_script stt; add_script shell; merge_browser=true; merge_go=true; add_pkg ./web ;;
     web/stt-worker.js|web/vendor/transformers.bundle.js) lint=true; add_script stt; merge_browser=true; merge_go=true; add_pkg ./web ;;

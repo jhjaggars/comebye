@@ -218,6 +218,35 @@ for (const width of (process.env.WIDTHS || "390,1280,3440").split(",").map(Numbe
       if (!page.url().startsWith(base)) throw new Error("Back left the app");
     });
 
+    // A set that names a plan (#151 slice 4): Open plan in place of Open session, leading to #/plan/<id>, the route every
+    // entry point to a plan takes. The plan is the ledger's, mocked here: this hub's state is shared, and a plan cannot be
+    // removed (planfocus.mjs walks the same button to a real planner on its own hub).
+    await check(`a set that names a plan has Open plan in place of Open session, and it opens #/plan/<id>: ${tag}`, async () => {
+      const PID = "h0pen0p1an01";
+      const withPlan = await mk({ question: `Open the plan ${width}?`, waiting: AG.id, set: SET });
+      const patch = (rx, fn) => page.route(rx, async (r) => { const res = await r.fetch(); const j = await res.json(); fn(j); await r.fulfill({ response: res, json: j }); });
+      await patch(/\/api\/todos$/, (j) => { for (const t of j.todos || []) if (t.id === withPlan.id) t.set.plan = PID; });
+      await patch(/\/api\/ledger$/, (j) => { j.plans = [...(j.plans || []), { id: PID, title: "Open plan demo", size: 0, state: "open", phase: "deciding", done: 0, created_at: new Date().toISOString(), members: [], sets: [withPlan.id] }]; });
+      try {
+        await openItem(withPlan, true);
+        const b = page.locator(`${item(withPlan)} .td-open`);
+        if ((await b.count()) !== 1) throw new Error("buttons: " + await b.count());
+        if ((await b.innerText()).trim() !== "Open plan" || !(await b.evaluate((e) => e.classList.contains("td-plan")))) throw new Error("label " + await b.innerText());
+        if (!/Open plan demo/.test((await b.getAttribute("title")) || "")) throw new Error("tooltip " + await b.getAttribute("title"));
+        if (!(await noOverflow())) throw new Error("the page scrolls sideways");
+        await page.screenshot({ path: `${out}/todoopen-${width}-${tag0}-plan.png` });
+        await b.click();
+        await page.waitForSelector("#planf .pf-title", { state: "visible", timeout: 8000 });
+        const h = await page.evaluate(() => [location.hash, document.querySelector("#planf .pf-title").textContent, !!document.querySelector("#planf .pf-dec .td-plan:not([hidden])") && getComputedStyle(document.querySelector("#planf .pf-dec .td-plan")).display]);
+        if (h[0] !== "#/plan/" + PID || h[1] !== "Open plan demo") throw new Error(JSON.stringify(h));
+        if (h[2] && h[2] !== "none") throw new Error("Open plan shows inside the plan's own focus");
+        const t = await get(withPlan.id);
+        if (t.state !== "open" || (t.set && t.set.submitted_at)) throw new Error("the set changed");
+        await page.goBack();
+        await until(page, () => !location.hash.startsWith("#/plan/"));
+      } finally { await page.unroute(/\/api\/todos$/); await page.unroute(/\/api\/ledger$/); }
+    });
+
     if (errs.length) throw new Error("page errors: " + errs.join("; "));
   } catch (e) {
     results.push({ name: `todoopen ${tag}: ${e.message.split("\n")[0]}`, ok: false }); console.log("FAIL " + tag + " " + e.message);

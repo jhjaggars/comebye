@@ -1583,7 +1583,7 @@ for (const width of [1280, 390]) {
       if (!/done · 1 landing/i.test(t)) throw new Error("no landing shown: " + t);
       if (await page.locator("#plans .pm").count()) throw new Error("a done plan shows its members before it is opened");
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error("page scrolls sideways");
-      await title.click(); // opens the done plan
+      await page.locator("#plans .plan-chev").click(); // the chevron opens the done plan (the title opens its focus)
       await page.waitForSelector("#plans .plan .pm", { state: "visible" });
       // Opened above: the report is there and the card keeps working.
       await page.waitForSelector("#plans .pm-rep", { state: "visible" });
@@ -1625,17 +1625,20 @@ for (const width of [1280, 390]) {
       const geo = await page.evaluate(() => { const t = document.querySelector("#plans .plan-title").getBoundingClientRect(), s = document.querySelector("#plans .plan-state").getBoundingClientRect(); return { below: s.top >= t.bottom - 1 }; });
       if (!geo.below) throw new Error("state is not under the title");
       const ring = () => page.evaluate(() => { const a = document.activeElement; if (!a || !a.closest("#plans")) return "none"; const c = getComputedStyle(a); return c.outlineStyle !== "none" && parseFloat(c.outlineWidth) > 0 ? "ring" : "none"; });
-      // A mouse click leaves no ring on the title (the card re-renders under it).
-      await title.click();
+      // A mouse click leaves no ring on the chevron (the card re-renders under it).
+      const chev = page.locator("#plans .plan-chev");
+      await chev.click();
       await idle();
-      if ((await ring()) !== "none") throw new Error("a ring after a mouse click on the title");
+      if ((await ring()) !== "none") throw new Error("a ring after a mouse click on the chevron");
       await page.locator("#plans a.pm").first().focus();
-      await page.keyboard.press("Shift+Tab"); // keyboard moves to the title
+      await page.keyboard.press("Shift+Tab"); // keyboard moves to the title, then the chevron
       if (!(await page.evaluate(() => document.activeElement.classList.contains("plan-title")))) throw new Error("Shift+Tab did not reach the title");
       if ((await ring()) !== "ring") throw new Error("no ring after Tab");
+      await page.keyboard.press("Shift+Tab");
+      if (!(await page.evaluate(() => document.activeElement.classList.contains("plan-chev")))) throw new Error("Shift+Tab did not reach the chevron");
       await page.keyboard.press("Enter"); // collapses (the click opened it); focus stays and keeps its ring
       await page.waitForSelector("#plans .plan-meta", { state: "detached" });
-      if (!(await page.evaluate(() => document.activeElement.classList.contains("plan-title"))) || (await ring()) !== "ring") throw new Error("focus lost on a keyboard toggle");
+      if (!(await page.evaluate(() => document.activeElement.classList.contains("plan-chev"))) || (await ring()) !== "ring") throw new Error("focus lost on a keyboard toggle");
       await page.locator("#plans").screenshot({ path: `${out}/plan-card-polish-${width}.png` });
     } finally { await page.unroute(/\/api\/ledger$/); }
   });
@@ -1666,11 +1669,11 @@ for (const width of [1280, 390]) {
       if (await p1.evaluate((e) => e.classList.contains("collapsed")) || !(await p1.locator(".pm").count())) throw new Error("a partial plan collapsed");
       if (await o1.locator(".plan-x").count()) throw new Error("an open plan can be dismissed");
       await page.locator("#plans").screenshot({ path: `${out}/plan-card-collapsed-${width}.png` });
-      // Click opens, click closes.
-      await d1.locator(".plan-title").click();
+      // The chevron: click opens, click closes.
+      await d1.locator(".plan-chev").click();
       await page.waitForSelector('#plans .plan:has([data-plan="d1"]) .pm', { state: "visible" });
       await page.locator("#plans").screenshot({ path: `${out}/plan-card-expanded-${width}.png` });
-      await page.locator('#plans [data-plan="d1"]').click();
+      await page.locator('#plans [data-plan-tog="d1"]').click();
       await page.waitForFunction(() => document.querySelector('#plans .plan [data-plan="d1"]').closest(".plan").classList.contains("collapsed"));
       // Dismiss hides it, and it stays hidden after a reload; the partial plan is still there.
       await d1.locator(".plan-x").click();
@@ -1695,6 +1698,50 @@ for (const width of [1280, 390]) {
       if (info.length !== 2 || info.some((i) => i.lines !== 1)) throw new Error("not one line: " + JSON.stringify(info));
       if (!info[1].cut || !info[1].tip.includes("push it past")) throw new Error("long title not cut with a tooltip: " + JSON.stringify(info));
       await page.locator("#plans").screenshot({ path: `${out}/plan-card-longtitle-${width}.png` });
+    } finally { await page.unroute(/\/api\/ledger$/); }
+  });
+}
+// The plan's entry points in the list (#151 slice 4): a drafting plan's card says "drafting" (not "0 of 0") and has no
+// chevron; its title opens #/plan/<id>, and so does the "plan" chip on its planner's row: both land on the planner's chat
+// with the Plan tab. A plan with no agent lands on the plan full screen, under the same route.
+const PLAN_ENTRY = { marks: [], roles: {}, entries: [
+  { id: "pe1", host: "uitest", repo_name: "comebye", branch: "plan/entry", agent_id: "uitest/w1:p1", pane_id: "w1:p1", status: "running", created_at: ago(30), brief: "x", purpose: "plan" },
+], plans: [
+  { id: "pd1", title: "Plan entry points", size: 0, state: "open", phase: "drafting", done: 0, created_at: ago(31), planner: "pe1", members: [] },
+  { id: "pd2", title: "Nobody writes this one", size: 0, state: "open", phase: "drafting", done: 0, created_at: ago(40), members: [] },
+] };
+for (const width of [1280, 390]) {
+  await check(`plan card: at ${width}px a drafting plan says so; its title and the planner's plan chip open #/plan/<id>`, async () => {
+    await page.route(/\/api\/ledger$/, (r) => r.fulfill({ json: PLAN_ENTRY }));
+    try {
+      await desktopList(width, "#/status");
+      const card = page.locator('#plans .plan:has([data-plan="pd1"])');
+      await card.waitFor({ state: "visible", timeout: 8000 });
+      const st = (await card.locator(".plan-state").innerText()).trim().toLowerCase();
+      if (st !== "drafting") throw new Error("state " + st);
+      if (await card.locator(".plan-chev").count()) throw new Error("a chevron on a plan with no members");
+      if ((await card.locator(".plan-title").getAttribute("href")) !== "#/plan/pd1") throw new Error("title href " + (await card.locator(".plan-title").getAttribute("href")));
+      const chip = page.locator('#agents .agent[data-id="uitest/w1:p1"] .plan-chip');
+      await chip.waitFor({ state: "visible" });
+      if ((await chip.getAttribute("data-plan")) !== "pd1") throw new Error("chip plan " + (await chip.getAttribute("data-plan")));
+      if (await page.locator('#agents .agent:not([data-id="uitest/w1:p1"]) .plan-chip').count()) throw new Error("a plan chip on another agent's row");
+      await page.locator("#plans").screenshot({ path: `${out}/plan-card-drafting-${width}.png` });
+      const landed = async (what) => {
+        await page.waitForFunction(() => location.hash === "#/agent/w1%3Ap1", null, { timeout: 8000 }).catch(async () => { throw new Error(`${what}: hash ${await page.evaluate(() => location.hash)}`); });
+        await page.waitForSelector("#sp .pf-title", { state: "visible", timeout: 8000 });
+        const t = await page.evaluate(() => [document.querySelector("#sp .sp-tab[aria-selected=true]")?.dataset.tab, document.querySelector("#sp .pf-title")?.textContent]);
+        if (t[0] !== "plan" || t[1] !== "Plan entry points") throw new Error(`${what}: ${JSON.stringify(t)}`);
+      };
+      await card.locator(".plan-title").click();
+      await landed("the card's title");
+      await desktopList(width, "#/status");
+      await chip.click();
+      await landed("the plan chip");
+      // No agent: the same route opens the plan full screen.
+      await desktopList(width, "#/status");
+      await page.locator('#plans [data-plan="pd2"]').click();
+      await page.waitForSelector("#planf .pf-title", { state: "visible", timeout: 8000 });
+      if ((await page.evaluate(() => location.hash)) !== "#/plan/pd2") throw new Error("hash " + (await page.evaluate(() => location.hash)));
     } finally { await page.unroute(/\/api\/ledger$/); }
   });
 }

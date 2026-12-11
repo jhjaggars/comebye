@@ -6,7 +6,11 @@
 //   - #/plan/<id> from a cold load opens the planner with the Plan tab: header, stepper, links;
 //   - Submit from Decide submits the set (the hub says so);
 //   - a new version of the Page offers "vN is out · reload", and the reload shows it;
-//   - #/plan/<id> with the planner gone opens the plan full screen, with a link to its transcript.
+//   - #/plan/<id> with the planner gone opens the plan full screen, with a link to its transcript;
+//   - every entry point (#151 slice 4) lands on the same place, the planner's chat with the Plan tab: To do's Open plan,
+//     the plan card's title, the Pages viewer's "Plan: …" chip, the planner's "plan" chip in Agents, Ctrl K's Plans…,
+//     and on a phone the plan strip under the chat header (it opens the sheet on Plan);
+//   - the CLI: `todo set create` naming the plan and `plan link` print the plan's URL.
 //
 //   node planfocus.mjs BASE OUT_DIR       (env: COMEBYE_BIN, COMEBYE_STATE_DIR, SCHEME, WIDTHS)
 import { launch } from "./lib.mjs";
@@ -138,6 +142,101 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
       if ((await selTab()) !== "doc") throw new Error("ArrowRight from Settings went to " + (await selTab()) + " on the coordinator");
     });
 
+    // Each entry point, from a fresh load of where it lives, lands on the planner with the Plan tab showing this plan.
+    const landed = async (what) => {
+      await until(page, (pane) => location.hash === "#/agent/" + encodeURIComponent(pane), PLANNER_PANE, { timeout: 15000 }).catch(async () => { throw new Error(`${what}: the hash is ${await page.evaluate(() => location.hash)}`); });
+      await page.waitForSelector("#sp .pf-title", { state: "visible" }).catch(() => { throw new Error(what + ": no Plan tab"); });
+      const t = await page.evaluate(() => [document.querySelector("#sp .sp-tab[aria-selected=true]")?.dataset.tab, document.querySelector("#sp .pf-title")?.textContent, document.getElementById("detail").classList.contains("sp-open")]);
+      if (t[0] !== "plan" || t[1] !== "Plan focus" || !t[2]) throw new Error(`${what}: ${JSON.stringify(t)}`);
+      if (!(await noOverflow())) throw new Error(what + ": the page scrolls sideways");
+    };
+    const listHash = phone ? "" : "#/status";
+    await check(`${tag}: To do's Open plan, on a set that names the plan, lands on the planner with the Plan tab`, async () => {
+      await cold(phone ? "" : "#/todo");
+      const it = `${phone ? "#todo" : "#p-todo"} .td-item[data-id="${set.id}"]`;
+      if (phone) {
+        await page.waitForSelector("#todo .td-toggle", { state: "visible", timeout: 15000 });
+        if ((await page.locator("#todo .td-toggle").getAttribute("aria-expanded")) === "false") await page.locator("#todo .td-toggle").click();
+      }
+      await page.waitForSelector(`${it} .td-row`, { state: "visible", timeout: 15000 });
+      if (!(await page.locator(`${it}.open`).count())) await page.locator(`${it} .td-row`).click();
+      const b = page.locator(`${it} .td-open`);
+      await b.waitFor({ state: "visible" });
+      if ((await b.innerText()).trim() !== "Open plan") throw new Error("the button says " + (await b.innerText()));
+      await page.screenshot({ path: shot("todo-openplan") });
+      await b.click();
+      await landed("Open plan");
+    });
+    await check(`${tag}: the plan card's title lands on the planner with the Plan tab; the card says where the plan stands`, async () => {
+      await cold(listHash);
+      const t = page.locator(`#plans a.plan-title[data-plan="${PLAN_LIVE}"]`);
+      await t.waitFor({ state: "visible", timeout: 15000 });
+      const st = (await page.locator(`#plans .plan:has([data-plan="${PLAN_LIVE}"]) .plan-state`).innerText()).trim().toLowerCase();
+      const ph = (await plan(PLAN_LIVE)).phase;
+      if (!st.startsWith(ph)) throw new Error(`the card says ${st}, the hub's phase is ${ph}`);
+      await page.locator("#plans").screenshot({ path: shot("card") });
+      await t.click();
+      await landed("the plan card");
+    });
+    await check(`${tag}: the planner's "plan" chip in Agents lands there too (and the coordinator has none)`, async () => {
+      await cold(listHash);
+      const chip = page.locator(`#agents .agent[data-id="uitest/${PLANNER_PANE}"] .plan-chip`);
+      await chip.waitFor({ state: "visible", timeout: 15000 });
+      if (await page.locator('#agents .agent[data-id="uitest/w4:p1"] .plan-chip').count()) throw new Error("a plan chip on the coordinator");
+      await chip.scrollIntoViewIfNeeded();
+      await page.locator(`#agents .agent[data-id="uitest/${PLANNER_PANE}"]`).screenshot({ path: shot("agents-chip") });
+      await chip.click();
+      await landed("the plan chip");
+    });
+    await check(`${tag}: the Pages viewer's "Plan: …" chip on the plan's Page lands there too`, async () => {
+      await cold("#/pages/" + pageId);
+      const c = page.locator("#pgs-view .pgs-plan");
+      await c.waitFor({ state: "visible", timeout: 15000 });
+      const txt = (await c.innerText()).replace(/\s+/g, " ").trim();
+      if (!/^Plan: Plan focus · \w+ ▸$/.test(txt)) throw new Error("the chip says " + txt);
+      const bb = await c.boundingBox();
+      if (!bb || bb.x < 0 || bb.x + bb.width > width + 0.5) throw new Error("the chip is outside the viewport");
+      await page.screenshot({ path: shot("pages-chip") });
+      await c.click();
+      await landed("the Pages chip");
+    });
+    await check(`${tag}: Ctrl K, Plans…, the plan lands there too`, async () => {
+      await cold(listHash);
+      await page.waitForSelector("#agents .agent[data-id]", { state: "visible", timeout: 15000 });
+      await page.keyboard.press("Control+k");
+      await page.waitForSelector("#palette:not([hidden]) #pal-q", { state: "visible" });
+      await page.keyboard.type("Plans");
+      await until(page, () => /Plans…/.test(document.querySelector("#pal-list .pal-it.sel, #pal-list .pal-it[aria-selected=true]")?.textContent || ""));
+      await page.keyboard.press("Enter");
+      await until(page, () => /Plan focus/.test(document.getElementById("pal-list").textContent));
+      await page.screenshot({ path: shot("ctrlk") });
+      await page.keyboard.type("focus");
+      await page.keyboard.press("Enter");
+      await landed("Ctrl K");
+    });
+    if (phone) await check(`${tag}: the plan strip under the chat header opens the sheet on Plan`, async () => {
+      await cold("#/agent/" + encodeURIComponent(PLANNER_PANE));
+      const strip = page.locator("#d-planstrip .pls-open");
+      await strip.waitFor({ state: "visible", timeout: 15000 });
+      if (await page.evaluate(() => document.getElementById("detail").classList.contains("sp-open"))) await page.keyboard.press("d");
+      await until(page, () => !document.getElementById("detail").classList.contains("sp-open"));
+      const g = await page.evaluate(() => {
+        const s = document.querySelector("#d-planstrip").getBoundingClientRect(), b = document.querySelector("#d-planstrip .pls-open");
+        return { h: b.getBoundingClientRect().height, w: s.width, left: s.left, txt: b.innerText.replace(/\s+/g, " ").trim(), lines: [...b.children].every((c) => c.getBoundingClientRect().height < 30) };
+      });
+      if (!/^Plan Plan focus \w+ · /.test(g.txt) || !g.lines || g.h > 52 || g.left < 0 || g.left + g.w > width) throw new Error("the strip: " + JSON.stringify(g));
+      await page.screenshot({ path: shot("strip") });
+      await strip.click();
+      await landed("the plan strip");
+      await page.screenshot({ path: shot("strip-sheet") });
+    });
+    else await check(`${tag}: no plan strip on a desktop (the Plan tab is beside the chat)`, async () => {
+      await cold("#/agent/" + encodeURIComponent(PLANNER_PANE));
+      await page.waitForSelector("#detail", { state: "visible", timeout: 15000 });
+      await until(page, () => !!document.querySelector("#sp .sp-tab"));
+      if (await page.locator("#d-planstrip").isVisible()) throw new Error("a plan strip at " + width);
+    });
+
     await check(`${tag}: Submit from Decide submits the set`, async () => {
       await cold("#/plan/" + PLAN_LIVE);
       await page.waitForSelector("#sp .pf-title", { state: "visible", timeout: 15000 });
@@ -197,6 +296,16 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
     await browser.close();
   }
 }
+// The CLI: a set naming the plan prints the plan's link after the item's, and plan link prints it.
+await check("the CLI: todo set create naming the plan, and plan link, print the plan's URL", async () => {
+  const env = { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: PLANNER_PANE };
+  const f = path.join(work, "set.json");
+  fs.writeFileSync(f, JSON.stringify({ question: "Plan focus: the CLI's link", plan: PLAN_LIVE, decisions: [{ id: "D1", title: "Which", recommend: 1, options: [{ label: "This", short: "this" }, { label: "That", short: "that" }] }] }));
+  const o = execFileSync(bin, ["todo", "set", "create", "--from", f, "--no-wait"], { env, encoding: "utf8" });
+  if (!new RegExp(`^Plan: \\S*/#/plan/${PLAN_LIVE}$`, "m").test(o)) throw new Error("todo set create said: " + o);
+  const l = execFileSync(bin, ["plan", "link", PLAN_LIVE], { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  if (!l.trim().endsWith("/#/plan/" + PLAN_LIVE)) throw new Error("plan link said: " + l);
+});
 const bad = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - bad}/${results.length} plan focus checks passed`);
 process.exit(bad ? 1 : 0);
