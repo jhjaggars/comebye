@@ -69,7 +69,8 @@ for (const width of [1280, 390]) {
     if (!t.includes("Not in this host's model list any more") || !t.includes("example/balanced")) throw new Error("warning: " + t);
     if ((await inp.inputValue()) !== STALE) throw new Error("the field lost the saved model");
     if (await page.locator("datalist").count()) throw new Error("a datalist is still drawn");
-    await page.locator(".mcb-warn").scrollIntoViewIfNeeded();
+    await page.locator(".mcb-warn").evaluate((e) => e.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(100);
     await shot("1-warning");
   });
 
