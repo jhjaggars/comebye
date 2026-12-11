@@ -158,7 +158,7 @@ func cmdPeer(e *Env, args []string) error {
 				urls = append(urls, u)
 			}
 		}
-		data, err := c.raw("POST", "/api/peers", nil, map[string]any{"name": pos[1], "urls": urls, "tag": *tag})
+		data, err := gatedRaw(e, c, "POST", "/api/peers", nil, map[string]any{"name": pos[1], "urls": urls, "tag": *tag})
 		if err != nil {
 			return err
 		}
@@ -171,7 +171,7 @@ func cmdPeer(e *Env, args []string) error {
 		if len(pos) != 2 {
 			return usageErr("want peer remove NAME")
 		}
-		if _, err := c.raw("DELETE", "/api/peers/"+url.PathEscape(pos[1]), nil, nil); err != nil {
+		if _, err := gatedRaw(e, c, "DELETE", "/api/peers/"+url.PathEscape(pos[1]), nil, nil); err != nil {
 			return err
 		}
 		if *asJSON {

@@ -97,6 +97,9 @@ type client struct {
 	workSideOnly bool
 	// sleep is the wait between tries through a restart (tests replace it).
 	sleep func(time.Duration)
+	// approval, when set, rides on the request as the header Approval:
+	// the retry of a call the hub gated behind the passkey (gate.go).
+	approval string
 
 	// Cached per run.
 	agents  *agentsResp
@@ -371,6 +374,9 @@ func (c *client) newRequest(method, u string, payload []byte) (*http.Request, er
 		if c.host != "" {
 			req.Header.Set(headerAgentHost, c.host)
 		}
+	}
+	if c.approval != "" {
+		req.Header.Set(headerApproval, c.approval)
 	}
 	if rd != nil {
 		req.Header.Set("Content-Type", "application/json")
