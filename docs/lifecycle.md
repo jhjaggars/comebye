@@ -539,7 +539,43 @@ land); once it is gone, the coordinator again. The members'
 notices (finished, landing failed, landed with red CI, blocked) go to the
 owner, and `handoff --plan P` from any other agent is refused (403
 `not_plan_owner`, naming the owner). The shepherd may also `land` its own
-plan's members, which is otherwise the user's or a coordinator's.
+plan's members, which is otherwise the user's or a coordinator's, and add
+versions to its plan's Page (`publish --update`, for the final version;
+not delete it), which is otherwise the publisher's.
+
+**The shepherd's rules** are in its brief (`shepherdRules` in
+`internal/server/shepherd.go`; summarised in `docs/agents.md`, *A plan's
+shepherd*):
+
+- **First**: it opens the tracking issue from the Page's slices (unless
+  the plan has one) and records it with `plan link P --issue URL`, then
+  sets the plan's size to the number of approved slices (`plan size P N`),
+  since a settled plan does not grow.
+- **Building**: one fresh worker per slice, in the Page's order, each with
+  an Intent/Spec brief; it lands each slice on green CI when the set
+  approved landing, ticks it on the issue, and posts `report --progress`
+  at each slice event. It nudges an idle worker once and sends a worker
+  back once (red CI, a review comment); a slice that fails twice, anything
+  outside the set, deploys and releases go to the user as to-dos. A to-do
+  of its own unanswered for 24 hours is raised once.
+- **The end**: when every slice has landed, it closes the issue, publishes
+  a final version of the Page, reports (`report -`) and clears its loop.
+  The plan settled `done` when its last member reported; the shepherd's
+  report is what tells the coordinator that it all landed.
+
+**Cancelling.** `comebye plan cancel P` (`POST /api/plans/{id}/cancel`;
+the user, a coordinator or the plan's owner) fails the plan's queued
+handoffs and settles it `partial` for good: it records who cancelled it
+(`cancelled`), a member that finishes later does not make it `done`, and
+a second cancel is refused (409 `plan_settled`). Running members keep
+running. The user is pushed ("Plan cancelled: …"), the creator gets the
+settled notice saying who cancelled it, and a running shepherd is told to
+hand off nothing more, tick what landed, say on the issue that the plan
+was cancelled (leaving it open), report and clear its loop.
+
+**The steward** leaves a plan's tracking issue to the plan's shepherd while
+the shepherd runs: its plans check skips an open issue that is the `issue`
+of a plan whose shepherd is running, and says so among the quiet checks.
 
 **Revising a set.** `todo set create --from FILE --replaces ID` files a
 new set in the place of an open one that is not submitted. The old set

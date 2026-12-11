@@ -93,6 +93,12 @@ Nothing needs a reply. File a to-do for the user only for what they must decide.
    Only an *open* to-do covers a plan finding, and never a release or approval
    item. A release lists the issues it ships, which says nothing about the next
    slice having a worker. That is how #143 slice 6 was once hidden.
+
+   An issue that is the tracking issue (`issue`) of a plan whose shepherd is
+   running is skipped altogether: the shepherd hands off its slices, ticks
+   them and closes the issue (#151; see `docs/lifecycle.md`, *Plans*). The
+   pass lists it among the quiet checks ("owned by plan P (shepherd NAME)").
+   Once the shepherd has ended, the issue is checked as before.
 3. **agents**:
    - a standing loop overdue by a quarter of its interval, but never the
      caller's own loop;

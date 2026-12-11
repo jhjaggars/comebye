@@ -46,7 +46,7 @@ with the matches listed.
 | `comebye usage [--by kind\|model\|host\|project\|role\|purpose\|handoff\|session\|token] [--since 14d]` | tokens spent (fresh = input + output + cache writes; cache reads apart) with estimated dollars, top handoffs and sessions, and cache efficiency; yours to read, workers cannot |
 | `comebye settings [--host H]` | a host's agent settings: the default kind, the model and thinking level each kind starts with, the allowed kinds (read only for you) |
 | `comebye models [--host H] [--kind K]` | the models an agent kind can start with on a host (for `--model`) |
-| `comebye plan create --title T [--size N]` / `plan show ID` / `plan list` / `plan size ID N` / `plan link ID [--issue URL]` | group handoffs that make up one change; `handoff --plan ID --role planner` hands off the agent that writes it, `publish --plan ID` files its Page |
+| `comebye plan create --title T [--size N]` / `plan show ID` / `plan list` / `plan size ID N` / `plan link ID [--issue URL]` / `plan cancel ID` | group handoffs that make up one change; `handoff --plan ID --role planner` hands off the agent that writes it, `publish --plan ID` files its Page; once its set is submitted, its shepherd owns it |
 | `comebye land --status` / `comebye land AGENT --skip` / `--move N` | show the landing queues (who is landing now, who waits), send a worker's landing to the back, or move it up or down (see Landing) |
 | `comebye land AGENT --note "<the user's OK>" [--base main] [--branch B] [--deploy] [--queue]` | after the user OKs it, record their OK and tell a finished worker to land its own work (see Landing); refused unless its ledger entry is finished with a report |
 | `comebye prompt AGENT TEXT` | send an agent a message (`-` reads stdin) |
@@ -106,18 +106,30 @@ user's.
 
 ### A change that takes several workers
 
-Make a plan first, then hand each worker off into it:
+Create the plan first, then hand off the planner into it:
 
 ```
-comebye plan create --title "Add export endpoint" --size 2
-comebye handoff --plan ID --host … --repo … --branch … --brief a.md
-comebye handoff --plan ID --host … --repo … --branch … --brief b.md
+comebye plan create --title "Add export endpoint"
+comebye handoff --plan ID --role planner --host … --repo … --branch plan/export --brief plan.md
 ```
 
-`--size` is how many workers the whole change takes; hand off exactly that
-many. When all have finished the hub pushes the user once ("Plan done") and
-sends you one notice; a failed or unfinished worker settles it as `partial`.
-"Done" means every worker stopped and reported, not that the parts fit.
+The planner publishes the plan's Page (`publish --plan ID`) and files one
+decision set naming the plan; you may queue the approved slices behind it
+with `comebye handoff --plan ID …`. While the plan is drafted and decided
+it is yours. When the user submits the set, the hub starts the plan's
+**shepherd**, which owns it from then on: it opens the tracking issue,
+hands off one worker per slice, lands each on green CI when the set
+approved that, and asks the user about anything else. Its members report
+to it, and `handoff --plan` from you is refused: send it a message with
+`comebye prompt` instead. You get "shepherd started", and its report at
+the end. `comebye plan cancel ID` stops a plan: its queued handoffs fail
+and it settles `partial`.
+
+A plan without a planner still works: `plan create --size N`, then hand
+off exactly N workers into it. When all have finished the hub pushes the
+user once ("Plan done") and sends you one notice; a failed or unfinished
+worker settles it as `partial`. "Done" means every worker stopped and
+reported, not that the parts fit.
 
 ### Steps that follow each other
 

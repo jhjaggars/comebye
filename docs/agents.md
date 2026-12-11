@@ -477,7 +477,7 @@ that belongs to one of them:
   A handoff's notices (finished, report N replaces, landed, landing failed,
   loop dead, blocked dialogs, and the to-do items the worker's report or a
   mark opened) go to the handoff's requester (`ReplyTo`); a plan's to its
-  creator; a to-do answer to the coordinator the item waits on; a queued
+  owner (below); a to-do answer to the coordinator the item waits on; a queued
   prompt's expiry to the coordinator that sent it. A worker that handed off
   a sub-worker is itself owned, so the notice climbs to the coordinator at
   the top. While the owner is busy the notice waits; another coordinator is
@@ -502,6 +502,42 @@ that belongs to one of them:
   main, and the notice names the coordinator it was meant for. For a
   handoff's finished notice the hub still waits the usual ten minutes
   before standing in.
+
+#### A plan's shepherd
+
+A plan with a planner and a decision set gets a **shepherd** when the user
+submits the set (#151; the record and its phases are in
+`docs/lifecycle.md`, *Plans*). It is a worker the hub starts on the
+planner's host and repository, on branch `shepherd/<plan id>`, as a
+standing loop with a pass every 2 hours, and it owns the plan from then on:
+
+- the members' notices (finished, landing failed, landed with red CI,
+  blocked) go to it, not to the coordinator that made the plan;
+- only it hands off into the plan (`handoff --plan` from anyone else is
+  refused with `not_plan_owner`); it may `land` the plan's members and
+  add versions to the plan's Page (not delete it);
+- its brief (`internal/server/shepherd.go`) holds its rules. It **owns**
+  the tracking issue (it opens it first, from the Page's slices, and
+  records it with `plan link --issue`), one fresh worker per slice with an
+  Intent and Spec brief (and a demo Page for a slice the user will see),
+  and landing on green CI when the set approved it. It **may, without
+  asking**, hand off the next approved slice, nudge an idle worker once,
+  send a worker back once for red CI or a review comment, tick the issue
+  and update the plan's size. It **asks** about anything outside the set,
+  a slice that failed twice, deploys and releases, and closing the issue
+  with slices unticked. It posts `report --progress` at each slice event,
+  raises a to-do of its own that has waited 24 hours unanswered once, and
+  keeps GitHub text free of hostnames, IPs and private names;
+- **the end**: when every slice has landed, it closes the issue, publishes
+  a final version of the Page, reports and clears its loop
+  (`loop clear`). The coordinator gets "shepherd started" at the start and
+  its report at the end.
+
+The steward's plans check leaves a plan's tracking issue to its shepherd
+while the shepherd runs. `comebye plan cancel ID` (the user, a
+coordinator or the plan's owner) stops a plan: its queued handoffs fail,
+it settles `partial` for good (running members keep running), the user is
+pushed, and a running shepherd is told to wind up.
 
 #### Sides: work and personal
 
