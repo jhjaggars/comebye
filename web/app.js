@@ -4334,38 +4334,45 @@ function todoSessionAgent(t) {
   if (c) return { id: c.id, name: c.name, live: true, why: "" };
   return { ...cands[0], live: false, why: `${cands[0].name || "The agent"} is no longer running, so there is no session to open.` };
 }
-// todoProposer: the agent whose words the item carries (proposed_by, proposer.go: the agent that filed it, or the worker whose
-// report, question or held-back send the hub filed it for), and where its "From" link leads: its session while it runs, else
-// its transcript (the handoff it worked on, else its latest one). null for a person's item and the hub's own.
-function todoProposer(t) {
-  const p = t.proposed_by;
-  if (!p || !p.id) return null;
-  const a = !p.gone ? agentById(p.id) : null;
-  const name = p.name || (a && a.name) || p.id;
-  if (a) return { id: p.id, name, live: true, hash: agentHash(a) };
-  return { id: p.id, name, live: false, hash: p.handoff ? "#/search/for?ledger=" + encodeURIComponent(p.handoff) : rcWorkHash(p.id) };
+// todoAgentRef: where an agent's link on a to-do leads: its session while it runs, else its transcript (handoff, the work it did
+// on this item, else its latest one). parked (its pane closed, it resumes later) is neither: the name stays plain.
+function todoAgentRef(id, name, gone, handoff, parked) {
+  const a = !gone ? agentById(id) : null;
+  name = name || (a && a.name) || id;
+  if (a) return { id, name, live: true, hash: agentHash(a) };
+  if (parked) return { id, name, live: false, parked: true };
+  return { id, name, live: false, hash: handoff ? "#/search/for?ledger=" + encodeURIComponent(handoff) : rcWorkHash(id) };
 }
-// todoFromHtml: the "From" link. strip: only the name (the strip's label says From). A live proposer's link opens its session
-// as "Open session" does; a gone one's opens its transcript and says so. The hub's own items say so in plain words.
-function todoFromHtml(t, strip) {
-  const p = todoProposer(t);
-  if (!p) return t.created_by === "hub" ? `<span class="td-from hub">${strip ? "" : "From "}the hub</span>` : "";
-  const label = esc((strip ? "" : "From ") + p.name);
-  return p.live
-    ? `<a class="td-from" href="${escAttr(p.hash)}" data-agent="${escAttr(p.id)}" title="${escAttr(`${p.name} proposed this item: open its session to read it and type to it`)}">${label} ↗</a>`
-    : `<a class="td-from gone" href="${escAttr(p.hash)}" title="${escAttr(`${p.name} proposed this item and is no longer running: open its transcript`)}">${label}<span class="td-fgone"> · gone, open transcript</span></a>`;
+// todoAgents: the agents a to-do names, one link each: the agent it waits on, else the one that proposed it (proposed_by,
+// proposer.go: the agent that filed it, or the worker whose report, question or held-back send the hub filed it for). Both
+// only when they differ (a coordinator's item that waits on a worker, a worker's that waits on the coordinator).
+function todoAgents(t) {
+  const w = t.waiting && t.waiting.id ? t.waiting : null, p = t.proposed_by && t.proposed_by.id ? t.proposed_by : null;
+  const out = [];
+  if (w) out.push({ role: "Waiting", ref: todoAgentRef(w.id, w.name, w.gone, p && p.id === w.id ? p.handoff : "", w.parked) });
+  if (p && (!w || p.id !== w.id)) out.push({ role: "From", ref: todoAgentRef(p.id, p.name, p.gone, p.handoff) });
+  return out;
+}
+// todoAgentLinkHtml: one agent's link. A running agent's opens its session with the prompt focused, as "Open session" does; a
+// gone one's opens its transcript and says so; a parked one's name is plain, with its chip.
+function todoAgentLinkHtml(e, label) {
+  const r = e.ref, txt = esc(r.name), pre = esc(label);
+  if (r.parked) return `${pre}<span class="td-alink parked">${txt}</span> <span class="chip teal" title="Its pane is closed. Whatever is sent to it waits and is delivered when it is resumed.">parked</span>`;
+  const why = e.role === "From" ? "proposed this item" : "is the agent this item waits on";
+  return r.live
+    ? `${pre}<a class="td-alink" data-role="${e.role}" href="${escAttr(r.hash)}" data-agent="${escAttr(r.id)}" title="${escAttr(`${r.name} ${why}: open its session to read it and type to it`)}">${txt} ↗</a>`
+    : `${pre}<a class="td-alink gone" data-role="${e.role}" href="${escAttr(r.hash)}" title="${escAttr(`${r.name} ${why} and is no longer running: open its transcript`)}">${txt}<span class="td-fgone"> · gone, open transcript</span></a>`;
 }
 // The button: it opens that agent's session with the prompt box focused, and leaves the item as it is. With no live agent it is
-// greyed (still reachable by keyboard, so its reason can be read) and says why. Left out when it would lead to the proposer,
-// whose "From" link does the same (or, gone, opens its transcript).
+// greyed (still reachable by keyboard, so its reason can be read) and says why. Left out when an agent link on the card already
+// leads to the same agent (its session, or, gone, its transcript).
 function todoOpenBtn(t) {
   // A set that names a plan opens the plan instead (#151): the planner's chat with the Plan tab, its Page beside the set.
   const pid = t.set && t.set.plan;
   if (pid) return `<button type="button" class="td-open td-plan" data-plan="${escAttr(pid)}" title="${escAttr("Open the plan" + (planById(pid) ? " “" + planById(pid).title + "”" : "") + ": its Page, this set and its slices, beside the planner's chat. This item stays open.")}">Open plan</button>`;
   const s = todoSessionAgent(t);
   if (!s) return "";
-  const p = todoProposer(t);
-  if (p && p.id === s.id && p.live === s.live) return "";
+  if (todoAgents(t).some((e) => e.ref.id === s.id && e.ref.live === s.live && !e.ref.parked)) return "";
   return s.live
     ? `<button type="button" class="td-open" data-agent="${escAttr(s.id)}" title="${escAttr(`Open ${s.name || "the agent"}'s session to read it and type to it. This item stays open.`)}">Open session</button>`
     : `<button type="button" class="td-open" aria-disabled="true" data-why="${escAttr(s.why)}" title="${escAttr(s.why)}">Open session</button>`;
@@ -4439,8 +4446,8 @@ function todoItemHtml(t, pfx, asPanel) {
     (t.kind === "review" && !ans && t.review && t.review.stale ? `<span class="td-chip st-warn" title="Open for 3 days or more">stale</span>` : "");
   let panel = "";
   if (open && !inSplit) {
-    const from = todoFromHtml(t, false);
-    const meta = [from, who && esc(`waiting: ${who}`), age && `<span class="td-mage" data-at="${at}">${esc(age)}</span>`].filter(Boolean).join(" · ");
+    const ags = todoAgents(t);
+    const meta = [...ags.map((e) => todoAgentLinkHtml(e, e.role === "Waiting" ? "waiting: " : "from ")), !ags.some((e) => e.role === "Waiting") && who && esc(`waiting: ${who}`), age && `<span class="td-mage" data-at="${at}">${esc(age)}</span>`].filter(Boolean).join(" · ");
     const repEntry = (l) => (ledger.entries || []).find((x) => x.id === l.handoff);
     // "Full report" is the hub's stored final report, shown in place; the transcript is a link of its own.
     const isRep = (l) => l.handoff && !l.url && (l.kind === "report" || (!l.kind && /^Full report/.test(l.label || "")));
@@ -4470,8 +4477,7 @@ function todoItemHtml(t, pfx, asPanel) {
     const nx = todos.nxt && todos.nxt !== t.id ? todos.items.find((x) => x.id === todos.nxt) : null;
     const agentId = t.waiting && t.waiting.id;
     const strip = `<div class="td-strip">
-        ${who ? `<div><span class="td-sl">Waiting</span><span class="td-sv"><span class="td-adot"></span>${agentId && agentById(agentId) ? `<button type="button" class="td-agent" data-agent="${escAttr(agentId)}" title="Open ${escAttr(who)}">${esc(who)} ↗</button>` : esc(who)}${t.waiting && t.waiting.parked ? ' <span class="chip teal" title="Its pane is closed. Whatever is sent to it waits and is delivered when it is resumed.">parked</span>' : ""}</span></div>` : ""}
-        ${from ? `<div><span class="td-sl">From</span><span class="td-sv">${todoFromHtml(t, true)}</span></div>` : ""}
+        ${ags.map((e) => `<div><span class="td-sl">${e.role}</span><span class="td-sv">${e.role === "Waiting" ? '<span class="td-adot"></span>' : ""}${todoAgentLinkHtml(e, "")}</span></div>`).join("")}
         ${age ? `<div><span class="td-sl">Asked</span><span class="td-sv td-asked" data-at="${at}">${esc(old ? age : age + " ago")}</span></div>` : ""}
         ${links.length ? `<div><span class="td-sl">Links</span><span class="td-sv td-dlinks">${links.join("")}</span></div>` : ""}</div>`;
     const dhead = `<div class="td-dh"><div class="td-dtop"><span class="td-kind">${esc(TODO_KIND[t.kind] || t.kind)}</span>${todoSrcChip(t)}${todoReplChip(t, true)}${ans ? todoStateChip(t) : `<span class="td-chip st-open">open</span>`}</div>
@@ -5815,9 +5821,9 @@ function onTodoClick(ev) {
   const item = ev.target.closest(".td-item");
   if (!item) return;
   const id = item.dataset.id;
-  const ob = ev.target.closest(".td-open, .td-from[data-agent]");
+  const ob = ev.target.closest(".td-open, .td-alink[data-agent]");
   if (ob) { if (ob.tagName === "A") { if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button) return; ev.preventDefault(); } todoOpenSession(ob); return; }
-  if (ev.target.closest(".td-from.gone")) rsLeave(); // the transcript route replaces the split's history entry
+  if (ev.target.closest(".td-alink.gone")) rsLeave(); // the transcript route replaces the split's history entry
   const ag = ev.target.closest(".td-agent");
   if (ag) { rsLeave(); openDetail(ag.dataset.agent); return; }
   if (ev.target.closest(".td-reptog")) {
@@ -5838,7 +5844,7 @@ function onTodoClick(ev) {
   if (ev.target.closest(".rv-send")) { reviewVerdict(id, "changes", item); return; }
   if (ev.target.closest(".rv-cancel")) { todos.rv.delete(id); renderTodos(true); return; }
   const setT = todos.items.find((x) => x.id === id);
-  if (setT && setT.set && !ev.target.closest(".td-row, .td-agent, .td-open, .td-from, .td-done, .td-drop") && setClick(ev, setT)) return;
+  if (setT && setT.set && !ev.target.closest(".td-row, .td-agent, .td-open, .td-alink, .td-done, .td-drop") && setClick(ev, setT)) return;
   const opt = ev.target.closest(".td-opt");
   if (opt) {
     if (!item.querySelector(".td-text")) return;
