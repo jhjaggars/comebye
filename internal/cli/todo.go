@@ -666,7 +666,7 @@ func cmdTodo(e *Env, args []string) error {
 			l.hints = []string{"`comebye todo list --all` lists every item"}
 		default:
 			l.searched = "are open or answered"
-			l.hints = []string{"`comebye todo list --all` includes done and dropped items"}
+			l.hints = []string{"`comebye todo list --all` includes done, dropped and superseded items"}
 		}
 		if json.Unmarshal(data, &raw) == nil && len(raw.Todos) == len(r.Todos) {
 			l.raw = raw.Todos

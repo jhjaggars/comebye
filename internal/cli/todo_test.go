@@ -346,7 +346,8 @@ func TestTodoSetReplaces(t *testing.T) {
 		t.Fatalf("show: %d %q", code, out)
 	}
 	out.Reset()
-	if code := run(e, "todo", "list", "--state", "superseded"); code != 0 {
+	f.answers["GET /api/todos"] = answer{body: `{"todos":[{"id":"t1","question":"q","kind":"decision","state":"superseded","created_by":"x"}],"open":0,"answered":0}`}
+	if code := run(e, "todo", "list", "--state", "superseded"); code != 0 || !strings.Contains(out.String(), "superseded") {
 		t.Fatalf("list --state superseded: %d %s", code, errb)
 	}
 	if r := f.find("GET", "/api/todos"); r == nil || !strings.Contains(r.query, "state=superseded") {
