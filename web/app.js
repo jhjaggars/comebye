@@ -4364,15 +4364,13 @@ function todoAgentLinkHtml(e, label) {
     : `${pre}<a class="td-alink gone" data-role="${e.role}" href="${escAttr(r.hash)}" title="${escAttr(`${r.name} ${why} and is no longer running: open its transcript`)}">${txt}<span class="td-fgone"> · gone, open transcript</span></a>`;
 }
 // The button: it opens that agent's session with the prompt box focused, and leaves the item as it is. With no live agent it is
-// greyed (still reachable by keyboard, so its reason can be read) and says why. Left out when an agent link on the card already
-// leads to the same agent (its session, or, gone, its transcript).
+// greyed (still reachable by keyboard, so its reason can be read) and says why.
 function todoOpenBtn(t) {
   // A set that names a plan opens the plan instead (#151): the planner's chat with the Plan tab, its Page beside the set.
   const pid = t.set && t.set.plan;
   if (pid) return `<button type="button" class="td-open td-plan" data-plan="${escAttr(pid)}" title="${escAttr("Open the plan" + (planById(pid) ? " “" + planById(pid).title + "”" : "") + ": its Page, this set and its slices, beside the planner's chat. This item stays open.")}">Open plan</button>`;
   const s = todoSessionAgent(t);
   if (!s) return "";
-  if (todoAgents(t).some((e) => e.ref.id === s.id && e.ref.live === s.live && !e.ref.parked)) return "";
   return s.live
     ? `<button type="button" class="td-open" data-agent="${escAttr(s.id)}" title="${escAttr(`Open ${s.name || "the agent"}'s session to read it and type to it. This item stays open.`)}">Open session</button>`
     : `<button type="button" class="td-open" aria-disabled="true" data-why="${escAttr(s.why)}" title="${escAttr(s.why)}">Open session</button>`;

@@ -4,7 +4,7 @@
 // plan-cache (w97:p9) is gone. Through the real CLI, the planner reports (the hub files its decisions as a set, then one more
 // as a single item), files an action of its own and a Page review; the coordinator files a set for the plan (nothing waits)
 // and an item that waits on the planner. Checks, at each width:
-//   - an item the planner waits on itself: one link (Waiting), which opens its session; no "Open session" beside it;
+//   - an item the planner waits on itself: one link (Waiting), which opens its session (Open session stays, as on main);
 //   - the hub's report decisions, single and set (list, phone steps): one link, the worker, not the hub;
 //   - a gone agent: an item that waits on it links its transcript, and so does one only proposed by it (no Waiting);
 //   - a coordinator's item that waits on the worker: Waiting the worker and From the coordinator;
@@ -124,14 +124,15 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
     await page.waitForSelector(`.td-item[data-id="${id}"] .td-panel .td-alink`, { state: "attached", timeout: 15000 });
     await until(page, (id) => [...document.querySelectorAll(`.td-item[data-id="${id}"] .td-alink`)].some((e) => e.offsetWidth), id);
   };
-  // want: every visible agent link has this role and names this agent; and the number of Open session buttons.
-  const want = (f, role, text, { gone = false, open = 0 } = {}) => {
+  // want: every visible agent link has this role and names this agent; and the number of Open session buttons (one, as on main:
+  // the link goes to the agent, the button to its session with the prompt focused; greyed when it has gone).
+  const want = (f, role, text, { gone = false, open = 1 } = {}) => {
     if (!f || !f.links.length) throw new Error("no agent link: " + JSON.stringify(f));
     if (!f.links.every((l) => l.role === role && l.text.includes(text) && l.gone === gone)) throw new Error(`agent links ${JSON.stringify(f.links)}, want only ${role} "${text}"${gone ? " (gone)" : ""}`);
     if (f.open !== open) throw new Error(`${f.open} Open session buttons, want ${open}`);
   };
   try {
-    await check(`${tag}: an item the agent waits on itself: one link, no Open session beside it, and it opens the session`, async () => {
+    await check(`${tag}: an item the agent waits on itself: one link, and it opens the session`, async () => {
       await openItem(ids.own);
       const f = await from("", ids.own);
       want(f, "Waiting", PLANNER_NAME);
@@ -179,7 +180,7 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
       await openItem(ids.coord);
       const f = await from("", ids.coord);
       const w = f.links.filter((l) => l.role === "Waiting"), fr = f.links.filter((l) => l.role === "From");
-      if (!w.length || !fr.length || !w.every((l) => l.text.includes(PLANNER_NAME)) || !fr.every((l) => l.text.includes("laharl")) || f.links.some((l) => l.gone) || f.open !== 0) throw new Error(JSON.stringify(f));
+      if (!w.length || !fr.length || !w.every((l) => l.text.includes(PLANNER_NAME)) || !fr.every((l) => l.text.includes("laharl")) || f.links.some((l) => l.gone) || f.open !== 1) throw new Error(JSON.stringify(f));
       await page.screenshot({ path: shot("coord") });
     });
 
