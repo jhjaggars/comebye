@@ -3575,11 +3575,131 @@ function planDecidePart(box, p, s, force) {
 }
 
 function planSlicesPart(box, p) {
+  const ph = planPhase(p);
+  const html = ph === "building" || ph === "done" || ph === "partial" || p.shepherd ? planBuildingHtml(p) : planSlicesEarlyHtml(p);
+  if (box._html !== html) { box._html = html; patchHTML(box, html); }
+}
+function planSlicesEarlyHtml(p) {
   const ms = p.members || [];
-  const html = ms.length
+  return ms.length
     ? `<div class="pf-sl"><div class="plan-meta">${p.done} of ${p.size || ms.length} finished</div><ul class="plan-members">${ms.map((m) => planMemberHtml(m, p, true)).join("")}</ul></div>`
     : `<div class="empty" role="status"><b>No slices yet.</b><br>The plan's workers show up here once its set is accepted.</div>`;
-  if (box._html !== html) { box._html = html; patchHTML(box, html); }
+}
+
+// The building phase (#151 slice 7): the shepherd (its latest progress note, and Ask the shepherd), the tracking issue,
+// a count by state, then each member with its live state and its marks (stalled; open to-dos it waits on).
+function planBuildingHtml(p) {
+  const ms = p.members || [];
+  const rows = ms.map((m) => planSliceRow(m));
+  const n = (k) => rows.filter((r) => r.kind === k).length;
+  const counts = [["landed", "landed"], ["landing", "landing"], ["working", "in progress"], ["finished", "finished, not landed"], ["queued", "queued"], ["failed", "failed"]]
+    .map(([k, l]) => (n(k) ? `<span class="pfs-c pfs-c-${k}">${n(k)} ${l}</span>` : "")).filter(Boolean).join(" · ");
+  const marks = rows.filter((r) => r.stalled).length, asks = rows.reduce((s, r) => s + r.todos, 0);
+  const need = [marks ? `${marks} stalled` : "", asks ? `${asks} to-do${asks === 1 ? "" : "s"} waiting on you` : ""].filter(Boolean).join(" · ");
+  const list = ms.length
+    ? `<ul class="plan-members pfs-list">${rows.map((r) => r.html).join("")}</ul>`
+    : `<div class="empty pfs-none" role="status"><b>No slices handed off yet.</b><br>The shepherd hands off one worker per slice.</div>`;
+  return `<div class="pf-sl pfs">${planShepherdHtml(p)}
+    <div class="plan-meta pfs-meta">${p.done} of ${p.size || ms.length} finished${counts ? " · " + counts : ""}${need ? `<span class="pfs-need"> · ${esc(need)}</span>` : ""}</div>
+    ${list}</div>`;
+}
+
+function planShepherdHtml(p) {
+  const issue = /^https?:\/\//i.test(p.issue || "")
+    ? `<a class="pfs-issue pf-l" href="${escAttr(p.issue)}" target="_blank" rel="noopener noreferrer" title="${escAttr(p.issue)}">Tracking ${esc(planIssueLabel(p.issue).replace(/^Issue/, "issue"))} ↗</a>`
+    : `<span class="pfs-noissue">No tracking issue yet: the shepherd opens it first.</span>`;
+  if (!p.shepherd) {
+    return `<section class="pfs-shep" aria-label="Shepherd"><div class="pfs-sh1"><span class="pfs-shl">Shepherd</span><span class="pfs-shn">none</span></div>
+      <div class="pfs-note muted">No shepherd: the coordinator sees this plan through.</div><div class="pfs-iss">${issue}</div></section>`;
+  }
+  const c = planCurrent(p), e = c.entry, a = c.role === "shepherd" ? c.agent : null;
+  let st = "", why = "";
+  if (!e) st = `<span class="chip muted">not read yet</span>`;
+  else if (e.status === "failed") { st = `<span class="chip red">could not start</span>`; why = e.error || ""; }
+  else if (e.status === "waiting") st = `<span class="chip orange">starting</span>`;
+  else if (!a) st = `<span class="chip muted">${e.status === "running" ? "gone" : esc(e.status)}</span>`;
+  else if (a.agent_status === "working") st = `<span class="chip">working</span>`;
+  else if (a.agent_status === "blocked") st = `<span class="chip orange" title="${escAttr(whyBlocked(a))}">blocked</span>`;
+  else st = `<span class="chip muted" title="It wakes on the plan's events, and every ${esc(String((e.loop_every_minutes || 120) / 60))} h">between passes</span>`;
+  const name = (a && a.name) || c.name || "the shepherd";
+  const who = a ? `<a class="pfs-shn" href="${escAttr(agentHash(a))}" title="Open the shepherd's chat">${esc(name)}</a>`
+    : e && e.id ? `<a class="pfs-shn" href="#/search/for?ledger=${encodeURIComponent(e.id)}" title="The shepherd is not running: open its transcript">${esc(name)}</a>` : `<span class="pfs-shn">${esc(name)}</span>`;
+  const pn = e && e.progress && e.progress.text ? e.progress : null;
+  const at = pn ? Date.parse(pn.at) : NaN;
+  const note = why ? `<div class="pfs-note bad">${esc(why)}</div>`
+    : pn ? `<div class="pfs-note" title="${escAttr(pn.text)}"><span class="pfs-nt">${esc(pn.text.replace(/\s+/g, " "))}</span>${Number.isNaN(at) ? "" : `<span class="pfs-na">${esc(fmtAgo(at))} ago</span>`}</div>`
+    : `<div class="pfs-note muted">No progress note yet.</div>`;
+  const ask = `<button type="button" class="pf-ask"${a ? "" : " disabled"} title="${escAttr(a ? "Type to the shepherd in its chat" : "The shepherd is not running")}">Ask the shepherd</button>`;
+  return `<section class="pfs-shep" aria-label="Shepherd"><div class="pfs-sh1"><span class="pfs-shl">Shepherd</span>${who}${st}${ask}</div>${note}<div class="pfs-iss">${issue}</div></section>`;
+}
+
+// planSliceRow: one member of a building plan: {kind, stalled, todos, html}. kind is its state for the count.
+function planSliceRow(m) {
+  const t = planMemberTarget(m), a = t.live, e = planEntry(m.id);
+  const status = (e && e.status) || m.status;
+  let kind = "working", chip = "", sub = "";
+  const ll = e && (status === "landed" || status === "landing" || status === "finished") ? landLabel(e, a) : null;
+  if (m.outcome === "failed") {
+    kind = "failed";
+    chip = `<span class="chip red">failed</span>`;
+    sub = e && e.error ? e.error : status === "removed" ? "Removed before it finished." : "";
+  } else if (status === "landed" || status === "landing") {
+    kind = status;
+    chip = `<span class="chip ${status === "landed" ? (ll && ll.cls === "failed" ? "red" : "green") : "teal"}" title="${escAttr(ll ? ll.title : "")}">${esc(ll ? ll.text : status)}</span>`;
+  } else if (status === "waiting") {
+    kind = "queued";
+    const after = (m.after || (e && e.after) || []).map((id) => planEntry(id)).filter((x) => x && !x.final_report && x.status !== "finished" && x.status !== "landed" && x.status !== "landing");
+    chip = `<span class="chip orange">queued</span>`;
+    sub = after.length ? "waits for " + after.map((x) => x.branch || x.id).join(", ") : e && e.wait_note ? e.wait_note : "waits for its turn";
+  } else if (m.outcome === "ok") {
+    kind = "finished";
+    chip = ll && ll.cls === "failed" ? `<span class="chip red" title="${escAttr(ll.title)}">${esc(ll.text)}</span>` : `<span class="chip green">finished</span>`;
+  } else if (a && a.agent_status === "working") {
+    chip = `<span class="chip">working</span>`;
+  } else if (a && a.agent_status === "blocked") {
+    chip = `<span class="chip orange" title="${escAttr(whyBlocked(a))}">blocked</span>`;
+  } else {
+    chip = `<span class="chip muted">${a ? "idle" : "gone"}</span>`;
+  }
+  // Marks: stalled (quiet on its screen, no note for long, or blocked on a dialog), and the open to-dos it waits on.
+  const pn = a ? progressNote(a) : null;
+  const quiet = a ? quietMs(a) : 0;
+  const stall = kind === "working" && a ? (whyBlocked(a) ? whyBlocked(a) : quiet ? quietTitle(a) : pn && pn.noUpdate ? "No progress note for over 90 minutes while it works." : "") : "";
+  const tds = m.agent_id && todos.on === true ? todos.items.filter((x) => x.state === "open" && x.waiting && x.waiting.id === m.agent_id) : [];
+  const marks = (stall ? `<span class="chip yellow pfs-stall" title="${escAttr(stall)}">stalled</span>` : "") +
+    (tds.length ? `<a class="chip purple pfs-todo" href="#/todo/${escAttr(tds[0].id)}" title="${escAttr(tds.map((x) => x.question).join("\n"))}">${tds.length} to-do${tds.length === 1 ? "" : "s"}</a>` : "");
+  if (!sub && kind === "working" && e && e.progress && e.progress.text) sub = e.progress.text.replace(/\s+/g, " ") + " · " + fmtAgo(Date.parse(e.progress.at)) + " ago";
+  const when = e && Date.parse(e.created_at) ? `${kind === "queued" ? "queued" : "started"} ${fmtAgo(Date.parse(e.created_at))} ago` : "";
+  const trans = m.id && m.agent_id ? ` · <a class="pm-tr" href="#/search/for?ledger=${encodeURIComponent(m.id)}">Transcript</a>` : "";
+  const rep = e && e.final_report ? `<details class="pm-rep"><summary>Report${reportAgeHtml(e)}</summary>${copyBtnHtml("rep:" + e.id, e.final_report, "Copy report", "Copy report as Markdown", "cpb-rep")}<div class="md">${renderMarkdown(e.final_report, "pm" + e.id)}</div>${newerReplyHtml(e, "pm" + e.id)}</details>` : "";
+  const html = `<li class="pfs-m pfs-${kind}" data-member="${escAttr(m.id || "")}"><div class="pfs-row"><a class="pm${a ? "" : " gone"}" href="${escAttr(t.hash)}" title="${escAttr(t.tip)}"><span class="pm-name">${esc(m.repo_name || "?")}/${esc(m.branch)}</span></a>${chip}${marks}</div>` +
+    (sub ? `<div class="pfs-sub${kind === "failed" ? " bad" : ""}" title="${escAttr(sub)}">${esc(sub)}</div>` : "") +
+    `<div class="pm-detail">${esc(m.host || "")}${m.host && when ? " · " : ""}${esc(when)}${trans}${rep}</div></li>`;
+  return { kind, stalled: !!stall, todos: tds.length, html };
+}
+
+// planAsk: "Ask the shepherd": its chat, with the input focused (on a phone the sheet closes, as it covers the input).
+function planAsk(p) {
+  const c = planCurrent(p);
+  if (c.role !== "shepherd" || !c.agent) return;
+  const aid = agentId(c.agent);
+  const focus = () => {
+    if (window.SP && !isDesktop() && window.SP.isOpen()) window.SP.toggle(false);
+    const box = $("prompt-text");
+    if (!box) return;
+    box.focus();
+    const sel = getSelection(), r = document.createRange();
+    r.selectNodeContents(box); r.collapse(false); sel.removeAllRanges(); sel.addRange(r);
+  };
+  if (state.selected === aid && !plf.route) { focus(); return; }
+  if (window.SP) window.SP.besideNext(aid, "plan", p.id);
+  location.hash = agentHash(c.agent);
+  const end = Date.now() + 3000;
+  const wait = () => {
+    if (state.selected === aid && $("prompt-text") && $("prompt-text").offsetParent) { focus(); return; }
+    if (Date.now() < end) requestAnimationFrame(wait);
+  };
+  requestAnimationFrame(wait);
 }
 
 // planFocusDraw draws plan id into host (made once, then patched: the Page frame and a typed answer stay). ctx: who (a line
@@ -3614,6 +3734,7 @@ function planFocusBind(host) {
     const tb = ev.target.closest("[data-pf-part]");
     if (tb) { pfPart.set(host._pf.id, tb.dataset.pfPart); redraw(); host.querySelector(`[data-pf-part="${tb.dataset.pfPart}"]`)?.focus({ preventScroll: true }); return; }
     if (ev.target.closest(".pf-reload")) { host._pf.ver = 0; redraw(); return; }
+    if (ev.target.closest(".pf-ask")) { const p = planById(host._pf.id); if (p) planAsk(p); return; }
     if (ev.target.closest(".pf-dec")) onTodoClick(ev);
   });
   // The part tabs answer the arrows as a tab strip does.

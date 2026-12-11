@@ -3216,6 +3216,33 @@
     .pf-part > .empty, .pf-part > .src-wait { padding: var(--sp-20) var(--sp-14); overflow: auto; }
     .pf-part[data-part="slices"] { overflow: auto; overscroll-behavior: contain; }
     .pf-sl { padding: var(--sp-8) var(--sp-14) var(--sp-24); }
+    /* The building phase's Slices part (issue 151, slice 7): the shepherd's box (name, state, Ask, its latest note, the
+       tracking issue), a count by state, then a row per member: name, state chip and marks, then what it waits for, its
+       note or why it failed. */
+    .pfs-shep { display: flex; flex-direction: column; gap: var(--sp-6); padding: var(--sp-10) var(--sp-12); margin: 0 0 var(--sp-10); border: 1px solid var(--border); border-radius: var(--r-10); background: var(--panel2); min-width: 0; }
+    .pfs-sh1 { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-4) var(--sp-8); min-width: 0; }
+    .pfs-shl { font-size: var(--fs-11); font-weight: 650; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+    .pfs-shn { min-width: 0; font-weight: 650; color: var(--text); overflow-wrap: anywhere; text-decoration: none; }
+    @media (hover: hover) { a.pfs-shn:hover { text-decoration: underline; } }
+    .pf-ask { margin-left: auto; font: inherit; font-size: var(--fs-13); font-weight: 600; min-height: var(--hit-36); padding: 0 var(--sp-12); border-radius: var(--r-8); border: 1px solid var(--blue); background: var(--blue); color: var(--on-accent); cursor: pointer; }
+    .pf-ask:disabled { background: none; border-color: var(--border); color: var(--muted); cursor: default; }
+    .pfs-note { display: flex; align-items: baseline; gap: var(--sp-8); font-size: var(--fs-13); color: var(--text); min-width: 0; }
+    .pfs-nt { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+    .pfs-na { flex: none; font-size: var(--fs-12); color: var(--muted); }
+    .pfs-note.muted, .pfs-noissue { color: var(--muted); }
+    .pfs-note.bad, .pfs-sub.bad { color: var(--red); }
+    .pfs-iss { font-size: var(--fs-13); }
+    .pfs-meta { font-size: var(--fs-12); color: var(--muted); }
+    .pfs-need { color: var(--orange); font-weight: 600; }
+    .pfs-list { margin-top: var(--sp-4); }
+    .pfs-list li.pfs-m { padding: var(--sp-6) 0; border-top: 1px solid var(--border); }
+    .pfs-list li.pfs-m:first-child { border-top: 0; }
+    .pfs-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6); min-width: 0; }
+    .pfs-row a.pm { flex: 1 1 auto; min-width: 0; margin: 0 -4px; }
+    .pfs-row .chip { flex: none; }
+    a.pfs-todo { text-decoration: none; display: inline-flex; align-items: center; }
+    .pfs-sub { font-size: var(--fs-12); color: var(--muted); padding: 0 0 var(--sp-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pfs-list .pm-detail { padding-bottom: 0; }
     .pf-pgbar { flex: none; display: flex; align-items: center; gap: var(--sp-8); padding: var(--sp-4) var(--sp-14); border-bottom: 1px solid var(--border); font-size: var(--fs-12); min-width: 0; min-height: var(--hit-44); }
     .pf-pgt { flex: 1 1 0; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .pf-pgbar .pgs-pill { flex: none; color: var(--text); }
