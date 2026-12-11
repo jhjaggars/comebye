@@ -48,9 +48,11 @@ export function addPlans(file, host) {
   fs.writeFileSync(file, JSON.stringify(d));
 }
 
+// The building plan is in a repository of its own: its running members would otherwise fill the hub's per-repository
+// worker cap, and the shepherd that PLAN_LIVE's submitted set starts would queue instead of failing.
 function addBuilding(d, host, iso) {
-  const entry = (id, branch, pane, status, ago, more = {}) => ({ id, host, repo: "/home/u/code/comebye", repo_name: "comebye", branch, kind: "claude",
-    agent_name: branch, ...(pane ? { agent_id: `${host}/${pane}` } : {}), worktree: `/home/u/.worktrees/comebye/${branch.replace("/", "-")}`,
+  const entry = (id, branch, pane, status, ago, more = {}) => ({ id, host, repo: "/home/u/code/cachesvc", repo_name: "cachesvc", branch, kind: "claude",
+    agent_name: branch, ...(pane ? { agent_id: `${host}/${pane}` } : {}), worktree: `/home/u/.worktrees/cachesvc/${branch.replace("/", "-")}`,
     brief: "fixture: " + branch, status, created_at: iso(ago), ...more });
   const M = BUILD_MEMBERS;
   // The planner wrote the plan and reported; its pane is gone.
