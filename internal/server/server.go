@@ -125,12 +125,14 @@ type Config struct {
 	// ignored. Empty turns launching off.
 	LaunchRoots []string
 	// WorktreeRoot is where workers' worktrees are created, as
-	// <root>/<repo>/<branch> (default ~/.worktrees). Checks and removals
+	// <root>/<repo>/<branch>, or as WorktreeLayout says (default
+	// ~/.worktrees). Checks and removals
 	// may touch it besides the launch roots.
 	WorktreeRoot string
-	// WorktreeLayout is the shape of workers' worktree paths: "name"
+	// WorktreeLayout is the shape of new workers' worktree paths: "name"
 	// (the default) for <root>/<repo>/<branch>, "origin" for
 	// <root>/<host>/<owner>/<repo>/<branch> from the checkout's origin.
+	// Paths are read back under either shape whatever this says (wtpath).
 	WorktreeLayout string
 	// ScratchDir is the temporary directory whose leftovers are cleaned up
 	// when a session is removed and by the periodic prune (/tmp). Empty

@@ -93,8 +93,8 @@ func serverMain(args []string, bare bool) {
 		scratchDir     = flag.String("scratch-dir", envOr("COMEBYE_SCRATCH_DIR", "/tmp"), "the temporary directory agents leave scratchpads and tmp.* directories in (often RAM): removing a session cleans up its scratchpad, a periodic prune removes the rest, and Status reports how full it is; empty turns the cleanup off")
 		scratchEvery   = flag.Duration("scratch-prune-every", envDuration("COMEBYE_SCRATCH_PRUNE_EVERY", server.DefaultScratchEvery), "how often to prune scratchpads whose worktree is gone and old tmp.* directories (see `comebye scratch`); 0 turns the prune off")
 		tmpMaxAge      = flag.Duration("tmp-max-age", envDuration("COMEBYE_TMP_MAX_AGE", 48*time.Hour), "how long a tmp.* or hl.* directory of this user must be untouched before the prune removes it; negative leaves them alone")
-		worktreeRoot   = flag.String("worktree-root", envOr("COMEBYE_WORKTREE_ROOT", "~/.worktrees"), "where handed-off workers get their git worktrees (<root>/<repo>/<branch>)")
-		worktreeLayout = flag.String("worktree-layout", envOr("COMEBYE_WORKTREE_LAYOUT", server.LayoutName), "the shape of workers' worktree paths under -worktree-root: name (the default) for <root>/<repo>/<branch>, or origin for <root>/<host>/<owner>/<repo>/<branch> taken from the repository's origin URL (falling back to name when it has none)")
+		worktreeRoot   = flag.String("worktree-root", envOr("COMEBYE_WORKTREE_ROOT", "~/.worktrees"), "where handed-off workers get their git worktrees (<root>/<repo>/<branch>, or see -worktree-layout)")
+		worktreeLayout = flag.String("worktree-layout", envOr("COMEBYE_WORKTREE_LAYOUT", server.LayoutName), "the shape of workers' worktree paths under -worktree-root: name (the default) for <root>/<repo>/<branch>, or origin for <root>/<host>/<owner>/<repo>/<branch> taken from the repository's origin URL (falling back to name when it has no origin of that shape: none, a local path, an ssh host alias or a nested owner such as a GitLab subgroup)")
 		hubMode        = flag.Bool("hub-mode", envBool("COMEBYE_HUB_MODE", false), "make this instance a hub even with no peers yet, so peers can be added at runtime (comebye peer add); also implied by -peers or stored peers")
 		peerDomains    = flag.String("peer-domains", getenv("COMEBYE_PEER_DOMAINS"), "extra tailnet domain suffixes (comma-separated, e.g. mytailnet.example.com) allowed for peers added at runtime; *.ts.net is always allowed; tailnet IPs only as fallback addresses")
 		hubURL         = flag.String("hub", getenv("COMEBYE_HUB"), "on a peer: the hub's Tailscale Serve URL (https://hub.tailnet.ts.net); the coordinator CLI's ledger, handoff, mark and prompt requests are forwarded there and this instance keeps no ledger")
@@ -183,6 +183,11 @@ func serverMain(args []string, bare bool) {
 	case server.ParkModeAuto, server.ParkModeSuggest, server.ParkModeOff:
 	default:
 		log.Fatalf("-park-mode must be auto, suggest or off, not %q", *parkMode)
+	}
+	switch *worktreeLayout {
+	case server.LayoutName, server.LayoutOrigin:
+	default:
+		log.Fatalf("-worktree-layout must be name or origin, not %q", *worktreeLayout)
 	}
 	if *showVersion {
 		fmt.Println("comebye", buildVersion())

@@ -538,25 +538,21 @@ func agentProjectName(s *Server, a herdr.AgentInfo) string {
 			return e.RepoName
 		}
 	}
-	return s.projectOfDir(a.CWD)
+	return projectOfDir(a.CWD)
 }
 
-// projectOfDir is the project a directory belongs to by its path alone
-// (worktree layouts: worktreeDir).
-func projectOfDir(dir, layout string) string {
+// projectOfDir is the project a directory belongs to by its path alone: a
+// worker's worktree's repository under either layout (wtpath), else the
+// directory's own name.
+func projectOfDir(dir string) string {
 	dir = strings.TrimRight(strings.TrimSpace(dir), "/")
 	if dir == "" {
 		return ""
 	}
-	if repo, _, ok := worktreeOfDir(dir, layout); ok {
+	if repo, _, ok := worktreeOfDir(dir); ok {
 		return repo
 	}
 	return filepath.Base(dir)
-}
-
-// projectOfDirOf is projectOfDir with this host's worktree layout.
-func (s *Server) projectOfDir(dir string) string {
-	return projectOfDir(dir, s.cfg.WorktreeLayout)
 }
 
 // agentSide is a live agent's side: its host, its kind and the model its
@@ -895,5 +891,5 @@ func (s *Server) checkLaunch(ctx context.Context, host string, b launchBody) *si
 	if s.labels.get() == nil || b.Chat != "" || b.Dir == "" || (b.Coordinator && !b.NewCoordinator) {
 		return nil
 	}
-	return s.checkStart(ctx, host, b.Kind, b.Model, s.projectKey(s.projectOfDir(b.Dir), s.repoOrigin(ctx, host, b.Dir)))
+	return s.checkStart(ctx, host, b.Kind, b.Model, s.projectKey(projectOfDir(b.Dir), s.repoOrigin(ctx, host, b.Dir)))
 }

@@ -114,30 +114,32 @@ func (s *Server) buildSweep(ctx context.Context, b buildSweepBody) (*buildSweepR
 	return res, nil
 }
 
-// linkedWorktrees lists the linked git worktrees (a .git file) one or two
-// levels under root: <root>/<repo>/<name> and <root>/<name>.
+// linkedWorktrees lists the linked git worktrees (a .git file) up to four
+// levels under root, whichever layout made them (wtpath): <root>/<name>,
+// <root>/<repo>/<branch> and <root>/<host>/<owner>/<repo>/<branch>. It does
+// not look inside a checkout (a directory with any .git), so the walk stays
+// in the layout's own directories.
 func linkedWorktrees(root string) []string {
 	var out []string
-	isWT := func(p string) bool {
-		fi, err := os.Lstat(filepath.Join(p, ".git"))
-		return err == nil && fi.Mode().IsRegular()
-	}
-	ents, _ := os.ReadDir(root)
-	for _, e := range ents {
-		if !e.IsDir() {
-			continue
-		}
-		p := filepath.Join(root, e.Name())
-		if isWT(p) {
-			out = append(out, p)
-			continue
-		}
-		subs, _ := os.ReadDir(p)
-		for _, sd := range subs {
-			if q := filepath.Join(p, sd.Name()); sd.IsDir() && isWT(q) {
-				out = append(out, q)
+	var walk func(dir string, depth int)
+	walk = func(dir string, depth int) {
+		ents, _ := os.ReadDir(dir)
+		for _, e := range ents {
+			if !e.IsDir() {
+				continue
+			}
+			p := filepath.Join(dir, e.Name())
+			fi, err := os.Lstat(filepath.Join(p, ".git"))
+			switch {
+			case err == nil && fi.Mode().IsRegular():
+				out = append(out, p)
+			case err == nil:
+				// a primary checkout: not a worker's, and not to be walked
+			case depth < 4:
+				walk(p, depth+1)
 			}
 		}
 	}
+	walk(root, 1)
 	return out
 }

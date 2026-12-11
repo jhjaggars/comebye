@@ -98,25 +98,19 @@ func TestGlobAndProjectOfDir(t *testing.T) {
 			t.Errorf("globMatch(%q, %q) = %v", c.p, c.s, got)
 		}
 	}
+	// Both worktree layouts read back whatever this host's own setting.
 	for dir, want := range map[string]string{
-		"/home/u/.worktrees/proj/feat-a":     "proj",
-		"/home/u/.worktrees/proj/feat-a/sub": "proj",
-		"/home/u/.worktrees":                 ".worktrees",
-		"/home/u/code/proj/":                 "proj",
-		"":                                   "",
+		"/home/u/.worktrees/proj/feat-a":                      "proj",
+		"/home/u/.worktrees/proj/feat-a/sub":                  "proj",
+		"/home/u/.worktrees/github.com/acme/widget/fix-a":     "widget",
+		"/home/u/.worktrees/github.com/acme/widget/fix-a/sub": "widget",
+		"/home/u/.worktrees/github.com":                       "github.com",
+		"/home/u/.worktrees":                                  ".worktrees",
+		"/home/u/code/proj/":                                  "proj",
+		"":                                                    "",
 	} {
-		if got := projectOfDir(dir, LayoutName); got != want {
+		if got := projectOfDir(dir); got != want {
 			t.Errorf("projectOfDir(%q) = %q, want %q", dir, got, want)
-		}
-	}
-	for dir, want := range map[string]string{
-		"/home/u/.worktrees/github.com/jhjaggars/comebye/fix-a":     "comebye",
-		"/home/u/.worktrees/github.com/jhjaggars/comebye/fix-a/sub": "comebye",
-		"/home/u/.worktrees/comebye/fix-a":                          "fix-a", // a name-shape path is not a worktree under the origin layout
-		"/home/u/.worktrees/github.com":                             "github.com",
-	} {
-		if got := projectOfDir(dir, LayoutOrigin); got != want {
-			t.Errorf("projectOfDir(%q, origin) = %q, want %q", dir, got, want)
 		}
 	}
 }

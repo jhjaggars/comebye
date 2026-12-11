@@ -28,6 +28,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/park"
 	"github.com/jhjaggars/comebye/internal/vocab"
+	"github.com/jhjaggars/comebye/internal/wtpath"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/playbook"
@@ -451,23 +452,11 @@ func baseName(p string) string {
 	return p
 }
 
-// worktreeParts matches a worker's checkout under ~/.worktrees: <repo>/
-// <branch>, or <host>/<owner>/<repo>/<branch> when the host lays worktrees
-// out by their origin (a path with exactly four segments; deeper cd's are
-// not told apart).
+// worktreeParts matches a worker's checkout under ~/.worktrees, laid out
+// by name (<repo>/<branch>) or by origin (<host>/<owner>/<repo>/<branch>):
+// see wtpath.
 func worktreeParts(cwd string) (repo, branch string, ok bool) {
-	i := strings.Index(cwd, "/.worktrees/")
-	if i < 0 {
-		return "", "", false
-	}
-	parts := strings.Split(strings.TrimRight(cwd[i+len("/.worktrees/"):], "/"), "/")
-	if len(parts) == 4 {
-		parts = parts[2:]
-	}
-	if len(parts) < 2 || parts[0] == "" || parts[1] == "" {
-		return "", "", false
-	}
-	return parts[0], parts[1], true
+	return wtpath.Parse(cwd)
 }
 
 // agentsOpts are agents's flags (agentsSpec.flags binds them).

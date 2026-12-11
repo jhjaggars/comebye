@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/jhjaggars/comebye/internal/wtpath"
 )
 
 // Msg is one indexed piece of a conversation.
@@ -480,22 +482,12 @@ func rank(r string) int {
 	return 1
 }
 
-// RepoFromCwd guesses the repository name from a working directory:
-// ~/.worktrees/<repo>/<branch> gives <repo> (or, with four segments,
-// an origin layout ~/.worktrees/<host>/<owner>/<repo>/<branch>), otherwise
-// the directory's last element.
+// RepoFromCwd guesses the repository name from a working directory: a
+// worker's worktree under ~/.worktrees gives its repository, whichever
+// layout made it (wtpath), otherwise the directory's last element.
 func RepoFromCwd(cwd string) string {
-	parts := strings.Split(filepath.ToSlash(filepath.Clean(cwd)), "/")
-	for i, p := range parts {
-		if p == ".worktrees" {
-			rest := parts[i+1:]
-			if len(rest) == 4 {
-				rest = rest[2:]
-			}
-			if len(rest) > 0 && rest[0] != "" {
-				return rest[0]
-			}
-		}
+	if repo, _, ok := wtpath.Parse(cwd); ok {
+		return repo
 	}
 	if cwd == "" {
 		return ""

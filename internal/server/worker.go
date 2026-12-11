@@ -27,8 +27,10 @@ import (
 // ledger.go); every instance serves them for its own host, and a hub calls
 // a peer's through fleet.CallHost.
 //
-// A worker's worktree lives at <worktree root>/<repo>/<branch> (slashes in
-// the branch become '-'; the root is ~/.worktrees by default) and opens as
+// A worker's worktree lives at <worktree root>/<repo>/<branch>, or at
+// <worktree root>/<host>/<owner>/<repo>/<branch> with -worktree-layout=origin
+// (worktreepath.go; slashes in the branch become '-'; the root is
+// ~/.worktrees by default) and opens as
 // a herdr workspace nested under the repository's primary workspace, the
 // way herdr's own worktree flow does. The repository must be a primary
 // checkout inside the launch roots; checks and removals also accept paths
@@ -195,7 +197,7 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 	if !filepath.IsAbs(wtRoot) {
 		return nil, &launchError{status: http.StatusInternalServerError, code: "no_worktree_root", message: "no worktree root (home directory unknown)"}
 	}
-	wtPath := s.worktreeDir(ctx, repo, branch)
+	wtPath := s.worktreeDir(repo, branch)
 	label := filepath.Base(repo) + "/" + branchDirName(branch)
 
 	live, err := s.client.ListAgents(ctx)

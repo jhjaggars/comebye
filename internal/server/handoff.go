@@ -513,7 +513,8 @@ func (s *Server) doHandoff(ctx context.Context, b handoffBody, from string, repl
 
 	// One worker per host, repository and branch: a second handoff while
 	// the first is running or finished answers with it (the worktree's
-	// path, <root>/<repo>/<branch>, is that identity too). If its agent is
+	// path, <root>/<repo>/<branch> or its origin-layout form, is that
+	// identity too). If its agent is
 	// gone, a new agent is started in the same worktree and the entry is
 	// updated.
 	key := b.Host + "\x00" + repoName + "\x00" + branch

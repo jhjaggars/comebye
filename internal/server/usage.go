@@ -224,7 +224,7 @@ func (s *Server) usageLabeler() func(host, home string, sess *usage.Session) usa
 			}
 			return l
 		}
-		wtRepo, wtBranch, isWT := worktreeOfDir(cwd, s.cfg.WorktreeLayout)
+		wtRepo, wtBranch, isWT := worktreeOfDir(cwd)
 		switch {
 		case isWT:
 			br := sess.Branch
