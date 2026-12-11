@@ -22,6 +22,10 @@ slot while CI runs on its pushed commit; if CI fails it reruns the failed jobs o
 it is still red it reverts its own commits at once (plain `git revert`, fast-forward push) and reports what failed. `--full` is for a change
 `select.sh` cannot judge, or by hand.
 
+Every tier but the release also runs the **private-names** check, whatever changed (docs included): no tracked file
+names one of the owner's hosts, logins or internal services. The list is a secret of hashes, so a fork skips it;
+see "Private names" in `CONTRIBUTING.md`.
+
 ## Which checks does a change need?
 
 `tools/ci/select.sh` reads the changed paths and prints what to run. Docs-only changes run nothing; a leaf Go

@@ -79,7 +79,7 @@ Routes: a path or `#/agent/<pane>` (`agent/w3:p1` for short; a peer's is
 `--inspect SEL` (visible/hidden and x y w h), `--dom SEL`, `--a11y SEL`;
 the header of `shot.mjs` has the full list. Fixture panes: `w1` alpha and
 `w2` bravo (the `run.sh` agents), `w3` fix-detail-menu (working worker), `w4`
-laharl (coordinator), `w5` notes-home, `w6` needs-input (blocked), `w7`
+lab (coordinator), `w5` notes-home, `w6` needs-input (blocked), `w7`
 old-worker (marked), `w8` the long names (`tools/devserver/fixtures.go`).
 
 Inputs must answer within a frame whatever the network does: a tap changes
@@ -93,6 +93,34 @@ click-to-first-change times per input at the latencies you give it.
 If a Playwright MCP server is configured for your session, point it at the
 URL `dev.sh url` prints for interactive clicking; the CLI above is the
 baseline that always works.
+
+## Private names
+
+Examples, tests, fixtures and docs use neutral names: hosts like `lab`, `mac`, `hub-vm`, `wk1`, `gateway`, `node-a`,
+the tailnet `example.ts.net`, home directories like `/home/u`. Never a real machine, login, tailnet or internal
+service, even one from a log you are quoting: this repository is public, and so are its CI logs.
+
+CI enforces it with `tools/ci/private-names.mjs` (self-test: `tools/ci/private_names_test.sh`). It hashes every word
+and hostname label in the tracked files and compares them with a list of sha256 hashes of lowercased names kept outside
+the repository, in the `PRIVATE_NAME_HASHES` Actions secret. A hit is reported as `file:line` only. Without the
+secret (a fork) it skips with a note.
+
+To run the same check before every push, keep your own list in a file outside the repository, one hash per line:
+
+```sh
+printf '%s' "some-host" | sha256sum | cut -d' ' -f1 >> ~/.config/comebye/private-name-hashes
+```
+
+and add a pre-push hook (`.git/hooks/pre-push`, executable; in a worktree, the main checkout's `.git/hooks`):
+
+```sh
+#!/bin/sh
+exec env PRIVATE_NAME_HASHES_FILE="$HOME/.config/comebye/private-name-hashes" \
+  node "$(git rev-parse --show-toplevel)/tools/ci/private-names.mjs"
+```
+
+The hook reads the tracked files as they are in the worktree you push from, which is the tree you are about
+to push in the usual case.
 
 ## Notes
 
