@@ -80,6 +80,7 @@ func init() {
 		{"release", "", "", cmdRelease},         // releaseSpec
 		{"cancel", "", "", cmdCancel},           // cancelSpec
 		{"loop", "", "", cmdLoop},               // loopSpec
+		{"standing", "", "", cmdStanding},       // standingSpec
 		{"report", "", "", cmdReport},           // reportSpec
 		{"prompt", "", "", cmdPrompt},           // promptSpec
 		{"land", "", "", cmdLand},               // landSpec
@@ -149,6 +150,7 @@ var specs = map[string]*cmdSpec{
 	"gpg":         gpgSpec,
 	"passkeys":    passkeysSpec,
 	"loop":        loopSpec,
+	"standing":    standingSpec,
 	"hook":        hookSpec,
 	"stt":         sttSpec,
 	"todo":        todoSpec,
@@ -807,7 +809,7 @@ var ledgerList = &listSpec{
 	fields: []string{"id", "status", "host", "repo_name", "branch", "agent_name", "agent_id", "pane_id", "host_instance",
 		"repo", "base", "worktree", "kind", "purpose", "model", "thinking", "brief", "from", "error", "created_at",
 		"finished_at", "removed_at", "final_report", "report_at", "report_source", "report_age", "newer_reply_age",
-		"loop", "loop_every_minutes", "last_pass_at", "last_pass_report", "progress", "plan_id", "after", "wait_kind",
+		"loop", "loop_every_minutes", "standing", "last_pass_at", "last_pass_report", "progress", "plan_id", "after", "wait_kind",
 		"wait_note", "callback", "mark", "archive", "approval", "land_check", "live", "candidate", "checks", "queue"},
 	tail:      true,
 	next:      []string{"`comebye read ID --report` prints a handoff's final report", "`comebye inspect AGENT` checks a worker's git state"},
@@ -954,6 +956,9 @@ func printLedger(e *Env, o *outOpts, lg *ledgerResp, entries []apiEntry, total s
 		}
 		if en.Loop != "" && en.Status != "removed" && en.Status != "failed" {
 			notes = append(notes, loopNote(e, en))
+		}
+		if en.Standing != "" && en.Status != "removed" && en.Status != "failed" {
+			notes = append(notes, "standing: "+en.Standing)
 		}
 		if en.PlanID != "" {
 			notes = append(notes, "plan "+en.PlanID)
@@ -1708,6 +1713,7 @@ type handoffOpts struct {
 	kind     string
 	purpose  string
 	loop     string
+	standing string
 	name     string
 	model    string
 	thinking string
@@ -1728,6 +1734,7 @@ func (o *handoffOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.purpose, "purpose", "", "the branch is not meant to merge (smoke is test): its report is the deliverable, so the board lists it under Reports and the sweep apart. Left out, the hub infers it from the branch prefix (research/, plan/, poc/, eval/, test/, …) and says so")
 	fs.StringVar(&o.purpose, "workflow", "", "the same as --purpose")
 	fs.StringVar(&o.loop, "loop", "", "what this worker keeps doing, e.g. \"watch PR 118 until merged or CI red\": it is meant to keep looping, so the hub nudges it if it goes idle with nothing running (10 minutes idle, again 20 minutes later, then tells you)")
+	fs.StringVar(&o.standing, "standing", "", "a standing role: what this worker stands by to do, e.g. \"drives the open PRs; daily check\". A standing worker is held: the hub never marks, parks, archives or removes it by itself, even after it reports, until `comebye standing clear` (a --loop is standing too)")
 	fs.StringVar(&o.name, "name", "", "the worker's name (default: from the branch)")
 	fs.StringVar(&o.model, "model", "", "the worker's model (see `comebye models`; default: the agent's own)")
 	fs.StringVar(&o.thinking, "thinking", "", "pi's thinking level (default: pi's own)")
@@ -1752,7 +1759,7 @@ var handoffSpec = &cmdSpec{
 	},
 	placeholders: map[string]string{
 		"host": "HOST", "repo": "PATH", "branch": "BRANCH", "base": "BRANCH", "brief": "FILE|-", "plan": "ID",
-		"after": "ID|BRANCH", "loop": "TEXT", "name": "NAME", "model": "MODEL", "approved": "TODO_ID",
+		"after": "ID|BRANCH", "loop": "TEXT", "standing": "TEXT", "name": "NAME", "model": "MODEL", "approved": "TODO_ID",
 	},
 	examples: []string{
 		`comebye handoff --host myhost --repo /home/me/code/app --branch feat/x --brief brief.md`,
@@ -1805,7 +1812,7 @@ func cmdHandoff(e *Env, args []string) error {
 	if len(after) > 0 {
 		body["after"] = []string(after)
 	}
-	for k, v := range map[string]string{"base": *base, "kind": *kind, "name": *name, "plan": *plan, "role": o.role, "model": *model, "thinking": *thinking, "purpose": *purpose, "loop": *loop} {
+	for k, v := range map[string]string{"base": *base, "kind": *kind, "name": *name, "plan": *plan, "role": o.role, "model": *model, "thinking": *thinking, "purpose": *purpose, "loop": *loop, "standing": o.standing} {
 		if v != "" {
 			body[k] = v
 		}
@@ -3282,6 +3289,68 @@ func queuedAction(e *Env, s *cmdSpec, args []string) error {
 	return nil
 }
 
+var standingSpec = &cmdSpec{
+	name:    "standing",
+	summary: "declare or clear a running worker's standing role (handoff id, worker name or branch): what it stands by to do, such as a PR shepherd or a planner waiting on decisions. A standing worker is held: the hub never marks, parks, archives or removes it by itself, even after it reports. A hub loop is standing too; `comebye loop clear` clears both",
+	flags:   func(fs *flag.FlagSet) { fs.Bool("json", false, "machine-readable output") },
+	common:  []string{"json"},
+	examples: []string{
+		`comebye standing set pr-shepherd "drives the open PRs; daily check"`,
+		`comebye standing clear pr-shepherd`,
+	},
+	verbs: []verbSpec{
+		{name: "set", args: "WORKER TEXT", summary: "declare the worker's standing role (TEXT: what it stands by to do)",
+			examples: []string{`comebye standing set pr-shepherd "drives the open PRs; daily check"`}},
+		{name: "clear", args: "WORKER", summary: "clear the role: the worker follows the idle clock again (a loop still holds it until `comebye loop clear`)",
+			examples: []string{`comebye standing clear pr-shepherd`}},
+	},
+}
+
+func cmdStanding(e *Env, args []string) error {
+	fs := flag.NewFlagSet("standing", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "machine-readable output")
+	v, pos, err := parseVerb(e, standingSpec, fs, args)
+	if err != nil {
+		return err
+	}
+	body := map[string]any{}
+	switch {
+	case v.name == "clear" && len(pos) != 1:
+		return usageErr("want exactly one worker: a handoff id, worker name or branch (see `comebye ledger`)")
+	case v.name == "clear":
+		body["clear"] = true
+	case len(pos) < 2 || strings.TrimSpace(strings.Join(pos[1:], " ")) == "":
+		return usageErr("want a worker (a handoff id, worker name or branch) and what it stands by to do")
+	default:
+		body["standing"] = strings.Join(pos[1:], " ")
+	}
+	c, err := newClient(e)
+	if err != nil {
+		return err
+	}
+	data, err := c.raw("POST", "/api/handoffs/"+url.PathEscape(pos[0])+"/standing", nil, body)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return rawJSON(e, data)
+	}
+	var r struct {
+		Entry apiEntry `json:"entry"`
+	}
+	_ = json.Unmarshal(data, &r)
+	who := r.Entry.Branch + " (" + r.Entry.ID + ")"
+	switch {
+	case v.name == "set":
+		fmt.Fprintf(e.Stdout, "%s is standing: %s. The hub will not mark, park, archive or remove it by itself; `comebye standing clear %s` ends it.\n", who, r.Entry.Standing, pos[0])
+	case r.Entry.Loop != "":
+		fmt.Fprintf(e.Stdout, "%s has no declared standing role now, but its hub loop still holds it; `comebye loop clear %s` takes both off.\n", who, pos[0])
+	default:
+		fmt.Fprintf(e.Stdout, "%s is no longer standing: it follows the idle clock again.\n", who)
+	}
+	return nil
+}
+
 // loopNote is the ledger's note for a loop worker.
 func loopNote(e *Env, en apiEntry) string {
 	n := "loop"
@@ -3371,7 +3440,7 @@ func cmdLoop(e *Env, args []string) error {
 		if *asJSON {
 			return rawJSON(e, data)
 		}
-		fmt.Fprintf(e.Stdout, "%s (%s) is no longer a loop worker: its next pass end finishes it as usual.\n", r.Entry.Branch, r.Entry.ID)
+		fmt.Fprintf(e.Stdout, "%s (%s) is no longer a loop worker or standing: its next pass end finishes it as usual.\n", r.Entry.Branch, r.Entry.ID)
 		return nil
 	}
 	status := r.Entry.Live.Status

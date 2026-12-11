@@ -469,6 +469,7 @@ class Entry(Record):
         "purpose_source": ("purpose_source", "str"),
         "loop": ("loop", "str"),
         "loop_every_minutes": ("loop_every_minutes", "int"),
+        "standing": ("standing", "str"),
         "last_pass_at": ("last_pass_at", "time?"),
         "kind_source": ("kind_source", "str"),
         "model": ("model", "str"),

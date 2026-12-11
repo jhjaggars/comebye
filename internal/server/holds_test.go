@@ -25,6 +25,7 @@ func TestHoldReason(t *testing.T) {
 	}{
 		{"nothing", ledger.Entry{}, holdFacts{}, ""},
 		{"a hub loop", loop, holdFacts{}, "held: a hub loop runs it (every 2h)"},
+		{"a standing role", ledger.Entry{Standing: "drives the open PRs"}, holdFacts{}, "held: standing (drives the open PRs)"},
 		{"a background task", ledger.Entry{}, holdFacts{Background: []transcript.BackgroundTask{{Tool: "Bash", Desc: "watch CI"}}}, "held: waiting on a background task (watch CI)"},
 		{"a wakeup", ledger.Entry{}, holdFacts{Background: []transcript.BackgroundTask{{Tool: "Wakeup", Desc: "check again"}}}, "held: waiting on a scheduled wakeup (check again)"},
 		{"an in-session cron", ledger.Entry{}, holdFacts{Cron: true}, "held: an in-session cron"},

@@ -21,7 +21,10 @@ import (
 // automatic removal (and the sweep loop's clean-up) does not remove it. Every
 // one of those paths asks holdOf, so they all see the same holds:
 //
-//   - a hub loop (`comebye loop`): the hub runs it again on its schedule;
+//   - a declared standing role (`comebye handoff --standing`, `comebye
+//     standing set`): it stands by for work that comes later;
+//   - a hub loop (`comebye loop`): the hub runs it again on its schedule (a
+//     loop implies standing);
 //   - a background task its session started, or a pending ScheduleWakeup;
 //   - an in-session cron (a recurring CronCreate not deleted since: a /loop),
 //     read from the whole session file, since a daily cron is far older than
@@ -53,6 +56,8 @@ func holdReason(e ledger.Entry, f holdFacts) string {
 	switch {
 	case e.Loop != "":
 		return "held: a hub loop runs it (" + loopEveryText(e) + "); `comebye loop clear` takes it off"
+	case e.Standing != "":
+		return "held: standing (" + clip(e.Standing, 80) + "); `comebye standing clear` ends it"
 	case len(f.Background) > 0:
 		return "held: waiting on " + bgWhat(f.Background)
 	case f.Cron:

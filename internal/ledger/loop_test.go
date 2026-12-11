@@ -78,3 +78,34 @@ func TestSetLoopOnAFinishedPassEnd(t *testing.T) {
 		t.Fatal("unknown id accepted")
 	}
 }
+
+// A loop implies standing: StandingRole falls back to it, SetStanding("")
+// leaves it, and SetLoop("") clears both (#154).
+func TestStandingRole(t *testing.T) {
+	s, _ := openTemp(t)
+	e, err := s.Add(Entry{Branch: "ops/shepherd", AgentID: "h/w1:p1", Status: Running})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.StandingRole() != "" {
+		t.Fatalf("plain entry is standing: %q", e.StandingRole())
+	}
+	got, err := s.SetStanding(e.ID, "drives the PRs")
+	if err != nil || got.Standing != "drives the PRs" || got.StandingRole() != "drives the PRs" {
+		t.Fatalf("set: %v %+v", err, got)
+	}
+	if got, _ = s.SetLoop(e.ID, "run a pass", time.Hour); got.StandingRole() != "drives the PRs" {
+		t.Fatalf("declared role first: %q", got.StandingRole())
+	}
+	if got, _ = s.SetStanding(e.ID, ""); got.StandingRole() != "run a pass" {
+		t.Fatalf("a loop implies standing: %q", got.StandingRole())
+	}
+	s.SetStanding(e.ID, "drives the PRs")
+	if got, _ = s.SetLoop(e.ID, "", 0); got.Standing != "" || got.StandingRole() != "" {
+		t.Fatalf("loop clear left %+v", got)
+	}
+	s.Update(e.ID, func(x *Entry) { x.Status = Removed })
+	if _, err := s.SetStanding(e.ID, "x"); err == nil {
+		t.Fatal("set on a removed entry")
+	}
+}

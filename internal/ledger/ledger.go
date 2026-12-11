@@ -118,6 +118,13 @@ type Entry struct {
 	// steward), from `comebye loop set --every`. Zero: no schedule, the
 	// nudge's default clock (a loop that should never sit idle long).
 	LoopEveryMinutes int `json:"loop_every_minutes,omitempty"`
+	// Standing is a declared standing role: what the worker stands by to do
+	// (a PR shepherd, a planner waiting on decisions), from `comebye handoff
+	// --standing` or `comebye standing set`. A standing worker is held
+	// (issue #154): no clock marks, archives or removes it by itself. A
+	// loop implies standing (StandingRole); `comebye loop clear` clears
+	// both. Empty: not declared.
+	Standing string `json:"standing,omitempty"`
 	// LastPassAt is when a loop worker last went idle after working: the end
 	// of its last pass. A loop worker's pass end is not a finish: it stays
 	// running, between passes, until it files a report (see BetweenPasses).
@@ -926,6 +933,15 @@ func (e Entry) BetweenPasses() bool {
 	return false
 }
 
+// StandingRole is what e stands by to do ("" when it is not standing): its
+// declared Standing role, else its Loop, since a loop implies standing.
+func (e Entry) StandingRole() string {
+	if e.Standing != "" {
+		return e.Standing
+	}
+	return e.Loop
+}
+
 // LoopEvery is the expected time between a loop worker's passes (zero: none set).
 func (e Entry) LoopEvery() time.Duration {
 	return time.Duration(e.LoopEveryMinutes) * time.Minute
@@ -951,7 +967,9 @@ func (s *Store) SetLoop(id, text string, every time.Duration) (Entry, error) {
 			return Entry{}, fmt.Errorf("handoff %s is %s, not active", id, e.Status)
 		}
 		e.Loop, e.LoopEveryMinutes = text, 0
-		if text != "" {
+		if text == "" {
+			e.Standing = "" // a loop implies standing: clearing it clears both
+		} else {
 			e.LoopEveryMinutes = int(every / time.Minute)
 			if e.Status == Finished && e.ReportSource != "explicit" {
 				at := e.FinishedAt
@@ -964,6 +982,25 @@ func (s *Store) SetLoop(id, text string, every time.Duration) (Entry, error) {
 				}
 			}
 		}
+		return copyEntry(e), s.save()
+	}
+	return Entry{}, fmt.Errorf("no handoff %s", id)
+}
+
+// SetStanding declares an active handoff's standing role (text non-empty),
+// or clears it (text empty). Clearing leaves a loop in place: a loop still
+// implies standing until `comebye loop clear` takes it off.
+func (s *Store) SetStanding(id, text string) (Entry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.data.Entries {
+		if e.ID != id {
+			continue
+		}
+		if !active(e) {
+			return Entry{}, fmt.Errorf("handoff %s is %s, not active", id, e.Status)
+		}
+		e.Standing = text
 		return copyEntry(e), s.save()
 	}
 	return Entry{}, fmt.Errorf("no handoff %s", id)

@@ -85,6 +85,7 @@ func (rg *writeRig) routes(home bool) map[string]func(hdr map[string]string) (in
 		"todo done":    r("POST", "/api/todos/"+todo+"/done", `{}`),
 		"todo drop":    r("POST", "/api/todos/"+todo+"/drop", `{"reason":"no"}`),
 		"loop":         r("POST", "/api/handoffs/"+e.ID+"/loop", `{"clear":true}`),
+		"standing":     r("POST", "/api/handoffs/"+e.ID+"/standing", `{"clear":true}`),
 		"archive":      r("POST", "/api/archived", `{"ref":"`+e.ID+`","reason":"put away"}`),
 		"restore":      r("POST", "/api/archived/restore", `{"ref":"`+arch.ID+`"}`),
 	}

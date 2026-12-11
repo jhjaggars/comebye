@@ -357,14 +357,14 @@ func TestHandoffCommand(t *testing.T) {
 	f.answers["POST /api/handoffs"] = answer{body: `{"entry":{"id":"h9","host":"kube","repo_name":"other","branch":"feat/x","base":"main","agent_id":"kube/w7:p1","agent_name":"feat-x","worktree":"/home/k/.worktrees/other/feat-x","status":"running"}}`}
 	brief := filepath.Join(t.TempDir(), "brief.md")
 	os.WriteFile(brief, []byte("## Goal\nDo X."), 0o600)
-	code := run(e, "handoff", "--host", "kube", "--repo", "/home/k/code/other", "--branch", "feat/x", "--kind", "claude", "--loop", "watch PR 118 until merged", "--brief", brief)
+	code := run(e, "handoff", "--host", "kube", "--repo", "/home/k/code/other", "--branch", "feat/x", "--kind", "claude", "--loop", "watch PR 118 until merged", "--standing", "watches PR 118", "--brief", brief)
 	if code != 0 || !strings.Contains(out.String(), "Handed off feat/x on kube to feat-x (kube/w7:p1)") {
 		t.Fatalf("handoff: %d %s %s", code, out, errb)
 	}
 	var body map[string]string
 	json.Unmarshal([]byte(f.find("POST", "/api/handoffs").body), &body)
 	if body["host"] != "kube" || body["repo"] != "/home/k/code/other" || body["branch"] != "feat/x" || body["kind"] != "claude" ||
-		body["brief"] != "## Goal\nDo X." || body["base"] != "" || body["loop"] != "watch PR 118 until merged" {
+		body["brief"] != "## Goal\nDo X." || body["base"] != "" || body["loop"] != "watch PR 118 until merged" || body["standing"] != "watches PR 118" {
 		t.Fatalf("body = %v", body)
 	}
 	// From stdin; an existing worker is reported as such.
@@ -1136,6 +1136,38 @@ func TestLandWarnsOnReportOnlyWork(t *testing.T) {
 	f2.answers["POST /api/landings"] = answer{body: `{"entry":{"status":"landing"}}`}
 	if code := run(e2, "land", "laharl/w3:p1", "--note", "ok"); code != 0 || strings.Contains(errb2.String(), "warning") {
 		t.Fatalf("land fix: %d %s", code, errb2)
+	}
+}
+
+// standing set and clear post to the hub and say what the role does.
+func TestStandingSetAndClear(t *testing.T) {
+	f, e, out, errb := newFake(t)
+	f.answers["POST /api/handoffs/shepherd/standing"] = answer{body: `{"entry":{"id":"hd1","branch":"ops/shepherd","status":"finished","standing":"drives the open PRs; daily check"}}`}
+	if code := run(e, "standing", "set", "shepherd", "drives the open PRs;", "daily check"); code != 0 ||
+		!strings.Contains(out.String(), "ops/shepherd (hd1) is standing: drives the open PRs; daily check. The hub will not mark, park, archive or remove it") {
+		t.Fatalf("set: %d %s %s", code, out, errb)
+	}
+	if b := f.find("POST", "/api/handoffs/shepherd/standing").body; !strings.Contains(b, `"standing":"drives the open PRs; daily check"`) {
+		t.Fatalf("body %s", b)
+	}
+	f.answers["POST /api/handoffs/hd1/standing"] = answer{body: `{"entry":{"id":"hd1","branch":"ops/shepherd","status":"finished"}}`}
+	out.Reset()
+	if code := run(e, "standing", "clear", "hd1"); code != 0 || !strings.Contains(out.String(), "no longer standing") {
+		t.Fatalf("clear: %d %s %s", code, out, errb)
+	}
+	if b := f.find("POST", "/api/handoffs/hd1/standing").body; !strings.Contains(b, `"clear":true`) {
+		t.Fatalf("clear body %s", b)
+	}
+	// A loop still holds it.
+	f.answers["POST /api/handoffs/hd1/standing"] = answer{body: `{"entry":{"id":"hd1","branch":"ops/shepherd","status":"running","loop":"run a pass"}}`}
+	out.Reset()
+	if code := run(e, "standing", "clear", "hd1"); code != 0 || !strings.Contains(out.String(), "its hub loop still holds it") {
+		t.Fatalf("clear with loop: %d %s", code, out)
+	}
+	for _, args := range [][]string{{"standing"}, {"standing", "set", "x"}, {"standing", "set"}, {"standing", "clear"}, {"standing", "clear", "x", "y"}} {
+		if code := run(e, args...); code != 2 {
+			t.Fatalf("%v: %d", args, code)
+		}
 	}
 }
 

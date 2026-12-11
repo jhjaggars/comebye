@@ -40,6 +40,8 @@ func TestArchiveBlock(t *testing.T) {
 	running.Status = ledger.Running
 	noWT := fin("feat/x", 8*day)
 	noWT.Worktree = ""
+	standing := fin("feat/x", 30*day)
+	standing.Standing = "plans the next release"
 	progressed := fin("feat/x", 8*day)
 	progressed.Progress = &ledger.Progress{Text: "x", At: now.Add(-2 * day)}
 	for _, tc := range []struct {
@@ -64,6 +66,7 @@ func TestArchiveBlock(t *testing.T) {
 		{"a queued prompt", fin("feat/x", 8*day), archiveFacts{knownHost: true, holds: holdFacts{Queued: 1}}, false},
 		{"a background task", fin("feat/x", 8*day), archiveFacts{knownHost: true, holds: holdFacts{Background: []transcript.BackgroundTask{{Tool: "Bash", Desc: "go test"}}}}, false},
 		{"an in-session cron", fin("feat/x", 8*day), archiveFacts{knownHost: true, holds: holdFacts{Cron: true}}, false},
+		{"a standing role", standing, ok, false},
 		{"a waiting plan", fin("feat/x", 8*day), archiveFacts{knownHost: true, planWaiting: true}, false},
 		{"an unknown host", fin("feat/x", 8*day), archiveFacts{}, false},
 		{"a loop worker", looped, ok, false},

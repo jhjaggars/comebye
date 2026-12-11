@@ -733,7 +733,7 @@ function subLine(a) {
   const dmg = d ? `<span class="lg-chip failed rd-chip" title="${escAttr(`${d.repo}: ${d.reason}. ${d.hint}`)}">repo damaged</span>` : "";
   const ch = a.chat ? `<span class="chip purple chat-chip" title="${escAttr((a.chat.writable ? "A helper about " : "A read-only helper about ") + (a.chat.title ? "“" + a.chat.title + "”" : "a Page"))}">chat</span>${a.chat.writable ? '<span class="chip cp-rwchip" title="Started with the read-only check overridden: this helper can change files and run commands.">not read-only</span>' : ""}` : "";
   const pk = a.park_hint ? `<span class="chip teal can-park" title="${escAttr(parkHintTitle(a))}">can park</span>` : "";
-  return `<div class="sub">${hostEl}${repoEl}${chip}${kindEl}${dmg}${ch}${planChipHtml(agentId(a))}${pk}${ledgerChip(a)}${(ledgerEntry(a) && usageChipHtml(ledgerEntry(a).id, false)) || ""}</div>`;
+  return `<div class="sub">${hostEl}${repoEl}${chip}${kindEl}${dmg}${ch}${planChipHtml(agentId(a))}${standingChipHtml(standingOf(ledgerEntry(a)))}${pk}${ledgerChip(a)}${(ledgerEntry(a) && usageChipHtml(ledgerEntry(a).id, false)) || ""}</div>`;
 }
 
 /* ---------- damaged repositories ---------- */
@@ -2890,6 +2890,17 @@ function onListArrow(ev) {
   rows[i].focus();
   rows[i].scrollIntoView?.({ block: "nearest" });
   openDetail(rows[i].dataset.id);
+}
+
+// standingChipHtml: the "standing" chip (#154) on a worker with a standing role: one it declared (`comebye standing set`,
+// `handoff --standing`) or a hub loop, which implies one. A standing worker is held: the hub never marks, parks, archives
+// or removes it by itself. role is the role's text (the ledger entry's standing, else its loop).
+function standingChipHtml(role) {
+  if (!role) return "";
+  return `<span class="chip line standing-chip" title="${escAttr(`Standing: ${role}. The hub never marks, parks, archives or removes it by itself; \`comebye standing clear\` ends it.`)}">standing</span>`;
+}
+function standingOf(e) {
+  return e && e.status !== "removed" && e.status !== "failed" ? e.standing || e.loop || "" : "";
 }
 
 // planChipHtml: the "plan" chip on a planner's or shepherd's row (#151 slice 4). A click opens the plan (openPlan); the row
@@ -10441,7 +10452,7 @@ function boardItemHtml(it, laneKey, showLane) {
       : `<span class="bd-d">${it.report ? "report loading" : "no report captured"}</span>`;
     rep = `<div class="bd-d">${esc(it.kind || "report")}${pages ? " · Page: " + pages : ""}</div>${rpt}`;
   }
-  return `<li><div class="bd-line"><b class="bd-n">${esc(it.title)}</b>${mark}${lane}${paused}${when}${open}</div>${it.detail ? `<div class="bd-d">${esc(it.detail)}</div>` : ""}${rep}</li>`;
+  return `<li><div class="bd-line"><b class="bd-n">${esc(it.title)}</b>${mark}${lane}${standingChipHtml(it.standing)}${paused}${when}${open}</div>${it.detail ? `<div class="bd-d">${esc(it.detail)}</div>` : ""}${rep}</li>`;
 }
 
 function boardLaneHtml(key, name, count, items, open, showLane, extra) {

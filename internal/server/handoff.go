@@ -329,8 +329,10 @@ type handoffBody struct {
 	Loop string `json:"loop"`
 	// LoopEvery (minutes) makes the worker a standing loop with a pass that
 	// often (the shepherd's backstop). The hub sets it; a request cannot.
-	LoopEvery int    `json:"-"`
-	Name      string `json:"name"`
+	LoopEvery int `json:"-"`
+	// Standing: a declared standing role (see ledger.Entry.Standing).
+	Standing string `json:"standing"`
+	Name     string `json:"name"`
 	// Model and Thinking choose the worker's model (see launchBody): they
 	// are recorded on the entry.
 	Model    string `json:"model"`
@@ -627,7 +629,7 @@ func (s *Server) doHandoff(ctx context.Context, b handoffBody, from string, repl
 	purpose, purposeSrc := ledger.InferPurpose(b.Purpose, branch)
 	e := ledger.Entry{
 		Host: b.Host, Repo: filepath.Clean(b.Repo), RepoName: repoName, Branch: branch, Base: strings.TrimSpace(b.Base),
-		Kind: b.Kind, Purpose: purpose, PurposeSource: purposeSrc, Loop: cleanLoop(b.Loop), LoopEveryMinutes: b.LoopEvery, Model: strings.TrimSpace(b.Model), Thinking: strings.TrimSpace(b.Thinking),
+		Kind: b.Kind, Purpose: purpose, PurposeSource: purposeSrc, Loop: cleanLoop(b.Loop), LoopEveryMinutes: b.LoopEvery, Standing: cleanStanding(b.Standing), Model: strings.TrimSpace(b.Model), Thinking: strings.TrimSpace(b.Thinking),
 		Brief: strings.TrimSpace(b.Brief), From: from, ReplyTo: reply, PlanID: b.Plan,
 	}
 	if lerr != nil {

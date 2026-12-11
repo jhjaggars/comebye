@@ -99,7 +99,12 @@ landed since stays archived while held) and the automatic removal (and the
 sweep loop's clean-up). Each path asks the same question, so an agent held for
 one is held for all:
 
-- a hub loop (`comebye loop`), even after an explicit report;
+- a declared standing role (`comebye handoff --standing TEXT`, `comebye
+  standing set NAME TEXT`): what the worker stands by to do (a PR shepherd, a
+  planner waiting on decisions). It holds even after the worker reports, and
+  until `comebye standing clear NAME`;
+- a hub loop (`comebye loop`), even after an explicit report: a loop implies
+  standing, and `comebye loop clear` clears both;
 - a background task its session started, or a pending `ScheduleWakeup`;
 - an in-session cron: a recurring `CronCreate` not deleted since (a `/loop`),
   read from the whole session file (a daily cron is far older than the tail the
@@ -113,7 +118,9 @@ one is held for all:
 Background tasks and cron need the agent's session, so they hold only a live
 agent; the rest hold a gone one too. The sweep lists a held worker as skipped
 with the reason (`held: to-do t… is waiting on it`). Parking keeps its own
-guards (`parksuggest.go`), which these were built from.
+guards (`parksuggest.go`), which these were built from; a standing role (or a
+loop) is one of them, so the hub does not park a standing worker either. The
+Agents list and the board show a *standing* chip on such a worker.
 
 ### The scheduled sweep
 

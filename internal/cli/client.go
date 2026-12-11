@@ -506,9 +506,11 @@ type apiEntry struct {
 	LastPassReport   string     `json:"last_pass_report"`
 	LastPassReportAt *time.Time `json:"last_pass_report_at"`
 	// Loop, LoopEvery and LastPassAt describe a loop worker (`comebye loop`).
-	Loop             string     `json:"loop"`
-	LoopEveryMinutes int        `json:"loop_every_minutes"`
-	LastPassAt       *time.Time `json:"last_pass_at"`
+	Loop             string `json:"loop"`
+	LoopEveryMinutes int    `json:"loop_every_minutes"`
+	// Standing is the worker's declared standing role (`comebye standing`).
+	Standing   string     `json:"standing"`
+	LastPassAt *time.Time `json:"last_pass_at"`
 	// Progress is the worker's latest `comebye report --progress` note.
 	Progress *struct {
 		Text  string    `json:"text"`

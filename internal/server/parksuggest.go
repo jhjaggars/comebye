@@ -161,6 +161,8 @@ func (s *Server) parkBlock(a herdr.AgentInfo, after time.Duration, now time.Time
 		return "not in its own worktree (a home session)"
 	case len(a.Background) > 0 || s.bgRunning(a):
 		return "a background task is running"
+	case s.standingOf(a.ID) != "":
+		return "it is standing (" + clip(s.standingOf(a.ID), 80) + ")"
 	case openTodos[a.ID]:
 		return "it has an open question for the user"
 	case s.pq != nil && len(s.pq.list(a.ID, false)) > 0:
@@ -169,6 +171,20 @@ func (s *Server) parkBlock(a herdr.AgentInfo, after time.Duration, now time.Time
 		return "someone is typing in its input box"
 	}
 	return ""
+}
+
+// standingOf is the standing role of the agent's handoff ("" when it has none):
+// a standing worker (or a loop, which implies standing) is held, and is not
+// parked by the hub (issue #154).
+func (s *Server) standingOf(agentID string) string {
+	if s.ledger == nil || agentID == "" {
+		return ""
+	}
+	e, ok := s.ledger.ByAgent(agentID)
+	if !ok {
+		return ""
+	}
+	return e.StandingRole()
 }
 
 // isChatHelper: a is a "Chat about this" helper: the hub's role says so and it

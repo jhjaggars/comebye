@@ -46,6 +46,9 @@ type BoardItem struct {
 	State   string `json:"state,omitempty"` // a handoff's ledger status, a release's state
 	Since   string `json:"since,omitempty"` // RFC 3339: when it entered the state
 	Agent   string `json:"agent,omitempty"` // fleet id of the agent, to open it
+	// Standing is a handoff's standing role (ledger.Entry.StandingRole: its
+	// declared role, else its loop): the board shows a "standing" chip.
+	Standing string `json:"standing,omitempty"`
 	// Report is true when the handoff has a final report to read; Pages are
 	// the Pages published for it (the Reports lane links them).
 	Report bool      `json:"report,omitempty"`
@@ -190,7 +193,7 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 	var view BoardView
 	for _, e := range entries {
 		a, isLive := live[e.AgentID]
-		it := BoardItem{ID: e.ID, Type: "handoff", Title: title(e), Detail: detail(e), Project: project(e), State: string(e.Status), Since: since(e.CreatedAt), Agent: e.AgentID}
+		it := BoardItem{ID: e.ID, Type: "handoff", Title: title(e), Detail: detail(e), Project: project(e), State: string(e.Status), Since: since(e.CreatedAt), Agent: e.AgentID, Standing: e.StandingRole()}
 		switch e.Status {
 		case ledger.Waiting:
 			if len(e.After) > 0 {

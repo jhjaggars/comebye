@@ -82,7 +82,7 @@ func (s *Server) queueHandoff(b handoffBody, from string, reply *ledger.Ref) (in
 	purpose, purposeSrc := ledger.InferPurpose(b.Purpose, branch)
 	e, err := s.ledger.Add(ledger.Entry{
 		Host: b.Host, Repo: filepath.Clean(b.Repo), RepoName: repoName, Branch: branch, Base: strings.TrimSpace(b.Base),
-		Kind: b.Kind, Purpose: purpose, PurposeSource: purposeSrc, Loop: cleanLoop(b.Loop), LoopEveryMinutes: b.LoopEvery, Model: strings.TrimSpace(b.Model), Thinking: strings.TrimSpace(b.Thinking), AgentName: strings.TrimSpace(b.Name), Brief: strings.TrimSpace(b.Brief), From: from, ReplyTo: reply,
+		Kind: b.Kind, Purpose: purpose, PurposeSource: purposeSrc, Loop: cleanLoop(b.Loop), LoopEveryMinutes: b.LoopEvery, Standing: cleanStanding(b.Standing), Model: strings.TrimSpace(b.Model), Thinking: strings.TrimSpace(b.Thinking), AgentName: strings.TrimSpace(b.Name), Brief: strings.TrimSpace(b.Brief), From: from, ReplyTo: reply,
 		PlanID: b.Plan, After: after, Status: ledger.Waiting,
 	})
 	if err != nil {
@@ -189,7 +189,7 @@ func (s *Server) startQueued(ctx context.Context, e ledger.Entry) (int, any) {
 	}
 	// Only a declared purpose is passed on: an inferred one is inferred again.
 	b := handoffBody{Host: e.Host, Repo: e.Repo, Branch: e.Branch, Base: e.Base, Kind: e.Kind, Purpose: declaredPurpose(e), Model: e.Model, Thinking: e.Thinking, Name: e.AgentName, Brief: e.Brief, Plan: e.PlanID,
-		Loop: e.Loop, LoopEvery: e.LoopEveryMinutes}
+		Loop: e.Loop, LoopEvery: e.LoopEveryMinutes, Standing: e.Standing}
 	status, payload := s.doHandoff(ctx, b, e.From, e.ReplyTo, &e, s.stepContext(e))
 	if cur, ok := s.ledger.Get(e.ID); ok && status == http.StatusOK {
 		s.shepherdStarted(cur) // a plan's shepherd: tell its planner and coordinator
