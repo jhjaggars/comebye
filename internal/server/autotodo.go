@@ -699,6 +699,8 @@ func (s *Server) questionTodos(a herdr.AgentInfo, text string, idleFor time.Dura
 			CreatedBy: AutoCreator,
 			Source:    SourceQuestion,
 			Suggested: suggested,
+			// The question is the agent's own: it proposed the item.
+			ProposedBy: s.proposerOf(state.AgentKey(&a), a.Name),
 		}
 		if len(qi.Options) > 0 {
 			in := make([]TodoOption, len(qi.Options))

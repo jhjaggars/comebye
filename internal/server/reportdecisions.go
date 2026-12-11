@@ -430,7 +430,11 @@ func (s *Server) fileReportDecisions(e ledger.Entry, text string) {
 	skip := func(q string) bool { return s.todos.handoffAsked(e, q) }
 	items := reportItemsSkip(e, text, w, pages, skip)
 	pointer := ""
+	// The worker whose report it is proposed them; the hub only filed them.
+	prop := &TodoProposer{ID: e.AgentID, Name: w.Name, Handoff: e.ID, Instance: w.Instance}
 	for _, it := range items {
+		p := *prop
+		it.ProposedBy = &p
 		if ref != nil {
 			pg := *ref
 			it.Page = &pg

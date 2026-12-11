@@ -417,6 +417,7 @@ func (s *Server) handleProposeLabels(w http.ResponseWriter, r *http.Request) {
 		it.Source = "agent"
 		if a, ok := s.callerAgent(c); ok {
 			it.CreatedByID = a.ID
+			it.ProposedBy = s.proposerOf(a.ID, a.Name)
 		}
 	}
 	added, _, err := s.todos.add(it)

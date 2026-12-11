@@ -783,7 +783,7 @@ Todo  (server.Todo)  One item.
   question str
   context str
   kind str
-  options [TodoOption]    The choices a decision offers (2 to 9) and Recommend the 1-based numbers the asker recommends.
+  options [TodoOption]       The choices a decision offers (2 to 9) and Recommend the 1-based numbers the asker recommends.
   recommend [int]
   links [TodoLink]
   waiting TodoAgent?
@@ -791,24 +791,25 @@ Todo  (server.Todo)  One item.
   created_at time
   updated_at time
   created_by str
-  created_by_id str       Fleet id of an agent creator
+  created_by_id str          Fleet id of an agent creator
+  proposed_by TodoProposer?  The agent whose words the item carries (proposer.go): the agent that filed it, or the one the hub filed it for.
   answer TodoAnswer?
   closed_by str
   closed_at time?
   drop_reason str
   notice TodoNotice?
-  release TodoRelease?    Set on a kind "release" item: the version and commit a coordinator proposes, and what the user's approval did (release.go).
-  approval TodoApproval?  Set on a kind "approval" item: the action that waits for the user's passkey and where it stands (approvals.go).
-  set TodoSet?            A decision set: many decisions answered in one go (todoset.go).
-  source str              Says how the item came to be: "agent" (an agent added it), "hub-blocked" (the hub filed it, autotodo.go), or empty (a person).
-  dialog TodoDialog?      Binds a hub-blocked item to the dialog it was filed for, so an answer chosen from its Options is sent to the pane (todoanswer.go).
+  release TodoRelease?       Set on a kind "release" item: the version and commit a coordinator proposes, and what the user's approval did (release.go).
+  approval TodoApproval?     Set on a kind "approval" item: the action that waits for the user's passkey and where it stands (approvals.go).
+  set TodoSet?               A decision set: many decisions answered in one go (todoset.go).
+  source str                 Says how the item came to be: "agent" (an agent added it), "hub-blocked" (the hub filed it, autotodo.go), or empty (a person).
+  dialog TodoDialog?         Binds a hub-blocked item to the dialog it was filed for, so an answer chosen from its Options is sent to the pane (todoanswer.go).
   auto_key str
   suggested bool
-  page TodoPage?          The Page version the item is about (any kind; review.go).
+  page TodoPage?             The Page version the item is about (any kind; review.go).
   review TodoReview?
   review_of str
-  relay TodoRelay?        Where the hub's own relay of the answer stands (relay.go).
-  guard TodoGuard?        Set on the to-do the send guard filed (sendguard.go): its ok approves one send of one text, and only the user gives it.
+  relay TodoRelay?           Where the hub's own relay of the answer stands (relay.go).
+  guard TodoGuard?           Set on the to-do the send guard filed (sendguard.go): its ok approves one send of one text, and only the user gives it.
 
 TodoAgent  (server.TodoAgent)  The agent waiting on an item.
   id str
@@ -869,6 +870,14 @@ TodoPage  (server.TodoPage)  The Page version an item is about.
   url str        The in-app link to this version; Thumbs the schemes ("light", "dark") that have a thumbnail of this version and ThumbURL the template for fetching one, with...
   thumbs [str]
   thumb_url str
+
+TodoProposer  (server.TodoProposer)  The agent whose words an item carries: the one that filed it, or, for an item the hub filed on an agent's behalf (a report's Decisions section, a question...
+  id str
+  name str
+  handoff str   The ledger entry the agent was working on when it proposed the item: the key to its transcript after it has gone.
+  instance str  Its host's incarnation then, as TodoAgent's.
+  gone bool     Computed when the item is served: the agent is no longer in the fleet, or its host restarted since.
+  derived bool  Computed when the item is served: an item from before proposers were recorded, whose proposer is read from its other fields.
 
 TodoRelay  (server.TodoRelay)  Where the hub's relay of one answer stands.
   subject str

@@ -1184,6 +1184,7 @@ class Todo(Record):
         "updated_at": ("updated_at", "time"),
         "created_by": ("created_by", "str"),
         "created_by_id": ("created_by_id", "str"),
+        "proposed_by": ("proposed_by", "TodoProposer?"),
         "answer": ("answer", "TodoAnswer?"),
         "closed_by": ("closed_by", "str"),
         "closed_at": ("closed_at", "time?"),
@@ -1306,6 +1307,19 @@ class TodoPage(Record):
         "url": ("url", "str"),
         "thumbs": ("thumbs", "[str]"),
         "thumb_url": ("thumb_url", "str"),
+    }
+
+
+class TodoProposer(Record):
+    "The agent whose words an item carries: the one that filed it, or, for an item the hub filed on an agent's behalf (a report's Decisions section, a question... (Go: server.TodoProposer)"
+    _go = "server.TodoProposer"
+    _fields = {
+        "id": ("id", "str"),
+        "name": ("name", "str"),
+        "handoff": ("handoff", "str"),
+        "instance": ("instance", "str"),
+        "gone": ("gone", "bool"),
+        "derived": ("derived", "bool"),
     }
 
 
@@ -1566,6 +1580,7 @@ RECORDS = {
     "TodoNotice": TodoNotice,
     "TodoOption": TodoOption,
     "TodoPage": TodoPage,
+    "TodoProposer": TodoProposer,
     "TodoRelay": TodoRelay,
     "TodoRelease": TodoRelease,
     "TodoReview": TodoReview,

@@ -82,6 +82,25 @@ func TestTodoListShowAnswerCloseSubcommands(t *testing.T) {
 	}
 }
 
+// todo show says which agent proposed the item, and that it has gone.
+func TestTodoShowFrom(t *testing.T) {
+	f, e, out, _ := newFake(t)
+	f.answers["GET /api/todos/t5"] = answer{body: `{"todo":{"id":"t5","question":"Ship it?","kind":"decision","state":"open","created_at":"2026-10-22T08:00:00Z","created_by":"hub","proposed_by":{"id":"desk/w9:p1","name":"feat-x","handoff":"h12"}}}`}
+	if code := run(e, "todo", "show", "t5"); code != 0 || !strings.Contains(out.String(), "From: feat-x (desk/w9:p1, handoff h12)\n") {
+		t.Fatalf("show: %d %s", code, out)
+	}
+	f.answers["GET /api/todos/t6"] = answer{body: `{"todo":{"id":"t6","question":"Ship it?","kind":"decision","state":"open","created_at":"2026-10-22T08:00:00Z","created_by":"hub","proposed_by":{"id":"desk/w9:p1","gone":true}}}`}
+	out.Reset()
+	if code := run(e, "todo", "show", "t6"); code != 0 || !strings.Contains(out.String(), "From: desk/w9:p1 - no longer running") {
+		t.Fatalf("show gone: %d %s", code, out)
+	}
+	f.answers["GET /api/todos/t7"] = answer{body: `{"todo":{"id":"t7","question":"Mine?","kind":"action","state":"open","created_at":"2026-10-22T08:00:00Z","created_by":"me"}}`}
+	out.Reset()
+	if code := run(e, "todo", "show", "t7"); code != 0 || strings.Contains(out.String(), "From:") {
+		t.Fatalf("show person: %d %s", code, out)
+	}
+}
+
 func TestTodoAddRelease(t *testing.T) {
 	f, e, out, errb := newFake(t)
 	f.answers["POST /api/todos"] = answer{code: 201, body: `{"todo":` + todoJSON + `}`}

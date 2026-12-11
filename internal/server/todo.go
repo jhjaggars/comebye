@@ -147,11 +147,14 @@ type Todo struct {
 	UpdatedAt   time.Time    `json:"updated_at"`
 	CreatedBy   string       `json:"created_by"`
 	CreatedByID string       `json:"created_by_id,omitempty"` // fleet id of an agent creator
-	Answer      *TodoAnswer  `json:"answer,omitempty"`
-	ClosedBy    string       `json:"closed_by,omitempty"`
-	ClosedAt    *time.Time   `json:"closed_at,omitempty"`
-	DropReason  string       `json:"drop_reason,omitempty"`
-	Notice      *TodoNotice  `json:"notice,omitempty"`
+	// ProposedBy is the agent whose words the item carries (proposer.go):
+	// the agent that filed it, or the one the hub filed it for.
+	ProposedBy *TodoProposer `json:"proposed_by,omitempty"`
+	Answer     *TodoAnswer   `json:"answer,omitempty"`
+	ClosedBy   string        `json:"closed_by,omitempty"`
+	ClosedAt   *time.Time    `json:"closed_at,omitempty"`
+	DropReason string        `json:"drop_reason,omitempty"`
+	Notice     *TodoNotice   `json:"notice,omitempty"`
 	// Release is set on a kind "release" item: the version and commit a
 	// coordinator proposes, and what the user's approval did (release.go).
 	Release *TodoRelease `json:"release,omitempty"`
@@ -890,6 +893,7 @@ func (s *Server) handleTodoAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.agent() && c.pane != "" {
 		it.CreatedByID = s.replyID(c)
+		it.ProposedBy = s.proposerOf(it.CreatedByID, "")
 	}
 	if c.agent() {
 		it.Source = SourceAgent
@@ -1254,8 +1258,11 @@ func (s *Server) deliverTodoNotices(agents []herdr.AgentInfo) {
 // todoGone marks the waiting agent gone when its host is no longer the
 // incarnation the item was added under (the peer was removed, or its name
 // taken over by another machine). Items from before instances never are.
-func (s *Server) todoGone(it Todo) Todo {
-	it = s.withReviewFlags(s.withPageThumbs(it))
+func (s *Server) todoGone(it Todo) Todo { return s.todoGoneIn(it, s.proposerNames()) }
+
+// todoGoneIn is todoGone with the fleet's live agents read once (proposerNames).
+func (s *Server) todoGoneIn(it Todo, live map[string]string) Todo {
+	it = s.withProposer(s.withReviewFlags(s.withPageThumbs(it)), live)
 	if it.Waiting == nil {
 		return it
 	}
@@ -1286,8 +1293,9 @@ func (s *Server) todoParked(it Todo) Todo {
 
 func (s *Server) todosGone(items []Todo) []Todo {
 	out := make([]Todo, len(items))
+	live := s.proposerNames()
 	for i, it := range items {
-		out[i] = s.todoGone(it)
+		out[i] = s.todoGoneIn(it, live)
 	}
 	return out
 }

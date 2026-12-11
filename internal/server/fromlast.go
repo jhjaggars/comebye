@@ -114,6 +114,7 @@ func (s *Server) handleTodoFromLast(w http.ResponseWriter, r *http.Request) {
 		if c.agent() && c.pane != "" {
 			it.CreatedByID = s.replyID(c)
 		}
+		it.ProposedBy = s.proposerOf(id, a.Name) // the agent whose message it is
 		h := sha1.Sum([]byte(question.Key(it.Question)))
 		it.AutoKey = SourceQuestion + ":" + id + ":last:" + hex.EncodeToString(h[:6]) + "@" + latest.Time
 		if s.todos.activeQuestion(id, it.Question) {

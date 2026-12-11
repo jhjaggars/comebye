@@ -189,6 +189,7 @@ func (s *Server) guardTodo(c caller, target, targetName, text, hit string) (stri
 	if a, ok := s.callerAgent(c); ok {
 		it.Waiting = &TodoAgent{ID: a.ID, Name: a.Name}
 	}
+	it.ProposedBy = s.proposerOf(sender, senderName) // the agent whose send it holds back
 	added, dup, err := s.todos.add(it)
 	if err != nil {
 		return "", err
