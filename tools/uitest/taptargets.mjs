@@ -159,7 +159,7 @@ const SCREENS = [
   ["list", "#/list", ".agent"],
   ["list (bottom)", "#/list", ".agent", async (page) => { await page.evaluate(() => { const s = document.scrollingElement; s.scrollTop = s.scrollHeight; for (const e of document.querySelectorAll("*")) if (e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY)) e.scrollTop = e.scrollHeight; }); }],
   ["row menu", "#/list", ".agent", async (page) => { await clickStable(page, ".row-more"); await page.waitForSelector("#row-transcript", { state: "visible" }); }, "#row-menu"],
-  ["palette", "#/list", ".agent", async (page) => { await page.locator("#btn-cmds").click(); await page.waitForSelector(".pal-it", { state: "visible" }); }, "#palette"],
+  ["palette", "#/list", ".agent", async (page) => { await page.locator("#btn-fleet").click(); await page.locator("#f-cmds").click(); await page.waitForSelector(".pal-it", { state: "visible" }); }, "#palette"],
   ["agent", "#/list", ".agent", firstAgent],
   ["agent menu", "#/list", ".agent", async (page) => { await firstAgent(page); await page.locator("#d-more").click(); await page.waitForSelector("#d-menu:not([hidden])"); }, "#d-menu"],
   ["side panel", "#/list", ".agent", async (page) => { await firstAgent(page); await page.locator("#sp-btn").click(); await page.waitForSelector(".sp-tab", { state: "visible" }); }],

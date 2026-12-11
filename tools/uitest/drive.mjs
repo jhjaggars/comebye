@@ -474,21 +474,19 @@ await check("remove page: a gone row is safe, says it only clears the record, an
 });
 
 // ---- the header's fleet menu ("⋯", top right of the list) ----
-await check("fleet menu: the ⋯ is visible at 390px, on top, inside the header, without overflow", async () => {
+await check("fleet menu: the ⋯ is visible at 390px, on top, inside the header's right capsule, without overflow", async () => {
   await toList();
+  // Below 1100px the header floats (#142 slice 2c): ⋮ is the last of search, New and ⋮ in the right capsule; the count,
+  // Commands, the theme switch and the bell are in ⋮ instead (listfloat.mjs checks the capsules).
   const r = await page.evaluate(() => {
-    const b = document.querySelector("#btn-fleet"), h = document.querySelector("#list header");
-    const r = b.getBoundingClientRect(), hr = h.getBoundingClientRect();
+    const b = document.querySelector("#btn-fleet"), cap = document.querySelector("#list > header .l-cap-r");
+    const r = b.getBoundingClientRect(), cr = cap.getBoundingClientRect();
     const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    const c = document.querySelector("#count").getBoundingClientRect();
-    const bell = document.querySelector("#btn-notify").getBoundingClientRect();
-    return { x: r.x, right: r.right, w: r.width, h: r.height, top: r.top, bottom: r.bottom, hb: hr.bottom, onTop: hit === b || b.contains(hit), vw: innerWidth,
-      countRight: c.right, bellLeft: bell.left, bellRight: bell.right, countText: document.querySelector("#count").innerText };
+    return { x: r.x, right: r.right, w: r.width, h: r.height, top: r.top, bottom: r.bottom, capTop: cr.top, capBottom: cr.bottom, capRight: cr.right, onTop: hit === b || b.contains(hit), vw: innerWidth,
+      gone: ["count", "btn-notify", "btn-cmds", "btn-theme-q"].filter((id) => document.getElementById(id).getClientRects().length) };
   });
-  if (!r.onTop || r.x < 0 || r.right > r.vw || r.w < 40 || r.h < 40 || r.bottom > r.hb + 1) throw new Error("⋯ not usable: " + JSON.stringify(r));
-  if (r.bellRight > r.x + 1) throw new Error("⋯ overlaps the bell: " + JSON.stringify(r));
-  if (r.countRight > r.bellLeft + 1) throw new Error("count runs under the buttons: " + JSON.stringify(r));
-  if (r.h > 60) throw new Error("header wrapped: " + JSON.stringify(r));
+  if (!r.onTop || r.x < 0 || r.right > r.vw || r.w < 44 || r.h < 44 || r.top < r.capTop - 0.5 || r.bottom > r.capBottom + 0.5 || r.right > r.capRight + 0.5) throw new Error("⋯ not usable: " + JSON.stringify(r));
+  if (r.gone.length) throw new Error("still in the phone's header: " + r.gone.join(", "));
   await noOverflow();
 });
 await check("fleet menu: opens with its items and the right aria; Escape closes it", async () => {
@@ -496,8 +494,9 @@ await check("fleet menu: opens with its items and the right aria; Escape closes 
   if (await page.locator("#btn-fleet").getAttribute("aria-expanded") !== "true") throw new Error("aria-expanded not true");
   if (await page.locator("#btn-fleet").getAttribute("aria-haspopup") !== "menu") throw new Error("aria-haspopup");
   const t = (await page.locator("#f-menu button:visible:not(.pop-x)").allInnerTexts()).map((x) => x.trim().replace(/\s+/g, " "));
-  // View (Theme, Font, Notifications), Hub (Status, Pages, Usage, Settings, Refresh): sweep and removals are the Ready to remove page.
-  const want = [/^Theme /, /^Font /, /^Notifications/, /^Status/, /^Pages/, /^Usage/, /^Settings/, /^Refresh/];
+  // Commands (a phone's: the header has no Commands button there), View (Theme, Font, Notifications), Hub (Status, Pages,
+  // Usage, Settings, Refresh): sweep and removals are the Ready to remove page.
+  const want = [/^Commands/, /^Theme /, /^Font /, /^Notifications/, /^Status/, /^Pages/, /^Usage/, /^Settings/, /^Refresh/];
   if (t.length !== want.length || want.some((re, i) => !re.test(t[i]))) throw new Error("items " + JSON.stringify(t));
   if (/schedule/i.test(t.join("|"))) throw new Error("the schedule is still in the menu");
   const grp = await page.locator("#f-menu .m-grp").allInnerTexts();
@@ -3804,18 +3803,21 @@ await check("keys: stop and interrupt are in the palette only, behind a confirm"
     await page.waitForSelector("#mk", { state: "hidden" });
   });
 
-  await check("keys: on the phone the Commands button opens the palette; no chip or hint shows", async () => {
+  await check("keys: on the phone ⋮'s Commands opens the palette; no chip or hint shows", async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("about:blank");
     await page.goto(base + "/", { waitUntil: "load" });
     await page.waitForSelector("#agents .agent[data-id]", { state: "visible" });
-    if (!(await visible("#btn-cmds"))) throw new Error("no Commands button");
+    // Below 1100px the header floats (#142 slice 2c): Commands is an item of ⋮, not a header button.
+    if (await visible("#btn-cmds")) throw new Error("the Commands button still shows in the phone's header");
     if (await visible("#keybar")) throw new Error("the key bar shows on the phone");
     const fl = await page.locator("#btn-fleet").boundingBox();
     if (fl.x + fl.width > 390) throw new Error("the header's last button is cut off: " + JSON.stringify(fl));
-    const b = await page.locator("#btn-cmds").boundingBox();
-    if (b.width < 38 || b.height < 36) throw new Error("tap target " + b.width + "x" + b.height);
-    await page.locator("#btn-cmds").click();
+    await page.locator("#btn-fleet").click();
+    await page.waitForSelector("#f-cmds", { state: "visible" });
+    const b = await page.locator("#f-cmds").boundingBox();
+    if (b.height < 44) throw new Error("tap target " + b.width + "x" + b.height);
+    await page.locator("#f-cmds").click();
     await page.waitForSelector("#palette", { state: "visible" });
     await noSideways();
     const pb = await page.locator("#palette .pal").boundingBox();
@@ -3823,7 +3825,7 @@ await check("keys: stop and interrupt are in the palette only, behind a confirm"
     await page.screenshot({ path: `${out}/palette-390.png` });
     await page.keyboard.press("Escape");
     await page.waitForSelector("#palette", { state: "hidden" });
-    if ((await act()) !== "btn-cmds") throw new Error("focus not restored to the button: " + (await act()));
+    if ((await act()) !== "btn-fleet") throw new Error("focus not restored to ⋮: " + (await act()));
   });
   await page.unroute(/\/api\/models/);
   await page.unroute(/\/api\/agents\/[^/]+\/keys$/);
@@ -4081,11 +4083,17 @@ await check("keys: stop and interrupt are in the palette only, behind a confirm"
     // The pointer is parked in a corner afterwards: a mouse resting over a row would preview that row
     // when the browser next re-hit-tests (slow CI), over whatever the keyboard previewed.
     theme: async () => { await page.locator("#btn-fleet").click(); await page.locator("#f-theme").click(); await page.waitForSelector("#theme-panel", { state: "visible" }); await page.mouse.move(page.viewportSize().width - 3, 3); await idle(); },
-    notify: async () => { await page.locator("#btn-notify").click(); await page.waitForSelector("#notify-panel", { state: "visible" }); },
+    // Below 1100px the bell is ⋮'s Notifications (#142 slice 2c).
+    notify: async () => {
+      if (await page.locator("#btn-notify").isVisible()) await page.locator("#btn-notify").click();
+      else { await page.locator("#btn-fleet").click(); await page.locator("#f-notify").click(); }
+      await page.waitForSelector("#notify-panel", { state: "visible" });
+    },
     row: async () => { await rowOf(PANES.alpha).locator(".row-more").click(); await page.waitForSelector("#row-menu", { state: "visible" }); },
   };
   const BOX = { fleet: "#f-menu", theme: "#theme-panel", notify: "#notify-panel", row: "#row-menu" };
   const TRIG = { fleet: "btn-fleet", theme: "btn-fleet", notify: "btn-notify", row: "row-more" };
+  const trig = (name, width) => name === "notify" && width < 1100 ? "btn-fleet" : TRIG[name];
   const openIds = () => page.evaluate(() => ["f-menu", "d-menu", "row-menu", "theme-panel", "notify-panel"].filter((i) => !document.getElementById(i).hidden));
 
   for (const width of [1280, 390]) {
@@ -4096,14 +4104,14 @@ await check("keys: stop and interrupt are in the palette only, behind a confirm"
         await OPEN[name]();
         await page.keyboard.press("Escape");
         await page.waitForSelector(BOX[name], { state: "hidden", timeout: 2000 });
-        if (!(await active()).includes(TRIG[name])) throw new Error(`${name}: Escape left the focus on "${await active()}"`);
+        if (!(await active()).includes(trig(name, width))) throw new Error(`${name}: Escape left the focus on "${await active()}"`);
         await OPEN[name]();
         await page.mouse.click(width - 8, 8); // empty corner (on a phone, the sheet's backdrop)
         await page.waitForSelector(BOX[name], { state: "hidden", timeout: 2000 }).catch(() => { throw new Error(`${name}: a click outside did not close it`); });
         await OPEN[name]();
         await page.locator(BOX[name] + " .pop-x").click();
         await page.waitForSelector(BOX[name], { state: "hidden", timeout: 2000 });
-        if (!(await active()).includes(TRIG[name])) throw new Error(`${name}: × left the focus on "${await active()}"`);
+        if (!(await active()).includes(trig(name, width))) throw new Error(`${name}: × left the focus on "${await active()}"`);
       }
       if (nativeDialogs) throw new Error("a native dialog opened");
       await noOverflow();

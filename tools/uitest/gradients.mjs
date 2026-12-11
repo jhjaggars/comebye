@@ -295,11 +295,12 @@ const barWeights = (page, where) => page.evaluate(() => {
 const PLAIN = NOPSEUDO + " * { view-transition-name: none !important; }";
 // The capsules' own pixels: the same with every pseudo-element and view-transition name off but their own glass and the
 // band behind them (which is under the glass, not over the text).
-const capsPlain = async (page) => {
-  const boxes = await page.evaluate(() => [...document.querySelectorAll("#detail > header .d-cap")].map((e) => { const r = e.getBoundingClientRect(); return { x: Math.floor(r.left) + 2, y: Math.floor(r.top) + 2, width: Math.floor(r.width) - 4, height: Math.floor(r.height) - 4 }; }));
+const capsPlain = async (page, root = "#detail") => {
+  const boxes = await page.evaluate((root) => [...document.querySelectorAll(root + " > header .fc-cap")].map((e) => { const r = e.getBoundingClientRect(); return { x: Math.floor(r.left) + 2, y: Math.floor(r.top) + 2, width: Math.floor(r.width) - 4, height: Math.floor(r.height) - 4 }; }), root);
+  if (!boxes.length) throw new Error("no capsules on " + root);
   for (const clip of boxes) {
     const a = await page.screenshot({ clip, animations: "disabled" });
-    const tag = await page.addStyleTag({ content: PLAIN + " #detail > header::before, #detail > header .d-cap::before { visibility: visible !important; }" });
+    const tag = await page.addStyleTag({ content: PLAIN + ` ${root} > header::before, ${root} > header .fc-cap::before { visibility: visible !important; }` });
     const b = await page.screenshot({ clip, animations: "disabled" });
     await tag.evaluate((e) => e.remove());
     if ((await differing(page, a, b)) !== 0) return false;
@@ -325,14 +326,37 @@ for (const [width, height] of [[390, 844], [844, 390]]) {
           await page.goto(base + route, { waitUntil: "load" });
           if (route === "/") await page.waitForSelector("#agents .agent");
           await page.waitForTimeout(500);
-          const y = await barBottom(page);
-          if (!(await sameWithout(page, y))) throw new Error(`${name}: something is drawn over the 24 px under its top bar (y ${y})`);
+          if ((route === "/" || route === "/#/todo") && await page.evaluate(() => matchMedia("(max-width: 1099px)").matches)) {
+            // The list floats its header (#142 slice 2c, index.html "Floating chrome"): its band is meant to lie under the
+            // capsules; at rest it ends above the host picker (or whatever starts the list; To do is the list's too). Measured, as for the chat.
+            await page.evaluate(() => scrollTo(0, 0)); // To do scrolls the list to its card: at rest is the top
+            await page.waitForTimeout(200);
+            const g = await page.evaluate(() => {
+              const h = document.querySelector("#list > header"), b = getComputedStyle(h, "::before");
+              const first = [...document.querySelector("#list > main").children].find((e) => e.getClientRects().length && e.getBoundingClientRect().height > 0);
+              return { band: h.getBoundingClientRect().top + parseFloat(b.top) + parseFloat(b.height), first: first.getBoundingClientRect().top, id: first.id };
+            });
+            if (g.band > g.first) throw new Error(`${name}: at rest the band (to ${g.band}) covers #${g.id} (at ${g.first})`);
+          } else {
+            const y = await barBottom(page);
+            if (!(await sameWithout(page, y))) throw new Error(`${name}: something is drawn over the 24 px under its top bar (y ${y})`);
+          }
           await solidTop(page, name);
           await barWeights(page, name);
         }
         // The status bar (and the notch, on its side), as an iPhone has them: the capsules must sit under the status bar.
         const cdp = await browser.newCDPSession(page);
         await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: width < height ? { top: 47, bottom: 34, left: 0, right: 0 } : { top: 0, bottom: 21, left: 47, right: 47 } });
+        // The list's capsules over cards scrolled under them (#142 slice 2c): only their own glass is over their text
+        // (fix/capsule-blur: a blur over the header blurred the capsules' own text on an iPhone).
+        await page.goto(base + "/", { waitUntil: "load" });
+        await page.waitForSelector("#agents .agent");
+        await page.waitForTimeout(400);
+        await page.evaluate(() => scrollTo(0, 400));
+        await page.waitForTimeout(300);
+        if (!(await capsPlain(page, "#list"))) throw new Error("list: something is drawn over the capsules (Comebye, search, New or ⋮)");
+        await solidTop(page, "the list, scrolled");
+        await page.screenshot({ path: `${out}/topedge-${width}x${height}-${theme}-list.png`, clip: { x: 0, y: 0, width, height: 140 } });
         await chat(page);
         await page.waitForTimeout(300);
         // The phone's chat has no bar (index.html "Floating chrome"): the header is a strip as tall as the status bar,

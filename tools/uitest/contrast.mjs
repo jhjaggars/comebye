@@ -123,10 +123,11 @@ const MARKED = [
 // host · path on --s1 over a bubble or blurred text; 86% clears every theme.) Their text must read over the worst of it: the page, a
 // bubble, code, a raised card, a chip or a blocked wash, and blurred body text (taken as 25% --text over --bg). The
 // name and the strips' text are --text, host · path and the quiet lines --muted, ← is --blue (a glyph: AA); the blocked,
-// stuck and offline dots are non-text (3:1). Where blur is missing the glass is 94%, and with reduced transparency solid.
+// stuck and offline dots are non-text (3:1), and so is the list's connection dot (--green; slice 2c: "Comebye" is --text,
+// search, New and ⋮ --muted). Where blur is missing the glass is 94%, and with reduced transparency solid.
 const GLASS = 0.86;
 const GLASS_FILLS = ["bg", "bubble", "code-bg", "panel2", "s2", "blocked-bg", "chip-blue", "chip-yellow", "chip-red", "chip-green", "chip-purple"];
-const GLASS_FG = [["text", AA, "the name and chip text"], ["muted", AA, "host · path"], ["blue", AA, "back"], ["orange", UI, "the blocked dot and edge"], ["yellow", UI, "the stuck dot"]];
+const GLASS_FG = [["text", AA, "the name and chip text"], ["muted", AA, "host · path"], ["blue", AA, "back"], ["orange", UI, "the blocked dot and edge"], ["yellow", UI, "the stuck dot"], ["green", UI, "the list's connection dot"]];
 // The plan chip (#151, #142 slice 2) is the same glass tinted purple: 86% of (--panel or --s1 with 10% --purple). Its
 // text is --text (--muted fails on One Dark and Rosé Pine there), "Plan" and › are --purple.
 const PLAN_TINT = 0.10;

@@ -3680,6 +3680,23 @@
       /* The old top fade sat under a header bar; the band does its work here. */
       :root:not([data-depth="flat"]) #detail #chat::before { content: none; }
     }
+    /* ---- The agent list on floating chrome (issue 142 slice 2c): #list is .fc ----
+       The left capsule is the connection dot and "Comebye"; the right one is search, New and ⋮. The count, Commands,
+       the quick theme switch and Notifications leave the header: the filter tabs give the counts, and ⋮ has Commands
+       (#f-cmds, a phone's only), Theme and Notifications. The offline strip hangs under the left capsule. The host
+       picker, the filter and the tabs are part of the list and scroll with it, under the capsules; at rest the list
+       starts under them, at --fc-top (app.js floatSync). From 1100px the header is the desktop's, as before. */
+    @media (max-width: 1099px) {
+      #list > header :is(.count, #btn-cmds, #btn-collapse, #btn-theme-q, #btn-notify) { display: none !important; }
+      #list > header .l-cap-l { gap: var(--sp-10); padding: 0 20px 0 18px; }
+      #list > header .l-cap-l h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+      /* The buttons: 44 wide, the capsule's full height, no background of their own (the press layer is their shape).
+         #list#list: over "#list header .bell:not(#btn-fleet)", which an id in :not() weighs as two. */
+      #list#list > header .l-cap-r .bell { margin: 0; padding: 0; width: 44px; min-width: 44px; height: 48px; min-height: 48px; border-radius: 0; background-color: transparent; }
+      #list > header .l-cap-r #btn-fleet { font-size: var(--fs-22); }
+      #list > main { padding-top: var(--fc-top); }
+    }
+    @media (min-width: 1100px) { #f-menu .f-phone { display: none !important; } }
     @keyframes d-sweep { from { background-position: -60% 0; } to { background-position: 160% 0; } }
     /* #/debug/sharp (app.js syncDebugSharp): an on-device test of iOS's top-edge blur, linked from nowhere. It hides the
        app and starts at the top of the page; the columns differ by one property each. */
@@ -3857,15 +3874,22 @@
   </div>
 
   <!-- Agent list view -->
-  <div id="list">
+  <div id="list" class="fc">
     <header>
+      <!-- Below 1100px the header floats over the list (index.html "Floating chrome", the class fc): .l-cap-l is the
+           left capsule (the connection dot and the name), .l-chips hang under it (the offline strip), .l-cap-r is the
+           right one (search, New, ⋮); the other buttons are in ⋮. From 1100px the wrappers are display: contents. -->
+      <div class="fc-cap fc-cap-l l-cap-l">
       <span class="conn" id="conn-list"></span>
       <h1>Comebye</h1>
+      <div class="fc-chips l-chips"></div>
+      </div>
       <span class="count" id="count"></span>
       <button type="button" class="bell launch" id="btn-cmds" aria-label="Commands" data-tip="Commands" aria-haspopup="dialog" aria-controls="palette"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="m5 8 5 4-5 4M12 17h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <button type="button" class="bell launch" id="btn-collapse" aria-label="Collapse the list" aria-controls="agents" aria-expanded="true" data-tip="Collapse the list ( [ )">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 4.5v15M16 9.5l-2.5 2.5 2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
+      <div class="fc-cap fc-cap-r l-cap-r">
       <button type="button" class="bell launch" id="btn-recall" aria-label="Search transcripts" data-tip="Search transcripts">
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 16 4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       </button>
@@ -3877,6 +3901,7 @@
         <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16zM10 20.5a2 2 0 0 0 4 0"/></svg>
       </button>
       <button type="button" class="bell" id="btn-fleet" aria-label="More: fleet actions" data-tip="More: fleet actions" aria-haspopup="menu" aria-expanded="false" aria-controls="f-menu">&#8942;</button>
+      </div>
     </header>
     <div id="sheet-bk" hidden></div>
     <section id="hp-pop" class="attach-menu pop hp-pop" role="dialog" aria-label="Choose hosts" hidden>
@@ -3894,6 +3919,8 @@
       <div class="grab" aria-hidden="true"><i></i></div>
       <div class="pop-head"><span class="pop-title">Fleet</span><button type="button" class="pop-x" aria-label="Close the menu">&times;</button></div>
       <div class="mark-state" id="f-note" hidden></div>
+      <!-- Below 1100px: the Commands button of the header lives here (index.html "The agent list on floating chrome"). -->
+      <button type="button" role="menuitem" id="f-cmds" class="f-phone">Commands…</button>
       <div class="m-grp" role="presentation">View</div>
       <button type="button" role="menuitem" id="f-theme" class="has-side" aria-haspopup="dialog" aria-controls="theme-panel"><span id="f-theme-sw"></span><span class="m-grow">Theme</span><span class="m-side" id="f-theme-val">System</span></button>
       <button type="button" role="menuitem" id="f-font" class="has-side"><span class="m-grow">Font</span><span class="m-side" id="f-font-val">Sans</span></button>

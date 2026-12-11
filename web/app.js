@@ -4280,7 +4280,10 @@ function rsLeave() {
 function rsPlace() {
   if (!rs.el) return;
   const h = !isDesktop() && document.querySelector("#list > header");
-  rs.el.style.top = h ? Math.max(0, Math.round(h.getBoundingClientRect().bottom)) + "px" : "";
+  // Below 1100px the header is a thin band with the capsules floating under it (index.html "Floating chrome"): under them.
+  let y = h ? h.getBoundingClientRect().bottom : 0;
+  if (h && floatMq.matches) for (const c of h.querySelectorAll(":scope > .fc-cap")) y = Math.max(y, c.getBoundingClientRect().bottom + 6);
+  rs.el.style.top = h ? Math.max(0, Math.round(y)) + "px" : "";
 }
 // The split pushes one history entry when it opens, so the phone's Back closes it (route() calls this). Stepping to another
 // item with j and k keeps the one entry.
@@ -6973,7 +6976,8 @@ const POPS = {
   pgsmenu: { id: "pgs-menu", close: () => pgsPop("pgsmenu", false), trigger: () => $("pgs-menub") },
   pgsinfo: { id: "pgs-infopop", close: () => pgsPop("pgsinfo", false), trigger: () => $("pgs-infob") },
   screen: { id: "scr-menu", close: () => toggleScreenMenu(false), trigger: () => scrMenu.from },
-  notify: { id: "notify-panel", close: () => toggleNotifyPanel(false), trigger: () => $("btn-notify") },
+  // Below 1100px the bell is not in the header (#142 slice 2c): the panel opens from ⋮'s Notifications, and the focus goes back to ⋮.
+  notify: { id: "notify-panel", close: () => toggleNotifyPanel(false), trigger: () => $("btn-notify").getClientRects().length ? $("btn-notify") : $("btn-fleet") },
 };
 const sheetMQ = window.matchMedia("(max-width: 600px)");
 const isSheet = () => sheetMQ.matches;
@@ -17237,7 +17241,8 @@ function toggleNotifyPanel(show) {
   if (open) {
     renderPush();
     if (push.serverOn === null) initPush();
-    placePop("notify", $("btn-notify"));
+    // Below 1100px the bell is not in the header (it is ⋮'s Notifications): the panel opens from ⋮ then.
+    placePop("notify", POPS.notify.trigger());
     popOpened("notify");
     (popItems(panel)[0] || panel.querySelector(".pop-x")).focus();
   } else {
@@ -18865,6 +18870,8 @@ window.addEventListener("DOMContentLoaded", () => {
   $("f-peers").addEventListener("click", fleetAction(() => { location.hash = "#/peers"; }));
   $("f-settings").addEventListener("click", fleetAction(() => { location.hash = "#/settings"; }));
   $("f-notify").addEventListener("click", fleetAction(() => toggleNotifyPanel(true)));
+  // From ⋮ the palette gives the focus back to ⋮ when it closes (the item it was opened from is gone with the menu).
+  $("f-cmds").addEventListener("click", fleetAction(() => { $("btn-fleet").focus(); if (window.CMDK) window.CMDK.open(); }));
   $("f-refresh").addEventListener("click", fleetAction(fleetRefresh));
   $("f-theme").addEventListener("click", fleetAction(() => toggleThemePanel(true)));
   initThemePanel();

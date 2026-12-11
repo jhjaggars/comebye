@@ -163,6 +163,8 @@ if want depth; then node depth.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 if want gradients; then node gradients.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 # The phone chat's floating capsules (#142): their controls, hit areas, chips, and the chat scrolling under them.
 if want floatchrome; then node floatchrome.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
+# The phone list's floating capsules (#142 slice 2c): what each holds, its controls and ⋮'s items, the list scrolling under them.
+if want listfloat; then node listfloat.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 # The space at the foot of the phone chat: the composer's margin and the last row's gap, through the keyboard, iOS's
 # short viewport after it (web/app.js viewportHeal), a screen change and a background.
 if want bottomgap; then node bottomgap.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi

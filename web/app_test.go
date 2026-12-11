@@ -997,7 +997,7 @@ func TestHeaderIconLabels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	head := regexp.MustCompile(`(?s)<div id="list">\s*<header>(.*?)</header>`).FindSubmatch(html)
+	head := regexp.MustCompile(`(?s)<div id="list"[^>]*>\s*<header>(.*?)</header>`).FindSubmatch(html)
 	if head == nil {
 		t.Fatal("index.html has no list header")
 	}

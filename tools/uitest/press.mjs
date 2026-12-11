@@ -160,7 +160,7 @@ async function press(name, sel, { opts = {} } = {}) {
 const KINDS = [
   ["list", "#/list", ".agent", [
     ["agent row (idle)", ".agent.idle"], ["agent row (blocked)", ".agent.blocked"], ["agent row (working)", ".agent.working"],
-    ["row kebab", ".row-more"], ["group header", "button.proj-head"], ["header icon", "#btn-cmds"], ["filter tab", ".lf-tab"],
+    ["row kebab", ".row-more"], ["group header", "button.proj-head"], ["header icon", "#btn-recall"], ["filter tab", ".lf-tab"],
     ["ready-to-remove banner", "#rtr-banner"], ["ready-to-remove trash can", "#lf-rtr"], ["to-do toggle", ".td-toggle"],
   ]],
   ["todo", "#/todo", ".td-row", [["to-do row", ".td-row"]]],
@@ -187,7 +187,8 @@ const KINDS = [
   ["pages", "#/pages", "#pgs-back", [["Pages card", ".pgs-card"]], null, () => !!process.env.COMEBYE_BIN],
   ["palette", "#/list", ".agent", [["palette item", ".pal-it"]], async () => {
     await page.evaluate(() => { window.__noclick = false; });
-    await page.locator("#btn-cmds").click();
+    await page.locator("#btn-fleet").click(); // below 1100px Commands is in ⋮ (#142 slice 2c)
+    await page.locator("#f-cmds").click();
     await page.waitForSelector(".pal-it", { state: "visible" });
     await page.evaluate(() => { window.__noclick = true; });
   }],
@@ -366,8 +367,8 @@ await page.setViewportSize({ width: 390, height: 844 });
 
 // ---- fade, and reduced motion ----
 await check("fade: 180 ms normally, none with prefers-reduced-motion", async () => {
-  await go("#/list", "#btn-cmds");
-  const h = await page.locator("#btn-cmds").elementHandle();
+  await go("#/list", "#btn-recall");
+  const h = await page.locator("#btn-recall").elementHandle();
   const b = await h.boundingBox();
   const fadeOf = async () => {
     await touch("touchStart", b.x + b.width / 2, b.y + b.height / 2);

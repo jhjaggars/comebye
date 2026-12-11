@@ -285,9 +285,10 @@ async function phase2(width) {
       await page.waitForFunction(() => !document.getElementById("hub-strip")?.hidden && document.getElementById("hub-strip")?.dataset.kind === "offline", null, { timeout: 3000 });
       const t = await stripText(page);
       if (!/^Offline · (list|status|list and status) from just now Retry$/.test(t)) throw new Error("strip: " + JSON.stringify(t));
-      // It sits right under the header of the screen in front.
-      const under = await page.evaluate(() => { const e = document.getElementById("hub-strip"); return e.previousElementSibling && e.previousElementSibling.tagName; });
-      if (under !== "HEADER") throw new Error("the strip is not under a header: after " + under);
+      // It sits right under the header of the screen in front; below 1100px, where the list's header floats (#142 slice
+      // 2c), it is a chip under the left capsule instead.
+      const under = await page.evaluate(() => { const e = document.getElementById("hub-strip"); return e.parentElement.closest("header .fc-chips") ? "CHIPS" : e.previousElementSibling && e.previousElementSibling.tagName; });
+      if (under !== (desk ? "HEADER" : "CHIPS")) throw new Error("the strip is not under a header: after " + under);
       if (!(await page.evaluate(() => document.getElementById("conn-list").getAttribute("aria-label"))).match(/Offline/)) throw new Error("the dot's label does not say Offline");
       r = await rowState(page);
       if (!r.stale || !r.hollow) throw new Error("old rows keep their live look: " + JSON.stringify(r));

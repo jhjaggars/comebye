@@ -144,9 +144,9 @@ try {
     { n: "New agent", hash: "#/", wait: "#agents .agent", click: ["#btn-launch"], box: "#launch .ln-body", foot: "#launch .ln-foot", bar: "#launch > header", sheet: "#launch", scroller: "#launch .ln-body", full: true, kind: "col" },
     { n: "offline strip", hash: "#/", wait: "#agents .agent", offline: true, box: "#list > main", bar: "#list > header", strip: "#hub-strip", kind: "col" },
     // Menus, sheets and the palette: inside the viewport and the safe area, scrolling inside when they are taller.
-    { n: "command palette", hash: "#/", wait: "#agents .agent", click: ["#btn-cmds"], sheet: "#palette .pal", scroller: "#pal-list" },
+    { n: "command palette", hash: "#/", wait: "#agents .agent", click: ["#btn-fleet", "#f-cmds"], sheet: "#palette .pal", scroller: "#pal-list" },
     { n: "fleet menu", hash: "#/", wait: "#agents .agent", click: ["#btn-fleet"], sheet: "#f-menu", scroller: "#f-menu" },
-    { n: "notifications", hash: "#/", wait: "#agents .agent", click: ["#btn-notify"], sheet: "#notify-panel", scroller: "#notify-panel" },
+    { n: "notifications", hash: "#/", wait: "#agents .agent", click: ["#btn-fleet", "#f-notify"], sheet: "#notify-panel", scroller: "#notify-panel" },
     { n: "row menu", hash: "#/", wait: "#agents .agent .row-more", click: ["#agents .agent .row-more"], sheet: "#row-menu", scroller: "#row-menu" },
     { n: "agent menu", hash: chat, wait: "#detail #chat .msg", click: ["#d-more"], sheet: "#d-menu", scroller: "#d-menu" },
     ...["doc", "diff", "status", "pages"].map((t) => ({ n: `side panel: ${t}`, hash: chat, wait: "#detail #chat .msg", click: ["#sp-btn", `#sp-tab-${t}`], sheet: "#sp", scroller: "#sp-body", first: "#sp .sp-tab", panel: true })),
@@ -154,8 +154,8 @@ try {
   // Portrait and desktop, from the code before this change: [content left, content right, bar height] per screen.
   const BASE = {
     "iphone-portrait": {
-      "agents list": [12, 378, 98],
-      "To do, an open item": [12, 378, 98],
+      "agents list": [12, 378, 47], // #142 slice 2c: the header is the status bar's strip, its capsules float under it
+      "To do, an open item": [12, 378, 47],
       "Status": [12, 378, 100],
       "Pages": [12, 378, 98],
       "a page": [0, 390, 95],
@@ -166,7 +166,7 @@ try {
       "Usage": [12, 378, 98],
       "Settings and Appearance": [12, 378, 98],
       "New agent": [16, 374, 100],
-      "offline strip": [12, 378, 98],
+      "offline strip": [12, 378, 47],
     },
     "desktop": {
       "agents list": [12, -12, 51],
@@ -226,7 +226,7 @@ try {
           if (sc.foot) o.foot = content(q(sc.foot));
           if (sc.bar) o.bar = rect(q(sc.bar));
           if (sc.tabs) o.tabs = rect(q(sc.tabs));
-          if (sc.strip) { const st = q(sc.strip); o.strip = { ...content(st), h: st.getBoundingClientRect().height }; }
+          if (sc.strip) { const st = q(sc.strip), sr = st.getBoundingClientRect(); o.strip = { ...content(st), h: sr.height, chip: !!st.closest(".fc-chips"), box: { l: sr.left, r: sr.right } }; }
           if (sc.sheet) {
             const el = q(sc.sheet), sx = q(sc.scroller), cs = getComputedStyle(sx);
             o.sheet = rect(el);
@@ -276,7 +276,9 @@ try {
           if (g.bar && g.bar.h > 46) why.push(`bar ${r1(g.bar.h)} px tall, want one 44px row`);
           if (g.tabs && (g.tabs.h > 46 || g.tabs.t - g.bar.b > 1)) why.push(`tabs ${r1(g.tabs.h)} px tall, ${r1(g.tabs.t - g.bar.b)} px under the bar`);
           if (g.strip) {
-            if (g.strip.l < L - 0.5 || g.strip.l > Math.max(16, L) + 0.5) why.push(`offline strip text at ${r1(g.strip.l)}, want ${Math.max(16, L)}: padding stacked on the inset`);
+            // On the list below 1100px it is a chip beside the left capsule (#142 slice 2c): inside the safe area, not at its edge.
+            if (g.strip.chip) { if (g.strip.box.l < L - 0.5 || g.strip.box.r > s.w - R + 0.5) why.push(`offline chip under the notch: ${fmt(g.strip.box)} vs safe ${L}..${s.w - R}`); }
+            else if (g.strip.l < L - 0.5 || g.strip.l > Math.max(16, L) + 0.5) why.push(`offline strip text at ${r1(g.strip.l)}, want ${Math.max(16, L)}: padding stacked on the inset`);
             if (g.strip.h > 46) why.push(`offline strip ${r1(g.strip.h)} px tall`);
           }
           if (sc.sheet) {
