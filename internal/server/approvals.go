@@ -89,6 +89,9 @@ type approvalSpec struct {
 	// the item open (the host renews it); only the host's withdraw, an answer
 	// or "Not now" ends it.
 	keepOpen bool
+	// gate: a gated action's approval (gate.go). Only the hub's gate opens
+	// one, with the text it wrote; POST /api/approvals refuses the name.
+	gate bool
 }
 
 var approvalActions = map[string]approvalSpec{
@@ -101,6 +104,10 @@ var approvalActions = map[string]approvalSpec{
 	// the passkey the host's request names.
 	"gpg-add-passkey": {agent: true, todo: true, title: "Add a passkey to GPG unlock on %s", ttl: gpgunlock.SetupTTL, gpg: true},
 	"passkey-add":     {user: true},
+	GatePush:          {gate: true},
+	GatePeerAdd:       {gate: true},
+	GatePeerRemove:    {gate: true},
+	GateRemove:        {gate: true},
 }
 
 // testApprove is an action that exists under -test-mode only: a plain
@@ -640,6 +647,13 @@ func approvalContext(a *approval, agent bool) string {
 	case "gpg-add-passkey":
 		fmt.Fprintf(&sb, "Adding a passkey to GPG unlock on %s needs the key's passphrase, typed once more, and the passkey being added.", a.Host)
 	default:
+		if approvalActions[a.Action].gate {
+			fmt.Fprintf(&sb, "This needs your passkey. Approving runs exactly this, once, on %s:\n\n    %s", a.Host, a.Subject)
+			if a.RequestedBy != "" {
+				fmt.Fprintf(&sb, "\n\nAsked from %s. The request lasts %d minutes.", a.RequestedBy, int(approvalLife(a.Action).Minutes()))
+			}
+			return sb.String()
+		}
 		fmt.Fprintf(&sb, "%s on %s needs your passkey.", a.Action, a.Host)
 	}
 	if a.Subject != "" {

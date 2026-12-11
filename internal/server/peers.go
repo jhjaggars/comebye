@@ -42,6 +42,10 @@ func (s *Server) handleAddPeer(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
+	text, terr := GateTextPeerAdd(strings.ToLower(strings.TrimSpace(req.Name)), req.URLs, strings.TrimSpace(req.Tag))
+	if !s.gate(w, r, GatePeerAdd, "", text, terr) {
+		return
+	}
 	info, err := s.fleet.Add(req.Name, req.URLs, requester(r, ""), req.Tag)
 	if err != nil {
 		s.peerError(w, err)
@@ -76,6 +80,10 @@ func (s *Server) handleSetInstance(w http.ResponseWriter, r *http.Request) {
 // handleRemovePeer is DELETE /api/peers/{name}.
 func (s *Server) handleRemovePeer(w http.ResponseWriter, r *http.Request) {
 	if s.notHub(w) {
+		return
+	}
+	text, terr := GateTextPeerRemove(strings.ToLower(strings.TrimSpace(r.PathValue("name"))))
+	if !s.gate(w, r, GatePeerRemove, "", text, terr) {
 		return
 	}
 	if err := s.fleet.Remove(r.PathValue("name"), requester(r, "")); err != nil {

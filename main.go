@@ -157,6 +157,7 @@ func serverMain(args []string, bare bool) {
 		healthAddr     = flag.String("health-addr", getenv("COMEBYE_HEALTH_ADDR"), "also serve /healthz and /readyz (nothing else, no login) on this address, e.g. :8743, for probes that cannot reach the loopback listener; empty (default) serves them on -addr only")
 		gpgWatch       = flag.Bool("gpg-watch", envBool("COMEBYE_GPG_WATCH", false), "on a host that uses GPG unlock with Face ID (comebye gpg setup): run the GPG watcher in the server, which ends an unlock after its 8 hours and files the one \"GPG is locked\" item while an agent here is active (it replaces the comebye-gpg-watch service); off by default")
 		stewardConf    = flag.String("steward", getenv("COMEBYE_STEWARD"), "the steward's config (tools/steward/config.example.json): run the steward's rule-based pass hourly in the server and act on it (comebye steward pass --post: a message to the coordinator it names, once per finding); set it on the one host that keeps that config; off when empty (default)")
+		passkeyGate    = flag.String("passkey-gate", getenv("COMEBYE_PASSKEY_GATE"), "on a hub: the actions that need your passkey each time, comma-separated: "+strings.Join(server.GateActions, ", ")+", or all; a call without an approval answers 428 approval_required and opens one (a call from the CLI also files a to-do). Empty (default): none")
 		showVersion    = flag.Bool("version", false, "print the version and exit")
 	)
 	flag.Var(&allowedKinds, "allowed-kinds", "the only agent kinds this host starts (comma-separated, e.g. pi); a seed that settings.json overrides; empty allows every installed kind")
@@ -185,6 +186,10 @@ func serverMain(args []string, bare bool) {
 	if *showVersion {
 		fmt.Println("comebye", buildVersion())
 		return
+	}
+	gated, err := server.ParseGatedActions(*passkeyGate)
+	if err != nil {
+		log.Fatal(err)
 	}
 	// An explicitly empty -sock (flag, not env) says "no herdr here".
 	flag.Visit(func(f *flag.Flag) {
@@ -542,6 +547,7 @@ func serverMain(args []string, bare bool) {
 		ReadLines:        1000,
 		TestMode:         *testMode,
 		TestArchiveAfter: *testArchive,
+		PasskeyGate:      gated,
 		Push:             pushSvc,
 		Presence:         presence,
 		AutoTodo:         autoCfg,

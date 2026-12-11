@@ -158,6 +158,9 @@ type Config struct {
 	// TestArchiveAfter (with TestMode, the dev harness): the sweep loop's
 	// archive clock, in place of days (archived.go).
 	TestArchiveAfter time.Duration
+	// PasskeyGate lists the actions that need the user's passkey each time
+	// (gate.go: push, peer-add, peer-remove, remove); empty gates nothing.
+	PasskeyGate []string
 	// AutoTodo turns on the to-do items the hub files itself (autotodo.go).
 	AutoTodo AutoTodoConfig
 	// Release turns on the release and upgrade buttons (release.go).
