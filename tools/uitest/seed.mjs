@@ -1,6 +1,6 @@
 // Puts the dev server's ledger into the states the fixtures need, through
-// the app's own API: a coordinator, a session marked ready to remove, and the
-// plan planfix.mjs wrote its Page and its decision set (#151).
+// the app's own API: a coordinator, a session marked ready to remove, the
+// plan planfix.mjs wrote its Page and its decision set, and a to-do from a member of its building plan (#151).
 // Run by dev.sh after the server is up: node seed.mjs BASE
 import { PLAN_LIVE } from "./planfix.mjs";
 const base = process.argv[2];
@@ -25,4 +25,6 @@ await call("POST", "/api/pages", { key: "plan-focus", title: "Plan focus", body:
 await call("POST", "/api/todos", { no_wait: true, kind: "decision", question: "Plan focus: 2 decisions", set: { plan: PLAN_LIVE, decisions: [
   { id: "D1", title: "Where the focus lives", surface: "web", recommend: 1, options: [{ label: "A tab beside the chat", short: "tab" }, { label: "A screen of its own", short: "screen" }] },
   { id: "D2", title: "Who opens the issue", surface: "process", recommend: 1, options: [{ label: "The shepherd", short: "shepherd" }, { label: "The coordinator", short: "coordinator" }] } ] } });
-console.log("seeded: coordinator lab, mark old-worker, the plan's Page and set");
+// The building plan's member cache-metrics waits on the user.
+await call("POST", "/api/todos", { no_wait: true, kind: "decision", question: "Which cache metrics should be exported?", context: "Hit rate and size, or latency histograms too?", waiting: id("cache-metrics") });
+console.log("seeded: coordinator lab, mark old-worker, the plan's Page and set, a building plan member's to-do");

@@ -200,8 +200,8 @@ if want restart; then node restart.mjs "http://127.0.0.1:$port" "$out" || rc=1 ;
 if want quietmark; then node quietmark.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 # fixture_hub NAME OFFSET: its own fake herdr with the dev fixtures (blocked, working, marked rows; a list long enough to
 # scroll) and its own hub on port+OFFSET, state in $tmp/state-NAME. Sets fxport.
-fixture_hub() {
-  "$tmp/fake-herdr" -sock "$tmp/$1.sock" -dir "$tmp/$1" -fixtures >"$out/fake-herdr-$1.log" 2>&1 &
+fixture_hub() { # fixture_hub NAME PORT_OFFSET [FAKE_HERDR_FLAG...]
+  "$tmp/fake-herdr" -sock "$tmp/$1.sock" -dir "$tmp/$1" -fixtures "${@:3}" >"$out/fake-herdr-$1.log" 2>&1 &
   for _ in $(seq 300); do [ -S "$tmp/$1.sock" ] && break; sleep 0.1; done
   fxport=$((port + $2))
   "$tmp/comebye" serve -sock "$tmp/$1.sock" -addr "127.0.0.1:$fxport" -insecure-no-auth -test-mode -push=false \
@@ -254,7 +254,7 @@ fi
 # reload, #/plan/<id> cold, and the full screen when the planner is gone. planfix.mjs writes the plans before the hub starts.
 if want planfocus; then
   mkdir -p "$tmp/state-planfocus" && node planfix.mjs "$tmp/state-planfocus/ledger.json" uitest >/dev/null
-  fixture_hub planfocus 288
+  fixture_hub planfocus 288 -plan-agents
   COMEBYE_BIN="$tmp/comebye" COMEBYE_STATE_DIR="$tmp/state-planfocus" node planfocus.mjs "http://127.0.0.1:$fxport" "$out" || rc=1
 fi
 if want seenidle; then node seenidle.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi

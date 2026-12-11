@@ -11,11 +11,15 @@
 //   - every entry point (#151 slice 4) lands on the same place, the planner's chat with the Plan tab: To do's Open plan,
 //     the plan card's title, the Pages viewer's "Plan: …" chip, the planner's "plan" chip in Agents, Ctrl K's Plans…,
 //     and on a phone the plan chip, a glass chip in the row under the chat's left capsule (#142; it opens the sheet on Plan);
-//   - the CLI: `todo set create` naming the plan and `plan link` print the plan's URL.
+//   - the CLI: `todo set create` naming the plan and `plan link` print the plan's URL;
+//   - a building plan (PLAN_BUILD, #151 slice 7): #/plan/<id> opens its shepherd's chat (not the planner's), the stepper
+//     on Building, and Slices shows the shepherd's latest note, the tracking issue and each member's live state (landed,
+//     working, stalled, a to-do waiting on it, queued with what it waits for, failed); Ask the shepherd focuses the chat
+//     input (on a phone the sheet closes off it).
 //
 //   node planfocus.mjs BASE OUT_DIR       (env: COMEBYE_BIN, COMEBYE_STATE_DIR, SCHEME, WIDTHS)
 import { launch } from "./lib.mjs";
-import { PLAN_LIVE, PLAN_GONE, PLANNER_GONE, PLANNER_PANE } from "./planfix.mjs";
+import { PLAN_LIVE, PLAN_GONE, PLANNER_GONE, PLANNER_PANE, PLAN_BUILD, SHEPHERD_PANE, BUILD_MEMBERS, ASKING_PANE } from "./planfix.mjs";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -71,6 +75,10 @@ async function check(name, fn) {
   try { await fn(); results.push({ name, ok: true }); console.log("ok   " + name); }
   catch (e) { results.push({ name, ok: false }); console.log("FAIL " + name + "\n     " + String(e.message).split("\n").join("\n     ")); }
 }
+
+// A member of the building plan asks the user something: its to-do is the member's mark in Slices.
+const askTodo = execFileSync(bin, ["todo", "add", "Which cache metrics should be exported?", "--kind", "decision", "--waiting", "uitest/" + ASKING_PANE],
+  { env: { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: ASKING_PANE }, encoding: "utf8" }).match(/t[0-9a-f]{10}/)[0];
 
 const pageId = publish();
 await check("the planner's first Page is the plan's Page", async () => {
@@ -314,6 +322,56 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
       await until(page, () => location.hash.startsWith("#/search/"));
       if (await page.locator("#planf").isVisible()) throw new Error("the plan screen stayed over the transcript");
     });
+
+
+    await check(`${tag}: a building plan opens its shepherd's chat, with Slices: live states, marks, the note and the issue`, async () => {
+      await cold("#/plan/" + PLAN_BUILD);
+      await until(page, (pane) => location.hash === "#/agent/" + encodeURIComponent(pane), SHEPHERD_PANE, { timeout: 15000 });
+      await page.waitForSelector("#sp .pfs-shep", { state: "visible" });
+      if ((await selTab()) !== "plan") throw new Error("the Plan tab is not the one shown");
+      const g = await page.evaluate(() => {
+        const q = (s) => document.querySelector("#sp " + s);
+        const rows = {};
+        for (const li of document.querySelectorAll("#sp li.pfs-m")) rows[li.dataset.member] = {
+          chip: li.querySelector(".pfs-row > .chip")?.textContent, stall: !!li.querySelector(".pfs-stall"),
+          todo: li.querySelector(".pfs-todo")?.getAttribute("href") || "", todoText: li.querySelector(".pfs-todo")?.textContent || "",
+          sub: li.querySelector(".pfs-sub")?.textContent || "" };
+        return { chat: document.getElementById("d-title")?.textContent, sel: state.selected, cur: q(".pf-steps li.cur")?.textContent,
+          part: q(".pf-tabs [aria-selected=true]")?.dataset.pfPart, who: q(".pfs-shn")?.textContent, note: q(".pfs-nt")?.textContent,
+          issue: q(".pfs-issue")?.getAttribute("href"), ask: !!q(".pf-ask") && !q(".pf-ask").disabled, meta: q(".pfs-meta")?.textContent, rows };
+      });
+      if (g.chat !== "plan-shepherd" || !String(g.sel).endsWith("/" + SHEPHERD_PANE)) throw new Error(`the chat shown is ${g.chat} (${g.sel}), not the shepherd's`);
+      if (g.cur !== "Building" || g.part !== "slices") throw new Error(`stepper on ${g.cur}, part ${g.part}`);
+      if (g.who !== "plan-shepherd" || !/cache-config landed on green CI/.test(g.note || "")) throw new Error(`shepherd box: ${g.who}, note ${g.note}`);
+      if (g.issue !== "https://github.com/example/repo/issues/160") throw new Error("tracking issue " + g.issue);
+      if (!g.ask) throw new Error("no enabled Ask the shepherd");
+      if (!/1 of 6 finished/.test(g.meta) || !/1 stalled/.test(g.meta) || !/1 to-do waiting on you/.test(g.meta)) throw new Error("meta: " + g.meta);
+      const M = BUILD_MEMBERS, r = (k) => g.rows[M[k][0]] || {};
+      const bad = [];
+      if (r("landed").chip !== "landed, CI green") bad.push("landed: " + r("landed").chip);
+      if (r("working").chip !== "working" || r("working").stall || !/go test -race/.test(r("working").sub)) bad.push("working: " + JSON.stringify(r("working")));
+      if (r("stalled").chip !== "working" || !r("stalled").stall) bad.push("stalled: " + JSON.stringify(r("stalled")));
+      if (r("asking").todo !== "#/todo/" + askTodo || r("asking").todoText !== "1 to-do") bad.push("asking: " + JSON.stringify(r("asking")));
+      if (r("queued").chip !== "queued" || r("queued").sub !== "waits for cache-store, cache-evict") bad.push("queued: " + JSON.stringify(r("queued")));
+      if (r("failed").chip !== "failed" || !/already exists/.test(r("failed").sub)) bad.push("failed: " + JSON.stringify(r("failed")));
+      if (bad.length) throw new Error(bad.join("\n"));
+      if (!(await noOverflow())) throw new Error("the page scrolls sideways");
+      await page.screenshot({ path: shot("building") });
+      await page.locator("#sp li.pfs-m").last().scrollIntoViewIfNeeded();
+      await page.screenshot({ path: shot("building-members") });
+    });
+
+    await check(`${tag}: Ask the shepherd focuses the chat input${phone ? " (the sheet closes)" : ""}`, async () => {
+      await page.locator("#sp .pfs-shep").scrollIntoViewIfNeeded();
+      await page.locator("#sp .pf-ask").click();
+      await until(page, () => document.activeElement?.id === "prompt-text");
+      const open = await page.evaluate(() => window.SP.isOpen());
+      if (phone === open) throw new Error(`the panel is ${open ? "open" : "closed"} at ${width}px`);
+      if (!String(await page.evaluate(() => state.selected)).endsWith("/" + SHEPHERD_PANE)) throw new Error("not on the shepherd's chat");
+      await page.keyboard.type("How is cache-evict doing?");
+      await page.screenshot({ path: shot("ask") });
+    });
+
 
     if (errs.length) throw new Error("page errors: " + errs.join("; "));
   } catch (e) {

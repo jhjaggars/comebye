@@ -49,7 +49,8 @@ start_servers() { # uses $d, $port, $peerport
   # Token usage: session files for the hub and the peer (counts only), and the ledger entries of the hub's workers.
   node "$here/usagefix.mjs" "$d/usage" >/dev/null
   mkdir -p "$d/state" && cp "$d/usage/ledger.json" "$d/state/ledger.json"
-  # A plan with a planner (fix-detail-menu) and one whose planner is gone (#151); seed.mjs adds its Page and set.
+  # A plan with a planner (fix-detail-menu), one whose planner is gone, and a building one with a shepherd and members
+  # (the fake herdr's -plan-agents) (#151); seed.mjs adds the first one's Page and set.
   node "$here/planfix.mjs" "$d/state/ledger.json" devbox >/dev/null
   # Never let a dev server prune the real /tmp: its fake herdr has no live agents.
   export COMEBYE_SCRATCH_DIR="$d/scratch"; mkdir -p "$COMEBYE_SCRATCH_DIR"
@@ -66,7 +67,7 @@ start_servers() { # uses $d, $port, $peerport
   wait_for "the peer" curl -sf "$peer_url/api/agents"
   # A synthetic transcript index, for the Transcripts screen. Needs sqlite3.
   [ -f "$d/recall.db" ] || "$d/fake-herdr" -recall-fixture "$d/recall.db" || echo "dev: no transcript fixture (is sqlite3 installed?)" >&2
-  spawn herdr "$d/herdr.log" "$d/fake-herdr" -sock "$d/h.sock" -dir "$d/tx" -fixtures
+  spawn herdr "$d/herdr.log" "$d/fake-herdr" -sock "$d/h.sock" -dir "$d/tx" -fixtures -plan-agents
   wait_for "the fake herdr" test -S "$d/h.sock"
   COMEBYE_ARCHIVE_CLAUDE_DIR="$d/usage/hub/claude" COMEBYE_ARCHIVE_PI_DIR="$d/usage/hub/pi" COMEBYE_USAGE_INTERVAL=5s COMEBYE_DEV_WEB_DIR="$web" COMEBYE_TEST_INSECURE_PEERS=1 spawn comebye "$d/comebye.log" "$d/comebye" serve -sock "$d/h.sock" \
     -addr "127.0.0.1:$port" -insecure-no-auth -test-mode -push=false -state-dir "$d/state" -host-name devbox -peers "peerbox=$peer_url" -recall-index "$d/recall.db" -release-simulate

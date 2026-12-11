@@ -82,6 +82,7 @@ func main() {
 	falseBlocked := flag.Bool("false-blocked", false, "add a Claude agent that herdr reports as blocked while its screen shows a running command and no dialog")
 	autoBlock := flag.Bool("autoblock", false, "add a Claude agent blocked on an auto-mode permission prompt with the \"will automatically block this request\" warning")
 	trust := flag.Bool("trust-prompt", false, "add a Pi agent that herdr reports as idle while its screen shows the \"Trust project folder?\" prompt (any Enter answers it)")
+	planAgents := flag.Bool("plan-agents", false, "add the panes of a building plan (#151): its shepherd (w60:p1) and three members (w61..w63), for planfix.mjs's plan")
 	panelDir := flag.String("panel-dir", "", "add an agent \"panel\" (w7:p1) working in this git worktree, for the side-panel checks")
 	piDirs := flag.String("pi-dir", "", "comma-separated git worktrees: add an idle pi agent (pi-a, pi-b, ...) working in each, with a session file, for park/resume checks (workspace.close, workspace.create and agent.start work)")
 	recallFixture := flag.String("recall-fixture", "", "write a synthetic transcript index to this file and exit")
@@ -126,6 +127,9 @@ func main() {
 	}
 	if *trust && !*fixtures {
 		f.addTrustPrompt()
+	}
+	if *planAgents {
+		f.addPlanAgents(*dir)
 	}
 	if *panelDir != "" {
 		f.agents = append(f.agents, &agent{Name: "panel", PaneID: "w7:p1", Workspace: "w7", TabID: "w7:t1", Agent: "claude", Display: "Claude",

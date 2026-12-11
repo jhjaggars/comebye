@@ -284,3 +284,31 @@ const autoBlockScreen = `    kill $(cat $T/cbpid) $(sed -n 1p $T/pids) 2>/dev/nu
  Do you want to proceed?
  ❯ 1. Yes
    2. No`
+
+// addPlanAgents adds the panes of a building plan (#151; planfix.mjs writes the plan and its handoffs into the hub's
+// ledger): its shepherd, and three members at work: one working, one working with no note for hours (stalled) and one
+// idle that asks the user something.
+func (f *fake) addPlanAgents(dir string) {
+	for _, x := range []struct{ name, pane, status, title string }{
+		{"plan-shepherd", "w60:p1", "idle", "shepherd of the cache plan"},
+		{"cache-store", "w61:p1", "working", "the cache store"},
+		{"cache-evict", "w62:p1", "working", "eviction"},
+		{"cache-metrics", "w63:p1", "idle", "cache metrics"},
+	} {
+		ws := x.pane[:len(x.pane)-3]
+		cwd := "/home/u/.worktrees/comebye/" + x.name
+		file := filepath.Join(dir, x.name+".jsonl")
+		if err := os.WriteFile(file, nil, 0o644); err != nil {
+			log.Fatal(err)
+		}
+		a := &agent{Name: x.name, PaneID: x.pane, Workspace: ws, TabID: ws + ":t1", Agent: "claude", Display: "Claude",
+			Status: x.status, Title: x.title, CWD: cwd, Ready: true, repo: "comebye", checkout: cwd, linked: true,
+			screen: []string{x.name + " ready"}, transcript: file,
+			Session: map[string]string{"source": "fake", "agent": "claude", "kind": "path", "value": file}}
+		f.agents = append(f.agents, a)
+		if x.name == "plan-shepherd" {
+			f.record(a, "user", "You are the shepherd of the plan “Cache layer”.")
+			f.record(a, "assistant", "Opened the tracking issue and handed off the first slices. cache-config has landed; cache-store and cache-evict are working.")
+		}
+	}
+}
