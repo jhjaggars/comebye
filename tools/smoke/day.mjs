@@ -214,10 +214,12 @@ await check("2b. a worker that files its questions and lists them in its report 
   const worker3 = new Agent("three");
   await worker3.gotPrompt(/handed this task by coord/, "its brief");
   await until(() => agentNamed("three"), "the hub to list the third worker");
-  for (const q of ["Should the export keep the CSV format?", "Which compression for the archive?"]) {
-    ok(await worker3.run(["todo", "add", q, "--kind", "decision", "--waiting", "three", "--option", "yes|first", "--option", "no|second"], ""), "todo add");
-  }
-  must((await todoList("open")).filter((t) => t.waiting?.name === "three").length === 2, "the two self-filed items are not open");
+  const add = (q) => worker3.run(["todo", "add", q, "--kind", "decision", "--waiting", "three", "--option", "yes|first", "--option", "no|second"], "");
+  ok(await add("Should the export keep the CSV format?"), "todo add");
+  // A second loose decision is refused: two or more go as one set.
+  const second = await add("Which compression for the archive?");
+  must(second.code !== 0 && /todo set create/.test(second.out), "the second self-filed decision was not refused with the set pointer: " + second.out);
+  must((await todoList("open")).filter((t) => t.waiting?.name === "three").length === 1, "the one self-filed item is not open");
   const rep = REPORT("Asked two things.", "- none").replace("## Decisions for the user\nNone.\n",
     "## Decisions for the user\n1. Keep the CSV format for exports?\n   1. Yes - keep\n   2. No - drop\n   Recommend: 1\n2. Which compression, gzip or zstd?\n   1. gzip - common\n   2. zstd - smaller\n   Recommend: 2\n");
   ok(await worker3.run(["report", "-"], rep), "report");
@@ -227,7 +229,7 @@ await check("2b. a worker that files its questions and lists them in its report 
   const mine = (await todoList("open")).filter((t) => t.waiting?.name === "three");
   must(mine.length === 1 && mine[0].set && mine[0].set.decisions.length === 2, "open items for the worker: " + JSON.stringify(mine.map((t) => t.question)));
   const dropped = (await todoList("dropped")).filter((t) => t.waiting?.name === "three");
-  must(dropped.length === 2 && dropped.every((t) => t.drop_reason.includes(mine[0].id)), "the self-filed items were not folded into the set: " + JSON.stringify(dropped.map((t) => t.drop_reason)));
+  must(dropped.length === 1 && dropped.every((t) => t.drop_reason.includes(mine[0].id)), "the self-filed item was not folded into the set: " + JSON.stringify(dropped.map((t) => t.drop_reason)));
   await phoneTodo();
   await page.waitForSelector(`#todo .td-item[data-id="${mine[0].id}"] .td-row`, { state: "visible", timeout: 15000 });
   const rows = await page.locator("#todo .td-item", { hasText: "three" }).count();
