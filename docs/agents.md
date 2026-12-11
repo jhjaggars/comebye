@@ -55,11 +55,12 @@ A **project** is a git repository. Its home agents work in the primary
 checkout; **workers** each get their own git worktree at
 `~/.worktrees/<repo>/<branch>` — or, with `-worktree-layout=origin`,
 `~/.worktrees/<host>/<owner>/<repo>/<branch>` from the repository's origin
-URL (slashes in the branch become `-`) — and a
+URL (slashes in the branch become `-`; see
+[Worktree layout and git config per forge](setup.md#worktree-layout-and-git-config-per-forge)) — and a
 herdr workspace nested under the repository's primary workspace, the way
 herdr's own worktree flow does it. The branch is the worker's identity.
 The agent list groups agents by project (from herdr's checkout info, a
-worker's ledger entry, or the `~/.worktrees/<repo>/<branch>` path, else
+worker's ledger entry, or the worktree's path in either shape, else
 the directory's name): home agents first, then the workers, indented, with
 their branch and handoff status. Tap a project's heading to collapse it
 (remembered per browser).
@@ -379,8 +380,14 @@ checkout inside a launch root). `-worktree-root` (`COMEBYE_WORKTREE_ROOT`,
 default `~/.worktrees`) is where worktrees are created; `-worktree-layout`
 (`COMEBYE_WORKTREE_LAYOUT`, default `name`) picks the shape: `name` for
 `<root>/<repo>/<branch>`, `origin` for `<root>/<host>/<owner>/<repo>/<branch>`
-from the repository's origin URL (a repository without a usable origin falls
-back to the `name` shape). Checks and removal
+from the repository's origin URL. A repository without a usable origin gets
+the `name` shape: one with no origin, a local or `file://` origin, an ssh
+host alias with no dot, or a nested owner such as a GitLab subgroup. Every
+host reads both shapes, whatever its own setting, so peers may differ and
+worktrees made before a change keep working. To scope git config (HTTPS
+fetch, SSH push) to these checkouts, see
+[Worktree layout and git config per forge](setup.md#worktree-layout-and-git-config-per-forge):
+an `includeIf "gitdir:~/.worktrees/"` matches none of them. Checks and removal
 may also touch paths inside it, nothing else outside the launch roots. The
 ledger needs the state directory (`-state-dir`); a hub runs workers on its
 peers through their own `/api/worker`, `/api/checks` and `/api/remove`, so

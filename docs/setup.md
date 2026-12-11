@@ -926,6 +926,97 @@ The URL (your Tailscale Serve name) does not change, so an installed home
 screen app keeps working; iOS shows the new name only after it is added
 to the home screen again.
 
+## Worktree layout and git config per forge
+
+Each worker gets its own git worktree under `-worktree-root` (default
+`~/.worktrees`). `-worktree-layout` (`COMEBYE_WORKTREE_LAYOUT`) picks the
+path's shape. Slashes in the branch become `-`.
+
+| Layout | Path | Example |
+| --- | --- | --- |
+| `name` (default) | `<root>/<repo>/<branch>` | `~/.worktrees/widget/fix-login` |
+| `origin` | `<root>/<host>/<owner>/<repo>/<branch>` | `~/.worktrees/github.com/acme/widget/fix-login` |
+
+Under `origin`, the host, owner and repository come from the primary
+checkout's `origin` remote, read the same way the hub reads a project's
+origin. `git@github.com:acme/widget.git`, `ssh://git@github.com:22/acme/widget.git`
+and `https://user@github.com/acme/widget` all give `github.com/acme/widget`:
+the host is lower-cased, and the scheme, user, port and `.git` are dropped.
+A repository whose origin does not name exactly a host, an owner and a
+repository gets the `name` shape instead:
+
+- no `origin` remote;
+- a local path or a `file://` URL;
+- an ssh host alias with no dot in it (`gh:acme/widget`, with the real host
+  in `~/.ssh/config`). Put the real host name in the URL to get the
+  `origin` shape;
+- a nested owner, such as a GitLab subgroup (`gitlab.com/group/sub/widget`).
+
+Choose `origin` when two of your repositories share a name, such as a fork
+and its upstream, or `widget` on two forges. Under `name`, their workers on
+the same branch would want the same directory. It also helps tools that work
+by directory (direnv, per-directory toolchains, editor settings), which
+can then tell forges and owners apart.
+
+Changing the setting affects new worktrees only. Existing ones stay where
+they are and keep working, because every host reads both shapes, whatever
+its own setting. A hub reads its peers' paths without knowing their layout,
+so hosts may differ. Where git knows a worktree's repository (herdr's
+checkout info, or the worker's ledger entry), that wins over the path.
+
+### HTTPS fetch, SSH push
+
+A common setup is to fetch over HTTPS and push over SSH, so that your SSH
+agent signs every push. Git's `pushInsteadOf` does this. Scope it by
+remote, with `includeIf "hasconfig:remote.*.url:…"` (git 2.36 or later).
+That covers a primary checkout and every worker worktree made from it, under
+either layout, with no change to the layout:
+
+```ini
+# ~/.gitconfig
+[includeIf "hasconfig:remote.*.url:https://github.com/**"]
+    path = ~/.config/git/github-push-ssh.inc
+```
+
+```ini
+# ~/.config/git/github-push-ssh.inc
+[url "git@github.com:"]
+    pushInsteadOf = https://github.com/
+```
+
+`git remote get-url --push origin` shows the URL a push will use, and
+`git remote get-url origin` shows the one a fetch uses.
+
+**Scoping by path.** An `includeIf "gitdir:…"` matches the location of
+the repository's git directory. For a linked worktree, that directory sits
+inside the primary checkout (`~/code/widget/.git/worktrees/fix-login`), not
+in the worktree's own path. So:
+
+- `includeIf "gitdir:~/code/work/"` covers the checkouts under
+  `~/code/work` and every worker worktree made from them, under either
+  layout;
+- `includeIf "gitdir:~/.worktrees/"` matches none of comebye's worktrees,
+  and neither does `gitdir:~/.worktrees/github.com/`.
+
+```ini
+# ~/.gitconfig
+[includeIf "gitdir:~/code/work/"]
+    path = ~/.config/git/github-push-ssh.inc
+```
+
+To scope by the worktree's own path, which is what the `origin` layout
+makes possible, use a tool that works by directory. For example, with direnv,
+a `~/.worktrees/github.com/.envrc` holds:
+
+```sh
+export GIT_CONFIG_COUNT=1
+export GIT_CONFIG_KEY_0='url.git@github.com:.pushInsteadOf'
+export GIT_CONFIG_VALUE_0='https://github.com/'
+```
+
+This only applies in a shell that runs direnv's hook, and an agent's own
+commands may not. The remote-scoped include above applies everywhere.
+
 ## Configuration
 
 | Flag | Environment | Default | Description |
@@ -954,7 +1045,7 @@ to the home screen again.
 | `-release-deploy-cmd` | `COMEBYE_RELEASE_DEPLOY_CMD` | empty (off) | On the host that owns `-release-repo`: a command (absolute program path and arguments, no shell) that a release item's second button runs once the build passed, with the version appended as the last argument and in `COMEBYE_RELEASE_VERSION`. Approve release never runs it. See [Releasing](releasing.md#deploying-a-release-your-own-command). |
 | `-release-deploy-label` | `COMEBYE_RELEASE_DEPLOY_LABEL` | `Deploy` | The name of that button. |
 | `-worktree-root` | `COMEBYE_WORKTREE_ROOT` | `~/.worktrees` | Where workers get their git worktrees (`<root>/<repo>/<branch>`, or see `-worktree-layout`); also allowed for worktree checks and removal. |
-| `-worktree-layout` | `COMEBYE_WORKTREE_LAYOUT` | `name` | The shape of worker worktree paths under `-worktree-root`: `name` for `<root>/<repo>/<branch>`, or `origin` for `<root>/<host>/<owner>/<repo>/<branch>` taken from the repository's origin URL (git@, ssh:// or https://), falling back to `name` when the repository has no origin that names all three. `origin` keeps the paths distinct per forge, for tooling that keys on directories (path-scoped git config includes, direnv, per-directory toolchains). |
+| `-worktree-layout` | `COMEBYE_WORKTREE_LAYOUT` | `name` | The shape of worker worktree paths under `-worktree-root`: `name` for `<root>/<repo>/<branch>`, or `origin` for `<root>/<host>/<owner>/<repo>/<branch>` taken from the repository's origin URL (git@, ssh:// or https://), falling back to `name` when the repository has no origin that names all three. `origin` keeps the paths distinct per forge and owner, for tools that work by directory (direnv, per-directory toolchains). Every host reads both shapes. See [Worktree layout and git config per forge](#worktree-layout-and-git-config-per-forge). |
 | `-scratch-dir` | `COMEBYE_SCRATCH_DIR` | `/tmp` | The temporary directory agents leave scratchpads (`claude-<uid>/…`) and `tmp.*` directories in. Removing a session cleans up its scratchpad and stops processes left running in its worktree; a periodic prune and `comebye scratch` do the rest; Status shows how full it is. Empty turns all of that off. See [Scratch space](agents.md#scratch-space-tmp). |
 | `-park-suggest-after` | `COMEBYE_PARK_SUGGEST_AFTER` | `24h` | How long an agent must have been idle before the app suggests parking it: a "can park" chip on its row and a one-tap review (park several at once). The guards are live checks: idle or done, a worker or ad-hoc session in its own worktree (never a coordinator or a repository's home session), no open question of its own, no background task, nobody typing in its box, and a clean worktree. With `-park-mode suggest` nothing is parked by itself. At least `1h`; `0` turns the suggestions off. See "Park and resume" in [Agents](agents.md). |
 | `-park-mode` | `COMEBYE_PARK_MODE` | `auto` | `auto`: the hub parks an agent by itself when it has been idle for a day (at least `-park-suggest-after`), its worktree is clean (no edits, no untracked files; unpushed commits are fine), it is not a coordinator, and it has no open question, queued prompt, background task, loop or wakeup (a `CronCreate` or `ScheduleWakeup` still pending in its session). It shows under *Recently closed* as "parked automatically", with an audit entry and a digest line; at most 2 per minute and 10 per hour. A guard the hub cannot read leaves it suggested only. `suggest`: only the chip and review. `off`: neither. |
