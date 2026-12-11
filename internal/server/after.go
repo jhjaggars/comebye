@@ -175,6 +175,9 @@ func (s *Server) failQueued(id, why string) {
 	}); err != nil {
 		s.logLedger(err)
 	}
+	if cur, ok := s.ledger.Get(id); ok && cur.Status == ledger.Failed {
+		s.shepherdFailed(cur) // a cancelled (or skipped) shepherd
+	}
 	s.evalPlans()
 }
 
@@ -203,6 +206,9 @@ func (s *Server) startQueued(ctx context.Context, e ledger.Entry) (int, any) {
 			}
 		}
 		s.failQueued(e.ID, why)
+	}
+	if cur, ok := s.ledger.Get(e.ID); ok && cur.Status == ledger.Failed {
+		s.shepherdFailed(cur) // a plan's shepherd that could not start
 	}
 	return status, payload
 }

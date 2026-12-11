@@ -3459,10 +3459,11 @@ function plansOfAgent(id) {
   const open = (x) => (x.plan.state === "open" ? 1 : 0);
   return out.sort((a, b) => open(b) - open(a) || String(b.plan.created_at).localeCompare(String(a.plan.created_at)));
 }
-// planCurrent: whose chat the plan is: the shepherd's once it is building (when it has one), the planner's before.
+// planCurrent: whose chat the plan is: the shepherd's once it is building (when it has one), the planner's before. A
+// shepherd that never started (no entry, or one that failed) leaves the plan the planner's.
 function planCurrent(p) {
-  const ph = planPhase(p);
-  const role = p.shepherd && (ph === "building" || ph === "done" || ph === "partial") ? "shepherd" : "planner";
+  const ph = planPhase(p), se = planEntry(p.shepherd);
+  const role = se && ACTIVE_ENTRY.has(se.status) && (ph === "building" || ph === "done" || ph === "partial") ? "shepherd" : "planner";
   const handoff = role === "shepherd" ? p.shepherd : p.planner || "";
   const e = planEntry(handoff);
   const a = e && e.agent_id && ACTIVE_ENTRY.has(e.status) ? agentById(e.agent_id) : null;

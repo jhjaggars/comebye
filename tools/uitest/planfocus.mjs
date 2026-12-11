@@ -5,6 +5,7 @@
 //   - the tab shows only on a plan's agent (not on the coordinator), and D and the arrows work on it as on the others;
 //   - #/plan/<id> from a cold load opens the planner with the Plan tab: header, stepper, links;
 //   - Submit from Decide submits the set (the hub says so);
+//   - a shepherd that never started (the fixture's cannot) leaves the plan the planner's;
 //   - a new version of the Page offers "vN is out · reload", and the reload shows it;
 //   - #/plan/<id> with the planner gone opens the plan full screen, with a link to its transcript;
 //   - every entry point (#151 slice 4) lands on the same place, the planner's chat with the Plan tab: To do's Open plan,
@@ -251,6 +252,26 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
       await untilNode(async () => !!(await getTodo(set.id)).set.submitted_at, "the hub to record the submit");
       await until(page, (s) => !document.querySelector(s), `${item} .ds-submit:not([disabled])`); // the panel shows it as sent
       await page.screenshot({ path: shot("submitted") });
+    });
+
+    // The fixture planner's repository is not there, so the shepherd the submit queued cannot start: the hub forgets it,
+    // and the plan stays the planner's, in the hub and in the app (planCurrent) even for a plan that still names one.
+    await check(`${tag}: a shepherd that never started leaves the plan the planner's`, async () => {
+      let failed = null;
+      await untilNode(async () => {
+        const l = await (await fetch(base + "/api/ledger")).json();
+        failed = (l.entries || []).find((e) => e.branch === "shepherd/" + PLAN_LIVE && e.status === "failed");
+        return failed && !(await plan(PLAN_LIVE)).shepherd;
+      }, "the shepherd to fail and the plan to forget it", 15000);
+      await page.evaluate(() => loadLedger());
+      await until(page, (id) => (ledger.entries || []).some((e) => e.id === id), failed.id);
+      const cur = await page.evaluate(([pid, sid]) => {
+        const p = planById(pid);
+        return [sid, "hnever0000000"].map((sh) => { const c = planCurrent({ ...p, shepherd: sh, phase: "building" }); return c.role + " " + (c.agent ? c.agent.id : "-"); });
+      }, [PLAN_LIVE, failed.id]);
+      for (const c of cur) if (!c.startsWith("planner ") || !c.endsWith("/" + PLANNER_PANE)) throw new Error("planCurrent with a shepherd that never started: " + cur.join(", "));
+      await cold("#/plan/" + PLAN_LIVE);
+      await until(page, (pane) => location.hash === "#/agent/" + encodeURIComponent(pane), PLANNER_PANE, { timeout: 15000 });
     });
 
     await check(`${tag}: a new version of the Page offers a reload`, async () => {

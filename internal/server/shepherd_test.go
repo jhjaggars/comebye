@@ -274,3 +274,57 @@ func TestPlanNoticeRouting(t *testing.T) {
 		t.Errorf("user's plan: %s", why)
 	}
 }
+
+// A shepherd that cannot start (here: its planner's repository is not
+// there) is forgotten by the plan, which is the coordinator's again, and
+// the coordinator is told why (#151).
+func TestShepherdThatCannotStart(t *testing.T) {
+	s, _ := shepherdServer(t)
+	coord := agentHdr("w1:p1")
+	w := do(s, "POST", "/api/plans", coord, `{"title":"No shepherd"}`)
+	var pr struct {
+		Plan planView `json:"plan"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &pr)
+	p := pr.Plan
+	// A planner on this host, in a repository that does not exist: the shepherd's handoff there fails.
+	planner, _ := s.ledger.Add(ledger.Entry{Host: "desk", Repo: "/nonexistent/proj", RepoName: "proj", Branch: "plan/x", AgentID: "desk/w5:p1", Status: ledger.Finished})
+	s.ledger.UpdatePlan(p.ID, func(q *ledger.Plan) error { q.Planner = planner.ID; return nil })
+	set := todoOf(t, do(s, "POST", "/api/todos", userHdr, strings.Replace(setBody, `"set":{`, `"set":{"plan":"`+p.ID+`",`, 1)).Body.Bytes())
+	submitSet(t, s, set.ID)
+
+	var shep ledger.Entry
+	for i := 0; i < 200; i++ {
+		s.releasing.Wait()
+		s.bg.Wait()
+		if e, ok := s.ledger.Find(func(e *ledger.Entry) bool { return e.Branch == "shepherd/"+p.ID }); ok && e.Status == ledger.Failed {
+			shep = e
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if shep.ID == "" {
+		t.Fatal("the shepherd's handoff never failed")
+	}
+	got := getPlan(t, s, p.ID)
+	if got.Shepherd != "" {
+		t.Fatalf("the plan still names the failed shepherd %s", got.Shepherd)
+	}
+	if owner, isShep := s.planOwner(got); isShep || owner == nil || owner.AgentID != "desk/w1:p1" {
+		t.Fatalf("owner = %+v (shepherd %v), want the coordinator", owner, isShep)
+	}
+	n := 0
+	for _, q := range s.pq.list("desk/w1:p1", false) {
+		if strings.Contains(q.Text, "the shepherd could not start for plan") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("the coordinator got %d notes: %+v", n, s.pq.list("desk/w1:p1", false))
+	}
+	// Once only, and a submit after does not bring the failed one back.
+	s.shepherdFailed(shep)
+	if got := getPlan(t, s, p.ID); got.Shepherd != "" {
+		t.Fatalf("shepherd = %s", got.Shepherd)
+	}
+}

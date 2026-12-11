@@ -175,6 +175,44 @@ func (s *Server) shepherdStarted(e ledger.Entry) {
 	}
 }
 
+// shepherdFailed: the shepherd's handoff failed (it could not start, or it
+// was cancelled while queued). The plan forgets it, so its owner is the
+// coordinator again and the app shows the planner, and the coordinator is
+// told why. It acts once: only while the plan still names the entry.
+func (s *Server) shepherdFailed(e ledger.Entry) {
+	if e.Status != ledger.Failed {
+		return
+	}
+	for _, p := range s.ledger.Plans() {
+		if p.Shepherd != e.ID {
+			continue
+		}
+		cleared := false
+		if _, _, err := s.ledger.UpdatePlan(p.ID, func(q *ledger.Plan) error {
+			if q.Shepherd == e.ID {
+				q.Shepherd, cleared = "", true
+			}
+			return nil
+		}); err != nil {
+			log.Printf("plan %s: %v", p.ID, err)
+			return
+		}
+		if !cleared {
+			return
+		}
+		why := plainText(e.Error, 300)
+		if why == "" {
+			why = "no reason given"
+		}
+		log.Printf("plan %s: the shepherd could not start: %s", p.ID, why)
+		if p.ReplyTo != nil && p.ReplyTo.AgentID != "" {
+			s.tellAgent(p.ReplyTo.AgentID, p.ReplyTo.Name, fmt.Sprintf("Comebye (hub notice): the shepherd could not start for plan %q (%s): %s. The plan is yours again: its members report to you, and you may hand off into it (`comebye plan show %s`).",
+				plainText(p.Title, maxPlanTitle), safeText(p.ID), why, safeText(p.ID)))
+		}
+		return
+	}
+}
+
 // shepherdOf is the plan's shepherd while its worker runs. A plan settles
 // when its members have reported, before they land, so a settled plan's
 // shepherd still runs (it ends itself once every slice has landed).
