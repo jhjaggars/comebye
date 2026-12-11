@@ -726,7 +726,7 @@ function subLine(a) {
   const dmg = d ? `<span class="lg-chip failed rd-chip" title="${escAttr(`${d.repo}: ${d.reason}. ${d.hint}`)}">repo damaged</span>` : "";
   const ch = a.chat ? `<span class="chip purple chat-chip" title="${escAttr((a.chat.writable ? "A helper about " : "A read-only helper about ") + (a.chat.title ? "“" + a.chat.title + "”" : "a Page"))}">chat</span>${a.chat.writable ? '<span class="chip cp-rwchip" title="Started with the read-only check overridden: this helper can change files and run commands.">not read-only</span>' : ""}` : "";
   const pk = a.park_hint ? `<span class="chip teal can-park" title="${escAttr(parkHintTitle(a))}">can park</span>` : "";
-  return `<div class="sub">${hostEl}${repoEl}${chip}${kindEl}${dmg}${ch}${pk}${ledgerChip(a)}${(ledgerEntry(a) && usageChipHtml(ledgerEntry(a).id, false)) || ""}</div>`;
+  return `<div class="sub">${hostEl}${repoEl}${chip}${kindEl}${dmg}${ch}${planChipHtml(agentId(a))}${pk}${ledgerChip(a)}${(ledgerEntry(a) && usageChipHtml(ledgerEntry(a).id, false)) || ""}</div>`;
 }
 
 /* ---------- damaged repositories ---------- */
@@ -2816,6 +2816,8 @@ function renderListRows() {
     el.onclick = (e) => {
       const more = e.target.closest(".row-more");
       if (more) { e.stopPropagation(); openRowMenu(more); return; }
+      const pc = e.target.closest(".plan-chip");
+      if (pc) { e.stopPropagation(); openPlan(pc.dataset.plan); return; }
       vtOpenAgent(el.dataset.id);
     };
     el.onkeydown = (e) => {
@@ -2880,6 +2882,15 @@ function onListArrow(ev) {
   rows[i].focus();
   rows[i].scrollIntoView?.({ block: "nearest" });
   openDetail(rows[i].dataset.id);
+}
+
+// planChipHtml: the "plan" chip on a planner's or shepherd's row (#151 slice 4). A click opens the plan (openPlan); the row
+// itself still opens the agent.
+function planChipHtml(id) {
+  const x = typeof plansOfAgent === "function" ? plansOfAgent(id)[0] : null;
+  if (!x) return "";
+  const p = x.plan, role = x.role === "shepherd" ? "Shepherd" : "Planner";
+  return `<span class="chip purple plan-chip" data-plan="${escAttr(p.id)}" title="${escAttr(`${role} of the plan “${p.title || p.id}” (${planPhase(p)}): click to open the plan`)}">plan</span>`;
 }
 
 function agentRow(a, worker) {
@@ -3346,32 +3357,38 @@ function renderPlans() {
     const at = Date.parse(p.settled_at);
     return !Number.isNaN(at) && now - at < PLAN_SHOWN_MS;
   });
-  const sig = JSON.stringify([shown.map((p) => [p.id, p.state, p.done, p.landing, p.working, planOpen.has(p.id), planDismissed.size, p.members.map((m) => [m.id, m.outcome, m.status, m.followup, m.agent_id, m.reported, !!(m.agent_id && agentById(m.agent_id)), m.agent_id && agentById(m.agent_id)?.agent_status])]), ledger.entries.length]);
+  const sig = JSON.stringify([shown.map((p) => [p.id, p.state, planPhase(p), p.title, p.done, p.landing, p.working, planOpen.has(p.id), planDismissed.size, p.members.map((m) => [m.id, m.outcome, m.status, m.followup, m.agent_id, m.reported, !!(m.agent_id && agentById(m.agent_id)), m.agent_id && agentById(m.agent_id)?.agent_status])]), ledger.entries.length]);
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
   el.hidden = !shown.length;
   const label = { open: "in progress", done: "done", partial: "needs a look" };
+  // Before its set is submitted a plan has no slices yet: the card says where it stands (drafting, deciding) instead of "0 of 0".
+  const phaseLabel = { drafting: "drafting", deciding: "deciding", building: "building" };
   // The plan card keeps keyboard focus across a re-render. After a mouse
   // click nothing is restored: a script's focus() would draw the ring.
   const ae = document.activeElement;
-  const focus = el.contains(ae) && ae.matches(":focus-visible") ? document.activeElement.dataset.plan || document.activeElement.getAttribute("href") : null;
+  const focus = el.contains(ae) && ae.matches(":focus-visible") ? (ae.dataset.planTog ? "tog:" + ae.dataset.planTog : ae.getAttribute("href")) : null;
   el.innerHTML = shown.map((p) => {
     const open = planOpen.has(p.id);
     const settled = p.state !== "open";
     const collapsed = p.state === "done" && !open; // done: one line until opened; partial never collapses
     const follow = [p.landing ? `${p.landing} landing` : "", p.working ? `${p.working} working` : ""].filter(Boolean).join(", ");
     const created = Date.parse(p.created_at);
-    const state = `${label[p.state] || p.state}${follow ? ` · ${follow}` : ` · ${p.done} of ${p.size}`}`;
-    const tip = `${p.title}\n${open ? "Click to collapse" : collapsed ? "Click to show the members" : "Click for branches and reports"}`;
-    return `<div class="plan ${esc(p.state)}${collapsed ? " collapsed" : ""}${settled ? " settled" : ""}">
-      <div class="plan-head"><button type="button" class="plan-title" data-plan="${esc(p.id)}" aria-expanded="${open}" title="${esc(tip)}">${p.state === "done" ? `<span class="plan-check" aria-hidden="true">✓</span> ` : ""}${esc(p.title)}</button><span class="plan-state">${esc(state)}</span></div>
+    const ph = planPhase(p), early = !settled && (ph === "drafting" || ph === "deciding");
+    const count = follow ? ` · ${follow}` : p.size || p.done ? ` · ${p.done} of ${p.size}` : "";
+    const state = early ? phaseLabel[ph] : `${(!settled && phaseLabel[ph]) || label[p.state] || p.state}${count}`;
+    const nm = p.members.length;
+    // The title opens the plan's focus (#/plan/<id>); the chevron shows and hides the members.
+    const chev = nm ? `<button type="button" class="plan-chev" data-plan-tog="${esc(p.id)}" aria-expanded="${open}" aria-label="${escAttr((open ? "Hide" : "Show") + " the slices of " + p.title)}" title="${open ? "Hide the branches and reports" : collapsed ? "Show the members" : "Show branches and reports"}"><span aria-hidden="true">${open ? "▾" : "▸"}</span></button>` : "";
+    return `<div class="plan ${esc(p.state)}${collapsed ? " collapsed" : ""}${settled ? " settled" : ""}${early ? " early" : ""}" data-phase="${esc(ph)}">
+      <div class="plan-head"><div class="plan-tl">${chev}<a class="plan-title" href="#/plan/${escAttr(encodeURIComponent(p.id))}" data-plan="${esc(p.id)}" title="${esc(p.title + "\nOpen the plan: its Page, decisions and slices")}">${p.state === "done" ? `<span class="plan-check" aria-hidden="true">✓</span> ` : ""}${esc(p.title)}</a></div><span class="plan-state">${esc(state)}</span></div>
       ${settled ? `<button type="button" class="plan-x" data-dismiss="${esc(p.id)}" aria-label="Dismiss this plan" title="Dismiss (hides it in this browser)">×</button>` : ""}
       ${open ? `<div class="plan-meta">${p.done} of ${p.size} finished${created ? ` · started ${fmtAgo(created)} ago` : ""}${p.by ? ` · by ${esc(p.by)}` : ""}</div>` : ""}
-      ${collapsed ? "" : `<ul class="plan-members">${p.members.map((m) => planMemberHtml(m, p, open)).join("")}</ul>`}
+      ${collapsed || !nm ? "" : `<ul class="plan-members">${p.members.map((m) => planMemberHtml(m, p, open)).join("")}</ul>`}
     </div>`;
   }).join("");
   if (focus) {
-    const again = [...el.querySelectorAll("[data-plan], a.pm")].find((x) => x.dataset.plan === focus || x.getAttribute("href") === focus);
+    const again = [...el.querySelectorAll("[data-plan-tog], a.plan-title, a.pm")].find((x) => (x.dataset.planTog && "tog:" + x.dataset.planTog === focus) || x.getAttribute("href") === focus);
     if (again) again.focus({ preventScroll: true });
   }
 }
@@ -3385,14 +3402,31 @@ function initPlans() {
       renderPlans();
       return;
     }
-    const b = ev.target.closest("button.plan-title");
+    const t = ev.target.closest("a.plan-title");
+    if (t && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && ev.button === 0) { ev.preventDefault(); openPlan(t.dataset.plan); return; }
+    const b = ev.target.closest("button.plan-chev");
     if (!b) return;
-    const id = b.dataset.plan;
+    const id = b.dataset.planTog;
     if (planOpen.has(id)) planOpen.delete(id); else planOpen.add(id);
     renderPlans();
   });
 }
 
+
+// openPlan: where every entry point to a plan leads (#151 slice 4): To do's Open plan, the plan card's title, the Pages
+// viewer's chip, the Agents chip, Ctrl K's Plans… and the phone's plan strip. #/plan/<id>, which route() takes up: the
+// plan's current agent with the Plan tab, or the plan full screen when that agent is gone. A split review gives way first.
+function openPlan(id) {
+  if (!id) return;
+  rsLeave();
+  const h = "#/plan/" + encodeURIComponent(id);
+  if (location.hash === h) route(); else location.hash = h;
+}
+// planOfPage: the plan whose Page pid is (the newest such plan), or null.
+function planOfPage(pid) {
+  if (!pid || ledger.on !== true) return null;
+  return (ledger.plans || []).filter((p) => p && p.page === pid).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0] || null;
+}
 
 /* ---------- the plan focus (#151 slice 3): the Plan tab beside a planner's or shepherd's chat, and #/plan/<id> ---------- */
 //
@@ -3579,6 +3613,8 @@ function planFocusBind(host) {
 // and a #/plan/<id> waiting for them is taken up.
 function planFocusChanged(force) {
   if (plf.mode === "wait" && parsePlanRoute() !== null) planRouteResolve();
+  pgsPlanSync();
+  renderPlanStrip();
   if (plf.route) renderPlanScreen(force);
   if (window.SP && window.SP.planChanged) window.SP.planChanged(force);
 }
@@ -3645,6 +3681,10 @@ function renderPlanScreen(force) {
   planFocusDraw($("pf-body"), plf.id, { gone }, force);
 }
 function initPlanScreen() {
+  $("d-planstrip").addEventListener("click", (ev) => {
+    const b = ev.target.closest(".pls-open");
+    if (b && window.SP) window.SP.show("plan", b.dataset.plan);
+  });
   $("pf-back").addEventListener("click", () => vtLeave(location.pathname + location.search));
   $("planf").addEventListener("keydown", (ev) => {
     if (ev.key !== "Escape" || anotherLayerOpen() || /^(TEXTAREA|INPUT)$/.test(ev.target.tagName)) return;
@@ -4156,6 +4196,9 @@ function todoSessionAgent(t) {
 // The button: it opens that agent's session with the prompt box focused, and leaves the item as it is. With no live agent it is
 // greyed (still reachable by keyboard, so its reason can be read) and says why.
 function todoOpenBtn(t) {
+  // A set that names a plan opens the plan instead (#151): the planner's chat with the Plan tab, its Page beside the set.
+  const pid = t.set && t.set.plan;
+  if (pid) return `<button type="button" class="td-open td-plan" data-plan="${escAttr(pid)}" title="${escAttr("Open the plan" + (planById(pid) ? " “" + planById(pid).title + "”" : "") + ": its Page, this set and its slices, beside the planner's chat. This item stays open.")}">Open plan</button>`;
   const s = todoSessionAgent(t);
   if (!s) return "";
   return s.live
@@ -4164,6 +4207,7 @@ function todoOpenBtn(t) {
 }
 // todoOpenSession: the same view as opening the agent from the list, then the prompt box.
 function todoOpenSession(btn) {
+  if (btn.dataset.plan) { openPlan(btn.dataset.plan); return; }
   if (btn.getAttribute("aria-disabled") === "true") { toast(btn.dataset.why || "That agent is no longer running.", true); return; }
   const id = btn.dataset.agent;
   if (!agentById(id)) { toast("That agent is no longer running, so there is no session to open.", true); return; }
@@ -9427,6 +9471,7 @@ function renderPageView() {
   if (view.dataset.id === p.id && pgs.frameKey === key) {
     // Same page and version: refresh the bar only, so the page keeps its state.
     view.querySelector(".pgs-bar").outerHTML = bar;
+    pgsPlanSync();
     pagesMade(p.id, ver);
     pgsChatGate(p.id);
     return;
@@ -9436,11 +9481,24 @@ function renderPageView() {
   pgs.frameKey = key;
   pgs.frameVer = ver;
   pgs.frameFollow = !r.ver;
-  view.innerHTML = bar + `<div class="pgs-sel" id="pgs-sel" hidden></div><div class="pgs-body">${pageFrameHtml(p, ver)}<aside class="pgs-tray" id="pgs-tray" aria-label="Comments" hidden></aside></div>`;
+  view.innerHTML = bar + `<div class="pgs-planrow" hidden></div><div class="pgs-sel" id="pgs-sel" hidden></div><div class="pgs-body">${pageFrameHtml(p, ver)}<aside class="pgs-tray" id="pgs-tray" aria-label="Comments" hidden></aside></div>`;
+  pgsPlanSync();
   pageFrameWire(view);
   pgcOpen(p, ver);
   pagesMade(p.id, ver);
   pgsChatGate(p.id);
+}
+
+// pgsPlanSync: under the viewer's bar, "Plan: <title> ▸" when the Page shown is a plan's Page (#151 slice 4): it leads to the
+// plan's focus, where the Page sits beside the planner's chat and the plan's decisions. Called on each draw and when the
+// ledger changes (planFocusChanged), as the plan may be read after the Page.
+function pgsPlanSync() {
+  const row = document.querySelector("#pgs-view .pgs-planrow"), r = pgs.route;
+  if (!row) return;
+  const p = r && r.id ? planOfPage(r.id) : null;
+  const html = p ? `<a class="pgs-plan" href="#/plan/${escAttr(encodeURIComponent(p.id))}" data-plan="${escAttr(p.id)}" title="${escAttr("Open the plan “" + p.title + "”: this Page beside the planner's chat, with its decisions and slices")}"><span class="pgs-plank">Plan:</span> <span class="pgs-plant">${esc(p.title || p.id)}</span> <span class="pgs-planph">· ${esc(planPhase(p))}</span> <span aria-hidden="true">▸</span></a>` : "";
+  if (row._html !== html) { row._html = html; row.innerHTML = html; }
+  row.hidden = !p;
 }
 
 // The frame a page is shown in, wherever it is shown: the Pages viewer, the review split (#rs) and the Pages tab of the side
@@ -9896,6 +9954,8 @@ function initPages() {
     if (ev.target.closest("#pgs-chg")) { pgsPop("pgsmenu", false); pgcToggleChanges(); return; }
     if (ev.target.closest("#pgs-del")) { pgsPop("pgsmenu", false); pagesDelete(); return; }
     if (ev.target.closest("#pgs-new")) { pgs.reload = true; renderPageView(); return; }
+    const pl = ev.target.closest("a.pgs-plan");
+    if (pl && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && ev.button === 0) { ev.preventDefault(); openPlan(pl.dataset.plan); return; }
     if (!ev.target.closest("#pgs-copy")) return;
     pgsPop("pgsmenu", false);
     const r = pgs.route, base = pgs.pagesUrl || pgs.publicUrl || location.origin;
@@ -13532,6 +13592,26 @@ function renderChatStrip(a) {
   el.hidden = false;
 }
 
+// The plan strip (#151 slice 4): on a phone, one line under the chat header of a planner or shepherd: the plan's title,
+// its phase and a count (the set's decisions while deciding, the slices once building). A tap opens the bottom sheet on
+// the Plan tab. On a desktop the Plan tab sits beside the chat, so there is no strip.
+function planStripCount(p) {
+  const ph = planPhase(p);
+  if (ph === "drafting") { const pg = p.page && pgs.items.find((x) => x.id === p.page); return pg ? "Page v" + pg.version : p.page ? "Page" : "no Page yet"; }
+  if (ph === "deciding") { const t = planSetItem(p); return t && t.set ? `${setDone(t)}/${t.set.decisions.length} decided` : "set to decide"; }
+  return `${p.done || 0} of ${p.size || (p.members || []).length} slices`;
+}
+function renderPlanStrip() {
+  const el = $("d-planstrip");
+  if (!el) return;
+  const x = !isDesktop() && state.selected ? plansOfAgent(state.selected)[0] : null;
+  if (!x) { if (!el.hidden) { el.hidden = true; el.innerHTML = ""; el._html = ""; } return; }
+  const p = x.plan, ph = planPhase(p), cnt = planStripCount(p);
+  const html = `<button type="button" class="pls-open" data-plan="${escAttr(p.id)}" aria-label="${escAttr(`Plan: ${p.title || p.id}, ${ph}, ${cnt}. Open the Plan tab`)}"><span class="pls-ico" aria-hidden="true"></span><span class="pls-k" aria-hidden="true">Plan</span><span class="pls-t" aria-hidden="true">${esc(p.title || p.id)}</span><span class="pls-m" aria-hidden="true">${esc(ph)} · ${esc(cnt)}</span><span class="pls-go" aria-hidden="true">▸</span></button>`;
+  if (el._html !== html) { el._html = html; el.innerHTML = html; }
+  el.hidden = false;
+}
+
 function renderDetailNote() {
   const el = $("d-note"), a = agentById(state.selected);
   if (!el) return;
@@ -13623,6 +13703,7 @@ function renderDetail() {
   why.hidden = !wt;
   renderDetailNote();
   renderChatStrip(a);
+  renderPlanStrip();
   updateAnswerCard();
   updateSendButton();
   renderActivity();
@@ -17929,7 +18010,7 @@ window.addEventListener("DOMContentLoaded", () => {
   $("btn-collapse").addEventListener("click", () => setListCollapsed(true));
   $("list-rail").addEventListener("click", () => setListCollapsed(false));
   if (lsGet(LIST_COLLAPSED_KEY) === "1") setListCollapsed(true, false);
-  desktopMQ.addEventListener("change", () => { setView(viewFromHash()); renderList(); markSelectedRow(); syncStatusScreen(); });
+  desktopMQ.addEventListener("change", () => { setView(viewFromHash()); renderList(); markSelectedRow(); syncStatusScreen(); renderPlanStrip(); });
   window.addEventListener("offline", () => setConn(false));
   window.addEventListener("resize", stripSoon);
   // The strip follows the screen in front: look again once a screen has slid in.

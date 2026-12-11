@@ -990,11 +990,11 @@
     }
     .prompt:focus-within { border-color: var(--blue); }
     /* The composer and the bars above it share the chat's reading column. */
-    #detail main > :is(.prompt, #queued, #d-markbar, #d-chatstrip, #keypad) { width: 100%; max-width: var(--col); margin-left: auto; margin-right: auto; box-sizing: border-box; }
+    #detail main > :is(.prompt, #queued, #d-markbar, #d-chatstrip, #d-planstrip, #keypad) { width: 100%; max-width: var(--col); margin-left: auto; margin-right: auto; box-sizing: border-box; }
     /* Where the column fills the pane (Wider and Full, or any width in a narrow pane) the conversation keeps a
        10px gutter; the composer and the bars keep it too, so they stay lined up with the text. */
     @media (min-width: 601px) {
-      #detail main > :is(.prompt, #queued, #d-markbar, #d-chatstrip, #keypad) { max-width: min(var(--col), calc(100% - 2 * var(--sp-10))); }
+      #detail main > :is(.prompt, #queued, #d-markbar, #d-chatstrip, #d-planstrip, #keypad) { max-width: min(var(--col), calc(100% - 2 * var(--sp-10))); }
     }
     .prompt .composer {
       flex: 1; min-width: 0; min-height: var(--hit-40);
@@ -1345,6 +1345,17 @@
     .chatstrip .cs-t b { font-weight: 650; }
     .chatstrip .cs-sep { flex: none; color: var(--muted); }
     .chatstrip .cs-open { flex: none; font-weight: 600; color: var(--purple); min-height: var(--hit-32); display: inline-flex; align-items: center; }
+    /* On a phone, under a planner's or shepherd's chat header: the plan in one line; a tap opens the sheet on Plan (#151). */
+    .planstrip { margin-bottom: var(--sp-10); }
+    .planstrip[hidden] { display: none; }
+    .planstrip .pls-open { display: flex; align-items: center; gap: var(--sp-8); width: 100%; min-height: var(--hit-44); padding: var(--sp-6) var(--sp-12); border-radius: var(--r-10);
+      background: var(--chip-purple); color: var(--text); border: 1px solid color-mix(in srgb, var(--purple) 35%, transparent); font: inherit; font-size: var(--fs-14); text-align: left; cursor: pointer; }
+    .planstrip .pls-ico { flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--purple); }
+    .planstrip .pls-k { flex: none; color: var(--purple); font-weight: 650; }
+    .planstrip .pls-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .planstrip .pls-m { flex: none; margin-left: auto; color: var(--muted); font-size: var(--fs-13); white-space: nowrap; }
+    .planstrip .pls-go { flex: none; color: var(--purple); }
+    .planstrip .pls-open:active { background: color-mix(in srgb, var(--purple) 22%, var(--panel)); }
     .markbar { display: flex; align-items: center; gap: var(--sp-8); flex-wrap: wrap; margin-bottom: var(--sp-10); font-size: var(--fs-13); }
     .markbar[hidden] { display: none; }
     .markbar .mb-why { flex: 1 1 140px; min-width: 0; color: var(--orange); overflow-wrap: anywhere; }
@@ -1523,6 +1534,8 @@
     /* Coordinators: pinned above the projects, with a badge. */
     .role-chip { display: inline-block; vertical-align: 1px; margin-left: var(--sp-6); letter-spacing: 0.02em; }
     .rv-top .role-chip { margin-left: 0; }
+    .plan-chip { flex: none; cursor: pointer; }
+    @media (hover: hover) { .plan-chip:hover { text-decoration: underline; } }
     .proj-head.static { cursor: default; padding-left: var(--sp-6); }
     .needs-sec .proj-name { color: var(--orange); }
     .coord-sec .agent { border-color: color-mix(in srgb, var(--yellow) 35%, var(--border)); }
@@ -1768,6 +1781,8 @@
     :is(.rs-side, .pf-dec) .td-panel { flex: 1 1 0; min-height: 0; padding-bottom: var(--sp-12); }
     :is(.rs-side, .pf-dec) .td-dh { display: flex; flex-direction: column; flex: none; gap: var(--sp-6); padding: var(--sp-12) 0 var(--sp-4); }
     :is(.rs-side, .pf-dec) .td-form { flex: none; }
+    /* Open plan inside that plan's own focus would lead where the user already is. */
+    .pf-dec .td-open.td-plan { display: none; }
     :is(.rs-side, .pf-dec) .td-dtitle { font-size: var(--fs-16); }
     :is(.rs-side, .pf-dec) .td-strip { display: none; } /* the meta line under the title says who waits and since when */
     :is(.rs-side, .pf-dec) .td-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -2052,6 +2067,19 @@
       background: none; border: 0; padding: var(--sp-2) var(--sp-4); margin: -2px -4px; border-radius: var(--r-8); cursor: pointer;
       display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
+    /* The title's own negative margins would squeeze it inside the row: the row takes them instead. */
+    .plan-tl { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: calc(100% + 8px); margin: 0 -4px; }
+    .plan-tl > .plan-title { margin: -2px 0; }
+    .plan-chev {
+      flex: none; width: 28px; height: 28px; margin: -4px 0; padding: 0; border: 0; border-radius: var(--r-8);
+      background: none; color: var(--muted); font: inherit; font-size: var(--fs-13); line-height: 1; cursor: pointer;
+    }
+    .plan-chev:active { background: var(--panel2); }
+    @media (hover: hover) { .plan-chev:hover { background: var(--panel2); color: var(--text); } }
+    .plan-chev:focus:not(:focus-visible) { outline: none; }
+    a.plan-title { text-decoration: none; }
+    .plan.early .plan-state { color: var(--purple); border-color: color-mix(in srgb, var(--purple) 45%, var(--border)); }
+    .plan.collapsed .plan-tl { flex: 0 1 auto; }
     .plan.collapsed .plan-title { flex: 0 1 auto; }
     .plan.collapsed .plan-state { flex: none; }
     .plan-x {
@@ -2496,6 +2524,16 @@
     .pgs-ib[aria-pressed="true"], .pgs-ib[aria-expanded="true"] { background: var(--panel2); color: var(--text); }
     .pgs-ib:focus-visible { outline-offset: -2px; }
     @media (hover: hover) { .pgs-ib:hover { background: var(--panel2); color: var(--text); } }
+    /* A plan's Page: the way to the plan's focus, under the bar (#151). */
+    .pgs-planrow { flex: none; display: flex; padding: var(--sp-4) max(var(--sp-10), env(safe-area-inset-right, 0px)) var(--sp-4) max(var(--sp-10), env(safe-area-inset-left, 0px)); border-bottom: 1px solid var(--border); background: var(--panel); min-width: 0; }
+    .pgs-planrow[hidden] { display: none; }
+    .pgs-plan { display: inline-flex; align-items: center; gap: var(--sp-4); min-width: 0; max-width: 100%; min-height: var(--hit-32); padding: 0 var(--sp-10); border-radius: var(--r-pill);
+      background: var(--chip-purple); border: 1px solid color-mix(in srgb, var(--purple) 35%, transparent); color: var(--text); font-size: var(--fs-13); text-decoration: none; white-space: nowrap; }
+    .pgs-plan .pgs-plank { flex: none; color: var(--purple); font-weight: 650; }
+    .pgs-plan .pgs-plant { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    .pgs-plan .pgs-planph { flex: none; color: var(--muted); }
+    .pgs-plan > [aria-hidden] { flex: none; color: var(--purple); }
+    @media (hover: hover) { .pgs-plan:hover { border-color: var(--purple); } }
     .pgs-t { margin: 0; min-width: 0; font-size: var(--fs-16); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .pgs-sp { flex: 1 1 0; }
     .pgs-chatb { gap: var(--sp-6); }
@@ -3497,9 +3535,9 @@
       /* The raw terminal's Copy screen sits above it: then it is what starts under the capsules. */
       #detail main > #btn-copy-screen:not([hidden]) { margin-top: var(--d-top); }
       #detail main > #btn-copy-screen:not([hidden]) ~ #output { margin-top: 0; }
-      #detail main:has(> #d-markbar:not([hidden]), > #d-chatstrip:not([hidden])) { padding-top: var(--d-top); }
-      #detail main:has(> #d-markbar:not([hidden]), > #d-chatstrip:not([hidden])) > #chat { padding-top: var(--sp-12); scroll-padding-top: 0; }
-      #detail main:has(> #d-markbar:not([hidden]), > #d-chatstrip:not([hidden])) > :is(#output, #btn-copy-screen) { margin-top: 0; }
+      #detail main:has(> #d-markbar:not([hidden]), > #d-chatstrip:not([hidden]), > #d-planstrip:not([hidden])) { padding-top: var(--d-top); }
+      #detail main:has(> #d-markbar:not([hidden]), > #d-chatstrip:not([hidden]), > #d-planstrip:not([hidden])) > #chat { padding-top: var(--sp-12); scroll-padding-top: 0; }
+      #detail main:has(> #d-markbar:not([hidden]), > #d-chatstrip:not([hidden]), > #d-planstrip:not([hidden])) > :is(#output, #btn-copy-screen) { margin-top: 0; }
       /* The old top fade sat under a header bar; the band does its work here. */
       :root:not([data-depth="flat"]) #detail #chat::before { content: none; }
       /* Where blur is missing or the device asks for plainness, the glass is near solid. */
@@ -4092,6 +4130,7 @@
     <main>
       <div id="d-markbar" class="markbar" hidden></div>
       <div id="d-chatstrip" class="chatstrip" hidden></div>
+      <div id="d-planstrip" class="planstrip" hidden></div>
       <div id="chat"></div>
       <div id="tool-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
       <button type="button" class="cpb cpb-out" id="btn-copy-screen" data-copy-key="term-screen" aria-label="Copy what the terminal shows" hidden>Copy screen</button>

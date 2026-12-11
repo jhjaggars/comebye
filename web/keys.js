@@ -102,6 +102,7 @@
     { id: "go-search", label: "Search", keys: ["/"], run: () => goSearch() },
     { id: "go-releases", label: "Releases (Peers tab)" + (relNeedsYou() ? " · needs you" : ""), run: () => { location.hash = RELEASES_HASH; }, show: () => ledger.on !== false },
     { id: "go-remove", label: "Ready to remove", keys: ["g", "r"], run: () => openReview(), show: () => ledger.on !== false },
+    { id: "go-plans", label: "Plans…", step: "plans", show: () => ledger.on === true && (ledger.plans || []).length > 0 },
     { id: "go-coordinator", label: "Main coordinator", keys: ["g", "c"], run: () => openMainCoordinator(), show: () => !!mainCoordinatorRole() },
     { id: "go-agents", label: "Agent list (focus it)", keys: ["g", "a"], run: () => (rows()[0] && focusRow(state.selected && rowFor(state.selected) ? state.selected : rows()[0].dataset.id)) },
   ];
@@ -259,7 +260,16 @@
     }
   }
 
+  // The plans, open ones first, then the newest: each opens the plan's focus (#/plan/<id>, app.js openPlan).
+  function plansStep() {
+    const ps = (ledger.plans || []).filter((p) => p && p.id).slice();
+    const open = (p) => (p.state === "open" ? 1 : 0);
+    ps.sort((x, y) => open(y) - open(x) || String(y.created_at).localeCompare(String(x.created_at)));
+    return { kind: "choices", title: "Open a plan", items: ps.map((p) => ({ label: p.title || p.id, meta: planPhase(p) + (p.size ? ` · ${p.done || 0} of ${p.size}` : ""), run: () => { closePalette(false); openPlan(p.id); } })) };
+  }
+
   function stepFor(name, a) {
+    if (name === "plans") return plansStep();
     const nm = agentName(a);
     const id = agentId(a);
     if (name === "rename") return { kind: "input", title: "Rename " + nm, value: nm, submit: (v) => { closePalette(); renameAgent(a, v); } };
@@ -459,6 +469,7 @@
     if (it.kind === "todo") { closePalette(false); openPage("todo"); todos.nxt = null; todoExpand(it.t.id); return; }
     if (it.kind === "choice") { it.run(); return; }
     const c = it.c;
+    if (c.step === "plans") { startStep(stepFor("plans")); return; }
     if (c.step) { const a = cur(); if (a) startStep(stepFor(c.step, a)); return; }
     closePalette(false);
     c.run();
