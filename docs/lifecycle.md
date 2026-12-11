@@ -533,8 +533,9 @@ it alone between passes; it is not a member. When it starts, the planner
 gets one note naming it and the coordinator gets "shepherd started".
 
 The plan has **one owner** at a time: the coordinator that made it while
-it is drafting or deciding, the shepherd while it is building and its
-worker runs (once it is gone, the coordinator again). The members'
+it is drafting or deciding, the shepherd from the set's submit for as long
+as its worker runs, through the plan settling (members report before they
+land); once it is gone, the coordinator again. The members'
 notices (finished, landing failed, landed with red CI, blocked) go to the
 owner, and `handoff --plan P` from any other agent is refused (403
 `not_plan_owner`, naming the owner). The shepherd may also `land` its own
