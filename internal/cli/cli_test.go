@@ -434,8 +434,8 @@ func TestPromptMarkBrief(t *testing.T) {
 	}
 	out.Reset()
 	// Held workers are listed with what holds them; the rest are counted.
-	f.answers["POST /api/sweep"] = answer{body: `{"dry_run":false,"ready":[],"needs_look":[],"delivered":[],"gone":[],"skipped":[{"id":"laharl/w6:p1","name":"planner","branch":"plan/x","reason":"held: to-do t0123456789 is waiting on it"},{"id":"laharl/w7:p1","name":"c","branch":"main","reason":"a coordinator is never swept"}]}`}
-	if code := run(e, "sweep"); code != 0 || !strings.Contains(out.String(), "Skipped, held (not marked) (1)\n  laharl/w6:p1  planner  plan/x\n    held: to-do t0123456789 is waiting on it\nSkipped: 1\n") {
+	f.answers["POST /api/sweep"] = answer{body: `{"dry_run":false,"ready":[],"needs_look":[],"delivered":[],"gone":[],"skipped":[{"id":"lab/w6:p1","name":"planner","branch":"plan/x","reason":"held: to-do t0123456789 is waiting on it"},{"id":"lab/w7:p1","name":"c","branch":"main","reason":"a coordinator is never swept"}]}`}
+	if code := run(e, "sweep"); code != 0 || !strings.Contains(out.String(), "Skipped, held (not marked) (1)\n  lab/w6:p1  planner  plan/x\n    held: to-do t0123456789 is waiting on it\nSkipped: 1\n") {
 		t.Fatalf("sweep, held: %d %s %s", code, out, errb)
 	}
 	out.Reset()

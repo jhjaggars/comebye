@@ -60,7 +60,7 @@ func (g *gateHub) serve(t *testing.T, route string, ok answer) *Env {
 	m := map[string]string{"COMEBYE_URL": srv.URL, "COMEBYE_STATE_DIR": dir, "COMEBYE_LOGIN": "me@example.com"}
 	var out, errb strings.Builder
 	return &Env{Stdout: &out, Stderr: &errb, Stdin: strings.NewReader(""),
-		Getenv: func(k string) string { return m[k] }, Hostname: func() (string, error) { return "laharl", nil },
+		Getenv: func(k string) string { return m[k] }, Hostname: func() (string, error) { return "lab", nil },
 		Now: func() time.Time { return time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC) }, Sleep: func(time.Duration) {}}
 }
 
