@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-const pageJSON = `{"id":"pg_0123456789","title":"Failover test","kind":"html","by":"home (laharl/w2:p1)","agent":"laharl/w2:p1","host":"laharl","version":2,"size":2048,"created_at":"2026-10-22T08:00:00Z","updated_at":"2026-10-22T08:30:00Z"}`
+const pageJSON = `{"id":"pg_0123456789","title":"Failover test","kind":"html","by":"home (lab/w2:p1)","agent":"lab/w2:p1","host":"lab","version":2,"size":2048,"created_at":"2026-10-22T08:00:00Z","updated_at":"2026-10-22T08:30:00Z"}`
 
 func TestPublishFile(t *testing.T) {
 	f, e, out, errb := newFake(t)

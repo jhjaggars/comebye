@@ -46,15 +46,15 @@ const (
 	sidHub2 = "aaaaaaaa-0000-4000-8000-000000000004"
 )
 
-// twoHosts stores a piece of work that moved from the hub to laharl (one branch),
+// twoHosts stores a piece of work that moved from the hub to lab (one branch),
 // and one more session on each host.
 func twoHosts(r *rig) {
 	r.t.Helper()
 	cwd := "/home/u/.worktrees/widgets/feat-span"
-	r.hostSession("jjaggars-kubevirt", sidHub1, cwd, "feat/span", "2026-10-01T08:00:00Z", "start the span work about aardvarks")
-	r.hostSession("laharl", sidLah1, cwd, "feat/span", "2026-10-02T08:00:00Z", "finish the span work about aardvarks")
-	r.hostSession("laharl", sidLah2, "/home/u/code/alone", "main", "2026-10-03T08:00:00Z", "something only laharl did")
-	r.hostSession("jjaggars-kubevirt", sidHub2, "/home/u/code/solo", "main", "2026-10-04T08:00:00Z", "something only the hub did")
+	r.hostSession("hub-vm", sidHub1, cwd, "feat/span", "2026-10-01T08:00:00Z", "start the span work about aardvarks")
+	r.hostSession("lab", sidLah1, cwd, "feat/span", "2026-10-02T08:00:00Z", "finish the span work about aardvarks")
+	r.hostSession("lab", sidLah2, "/home/u/code/alone", "main", "2026-10-03T08:00:00Z", "something only lab did")
+	r.hostSession("hub-vm", sidHub2, "/home/u/code/solo", "main", "2026-10-04T08:00:00Z", "something only the hub did")
 }
 
 func threadsOf(t *testing.T, ix *Index) map[string][]string {
@@ -80,22 +80,22 @@ func TestAllHostsIndexesEveryHostAndAThreadSpansThem(t *testing.T) {
 	if err != nil || len(st.Errors) > 0 {
 		t.Fatalf("%v %+v", err, st)
 	}
-	if st.Sessions != 4 || st.Threads != 3 || strings.Join(st.Hosts, ",") != "jjaggars-kubevirt,laharl" {
+	if st.Sessions != 4 || st.Threads != 3 || strings.Join(st.Hosts, ",") != "hub-vm,lab" {
 		t.Fatalf("%+v", st)
 	}
 	// Named after its first session: the hub's, the earlier of the two.
-	span := threadID(&sess{host: "jjaggars-kubevirt", kind: "claude", id: sidHub1})
+	span := threadID(&sess{host: "hub-vm", kind: "claude", id: sidHub1})
 	got := threadsOf(t, ix)[span]
-	if len(got) != 2 || got[0] != "jjaggars-kubevirt/"+sidHub1 || got[1] != "laharl/"+sidLah1 {
+	if len(got) != 2 || got[0] != "hub-vm/"+sidHub1 || got[1] != "lab/"+sidLah1 {
 		t.Fatalf("thread %s holds %v (all: %v)", span, got, threadsOf(t, ix))
 	}
 	rows, err := ix.Query("SELECT host, hosts, n_sessions FROM threads WHERE id=" + q(span))
-	if err != nil || len(rows) != 1 || sget(rows[0], "host") != "jjaggars-kubevirt" || sget(rows[0], "hosts") != "jjaggars-kubevirt,laharl" || num(rows[0], "n_sessions") != 2 {
+	if err != nil || len(rows) != 1 || sget(rows[0], "host") != "hub-vm" || sget(rows[0], "hosts") != "hub-vm,lab" || num(rows[0], "n_sessions") != 2 {
 		t.Fatalf("%v %v", err, rows)
 	}
 	// A thread's view reaches each session on its own host, and raw search joins through it.
 	v, err := ix.Thread(span)
-	if err != nil || len(v.Sessions) != 2 || v.Sessions[0].Host != "jjaggars-kubevirt" || v.Sessions[1].Host != "laharl" {
+	if err != nil || len(v.Sessions) != 2 || v.Sessions[0].Host != "hub-vm" || v.Sessions[1].Host != "lab" {
 		t.Fatalf("%v %+v", err, v)
 	}
 	views, err := ix.Ask("aardvarks", Filter{}, 5)
@@ -118,14 +118,14 @@ func TestAllHostsIndexesEveryHostAndAThreadSpansThem(t *testing.T) {
 func TestTheSameSessionIDOnTwoHostsStaysApart(t *testing.T) {
 	hasSqlite(t)
 	r := newRig(t)
-	r.hostSession("laharl", sidLah1, "/home/u/code/a", "main", "2026-10-01T08:00:00Z", "said on laharl: kiwis")
+	r.hostSession("lab", sidLah1, "/home/u/code/a", "main", "2026-10-01T08:00:00Z", "said on lab: kiwis")
 	r.hostSession("hub", sidLah1, "/home/u/code/b", "main", "2026-10-02T08:00:00Z", "said on the hub: lemons")
 	ix := &Index{Path: filepath.Join(r.dir, "i.db")}
 	st, err := ix.Sync(r.a, r.op, nil, SyncOptions{AllHosts: true})
 	if err != nil || st.Sessions != 2 || st.Threads != 2 {
 		t.Fatalf("%v %+v", err, st)
 	}
-	for host, word := range map[string]string{"laharl": "kiwis", "hub": "lemons"} {
+	for host, word := range map[string]string{"lab": "kiwis", "hub": "lemons"} {
 		hits, err := ix.Search(word, Filter{Host: host})
 		if err != nil || len(hits) != 1 {
 			t.Errorf("%s: %v %v", host, err, hits)
@@ -142,12 +142,12 @@ func TestSingleHostThreadIDsDoNotChange(t *testing.T) {
 	if _, err := r.a.Run(r.sources()); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"t-8c8978bb", "t-97d85974"}
+	want := []string{"t-f4061ae0", "t-11e9578b"}
 	check := func(what string, ix *Index) {
 		t.Helper()
 		ts := threadsOf(t, ix)
 		for _, id := range want {
-			if len(ts[id]) != 1 || !strings.HasPrefix(ts[id][0], "laharl/") {
+			if len(ts[id]) != 1 || !strings.HasPrefix(ts[id][0], "lab/") {
 				t.Errorf("%s: thread %s holds %v (all: %v)", what, id, ts[id], ts)
 			}
 		}
@@ -174,7 +174,7 @@ func TestThreadIDIsSettledWhenSessionsTie(t *testing.T) {
 	r := newRig(t)
 	const cwd, start = "/home/u/.worktrees/w/feat-tie", "2026-10-01T08:00:00Z"
 	r.hostSession("hub", sidHub1, cwd, "feat/tie", start, "tied")
-	r.hostSession("laharl", sidLah1, cwd, "feat/tie", start, "tied")
+	r.hostSession("lab", sidLah1, cwd, "feat/tie", start, "tied")
 	ix := &Index{Path: filepath.Join(r.dir, "i.db")}
 	if _, err := ix.Sync(r.a, r.op, nil, SyncOptions{AllHosts: true}); err != nil {
 		t.Fatal(err)
@@ -201,7 +201,7 @@ func TestAllHostsRespectsTombstonesAndForgetsAnEmptiedHost(t *testing.T) {
 	if _, err := ix.Sync(r.a, r.op, nil, SyncOptions{AllHosts: true}); err != nil {
 		t.Fatal(err)
 	}
-	hub := r.a.forHost("jjaggars-kubevirt")
+	hub := r.a.forHost("hub-vm")
 	if _, err := hub.DeleteSession("claude", "-p", sidHub1); err != nil {
 		t.Fatal(err)
 	}
@@ -209,11 +209,11 @@ func TestAllHostsRespectsTombstonesAndForgetsAnEmptiedHost(t *testing.T) {
 	if err != nil || st.Removed != 1 || st.Sessions != 3 {
 		t.Fatalf("%v %+v", err, st)
 	}
-	if hits, err := ix.Search("start", Filter{Host: "jjaggars-kubevirt"}); err != nil || len(hits) != 0 {
+	if hits, err := ix.Search("start", Filter{Host: "hub-vm"}); err != nil || len(hits) != 0 {
 		t.Errorf("a deleted session is still found: %v %v", err, hits)
 	}
 	// The thread that spanned hosts lives on from its other session, under that session's name.
-	if got := threadsOf(t, ix)[threadID(&sess{host: "laharl", kind: "claude", id: sidLah1})]; len(got) != 1 {
+	if got := threadsOf(t, ix)[threadID(&sess{host: "lab", kind: "claude", id: sidLah1})]; len(got) != 1 {
 		t.Errorf("%v", threadsOf(t, ix))
 	}
 	// The last session of a host goes: it is no longer in v1/, but its rows are in the index.
@@ -224,7 +224,7 @@ func TestAllHostsRespectsTombstonesAndForgetsAnEmptiedHost(t *testing.T) {
 	if err != nil || st.Removed != 1 || st.Sessions != 2 {
 		t.Fatalf("%v %+v", err, st)
 	}
-	rows, err := ix.List(Filter{Host: "jjaggars-kubevirt"})
+	rows, err := ix.List(Filter{Host: "hub-vm"})
 	if err != nil || len(rows) != 0 {
 		t.Errorf("%v %v", err, rows)
 	}
@@ -252,14 +252,14 @@ func TestAllHostsSurvivesOneHostFailing(t *testing.T) {
 	if _, err := ix.Sync(r.a, r.op, nil, SyncOptions{AllHosts: true}); err != nil {
 		t.Fatal(err)
 	}
-	r.hostSession("laharl", sidHub1, "/home/u/code/more", "main", "2026-10-05T08:00:00Z", "a new one")
+	r.hostSession("lab", sidHub1, "/home/u/code/more", "main", "2026-10-05T08:00:00Z", "a new one")
 	a := *r.a
-	a.B = failingList{r.a.B, "v1/jjaggars-kubevirt/"}
+	a.B = failingList{r.a.B, "v1/hub-vm/"}
 	st, err := ix.Sync(&a, r.op, nil, SyncOptions{AllHosts: true})
-	if err != nil || strings.Join(st.FailedHosts, ",") != "jjaggars-kubevirt" || st.Indexed != 1 {
+	if err != nil || strings.Join(st.FailedHosts, ",") != "hub-vm" || st.Indexed != 1 {
 		t.Fatalf("%v %+v", err, st)
 	}
-	if rows, err := ix.List(Filter{Host: "jjaggars-kubevirt"}); err != nil || len(rows) != 2 {
+	if rows, err := ix.List(Filter{Host: "hub-vm"}); err != nil || len(rows) != 2 {
 		t.Errorf("its rows should stay: %v %v", err, rows)
 	}
 }
@@ -267,14 +267,14 @@ func TestAllHostsSurvivesOneHostFailing(t *testing.T) {
 func TestThreadsHostFilterIsExact(t *testing.T) {
 	hasSqlite(t)
 	r := newRig(t)
-	r.hostSession("laharl", sidLah1, "/home/u/code/a", "main", "2026-10-01T08:00:00Z", "one")
-	r.hostSession("laharl2", sidLah2, "/home/u/code/b", "main", "2026-10-02T08:00:00Z", "two")
+	r.hostSession("lab", sidLah1, "/home/u/code/a", "main", "2026-10-01T08:00:00Z", "one")
+	r.hostSession("lab2", sidLah2, "/home/u/code/b", "main", "2026-10-02T08:00:00Z", "two")
 	r.hostSession("w1.i-9", sidHub1, "/home/u/code/c", "main", "2026-10-03T08:00:00Z", "three")
 	ix := &Index{Path: filepath.Join(r.dir, "i.db")}
 	if _, err := ix.Sync(r.a, r.op, nil, SyncOptions{AllHosts: true}); err != nil {
 		t.Fatal(err)
 	}
-	for host, want := range map[string]int{"laharl": 1, "lah": 0, "laharl2": 1, "w1": 1, "w1.i-9": 1, "%": 0, "l_harl": 0} {
+	for host, want := range map[string]int{"lab": 1, "lah": 0, "lab2": 1, "w1": 1, "w1.i-9": 1, "%": 0, "l_harl": 0} {
 		views, err := ix.Threads(Filter{Host: host}, false)
 		if err != nil || len(views) != want {
 			t.Errorf("--host %s: %d threads, want %d (%v)", host, len(views), want, err)
@@ -355,10 +355,10 @@ func TestGitCheckFetchesAndUsesOnlyThisHostsPaths(t *testing.T) {
 	if got := g.repoDir("hub", cwd, "widgets", nil); got != cwd {
 		t.Errorf("this host's session: %s", got)
 	}
-	if got := g.repoDir("laharl", cwd, "widgets", &Link{Repo: cwd}); got != clone {
+	if got := g.repoDir("lab", cwd, "widgets", &Link{Repo: cwd}); got != clone {
 		t.Errorf("another host's session: %s", got)
 	}
-	if got := g.repoDir("laharl", cwd, "nothing-here", &Link{Repo: cwd}); got != "" {
+	if got := g.repoDir("lab", cwd, "nothing-here", &Link{Repo: cwd}); got != "" {
 		t.Errorf("no checkout: %s", got)
 	}
 }
@@ -481,7 +481,7 @@ func sqliteHolding(t *testing.T, path, sql string) (kill func()) {
 // storeFixture stores one stream in two segments on each of two hosts.
 func storeFixture(t *testing.T, r *rig) (seg0, seg1 string) {
 	t.Helper()
-	for _, h := range []string{"hub", "laharl"} {
+	for _, h := range []string{"hub", "lab"} {
 		a := r.a.forHost(h)
 		k0, k1 := segKeyFor(h, "claude", "-p/s.jsonl", 0, 6), segKeyFor(h, "claude", "-p/s.jsonl", 6, 6)
 		for k, off := range map[string]int64{k0: 0, k1: 6} {
@@ -506,12 +506,12 @@ func TestVerifyStore(t *testing.T) {
 			r := mk(t)
 			seg0, _ := storeFixture(t, r)
 			c, err := r.a.VerifyStore(r.op, true)
-			if err != nil || !c.OK() || c.Segments != 4 || c.Streams != 2 || c.Bytes != 24 || strings.Join(c.Hosts, ",") != "hub,laharl" {
+			if err != nil || !c.OK() || c.Segments != 4 || c.Streams != 2 || c.Bytes != 24 || strings.Join(c.Hosts, ",") != "hub,lab" {
 				t.Fatalf("%v %+v", err, c)
 			}
 			// Without all hosts, only this one.
 			c, err = r.a.VerifyStore(r.op, false)
-			if err != nil || !c.OK() || c.Segments != 2 || strings.Join(c.Hosts, ",") != "laharl" {
+			if err != nil || !c.OK() || c.Segments != 2 || strings.Join(c.Hosts, ",") != "lab" {
 				t.Fatalf("%v %+v", err, c)
 			}
 			// A segment moved to another key: its header says otherwise.
@@ -594,7 +594,7 @@ func TestReaderRecent(t *testing.T) {
 	if err != nil || res.Total != 4 || len(res.Hits) != 2 {
 		t.Fatalf("%v %+v", err, res)
 	}
-	if res.Hits[0].ID != sidHub2 || res.Hits[1].ID != sidLah2 || res.Hits[0].Host != "jjaggars-kubevirt" || res.Hits[1].Host != "laharl" {
+	if res.Hits[0].ID != sidHub2 || res.Hits[1].ID != sidLah2 || res.Hits[0].Host != "hub-vm" || res.Hits[1].Host != "lab" {
 		t.Errorf("not newest first: %+v", res.Hits)
 	}
 	if res.Hits[0].Repo != "solo" || res.Hits[0].Started == "" {
@@ -604,12 +604,12 @@ func TestReaderRecent(t *testing.T) {
 		t.Errorf("paging: %v %+v", err, res)
 	}
 	for f, want := range map[*Filter]int{
-		{Host: "laharl"}:                   2,
-		{Project: "solo"}:                  1,
-		{Kind: "pi"}:                       0,
-		{Since: "2026-10-03"}:              2,
-		{Until: "2026-10-02"}:              1,
-		{Host: "laharl", Role: "commands"}: 2,
+		{Host: "lab"}:                   2,
+		{Project: "solo"}:               1,
+		{Kind: "pi"}:                    0,
+		{Since: "2026-10-03"}:           2,
+		{Until: "2026-10-02"}:           1,
+		{Host: "lab", Role: "commands"}: 2,
 	} {
 		if res, err := rd.Recent(ctx, *f, 0); err != nil || res.Total != want || len(res.Hits) != want {
 			t.Errorf("%+v: %v %+v", *f, err, res)

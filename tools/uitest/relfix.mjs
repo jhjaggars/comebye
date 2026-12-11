@@ -12,7 +12,7 @@
 //   partial3  tagged; three of four upgraded, mac-mini offline (the user's "3 of 4, 1 offline")
 //   failed    tagged; the hub's deploy failed, peerbox's upgrade was rolled back
 //   dismissed the user abandoned v0.5.22: nothing pending, v0.5.22 first in the history
-//   rollout   the v0.5.24 rollout screenshot: hub comebye-hub bumped by laharl's deploy, laharl (the release host) still on v0.5.23, a Mac upgraded by hand after a failed app upgrade
+//   rollout   the v0.5.24 rollout screenshot: hub comebye-hub bumped by lab's deploy, lab (the release host) still on v0.5.23, a Mac upgraded by hand after a failed app upgrade
 //   done      tagged and every host upgraded; the item was closed by the hub
 //   ro-before   tagged, build green: the "Roll out to all" button and the plan it would confirm
 //   ro-before-canary, ro-running-canary: the same with the opt-in canary wave and soak
@@ -33,21 +33,21 @@ const HIST = [
 
 export const RELEASE_STATES = ["none", "ci", "green", "red", "tagged", "partial", "partial3", "failed", "rollout", "done", "dismissed", "ro-before", "ro-before-canary", "ro-running", "ro-running-canary", "ro-waking", "ro-paused", "ro-failed", "ro-skipped", "ro-older"];
 
-// The v0.5.24 rollout as the user saw it. The deploy ran from laharl for the hub (comebye-hub);
-// laharl itself is on v0.5.23 and the Mac was upgraded by hand after its app upgrade failed.
+// The v0.5.24 rollout as the user saw it. The deploy ran from lab for the hub (comebye-hub);
+// lab itself is on v0.5.23 and the Mac was upgraded by hand after its app upgrade failed.
 function rolloutView() {
   const N = "v0.5.24", P = "v0.5.23", by = "jhjaggars@gmail.com";
   const mk = (name, version, extra = {}) => ({ name, local: name === "comebye-hub", hub: name === "comebye-hub", status: "ok", version, enabled: true, offline: false, current: version === N, ...extra });
   const hosts = [
     mk("comebye-hub", N),
-    mk("laharl", P),
+    mk("lab", P),
     mk("mac", N, { record: { id: "m1", version: N, state: "failed", rollback: false, by, started: ago(120000), finished: ago(60000), error: "could not start: systemd-run is needed to upgrade from the app" } }),
     mk("kubevirt-1", P),
   ];
   const cur = hosts.filter((h) => h.current).length;
   const rollout = { total: 4, current: cur, offline: 0, behind: 4 - cur, complete: false };
   const base = releaseView("tagged");
-  base.release_host = "laharl";
+  base.release_host = "lab";
   base.hosts = hosts;
   base.rollout = rollout;
   base.todo.release.version = N;
@@ -58,7 +58,7 @@ function rolloutView() {
   return base;
 }
 
-// The rolling rollout on the Fleet card: laharl is the hub, three peers behind it.
+// The rolling rollout on the Fleet card: lab is the hub, three peers behind it.
 function rolloutJobView(full) {
   const canary = full.endsWith("-canary"), name = full.replace(/-canary$/, ""); // "-canary": the -release-canary opt-in, or a rollout saved by an older build
   const out = releaseView("tagged");
@@ -67,7 +67,7 @@ function rolloutJobView(full) {
   const step = (host, wave, phase, extra = {}) => ({ host, wave, phase, at: ago(60000), ...extra });
   out.rollout_enabled = true;
   out.csrf = "fixture";
-  const hub = () => step("laharl", "hub", "pending", { mode: "deploy" });
+  const hub = () => step("lab", "hub", "pending", { mode: "deploy" });
   const plan = [step("peerbox", canary ? "canary" : "peers", "pending"), step("kubevirt-1", "peers", "pending"), step("mac-mini", "peers", "pending"), hub()];
   out.rollout_plan = plan;
   out.rollout_hub_label = "Bump hub";
@@ -115,8 +115,8 @@ function rolloutJobView(full) {
     out.needs_you = true; out.needs_text = `Rollout of ${V} stopped at kubevirt-1`;
   } else if (name === "ro-skipped") {
     job.state = "done"; job.finished = ago(20000);
-    job.plan = [done("peerbox", canary ? "canary" : "peers", PREV), done("kubevirt-1", "peers", PREV), step("mac-mini", "peers", "skipped", { detail: "offline for 2m0s" }), done("laharl", "hub", PREV)];
-    set("laharl", { version: V, current: true });
+    job.plan = [done("peerbox", canary ? "canary" : "peers", PREV), done("kubevirt-1", "peers", PREV), step("mac-mini", "peers", "skipped", { detail: "offline for 2m0s" }), done("lab", "hub", PREV)];
+    set("lab", { version: V, current: true });
     set("kubevirt-1", { version: V, current: true });
     set("mac-mini", { status: "down", offline: true, unknown: true, enabled: false, since: ago(3 * 3600000) });
     n(3); out.rollout.offline = 1; out.rollout.behind = 0;
@@ -136,7 +136,7 @@ export function releaseView(name) {
     tagged: [PREV, PREV, PREV, PREV], partial: [V, V, PREV, "v0.5.20"], partial3: [V, V, V, "v0.5.20"],
     failed: [PREV, PREV, V, V], done: [V, V, V, V],
   }[name];
-  const names = ["laharl", "peerbox", "kubevirt-1", "mac-mini"];
+  const names = ["lab", "peerbox", "kubevirt-1", "mac-mini"];
   const offline = name === "partial" || name === "partial3" ? 3 : -1;
   const hosts = names.map((n, i) => ({
     name: n, local: i === 0, hub: i === 0, status: i === offline ? "down" : "ok", version: vers[i], enabled: i !== offline,
@@ -152,11 +152,11 @@ export function releaseView(name) {
   const cur = hosts.filter((h) => h.current).length, off = hosts.filter((h) => h.offline && !h.current).length;
   const rollout = { total: 4, current: cur, offline: off, behind: 4 - cur - off, complete: cur === 4 };
   const rel = { version: V, commit: SHA, state: tagged ? "tagged" : "pending" };
-  if (tagged) Object.assign(rel, { approved_by: "me", approved_at: ago(3600000), tagged_at: ago(3000000), host: "laharl", run_url: "https://github.com/jhjaggars/comebye/actions/runs/123456" });
+  if (tagged) Object.assign(rel, { approved_by: "me", approved_at: ago(3600000), tagged_at: ago(3000000), host: "lab", run_url: "https://github.com/jhjaggars/comebye/actions/runs/123456" });
   const todo = { id: "tfixture01", question: `Release ${V} (a3f9c1e)?`, kind: "release", state: name === "done" ? "done" : "open", created_by: "coordinator", created_at: ago(7200000), updated_at: ago(60000), release: rel,
     ...(name === "done" ? { closed_by: "comebye", closed_at: ago(60000) } : {}) };
   const history = HIST.map(([version, d]) => ({ version, commit: SHA.replace(/^.{7}/, "b" + version.slice(-2).replace(".", "0") + "0000").slice(0, 40), tagged_at: ago(d * 86400000), notes_url: `https://github.com/jhjaggars/comebye/releases/tag/${version}`, todo: "t" + version.slice(1).replace(/\./g, "") }));
-  const out = { csrf: "fixture", can_tag: true, simulated: false, dry_run: false, release_host: "laharl", hosts, history, audit: [] };
+  const out = { csrf: "fixture", can_tag: true, simulated: false, dry_run: false, release_host: "lab", hosts, history, audit: [] };
   if (name === "dismissed") {
     out.history = [{ version: V, commit: SHA, tagged_at: ago(3000000), notes_url: `https://github.com/jhjaggars/comebye/releases/tag/${V}`, todo: "tfixture01" }, ...out.history].slice(0, 5);
     return { ...out, current: false, needs_you: false, needs_text: "" };

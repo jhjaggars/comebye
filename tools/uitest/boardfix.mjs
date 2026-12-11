@@ -11,7 +11,7 @@ export function boardView(todoId = "tf7e1b09b86", question = "Press Bump hub on 
     lanes: [
       lane("needs_you", "Needs you", [
         { id: todoId, type: "todo", kind: "decision", title: question, project: "Releases", state: "open", since: ago(40) },
-        { id: "t0a1b2c3d4e", type: "todo", kind: "action", title: "Install the coordinator hook on laharl", project: "comebye", state: "open", since: ago(190) },
+        { id: "t0a1b2c3d4e", type: "todo", kind: "action", title: "Install the coordinator hook on lab", project: "comebye", state: "open", since: ago(190) },
         h("h222222222222", "sandboxdriver-reader", "openclaw-enterprise", "running", 300, { type: "dialog", detail: "stuck on a dialog: it needs an answer" }),
       ]),
       lane("running", "Running", [

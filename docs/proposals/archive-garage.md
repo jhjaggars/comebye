@@ -13,12 +13,12 @@ host produced it. The later decisions are under [Decisions](#decisions).
   bucket `comebye-archive`, on Longhorn with 3 replicas. It is not a bucket in
   the langfuse Garage.
 - **Reached only through a Tailscale Ingress** (`tag:archive`). No Traefik host.
-- **laharl and the hub write directly** with one S3 key each. The agents' session
+- **lab and the hub write directly** with one S3 key each. The agents' session
   files are the buffer when Garage is down, so there is no local spool.
 - **Spot workers hold no key.** `worker destroy` pulls their sessions over ssh to
-  laharl, which uploads them under the worker's host name, before anything is
+  lab, which uploads them under the worker's host name, before anything is
   deleted.
-- **laharl builds the one index** from the whole bucket and publishes a snapshot
+- **lab builds the one index** from the whole bucket and publishes a snapshot
   to the bucket. The hub downloads it, so `comebye recall` keeps working the same
   way on both.
 - **Durability:** Longhorn replicas for disk and node loss; the existing nightly
@@ -27,12 +27,12 @@ host produced it. The later decisions are under [Decisions](#decisions).
 
 ```mermaid
 flowchart LR
-  L[laharl<br/>timer + flush] -->|S3 key| T
+  L[lab<br/>timer + flush] -->|S3 key| T
   H[hub<br/>timer + flush] -->|S3 key| T
   W[spot worker<br/>no key, no grant] -->|ssh tar at destroy| L
   T[Tailscale Ingress<br/>tag:archive] --> G[(Garage: comebye-archive<br/>v1/HOST/... notes/ tomb/ hosts/ index/)]
   G --> B[Longhorn 3 replicas<br/>nightly backup to TrueNAS]
-  G -->|all hosts' segments| I[laharl: one index]
+  G -->|all hosts' segments| I[lab: one index]
   I -->|index snapshot| G
   G -->|download snapshot| HI[hub: read-only copy]
 ```
@@ -47,11 +47,11 @@ Some of these change the design, and some correct the brief.
 | **Permissions are per key and per bucket, and write includes overwrite and delete.** A write-only key could overwrite and delete any object, but could not List or Get. | Same container | A key cannot be limited to its own host's prefix. A write-only key would also break `archive run`, which lists to find where to resume. Hosts get read and write. |
 | An interrupted PUT leaves nothing visible (HEAD 404). ETag equals the MD5 of the object. Keys with spaces, `+`, `=` and `ü` round-trip. | Same container | The `Put` atomicity contract holds. ETag gives an end-to-end integrity check. |
 | `aws s3 sync` copied 2,600 synthetic segments in 2.8 s; a resync found 0 differences; listing them took 0.5 s. | Same container, on loopback | Migration needs no new code. Hourly listing cost is negligible. Loopback flatters the speed, so a real network will be slower. |
-| **The langfuse Garage is not in-cluster only.** It has a Traefik Ingress, `garage.jaggars.cc`, and laharl gets a 403 from it. The name resolves to 192.168.1.100 even on 1.1.1.1. | `kubectl get ingress`, `curl`, `dig` | Corrects the brief. It is LAN-only: the user confirms there is no port forward, and the public DNS record points at a private address. |
+| **The langfuse Garage is not in-cluster only.** It has a Traefik Ingress, `garage.jaggars.cc`, and lab gets a 403 from it. The name resolves to 192.168.1.100 even on 1.1.1.1. | `kubectl get ingress`, `curl`, `dig` | Corrects the brief. It is LAN-only: the user confirms there is no port forward, and the public DNS record points at a private address. |
 | **rf 1 is not one physical copy.** All six langfuse Garage volumes have 3 Longhorn replicas and `critical-backup`. Last backup today, 08:00 to 08:02 UTC. | `kubectl get volumes.longhorn.io`, `backupvolumes` | Details under [Durability](#durability). |
 | The recurring-job labels are live-only. They are on the Volume objects and appear nowhere in the homelab repo. The sccache volumes are not in the backup group. | `kubectl`, `grep` of the repo | A new Garage gets **no backup** unless this is done on purpose. |
 | `threadSchema` starts with `DROP TABLE threads`, and `buildThreads` works on one host. | Read `thread.go` | Calling `Sync` once per host would leave only the last host's threads. Threads must become global. |
-| `recall --host` already exists. `list` matches it exactly, `threads` as a substring (`--host lah` matches laharl), and `list` output does not print the host. | Ran the CLI | Small fixes, not new work. |
+| `recall --host` already exists. `list` matches it exactly, `threads` as a substring (`--host lah` matches lab), and `list` output does not print the host. | Ran the CLI | Small fixes, not new work. |
 | **The app has no recall today:** no mention in `web/`, no `/api/recall`. | `grep` | "CLI and app" is CLI only for now. See [Index and search](#4-central-index-and-search). |
 | Worker sessions live in `~/.claude` on the **boot disk** (the bootstrap only moves code and worktrees to `/data`). AWS spot and GCE run limits both *stop* the VM. | Read `tools/worker` | Sessions survive a reclaim or idle poweroff, and die at `destroy`. Pulling at destroy is enough, but a stopped VM must be started first. |
 | The hub's direct tailnet path is a LAN address (192.168.1.222). | `tailscale status --json` | It should be fast. I could not log in to the hub (ssh denied), so its figures below are from the brief. |
@@ -135,12 +135,12 @@ not favour one Garage over the other: a key on the langfuse Garage would not rea
 `cnpg-backups` unless it was granted that bucket too.
 
 Sizing: `longhorn-sata`, 40 Gi data and 5 Gi meta. Today's total is about 0.6 GB
-stored; laharl's October was 1.9 GB raw and compresses about 5.5 times. That is
+stored; lab's October was 1.9 GB raw and compresses about 5.5 times. That is
 years of room at my rough estimate of up to 1 GB a month. Longhorn is thin
 provisioned, and resizing is the two-step procedure that has already wedged Flux
 once, so start large.
 
-**Reach: Tailscale Ingress only**, as `llm-enmaas` does: `tag:archive`, no Traefik
+**Reach: Tailscale Ingress only**, as `llm-gateway` does: `tag:archive`, no Traefik
 host, no LAN name.
 
 - Both hosts are devices of the user's own login, and the existing `*:*` rule
@@ -151,7 +151,7 @@ host, no LAN name.
   It still needs an S3 key. The user accepted this with decision 2.
 - **StorageClass `reclaimPolicy: Retain`:** losing the PVC or the namespace does not delete a
   volume holding sessions that exist nowhere else.
-- **Keys:** `archive-laharl` and `archive-hub`, read and write, no owner, created
+- **Keys:** `archive-lab` and `archive-hub`, read and write, no owner, created
   from SOPS secrets as `sccache-key.yaml` does. There is no admin token on any host.
 
 **Unverified risk:** SigV4 signs the Host header. Tailscale's source sets
@@ -193,9 +193,9 @@ wording below makes explicit.
 
 ## 4. Central index and search
 
-**laharl builds it.** It has the disk (1.9 T, 42% used), the checkouts for the git
-check, a ledger that already holds both hosts' entries (31 laharl, 25
-jjaggars-kubevirt), and 20 days of uptime. The hub's `/home` is 84% full. In-cluster
+**lab builds it.** It has the disk (1.9 T, 42% used), the checkouts for the git
+check, a ledger that already holds both hosts' entries (31 lab, 25
+hub-vm), and 20 days of uptime. The hub's `/home` is 84% full. In-cluster
 would need the ledger and checkouts moved there as well as a new service, for no
 gain now.
 
@@ -211,15 +211,15 @@ gain now.
   host. Also `git fetch origin` for each repo first, or work landed from the hub looks
   "not landed" against a stale local main.
 
-**Queries: publish a snapshot; no new service.** After indexing, laharl writes a
+**Queries: publish a snapshot; no new service.** After indexing, lab writes a
 consistent copy (`VACUUM INTO`) to `index/<time>.db.zst`, keeping the newest two.
 The hub's timer downloads the newest and renames it into place. `comebye recall`
 keeps opening a local SQLite file on both hosts and needs no change. Today's 149 MB
 index compresses to 40 MB (zstd -3).
 
-| | Snapshot (recommended) | HTTP API on laharl |
+| | Snapshot (recommended) | HTTP API on lab |
 |---|---|---|
-| Works with laharl off | Yes, up to an hour stale or older | No |
+| Works with lab off | Yes, up to an hour stale or older | No |
 | New attack surface | None | A search API over plaintext secrets |
 | Code | About one command | Routes, auth scoping, CLI client |
 | Freshness | Hourly | Hourly (the index only updates hourly anyway) |
@@ -240,21 +240,21 @@ do `restore` and `delete`.
 - `hosts/<host>.json` adds what the name alone cannot say: kind (workstation, hub or
   worker), provider, first seen. It feeds a small `hosts` table.
 - Rollout step 4 checks that the hub's `COMEBYE_HOST_NAME` matches the ledger's
-  `jjaggars-kubevirt`, because handoff links join on it.
+  `hub-vm`, because handoff links join on it.
 
 ## 5. Spot workers
 
 **Pull at destroy, with no key on the worker.**
 
 Minting per-worker keys, as the LLM key does, needs a Garage admin credential on
-laharl and a `tag:worker` grant to the plaintext bucket. Since write means delete
+lab and a `tag:worker` grant to the plaintext bucket. Since write means delete
 for the whole bucket, any worker could then wipe every host's history. Pulling needs
 none of that, and everything is sent over ssh that `destroy` already uses.
 
 In `destroy`, after the agents stop and **before** sign-out and tailnet logout:
 
 1. `ssh worker tar` of `~/.claude/projects` and `~/.pi/agent/sessions` into a mode-0700
-   `mktemp` directory on laharl.
+   `mktemp` directory on lab.
 2. `comebye archive run --final --host NAME --claude-dir T/claude --pi-dir T/pi`.
    `--final` is new; it ships the last unterminated line.
 3. `comebye archive verify --host NAME` against that directory, then delete it.
@@ -325,9 +325,9 @@ Each step can be undone on its own, except the last. Local archives stay until s
 | 1 | Build the comebye changes behind the new settings; test against a local Garage in CI or a script | Agent | Unset the settings: behaviour is unchanged |
 | 2 | Homelab PR: `clusters/homelab/comebye-archive/`, StorageClass, Tailscale Ingress, SOPS keys. Tailscale PR: `tag:archive` and the worker-denied test. Then smoke-test signed requests through the Ingress | Agent drafts; **user merges and supplies keys** | Revert PRs |
 | 3 | Check the first Longhorn backup exists | Agent | n/a |
-| 4 | laharl: `aws s3 sync` the archive, compare ETags with local MD5s, then `archive verify` against the bucket. Same on the hub | Agent, with **user placing the key files** | Delete the objects |
+| 4 | lab: `aws s3 sync` the archive, compare ETags with local MD5s, then `archive verify` against the bucket. Same on the hub | Agent, with **user placing the key files** | Delete the objects |
 | 5 | Switch both hosts' `archive.env` and server settings to S3 (the server needs a restart) | Agent, **user's OK to restart** | Restore the env file; the local archive resumes from the session files |
-| 6 | laharl indexes all hosts and publishes; hub pulls. Check `recall --host` for both, and a thread spanning hosts | Agent | Rebuild the old per-host index |
+| 6 | lab indexes all hosts and publishes; hub pulls. Check `recall --host` for both, and a thread spanning hosts | Agent | Rebuild the old per-host index |
 | 7 | **Restore drill:** restore last night's backups to a scratch Garage, `verify --all-hosts --no-source` | Agent, read-only on the real volumes | Delete the scratch copy |
 | 8 | `worker destroy` with the pull, on one disposable worker | Agent | `--no-archive` |
 | 9 | After a week of clean runs, retire the local archive directories (hub first, for the space) | **User's OK**, because after this the bucket and its backups are the only copies of anything Claude has already cleaned up | Not reversible, except by syncing back from the bucket beforehand |
@@ -351,7 +351,7 @@ All decided by the user on 2026-11-06.
 
 ### First slice: both hosts write to the bucket
 
-**The goal is a real off-host copy.** laharl and the hub write to Garage, the volumes back
+**The goal is a real off-host copy.** lab and the hub write to Garage, the volumes back
 up to TrueNAS, and Storj carries that off-site. Each host keeps its own index for now, and
 local archives stay. Workers do not change.
 
@@ -391,7 +391,7 @@ chart's configure Job imports each key from its Secret, as homelab #313 does for
 
 **After all four land** (rollout steps 2 to 5):
 
-1. Smoke-test signed requests through the Ingress from laharl and the hub. If this fails, stop: see the
+1. Smoke-test signed requests through the Ingress from lab and the hub. If this fails, stop: see the
    risk in section 2.
 2. **User:** put each host's key file in place, mode 0600.
 3. Confirm the first Longhorn backup, and that it appears in the Storj copy.

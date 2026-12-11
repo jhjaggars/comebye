@@ -15,8 +15,8 @@ const id = (name) => {
   if (!a) throw new Error("fixture agent missing: " + name);
   return a.id;
 };
-await call("POST", "/api/roles", { agent_id: id("laharl"), role: "coordinator" });
-await call("POST", "/api/marks", { agent_id: id("old-worker"), reason: "merged; safe to remove", by: "laharl" });
+await call("POST", "/api/roles", { agent_id: id("lab"), role: "coordinator" });
+await call("POST", "/api/marks", { agent_id: id("old-worker"), reason: "merged; safe to remove", by: "lab" });
 // The plan's Page (published by its planner, fix-detail-menu) and its open decision set.
 const page = (v) => `<!doctype html><html><head><meta charset="utf-8"><title>Plan focus</title></head><body style="font:16px system-ui;margin:24px;max-width:46em">
 <h1>Plan focus</h1><p>Version ${v}. A Plan tab beside the planner's chat: the Page, the open set and the slices.</p>
@@ -25,4 +25,4 @@ await call("POST", "/api/pages", { key: "plan-focus", title: "Plan focus", body:
 await call("POST", "/api/todos", { no_wait: true, kind: "decision", question: "Plan focus: 2 decisions", set: { plan: PLAN_LIVE, decisions: [
   { id: "D1", title: "Where the focus lives", surface: "web", recommend: 1, options: [{ label: "A tab beside the chat", short: "tab" }, { label: "A screen of its own", short: "screen" }] },
   { id: "D2", title: "Who opens the issue", surface: "process", recommend: 1, options: [{ label: "The shepherd", short: "shepherd" }, { label: "The coordinator", short: "coordinator" }] } ] } });
-console.log("seeded: coordinator laharl, mark old-worker, the plan's Page and set");
+console.log("seeded: coordinator lab, mark old-worker, the plan's Page and set");

@@ -326,7 +326,7 @@ func (s *Server) hostsNodes() []string {
 	}
 	s.prov.mu.Unlock()
 	// Every peer that answers as a provisioner is asked for its hosts too, not
-	// only the default or one that ran a job: with no default (or laharl as the
+	// only the default or one that ran a job: with no default (or lab as the
 	// default and off), an in-cluster provisioner's stopped worker must still
 	// be found, so that the Peers page can offer its Start.
 	for _, n := range s.provisionerPeers() {

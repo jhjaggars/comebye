@@ -33,7 +33,7 @@ func TestArchiveAndRecallCommands(t *testing.T) {
 			args = append(args[:2:2], append([]string{"--index", filepath.Join(d, "idx.db")}, args[2:len(args)-2]...)...)
 		} else {
 			args = append(args[:2:2], append([]string{"--encryption", "age", "--dir", filepath.Join(d, "store"), "--identity", filepath.Join(d, "keys", "identity.key"),
-				"--claude-dir", filepath.Join(d, "claude"), "--pi-dir", filepath.Join(d, "pi"), "--index", filepath.Join(d, "idx.db"), "--host", "laharl"}, args[2:]...)...)
+				"--claude-dir", filepath.Join(d, "claude"), "--pi-dir", filepath.Join(d, "pi"), "--index", filepath.Join(d, "idx.db"), "--host", "lab"}, args[2:]...)...)
 		}
 		if st := Run(args, env); st != 0 {
 			return out.String() + errb.String(), fmt.Errorf("exit %d", st)
@@ -99,7 +99,7 @@ func TestArchivePlaintextModeCommands(t *testing.T) {
 	run := func(args ...string) (string, string, error) {
 		var out, errb bytes.Buffer
 		env := &Env{Stdout: &out, Stderr: &errb, Stdin: strings.NewReader(""), Getenv: func(k string) string { return "" }}
-		full := append(args[:2:2], append([]string{"--claude-dir", filepath.Join(d, "claude"), "--pi-dir", filepath.Join(d, "pi"), "--index", filepath.Join(d, "i", "idx.db"), "--host", "laharl"}, args[2:]...)...)
+		full := append(args[:2:2], append([]string{"--claude-dir", filepath.Join(d, "claude"), "--pi-dir", filepath.Join(d, "pi"), "--index", filepath.Join(d, "i", "idx.db"), "--host", "lab"}, args[2:]...)...)
 		if args[0] == "recall" {
 			full = args
 		}
@@ -180,7 +180,7 @@ func TestArchiveCommandsReachAnotherHostWithHostFlag(t *testing.T) {
 		t.Fatalf("%v %s %s", err, out, e)
 	}
 	// Without --host it is not this machine's session, and the error says what to do.
-	if _, e, err := at("restore", "laharl", "abcd", "--to", filepath.Join(d, "nope")); err == nil || !strings.Contains(e, "--host") {
+	if _, e, err := at("restore", "lab", "abcd", "--to", filepath.Join(d, "nope")); err == nil || !strings.Contains(e, "--host") {
 		t.Fatalf("%v %s", err, e)
 	}
 	to := filepath.Join(d, "restored")
@@ -249,10 +249,10 @@ func TestAllHostsIfChangedAndVerifyCommands(t *testing.T) {
 		}
 		return out.String()
 	}
-	session("laharl", "aaaaaaaa-1111-4111-8111-111111111111", "/w/.worktrees/app/feat-span", "feat/span", "2026-10-02T08:00:00Z", "the second half with a zebra")
+	session("lab", "aaaaaaaa-1111-4111-8111-111111111111", "/w/.worktrees/app/feat-span", "feat/span", "2026-10-02T08:00:00Z", "the second half with a zebra")
 	session("hub", "bbbbbbbb-2222-4222-8222-222222222222", "/w/.worktrees/app/feat-span", "feat/span", "2026-10-01T08:00:00Z", "the first half with a zebra")
 	session("hub", "cccccccc-3333-4333-8333-333333333333", "/w/code/solo", "main", "2026-10-03T08:00:00Z", "only on the hub")
-	for _, h := range []string{"laharl", "hub"} {
+	for _, h := range []string{"lab", "hub"} {
 		if out, e, err := as(h, "archive", "run"); err != nil {
 			t.Fatalf("%s: %v %s %s", h, err, out, e)
 		}
@@ -263,7 +263,7 @@ func TestAllHostsIfChangedAndVerifyCommands(t *testing.T) {
 		"archive index --publish":          "--pull are gone",
 		"archive verify --all-hosts":       "needs --no-source",
 	} {
-		if _, e, err := as("laharl", strings.Fields(args)...); err == nil || !strings.Contains(e, want) {
+		if _, e, err := as("lab", strings.Fields(args)...); err == nil || !strings.Contains(e, want) {
 			t.Errorf("%s: %v %s", args, err, e)
 		}
 	}
@@ -275,7 +275,7 @@ func TestAllHostsIfChangedAndVerifyCommands(t *testing.T) {
 		}
 		return out
 	}
-	for _, h := range []string{"laharl", "hub"} {
+	for _, h := range []string{"lab", "hub"} {
 		if out := tick(h); !strings.Contains(out, "3 sessions in 2 threads") {
 			t.Errorf("%s: %s", h, out)
 		}
@@ -288,8 +288,8 @@ func TestAllHostsIfChangedAndVerifyCommands(t *testing.T) {
 		t.Fatalf("%v %s", err, out)
 	}
 	// A new session on one host shows up on the other's next tick.
-	session("laharl", "dddddddd-4444-4444-8444-444444444444", "/w/code/more", "main", "2026-10-04T08:00:00Z", "a later one")
-	if out, e, err := as("laharl", "archive", "run"); err != nil {
+	session("lab", "dddddddd-4444-4444-8444-444444444444", "/w/code/more", "main", "2026-10-04T08:00:00Z", "a later one")
+	if out, e, err := as("lab", "archive", "run"); err != nil {
 		t.Fatalf("%v %s %s", err, out, e)
 	}
 	if out := tick("hub"); !strings.Contains(out, "1 indexed") {
@@ -298,14 +298,14 @@ func TestAllHostsIfChangedAndVerifyCommands(t *testing.T) {
 
 	// Each row names its own host, whichever host answers.
 	list := recall("hub", "recall", "list")
-	if !strings.Contains(list, "aaaaaaaa  laharl") || !strings.Contains(list, "bbbbbbbb  hub") {
+	if !strings.Contains(list, "aaaaaaaa  lab") || !strings.Contains(list, "bbbbbbbb  hub") {
 		t.Errorf("no host column:\n%s", list)
 	}
-	if s := recall("hub", "recall", "search", "zebra", "--host", "laharl"); !strings.Contains(s, "aaaaaaaa  laharl") || strings.Contains(s, "bbbbbbbb") {
+	if s := recall("hub", "recall", "search", "zebra", "--host", "lab"); !strings.Contains(s, "aaaaaaaa  lab") || strings.Contains(s, "bbbbbbbb") {
 		t.Errorf("search --host:\n%s", s)
 	}
-	threads := recall("hub", "recall", "threads", "--host", "laharl")
-	if !strings.Contains(threads, "2 sessions on hub,laharl") {
+	threads := recall("hub", "recall", "threads", "--host", "lab")
+	if !strings.Contains(threads, "2 sessions on hub,lab") {
 		t.Errorf("threads --host:\n%s", threads)
 	}
 	if s := recall("hub", "recall", "threads", "--host", "lah"); !strings.Contains(s, "0 threads are in the index --host lah\n") {
@@ -313,7 +313,7 @@ func TestAllHostsIfChangedAndVerifyCommands(t *testing.T) {
 	}
 
 	out, e, err := as("hub", "archive", "verify", "--all-hosts", "--no-source")
-	if err != nil || !strings.Contains(out, "2 hosts [hub laharl]") || !strings.Contains(out, "4 streams, 4 segments") || !strings.Contains(out, "0 bad, 0 gaps, 0 overlaps") {
+	if err != nil || !strings.Contains(out, "2 hosts [hub lab]") || !strings.Contains(out, "4 streams, 4 segments") || !strings.Contains(out, "0 bad, 0 gaps, 0 overlaps") {
 		t.Fatalf("%v %s %s", err, out, e)
 	}
 	if out, _, err = as("hub", "archive", "verify", "--no-source"); err != nil || !strings.Contains(out, "1 hosts [hub]") {
@@ -322,7 +322,7 @@ func TestAllHostsIfChangedAndVerifyCommands(t *testing.T) {
 	// A damaged segment is a fault,
 	// and the command fails.
 	var seg string
-	filepath.WalkDir(filepath.Join(store, "v1", "laharl"), func(p string, de os.DirEntry, err error) error {
+	filepath.WalkDir(filepath.Join(store, "v1", "lab"), func(p string, de os.DirEntry, err error) error {
 		if err == nil && strings.HasSuffix(p, ".seg") {
 			seg = p
 		}

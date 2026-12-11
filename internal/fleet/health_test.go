@@ -28,7 +28,7 @@ import (
 // that does not match a tailnet IP (tls, by-name caveat), a peer that
 // is down (tcp) and one that rejects the hub (http).
 func TestClassifyError(t *testing.T) {
-	dnsErr := &net.DNSError{Err: "no such host", Name: "laharl-1.tailnet.ts.net", IsNotFound: true}
+	dnsErr := &net.DNSError{Err: "no such host", Name: "lab-1.tailnet.ts.net", IsNotFound: true}
 	cases := []struct {
 		name     string
 		err      error
@@ -37,12 +37,12 @@ func TestClassifyError(t *testing.T) {
 		mentions []string
 	}{
 		{
-			name: "dns", err: &url.Error{Op: "Get", URL: "https://laharl-1.tailnet.ts.net/api/events", Err: dnsErr},
-			class: ClassDNS, mentions: []string{"cannot resolve laharl-1.tailnet.ts.net", "renamed", "-peers"},
+			name: "dns", err: &url.Error{Op: "Get", URL: "https://lab-1.tailnet.ts.net/api/events", Err: dnsErr},
+			class: ClassDNS, mentions: []string{"cannot resolve lab-1.tailnet.ts.net", "renamed", "-peers"},
 		},
 		{
 			name: "tls internal error alert",
-			err: &url.Error{Op: "Get", URL: "https://laharl-1.tailnet.ts.net/api/events",
+			err: &url.Error{Op: "Get", URL: "https://lab-1.tailnet.ts.net/api/events",
 				Err: &net.OpError{Op: "remote handshake", Err: tls.AlertError(80)}},
 			class:    ClassTLS,
 			mentions: []string{"internal error alert", "tailscale serve reset", "tailscale serve --bg 8741"},

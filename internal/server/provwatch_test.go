@@ -180,9 +180,9 @@ func TestHubRaisesTodosOnceForWhatTheProvisionersRecorded(t *testing.T) {
 		{Name: "w5", State: "destroyed", Destroyed: cap}, // destroyed by a person: no to-do
 	}
 	s.prov.mu.Lock()
-	s.prov.hosts["laharl"] = &provHostsCache{At: time.Now(), View: &provision.HostsView{V: 1, Hosts: views, Total: provision.Total{Live: 3}}}
+	s.prov.hosts["lab"] = &provHostsCache{At: time.Now(), View: &provision.HostsView{V: 1, Hosts: views, Total: provision.Total{Live: 3}}}
 	s.prov.mu.Unlock()
-	s.raiseProvTodos([]string{"laharl"})
+	s.raiseProvTodos([]string{"lab"})
 	items := s.todos.list("")
 	want := map[string]bool{"w1 is at 80%": false, "w2 was stopped at its $10.00 budget cap": false, "w3 was destroyed": false, "automatic destroy of w4": false}
 	for _, it := range items {
@@ -206,7 +206,7 @@ func TestHubRaisesTodosOnceForWhatTheProvisionersRecorded(t *testing.T) {
 	n := len(items)
 	// raising again, even after the first was closed, adds nothing
 	s.todos.close(items[0].ID, TodoDropped, "me", "seen")
-	s.raiseProvTodos([]string{"laharl"})
+	s.raiseProvTodos([]string{"lab"})
 	if len(s.todos.list("")) != n-1 { // the closed one stays closed; nothing new
 		t.Errorf("raised again: %v", titles(s.todos.list("")))
 	}
@@ -225,20 +225,20 @@ func TestHubSaysWhenAProvisionerWithHostsHasBeenOfflineTooLong(t *testing.T) {
 	now := time.Date(2026, 11, 12, 10, 0, 0, 0, time.UTC)
 	s.prov.now = func() time.Time { return now }
 	s.prov.mu.Lock()
-	s.prov.hosts["laharl"] = &provHostsCache{At: now.Add(-time.Hour), Err: "laharl did not answer", View: &provision.HostsView{V: 1, Total: provision.Total{Live: 2}}}
+	s.prov.hosts["lab"] = &provHostsCache{At: now.Add(-time.Hour), Err: "lab did not answer", View: &provision.HostsView{V: 1, Total: provision.Total{Live: 2}}}
 	s.prov.mu.Unlock()
-	s.raiseProvTodos([]string{"laharl"}) // first look at the outage
+	s.raiseProvTodos([]string{"lab"}) // first look at the outage
 	if len(s.todos.list("")) != 0 {
 		t.Fatalf("raised at once: %v", titles(s.todos.list("")))
 	}
 	now = now.Add(16 * time.Minute)
-	s.raiseProvTodos([]string{"laharl"})
+	s.raiseProvTodos([]string{"lab"})
 	items := s.todos.list("")
-	if len(items) != 1 || !strings.Contains(items[0].Question, "laharl has been offline for 16 minutes, 2 hosts unwatched") {
+	if len(items) != 1 || !strings.Contains(items[0].Question, "lab has been offline for 16 minutes, 2 hosts unwatched") {
 		t.Fatalf("to-do: %v", titles(items))
 	}
 	now = now.Add(time.Hour)
-	s.raiseProvTodos([]string{"laharl"})
+	s.raiseProvTodos([]string{"lab"})
 	if len(s.todos.list("")) != 1 {
 		t.Error("raised twice for one outage")
 	}

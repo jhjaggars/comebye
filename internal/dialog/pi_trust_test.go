@@ -31,14 +31,14 @@ func TestPiTrustFolder(t *testing.T) {
 		if d.Kind != KindPiSelect || d.Title != "Trust project folder?" || d.Selected != c.sel || !d.Answerable || d.Keys != KeysArrows {
 			t.Errorf("%s: %+v", c.file, d)
 		}
-		if !strings.HasPrefix(d.Detail, "/home/jjaggars/.worktrees/hypershell-gitops/fix-gateway-creator-for-humans") {
+		if !strings.HasPrefix(d.Detail, "/home/u/.worktrees/hypershell-gitops/fix-gateway-creator-for-humans") {
 			t.Errorf("%s: detail %q", c.file, d.Detail)
 		}
 		var labels []string
 		for _, o := range d.Options {
 			labels = append(labels, o.Label)
 		}
-		want := []string{"Trust", "Trust parent folder (/home/jjaggars/.worktrees/hypershell-gitops)", "Trust (this session only)", "Do not trust", "Do not trust (this session only)"}
+		want := []string{"Trust", "Trust parent folder (/home/u/.worktrees/hypershell-gitops)", "Trust (this session only)", "Do not trust", "Do not trust (this session only)"}
 		if !reflect.DeepEqual(labels, want) {
 			t.Errorf("%s: options %q", c.file, labels)
 		}

@@ -22,7 +22,7 @@ async function check(name, fn) {
 
 // Three hosts, 5 agents each (k0 blocked on hosts 1 and 2, idle on 0; k1 working; k2 done; k3 idle; k4 working), plus a coordinator on mac,
 // and one working agent on nas whose project is called "mac": a project and a host of the same name.
-const HOSTS = ["laharl", "mac", "nas"];
+const HOSTS = ["lab", "mac", "nas"];
 const PROJ = ["server", "ui", "site", "ops", "bots"];
 function fleet(hostNames = HOSTS) {
   const now = new Date().toISOString();
@@ -90,7 +90,7 @@ for (const dark of [false, true]) {
         if (proj !== "bots,mac,ops,server,site,ui") throw new Error("project groups " + proj);
         if (!g.some((x) => x.name === "Coordinators")) throw new Error("coordinators lost: " + g.map((x) => x.name));
         await page.screenshot({ path: `${out}/groupby-project-${w}-${scheme}.png` });
-        for (const [mode, want] of [["host", "laharl,mac,nas"], ["status", "Needs you,Working,Done"]]) {
+        for (const [mode, want] of [["host", "lab,mac,nas"], ["status", "Needs you,Working,Done"]]) {
           await pick(page, mode);
           if (await label() !== (mode === "host" ? "Host" : "Status")) throw new Error(mode + " label " + await label());
           g = await groups(page);
@@ -194,15 +194,15 @@ for (const dark of [false, true]) {
       await page.fill("#lf-q", "web");
       if ((await names(page)).join() !== "Working" || (await shown(page)).length !== 3) throw new Error("box: " + await names(page) + " " + (await shown(page)).length);
       await page.fill("#lf-q", "");
-      // Host mode with the picker on laharl: mac's and nas's blocked agents stay (host filter never hides them), in the pinned section.
+      // Host mode with the picker on lab: mac's and nas's blocked agents stay (host filter never hides them), in the pinned section.
       await pick(page, "host");
-      await page.click("#hp-btn"); await page.click('#hp-list .hp-row[data-host="laharl"]'); await page.keyboard.press("Escape");
+      await page.click("#hp-btn"); await page.click('#hp-list .hp-row[data-host="lab"]'); await page.keyboard.press("Escape");
       g = await groups(page);
       const vis = await page.evaluate(() => [...document.querySelectorAll("#agents .agent.blocked[data-id]")].map((r) => r.dataset.id).sort());
       if (vis.join() !== blockedIds(f).join()) throw new Error("blocked outside the picker: " + vis);
       if (g.find((x) => x.aria === "Needs you")?.rows !== 2) throw new Error("needs section " + JSON.stringify(g));
       const hostNames = g.filter((x) => x.mode === "host").map((x) => x.name);
-      if (hostNames.join() !== "laharl") throw new Error("host groups with the picker on laharl: " + hostNames);
+      if (hostNames.join() !== "lab") throw new Error("host groups with the picker on lab: " + hostNames);
       // Status mode with the picker: the two outsiders are in Needs you, and nothing else of theirs shows.
       await pick(page, "status");
       g = await groups(page);
@@ -300,7 +300,7 @@ for (const dark of [false, true]) {
   });
 
   await check(`${scheme} @1280: one host: Host is not offered, a saved Host shows as Project and returns with a second host`, async () => {
-    const { browser, page } = await open(1280, dark, { hostNames: ["laharl"], store: { "herdr-list-group": "host" } });
+    const { browser, page } = await open(1280, dark, { hostNames: ["lab"], store: { "herdr-list-group": "host" } });
     try {
       await page.click("#gb-btn");
       const opts = await page.evaluate(() => [...document.querySelectorAll("#gb-list .hp-row")].map((b) => b.dataset.group));
@@ -316,15 +316,15 @@ for (const dark of [false, true]) {
 
 
 // ---- slice 5: Group by Coordinator ----
-// laharl has its own coordinator (coord-laharl) beside mac's (coord-mac). The hub says which coordinator owns an agent in `owner`.
-//   coord-laharl owns laharl's api (idle) and web (working); coord-mac owns mac's api (blocked), web and docs, and nas's web;
+// lab has its own coordinator (coord-lab) beside mac's (coord-mac). The hub says which coordinator owns an agent in `owner`.
+//   coord-lab owns lab's api (idle) and web (working); coord-mac owns mac's api (blocked), web and docs, and nas's web;
 //   nas's api (blocked) has an owner that is no coordinator any more; the rest are unowned.
 function coordFleet({ owners = true, second = true } = {}) {
   const f = fleet();
   const now = new Date().toISOString();
-  if (second) f.agents.push({ id: "laharl/c0:p1", host: "laharl", pane_id: "c0:p1", name: "coord-laharl", agent: "claude", display_agent: "Claude", agent_status: "idle",
+  if (second) f.agents.push({ id: "lab/c0:p1", host: "lab", pane_id: "c0:p1", name: "coord-lab", agent: "claude", display_agent: "Claude", agent_status: "idle",
     cwd: "/home/u/code/comebye", worktree: { repo: "comebye", checkout: "/x", linked: false }, last_active: now, status_since: now, role: "coordinator", is_coordinator: true });
-  const own = { "laharl/w00:p1": "laharl/c0:p1", "laharl/w01:p1": "laharl/c0:p1", "mac/w10:p1": "mac/c1:p1", "mac/w11:p1": "mac/c1:p1", "mac/w12:p1": "mac/c1:p1",
+  const own = { "lab/w00:p1": "lab/c0:p1", "lab/w01:p1": "lab/c0:p1", "mac/w10:p1": "mac/c1:p1", "mac/w11:p1": "mac/c1:p1", "mac/w12:p1": "mac/c1:p1",
     "nas/w21:p1": "mac/c1:p1", "nas/w20:p1": "nas/gone:p1" };
   if (owners) for (const a of f.agents) if (own[a.id]) a.owner = own[a.id];
   return f;
@@ -360,7 +360,7 @@ for (const dark of [false, true]) {
         if (all.length !== f.agents.length || new Set(all).size !== all.length) throw new Error(`rows ${all.length} of ${f.agents.length}`);
         const by = Object.fromEntries(m);
         // The group is named for the coordinator, and the coordinator's own row heads it.
-        const want = { "coord-laharl": ["laharl/c0:p1", "laharl/w00:p1", "laharl/w01:p1"], "coord-mac": ["mac/c1:p1", "mac/w10:p1", "mac/w11:p1", "mac/w12:p1", "nas/w21:p1"] };
+        const want = { "coord-lab": ["lab/c0:p1", "lab/w00:p1", "lab/w01:p1"], "coord-mac": ["mac/c1:p1", "mac/w10:p1", "mac/w11:p1", "mac/w12:p1", "nas/w21:p1"] };
         // On a desktop a blocked agent (mac's api) is pinned in Needs you above, out of its group.
         const pinned = w >= 1100 ? new Set(blockedIds(f)) : new Set();
         for (const [n, ids] of Object.entries(want)) {
@@ -393,13 +393,13 @@ for (const dark of [false, true]) {
     let o = await openCoord(1280, dark, { store: { "comebye-collapsed-projects": JSON.stringify(["mac"]) } });
     try {
       await pick(o.page, "coordinator");
-      await o.page.click('#agents section.proj[data-group=coordinator] .proj-head[data-proj] >> text="coord-laharl"');
+      await o.page.click('#agents section.proj[data-group=coordinator] .proj-head[data-proj] >> text="coord-lab"');
       const g = await groups(o.page);
-      if (g.find((x) => x.name === "coord-laharl").open || !g.find((x) => x.name === "coord-mac").open) throw new Error("fold " + JSON.stringify(g.map((x) => [x.name, x.open])));
+      if (g.find((x) => x.name === "coord-lab").open || !g.find((x) => x.name === "coord-mac").open) throw new Error("fold " + JSON.stringify(g.map((x) => [x.name, x.open])));
       await pick(o.page, "project");
       if ((await groups(o.page)).find((x) => x.name === "mac" && x.mode === "project").open) throw new Error("project fold lost");
       await pick(o.page, "coordinator");
-      if ((await groups(o.page)).find((x) => x.name === "coord-laharl").open) throw new Error("coordinator fold lost");
+      if ((await groups(o.page)).find((x) => x.name === "coord-lab").open) throw new Error("coordinator fold lost");
       await o.page.click('#lf-tabs [data-tab="working"]');
       await o.page.fill("#lf-q", "web");
       if (await o.page.evaluate(() => listHash()) !== "#/list?tab=working&q=web&group=coordinator") throw new Error("hash " + await o.page.evaluate(() => listHash()));
@@ -416,12 +416,12 @@ for (const dark of [false, true]) {
 
   await check(`${scheme} @1280: two coordinators of one name are told apart by their host; an owner that went away is Unowned`, async () => {
     const f = coordFleet();
-    f.agents.find((a) => a.id === "laharl/c0:p1").name = "coord-mac";
+    f.agents.find((a) => a.id === "lab/c0:p1").name = "coord-mac";
     const o = await open(1280, dark, { fleet: f });
     try {
       await pick(o.page, "coordinator");
       const n = (await members(o.page)).map(([k]) => k);
-      if (!n.includes("coord-mac · laharl") || !n.includes("coord-mac · mac")) throw new Error("names " + n);
+      if (!n.includes("coord-mac · lab") || !n.includes("coord-mac · mac")) throw new Error("names " + n);
       if (!(await members(o.page)).find(([k]) => k === "Unowned")[1].includes("nas/w20:p1") && !blockedIds(f).includes("nas/w20:p1")) throw new Error("the gone owner's agent is not Unowned");
     } finally { await o.browser.close(); }
   });

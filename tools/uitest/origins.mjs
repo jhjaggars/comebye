@@ -16,9 +16,9 @@ const at = (i) => new Date(t0 + i * 60000).toISOString();
 const messages = [
   { id: "m1", kind: "user", time: at(0), text: "Please look at the failing test in the cache package.", origin: "user" },
   { id: "m2", kind: "assistant", time: at(1), text: "On it." },
-  { id: "m3", kind: "user", time: at(2), origin: "hub", text: "Comebye (hub notice): the worker on branch fix/cache in comebye on laharl (handoff h123) finished. Read its report with comebye read h123 --report. [notice a1b2c3]" },
+  { id: "m3", kind: "user", time: at(2), origin: "hub", text: "Comebye (hub notice): the worker on branch fix/cache in comebye on lab (handoff h123) finished. Read its report with comebye read h123 --report. [notice a1b2c3]" },
   { id: "m4", kind: "user", time: at(3), origin: "relay", text: "Comebye (hub relay): the user answered your to-do t12 (\"Which key?\") in the app.\nTheir words: ok 2\nThis is the user's own answer, typed by the hub. Carry on." },
-  { id: "m5", kind: "user", time: at(4), origin: "agent", origin_name: "coordinator-2 (laharl/w8J:p1)", text: "From agent coordinator-2 (laharl/w8J:p1), not the user and not the hub: please rebase onto main before you push." },
+  { id: "m5", kind: "user", time: at(4), origin: "agent", origin_name: "coordinator-2 (lab/w8J:p1)", text: "From agent coordinator-2 (lab/w8J:p1), not the user and not the hub: please rebase onto main before you push." },
   { id: "m6", kind: "user", time: at(5), origin: "user", text: "Comebye (hub notice): this only starts like a hub notice; nobody typed it but me." },
   { id: "m7", kind: "assistant", time: at(6), text: "Done." },
 ];

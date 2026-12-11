@@ -1,4 +1,4 @@
-# Investigation: "merged: NO" false negatives for jjaggars-kubevirt sessions w22:p2 and w23:p2
+# Investigation: "merged: NO" false negatives for hub-vm sessions w22:p2 and w23:p2
 
 Date: 2026-10-26 · Read-only investigation; no Comebye code changed, no sessions touched.
 
@@ -46,7 +46,7 @@ why even the *count* (which does consider `origin/main`) said unmerged.
 
 ## What actually happened, git-level
 
-State of the shared hypershell repo on jjaggars-kubevirt at inspect time:
+State of the shared hypershell repo on hub-vm at inspect time:
 
 | ref | value | how stale |
 |---|---|---|
@@ -210,8 +210,8 @@ follow-up could record the tip when a worker reports.
 
 ### Addendum 2 (2026-11-02): the fix did not reach peers, nor a renamed repo
 
-After 8ea6a16 was deployed, a gone worktree on a **peer** (laharl, hub on
-jjaggars-kubevirt) still read "no repository on record". Cause: the hub
+After 8ea6a16 was deployed, a gone worktree on a **peer** (lab, hub on
+hub-vm) still read "no repository on record". Cause: the hub
 forwards `checks` through a per-operation query allowlist in
 `internal/fleet/proxy.go`, and `repo`, `prev` and `hints` were not on it, so
 the peer never saw them. The first live check called `checkGone` directly and

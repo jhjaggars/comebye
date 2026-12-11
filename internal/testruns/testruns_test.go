@@ -30,7 +30,7 @@ func write(t *testing.T, dir, name, body string) {
 
 // rec is a record as tools/ci/remote.sh writes it.
 func rec(id string, slot int, started, expires time.Time) string {
-	return `{"v":1,"id":"` + id + `","suite":"browser","branch":"feat/x","head":"0123abcd","agent":"laharl/w1:p1","from":"laharl","slot":` +
+	return `{"v":1,"id":"` + id + `","suite":"browser","branch":"feat/x","head":"0123abcd","agent":"lab/w1:p1","from":"lab","slot":` +
 		string(rune('0'+slot)) + `,"slots":4,"started":"` + started.UTC().Format(time.RFC3339) + `","expires":"` + expires.UTC().Format(time.RFC3339) + `"}` + "\n"
 }
 
@@ -55,7 +55,7 @@ func TestList(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	a := got[0]
-	if a.Slot != 1 || a.Slots != 4 || a.Suite != "browser" || a.Branch != "feat/x" || a.Head != "0123abcd" || a.Agent != "laharl/w1:p1" || a.From != "laharl" || !a.Started.Equal(now.Add(-3*time.Minute)) {
+	if a.Slot != 1 || a.Slots != 4 || a.Suite != "browser" || a.Branch != "feat/x" || a.Head != "0123abcd" || a.Agent != "lab/w1:p1" || a.From != "lab" || !a.Started.Equal(now.Add(-3*time.Minute)) {
 		t.Errorf("%+v", a)
 	}
 	// Past its expiry, a record is gone without anyone removing it.
@@ -131,7 +131,7 @@ func TestWatch(t *testing.T) {
 // done is a done record as tools/ci/remote.sh writes it (the VM's, then the
 // caller's temperatures added).
 func done(id string, ended time.Time, rc int, temps string) string {
-	return `{"v":1,"id":"` + id + `","suite":"browser","branch":"feat/x","head":"0123abcd","agent":"laharl/w1:p1","from":"laharl","slot":2,"slots":4,"started":"` +
+	return `{"v":1,"id":"` + id + `","suite":"browser","branch":"feat/x","head":"0123abcd","agent":"lab/w1:p1","from":"lab","slot":2,"slots":4,"started":"` +
 		ended.Add(-90*time.Second).UTC().Format(time.RFC3339) + `","ended":"` + ended.UTC().Format(time.RFC3339) + `","secs":90,"rc":` + string(rune('0'+rc)) + temps + `}` + "\n"
 }
 
@@ -145,7 +145,7 @@ func TestHistory(t *testing.T) {
 	}
 	now := time.Now().Truncate(time.Second)
 	for i := range 50 { // the VM keeps 50
-		id := "laharl-20261124-1000" + string(rune('a'+i/26)) + string(rune('a'+i%26))
+		id := "lab-20261124-1000" + string(rune('a'+i/26)) + string(rune('a'+i%26))
 		write(t, dir, id+".json", done(id, now.Add(time.Duration(i-60)*time.Minute), i%2, ""))
 	}
 	write(t, dir, "newest.json", done("newest", now, 1, `,"cpu_start":61,"nvme_start":60,"cpu_end":88,"nvme_end":971`))
@@ -163,7 +163,7 @@ func TestHistory(t *testing.T) {
 		t.Fatalf("%d runs", len(got))
 	}
 	n := got[0]
-	if n.ID != "newest" || *n.RC != 1 || n.Secs != 90 || !n.Log || n.Slot != 2 || n.Slots != 4 || n.Agent != "laharl/w1:p1" || !n.Ended.Equal(now) {
+	if n.ID != "newest" || *n.RC != 1 || n.Secs != 90 || !n.Log || n.Slot != 2 || n.Slots != 4 || n.Agent != "lab/w1:p1" || !n.Ended.Equal(now) {
 		t.Errorf("newest: %+v", n)
 	}
 	if n.CPUStart == nil || *n.CPUStart != 61 || *n.NVMeStart != 60 || *n.CPUEnd != 88 || n.NVMeEnd != nil {
@@ -174,7 +174,7 @@ func TestHistory(t *testing.T) {
 			t.Fatalf("run %d: %+v", i, got[i])
 		}
 	}
-	if got[1].ID != "laharl-20261124-1000bx" {
+	if got[1].ID != "lab-20261124-1000bx" {
 		t.Errorf("second newest: %s", got[1].ID)
 	}
 }

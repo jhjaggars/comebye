@@ -80,7 +80,7 @@ func TestWorkerHostsAreIndexedBesideThisHost(t *testing.T) {
 		t.Fatalf("%v %+v", err, st)
 	}
 	// The bare worker name finds it; a prefix of the name does not.
-	for host, want := range map[string]int{"w1": 1, "w1.i-1": 1, "w": 0, "laharl": 1} {
+	for host, want := range map[string]int{"w1": 1, "w1.i-1": 1, "w": 0, "lab": 1} {
 		rows, err := ix.List(Filter{Host: host})
 		if err != nil || len(rows) != want {
 			t.Errorf("--host %s: %d rows, want %d (%v)", host, len(rows), want, err)

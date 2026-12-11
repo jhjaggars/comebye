@@ -420,7 +420,7 @@ func (s *Server) reask(m ledger.Mark, auto bool, focus string) error {
 // waitingOn names the background task or scheduled wakeup an idle session
 // is waiting on, or "". The hub's own asks and go-aheads wait for it: an
 // ask lands as a new turn, and a session told to "take no other action"
-// stops what it was doing (bee-plugin stopped its CI watch, 2026-11-23).
+// stops what it was doing (gw-plugin stopped its CI watch, 2026-11-23).
 func (s *Server) waitingOn(a herdr.AgentInfo) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()

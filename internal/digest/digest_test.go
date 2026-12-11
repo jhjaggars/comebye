@@ -11,7 +11,7 @@ var now = time.Date(2026, 11, 9, 12, 0, 0, 0, time.UTC)
 
 func full() Input {
 	in := Input{
-		Now: now, Agent: "laharl/w21:p1", Harness: "claude",
+		Now: now, Agent: "lab/w21:p1", Harness: "claude",
 		Board: []Lane{
 			{Key: "running", Name: "Running", Count: 1, Items: []LaneItem{{Title: "Slice 1 worker", Status: "running", Since: now.Add(-3 * time.Hour)}}},
 			{Key: "waiting", Name: "Waiting on others", Count: 0},
@@ -22,7 +22,7 @@ func full() Input {
 		StatePath:   "/home/u/.local/state/comebye/coordinator/state.md",
 	}
 	for i := 0; i < 5; i++ {
-		in.Todos = append(in.Todos, Todo{ID: fmt.Sprintf("t%010d", i), Kind: "decision", State: "open", Question: "Which key?", Waiting: "laharl/w9:p1", At: now.Add(-time.Hour)})
+		in.Todos = append(in.Todos, Todo{ID: fmt.Sprintf("t%010d", i), Kind: "decision", State: "open", Question: "Which key?", Waiting: "lab/w9:p1", At: now.Add(-time.Hour)})
 	}
 	in.Handoffs = []Handoff{
 		{ID: "h1", Repo: "comebye", Branch: "feat/a", Worker: "alpha", Status: "running", State: "agent working", Updated: now.Add(-time.Minute)},

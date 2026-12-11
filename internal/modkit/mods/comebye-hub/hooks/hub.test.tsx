@@ -11,7 +11,7 @@ const BAND = {
 } as const
 
 const RAW = JSON.stringify({
-  agent: 'laharl/w1:p1',
+  agent: 'lab/w1:p1',
   coordinator: false,
   todos: 2,
   first_todo: 'may the worker delete the old key?',

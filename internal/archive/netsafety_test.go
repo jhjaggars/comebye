@@ -51,7 +51,7 @@ func TestFailedTombstoneListStopsTheRun(t *testing.T) {
 	if !errors.Is(err, errBlip) {
 		t.Fatalf("run went on without its tombstones: %+v, %v", res, err)
 	}
-	if keys, _ := real.List("v1/laharl/claude/"); len(keys) != 0 {
+	if keys, _ := real.List("v1/lab/claude/"); len(keys) != 0 {
 		t.Fatalf("a session deleted on request came back: %v", keys)
 	}
 	r.a.B = real
@@ -212,7 +212,7 @@ func TestRunAndFlushDoNotOverlap(t *testing.T) {
 
 func TestLockIsPerHost(t *testing.T) {
 	dir := t.TempDir()
-	a := &Archiver{Host: "laharl", LockDir: dir}
+	a := &Archiver{Host: "lab", LockDir: dir}
 	unlock, err := a.lock()
 	if err != nil {
 		t.Fatal(err)
@@ -235,7 +235,7 @@ func TestLockIsPerHost(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("a different host's lock waited on this one")
 	}
-	same := &Archiver{Host: "laharl", LockDir: dir}
+	same := &Archiver{Host: "lab", LockDir: dir}
 	got := make(chan struct{})
 	go func() {
 		if u, err := same.lock(); err == nil {

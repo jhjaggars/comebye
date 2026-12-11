@@ -1,4 +1,4 @@
-# Debug: subagent problems on jjaggars-kubevirt
+# Debug: subagent problems on hub-vm
 
 Investigation date: 2026-10-26 (worker `subagent-debug`, ledger h821d74fb29ca).
 Services were not restarted or reconfigured during phase 1; in phase 2 the user
@@ -18,8 +18,8 @@ on", "it happens with glm too"). Reproduced and root-caused:
 | worker (openai/gpt-5.6-terra) + thinking xhigh | **400** |
 | scout + thinking off | READY |
 | codebase-analyzer (pins luna + `thinking: medium`) | **400** out of the box |
-| worker + model=enmaas glm + thinking medium | **400 naming gpt-5.6-terra** (pinned model wins over the tool's model param) |
-| general-purpose + enmaas glm + thinking minimal/low/high/xhigh | READY at every level |
+| worker + model=gateway glm + thinking medium | **400 naming gpt-5.6-terra** (pinned model wins over the tool's model param) |
+| general-purpose + gateway glm + thinking minimal/low/high/xhigh | READY at every level |
 
 Error text: `400: Function tools with reasoning_effort are not supported for
 gpt-5.6-<x> in /v1/chat/completions. To use function tools, use /v1/responses
@@ -28,8 +28,8 @@ or set reasoning_effort to 'none'.`
 ### Root cause
 
 1. `~/.pi/agent/models.json` redirects the `openai` provider's baseUrl to the
-   internal gateway `https://api.enmaas.devshift.net/v1` (and defines an
-   `enmaas` provider with `api: openai-completions` and its own gpt-5.6
+   internal gateway `https://gateway.example.com/v1` (and defines an
+   `gateway` provider with `api: openai-completions` and its own gpt-5.6
    copies). The gateway rejects any request combining `reasoning_effort` with
    function tools for gpt-5.6 models. Built-in gpt-5.6 definitions carry a
    `thinkingLevelMap` (low→low … max→max), so any thinking level ≥ low sends
@@ -39,7 +39,7 @@ or set reasoning_effort to 'none'.`
    codebase-analyzer→luna **with `thinking: medium` pinned**), so most
    subagent types fail as soon as thinking is on.
 3. The pinned model in an agent definition overrides the Agent tool's `model`
-   parameter — spawning a `worker` with model=enmaas glm still ran terra and
+   parameter — spawning a `worker` with model=gateway glm still ran terra and
    400'd. This explains "it happens with glm too": glm itself is fine
    (READY at minimal/low/high/xhigh); the failures attributed to it were the
    pinned gpt-5.6 models.
@@ -55,38 +55,38 @@ or set reasoning_effort to 'none'.`
   `thinkingLevelMap` `{off: "none", everything else: null}` — pi clamps any
   requested thinking level down to off and sends `reasoning_effort: none`,
   which the gateway accepts. Built-in catalog otherwise untouched.
-- `enmaas` provider's own gpt-5.6-terra/sol/luna entries: same nulled map.
+- `gateway` provider's own gpt-5.6-terra/sol/luna entries: same nulled map.
 
-Effect: gpt-5.6 models get no thinking through enmaas (the gateway can't do
+Effect: gpt-5.6 models get no thinking through gateway (the gateway can't do
 reasoning+tools for them); everything else unchanged.
 
 ### Verification
 
 - Fresh pi processes (config reloaded at startup):
-  `pi --model enmaas/gpt-5.6-luna:medium "…"` → READY;
-  `pi --model enmaas/gpt-5.6-terra:xhigh "…"` → READY (both 400'd before).
+  `pi --model gateway/gpt-5.6-luna:medium "…"` → READY;
+  `pi --model gateway/gpt-5.6-terra:xhigh "…"` → READY (both 400'd before).
 - models.json is valid JSON; diff vs backup shows only the intended changes.
 - Already-running pi sessions keep their startup catalog — models.json is
   reloaded when `/model` is opened (or on restart). Subagent spawns from my
   own session still 400 until the user opens /model there.
 - `openai/gpt-5.6-*` one-shot verification was not possible from bash (the
   one-shot process has no openai credentials); the override is staged for
-  those IDs and the gateway path is identical to the verified enmaas one.
+  those IDs and the gateway path is identical to the verified gateway one.
 
 ### Open items from part 2
 
 1. **User action**: open `/model` (or restart) in each running pi session —
    including this one and the herdr panes — to pick up the new models.json.
-2. The other gpt-5.x/6.x entries under the `enmaas` provider (gpt-6-astra,
+2. The other gpt-5.x/6.x entries under the `gateway` provider (gpt-6-astra,
    gpt-6.1-sol, gpt-6-sol/luna, gpt-5.5, 5.4*, 5.3, 5.2) still map
    low→low… — likely the same 400 with thinking on (untested). Same one-line
    treatment if they fail. Note gpt-6-astra and gpt-6.1-sol have
    `off: null` (thinking cannot be disabled) — if the gateway rejects them
-   they are unusable via enmaas until their maps are changed.
+   they are unusable via gateway until their maps are changed.
 3. Pinned model in an agent definition overrides the Agent tool's `model`
    param — verify with pi upstream whether that is intended; it surprised the
    user ("glm too").
-4. Gateway-side: enmaas not supporting reasoning_effort + function tools for
+4. Gateway-side: gateway not supporting reasoning_effort + function tools for
    gpt-5.6 on either endpoint is worth reporting to the gateway team; the
    error's advice ("use /v1/responses") does not work through it.
 5. The earlier Comebye/herdr brief-delivery failures (part 1 below) are a
@@ -115,8 +115,8 @@ Every launch since then has succeeded. **No action needed on the launch path.**
 | h57b67ed47c4a `gateway-name-hostname` | kubevirt | Oct 22 17:39 | brief was not sent: … not an active named agent |
 | h45d452464d81 `debug-prompt-delivery` | kubevirt | Oct 23 11:30 | same (its investigation followed) |
 | hb60b367aab48 `rollout-smoke` | kubevirt | Oct 23 12:55 | same ("first attempt, brief failed pre-fix") |
-| he2e726b57f27 `herdr-restore-bug` | laharl | Oct 24 00:51 | could not start claude: … did not become an active named agent within 1m0s |
-| h5c826b9c85f2 `spec-analysis` | laharl | Oct 25 07:55 | same |
+| he2e726b57f27 `herdr-restore-bug` | lab | Oct 24 00:51 | could not start claude: … did not become an active named agent within 1m0s |
+| h5c826b9c85f2 `spec-analysis` | lab | Oct 25 07:55 | same |
 
 Post-deploy (Oct 25 09:15 →now): 11 consecutive handoffs on both hosts, zero
 errors, including this worker's own launch (kinds.json shows pi+claude
@@ -150,7 +150,7 @@ in between, the brief is still lost. This explains the residual failures at
 Oct 23 11:30 and 12:55 (same binary as the 13:03 success — no restart or
 commit in between; flaky race, not code).
 
-### Root cause 2 — post-reboot kind discovery (the laharl failures, and "pi undetected")
+### Root cause 2 — post-reboot kind discovery (the lab failures, and "pi undetected")
 
 - The VM rebooted Oct 23 19:34 (`uptime -s`). comebye (systemd user service)
   crash-looped ~7× until 19:46:45 because herdr's socket
@@ -160,7 +160,7 @@ commit in between; flaky race, not code).
   file or directory`, exit 1, restart counter 7.
 - Kind detection looked on PATH + a fixed bin list, so pi installed under a
   node version manager was invisible while no pi agent was running → handoffs
-  of kind pi (and claude on laharl) refused with "could not start …".
+  of kind pi (and claude on lab) refused with "could not start …".
 
 Fix commits:
 - `0b7580b` Oct 24 09:27 "Launch: find agents installed under node version
@@ -170,16 +170,16 @@ Fix commits:
   90-day recall; `~/.local/state/comebye/kinds.json` currently shows pi and
   claude both ok as of Oct 26 19:53)
 
-Deployed: laharl Oct 25 08:53 (deploy/laharl-rollout), hub/kubevirt Oct 25
+Deployed: lab Oct 25 08:53 (deploy/lab-rollout), hub/kubevirt Oct 25
 09:15 (`~/.local/bin/comebye`, built from main @ df2f509, includes all four
 fixes). No failure in the ledger after that.
 
 ### The OpenShell worktree the coordinator asked about
 
 - The failed Oct 22 worker `gateway-name-hostname` left **no commits**: branch
-  `feat/gateway-name-in-service-hostname` in /home/jjaggars/code/OpenShell is
+  `feat/gateway-name-in-service-hostname` in /home/u/code/OpenShell is
   fully contained in main (`merge-base --is-ancestor` → yes).
-- The worktree `/home/jjaggars/.worktrees/OpenShell/feat-gateway-name-in-service-hostname`
+- The worktree `/home/u/.worktrees/OpenShell/feat-gateway-name-in-service-hostname`
   is now on branch `feat/4840-gateway-name-service-hostname/jhjaggars` and its
   6 dirty files (crates/openshell-*) belong to the live w26:p2 session — they
   are that session's current work, not debris from the failed worker. Nothing

@@ -20,7 +20,7 @@ func TestRemoveFlushesTranscriptToArchive(t *testing.T) {
 	sealer, _ := archive.NewSealer(rcpt)
 	opener, _ := archive.NewOpener(ident)
 	b, _ := archive.NewFSBackend(filepath.Join(d, "store"))
-	s.cfg.Archive = &archive.Archiver{Host: "laharl", B: b, S: sealer}
+	s.cfg.Archive = &archive.Archiver{Host: "lab", B: b, S: sealer}
 	piRoot := filepath.Join(d, "pi")
 	s.cfg.ArchiveSources = []archive.Source{{Kind: "pi", Root: piRoot}}
 
@@ -37,7 +37,7 @@ func TestRemoveFlushesTranscriptToArchive(t *testing.T) {
 		t.Fatalf("remove = %d %v", code, r)
 	}
 	var got bytes.Buffer
-	if _, err := archive.StreamTo(&got, b, opener, "laharl", "pi", "--proj--/2026-10-05T09-00-00-000Z_abc.jsonl"); err != nil || got.String() != content {
+	if _, err := archive.StreamTo(&got, b, opener, "lab", "pi", "--proj--/2026-10-05T09-00-00-000Z_abc.jsonl"); err != nil || got.String() != content {
 		t.Fatalf("archived %q, %v", got.String(), err)
 	}
 }
@@ -49,7 +49,7 @@ func TestRemoveGoesAheadWhenArchiveFails(t *testing.T) {
 	_, rcpt, _ := archive.GenerateIdentity()
 	sealer, _ := archive.NewSealer(rcpt)
 	b, _ := archive.NewFSBackend(filepath.Join(d, "store"))
-	s.cfg.Archive = &archive.Archiver{Host: "laharl", B: b, S: sealer}
+	s.cfg.Archive = &archive.Archiver{Host: "lab", B: b, S: sealer}
 	s.cfg.ArchiveSources = []archive.Source{{Kind: "pi", Root: filepath.Join(d, "pi")}}
 	sess := filepath.Join(d, "pi", "--p--", "s.jsonl")
 	os.MkdirAll(filepath.Dir(sess), 0o755)

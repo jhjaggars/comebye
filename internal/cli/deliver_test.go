@@ -15,7 +15,7 @@ func TestDeliverSelfAndOther(t *testing.T) {
 	}
 	var b map[string]any
 	json.Unmarshal([]byte(f.find("POST", "/api/deliveries").body), &b)
-	if b["agent_id"] != "laharl/w1:p1" || len(b["pages"].([]any)) != 2 {
+	if b["agent_id"] != "lab/w1:p1" || len(b["pages"].([]any)) != 2 {
 		t.Fatalf("body = %v", b)
 	}
 	if !strings.Contains(out.String(), "Recorded 2 pages") {
@@ -27,7 +27,7 @@ func TestDeliverSelfAndOther(t *testing.T) {
 		t.Fatalf("deliver: %d %s", code, errb)
 	}
 	json.Unmarshal([]byte(f.find("POST", "/api/deliveries").body), &b)
-	if b["agent_id"] == "laharl/w1:p1" || b["not_captured"].([]any)[0] != "src/ has a fix, not in the page" {
+	if b["agent_id"] == "lab/w1:p1" || b["not_captured"].([]any)[0] != "src/ has a fix, not in the page" {
 		t.Fatalf("body = %v", b)
 	}
 	if !strings.Contains(out.String(), "stays a warning") {

@@ -372,7 +372,7 @@ time, so expect most ticks to index something: in one 8-day sample, 73% of 5-min
 windows held a message, and 97% of 30-minute windows. `archive status` shows both times:
 
 ```
-index: built 4m0s ago, last checked 1m0s ago; 1570 sessions on jjaggars-kubevirt, laharl
+index: built 4m0s ago, last checked 1m0s ago; 1570 sessions on hub-vm, lab
 ```
 
 `built` is when the content last changed. `last checked` is the last tick, which only

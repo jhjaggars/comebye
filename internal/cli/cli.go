@@ -283,7 +283,7 @@ Usage:
 		fmt.Fprintf(w, "  comebye %s %s\n      %s\n", c.name, c.args, c.summary)
 	}
 	fmt.Fprint(w, `
-AGENT is a host-qualified id (laharl/w1Q:p1), a pane id on this host
+AGENT is a host-qualified id (lab/w1Q:p1), a pane id on this host
 (w1Q:p1) or an agent name; an ambiguous name is refused.
 
 The CLI talks to the local Comebye (COMEBYE_URL, default `+DefaultURL+`)
@@ -674,7 +674,7 @@ func printAgents(e *Env, o *agentsOpts, ar *agentsResp, rows []agentRow, total s
 	fmt.Fprintln(e.Stdout, total)
 	for _, h := range ar.Hosts {
 		if !h.Local && h.Status != "ok" && (*hostF == "" || *hostF == h.Name) {
-			// "peer bee unreachable: dns (since 3h ago): cannot resolve
+			// "peer gateway unreachable: dns (since 3h ago): cannot resolve
 			// ..." - the class names what broke, the since for how long,
 			// the error how to fix it - instead of a bare error string.
 			if h.Status == "connecting" {
@@ -1084,7 +1084,7 @@ var readSpec = &cmdSpec{
 	args:         "AGENT",
 	placeholders: map[string]string{"lines": "N", "login": "LOGIN"},
 	examples: []string{
-		`comebye read laharl/w1Q:p1 --lines 50`,
+		`comebye read lab/w1Q:p1 --lines 50`,
 		`comebye read feat-x --report --summary`,
 		`comebye read feat-x --report --login you@example.com`,
 	},
@@ -1906,7 +1906,7 @@ var promptSpec = &cmdSpec{
 	args:         "AGENT TEXT|-",
 	placeholders: map[string]string{"approved": "TODO_ID"},
 	examples: []string{
-		`comebye prompt laharl/w1Q:p1 "rebase onto main and rerun the tests"`,
+		`comebye prompt lab/w1Q:p1 "rebase onto main and rerun the tests"`,
 		`comebye prompt feat-x - --queue < note.md`,
 	},
 }

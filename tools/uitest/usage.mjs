@@ -1,6 +1,6 @@
 // The Usage screen against a real hub and a real peer, with fixture session
 // files for both (usagefix.mjs: counts only, no text) and a fake herdr whose
-// coordinator is "laharl". The hub counts its own files, gathers the peer's,
+// coordinator is "lab". The hub counts its own files, gathers the peer's,
 // and labels sessions from the ledger. Run under the servers' real
 // Content-Security-Policy (the charts are drawn by hand, nothing is loaded).
 //
@@ -51,8 +51,8 @@ try {
   await up(base + "/api/agents");
   const j = (m, p, body) => fetch(base + p, { method: m, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
   const { body: ag } = await j("GET", "/api/agents");
-  const lah = (ag.agents || []).find((a) => a.name === "laharl");
-  if (!lah) throw new Error("fixture agent laharl missing");
+  const lah = (ag.agents || []).find((a) => a.name === "lab");
+  if (!lah) throw new Error("fixture agent lab missing");
   await j("POST", "/api/roles", { agent_id: lah.id, role: "coordinator" });
   // wait until the hub has gathered the peer and labelled the coordinator
   for (let i = 0; i < 100; i++) {
@@ -225,7 +225,7 @@ try {
       const row = th.find((h) => h.name === "usage-collector");
       if (!row) throw new Error("no usage-collector handoff in the API");
       const { agents } = await api("/api/agents");
-      const live = agents.find((x) => x.name !== "laharl");
+      const live = agents.find((x) => x.name !== "lab");
       // The fixture ledger only holds removed workers: make one of them the live agent's running handoff, in the browser only.
       await page.route(/\/api\/ledger$/, async (r) => {
         const resp = await r.fetch(); const j = await resp.json();

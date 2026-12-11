@@ -341,7 +341,7 @@ func TestUnreachableOtherHostIsOnlyAWarning(t *testing.T) {
 	})
 	t.Run("hub, a peer down breaks only sweep", func(t *testing.T) {
 		e := newEnv(t, "v0.1.0")
-		e.set("fail_sweep", "host laharl: dial tcp: i/o timeout")
+		e.set("fail_sweep", "host lab: dial tcp: i/o timeout")
 		if err := Run(e.opts()); err != nil {
 			t.Fatalf("%v\n%s", err, e.err.String())
 		}

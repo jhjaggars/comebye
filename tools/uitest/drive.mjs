@@ -4464,7 +4464,7 @@ await check(`releases tab at ${width}: tabs and badge, and the card and fleet ta
     if (!/3 of 4, 1 offline/.test(t) || /all upgraded/i.test(t)) throw new Error("partial3: " + t);
     // deploy failed: its error and a Retry
     await reload("failed"); t = await txt();
-    const hub = page.locator('#pr-releases .rl-host[data-host="laharl"]');
+    const hub = page.locator('#pr-releases .rl-host[data-host="lab"]');
     if (!/FAILED phase=reconcile/.test(await hub.innerText()) || (await hub.locator("button:not(.cpb)").innerText()).trim() !== "Retry") throw new Error("deploy failed: " + (await hub.innerText()));
     const pb = page.locator('#pr-releases .rl-host[data-host="peerbox"]');
     if (!/rolled back/.test(await pb.innerText()) || (await pb.locator("button:not(.cpb)").innerText()).trim() !== "Retry") throw new Error("upgrade failed: " + (await pb.innerText()));
@@ -4602,12 +4602,12 @@ await check(`releases fleet rows at ${width}: Bump hub on the hub's row, Upgrade
     // the hub's row: the deploy, its output, and where it runs; nothing doubled
     const hub = await txt("comebye-hub");
     if (!(await row("comebye-hub").getAttribute("data-deploy") !== null)) throw new Error("the deploy is not on the hub's row");
-    if (!/v0\.5\.24 done/.test(hub) || !/runs on laharl/.test(hub) || /hub says/.test(hub)) throw new Error("hub row: " + hub);
+    if (!/v0\.5\.24 done/.test(hub) || !/runs on lab/.test(hub) || /hub says/.test(hub)) throw new Error("hub row: " + hub);
     if (!(await row("comebye-hub").locator("[data-deploy-out]").count())) throw new Error("the bump output is not on the hub's row");
-    // laharl: still behind, with its own Upgrade, and none of the deploy
-    const lh = await txt("laharl");
-    if (!/v0\.5\.23/.test(lh) || !(await row("laharl").locator('[data-rel=up]').count()) || (await row("laharl").locator('[data-rel=deploy]').count())) throw new Error("laharl row: " + lh);
-    if (/bump|done by/.test(lh) || (await row("laharl").getAttribute("data-deploy")) !== null) throw new Error("laharl carries the deploy: " + lh);
+    // lab: still behind, with its own Upgrade, and none of the deploy
+    const lh = await txt("lab");
+    if (!/v0\.5\.23/.test(lh) || !(await row("lab").locator('[data-rel=up]').count()) || (await row("lab").locator('[data-rel=deploy]').count())) throw new Error("lab row: " + lh);
+    if (/bump|done by/.test(lh) || (await row("lab").getAttribute("data-deploy")) !== null) throw new Error("lab carries the deploy: " + lh);
     // the Mac runs the version: no failure beside the check
     const mac = await txt("mac");
     if (!/✓ v0\.5\.24/.test(mac) || /failed|systemd-run/.test(mac)) throw new Error("mac row: " + mac);
@@ -4648,7 +4648,7 @@ await check(`releases rolling rollout at ${width}: Roll out to all confirms vers
     let ct = await page.locator(fleet + " .rel-confirm").innerText();
     if (!/v0\.5\.22/.test(ct) || !/a3f9c1e/.test(ct) || /canary|soak|2 minutes/.test(ct) || !/stops everything/.test(ct)) throw new Error("confirm text: " + ct);
     const order = () => page.locator(fleet + " .rl-order li").evaluateAll((l) => l.map((x) => x.dataset.host));
-    if ((await order()).join() !== "peerbox,kubevirt-1,mac-mini,laharl") throw new Error("order " + (await order()));
+    if ((await order()).join() !== "peerbox,kubevirt-1,mac-mini,lab") throw new Error("order " + (await order()));
     if (!/the hub last/.test(ct) || !/Bump hub/.test(await page.locator(fleet + " .rl-hubli").innerText()) || !/what is running in the cluster/.test(await page.locator(fleet + " .rl-hubli").innerText())) throw new Error("the hub wave is not named: " + ct);
     if (/canary/.test(await page.locator(fleet + " .rl-order").innerText()) || await page.locator(fleet + " select[data-ro-canary]").count()) throw new Error("a canary in the default confirm");
     if (!/Confirm: roll out v0\.5\.22 to 4 hosts/.test(await page.locator(fleet + " .rel-go").innerText())) throw new Error("confirm button");

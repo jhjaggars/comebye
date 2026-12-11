@@ -20,7 +20,7 @@ async function check(name, fn) {
 }
 
 // Three hosts, 5 agents each: k0 blocked on hosts 1 and 2, k1 working, k2 done, k3 idle, k4 working. Names carry a branch and a repo.
-const HOSTS = ["laharl", "mac", "nas"];
+const HOSTS = ["lab", "mac", "nas"];
 function fleet() {
   const now = new Date().toISOString();
   const hosts = HOSTS.map((name, i) => ({ name, local: i === 0, status: "ok", version: "v1.2.0", agents: 5 }));
@@ -257,14 +257,14 @@ for (const dark of [false, true]) {
   await check(`${scheme} @1280: with the host picker: blocked agents on other hosts stay, the note is a button that clears the host filter, the box and tabs still apply`, async () => {
     const { browser, page } = await open(1280, dark);
     try {
-      await page.click("#hp-btn"); await page.click('#hp-list .hp-row[data-host="laharl"]'); await page.keyboard.press("Escape");
-      // laharl: 5 agents, none blocked; mac and nas each have one blocked, shown anyway.
+      await page.click("#hp-btn"); await page.click('#hp-list .hp-row[data-host="lab"]'); await page.keyboard.press("Escape");
+      // lab: 5 agents, none blocked; mac and nas each have one blocked, shown anyway.
       let rows = await shown(page);
       if (rows.length !== 7) throw new Error("rows " + rows.length);
       let t = await tabs(page);
       if (t.needs.n !== 2 || t.all.n !== 7) throw new Error("counts " + JSON.stringify(t));
       await page.click('#lf-tabs [data-tab="needs"]');
-      if ((await shown(page)).length !== 2) throw new Error("needs on laharl: " + (await shown(page)).length);
+      if ((await shown(page)).length !== 2) throw new Error("needs on lab: " + (await shown(page)).length);
       const note = page.locator("#host-filter .hp-out button");
       if ((await note.innerText()).trim() !== "+2 outside this filter") throw new Error("note " + await note.innerText());
       await page.fill("#lf-q", "web");

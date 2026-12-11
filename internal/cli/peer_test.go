@@ -40,7 +40,7 @@ func peerEnv(t *testing.T, env map[string]string, answers map[string]answer) (*E
 	var out, errb bytes.Buffer
 	e := &Env{Stdout: &out, Stderr: &errb, Stdin: strings.NewReader(""),
 		Getenv:   func(k string) string { return m[k] },
-		Hostname: func() (string, error) { return "laharl", nil },
+		Hostname: func() (string, error) { return "lab", nil },
 		Now:      func() time.Time { return time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC) }}
 	return e, &out, &errb, &reqs
 }
@@ -114,7 +114,7 @@ func TestPeerErrorsAreReadable(t *testing.T) {
 // Version visibility in `comebye agents`: match, mismatch and unknown.
 func TestAgentsVersionWarnings(t *testing.T) {
 	hosts := func(peer string) []apiHost {
-		return []apiHost{{Name: "laharl", Local: true, Status: "ok", Version: "v1.2.0"}, {Name: "kube", Status: "ok", Version: peer}}
+		return []apiHost{{Name: "lab", Local: true, Status: "ok", Version: "v1.2.0"}, {Name: "kube", Status: "ok", Version: peer}}
 	}
 	if w := versionWarnings(hosts("v1.2.0")); len(w) != 0 {
 		t.Errorf("match warned: %v", w)
@@ -127,18 +127,18 @@ func TestAgentsVersionWarnings(t *testing.T) {
 	}
 	// A peer that is down says nothing about versions; a hub that does not
 	// know its own version cannot compare.
-	down := []apiHost{{Name: "laharl", Local: true, Status: "ok", Version: "v1.2.0"}, {Name: "kube", Status: "down", Version: "v0"}}
+	down := []apiHost{{Name: "lab", Local: true, Status: "ok", Version: "v1.2.0"}, {Name: "kube", Status: "down", Version: "v0"}}
 	if len(versionWarnings(down)) != 0 {
 		t.Error("down peer warned")
 	}
-	if len(versionWarnings([]apiHost{{Name: "laharl", Local: true, Status: "ok"}, {Name: "kube", Status: "ok", Version: "v1"}})) != 0 {
+	if len(versionWarnings([]apiHost{{Name: "lab", Local: true, Status: "ok"}, {Name: "kube", Status: "ok", Version: "v1"}})) != 0 {
 		t.Error("compared against an unknown hub version")
 	}
 }
 
 func TestAgentsPrintsVersionWarning(t *testing.T) {
 	f, e, out, _ := newFake(t)
-	f.answers["GET /api/agents"] = answer{body: `{"agents":[],"hosts":[{"name":"laharl","local":true,"status":"ok","version":"v1.2.0"},{"name":"kube","status":"ok","version":"v1.1.0","version_mismatch":true}]}`}
+	f.answers["GET /api/agents"] = answer{body: `{"agents":[],"hosts":[{"name":"lab","local":true,"status":"ok","version":"v1.2.0"},{"name":"kube","status":"ok","version":"v1.1.0","version_mismatch":true}]}`}
 	if code := run(e, "agents"); code != 0 || !strings.Contains(out.String(), "warning: host kube runs v1.1.0, the hub runs v1.2.0") {
 		t.Fatalf("agents: %d %s", code, out)
 	}

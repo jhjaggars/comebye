@@ -659,7 +659,7 @@ func (c *client) resolve(arg string) (target, error) {
 	}
 	if host, pane, ok := strings.Cut(arg, "/"); ok {
 		if host == "" || pane == "" || strings.Contains(pane, "/") {
-			return target{}, usageErr("agent %q: a host-qualified id is host/pane, e.g. laharl/w1Q:p1", arg)
+			return target{}, usageErr("agent %q: a host-qualified id is host/pane, e.g. lab/w1Q:p1", arg)
 		}
 		// Not running (e.g. a finished worker that is gone): passed as is.
 		return target{ID: arg, Host: host, Pane: pane}, nil

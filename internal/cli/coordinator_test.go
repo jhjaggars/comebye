@@ -11,9 +11,9 @@ import (
 )
 
 const (
-	whoamiMe   = `{"host":"laharl","role":"agent","agent":"laharl/w21:p1","ledger":false,"hub":"https://hub"}`
-	rolesCoord = `{"roles":{"laharl/w21:p1":{"role":"coordinator","name":"coordinator"}}}`
-	rolesNone  = `{"roles":{"laharl/w99:p1":{"role":"coordinator"}}}`
+	whoamiMe   = `{"host":"lab","role":"agent","agent":"lab/w21:p1","ledger":false,"hub":"https://hub"}`
+	rolesCoord = `{"roles":{"lab/w21:p1":{"role":"coordinator","name":"coordinator"}}}`
+	rolesNone  = `{"roles":{"lab/w99:p1":{"role":"coordinator"}}}`
 	coordState = `{"threshold":150000,"last":{"at":"2026-11-02T09:00:00Z","name":"coordinator","trigger":"briefing","tokens":161000,"digest_landed":true},"coordinators":[]}`
 	boardJSON  = `{"at":"2026-11-03T09:00:00Z","headline":"old briefing text","lanes":[
  {"key":"needs_you","name":"Needs you","count":1,"items":[{"id":"t1","type":"todo","title":"Which key?","kind":"decision","since":"2026-11-03T07:00:00Z"}]},
@@ -27,11 +27,11 @@ const (
  {"id":"ev2","at":"2026-11-03T07:00:00Z","kind":"park","subject":"pk1","who":"home","text":"home was parked automatically (idle for a day, clean worktree)."},
  {"id":"ev1","at":"2026-11-03T06:00:00Z","kind":"park","subject":"pk2","text":"old was parked automatically."}
  ]}`
-	todosJSON       = `{"todos":[{"id":"t1","question":"Which key?","kind":"decision","state":"open","created_at":"2026-11-03T07:00:00Z","waiting":{"id":"laharl/w9:p1","name":"keysmith"}}]}`
+	todosJSON       = `{"todos":[{"id":"t1","question":"Which key?","kind":"decision","state":"open","created_at":"2026-11-03T07:00:00Z","waiting":{"id":"lab/w9:p1","name":"keysmith"}}]}`
 	coordLedgerJSON = `{"entries":[
- {"id":"h1","host":"laharl","repo_name":"comebye","branch":"feat/a","status":"running","agent_name":"alpha","created_at":"2026-11-03T06:00:00Z","live":{"present":true,"agent_status":"working"}},
- {"id":"h2","host":"laharl","repo_name":"comebye","branch":"feat/b","status":"finished","agent_name":"beta","created_at":"2026-11-02T06:00:00Z","finished_at":"2026-11-03T05:00:00Z"},
- {"id":"h3","host":"laharl","repo_name":"comebye","branch":"feat/old","status":"removed","created_at":"2026-10-01T06:00:00Z","removed_at":"2026-10-02T06:00:00Z"}
+ {"id":"h1","host":"lab","repo_name":"comebye","branch":"feat/a","status":"running","agent_name":"alpha","created_at":"2026-11-03T06:00:00Z","live":{"present":true,"agent_status":"working"}},
+ {"id":"h2","host":"lab","repo_name":"comebye","branch":"feat/b","status":"finished","agent_name":"beta","created_at":"2026-11-02T06:00:00Z","finished_at":"2026-11-03T05:00:00Z"},
+ {"id":"h3","host":"lab","repo_name":"comebye","branch":"feat/old","status":"removed","created_at":"2026-10-01T06:00:00Z","removed_at":"2026-10-02T06:00:00Z"}
  ]}`
 )
 
@@ -217,13 +217,13 @@ func TestCoordinatorResetIsTheUsers(t *testing.T) {
 	}
 	// With one: as the user, never with the agent token.
 	e, out, _, reqs := peerEnv(t, map[string]string{"COMEBYE_LOGIN": "me@example.com"}, map[string]answer{
-		"POST /api/coordinator/reset": {200, `{"tokens":161000,"digest_landed":true,"record":{"agent_id":"laharl/w21:p1","name":"coordinator"}}`},
+		"POST /api/coordinator/reset": {200, `{"tokens":161000,"digest_landed":true,"record":{"agent_id":"lab/w21:p1","name":"coordinator"}}`},
 	})
-	if code := run(e, "coordinator", "reset", "laharl/w21:p1"); code != 0 {
+	if code := run(e, "coordinator", "reset", "lab/w21:p1"); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
 	r := (*reqs)[0]
-	if r.hdr.Get(headerToken) != "" || r.hdr.Get("Tailscale-User-Login") != "me@example.com" || !strings.Contains(r.body, `"agent_id":"laharl/w21:p1"`) {
+	if r.hdr.Get(headerToken) != "" || r.hdr.Get("Tailscale-User-Login") != "me@example.com" || !strings.Contains(r.body, `"agent_id":"lab/w21:p1"`) {
 		t.Fatalf("request = %+v", r)
 	}
 	if !strings.Contains(out.String(), "cleared coordinator") || !strings.Contains(out.String(), "161k") {
@@ -305,7 +305,7 @@ func TestReadReportSummary(t *testing.T) {
 }
 
 func TestReadSummaryFlag(t *testing.T) {
-	ledger := `{"entries":[{"id":"h1","agent_id":"laharl/w9:p1","agent_name":"w","repo_name":"r","branch":"b","status":"finished","final_report":` + string(mustJSON(sampleReport)) + `}]}`
+	ledger := `{"entries":[{"id":"h1","agent_id":"lab/w9:p1","agent_name":"w","repo_name":"r","branch":"b","status":"finished","final_report":` + string(mustJSON(sampleReport)) + `}]}`
 	e, out, _, _ := peerEnv(t, nil, map[string]answer{"GET /api/ledger": {200, ledger}})
 	if code := run(e, "read", "h1", "--report", "--summary"); code != 0 {
 		t.Fatalf("exit %d", code)
@@ -322,7 +322,7 @@ func TestReadSummaryFlag(t *testing.T) {
 func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
 
 func TestReadReportShowsHubChecked(t *testing.T) {
-	ledger := `{"entries":[{"id":"h1","agent_id":"laharl/w9:p1","agent_name":"w","repo_name":"r","branch":"b","status":"finished","final_report":"## Summary\nPushed. CI green."}]}`
+	ledger := `{"entries":[{"id":"h1","agent_id":"lab/w9:p1","agent_name":"w","repo_name":"r","branch":"b","status":"finished","final_report":"## Summary\nPushed. CI green."}]}`
 	hub := `{"id":"h1","items":[{"kind":"pushed","state":"bad","text":"the report says pushed, but 2 commit(s) are on no remote"},{"kind":"worktree","state":"ok","text":"the worktree is clean"}],"contradictions":1}`
 	e, out, _, _ := peerEnv(t, nil, map[string]answer{"GET /api/ledger": {200, ledger}, "GET /api/ledger/h1/hubcheck": {200, hub}})
 	if code := run(e, "read", "h1", "--report"); code != 0 {
@@ -517,9 +517,9 @@ func TestBoardTextShowsTheHubDidLane(t *testing.T) {
 }
 
 func TestCoordinatorMainShowsAndSets(t *testing.T) {
-	roles := `{"roles":{"laharl/w1:p1":{"role":"coordinator","name":"alpha"},"laharl/w3:p1":{"role":"coordinator","name":"beta","main":true}}}`
+	roles := `{"roles":{"lab/w1:p1":{"role":"coordinator","name":"alpha"},"lab/w3:p1":{"role":"coordinator","name":"beta","main":true}}}`
 	e, out, _, _ := peerEnv(t, nil, map[string]answer{"GET /api/roles": {200, roles}})
-	if code := run(e, "coordinator", "main"); code != 0 || !strings.Contains(out.String(), "main coordinator: beta (laharl/w3:p1)") {
+	if code := run(e, "coordinator", "main"); code != 0 || !strings.Contains(out.String(), "main coordinator: beta (lab/w3:p1)") {
 		t.Fatalf("show: %d %s", code, out)
 	}
 	// Setting is the user's: refused without a login, sent as the user with one.
@@ -528,14 +528,14 @@ func TestCoordinatorMainShowsAndSets(t *testing.T) {
 		t.Fatalf("no login: %d %s", code, errb)
 	}
 	e, out, _, reqs = peerEnv(t, map[string]string{"COMEBYE_LOGIN": "me@example.com"}, map[string]answer{
-		"GET /api/agents": {200, `{"agents":[{"id":"laharl/w1:p1","pane_id":"w1:p1","host":"laharl","name":"alpha"}]}`},
+		"GET /api/agents": {200, `{"agents":[{"id":"lab/w1:p1","pane_id":"w1:p1","host":"lab","name":"alpha"}]}`},
 		"POST /api/roles": {200, `{"roles":{}}`},
 	})
 	if code := run(e, "coordinator", "main", "alpha"); code != 0 {
 		t.Fatalf("set: %d", code)
 	}
 	last := (*reqs)[len(*reqs)-1]
-	if last.hdr.Get(headerToken) != "" || last.hdr.Get("Tailscale-User-Login") != "me@example.com" || !strings.Contains(last.body, `"main":true`) || !strings.Contains(last.body, `"agent_id":"laharl/w1:p1"`) {
+	if last.hdr.Get(headerToken) != "" || last.hdr.Get("Tailscale-User-Login") != "me@example.com" || !strings.Contains(last.body, `"main":true`) || !strings.Contains(last.body, `"agent_id":"lab/w1:p1"`) {
 		t.Fatalf("request = %+v", last)
 	}
 	if !strings.Contains(out.String(), "alpha is the main coordinator") {

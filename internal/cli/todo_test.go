@@ -6,14 +6,14 @@ import (
 	"testing"
 )
 
-const todoJSON = `{"id":"t1","question":"may the worker delete the old key?","kind":"decision","state":"open","created_at":"2026-10-22T08:00:00Z","created_by":"coordinator (laharl/w1:p1)","context":"because","links":[{"label":"PR","url":"https://example.com/pr/1"}],"waiting":{"id":"laharl/w3:p1","name":"fix-a"}}`
+const todoJSON = `{"id":"t1","question":"may the worker delete the old key?","kind":"decision","state":"open","created_at":"2026-10-22T08:00:00Z","created_by":"coordinator (lab/w1:p1)","context":"because","links":[{"label":"PR","url":"https://example.com/pr/1"}],"waiting":{"id":"lab/w3:p1","name":"fix-a"}}`
 
 func TestTodoAdd(t *testing.T) {
 	f, e, out, errb := newFake(t)
 	f.answers["POST /api/todos"] = answer{code: 201, body: `{"todo":` + todoJSON + `}`}
 	e.Stdin = strings.NewReader("## why\nbecause")
 	code := run(e, "todo", "add", "may the worker delete the old key?", "--kind", "decision", "--context", "-",
-		"--link", "PR=https://example.com/pr/1", "--link", "https://example.com/a?x=1", "--handoff", "h1", "--waiting", "laharl/w3:p1", "--json")
+		"--link", "PR=https://example.com/pr/1", "--link", "https://example.com/a?x=1", "--handoff", "h1", "--waiting", "lab/w3:p1", "--json")
 	if code != 0 {
 		t.Fatalf("add: %d %s", code, errb)
 	}
@@ -21,7 +21,7 @@ func TestTodoAdd(t *testing.T) {
 	json.Unmarshal([]byte(f.find("POST", "/api/todos").body), &body)
 	ls, _ := body["links"].([]any)
 	if body["question"] != "may the worker delete the old key?" || body["kind"] != "decision" || body["context"] != "## why\nbecause" ||
-		body["waiting"] != "laharl/w3:p1" || len(ls) != 3 || ls[0].(map[string]any)["label"] != "PR" || ls[1].(map[string]any)["url"] != "https://example.com/a?x=1" {
+		body["waiting"] != "lab/w3:p1" || len(ls) != 3 || ls[0].(map[string]any)["label"] != "PR" || ls[1].(map[string]any)["url"] != "https://example.com/a?x=1" {
 		t.Fatalf("body = %v", body)
 	}
 	// Plain output; --no-wait goes through; the two flags exclude each other.
@@ -44,7 +44,7 @@ func TestTodoListShowAnswerCloseSubcommands(t *testing.T) {
 	f, e, out, errb := newFake(t)
 	f.answers["GET /api/todos"] = answer{body: `{"todos":[` + todoJSON + `,{"id":"t2","question":"run aws login","kind":"action","state":"answered","created_at":"2026-10-22T08:30:00Z"}],"open":1,"answered":1}`}
 	if code := run(e, "todo", "list"); code != 0 || !strings.Contains(out.String(), "t1") || !strings.Contains(out.String(), "answered*") ||
-		!strings.Contains(out.String(), "fix-a (laharl/w3:p1)") || !strings.Contains(out.String(), "relay the answer") {
+		!strings.Contains(out.String(), "fix-a (lab/w3:p1)") || !strings.Contains(out.String(), "relay the answer") {
 		t.Fatalf("list: %d %s %s", code, out, errb)
 	}
 	if code := run(e, "todo", "list", "--all"); code != 0 || f.find("GET", "/api/todos").query != "state=all" {

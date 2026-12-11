@@ -87,7 +87,7 @@ func helpExample(t *testing.T) string {
 func TestAPIRunReadsTheHub(t *testing.T) {
 	needPython(t)
 	f, e, out, errb := newFake(t)
-	f.answers["GET /api/todos"] = answer{body: `{"todos":[{"id":"t0123456789","question":"Land it?","state":"open","created_at":"2026-10-22T08:00:00.123456789Z","waiting":{"id":"laharl/w3:p1","name":"fix-a"}}],"open":1,"answered":0,"auto":{}}`}
+	f.answers["GET /api/todos"] = answer{body: `{"todos":[{"id":"t0123456789","question":"Land it?","state":"open","created_at":"2026-10-22T08:00:00.123456789Z","waiting":{"id":"lab/w3:p1","name":"fix-a"}}],"open":1,"answered":0,"auto":{}}`}
 	f.answers["GET /api/removals"] = answer{code: 403, body: `{"code":"agent_forbidden","message":"left to the user"}`}
 	script := writeScript(t, `
 import os, sys, subprocess
@@ -118,7 +118,7 @@ sys.exit(7)
 		t.Fatalf("exit %d, want the script's 7\nstdout: %s\nstderr: %s", code, out, errb)
 	}
 	for _, want := range []string{
-		"who laharl/w1:p1",
+		"who lab/w1:p1",
 		"agents 5 kube",
 		"entry finished idle  None",
 		"todo Land it? 2026-10-22T08:00:00.123456+00:00 fix-a",

@@ -18,7 +18,7 @@ import (
 // probes own the *why*. Every ProbeEvery (and once at startup) the hub
 // asks each peer GET /api/whoami over TLS and classifies the failure when
 // it does not answer, so a peer that re-registered in the tailnet (Oct 25:
-// laharl became laharl-1 while its `tailscale serve` kept a stale config)
+// lab became lab-1 while its `tailscale serve` kept a stale config)
 // shows "dns" or "tls" with a fix, not a bare "no such host".
 
 // Failure classes reported in state.HostStatus.Class.

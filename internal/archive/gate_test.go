@@ -31,7 +31,7 @@ func gateMeta(t *testing.T, ix *Index, k string) string {
 
 func TestGateOnlyIndexesWhenSomethingChanged(t *testing.T) {
 	r, ix := gateRig(t)
-	links := []Link{{ID: "h-1", Host: "laharl", Branch: "feat/span", Status: "running"}}
+	links := []Link{{ID: "h-1", Host: "lab", Branch: "feat/span", Status: "running"}}
 	tick := func(what string, links []Link, wantRan bool) GateResult {
 		t.Helper()
 		r.now = r.now.Add(5 * time.Minute)
@@ -64,17 +64,17 @@ func TestGateOnlyIndexesWhenSomethingChanged(t *testing.T) {
 		t.Error("a no-op rebuilt the threads")
 	}
 	// Each kind of change in the store, from any host.
-	r.hostSession("jjaggars-kubevirt", sidHub2, "/home/u/code/solo", "main", "2026-10-04T08:00:00Z", "something only the hub did", "more output")
+	r.hostSession("hub-vm", sidHub2, "/home/u/code/solo", "main", "2026-10-04T08:00:00Z", "something only the hub did", "more output")
 	if res := tick("a segment on another host", links, true); res.Stats.Indexed != 1 {
 		t.Errorf("%+v", res)
 	}
 	tick("then nothing", links, false)
-	if err := r.a.forHost("jjaggars-kubevirt").SetSummary("claude", sidHub2, "a summary", "test"); err != nil {
+	if err := r.a.forHost("hub-vm").SetSummary("claude", sidHub2, "a summary", "test"); err != nil {
 		t.Fatal(err)
 	}
 	tick("a note", links, true)
 	tick("then nothing", links, false)
-	if _, err := r.a.forHost("laharl").DeleteSession("claude", "-p", sidLah2); err != nil {
+	if _, err := r.a.forHost("lab").DeleteSession("claude", "-p", sidLah2); err != nil {
 		t.Fatal(err)
 	}
 	if res := tick("a delete on request", links, true); res.Stats.Removed != 1 {
@@ -87,7 +87,7 @@ func TestGateOnlyIndexesWhenSomethingChanged(t *testing.T) {
 	tick("a host claim", links, true)
 	tick("then nothing", links, false)
 	// The ledger, with the store as it was.
-	changed := []Link{{ID: "h-1", Host: "laharl", Branch: "feat/span", Status: "finished", FinalReport: "## Summary\ndone"}}
+	changed := []Link{{ID: "h-1", Host: "lab", Branch: "feat/span", Status: "finished", FinalReport: "## Summary\ndone"}}
 	tick("a ledger change", changed, true)
 	tick("then nothing", changed, false)
 }
@@ -118,11 +118,11 @@ func TestGateRetriesAHostThatFailed(t *testing.T) {
 	if _, err := ix.SyncIfChanged(r.a, r.op, nil, GateOptions{LedgerOK: true}); err != nil {
 		t.Fatal(err)
 	}
-	r.hostSession("jjaggars-kubevirt", sidHub2, "/home/u/code/solo", "main", "2026-10-04T08:00:00Z", "something only the hub did", "more output")
+	r.hostSession("hub-vm", sidHub2, "/home/u/code/solo", "main", "2026-10-04T08:00:00Z", "something only the hub did", "more output")
 	r.now = r.now.Add(5 * time.Minute)
 	a := *r.a
-	a.B = failOnce{r.a.B, "v1/jjaggars-kubevirt/"}
-	if _, err := ix.SyncIfChanged(&a, r.op, nil, GateOptions{LedgerOK: true}); err == nil || !strings.Contains(err.Error(), "jjaggars-kubevirt") {
+	a.B = failOnce{r.a.B, "v1/hub-vm/"}
+	if _, err := ix.SyncIfChanged(&a, r.op, nil, GateOptions{LedgerOK: true}); err == nil || !strings.Contains(err.Error(), "hub-vm") {
 		t.Fatalf("%v", err)
 	}
 	r.now = r.now.Add(5 * time.Minute)
@@ -151,7 +151,7 @@ func (f failOnce) List(p string) ([]string, error) {
 func TestGateKeepsThreadsWhileTheLedgerIsDown(t *testing.T) {
 	r, ix := gateRig(t)
 	cwd := "/home/u/.worktrees/widgets/feat-span"
-	links := []Link{{ID: "h-1", Host: "laharl", AgentID: "a", RepoName: "widgets", Branch: "feat/span", Worktree: cwd, CreatedAt: "2026-10-02T07:59:00Z", Status: "finished", FinalReport: "## Summary\ndone", ReportSource: "explicit"}}
+	links := []Link{{ID: "h-1", Host: "lab", AgentID: "a", RepoName: "widgets", Branch: "feat/span", Worktree: cwd, CreatedAt: "2026-10-02T07:59:00Z", Status: "finished", FinalReport: "## Summary\ndone", ReportSource: "explicit"}}
 	if _, err := ix.SyncIfChanged(r.a, r.op, links, GateOptions{LedgerOK: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestGateGitPassIsHourly(t *testing.T) {
 	// It lands on origin, by subject, as the land step's rebase would. No fetch and
 	// no pass yet, so a change now keeps the old verdict.
 	land("work on a branch for a while")
-	r.hostSession("laharl", sidLah2, "/home/u/code/alone", "main", "2026-10-03T08:00:00Z", "something only laharl did", "more output")
+	r.hostSession("lab", sidLah2, "/home/u/code/alone", "main", "2026-10-03T08:00:00Z", "something only lab did", "more output")
 	if res = tick(5); !res.Ran || res.GitPass {
 		t.Fatalf("%+v", res)
 	}

@@ -21,7 +21,7 @@ async function check(name, fn) {
 }
 
 // The research's fleet: 5 hosts (one down), 36 agents over 9 projects, 4 of them blocked.
-const HOSTS = ["laharl", "mac", "jjaggars-kubevirt", "comebye-hub", "gpu-box"];
+const HOSTS = ["lab", "mac", "hub-vm", "comebye-hub", "gpu-box"];
 const PROJECTS = ["comebye", "webapp", "infra", "docs", "billing", "mobile", "ml-lab", "tools", "site"];
 const STATUS = ["working", "working", "idle", "done", "working", "idle", "blocked", "working", "done"];
 function fleet() {

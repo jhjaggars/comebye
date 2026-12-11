@@ -108,9 +108,9 @@ func TestProducedFromALongCommand(t *testing.T) {
 func TestProducedPages(t *testing.T) {
 	p := parseSession(t,
 		tuLine("a", `comebye publish page.html --key design-artifact-provenance-mockups`),
-		trLine("a", "https://jjaggars-kubevirt.tail4a1fd.ts.net/p/pg_867b4272a4\nPublished pg_867b4272a4 (html, 29.7 KiB). Update it with `comebye publish FILE --update pg_867b4272a4`.\n", false),
+		trLine("a", "https://hub-vm.example.ts.net/p/pg_867b4272a4\nPublished pg_867b4272a4 (html, 29.7 KiB). Update it with `comebye publish FILE --update pg_867b4272a4`.\n", false),
 		tuLine("b", `comebye publish page.html --key design-artifact-provenance-mockups`),
-		trLine("b", "https://jjaggars-kubevirt.tail4a1fd.ts.net/p/pg_867b4272a4\nUpdated pg_867b4272a4 to version 2 (37.2 KiB).\n", false),
+		trLine("b", "https://hub-vm.example.ts.net/p/pg_867b4272a4\nUpdated pg_867b4272a4 to version 2 (37.2 KiB).\n", false),
 		// A briefing is not a Page.
 		tuLine("c", `comebye briefing publish b.md`),
 		trLine("c", "Published the briefing; it shows at the top of the app.\n", false),

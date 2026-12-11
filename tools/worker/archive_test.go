@@ -736,15 +736,15 @@ func TestArchiveAllEverySetup(t *testing.T) {
 	var out strings.Builder
 	e := &env{Out: &out, Err: &out}
 	aws := fakeSetup(e, "/x/config", "aws", fakeSetupProv{list: []Inst{{Name: "a1", ID: "i-1", State: stateRunning}, {Name: "a2", ID: "i-2", State: stateStopped}}})
-	kv := fakeSetup(e, "/x/kubevirt.conf", "kubevirt", fakeSetupProv{list: []Inst{{Name: "kv-etna", ID: "u-1", State: stateRunning}, {Name: "kv-zetta", ID: "u-2", State: stateRunning}}})
+	kv := fakeSetup(e, "/x/kubevirt.conf", "kubevirt", fakeSetupProv{list: []Inst{{Name: "kv-node-a", ID: "u-1", State: stateRunning}, {Name: "kv-node-c", ID: "u-2", State: stateRunning}}})
 	// A second config for the same cluster lists the same VMs: each is copied once.
-	kv2 := fakeSetup(e, "/x/kv-etna.conf", "kubevirt", fakeSetupProv{list: []Inst{{Name: "kv-etna", ID: "u-1", State: stateRunning}, {Name: "kv-zetta", ID: "u-2", State: stateRunning}}})
+	kv2 := fakeSetup(e, "/x/kv-node-a.conf", "kubevirt", fakeSetupProv{list: []Inst{{Name: "kv-node-a", ID: "u-1", State: stateRunning}, {Name: "kv-node-c", ID: "u-2", State: stateRunning}}})
 	var got []string
 	save := func(s *env, i Inst) error { got = append(got, s.Cfg.Provider+"/"+i.Name); return nil }
 	if err := e.archiveSetups(context.Background(), []*env{aws, kv, kv2}, save); err != nil {
 		t.Fatalf("%v\n%s", err, &out)
 	}
-	if want := "aws/a1,kubevirt/kv-etna,kubevirt/kv-zetta"; strings.Join(got, ",") != want {
+	if want := "aws/a1,kubevirt/kv-node-a,kubevirt/kv-node-c"; strings.Join(got, ",") != want {
 		t.Errorf("copied %v, want %s\n%s", got, want, &out)
 	}
 	if !strings.Contains(out.String(), "a2: STOPPED, skipped") || !strings.HasSuffix(out.String(), "archive --all: 3 workers copied from 3 setups\n") {
@@ -752,7 +752,7 @@ func TestArchiveAllEverySetup(t *testing.T) {
 	}
 	// The same name under another provider is another VM.
 	got = nil
-	gcp := fakeSetup(e, "/x/gcp.conf", "gcp", fakeSetupProv{list: []Inst{{Name: "kv-etna", ID: "u-1", State: stateRunning}}})
+	gcp := fakeSetup(e, "/x/gcp.conf", "gcp", fakeSetupProv{list: []Inst{{Name: "kv-node-a", ID: "u-1", State: stateRunning}}})
 	if err := e.archiveSetups(context.Background(), []*env{kv, gcp}, save); err != nil || len(got) != 3 {
 		t.Errorf("%v %v", err, got)
 	}
@@ -762,7 +762,7 @@ func TestArchiveAllSkipsASetupThatCannotList(t *testing.T) {
 	var out strings.Builder
 	e := &env{Out: &out, Err: &out}
 	aws := fakeSetup(e, "/x/config", "aws", fakeSetupProv{err: errors.New("the SSO session has expired\naws sso login")})
-	kv := fakeSetup(e, "/x/kubevirt.conf", "kubevirt", fakeSetupProv{list: []Inst{{Name: "kv-etna", ID: "u-1", State: stateRunning}, {Name: "kv-down", ID: "u-3", State: stateRunning}}})
+	kv := fakeSetup(e, "/x/kubevirt.conf", "kubevirt", fakeSetupProv{list: []Inst{{Name: "kv-node-a", ID: "u-1", State: stateRunning}, {Name: "kv-down", ID: "u-3", State: stateRunning}}})
 	var got []string
 	save := func(s *env, i Inst) error {
 		if i.Name == "kv-down" {
@@ -772,7 +772,7 @@ func TestArchiveAllSkipsASetupThatCannotList(t *testing.T) {
 		return nil
 	}
 	err := e.archiveSetups(context.Background(), []*env{aws, kv}, save)
-	if strings.Join(got, ",") != "kv-etna" {
+	if strings.Join(got, ",") != "kv-node-a" {
 		t.Errorf("copied %v\n%s", got, &out)
 	}
 	if !strings.Contains(out.String(), "config (aws): skipped, cannot list its workers: the SSO session has expired\n") || strings.Contains(out.String(), "aws sso login") {
@@ -786,7 +786,7 @@ func TestArchiveAllSkipsASetupThatCannotList(t *testing.T) {
 		t.Errorf("%s", &out)
 	}
 	got = nil
-	if err := e.archiveSetups(context.Background(), []*env{aws, fakeSetup(e, "/x/b.conf", "kubevirt", fakeSetupProv{list: []Inst{{Name: "kv-etna", ID: "u-1", State: stateRunning}}})}, save); err != nil || len(got) != 1 {
+	if err := e.archiveSetups(context.Background(), []*env{aws, fakeSetup(e, "/x/b.conf", "kubevirt", fakeSetupProv{list: []Inst{{Name: "kv-node-a", ID: "u-1", State: stateRunning}}})}, save); err != nil || len(got) != 1 {
 		t.Errorf("an unlisted setup failed the run: %v %v", err, got)
 	}
 }
@@ -803,13 +803,13 @@ func TestWorkerSetupsReadsOnlyWorkerConfigs(t *testing.T) {
 	kvConf := "provider=kubevirt\n" + base
 	write("config", "provider=aws\naws_region=us-east-1\naws_az=us-east-1a\nssh_source_cidr=198.51.100.1/32\n"+base)
 	write("kubevirt.conf", kvConf)
-	write("kv-etna.conf", kvConf)
+	write("kv-node-a.conf", kvConf)
 	write("kubevirt.conf.bak-20261121-idle30", kvConf)
 	write("kv-old.bak.conf", kvConf)
 	write(".hidden.conf", kvConf)
 	write("kubeconfig-worker-tool", "apiVersion: v1\nkind: Config\n")
 	write("test-pool", "prometheus=http://x\n")
-	write("test-vm", "host=x\nworker_config=kv-etna.conf\n")
+	write("test-vm", "host=x\nworker_config=kv-node-a.conf\n")
 	write("tailscale-oauth", "secret\n")
 	write("notes.conf", "just=text\n")          // no provider: not a worker config
 	write("broken.conf", "provider=nonsense\n") // a config that does not load
@@ -826,7 +826,7 @@ func TestWorkerSetupsReadsOnlyWorkerConfigs(t *testing.T) {
 	for _, s := range setups {
 		names = append(names, filepath.Base(s.Cfg.path)+"="+s.Cfg.Provider)
 	}
-	if want := "config=aws,kubevirt.conf=kubevirt,kv-etna.conf=kubevirt"; strings.Join(names, ",") != want {
+	if want := "config=aws,kubevirt.conf=kubevirt,kv-node-a.conf=kubevirt"; strings.Join(names, ",") != want {
 		t.Errorf("setups %v, want %s", names, want)
 	}
 	if setups[0] != e {
@@ -845,7 +845,7 @@ func TestWorkerSetupsReadsOnlyWorkerConfigs(t *testing.T) {
 	for _, s := range s2 {
 		names = append(names, filepath.Base(s.Cfg.path))
 	}
-	if strings.Join(names, ",") != "kubevirt.conf,config,kv-etna.conf" {
+	if strings.Join(names, ",") != "kubevirt.conf,config,kv-node-a.conf" {
 		t.Errorf("from a sibling: %v", names)
 	}
 }

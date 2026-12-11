@@ -1,13 +1,13 @@
 # Investigation: handoff briefs silently lost (Oct 29, kubevirt)
 
 Investigation date: 2026-10-29 (worker `fix-brief-delivery-race`, ledger
-entry on laharl). Reproduced the failure mode on a scratch pi over a pty;
+entry on lab). Reproduced the failure mode on a scratch pi over a pty;
 the fix (verified delivery with idempotent retry) is in
 `internal/server/deliver.go`.
 
 ## The failure
 
-Four pi workers handed off to jjaggars-kubevirt (ledger entries hf023c837cf0d,
+Four pi workers handed off to hub-vm (ledger entries hf023c837cf0d,
 h9a70a01117e4, h946333b2d269, h2b6c86a37ef7, Oct 29) started but never
 received their briefs: `comebye handoff` printed success, the sessions sat
 idle at 0.0% context with pi's "Package updates available" banner, `comebye

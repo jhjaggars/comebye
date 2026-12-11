@@ -442,7 +442,7 @@ func TestNewS3BackendURLs(t *testing.T) {
 		url string
 		ok  bool
 	}{
-		{"https://comebye-archive.tail4a1fd.ts.net/comebye-archive", true},
+		{"https://archive.example.ts.net/comebye-archive", true},
 		{"https://h/b/", true},
 		{"http://127.0.0.1:39000/b", true},
 		{"http://localhost:39000/b", true},
@@ -620,7 +620,7 @@ func TestHostClaim(t *testing.T) {
 	if err := r.a.claimHost(false); err != nil {
 		t.Fatal(err)
 	}
-	raw := f.objects[hostClaimKey("laharl")]
+	raw := f.objects[hostClaimKey("lab")]
 	if len(raw) == 0 {
 		t.Fatal("no claim written")
 	}
@@ -630,7 +630,7 @@ func TestHostClaim(t *testing.T) {
 	if err := r.a.claimHost(false); err != nil {
 		t.Fatalf("the same machine again: %v", err)
 	}
-	f.objects[hostClaimKey("laharl")] = []byte(`{"machine":"another","hostname":"elsewhere","first_seen":"2026-01-01T00:00:00Z"}`)
+	f.objects[hostClaimKey("lab")] = []byte(`{"machine":"another","hostname":"elsewhere","first_seen":"2026-01-01T00:00:00Z"}`)
 	err := r.a.claimHost(false)
 	if err == nil || !strings.Contains(err.Error(), "elsewhere") || !strings.Contains(err.Error(), "--adopt-host") {
 		t.Fatalf("a second machine: %v", err)

@@ -570,7 +570,7 @@ const cases = [
   ["claude-fable-5-2", "Fable 5.2"], ["claude-opus-5", "Opus 5"], ["claude-sonnet-4-5-20250929", "Sonnet 4.5"],
   ["claude-opus-4-1-20250805", "Opus 4.1"], ["claude-3-5-sonnet-20241022", "Sonnet 3.5"], ["claude-opus-5-5[1m]", "Opus 5.5"],
   ["anthropic/claude-opus-5-5", "Opus 5.5"],
-  ["enmaas/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017", "DeepSeek-V4.1-Flash"],
+  ["gateway/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017", "DeepSeek-V4.1-Flash"],
   ["gpt-5", "gpt-5"], ["openai/gpt-4o-2024-08-06", "gpt-4o-2024-08-06"], ["m1", "m1"], ["a/b/", "b"], ["", ""], [null, ""], ["  ", ""],
 ];
 console.log(JSON.stringify(cases.filter(([i, w]) => shortModel(i) !== w).map(([i, w]) => i + " -> " + shortModel(i) + ", wanted " + w)));

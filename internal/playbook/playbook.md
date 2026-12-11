@@ -28,7 +28,7 @@ The full statement is `docs/lifecycle.md` in the comebye repository.
 ## The CLI is the only way to act
 
 Run `comebye <command>`; add `--json` for machine-readable output. Agents
-are named by host-qualified id (`laharl/w1Q:p1`), by bare pane id on this
+are named by host-qualified id (`lab/w1Q:p1`), by bare pane id on this
 host (`w1Q:p1`), or by name (`fix-login`); an ambiguous name is refused
 with the matches listed.
 

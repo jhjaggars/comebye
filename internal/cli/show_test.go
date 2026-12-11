@@ -17,7 +17,7 @@ func TestShowDeclaresAndClears(t *testing.T) {
 	var b map[string]any
 	json.Unmarshal([]byte(f.find("POST", "/api/show").body), &b)
 	abs, _ := filepath.Abs("docs/plan.md")
-	if b["agent_id"] != "laharl/w1:p1" || b["path"] != abs || b["section"] != "3. Rollout" {
+	if b["agent_id"] != "lab/w1:p1" || b["path"] != abs || b["section"] != "3. Rollout" {
 		t.Fatalf("body = %v", b)
 	}
 	if !strings.Contains(out.String(), "now opens /h/doc.md") {

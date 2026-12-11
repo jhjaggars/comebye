@@ -65,7 +65,7 @@ func newRecallRig(t *testing.T) *recallRig {
 	}
 	path := filepath.Join(r.dir, "recall.db")
 	ix := &Index{Path: path}
-	links := []Link{{ID: "h-9", Host: "laharl", AgentID: "laharl/w1:p1", RepoName: "comebye", Branch: "feat/r", Worktree: "/home/u/.worktrees/comebye/feat-r",
+	links := []Link{{ID: "h-9", Host: "lab", AgentID: "lab/w1:p1", RepoName: "comebye", Branch: "feat/r", Worktree: "/home/u/.worktrees/comebye/feat-r",
 		Brief: "Do the zebra work with " + fakeAWS, CreatedAt: "2026-10-03T09:59:00Z", FinalReport: "## Summary\nfinished, " + fakeTS, Status: "finished"}}
 	st, err := ix.Sync(r.a, r.op, links, SyncOptions{})
 	if err != nil || len(st.Errors) > 0 {
@@ -133,7 +133,7 @@ func TestReaderSearch(t *testing.T) {
 	if res.Total != 0 {
 		t.Errorf("%+v", res)
 	}
-	res, _ = r.rd.Search(ctx, "zebra", Filter{Host: "laharl", Kind: "pi"}, "", 0)
+	res, _ = r.rd.Search(ctx, "zebra", Filter{Host: "lab", Kind: "pi"}, "", 0)
 	if res.Total != 1 || res.Hits[0].Kind != "pi" {
 		t.Errorf("%+v", res)
 	}
@@ -156,7 +156,7 @@ func TestReaderSearch(t *testing.T) {
 func TestReaderSessionPages(t *testing.T) {
 	r := newRecallRig(t)
 	ctx := context.Background()
-	p, err := r.rd.Session(ctx, "laharl", "claude", sidR, PageOpts{Limit: 5})
+	p, err := r.rd.Session(ctx, "lab", "claude", sidR, PageOpts{Limit: 5})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,25 +180,25 @@ func TestReaderSessionPages(t *testing.T) {
 	}
 	// Around a message, and either side of one.
 	s := 15
-	p, _ = r.rd.Session(ctx, "laharl", "claude", sidR, PageOpts{Limit: 6, Seq: &s})
+	p, _ = r.rd.Session(ctx, "lab", "claude", sidR, PageOpts{Limit: 6, Seq: &s})
 	if len(p.Msgs) != 6 || p.Msgs[0].Seq != 12 || p.Msgs[5].Seq != 17 || !p.Before || !p.After {
 		t.Errorf("around: %+v", p.Msgs)
 	}
-	p, _ = r.rd.Session(ctx, "laharl", "claude", sidR, PageOpts{Limit: 3, Seq: &s, Dir: "after"})
+	p, _ = r.rd.Session(ctx, "lab", "claude", sidR, PageOpts{Limit: 3, Seq: &s, Dir: "after"})
 	if p.Msgs[0].Seq != 16 || !p.Before {
 		t.Errorf("after: %+v", p.Msgs)
 	}
-	p, _ = r.rd.Session(ctx, "laharl", "claude", sidR, PageOpts{Limit: 3, Seq: &s, Dir: "before"})
+	p, _ = r.rd.Session(ctx, "lab", "claude", sidR, PageOpts{Limit: 3, Seq: &s, Dir: "before"})
 	if p.Msgs[2].Seq != 14 || !p.After {
 		t.Errorf("before: %+v", p.Msgs)
 	}
 	// A subagent is its own thread.
-	p, _ = r.rd.Session(ctx, "laharl", "claude", sidR, PageOpts{Sub: "sub1"})
+	p, _ = r.rd.Session(ctx, "lab", "claude", sidR, PageOpts{Sub: "sub1"})
 	if len(p.Msgs) != 1 || p.Msgs[0].Text != "subagent says wombat" {
 		t.Errorf("sub: %+v", p.Msgs)
 	}
 	// Marks in the page, for what matched only.
-	p, _ = r.rd.Session(ctx, "laharl", "claude", sidR, PageOpts{Q: "zebra", Limit: 4})
+	p, _ = r.rd.Session(ctx, "lab", "claude", sidR, PageOpts{Q: "zebra", Limit: 4})
 	n := 0
 	for _, m := range p.Msgs {
 		if m.Hit {
@@ -211,10 +211,10 @@ func TestReaderSessionPages(t *testing.T) {
 	if n == 0 {
 		t.Error("nothing marked")
 	}
-	if _, err := r.rd.Session(ctx, "laharl", "claude", "nope", PageOpts{}); err != ErrNoSession {
+	if _, err := r.rd.Session(ctx, "lab", "claude", "nope", PageOpts{}); err != ErrNoSession {
 		t.Errorf("%v", err)
 	}
-	hits, err := r.rd.Hits(ctx, "laharl", "claude", sidR, "wombat")
+	hits, err := r.rd.Hits(ctx, "lab", "claude", sidR, "wombat")
 	if err != nil || len(hits) != 1 || hits[0].Sub != "sub1" {
 		t.Errorf("%v %+v", err, hits)
 	}
@@ -281,7 +281,7 @@ func TestOldIndexIsRebuiltAside(t *testing.T) {
 	if _, err := ix.run(`PRAGMA journal_mode=WAL;
 CREATE TABLE sessions(host TEXT, kind TEXT, id TEXT);
 CREATE VIRTUAL TABLE msgs USING fts5(text, host UNINDEXED);
-INSERT INTO msgs VALUES('only in the old file', 'laharl');
+INSERT INTO msgs VALUES('only in the old file', 'lab');
 CREATE TABLE gh_prs(repo TEXT, branch TEXT, fetched TEXT, json TEXT, PRIMARY KEY(repo,branch));
 INSERT INTO gh_prs VALUES('r','b','t','[]');`, false); err != nil {
 		t.Fatal(err)
@@ -292,7 +292,7 @@ INSERT INTO gh_prs VALUES('r','b','t','[]');`, false); err != nil {
 	if !ix.Outdated() {
 		t.Error("not seen as outdated")
 	}
-	if err := ix.DeleteSession("laharl", "pi", "x"); err != nil {
+	if err := ix.DeleteSession("lab", "pi", "x"); err != nil {
 		t.Errorf("deleting from an old index: %v", err)
 	}
 	st, err := ix.Sync(r.a, r.op, nil, SyncOptions{})
@@ -337,7 +337,7 @@ func TestUnchangedLinksAreNotRewritten(t *testing.T) {
 		return sget(rows[0], "ts")
 	}
 	mark()
-	links := []Link{{ID: "h-9", Host: "laharl", AgentID: "laharl/w1:p1", RepoName: "comebye", Branch: "feat/r", Worktree: "/home/u/.worktrees/comebye/feat-r",
+	links := []Link{{ID: "h-9", Host: "lab", AgentID: "lab/w1:p1", RepoName: "comebye", Branch: "feat/r", Worktree: "/home/u/.worktrees/comebye/feat-r",
 		Brief: "Do the zebra work with " + fakeAWS, CreatedAt: "2026-10-03T09:59:00Z"}}
 	if _, err := r.ix.Sync(r.a, r.op, links, SyncOptions{}); err != nil {
 		t.Fatal(err)
@@ -411,7 +411,7 @@ func TestMarksSurviveAnOlderSqliteShell(t *testing.T) {
 	if err != nil || res.Total != 1 || !strings.Contains(res.Hits[0].Snippet, "\x02wombat\x03") {
 		t.Errorf("%v %+v", err, res)
 	}
-	p, err := old.Session(ctx, "laharl", "claude", sidR, PageOpts{Sub: "sub1", Q: "wombat"})
+	p, err := old.Session(ctx, "lab", "claude", sidR, PageOpts{Sub: "sub1", Q: "wombat"})
 	if err != nil || len(p.Msgs) != 1 || !strings.Contains(p.Msgs[0].Text, "\x02wombat\x03") {
 		t.Errorf("%v %+v", err, p.Msgs)
 	}
@@ -435,10 +435,10 @@ func TestReaderWorkThreadAndLinks(t *testing.T) {
 		t.Fatalf("%+v", w)
 	}
 	// Filters apply: another agent has no such work, this one does.
-	if n, _ := r.rd.Work(ctx, "zebra", Filter{Agent: "laharl/w9:p9"}, 0); n.Total != 0 || len(n.Threads) != 0 {
+	if n, _ := r.rd.Work(ctx, "zebra", Filter{Agent: "lab/w9:p9"}, 0); n.Total != 0 || len(n.Threads) != 0 {
 		t.Errorf("%+v", n)
 	}
-	if n, _ := r.rd.Work(ctx, "zebra", Filter{Agent: "laharl/w1:p1"}, 0); n.Total < 1 {
+	if n, _ := r.rd.Work(ctx, "zebra", Filter{Agent: "lab/w1:p1"}, 0); n.Total < 1 {
 		t.Errorf("%+v", n)
 	}
 	if n, _ := r.rd.Work(ctx, "zebra", Filter{}, 99); n.Total != w.Total || len(n.Threads) != 0 {
@@ -460,7 +460,7 @@ func TestReaderWorkThreadAndLinks(t *testing.T) {
 	if _, err := r.rd.Thread(ctx, "t-%"); err != ErrNoThread {
 		t.Errorf("a pattern in an id: %v", err)
 	}
-	for _, f := range []Filter{{Ledger: "h-9"}, {Agent: "laharl/w1:p1"}} {
+	for _, f := range []Filter{{Ledger: "h-9"}, {Agent: "lab/w1:p1"}} {
 		l, err := r.rd.ForLink(ctx, f)
 		if err != nil || len(l.Sessions) != 1 || l.Sessions[0].ID != sidR || l.Thread != th.ID {
 			t.Errorf("%+v: %v %+v", f, err, l)

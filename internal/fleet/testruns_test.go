@@ -31,7 +31,7 @@ func TestTestRunsReachTheHub(t *testing.T) {
 	f, p := runsPeer(t, opts)
 	var many []state.TestRun
 	for i := 0; i < testruns.MaxRuns+5; i++ {
-		many = append(many, state.TestRun{ID: "r", Slot: 2, Slots: 4, Suite: "browser", Branch: strings.Repeat("b", testruns.MaxText+50), Agent: "laharl/w1:p1", Started: now, Expires: now.Add(20 * time.Minute)})
+		many = append(many, state.TestRun{ID: "r", Slot: 2, Slots: 4, Suite: "browser", Branch: strings.Repeat("b", testruns.MaxText+50), Agent: "lab/w1:p1", Started: now, Expires: now.Add(20 * time.Minute)})
 	}
 	// The peer's own entry is the one marked Local; a hub-of-hubs' others are ignored.
 	p.setAgents(nil, []state.HostStatus{{Name: "kv-a", Local: true, TestRuns: many}, {Name: "other", TestRuns: many}})
@@ -40,7 +40,7 @@ func TestTestRunsReachTheHub(t *testing.T) {
 		t.Fatalf("%+v", hosts)
 	}
 	got := hosts[1].TestRuns
-	if len(got) != testruns.MaxRuns || len(got[0].Branch) != testruns.MaxText || got[0].Agent != "laharl/w1:p1" || got[0].Slot != 2 || got[0].Slots != 4 {
+	if len(got) != testruns.MaxRuns || len(got[0].Branch) != testruns.MaxText || got[0].Agent != "lab/w1:p1" || got[0].Slot != 2 || got[0].Slots != 4 {
 		t.Fatalf("%d runs: %+v", len(got), got[0])
 	}
 	// The run ends on the VM: the next event clears it.

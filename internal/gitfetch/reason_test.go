@@ -8,15 +8,15 @@ import (
 
 func TestRemoteHost(t *testing.T) {
 	for in, want := range map[string]string{
-		"https://github.com/jhjaggars/OpenShell.git":                 "github.com",
-		"https://user:tok@gitlab.cee.redhat.com/service/app.git":     "gitlab.cee.redhat.com",
-		"https://x-access-token:ghp_abc@github.com:443/o/r":          "github.com",
-		"ssh://git@github.com:22/NVIDIA/OpenShell.git":               "github.com",
-		"git@gitlab.cee.redhat.com:service/uhc-clusters-service.git": "gitlab.cee.redhat.com",
-		"github.com:o/r.git":          "github.com",
-		"/srv/git/widgets.git":        "a local path",
-		"../widgets":                  "a local path",
-		"file:///srv/git/widgets.git": "a local path",
+		"https://github.com/jhjaggars/OpenShell.git":          "github.com",
+		"https://user:tok@gitlab.example.com/service/app.git": "gitlab.example.com",
+		"https://x-access-token:ghp_abc@github.com:443/o/r":   "github.com",
+		"ssh://git@github.com:22/NVIDIA/OpenShell.git":        "github.com",
+		"git@gitlab.example.com:service/clusters-service.git": "gitlab.example.com",
+		"github.com:o/r.git":                                  "github.com",
+		"/srv/git/widgets.git":                                "a local path",
+		"../widgets":                                          "a local path",
+		"file:///srv/git/widgets.git":                         "a local path",
 	} {
 		if got := RemoteHost(in); got != want {
 			t.Errorf("%s: %s, want %s", in, got, want)

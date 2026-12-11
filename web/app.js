@@ -1506,7 +1506,7 @@ function hostSel() {
 const hostIn = (name) => { const s = hostSel(); return !s.length || s.includes(name); };
 // A host filter never hides an agent that is waiting on you.
 const agentShown = (a) => hostIn(a.host) || a.agent_status === "blocked";
-// hostLabel: what the picker button says: "All hosts", "laharl", "laharl + mac", "3 hosts".
+// hostLabel: what the picker button says: "All hosts", "lab", "lab + mac", "3 hosts".
 function hostLabel() {
   const s = hostSel();
   return !s.length ? "All hosts" : s.length <= 2 ? s.join(" + ") : s.length + " hosts";
@@ -1639,7 +1639,7 @@ function statusGroups(agents) {
   return out.filter(([, l]) => l.length);
 }
 
-// The URL carries the view so it can be shared: #/list?tab=working&q=api&host=mac,laharl (only what differs from the default).
+// The URL carries the view so it can be shared: #/list?tab=working&q=api&host=mac,lab (only what differs from the default).
 // A screen or an agent owns the hash while it is open; the list's own hash is written when none is.
 function listHash() {
   const p = new URLSearchParams();
@@ -13835,7 +13835,7 @@ function ctxLevel(c) {
 
 // A short, readable model name for the header chip. Claude ids become
 // "Opus 5.5"; anything else keeps its last path segment minus a trailing
-// date or build stamp ("enmaas/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017"
+// date or build stamp ("gateway/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017"
 // is "DeepSeek-V4.1-Flash"). The full provider/model stays in the tooltip.
 function shortModel(id) {
   const raw = String(id || "").trim();

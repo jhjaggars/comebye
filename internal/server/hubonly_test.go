@@ -82,7 +82,7 @@ func TestHubOnlyServesAndItsStateDirRestores(t *testing.T) {
 	}
 
 	// To-dos and the board work with no herdr.
-	w = do(s, "POST", "/api/todos", userHdr, `{"question":"keep the old VAPID key?","kind":"decision","waiting":"csb-vm/w1:p1"}`)
+	w = do(s, "POST", "/api/todos", userHdr, `{"question":"keep the old VAPID key?","kind":"decision","waiting":"wk1/w1:p1"}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("todo add = %d %s", w.Code, w.Body)
 	}
@@ -104,7 +104,7 @@ func TestHubOnlyServesAndItsStateDirRestores(t *testing.T) {
 	copyDir(t, dir, restored)
 	s2 := hubOnlyServer(t, restored, "hub")
 	w = do(s2, "GET", "/api/todos", userHdr, "")
-	if !strings.Contains(w.Body.String(), "keep the old VAPID key?") || !strings.Contains(w.Body.String(), "csb-vm/w1:p1") {
+	if !strings.Contains(w.Body.String(), "keep the old VAPID key?") || !strings.Contains(w.Body.String(), "wk1/w1:p1") {
 		t.Fatalf("restored to-dos = %s", w.Body)
 	}
 }

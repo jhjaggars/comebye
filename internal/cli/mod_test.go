@@ -78,13 +78,13 @@ func TestModInstallStatusUninstall(t *testing.T) {
 func TestModBand(t *testing.T) {
 	f, e, out, errb := newFake(t)
 	f.answers["GET /api/ledger"] = answer{body: `{"entries":[
-	 {"id":"h0","agent_id":"laharl/w9:p1","status":"running"},
-	 {"id":"h1","agent_id":"laharl/w1:p1","status":"running","progress":{"text":"pushed, CI running","phase":"ci"},
+	 {"id":"h0","agent_id":"lab/w9:p1","status":"running"},
+	 {"id":"h1","agent_id":"lab/w1:p1","status":"running","progress":{"text":"pushed, CI running","phase":"ci"},
 	  "land_check":{"state":"landed","ok":true,"ci":{"state":"running"}}}],
-	 "roles":{"laharl/w1:p1":{"role":"worker"}}}`}
+	 "roles":{"lab/w1:p1":{"role":"worker"}}}`}
 	f.answers["GET /api/todos"] = answer{body: `{"todos":[
-	 {"id":"t1","question":"may I delete the old key?","state":"open","waiting":{"id":"laharl/w1:p1"}},
-	 {"id":"t2","question":"someone else's","state":"open","waiting":{"id":"laharl/w2:p1"}}]}`}
+	 {"id":"t1","question":"may I delete the old key?","state":"open","waiting":{"id":"lab/w1:p1"}},
+	 {"id":"t2","question":"someone else's","state":"open","waiting":{"id":"lab/w2:p1"}}]}`}
 	f.answers["GET /api/queue"] = answer{body: `{"queue":[{"id":"q1","state":"pending"},{"id":"q2","state":"delivered"}]}`}
 	if code := run(e, "mod", "band"); code != 0 {
 		t.Fatalf("band: %d %s", code, errb)
@@ -106,7 +106,7 @@ func TestModBand(t *testing.T) {
 
 func TestModBandCoordinatorAndFailures(t *testing.T) {
 	f, e, out, _ := newFake(t)
-	f.answers["GET /api/ledger"] = answer{body: `{"entries":[],"roles":{"laharl/w1:p1":{"role":"coordinator"}}}`}
+	f.answers["GET /api/ledger"] = answer{body: `{"entries":[],"roles":{"lab/w1:p1":{"role":"coordinator"}}}`}
 	f.answers["GET /api/todos"] = answer{body: `{"todos":[{"id":"t1","question":"q","state":"open"},{"id":"t2","question":"q","state":"open"}]}`}
 	f.answers["GET /api/queue"] = answer{code: 500, body: `{"error":"boom"}`}
 	if code := run(e, "mod", "band"); code != 0 {

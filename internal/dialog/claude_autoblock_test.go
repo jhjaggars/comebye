@@ -10,7 +10,7 @@ import (
 // flagged: after the command box come a "│" gutter line with the
 // classifier's reason and a live "will automatically block this request in
 // 1:17" warning, then two blank lines and the question. Reconstructed from
-// a screenshot (worker laharl/w8Y:p1, 2026-11-10); not a raw capture.
+// a screenshot (worker lab/w8Y:p1, 2026-11-10); not a raw capture.
 func TestClaudeAutoBlockWarning(t *testing.T) {
 	screen := readFixture(t, "claude_autoblock.txt")
 	d := Detect(screen, "claude")

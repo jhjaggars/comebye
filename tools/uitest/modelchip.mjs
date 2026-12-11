@@ -4,7 +4,7 @@
 // header: the model is the first item of the agent's menu (#d-mx-model, slimheader.mjs), checked here the same way.
 //
 //   node modelchip.mjs BASE OUT_DIR       (env: SCHEME=light|dark)
-// BASE is the hub on the fake herdr -context (see ctxchip.mjs); adds ctx-pi-long (w40:p1) with a long enmaas model.
+// BASE is the hub on the fake herdr -context (see ctxchip.mjs); adds ctx-pi-long (w40:p1) with a long gateway model.
 import { launch } from "./lib.mjs";
 
 const [base, out] = process.argv.slice(2);
@@ -53,11 +53,11 @@ for (const width of [390, 1280]) {
         sane(g, "claude"); await shot("claude");
   });
 
-  await check(`${width}px ${tag}: a pi session with a long enmaas model shows the short name, truncated, full path in tooltip`, async () => {
+  await check(`${width}px ${tag}: a pi session with a long gateway model shows the short name, truncated, full path in tooltip`, async () => {
     await open(PANES.long);
     const g = await geo();
     if (g.mText !== "DeepSeek-V4.1-Flash") throw new Error("text " + g.mText);
-    if (!/enmaas\/rits\/deepseek-ai\/DeepSeek-V4\.1-Flash-1017/.test(g.mTitle)) throw new Error("tooltip " + g.mTitle);
+    if (!/gateway\/rits\/deepseek-ai\/DeepSeek-V4\.1-Flash-1017/.test(g.mTitle)) throw new Error("tooltip " + g.mTitle);
     sane(g, "pi-long"); await shot("pilong");
     if (width < 500) { await page.locator("#d-more").click(); await page.waitForSelector("#d-menu:not([hidden])"); await page.waitForTimeout(350); }
     await page.locator(width < 500 ? "#d-mx-model" : "#d-modelchip").click();

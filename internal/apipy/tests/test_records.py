@@ -33,7 +33,7 @@ class Types(unittest.TestCase):
 
     def test_keyword_fields(self):
         self.assertEqual(cb.Entry._fields["from_"], ("from", "str"))
-        self.assertEqual(cb.Entry({"from": "laharl/w1:p1"}).from_, "laharl/w1:p1")
+        self.assertEqual(cb.Entry({"from": "lab/w1:p1"}).from_, "lab/w1:p1")
 
 
 class Records(unittest.TestCase):
@@ -71,13 +71,13 @@ class Records(unittest.TestCase):
         lg = cb.Ledger({
             "entries": [{"id": "h1", "live": {"present": True, "agent_status": "idle"},
                          "progress": {"text": "tests", "at": "2026-11-23T10:00:00Z"}}],
-            "roles": {"laharl/w1:p1": {"role": "coordinator"}},
+            "roles": {"lab/w1:p1": {"role": "coordinator"}},
         })
         e = lg.entries[0]
         self.assertIsInstance(e, cb.Entry)
         self.assertEqual(e.live.agent_status, "idle")
         self.assertEqual(e.progress.at, dt.datetime(2026, 11, 23, 10, tzinfo=UTC))
-        self.assertIsInstance(lg.roles["laharl/w1:p1"], cb.Role)
+        self.assertIsInstance(lg.roles["lab/w1:p1"], cb.Role)
         self.assertEqual(lg.asks, {})
         self.assertEqual(cb.to_dict(lg.entries)[0]["id"], "h1")
         self.assertIn("progress", cb.fields(e))

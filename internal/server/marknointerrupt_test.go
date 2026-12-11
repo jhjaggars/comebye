@@ -22,7 +22,7 @@ import (
 //     marked it and asked "what is left?"; the ask said to take no other
 //     action, so it listed the landing report it owed, "when told to go
 //     ahead", and was asked the same three more times, never filing it.
-//   - bee-plugin, marked and asked at 12:32, was told by the user to carry
+//   - gw-plugin, marked and asked at 12:32, was told by the user to carry
 //     on; at 14:31 it opened PR #379 and watched its checks in the
 //     background. The 14:36 re-ask came in, and it stopped its own CI watch
 //     ("stop your own throwaway processes") to answer.
@@ -125,7 +125,7 @@ func TestSweepDoesNotMarkAWorkerWaitingOnABackgroundTask(t *testing.T) {
 	}
 }
 
-// bee-plugin: the hub's re-ask waits while the session watches its CI; a
+// gw-plugin: the hub's re-ask waits while the session watches its CI; a
 // person's re-ask is theirs to send.
 func TestHubDoesNotReaskASessionWaitingOnATask(t *testing.T) {
 	s, fh, _ := coordServer(t)

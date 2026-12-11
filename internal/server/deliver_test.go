@@ -268,7 +268,7 @@ func TestPromptMarker(t *testing.T) {
 	for _, c := range []struct {
 		text, want string
 	}{
-		{"You are a worker agent on proj, handed this task by laharl/w21:p1.\n\n## Your task\n\nDo it.", "You are a worker agent on proj, handed this task"},
+		{"You are a worker agent on proj, handed this task by lab/w21:p1.\n\n## Your task\n\nDo it.", "You are a worker agent on proj, handed this task"},
 		{"first line\nsecond line", "first line"},
 		{"\n\n  trimmed  \nrest", "trimmed"},
 		{`the quote " cuts the marker here`, "the quote"},

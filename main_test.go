@@ -126,12 +126,12 @@ func TestReleaseFlagsAreRefusedWithoutAnAllowlist(t *testing.T) {
 		{"upgrade, no ledger, no hub", false, "", "", true, false, "127.0.0.1:8741", true, false, true},
 		{"upgrade, no ledger, with hub (a peer)", false, "", "", true, false, "127.0.0.1:8741", true, true, false},
 		{"upgrade, with ledger, hub or standalone", false, "", "", true, false, "127.0.0.1:8741", false, false, false},
-		{"release host on the hub", false, "", "laharl", false, false, "127.0.0.1:8741", false, false, false},
-		{"release host, no auth", true, "", "laharl", false, false, "127.0.0.1:8741", false, false, true},
-		{"release host and a local repo are ambiguous", false, "/x", "laharl", false, false, "127.0.0.1:8741", false, false, true},
-		{"release host on a peer (-hub)", false, "", "laharl", false, false, "127.0.0.1:8741", false, true, true},
-		{"release host with no ledger", false, "", "laharl", false, false, "127.0.0.1:8741", true, false, true},
-		{"release host with simulate", false, "", "laharl", false, true, "127.0.0.1:8741", false, false, true},
+		{"release host on the hub", false, "", "lab", false, false, "127.0.0.1:8741", false, false, false},
+		{"release host, no auth", true, "", "lab", false, false, "127.0.0.1:8741", false, false, true},
+		{"release host and a local repo are ambiguous", false, "/x", "lab", false, false, "127.0.0.1:8741", false, false, true},
+		{"release host on a peer (-hub)", false, "", "lab", false, false, "127.0.0.1:8741", false, true, true},
+		{"release host with no ledger", false, "", "lab", false, false, "127.0.0.1:8741", true, false, true},
+		{"release host with simulate", false, "", "lab", false, true, "127.0.0.1:8741", false, false, true},
 		{"repo on a peer (the hub tags through it)", false, "/x", "", false, false, "127.0.0.1:8741", true, true, false},
 		{"repo, no ledger, no hub", false, "/x", "", false, false, "127.0.0.1:8741", true, false, true},
 	} {
@@ -169,8 +169,8 @@ func TestParseAutoTodo(t *testing.T) {
 }
 
 func TestReleaseHostMustBeAKnownPeer(t *testing.T) {
-	known := func(n string) bool { return n == "laharl" }
-	for host, wantErr := range map[string]bool{"laharl": false, "laharlx": true, "desk": true, "Bad Name": true, "": true} {
+	known := func(n string) bool { return n == "lab" }
+	for host, wantErr := range map[string]bool{"lab": false, "labx": true, "desk": true, "Bad Name": true, "": true} {
 		if err := releaseHostError(host, "desk", known); (err != nil) != wantErr {
 			t.Errorf("%q: err = %v, want error %v", host, err, wantErr)
 		}
@@ -188,8 +188,8 @@ func TestReleaseDeployCmd(t *testing.T) {
 		{"ok", "/opt/bump.sh --fast", "/r", "", false, []string{"/opt/bump.sh", "--fast"}, ""},
 		{"relative program", "bump.sh", "/r", "", false, nil, "absolute"},
 		{"no clone", "/opt/bump.sh", "", "", false, nil, "-release-repo"},
-		{"hub that tags through a peer", "/opt/bump.sh", "", "laharl", false, nil, "-release-repo"},
-		{"both", "/opt/bump.sh", "/r", "laharl", false, nil, "-release-host"},
+		{"hub that tags through a peer", "/opt/bump.sh", "", "lab", false, nil, "-release-repo"},
+		{"both", "/opt/bump.sh", "/r", "lab", false, nil, "-release-host"},
 		{"simulate", "/opt/bump.sh", "/r", "", true, nil, "simulate"},
 	} {
 		got, err := releaseDeployCmd(c.spec, c.repo, c.host, c.sim)
@@ -218,13 +218,13 @@ func TestProvisionFlagError(t *testing.T) {
 	}{
 		"nothing set":                      {addr: "127.0.0.1:8740"},
 		"a provisioner peer":               {cfg: "/c", addr: "127.0.0.1:8740", noLedger: true, hasHub: true},
-		"the hub's default":                {host: "laharl", addr: "127.0.0.1:8740"},
-		"both on one process":              {cfg: "/c", host: "laharl", addr: "127.0.0.1:8740", noLedger: true, hasHub: true, bad: "ambiguous"},
+		"the hub's default":                {host: "lab", addr: "127.0.0.1:8740"},
+		"both on one process":              {cfg: "/c", host: "lab", addr: "127.0.0.1:8740", noLedger: true, hasHub: true, bad: "ambiguous"},
 		"open provisioner":                 {noAuth: true, cfg: "/c", addr: "127.0.0.1:8740", noLedger: true, hasHub: true, bad: "-ts-allow-login"},
-		"open hub":                         {noAuth: true, host: "laharl", addr: "127.0.0.1:8740", bad: "-ts-allow-login"},
+		"open hub":                         {noAuth: true, host: "lab", addr: "127.0.0.1:8740", bad: "-ts-allow-login"},
 		"open, in the browser tests":       {noAuth: true, cfg: "/c", addr: "127.0.0.1:8740", noLedger: true, hasHub: true, test: true},
 		"open on a public address, a test": {noAuth: true, cfg: "/c", addr: "0.0.0.0:8740", noLedger: true, hasHub: true, test: true, bad: "-ts-allow-login"},
-		"default on a peer":                {host: "laharl", addr: "127.0.0.1:8740", noLedger: true, hasHub: true, bad: "hub"},
+		"default on a peer":                {host: "lab", addr: "127.0.0.1:8740", noLedger: true, hasHub: true, bad: "hub"},
 		"provisioner that keeps a ledger":  {cfg: "/c", addr: "127.0.0.1:8740", bad: "-ledger=false"},
 		"provisioner with no hub":          {cfg: "/c", addr: "127.0.0.1:8740", noLedger: true, bad: "-hub"},
 	} {
@@ -236,8 +236,8 @@ func TestProvisionFlagError(t *testing.T) {
 			t.Errorf("%s: %v, want %q", name, err, c.bad)
 		}
 	}
-	has := func(n string) bool { return n == "laharl" }
-	if provisionHostError("laharl", "desk", has) != nil || provisionHostError("nobody", "desk", has) == nil || provisionHostError("desk", "desk", func(string) bool { return true }) == nil {
+	has := func(n string) bool { return n == "lab" }
+	if provisionHostError("lab", "desk", has) != nil || provisionHostError("nobody", "desk", has) == nil || provisionHostError("desk", "desk", func(string) bool { return true }) == nil {
 		t.Error("-provision-host must be a known peer other than this host")
 	}
 }

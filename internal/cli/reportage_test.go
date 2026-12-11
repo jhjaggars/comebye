@@ -12,14 +12,14 @@ func TestReportAge(t *testing.T) {
 	f, e, out, errb := newFake(t)
 	// Now is 2026-10-22 09:00 UTC.
 	f.answers["GET /api/ledger"] = answer{body: `{"entries":[
-		{"id":"h1","host":"laharl","repo_name":"proj","branch":"fix/a","agent_name":"fix-a","agent_id":"laharl/w3:p1","status":"finished",
+		{"id":"h1","host":"lab","repo_name":"proj","branch":"fix/a","agent_name":"fix-a","agent_id":"lab/w3:p1","status":"finished",
 		 "final_report":"## Summary\nCI flaked.","report_source":"explicit","report_seq":3,"report_at":"2026-10-22T07:00:00Z",
 		 "last_pass_report":"CI is green now.","last_pass_report_at":"2026-10-22T08:50:00Z"},
-		{"id":"h2","host":"laharl","repo_name":"proj","branch":"fix/b","agent_name":"fix-b","status":"finished",
+		{"id":"h2","host":"lab","repo_name":"proj","branch":"fix/b","agent_name":"fix-b","status":"finished",
 		 "final_report":"old text","report_source":"explicit","report_seq":1},
-		{"id":"h3","host":"laharl","repo_name":"proj","branch":"loop/steward","agent_name":"steward","status":"running","loop":"pass",
+		{"id":"h3","host":"lab","repo_name":"proj","branch":"loop/steward","agent_name":"steward","status":"running","loop":"pass",
 		 "last_pass_report":"nothing new","last_pass_report_at":"2026-10-22T08:30:00Z"},
-		{"id":"h4","host":"laharl","repo_name":"proj","branch":"fix/c","agent_name":"fix-c","status":"finished",
+		{"id":"h4","host":"lab","repo_name":"proj","branch":"fix/c","agent_name":"fix-c","status":"finished",
 		 "final_report":"took it","report_at":"2026-10-22T08:59:30Z"}]}`}
 	if code := run(e, "ledger"); code != 0 {
 		t.Fatalf("ledger: %d %s", code, errb)

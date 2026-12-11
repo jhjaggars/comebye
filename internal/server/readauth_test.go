@@ -202,8 +202,8 @@ func TestReadRuleThroughTheHub(t *testing.T) {
 		{"a coordinator on the hub, by the token", agentHdr("wH:p1"), 200},
 		{"an agent on the hub, by the token", agentHdr("wZ:p1"), 403},
 		{"a token holder with no pane", agentHdr(""), 403},
-		{"a worker on another host", forwarded("laharl", "wZ:p1"), 403},
-		{"a coordinator's pane on the wrong host", forwarded("laharl", "wC:p1"), 403},
+		{"a worker on another host", forwarded("lab", "wZ:p1"), 403},
+		{"a coordinator's pane on the wrong host", forwarded("lab", "wC:p1"), 403},
 		{"a forwarded request naming no host", forwarded("", "wZ:p1"), 403},
 	}
 	for _, c := range cases {
@@ -218,10 +218,10 @@ func TestReadRuleThroughTheHub(t *testing.T) {
 		}
 	}
 	// A coordinator on a third host reads this one.
-	if err := r.s.recordRole("laharl/w21:p1", "", RoleCoordinator, "test"); err != nil {
+	if err := r.s.recordRole("lab/w21:p1", "", RoleCoordinator, "test"); err != nil {
 		t.Fatal(err)
 	}
-	if code, body := r.call(r.main, "GET", readRoutes[1], "", forwarded("laharl", "w21:p1")); code != 200 {
+	if code, body := r.call(r.main, "GET", readRoutes[1], "", forwarded("lab", "w21:p1")); code != 200 {
 		t.Errorf("a coordinator on another host: %d %s", code, body)
 	}
 	// The hub speaks for itself: no caller's agent claims reach the peer.
@@ -248,7 +248,7 @@ func TestReadRuleOnTheHubsOwnAgents(t *testing.T) {
 		"/api/agents/w2:p1/output", "/api/agents/w2:p1/transcript", "/api/agents/w2:p1/subagents/abc/transcript",
 		"/api/hosts/desk/agents/w2:p1/output", "/api/hosts/desk/agents/w2:p1/transcript", "/api/hosts/desk/agents/w2:p1/subagents/abc/transcript",
 	}
-	if err := s.recordRole("laharl/w21:p1", "", RoleCoordinator, "test"); err != nil {
+	if err := s.recordRole("lab/w21:p1", "", RoleCoordinator, "test"); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range paths {
@@ -260,8 +260,8 @@ func TestReadRuleOnTheHubsOwnAgents(t *testing.T) {
 			{"the user", userHdr, true},
 			{"a local agent", agentHdr("w1:p1"), true},
 			{"a local agent reading itself", agentHdr("w2:p1"), true},
-			{"a coordinator on a peer", forwarded("laharl", "w21:p1"), true},
-			{"a worker on a peer", forwarded("laharl", "w9:p1"), false},
+			{"a coordinator on a peer", forwarded("lab", "w21:p1"), true},
+			{"a worker on a peer", forwarded("lab", "w9:p1"), false},
 		} {
 			w := do(s, "GET", p, c.hdr, "")
 			// Allowed means past the rule: this fake has no output or session.
@@ -397,7 +397,7 @@ func TestUntaggedWritesUnchanged(t *testing.T) {
 	r := newReadRig(t)
 	for name, hdr := range map[string]map[string]string{
 		"the user":               userHdr,
-		"a worker on a peer":     forwarded("laharl", "wZ:p1"),
+		"a worker on a peer":     forwarded("lab", "wZ:p1"),
 		"a coordinator":          forwarded("kube", "wC:p1"),
 		"an agent, by the token": agentHdr("wZ:p1"),
 	} {
@@ -478,7 +478,7 @@ func TestTaggedLedgerHidesOtherHostsText(t *testing.T) {
 		t.Errorf("other hosts' text in the answer (the one report it waits on is allowed): %s", body)
 	}
 	// Everyone else sees it all.
-	for name, hdr := range map[string]map[string]string{"the user": userHdr, "a worker on a peer": forwarded("laharl", "wZ:p1"), "a local agent": agentHdr("wZ:p1")} {
+	for name, hdr := range map[string]map[string]string{"the user": userHdr, "a worker on a peer": forwarded("lab", "wZ:p1"), "a local agent": agentHdr("wZ:p1")} {
 		_, b := r.call(r.main, "GET", "/api/ledger", "", hdr)
 		if strings.Count(b, peerText) < 4 {
 			t.Errorf("%s: the ledger lost text: %s", name, b)
@@ -489,7 +489,7 @@ func TestTaggedLedgerHidesOtherHostsText(t *testing.T) {
 func TestTaggedQueueOnlyItsOwnHost(t *testing.T) {
 	r := newReadRig(t)
 	mine := map[string]string{HeaderAgent: "wS:p1"}
-	if code, body := r.call(r.main, "POST", "/api/queue", `{"agent":"kube/wS:p1","text":"`+peerText+`"}`, forwarded("laharl", "wZ:p1")); code != http.StatusAccepted {
+	if code, body := r.call(r.main, "POST", "/api/queue", `{"agent":"kube/wS:p1","text":"`+peerText+`"}`, forwarded("lab", "wZ:p1")); code != http.StatusAccepted {
 		t.Fatalf("%d %s", code, body)
 	}
 	_, body := r.serve("POST", "/api/queue", `{"agent":"kube/wC:p1","text":"from the worker"}`, mine)
@@ -551,7 +551,7 @@ func TestTaggedInspectOnlyItsOwnHost(t *testing.T) {
 	if code, body := r.asTagged("GET", "/api/inspect?agent=w1/wS:p1", ""); code == http.StatusForbidden {
 		t.Errorf("its own host: %d %s", code, body)
 	}
-	if code, body := r.call(r.main, "GET", "/api/inspect?agent=kube/wS:p1", "", forwarded("laharl", "wZ:p1")); code == http.StatusForbidden {
+	if code, body := r.call(r.main, "GET", "/api/inspect?agent=kube/wS:p1", "", forwarded("lab", "wZ:p1")); code == http.StatusForbidden {
 		t.Errorf("an untagged agent: %d %s", code, body)
 	}
 }
@@ -599,7 +599,7 @@ func TestTaggedTodosOnlyItsOwn(t *testing.T) {
 		}
 	}
 	// Everyone else lists them all.
-	for name, hdr := range map[string]map[string]string{"the user": userHdr, "a worker on a peer": forwarded("laharl", "wZ:p1")} {
+	for name, hdr := range map[string]map[string]string{"the user": userHdr, "a worker on a peer": forwarded("lab", "wZ:p1")} {
 		_, b := r.call(r.main, "GET", "/api/todos?state=all", "", hdr)
 		if !strings.Contains(b, "the answer elsewhere") {
 			t.Errorf("%s: %s", name, b)

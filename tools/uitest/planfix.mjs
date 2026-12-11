@@ -25,9 +25,9 @@ export function addPlans(file, host) {
     brief: "fixture: write the plan", status, created_at: iso(ago) });
   d.entries.push(entry(PLANNER_LIVE, "fix-detail-menu", "fix-detail-menu", PLANNER_PANE, "running", 40 * 60e3));
   d.entries.push(entry(PLANNER_GONE, "plan/cache", "plan-cache", "w97:p9", "finished", 26 * 3600e3));
-  d.plans.push({ id: PLAN_LIVE, title: "Plan focus", size: 0, by: "laharl", created_at: iso(45 * 60e3), planner: PLANNER_LIVE,
+  d.plans.push({ id: PLAN_LIVE, title: "Plan focus", size: 0, by: "lab", created_at: iso(45 * 60e3), planner: PLANNER_LIVE,
     issue: "https://github.com/example/repo/issues/151" });
-  d.plans.push({ id: PLAN_GONE, title: "Old cache plan", size: 0, by: "laharl", created_at: iso(27 * 3600e3), planner: PLANNER_GONE });
+  d.plans.push({ id: PLAN_GONE, title: "Old cache plan", size: 0, by: "lab", created_at: iso(27 * 3600e3), planner: PLANNER_GONE });
   fs.writeFileSync(file, JSON.stringify(d));
 }
 

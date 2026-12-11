@@ -48,7 +48,7 @@ func newRig(t *testing.T) *rig {
 		t.Fatal(err)
 	}
 	r := &rig{t: t, claude: filepath.Join(d, "claude"), pi: filepath.Join(d, "pi"), dir: d, op: o, identity: ident, now: time.Now()}
-	r.a = &Archiver{Host: "laharl", B: b, S: s, MaxSegment: 64 << 10, IdleAfter: time.Minute, Now: func() time.Time { return r.now }, LockDir: filepath.Join(d, "locks")}
+	r.a = &Archiver{Host: "lab", B: b, S: s, MaxSegment: 64 << 10, IdleAfter: time.Minute, Now: func() time.Time { return r.now }, LockDir: filepath.Join(d, "locks")}
 	return r
 }
 
@@ -108,7 +108,7 @@ func (r *rig) fixture() (mainA, subA, pi string) {
 func restoreString(t *testing.T, r *rig, kind, stream string) string {
 	t.Helper()
 	var b bytes.Buffer
-	if _, err := StreamTo(&b, r.a.B, r.op, "laharl", kind, stream); err != nil {
+	if _, err := StreamTo(&b, r.a.B, r.op, "lab", kind, stream); err != nil {
 		t.Fatal(err)
 	}
 	return b.String()
@@ -226,13 +226,13 @@ func TestTamperAndWrongKey(t *testing.T) {
 	r := newRig(t)
 	r.fixture()
 	r.a.Run(r.sources())
-	keys, _ := r.a.B.List("v1/laharl/claude/-proj/" + sidA + ".jsonl/")
+	keys, _ := r.a.B.List("v1/lab/claude/-proj/" + sidA + ".jsonl/")
 	if len(keys) != 1 {
 		t.Fatal(keys)
 	}
 	ident2, _, _ := GenerateIdentity()
 	o2, _ := NewOpener(ident2)
-	if _, err := StreamTo(&bytes.Buffer{}, r.a.B, o2, "laharl", "claude", "-proj/"+sidA+".jsonl"); err == nil {
+	if _, err := StreamTo(&bytes.Buffer{}, r.a.B, o2, "lab", "claude", "-proj/"+sidA+".jsonl"); err == nil {
 		t.Fatal("wrong key decrypted")
 	}
 	// Moving a segment to another offset fails authentication.
@@ -285,11 +285,11 @@ func TestDeleteSessionStaysDeleted(t *testing.T) {
 	if res.Segments != 0 || res.Tombstoned != 3 {
 		t.Fatalf("deleted session was archived again: %+v", res)
 	}
-	keys, _ := r.a.B.List("v1/laharl/claude/")
+	keys, _ := r.a.B.List("v1/lab/claude/")
 	if len(keys) != 0 {
 		t.Fatalf("left %v", keys)
 	}
-	if keys, _ := r.a.B.List("v1/laharl/pi/"); len(keys) != 1 {
+	if keys, _ := r.a.B.List("v1/lab/pi/"); len(keys) != 1 {
 		t.Fatal("other session touched")
 	}
 }
@@ -329,7 +329,7 @@ func TestIndexSearchLinksCommitsSummaryRebuildDelete(t *testing.T) {
 	r.fixture()
 	r.a.Run(r.sources())
 	ix := &Index{Path: filepath.Join(r.dir, "index.db")}
-	links := []Link{{ID: "h-1", Host: "laharl", AgentID: "laharl/w1:p1", RepoName: "comebye", Branch: "feat/x", Worktree: "/home/u/.worktrees/comebye/feat-x", Ref: "BL-7", Brief: "Fix the console cert", CreatedAt: "2026-10-03T09:59:00Z"}}
+	links := []Link{{ID: "h-1", Host: "lab", AgentID: "lab/w1:p1", RepoName: "comebye", Branch: "feat/x", Worktree: "/home/u/.worktrees/comebye/feat-x", Ref: "BL-7", Brief: "Fix the console cert", CreatedAt: "2026-10-03T09:59:00Z"}}
 	st, err := ix.Sync(r.a, r.op, links, SyncOptions{})
 	if err != nil || len(st.Errors) > 0 {
 		t.Fatalf("%v %v", err, st.Errors)
@@ -444,7 +444,7 @@ func TestThreadsOutcomesAndAsk(t *testing.T) {
 	other := "44444444-4444-4444-8444-444444444444"
 	mk(other, "2026-10-04T10:00:00Z", "feat/other", "benchmark the scheduler", "")
 	r.a.Run(r.sources())
-	links := []Link{{ID: "h-9", Host: "laharl", Repo: repo, RepoName: "widgets", Branch: "feat/cert", Worktree: repo, Brief: "Rotate the console certificate", CreatedAt: "2026-10-03T09:59:00Z",
+	links := []Link{{ID: "h-9", Host: "lab", Repo: repo, RepoName: "widgets", Branch: "feat/cert", Worktree: repo, Brief: "Rotate the console certificate", CreatedAt: "2026-10-03T09:59:00Z",
 		Status: "finished", FinalReport: "## Summary\nRotation now happens a week before expiry.\n\n## Changes\n- x", ReportSource: "explicit", FinishedAt: "2026-10-03T12:00:00Z"}}
 	ix := &Index{Path: filepath.Join(r.dir, "i.db")}
 	st, err := ix.Sync(r.a, r.op, links, SyncOptions{Git: true})
@@ -502,7 +502,7 @@ func TestMultipleRecipientsAndRewrap(t *testing.T) {
 	r.fixture()
 	// Old segments are written for identity A only (the rig's).
 	r.a.Run(r.sources())
-	oldKeys, _ := r.a.B.List("v1/laharl/claude/")
+	oldKeys, _ := r.a.B.List("v1/lab/claude/")
 
 	// Identity B joins later: the recipient list becomes A+B for new segments.
 	idB, rcptB, _ := GenerateIdentity()
@@ -522,10 +522,10 @@ func TestMultipleRecipientsAndRewrap(t *testing.T) {
 	if got := restoreString(t, r, "claude", stream); !strings.Contains(got, "later prompt") {
 		t.Fatal("A cannot read")
 	}
-	if _, err := StreamTo(&bytes.Buffer{}, r.a.B, opB, "laharl", "claude", stream); err == nil {
+	if _, err := StreamTo(&bytes.Buffer{}, r.a.B, opB, "lab", "claude", stream); err == nil {
 		t.Fatal("B read segments written before it was a recipient")
 	}
-	newKeys, _ := r.a.B.List("v1/laharl/claude/" + stream + "/")
+	newKeys, _ := r.a.B.List("v1/lab/claude/" + stream + "/")
 	var newest string
 	for _, k := range newKeys {
 		newest = k
@@ -550,12 +550,12 @@ func TestMultipleRecipientsAndRewrap(t *testing.T) {
 	if st2, _ := r.a.Rewrap(r.op, dstB, sealB); st2.Segments != 0 || st2.Skipped != st.Segments {
 		t.Fatalf("rewrap is not resumable: %+v", st2)
 	}
-	moved := &Archiver{Host: "laharl", B: dstB, S: sealB}
+	moved := &Archiver{Host: "lab", B: dstB, S: sealB}
 	vr, _ := moved.Verify(opB, r.sources())
 	if vr.Mismatched != 0 || vr.Matched != 4 {
 		t.Fatalf("verify against the rewrapped store: %+v", vr)
 	}
-	if _, err := StreamTo(&bytes.Buffer{}, dstB, r.op, "laharl", "claude", stream); err == nil {
+	if _, err := StreamTo(&bytes.Buffer{}, dstB, r.op, "lab", "claude", stream); err == nil {
 		t.Fatal("the old identity still reads the rewrapped store")
 	}
 	if got := restoreString(t, r, "claude", stream); !strings.Contains(got, "later prompt") {
@@ -607,7 +607,7 @@ func TestPlaintextModeRoundTrip(t *testing.T) {
 	if err != nil || len(res.Errors) > 0 || res.Segments != 4 {
 		t.Fatalf("%+v %v", res, err)
 	}
-	keys, _ := r.a.B.List("v1/laharl/claude/-proj/" + sidA + ".jsonl/")
+	keys, _ := r.a.B.List("v1/lab/claude/-proj/" + sidA + ".jsonl/")
 	body, _ := r.a.B.Get(keys[0])
 	if string(body[:4]) != "CBP2" || bytes.Contains(body, []byte("age-encryption.org")) {
 		t.Fatalf("not a plaintext segment: %q", body[:12])
@@ -673,7 +673,7 @@ func TestModesAreNeverMixed(t *testing.T) {
 	r := newPlainRig(t)
 	r.fixture()
 	r.a.Run(r.sources())
-	keys, _ := r.a.B.List("v1/laharl/pi/")
+	keys, _ := r.a.B.List("v1/lab/pi/")
 	body, _ := r.a.B.Get(keys[0])
 	n, _ := parseSegKey(keys[0])
 	ageOp, _ := NewOpener(r.identity)
@@ -732,18 +732,18 @@ func TestRewrapPlainToAgeAndBack(t *testing.T) {
 	if err != nil || st.Segments != 4 || st.Notes != 1 {
 		t.Fatalf("%+v %v", st, err)
 	}
-	aged := &Archiver{Host: "laharl", B: dst, S: sealAge}
+	aged := &Archiver{Host: "lab", B: dst, S: sealAge}
 	vr, _ := aged.Verify(opAge, r.sources())
 	if vr.Matched != 4 || vr.Mismatched != 0 {
 		t.Fatalf("age copy does not verify: %+v", vr)
 	}
-	keys, _ := dst.List("v1/laharl/claude/-proj/" + sidA + ".jsonl/")
+	keys, _ := dst.List("v1/lab/claude/-proj/" + sidA + ".jsonl/")
 	body, _ := dst.Get(keys[0])
 	if string(body[:4]) != "CBA2" {
 		t.Fatal("rewrapped segment is not age")
 	}
 	// The plain reader cannot read the age copy, with a clear refusal.
-	if _, err := StreamTo(&bytes.Buffer{}, dst, NoneSealer{}, "laharl", "claude", "-proj/"+sidA+".jsonl"); err == nil || !strings.Contains(err.Error(), "mixed modes") {
+	if _, err := StreamTo(&bytes.Buffer{}, dst, NoneSealer{}, "lab", "claude", "-proj/"+sidA+".jsonl"); err == nil || !strings.Contains(err.Error(), "mixed modes") {
 		t.Fatalf("%v", err)
 	}
 
@@ -753,7 +753,7 @@ func TestRewrapPlainToAgeAndBack(t *testing.T) {
 	if err != nil || st.Segments != 4 || st.Notes != 1 {
 		t.Fatalf("%+v %v", st, err)
 	}
-	plain := &Archiver{Host: "laharl", B: back, S: NoneSealer{}}
+	plain := &Archiver{Host: "lab", B: back, S: NoneSealer{}}
 	if vr, _ = plain.Verify(NoneSealer{}, r.sources()); vr.Matched != 4 || vr.Mismatched != 0 {
 		t.Fatalf("plaintext copy does not verify: %+v", vr)
 	}

@@ -1,6 +1,6 @@
 {
   "providers": {
-    "homelab-enmaas": {
+    "homelab-gateway": {
       "api": "openai-completions",
       "baseUrl": "https://gateway.invalid/v1",
       "models": [

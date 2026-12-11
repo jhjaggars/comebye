@@ -2,7 +2,7 @@
 
 Status: investigation and design. Nothing here is implemented except the
 two small fixes in sections 3a and 4. Written after the Oct 23 reboot of
-jjaggars-kubevirt (the Comebye hub's host).
+hub-vm (the Comebye hub's host).
 
 What happened, in short: the VM was rebooted and the agents were stopped
 cleanly, with resume notes in `~/.cache/comebye-resume/<id>.md`. herdr
@@ -11,7 +11,7 @@ restored nothing (a separate herdr bug, see
 exit normally during shutdown count as `Exited`, the last exit empties the
 layout, and the next save clears `session.json`). A Pi agent rebuilt 17
 sessions with `pi --session <file>` and reorganised the workspaces. Then
-the old coordinator (pane `laharl/w1T:p1`) lost its role, 13 scheduled
+the old coordinator (pane `lab/w1T:p1`) lost its role, 13 scheduled
 briefings were dismissed ("no coordinator was running"), and a
 `comebye prompt` with a file path sent 17 agents the literal string
 `reboot-prompt.md`.
@@ -72,7 +72,7 @@ shows now, not a replay of the incident.
   drops_unmanaged_agent_name`). This is why every Pi agent the rebuild
   started on the VM shows `-` as its name in `comebye agents` today.
 
-For `laharl/w1T:p1` the session id never changed, so the label path
+For `lab/w1T:p1` the session id never changed, so the label path
 (detection flipping the agent kind with no session ref to compare) is the
 candidate, not the session path. I could not confirm which trigger fired;
 the herdr log of that pane around the time would say. What matters for the
@@ -93,7 +93,7 @@ minted by the hub), with:
 ```json
 {
   "aid": "a3f9c1d2",
-  "host": "jjaggars-kubevirt",
+  "host": "hub-vm",
   "kind": "pi",
   "refs": [{"agent":"pi","kind":"path","value":"/home/u/.pi/sessions/....jsonl"}],
   "weak": {"pane":"w1T:p1","name":"coordinator","cwd":"/home/u","worktree":""},
@@ -194,7 +194,7 @@ The hub keeps a **fleet record** per host, versioned, on its own disk
 ```json
 {
   "version": 1,
-  "host": "jjaggars-kubevirt",
+  "host": "hub-vm",
   "rev": 42,
   "saved_at": "...",
   "epoch": {"id": "e7", "interrupted_at": null},

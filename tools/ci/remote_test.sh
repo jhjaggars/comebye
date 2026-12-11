@@ -642,9 +642,9 @@ rm -f "$TEST_POOL_CONFIG" "$TEST_VM_CONFIG"
 
 # ---- temperatures (tools/ci/temps.sh): the heat check in the pool, and the log of every run
 tlog="$root/nope/comebye-remote/temps.log"
-prom_json etna.x 72 39 rozalin.x 73.4 62.5 >"$root/prom.json"
-check "temps.sh: one line per node, whole degrees" [ "$("$here/temps.sh" http://fake-prom | tr '\n' ';')" = "etna.x cpu=72 nvme=39;rozalin.x cpu=73 nvme=63;" ]
-check "temps.sh NODE: that node only" [ "$("$here/temps.sh" http://fake-prom rozalin.x)" = "rozalin.x cpu=73 nvme=63" ]
+prom_json node-a.x 72 39 node-b.x 73.4 62.5 >"$root/prom.json"
+check "temps.sh: one line per node, whole degrees" [ "$("$here/temps.sh" http://fake-prom | tr '\n' ';')" = "node-a.x cpu=72 nvme=39;node-b.x cpu=73 nvme=63;" ]
+check "temps.sh NODE: that node only" [ "$("$here/temps.sh" http://fake-prom node-b.x)" = "node-b.x cpu=73 nvme=63" ]
 check "temps.sh: the query joins both exporters to their node by pod (kube_pod_info)" \
   bash -c "grep -q 'smartctl_device_temperature{temperature_type=\"current\",device=~\"nvme.\*\"} \* on (pod) group_left (node)' '$root/prom.log' && grep -q 'chip_name=~\"coretemp|k10temp\"} \* on (pod) group_left (node) max by (pod, node) (kube_pod_info{namespace=\"monitoring\"})' '$root/prom.log'"
 touch "$root/prom-slow"; t0=$SECONDS; o="$("$here/temps.sh" http://fake-prom)"; rc=$?
@@ -652,8 +652,8 @@ took=$((SECONDS - t0))
 check "temps.sh: Prometheus hangs: nothing, exit 0, within 3 s ($took s)" [ "$rc:$o:$((took <= 3))" = "0::1" ]
 rm -f "$root/prom-slow"
 check "temps.sh: Prometheus down: nothing, exit 0" [ "$(mv "$root/prom.json" "$root/p.j"; "$here/temps.sh" http://fake-prom; echo "rc=$?"; mv "$root/p.j" "$root/prom.json")" = "rc=0" ]
-echo rozalin.x >"$root/node-kv1"
-check "--state: the state, then the VM's node" [ "$("$r" --state kv1 2>/dev/null)" = "RUNNING rozalin.x" ]
+echo node-b.x >"$root/node-kv1"
+check "--state: the state, then the VM's node" [ "$("$r" --state kv1 2>/dev/null)" = "RUNNING node-b.x" ]
 
 # the heat check: kv-a has the most free slots, but its node is hot
 mkvm kv-a 2 RUNNING; mkvm kv-b 1 RUNNING; mkvm kv-c 1 STOPPED; rm -f "$root/down-kv-a"
@@ -696,17 +696,17 @@ rm -f "$TEST_POOL_CONFIG"
 
 # the log of a run on kv1 (test-vm, prometheus= there), temperatures as it started and as its suite ended
 printf 'host=kv1\nprometheus = http://fake-prom   # for the log\n' >"$TEST_VM_CONFIG"
-prom_json rozalin.x 61 60 >"$root/prom.json"; prom_json rozalin.x 88 71 >"$root/prom-end.json"
+prom_json node-b.x 61 60 >"$root/prom.json"; prom_json node-b.x 88 71 >"$root/prom-end.json"
 echo 3 >rc.txt
 rm -rf "$RUNNER_TEMP"; out="$(timeout 60 "$bw" rest 2>&1)"; rc=$?
 check "the log: one line per run, start and end temperatures, slot, suite, VM, node, time and status (rc=$rc)" \
-  grep -Eq '^20[0-9-]+T[0-9:]+Z vm=kv1 node=rozalin.x slot=1/1 suite=browser secs=[0-9]+ rc=3 cpu_start=61 nvme_start=60 cpu_end=88 nvme_end=71 run=[a-z0-9-]+ branch=feat/x$' <<<"$(tail -1 "$tlog")"
+  grep -Eq '^20[0-9-]+T[0-9:]+Z vm=kv1 node=node-b.x slot=1/1 suite=browser secs=[0-9]+ rc=3 cpu_start=61 nvme_start=60 cpu_end=88 nvme_end=71 run=[a-z0-9-]+ branch=feat/x$' <<<"$(tail -1 "$tlog")"
 dl="$(ls -t "$done_dir"/*.json | head -1)"
 check "...and in the done record: start and end temperatures" [ "$(field "$dl" cpu_start)/$(field "$dl" nvme_start)/$(field "$dl" cpu_end)/$(field "$dl" nvme_end):$(field "$dl" rc)" = "61/60/88/71:3" ]
 rm -f "$root/prom-end.json"
 printf 'host=kv1\n' >"$TEST_VM_CONFIG"; echo 0 >rc.txt
 rm -rf "$RUNNER_TEMP"; out="$(timeout 60 "$bw" rest 2>&1)"
-check "no Prometheus: still logged, temperatures empty" grep -q ' vm=kv1 node=rozalin.x slot=1/1 suite=browser secs=[0-9]* rc=0 cpu_start= nvme_start= cpu_end= nvme_end= ' <<<"$(tail -1 "$tlog")"
+check "no Prometheus: still logged, temperatures empty" grep -q ' vm=kv1 node=node-b.x slot=1/1 suite=browser secs=[0-9]* rc=0 cpu_start= nvme_start= cpu_end= nvme_end= ' <<<"$(tail -1 "$tlog")"
 rm -f "$root/node-kv1"
 out="$("$r" kv1 browser rest 2>&1)"
 check "no node from the provisioner: logged, node and temperatures empty" grep -q ' vm=kv1 node= slot=1/1 ' <<<"$(tail -1 "$tlog")"

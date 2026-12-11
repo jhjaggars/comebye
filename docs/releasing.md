@@ -319,7 +319,7 @@ knows nothing about what it does.
 ### Simple setup: your own comebye holds the clone
 
 For a single user this is fine. The comebye you already run on a host (say
-laharl) takes the clone and the credentials you already have there, with no
+lab) takes the clone and the credentials you already have there, with no
 new account:
 
 - A fresh dedicated clone, say `~/release/comebye`, of
@@ -339,15 +339,15 @@ what a forged call can tag.
 ### Optional hardening: a dedicated OS user for the release peer
 
 To close that gap, run the peer that tags as **its own OS user**, not as the user
-the agents run as. On a host where agents work (laharl), that means a second comebye instance:
+the agents run as. On a host where agents work (lab), that means a second comebye instance:
 
 - A dedicated account (say `comebye-release`) with its **own home**: no shared
   `HOME`, and nothing of it readable by the agents' user (mode 700 on the home).
 - Its own comebye service started as that user with `-hub <the hub's Serve URL>`
   and `-release-repo <its own dedicated clone>`, its own `-host-name` (say
-  `laharl-release`), its own listen port and its own Tailscale Serve name or
+  `lab-release`), its own listen port and its own Tailscale Serve name or
   port. It is added to the hub as a separate peer, and the hub sets
-  `-release-host laharl-release`. Its `-ts-allow-login` must include the hub
+  `-release-host lab-release`. Its `-ts-allow-login` must include the hub
   device owner's login, as for any peer.
 - Its own credentials, and only these: a `gh` login (or token) limited to this
   repository, with the access the Release workflow needs, and git push rights

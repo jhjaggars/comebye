@@ -6,16 +6,16 @@ import (
 	"testing"
 )
 
-const settingsJSON = `{"host":"csb-vm","settings":{"default_kind":"pi","kinds":{"pi":{"model":"anthropic/sonnet","thinking":"high"}},"rev":4,"updated_by":"me@example.com","updated_at":"2026-11-05T10:00:00Z"},
+const settingsJSON = `{"host":"wk1","settings":{"default_kind":"pi","kinds":{"pi":{"model":"anthropic/sonnet","thinking":"high"}},"rev":4,"updated_by":"me@example.com","updated_at":"2026-11-05T10:00:00Z"},
  "effective":{"default_kind":"pi","default_source":"setting","allowed_kinds":["pi"],"allowed_source":"flag"},
  "installed_kinds":["pi","codex"],"launch":{"enabled":true}}`
 
 func TestSettingsShow(t *testing.T) {
-	e, out, _, reqs := peerEnv(t, nil, map[string]answer{"GET /api/hosts/csb-vm/settings": {200, settingsJSON}})
-	if code := run(e, "settings", "--host", "csb-vm"); code != 0 {
+	e, out, _, reqs := peerEnv(t, nil, map[string]answer{"GET /api/hosts/wk1/settings": {200, settingsJSON}})
+	if code := run(e, "settings", "--host", "wk1"); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	for _, want := range []string{"Settings on csb-vm (revision 4, by me@example.com, 2026-11-05)", "default agent: pi", "allowed:       pi  (from -default-kind", "installed:     pi, codex", "pi:            anthropic/sonnet (thinking high)", "launching:     on"} {
+	for _, want := range []string{"Settings on wk1 (revision 4, by me@example.com, 2026-11-05)", "default agent: pi", "allowed:       pi  (from -default-kind", "installed:     pi, codex", "pi:            anthropic/sonnet (thinking high)", "launching:     on"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
@@ -148,9 +148,9 @@ func TestPeerListShowsDefaultsAndPeerShow(t *testing.T) {
 }
 
 func TestHandoffPrintsHostSettingsWarningToStderr(t *testing.T) {
-	e, out, errb, _ := peerEnv(t, nil, map[string]answer{"POST /api/handoffs": {200, `{"entry":{"id":"h1","host":"csb-vm","branch":"b","kind":"claude","kind_source":"request","agent_name":"b","agent_id":"csb-vm/w1:p1"},"worker":{"warnings":["claude was requested; this host's default is pi"]}}`}})
+	e, out, errb, _ := peerEnv(t, nil, map[string]answer{"POST /api/handoffs": {200, `{"entry":{"id":"h1","host":"wk1","branch":"b","kind":"claude","kind_source":"request","agent_name":"b","agent_id":"wk1/w1:p1"},"worker":{"warnings":["claude was requested; this host's default is pi"]}}`}})
 	e.Stdin = strings.NewReader("brief")
-	if code := run(e, "handoff", "--host", "csb-vm", "--repo", "/r", "--branch", "b", "--kind", "claude", "--brief", "-"); code != 0 {
+	if code := run(e, "handoff", "--host", "wk1", "--repo", "/r", "--branch", "b", "--kind", "claude", "--brief", "-"); code != 0 {
 		t.Fatalf("exit %d %s", code, errb)
 	}
 	if !strings.Contains(errb.String(), "warning: claude was requested; this host's default is pi") || strings.Contains(out.String(), "was requested") {
@@ -162,18 +162,18 @@ func TestHandoffPrintsHostSettingsWarningToStderr(t *testing.T) {
 }
 
 func TestSettingsPushlessFetch(t *testing.T) {
-	withPL := strings.Replace(settingsJSON, `"rev":4`, `"pushless_fetch":{"enabled":true,"hosts":["kv1"],"via":"laharl"},"rev":4`, 1)
+	withPL := strings.Replace(settingsJSON, `"rev":4`, `"pushless_fetch":{"enabled":true,"hosts":["kv1"],"via":"lab"},"rev":4`, 1)
 	e, out, _, reqs := peerEnv(t, map[string]string{"COMEBYE_LOGIN": "me@example.com"}, map[string]answer{
 		"GET /api/settings": {200, settingsJSON},
 		"PUT /api/settings": {200, withPL},
 	})
-	if code := run(e, "settings", "set", "--pushless-fetch", "on", "--pushless-hosts", "kv1", "--pushless-via", "laharl"); code != 0 {
+	if code := run(e, "settings", "set", "--pushless-fetch", "on", "--pushless-hosts", "kv1", "--pushless-via", "lab"); code != 0 {
 		t.Fatalf("exit %d %s", code, out)
 	}
-	if b := (*reqs)[1].body; !strings.Contains(b, `"pushless_fetch":{"enabled":true,"hosts":["kv1"],"via":"laharl"}`) || !strings.Contains(b, `"default_kind":"pi"`) {
+	if b := (*reqs)[1].body; !strings.Contains(b, `"pushless_fetch":{"enabled":true,"hosts":["kv1"],"via":"lab"}`) || !strings.Contains(b, `"default_kind":"pi"`) {
 		t.Fatalf("sent %s", b)
 	}
-	if !strings.Contains(out.String(), "push-less fetch: on for kv1 (through laharl)") {
+	if !strings.Contains(out.String(), "push-less fetch: on for kv1 (through lab)") {
 		t.Errorf("output:\n%s", out)
 	}
 	// Other settings leave it out, so the hub keeps it.

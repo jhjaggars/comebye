@@ -1037,7 +1037,7 @@ TestAPITypes -update-api-types`), so `todo.title` raises "Todo has no
 field 'title'; did you mean 'question'". Times are timezone-aware UTC
 datetimes. `comebye api --help` has the full list and a mini steward check.
 
-AGENT is a host-qualified id (`laharl/w1Q:p1`), a pane id on the local
+AGENT is a host-qualified id (`lab/w1Q:p1`), a pane id on the local
 host (`w1Q:p1`) or an agent name; a name that matches agents on several
 hosts is refused with the matches listed.
 
@@ -1048,7 +1048,7 @@ startup and reuses after; the CLI reads it from the same state directory
 (`COMEBYE_STATE_DIR`, default as for the server). It sends
 `$HERDR_PANE_ID` (set by herdr in every pane) so actions are attributed
 to the calling agent: the ledger's "from", marks' "by" and a to-do's
-"created by" say `coordinator (laharl/w1Q:p1)`.
+"created by" say `coordinator (lab/w1Q:p1)`.
 
 ### The CLI through a restart
 

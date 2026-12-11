@@ -9,17 +9,17 @@ import (
 
 const (
 	// Two coordinators: "coordinator" (main) owns h1 and t1; "coord-b" (this
-	// agent, laharl/w21:p1) owns h2 and the plan pl1.
+	// agent, lab/w21:p1) owns h2 and the plan pl1.
 	twoCoordsJSON = `{"coordinators":[
- {"id":"laharl/w1:p1","host":"laharl","pane_id":"w1:p1","name":"coordinator","main":true,"status":"idle","at":"2026-11-01T09:00:00Z","handoffs":["h1"],"closed":["h9"],"todos":["t1"],"plans":[]},
- {"id":"laharl/w21:p1","host":"laharl","pane_id":"w21:p1","name":"coord-b","main":false,"status":"working","at":"2026-11-02T09:00:00Z","handoffs":["h2"],"closed":[],"todos":[],"plans":["pl1"]}]}`
+ {"id":"lab/w1:p1","host":"lab","pane_id":"w1:p1","name":"coordinator","main":true,"status":"idle","at":"2026-11-01T09:00:00Z","handoffs":["h1"],"closed":["h9"],"todos":["t1"],"plans":[]},
+ {"id":"lab/w21:p1","host":"lab","pane_id":"w21:p1","name":"coord-b","main":false,"status":"working","at":"2026-11-02T09:00:00Z","handoffs":["h2"],"closed":[],"todos":[],"plans":["pl1"]}]}`
 	plansJSON = `{"plans":[{"id":"pl1","title":"Split the API","size":3,"state":"open","done":1},{"id":"pl2","title":"Other plan","size":2,"state":"open","done":0}]}`
 )
 
 func twoCoordAnswers(me string) map[string]answer {
 	a := coordAnswers(rolesCoord)
-	a["GET /api/whoami"] = answer{200, strings.Replace(whoamiMe, "laharl/w21:p1", me, 1)}
-	a["GET /api/roles"] = answer{200, `{"roles":{"laharl/w1:p1":{"role":"coordinator","name":"coordinator","main":true},"laharl/w21:p1":{"role":"coordinator","name":"coord-b"}}}`}
+	a["GET /api/whoami"] = answer{200, strings.Replace(whoamiMe, "lab/w21:p1", me, 1)}
+	a["GET /api/roles"] = answer{200, `{"roles":{"lab/w1:p1":{"role":"coordinator","name":"coordinator","main":true},"lab/w21:p1":{"role":"coordinator","name":"coord-b"}}}`}
 	a["GET /api/coordinators"] = answer{200, twoCoordsJSON}
 	a["GET /api/plans"] = answer{200, plansJSON}
 	return a
@@ -49,7 +49,7 @@ func TestCoordStatePath(t *testing.T) {
 // the others have open.
 func TestCoordinatorDigestScopedToTheCoordinator(t *testing.T) {
 	// The second coordinator: its own state file, handoff h2, plan pl1.
-	e, out, _ := coordEnvWithState(t, twoCoordAnswers("laharl/w21:p1"), "")
+	e, out, _ := coordEnvWithState(t, twoCoordAnswers("lab/w21:p1"), "")
 	st := StateDir(e.Getenv)
 	os.MkdirAll(filepath.Join(st, "coordinators", "coord-b"), 0o700)
 	os.WriteFile(filepath.Join(st, "coordinators", "coord-b", "state.md"), []byte("## b\n- b's own note\n"), 0o600)
@@ -70,7 +70,7 @@ func TestCoordinatorDigestScopedToTheCoordinator(t *testing.T) {
 	}
 
 	// Main: the original state path, its own work, and what nobody owns.
-	e, out, _ = coordEnvWithState(t, twoCoordAnswers("laharl/w1:p1"), "")
+	e, out, _ = coordEnvWithState(t, twoCoordAnswers("lab/w1:p1"), "")
 	st = StateDir(e.Getenv)
 	os.WriteFile(filepath.Join(st, "coordinator", "state.md"), []byte("## main\n- main's note\n"), 0o600)
 	if code := run(e, "coordinator", "digest"); code != 0 {
@@ -93,7 +93,7 @@ func TestCoordinatorDigestScopedToTheCoordinator(t *testing.T) {
 // whole digest and the original state path.
 func TestCoordinatorDigestUnscopedWhenAlone(t *testing.T) {
 	a := coordAnswers(rolesCoord)
-	a["GET /api/coordinators"] = answer{200, `{"coordinators":[{"id":"laharl/w21:p1","name":"coordinator","main":true,"handoffs":["h1"],"closed":[],"todos":[],"plans":[]}]}`}
+	a["GET /api/coordinators"] = answer{200, `{"coordinators":[{"id":"lab/w21:p1","name":"coordinator","main":true,"handoffs":["h1"],"closed":[],"todos":[],"plans":[]}]}`}
 	e, out, dir := coordEnvWithState(t, a, "solo notes\n")
 	if code := run(e, "coordinator", "digest"); code != 0 {
 		t.Fatalf("exit %d", code)
@@ -105,13 +105,13 @@ func TestCoordinatorDigestUnscopedWhenAlone(t *testing.T) {
 }
 
 func TestCoordinatorList(t *testing.T) {
-	e, out, _ := coordEnvWithState(t, twoCoordAnswers("laharl/w21:p1"), "")
+	e, out, _ := coordEnvWithState(t, twoCoordAnswers("lab/w21:p1"), "")
 	st := StateDir(e.Getenv)
 	if code := run(e, "coordinator", "list"); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
 	got := out.String()
-	for _, want := range []string{"coordinator  main", "coord-b *", "laharl/w21:p1", filepath.Join(st, "coordinator", "state.md"), filepath.Join(st, "coordinators", "coord-b", "state.md"), "* you"} {
+	for _, want := range []string{"coordinator  main", "coord-b *", "lab/w21:p1", filepath.Join(st, "coordinator", "state.md"), filepath.Join(st, "coordinators", "coord-b", "state.md"), "* you"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("list lacks %q:\n%s", want, got)
 		}
@@ -123,10 +123,10 @@ func TestCoordinatorList(t *testing.T) {
 }
 
 func TestCoordinatorNew(t *testing.T) {
-	launch := `{"agent":{"id":"laharl/w9:p1","host":"laharl","pane_id":"w9:p1","name":"proj-a","cwd":"/home/x/.local/state/comebye/coordinators/proj-a"},"workspace_id":"w9","coordinator":true,"warnings":["the coordinator reset hook is not installed on this host"]}`
+	launch := `{"agent":{"id":"lab/w9:p1","host":"lab","pane_id":"w9:p1","name":"proj-a","cwd":"/home/x/.local/state/comebye/coordinators/proj-a"},"workspace_id":"w9","coordinator":true,"warnings":["the coordinator reset hook is not installed on this host"]}`
 	e, out, _, reqs := peerEnv(t, map[string]string{"COMEBYE_LOGIN": "me@example.com"}, map[string]answer{
 		"POST /api/launch": {200, launch}, "POST /api/hosts/kube/launch": {200, launch},
-		"GET /api/coordinators": {200, `{"coordinators":[{"id":"laharl/w9:p1","name":"proj-a","main":true,"handoffs":[],"closed":[],"todos":[],"plans":[]}]}`},
+		"GET /api/coordinators": {200, `{"coordinators":[{"id":"lab/w9:p1","name":"proj-a","main":true,"handoffs":[],"closed":[],"todos":[],"plans":[]}]}`},
 	})
 	if code := run(e, "coordinator", "new", "proj-a"); code != 0 {
 		t.Fatalf("exit %d: %s", code, out)
@@ -145,7 +145,7 @@ func TestCoordinatorNew(t *testing.T) {
 	if strings.Contains(body, `"dir"`) {
 		t.Errorf("a dir was sent: %s", body)
 	}
-	for _, want := range []string{"Started coordinator proj-a (laharl/w9:p1)", "/coordinator/state.md (on laharl; it is the main coordinator", "warning: the coordinator reset hook"} {
+	for _, want := range []string{"Started coordinator proj-a (lab/w9:p1)", "/coordinator/state.md (on lab; it is the main coordinator", "warning: the coordinator reset hook"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}

@@ -401,7 +401,7 @@ of them. The phone only ever talks to the hub.
    with the first that answers used (the hub logs and reports which one):
 
    ```sh
-   COMEBYE_PEERS=laharl=https://laharl-1.tailnet.ts.net|https://100.101.102.103
+   COMEBYE_PEERS=lab=https://lab-1.tailnet.ts.net|https://100.101.102.103
    ```
 
    A MagicDNS name plus the peer's tailnet IP survives a rename; two names
@@ -564,15 +564,15 @@ node that can reach Serve. For the trust model, see
 Each host decides which agent a start uses when nothing is asked for: the launch sheet, `comebye handoff` without `--kind`, a queued plan step. Set it once per host, for example pi on the VMs and the laptop and claude on the desktop:
 
 - In the app: **Peers** (the Fleet menu, or the nav on a desktop) lists every host with its status and version. Open one to see its installed agents and models and to set the **default agent**, the **allowed agents**, and a **model and thinking level per agent**. Save writes the host's own `settings.json`; the hub reaches a peer's through its proxy, so you can edit every host from the hub.
-- From a shell: `comebye settings --host csb-vm`, `comebye settings set --host csb-vm --default-kind pi --allow pi --model pi=anthropic/sonnet --thinking pi=high --login you@example.com`, `comebye peer show csb-vm`.
+- From a shell: `comebye settings --host wk1`, `comebye settings set --host wk1 --default-kind pi --allow pi --model pi=anthropic/sonnet --thinking pi=high --login you@example.com`, `comebye peer show wk1`.
 - At creation, for a host that is rebuilt (a spot worker): `COMEBYE_DEFAULT_KIND=pi` and `COMEBYE_ALLOWED_KINDS=pi` seed the values that `settings.json` does not have.
 
 Order for one start: what the request names, then `settings.json`, then those flags, then the old guess (the kind most running agents use). A request that names another kind than the host's default still starts, with a warning, and the ledger records `kind_source: request`; a kind outside the allowed list is refused with `kind_not_allowed`, whoever asks. Only you change settings (the app, or the CLI with your login); coordinators read them (`comebye settings --host H`) and cannot write, and a tagged worker node reads only its own host's. The settings live on the host that starts the agent, so they follow it when the hub moves, work for peers set with `-peers`, and apply to a peer used without a hub. A peer on an older version has none: the Peers screen says to upgrade it, and its starts keep the old guess. A peer that is down cannot be edited until it is back.
 
 ### Re-pointing a peer after a Tailscale rename
 
-When a host re-registers in the tailnet it gets a new name (`laharl` ->
-`laharl-1`) and `tailscale serve` keeps serving under its **old** config:
+When a host re-registers in the tailnet it gets a new name (`lab` ->
+`lab-1`) and `tailscale serve` keeps serving under its **old** config:
 the hub then sees either `dns` (the old name is gone) or `tls` (Serve
 answers TLS with an internal error alert because its config names a host
 that no longer exists). Nothing on the hub needs to change for the second

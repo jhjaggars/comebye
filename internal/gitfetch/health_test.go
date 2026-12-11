@@ -28,7 +28,7 @@ func TestABrokenRemoteRefIsReportedAndCleared(t *testing.T) {
 	changes := 0
 	h := &Health{Logf: logf, OnChange: func() { changes++ }}
 	f := &Fetcher{Wait: 30 * time.Second, Timeout: 30 * time.Second, LogEvery: 24 * time.Hour, Health: h}
-	// What git printed for laharl's OpenShell, where the ref pointed at a commit
+	// What git printed for lab's OpenShell, where the ref pointed at a commit
 	// the store never got. (Over a local path git takes such a ref as up to date
 	// and does not fail, so the fetch here is a stand-in with git's own words.)
 	fakeGit(t, `echo "fatal: missing object a0b27ba6df8f61c2715e78feda483ea2867894a0 for refs/remotes/origin/pull-request/4789" >&2; exit 128`)

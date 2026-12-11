@@ -61,7 +61,7 @@ const range = (a, b) => Array.from({ length: Math.max(0, b - a + 1) }, (_, i) =>
 
 const hub = path.join(out, "hub"), peer = path.join(out, "peer");
 const HOME = os.homedir(); // the hub is this machine, so "home" sessions are in its real home directory
-// the coordinator: every day, big contexts (laharl in the fixtures runs in ~/code/comebye)
+// the coordinator: every day, big contexts (lab in the fixtures runs in ~/code/comebye)
 for (const d of range(0, days - 1)) {
   claudeSession(hub, "-home-u-code-comebye", `c0000000-0000-4000-8000-${String(d).padStart(12, "0")}`, "/home/u/code/comebye", "main", "claude-opus-5-5", { days: [d], perDay: 14, span: 14, ctx: 190000, write: 0.03, out: 700 });
 }

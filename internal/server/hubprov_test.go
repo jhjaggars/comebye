@@ -98,8 +98,8 @@ func TestHubShowsAHerdrlessProvisionerAsHostingNoAgents(t *testing.T) {
 	}
 }
 
-// twoProvisionerHub: "prov" is laharl's (aws, demo1 stopped), "kube" the
-// in-cluster one (kubevirt, kv1 stopped); the default is laharl's.
+// twoProvisionerHub: "prov" is lab's (aws, demo1 stopped), "kube" the
+// in-cluster one (kubevirt, kv1 stopped); the default is lab's.
 func twoProvisionerHub(t *testing.T) (s *Server, awsW, kvW *fakeWorkerDir, hdr map[string]string, kube *provPeer) {
 	t.Helper()
 	s, _, awsW, hdr, _ = stoppedHubW(t, nil)
@@ -145,7 +145,7 @@ func TestStartPicksTheProvisionerThatOwnsTheHost(t *testing.T) {
 	}
 	waitUntil(t, "kv1 start ran", func() bool { return kvW.runs("start kv1") == 1 })
 	if awsW.runs("start") != 0 {
-		t.Errorf("laharl's tool was asked: %v", awsW.argv())
+		t.Errorf("lab's tool was asked: %v", awsW.argv())
 	}
 	if kube.asked("/api/provisioner/host/start") != 1 {
 		t.Errorf("kube asked %d times", kube.asked("/api/provisioner/host/start"))
@@ -156,15 +156,15 @@ func TestStartPicksTheProvisionerThatOwnsTheHost(t *testing.T) {
 		t.Errorf("start of demo1 via kube = %d %s", rec.Code, rec.Body)
 	}
 	if kvW.runs("start demo1") != 0 {
-		t.Errorf("kube was told to start laharl's host: %v", kvW.argv())
+		t.Errorf("kube was told to start lab's host: %v", kvW.argv())
 	}
 }
 
-// Laharl is the default provisioner and is gone: nothing blocks the in-cluster
+// Lab is the default provisioner and is gone: nothing blocks the in-cluster
 // one. Its stopped worker is found, offered, started, and the wake goes up.
-func TestWakeThroughTheInClusterPeerWithLaharlAbsent(t *testing.T) {
+func TestWakeThroughTheInClusterPeerWithLabAbsent(t *testing.T) {
 	s, _, kvW, hdr, _ := twoProvisionerHub(t)
-	// laharl goes away: its peer is removed (the default stays named)
+	// lab goes away: its peer is removed (the default stays named)
 	if rec := do(s, "DELETE", "/api/peers/prov", userHdr, ""); rec.Code >= 300 {
 		t.Fatalf("remove prov = %d %s", rec.Code, rec.Body)
 	}

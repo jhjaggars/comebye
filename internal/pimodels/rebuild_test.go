@@ -194,8 +194,8 @@ func TestRebuildGolden(t *testing.T) {
 	// What provisioning writes today (tools/worker piConfigFiles), merged
 	// into a file that also has a hand-added provider.
 	provisioned := `{"providers":{"local":{"baseUrl":"http://local.invalid:11434/v1","api":"openai-completions","apiKey":"none","models":[{"id":"qwen3:8b","contextWindow":32768}]},` +
-		`"homelab-enmaas":{"baseUrl":"https://gateway.invalid/v1","api":"openai-completions","models":[{"id":"glm-5-3"},{"id":"old-model","name":"Old","reasoning":true,"contextWindow":131072}]}}}`
-	settings := `{"defaultProvider":"homelab-enmaas","defaultModel":"glm-5-3","defaultThinkingLevel":"medium"}`
+		`"homelab-gateway":{"baseUrl":"https://gateway.invalid/v1","api":"openai-completions","models":[{"id":"glm-5-3"},{"id":"old-model","name":"Old","reasoning":true,"contextWindow":131072}]}}}`
+	settings := `{"defaultProvider":"homelab-gateway","defaultModel":"glm-5-3","defaultThinkingLevel":"medium"}`
 	cases := []struct {
 		name    string
 		allowed []string
@@ -205,7 +205,7 @@ func TestRebuildGolden(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			out, res, err := Rebuild([]byte(provisioned), []byte(settings), "homelab-enmaas", tc.allowed)
+			out, res, err := Rebuild([]byte(provisioned), []byte(settings), "homelab-gateway", tc.allowed)
 			if err != nil || !res.Changed {
 				t.Fatalf("%+v %v", res, err)
 			}
@@ -223,7 +223,7 @@ func TestRebuildGolden(t *testing.T) {
 				t.Errorf("%s differs (run go test -update to rewrite):\n%s", path, out)
 			}
 			// Rebuilding the result again changes nothing.
-			if again, res2, err := Rebuild(out, []byte(settings), "homelab-enmaas", tc.allowed); err != nil || res2.Changed || again != nil {
+			if again, res2, err := Rebuild(out, []byte(settings), "homelab-gateway", tc.allowed); err != nil || res2.Changed || again != nil {
 				t.Errorf("second rebuild: %+v %v", res2, err)
 			}
 		})

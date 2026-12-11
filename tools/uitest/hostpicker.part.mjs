@@ -1,5 +1,5 @@
 // Left nav, slice 2: the host chips are one host picker (issue #30).
-// A button names the selection ("All hosts", "laharl + mac", "3 hosts") and opens a checklist (a bottom sheet on a phone).
+// A button names the selection ("All hosts", "lab + mac", "3 hosts") and opens a checklist (a bottom sheet on a phone).
 // With 5, 8 and 14 hosts the control never overflows; two hosts show only their agents plus every blocked one, with a
 // "+N outside this filter" note; the old single stored value still reads and the new value is an array; h, the arrows,
 // Space, Enter and Esc work and focus returns to the button; the sheet traps focus and closes on a swipe down; a down
@@ -22,7 +22,7 @@ async function check(name, fn) {
   catch (e) { results.push(false); console.log("FAIL " + name + "\n     " + String(e.message).split("\n").join("\n     ")); }
 }
 
-const NAMES = ["laharl", "mac", "jjaggars-kubevirt", "comebye-hub", "gpu-box", "build-farm-eu-west-2", "pi-zero", "nas", "edge-1", "edge-2", "edge-3", "edge-4", "edge-5", "edge-6"];
+const NAMES = ["lab", "mac", "hub-vm", "comebye-hub", "gpu-box", "build-farm-eu-west-2", "pi-zero", "nas", "edge-1", "edge-2", "edge-3", "edge-4", "edge-5", "edge-6"];
 // n hosts, 4 agents each (the first agent on hosts 3 and 4 is blocked); host 5 is down; host 2 runs another version.
 function fleet(n) {
   const now = new Date().toISOString();
@@ -88,35 +88,35 @@ for (const dark of [false, true]) {
       await page.click("#hp-btn");
       const rows = await page.locator("#hp-list .hp-row[data-host]:not([data-host=''])").evaluateAll((els) => els.map((e) => ({ h: e.dataset.host, dis: e.disabled, need: !!e.querySelector(".hp-need:not(.off)"), ver: e.querySelector(".ver")?.textContent || "", n: e.querySelector(".n").textContent })));
       const by = Object.fromEntries(rows.map((r) => [r.h, r]));
-      if (!by["jjaggars-kubevirt"].need || !by["comebye-hub"].need || by.laharl.need) throw new Error("need dots " + JSON.stringify(rows));
-      if (by.mac.ver !== "v1.1.0" || by.laharl.ver) throw new Error("version badges " + JSON.stringify(rows));
+      if (!by["hub-vm"].need || !by["comebye-hub"].need || by.lab.need) throw new Error("need dots " + JSON.stringify(rows));
+      if (by.mac.ver !== "v1.1.0" || by.lab.ver) throw new Error("version badges " + JSON.stringify(rows));
       if (!by["gpu-box"].dis || !/^down 2h$/.test(by["gpu-box"].n)) throw new Error("gpu-box " + JSON.stringify(by["gpu-box"]));
-      if (by.laharl.n !== "4" || by.laharl.dis) throw new Error("laharl " + JSON.stringify(by.laharl));
+      if (by.lab.n !== "4" || by.lab.dis) throw new Error("lab " + JSON.stringify(by.lab));
       await page.locator('#hp-list .hp-row[data-host="gpu-box"]').click({ force: true });
       if (await stored(page) !== null && JSON.parse(await stored(page)).includes("gpu-box")) throw new Error("a down host was picked");
       if (await page.locator('#hp-list .hp-row[data-host="gpu-box"][aria-checked="true"]').count()) throw new Error("down host shows checked");
     } finally { await browser.close(); }
   });
 
-  await check(`${scheme} @1280: two hosts: the button says "laharl + mac", only their agents and the blocked ones show, "+2 outside this filter"; stored as an array`, async () => {
+  await check(`${scheme} @1280: two hosts: the button says "lab + mac", only their agents and the blocked ones show, "+2 outside this filter"; stored as an array`, async () => {
     const { browser, page } = await open(1280, dark, 5);
     try {
       if (await label(page) !== "All hosts") throw new Error("label " + await label(page));
       await page.click("#hp-btn");
-      await page.click('#hp-list .hp-row[data-host="laharl"]');
+      await page.click('#hp-list .hp-row[data-host="lab"]');
       await page.click('#hp-list .hp-row[data-host="mac"]');
       const ids = await shown(page);
       const hosts = new Set(ids.map((i) => i.split("/")[0]));
-      if ([...hosts].sort().join() !== "comebye-hub,jjaggars-kubevirt,laharl,mac") throw new Error("hosts shown: " + [...hosts]);
-      const other = await page.evaluate(() => state.agents.filter((a) => !["laharl", "mac"].includes(a.host)));
+      if ([...hosts].sort().join() !== "comebye-hub,hub-vm,lab,mac") throw new Error("hosts shown: " + [...hosts]);
+      const other = await page.evaluate(() => state.agents.filter((a) => !["lab", "mac"].includes(a.host)));
       for (const a of other) if ((a.agent_status === "blocked") !== ids.includes(a.id)) throw new Error(`${a.id} (${a.agent_status}) shown=${ids.includes(a.id)}: only blocked agents ignore the filter`);
       if (ids.length !== 8 + 2) throw new Error(ids.length + " rows, want 10");
-      if (await label(page) !== "laharl + mac") throw new Error("label " + await label(page));
+      if (await label(page) !== "lab + mac") throw new Error("label " + await label(page));
       if (!await page.locator("#hp-btn[data-narrow]").count()) throw new Error("the button does not show it narrows");
       const note = (await page.locator("#host-filter .hp-out").innerText()).trim();
       if (note !== "+2 outside this filter") throw new Error("note " + JSON.stringify(note));
-      if (stored(page) && JSON.stringify(JSON.parse(await stored(page))) !== '["laharl","mac"]') throw new Error("stored " + await stored(page));
-      await page.click('#hp-list .hp-row[data-host="jjaggars-kubevirt"]');
+      if (stored(page) && JSON.stringify(JSON.parse(await stored(page))) !== '["lab","mac"]') throw new Error("stored " + await stored(page));
+      await page.click('#hp-list .hp-row[data-host="hub-vm"]');
       if (await label(page) !== "3 hosts") throw new Error("label " + await label(page));
       await page.click('#hp-list .hp-row[data-host=""]');
       if (await label(page) !== "All hosts" || (await shown(page)).length !== 20) throw new Error("clear: " + await label(page) + ", " + (await shown(page)).length + " rows");
@@ -127,7 +127,7 @@ for (const dark of [false, true]) {
   });
 
   await check(`${scheme}: the old single stored value still works (a name, "all", garbage) and a reload keeps an array`, async () => {
-    for (const [st, want, shownHosts] of [["mac", "mac", "comebye-hub,jjaggars-kubevirt,mac"], ["all", "All hosts", null], ["nowhere", "All hosts", null], ['["laharl","gone","mac"]', "laharl + mac", "comebye-hub,jjaggars-kubevirt,laharl,mac"], ["[not json", "All hosts", null]]) {
+    for (const [st, want, shownHosts] of [["mac", "mac", "comebye-hub,hub-vm,mac"], ["all", "All hosts", null], ["nowhere", "All hosts", null], ['["lab","gone","mac"]', "lab + mac", "comebye-hub,hub-vm,lab,mac"], ["[not json", "All hosts", null]]) {
       const { browser, page } = await open(1280, dark, 5, st);
       try {
         if (await label(page) !== want) throw new Error(`${JSON.stringify(st)}: label ${await label(page)}, want ${want}`);
@@ -136,11 +136,11 @@ for (const dark of [false, true]) {
     }
     const { browser, page } = await open(1280, dark, 5, "mac");
     try {
-      await page.click("#hp-btn"); await page.click('#hp-list .hp-row[data-host="laharl"]');
-      if (await stored(page) !== '["mac","laharl"]') throw new Error("stored " + await stored(page));
+      await page.click("#hp-btn"); await page.click('#hp-list .hp-row[data-host="lab"]');
+      if (await stored(page) !== '["mac","lab"]') throw new Error("stored " + await stored(page));
       await page.keyboard.press("Escape");
       const re = await page.evaluate(() => { state.hostFilter = null; return hostSel(); });
-      if (re.join() !== "mac,laharl") throw new Error("reload " + re);
+      if (re.join() !== "mac,lab") throw new Error("reload " + re);
     } finally { await browser.close(); }
   });
 
@@ -235,8 +235,8 @@ for (const dark of [false, true]) {
     const { browser, page } = await open(390, dark, 5);
     try {
       await page.click("#hp-btn"); await idle(page);
-      await page.tap('#hp-list .hp-row[data-host="laharl"]'); await page.tap('#hp-list .hp-row[data-host="mac"]');
-      if (await label(page) !== "laharl + mac") throw new Error("label " + await label(page));
+      await page.tap('#hp-list .hp-row[data-host="lab"]'); await page.tap('#hp-list .hp-row[data-host="mac"]');
+      if (await label(page) !== "lab + mac") throw new Error("label " + await label(page));
       if (!(await page.locator("#hp-pop").isVisible())) throw new Error("the sheet closed on a pick");
       await page.keyboard.press("Escape");
       await page.screenshot({ path: `${out}/hostpicker-phone-two-${scheme}.png` });
@@ -269,7 +269,7 @@ for (const t of ALL) {
       await page.goto(base + "/", { waitUntil: "load" });
       await page.waitForSelector("#agents .agent");
       const f = fleet(8);
-      await page.evaluate(([f]) => { try { localStorage.setItem("herdr-host-filter", '["laharl","mac"]'); } catch {} state.hostFilter = null; state.hosts = f.hosts; setAgents(f); window.setAgents = () => {}; renderList(); }, [f]);
+      await page.evaluate(([f]) => { try { localStorage.setItem("herdr-host-filter", '["lab","mac"]'); } catch {} state.hostFilter = null; state.hosts = f.hosts; setAgents(f); window.setAgents = () => {}; renderList(); }, [f]);
       const read = () => page.evaluate(() => {
         const cs = (e) => getComputedStyle(typeof e === "string" ? document.querySelector(e) : e);
         const row = document.querySelector('#hp-list .hp-row[aria-checked="true"]:not(.hp-all)');

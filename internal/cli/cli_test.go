@@ -79,19 +79,19 @@ func (f *fakeComebye) find(method, path string) *recorded {
 }
 
 const agentsJSON = `{"agents":[
- {"id":"laharl/w1:p1","host":"laharl","pane_id":"w1:p1","name":"coordinator","agent":"claude","agent_status":"idle","cwd":"/home/u"},
- {"id":"laharl/w2:p1","host":"laharl","pane_id":"w2:p1","name":"home","agent":"pi","agent_status":"working","cwd":"/home/u/code/proj","worktree":{"repo":"proj","checkout":"/home/u/code/proj","linked":false,"branch":"main"}},
- {"id":"laharl/w3:p1","host":"laharl","pane_id":"w3:p1","name":"fix-a","agent":"pi","agent_status":"idle","cwd":"/home/u/.worktrees/proj/fix-a"},
+ {"id":"lab/w1:p1","host":"lab","pane_id":"w1:p1","name":"coordinator","agent":"claude","agent_status":"idle","cwd":"/home/u"},
+ {"id":"lab/w2:p1","host":"lab","pane_id":"w2:p1","name":"home","agent":"pi","agent_status":"working","cwd":"/home/u/code/proj","worktree":{"repo":"proj","checkout":"/home/u/code/proj","linked":false,"branch":"main"}},
+ {"id":"lab/w3:p1","host":"lab","pane_id":"w3:p1","name":"fix-a","agent":"pi","agent_status":"idle","cwd":"/home/u/.worktrees/proj/fix-a"},
  {"id":"kube/w3:p1","host":"kube","pane_id":"w3:p1","name":"fix-a","agent":"claude","agent_status":"blocked","cwd":"/home/k/code/other"},
  {"id":"kube/w5:p2","host":"kube","pane_id":"w5:p2","name":"solo","agent":"codex","agent_status":"idle","cwd":"/home/k/code/other"}
-],"hosts":[{"name":"laharl","local":true,"status":"ok"},{"name":"kube","status":"ok"},{"name":"bee","status":"down","class":"dns","since":"2026-10-22T06:00:00Z","error":"cannot resolve bee.tailnet.ts.net (no such host); the peer may have been renamed in the tailnet or left it - update the hub's -peers"}]}`
+],"hosts":[{"name":"lab","local":true,"status":"ok"},{"name":"kube","status":"ok"},{"name":"gateway","status":"down","class":"dns","since":"2026-10-22T06:00:00Z","error":"cannot resolve gateway.tailnet.ts.net (no such host); the peer may have been renamed in the tailnet or left it - update the hub's -peers"}]}`
 
 const ledgerJSON = `{"entries":[
- {"id":"h1","host":"laharl","repo":"/home/u/code/proj","repo_name":"proj","branch":"fix/a","base":"main","model":"homelab/fast","thinking":"high","agent_id":"laharl/w3:p1","pane_id":"w3:p1","agent_name":"fix-a","worktree":"/home/u/.worktrees/proj/fix-a","status":"finished","final_report":"## Summary\nFixed A.","live":{"present":true,"agent_status":"idle"},"candidate":true},
+ {"id":"h1","host":"lab","repo":"/home/u/code/proj","repo_name":"proj","branch":"fix/a","base":"main","model":"homelab/fast","thinking":"high","agent_id":"lab/w3:p1","pane_id":"w3:p1","agent_name":"fix-a","worktree":"/home/u/.worktrees/proj/fix-a","status":"finished","final_report":"## Summary\nFixed A.","live":{"present":true,"agent_status":"idle"},"candidate":true},
  {"id":"h2","host":"kube","repo":"/home/k/code/other","repo_name":"other","branch":"feat/b","agent_id":"kube/w9:p9","agent_name":"feat-b","status":"running","live":{"present":false}},
  {"id":"h3","host":"kube","repo":"/home/k/code/other","repo_name":"other","branch":"feat/c","status":"failed","error":"bad_base: no such base"}
 ],"marks":[{"agent_id":"kube/w5:p2","name":"solo","by":"me","reason":"stale","at":"2026-10-22T08:00:00Z"}],
-"roles":{"laharl/w1:p1":{"role":"coordinator","name":"coordinator","at":"2026-10-22T08:00:00Z"}}}`
+"roles":{"lab/w1:p1":{"role":"coordinator","name":"coordinator","at":"2026-10-22T08:00:00Z"}}}`
 
 func newFake(t *testing.T) (*fakeComebye, *Env, *bytes.Buffer, *bytes.Buffer) {
 	t.Helper()
@@ -105,7 +105,7 @@ func newFake(t *testing.T) (*fakeComebye, *Env, *bytes.Buffer, *bytes.Buffer) {
 	}
 	f := &fakeComebye{t: t, token: tok, answers: map[string]answer{
 		"GET /api/agents": {body: agentsJSON},
-		"GET /api/whoami": {body: `{"host":"laharl","role":"agent","agent":"laharl/w1:p1","by":"coordinator (laharl/w1:p1)","hub":"self","ledger":true}`},
+		"GET /api/whoami": {body: `{"host":"lab","role":"agent","agent":"lab/w1:p1","by":"coordinator (lab/w1:p1)","hub":"self","ledger":true}`},
 		"GET /api/ledger": {body: ledgerJSON},
 	}}
 	srv := httptest.NewServer(f)
@@ -115,7 +115,7 @@ func newFake(t *testing.T) (*fakeComebye, *Env, *bytes.Buffer, *bytes.Buffer) {
 	e := &Env{
 		Stdout: &out, Stderr: &errb, Stdin: strings.NewReader(""),
 		Getenv:   func(k string) string { return env[k] },
-		Hostname: func() (string, error) { return "laharl.local", nil },
+		Hostname: func() (string, error) { return "lab.local", nil },
 		Now:      func() time.Time { return time.Date(2026, 10, 22, 9, 0, 0, 0, time.UTC) },
 	}
 	return f, e, &out, &errb
@@ -154,7 +154,7 @@ func TestUsageAndExitCodes(t *testing.T) {
 		t.Fatalf("help: %s", out)
 	}
 	for _, args := range [][]string{
-		{"read"}, {"read", "a", "b"}, {"read", "x", "--lines", "0"}, {"mark", "home"}, {"handoff", "--host", "laharl"},
+		{"read"}, {"read", "a", "b"}, {"read", "x", "--lines", "0"}, {"mark", "home"}, {"handoff", "--host", "lab"},
 		{"handoff", "--host", "h", "--repo", "rel", "--branch", "b", "--brief", "-"}, {"prompt", "home"},
 		{"brief"}, {"brief", "frob"}, {"playbook", "--harness", "emacs"}, {"presets"}, {"agents", "extra"}, {"nosuch"},
 	} {
@@ -179,12 +179,12 @@ func TestResolve(t *testing.T) {
 		t.Fatal(err)
 	}
 	for arg, want := range map[string]string{
-		"kube/w5:p2":   "kube/w5:p2",   // host-qualified
-		"laharl/w1:p1": "laharl/w1:p1", //
-		"w2:p1":        "laharl/w2:p1", // bare pane: the local host
-		"w3:p1":        "laharl/w3:p1", // the local one, though kube has one too
-		"solo":         "kube/w5:p2",   // a unique name on another host
-		"home":         "laharl/w2:p1",
+		"kube/w5:p2":   "kube/w5:p2", // host-qualified
+		"lab/w1:p1":    "lab/w1:p1",  //
+		"w2:p1":        "lab/w2:p1",  // bare pane: the local host
+		"w3:p1":        "lab/w3:p1",  // the local one, though kube has one too
+		"solo":         "kube/w5:p2", // a unique name on another host
+		"home":         "lab/w2:p1",
 		"kube/gone:p1": "kube/gone:p1", // not running: passed through
 	} {
 		got, err := c.resolve(arg)
@@ -196,7 +196,7 @@ func TestResolve(t *testing.T) {
 		}
 	}
 	if _, err := c.resolve("fix-a"); err == nil || !strings.Contains(err.Error(), "ambiguous") ||
-		!strings.Contains(err.Error(), "laharl/w3:p1") || !strings.Contains(err.Error(), "kube/w3:p1") {
+		!strings.Contains(err.Error(), "lab/w3:p1") || !strings.Contains(err.Error(), "kube/w3:p1") {
 		t.Errorf("ambiguous name: %v", err)
 	}
 	if _, err := c.resolve("w5:p2"); err == nil || !strings.Contains(err.Error(), "did you mean kube/w5:p2") {
@@ -217,17 +217,17 @@ func TestAgentsCommand(t *testing.T) {
 	}
 	s := out.String()
 	lines := strings.Split(strings.TrimSpace(s), "\n")
-	if !strings.HasPrefix(lines[0], "AGENT") || !strings.HasPrefix(lines[1], "laharl/w1:p1") ||
+	if !strings.HasPrefix(lines[0], "AGENT") || !strings.HasPrefix(lines[1], "lab/w1:p1") ||
 		!strings.Contains(lines[1], "coordinator (you)") {
 		t.Fatalf("coordinator first, marked as you:\n%s", s)
 	}
-	for _, want := range []string{"proj", "fix-a", "worker (finished)", "home", "main", "peer bee unreachable: dns (since 3h ago): cannot resolve bee.tailnet.ts.net", "its agents are not listed"} {
+	for _, want := range []string{"proj", "fix-a", "worker (finished)", "home", "main", "peer gateway unreachable: dns (since 3h ago): cannot resolve gateway.tailnet.ts.net", "its agents are not listed"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("agents lacks %q:\n%s", want, s)
 		}
 	}
 	r := f.find("GET", "/api/agents")
-	if r.hdr.Get(headerToken) != f.token || r.hdr.Get(headerAgent) != "w1:p1" || r.hdr.Get(headerAgentHost) != "laharl.local" {
+	if r.hdr.Get(headerToken) != f.token || r.hdr.Get(headerAgent) != "w1:p1" || r.hdr.Get(headerAgentHost) != "lab.local" {
 		t.Fatalf("headers = %v", r.hdr)
 	}
 	out.Reset()
@@ -246,8 +246,8 @@ func TestAgentsLong(t *testing.T) {
 	// Now is 2026-10-22T09:00Z. w2 has run 5h and noted 3h ago; w3 is idle;
 	// kube/w3 has run 30m only; kube/w5 has run 4h and never noted.
 	f.answers["GET /api/ledger"] = answer{body: `{"entries":[
- {"id":"a","agent_id":"laharl/w2:p1","agent_name":"home","branch":"feat/a","status":"running","created_at":"2026-10-22T04:00:00Z","progress":{"text":"running the race tests","at":"2026-10-22T06:00:00Z"}},
- {"id":"b","agent_id":"laharl/w3:p1","agent_name":"fix-a","branch":"fix/a","status":"running","created_at":"2026-10-22T01:00:00Z"},
+ {"id":"a","agent_id":"lab/w2:p1","agent_name":"home","branch":"feat/a","status":"running","created_at":"2026-10-22T04:00:00Z","progress":{"text":"running the race tests","at":"2026-10-22T06:00:00Z"}},
+ {"id":"b","agent_id":"lab/w3:p1","agent_name":"fix-a","branch":"fix/a","status":"running","created_at":"2026-10-22T01:00:00Z"},
  {"id":"c","agent_id":"kube/w3:p1","agent_name":"fix-a","branch":"fix/c","status":"running","created_at":"2026-10-22T08:30:00Z"},
  {"id":"d","agent_id":"kube/w5:p2","agent_name":"solo","branch":"feat/d","status":"running","created_at":"2026-10-22T05:00:00Z"}]}`}
 	f.answers["GET /api/agents"] = answer{body: strings.Replace(agentsJSON, `"id":"kube/w5:p2","host":"kube","pane_id":"w5:p2","name":"solo","agent":"codex","agent_status":"idle"`, `"id":"kube/w5:p2","host":"kube","pane_id":"w5:p2","name":"solo","agent":"codex","agent_status":"working"`, 1)}
@@ -255,12 +255,12 @@ func TestAgentsLong(t *testing.T) {
 		t.Fatalf("exit %d %s", code, errb)
 	}
 	s := out.String()
-	for _, want := range []string{"laharl/w2:p1", "running 5h", "note 3h ago: running the race tests"} {
+	for _, want := range []string{"lab/w2:p1", "running 5h", "note 3h ago: running the race tests"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("--long lacks %q:\n%s", want, s)
 		}
 	}
-	if strings.Contains(s, "kube/w3:p1") || strings.Contains(s, "laharl/w3:p1") {
+	if strings.Contains(s, "kube/w3:p1") || strings.Contains(s, "lab/w3:p1") {
 		t.Errorf("--long lists a short or idle worker:\n%s", s)
 	}
 	out.Reset()
@@ -272,7 +272,7 @@ func TestAgentsLong(t *testing.T) {
 		t.Fatalf("json: %v %s", err, out)
 	}
 	for _, r := range v.Agents {
-		if r.ID == "laharl/w2:p1" && (r.Note != "running the race tests" || r.NoteAgeSec != 3*3600 || r.RunningSec != 5*3600 || r.NoteAt == nil) {
+		if r.ID == "lab/w2:p1" && (r.Note != "running the race tests" || r.NoteAgeSec != 3*3600 || r.RunningSec != 5*3600 || r.NoteAt == nil) {
 			t.Errorf("w2 row = %+v", r)
 		}
 		if r.ID == "kube/w5:p2" && (r.Note != "" || r.NoteAt != nil || r.RunningSec != 4*3600) {
@@ -311,7 +311,7 @@ func TestLedgerAndRead(t *testing.T) {
 	}
 
 	// --report: by agent name, entry id or branch.
-	for _, arg := range []string{"laharl/w3:p1", "h1", "fix/a"} {
+	for _, arg := range []string{"lab/w3:p1", "h1", "fix/a"} {
 		out.Reset()
 		if code := run(e, "read", arg, "--report"); code != 0 || !strings.Contains(out.String(), "Fixed A.") {
 			t.Errorf("report %s: %d %s %s", arg, code, out, errb)
@@ -322,7 +322,7 @@ func TestLedgerAndRead(t *testing.T) {
 		t.Errorf("no report: %d %s", code, errb)
 	}
 
-	f.answers["GET /api/hosts/laharl/agents/w2:p1/transcript"] = answer{body: `{"messages":[
+	f.answers["GET /api/hosts/lab/agents/w2:p1/transcript"] = answer{body: `{"messages":[
 		{"id":"1","kind":"user","text":"do it","time":"2026-10-22T08:00:00Z"},
 		{"id":"2","kind":"tool","tool":"bash","args":"go test ./...","result":"ok  pkg\nmore","ms":1200},
 		{"id":"3","kind":"assistant","text":"Done."}]}`}
@@ -330,10 +330,10 @@ func TestLedgerAndRead(t *testing.T) {
 	if code := run(e, "read", "home", "--lines", "3"); code != 0 {
 		t.Fatalf("read: %d %s", code, errb)
 	}
-	if r := f.find("GET", "/api/hosts/laharl/agents/w2:p1/transcript"); r.query != "limit=3" {
+	if r := f.find("GET", "/api/hosts/lab/agents/w2:p1/transcript"); r.query != "limit=3" {
 		t.Errorf("query %q", r.query)
 	}
-	for _, want := range []string{"home (laharl/w2:p1) · working", "── user", "do it", "· bash go test ./... → ok: ok  pkg", "── assistant", "Done."} {
+	for _, want := range []string{"home (lab/w2:p1) · working", "── user", "do it", "· bash go test ./... → ok: ok  pkg", "── assistant", "Done."} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("read lacks %q:\n%s", want, out)
 		}
@@ -424,7 +424,7 @@ func TestPromptMarkBrief(t *testing.T) {
 		t.Fatalf("last request %q", last)
 	}
 
-	f.answers["POST /api/sweep"] = answer{body: `{"dry_run":true,"ready":[{"id":"laharl/w3:p1","name":"fix","branch":"fix/a","reason":"Sweep: clean"}],"needs_look":[{"id":"laharl/w4:p1","name":"feat","branch":"feat/b","reason":"pushed but not merged"}],"delivered":[{"id":"laharl/w5:p1","name":"res","branch":"research/x","reason":"work delivered in the report; branch has 2 local commits (on no remote)"}],"gone":[{"id":"arch1/w1:p1","name":"smoke","branch":"smoke/x","reason":"host arch1 is not in this hub's fleet any more","ad_hoc":true}],"skipped":[]}`}
+	f.answers["POST /api/sweep"] = answer{body: `{"dry_run":true,"ready":[{"id":"lab/w3:p1","name":"fix","branch":"fix/a","reason":"Sweep: clean"}],"needs_look":[{"id":"lab/w4:p1","name":"feat","branch":"feat/b","reason":"pushed but not merged"}],"delivered":[{"id":"lab/w5:p1","name":"res","branch":"research/x","reason":"work delivered in the report; branch has 2 local commits (on no remote)"}],"gone":[{"id":"arch1/w1:p1","name":"smoke","branch":"smoke/x","reason":"host arch1 is not in this hub's fleet any more","ad_hoc":true}],"skipped":[]}`}
 	out.Reset()
 	if code := run(e, "sweep", "--dry-run"); code != 0 || !strings.Contains(out.String(), "Work delivered in the report; branch has local commits (not marked; mark with --mark-delivered) (1)") || !strings.Contains(out.String(), "Gone: nothing left to lose or check (would mark) (1)") || !strings.Contains(out.String(), "(no handoff)") || !strings.Contains(out.String(), "Would mark ready to remove (dry run) (1)") || !strings.Contains(out.String(), "pushed but not merged") || strings.Contains(out.String(), "confirms removal") {
 		t.Fatalf("sweep --dry-run: %d %s %s", code, out, errb)
@@ -444,19 +444,19 @@ func TestPromptMarkBrief(t *testing.T) {
 	if code := run(e, "mark", "w2:p1", "--reason", "merged"); code != 0 {
 		t.Fatalf("mark: %d %s", code, errb)
 	}
-	if b := f.find("POST", "/api/marks").body; b != `{"agent_id":"laharl/w2:p1","discard":false,"no_ask":false,"reason":"merged"}` {
+	if b := f.find("POST", "/api/marks").body; b != `{"agent_id":"lab/w2:p1","discard":false,"no_ask":false,"reason":"merged"}` {
 		t.Fatalf("mark body %s", b)
 	}
 	out.Reset()
 	if code := run(e, "mark", "w2:p1", "--reason", "superseded", "--discard"); code != 0 || !strings.Contains(out.String(), "Proposed discarding home") {
 		t.Fatalf("mark --discard: %d %s %s", code, out, errb)
 	}
-	if b := f.find("POST", "/api/marks").body; b != `{"agent_id":"laharl/w2:p1","discard":true,"no_ask":false,"reason":"superseded"}` {
+	if b := f.find("POST", "/api/marks").body; b != `{"agent_id":"lab/w2:p1","discard":true,"no_ask":false,"reason":"superseded"}` {
 		t.Fatalf("discard body %s", b)
 	}
 	f.answers["POST /api/marks/clear"] = answer{body: `{"cleared":true}`}
 	out.Reset()
-	if code := run(e, "unmark", "laharl/w2:p1"); code != 0 || !strings.Contains(out.String(), "Unmarked home") {
+	if code := run(e, "unmark", "lab/w2:p1"); code != 0 || !strings.Contains(out.String(), "Unmarked home") {
 		t.Fatalf("unmark: %d %s", code, out)
 	}
 	// The server's refusals reach the user.
@@ -491,7 +491,7 @@ func TestPlaybookPresetsWhoami(t *testing.T) {
 		t.Errorf("presets pi: %d", code)
 	}
 	out.Reset()
-	if code := run(e, "whoami"); code != 0 || !strings.Contains(out.String(), "You are coordinator (laharl/w1:p1), with the agent role, on host laharl") ||
+	if code := run(e, "whoami"); code != 0 || !strings.Contains(out.String(), "You are coordinator (lab/w1:p1), with the agent role, on host lab") ||
 		!strings.Contains(out.String(), "is the hub") {
 		t.Errorf("whoami: %d %s", code, out)
 	}
@@ -797,16 +797,16 @@ func TestPlan(t *testing.T) {
 		t.Fatalf("body %s", b)
 	}
 	f.answers["GET /api/plans/hab"] = answer{body: `{"plan":{"id":"hab","title":"Add foo","size":2,"state":"partial","done":1,"members":[
-		{"id":"h1","host":"laharl","repo_name":"code","branch":"feat/foo","status":"finished","outcome":"ok","reported":true},
+		{"id":"h1","host":"lab","repo_name":"code","branch":"feat/foo","status":"finished","outcome":"ok","reported":true},
 		{"id":"h2","host":"kube","repo_name":"infra","branch":"feat/cfg","status":"failed","outcome":"failed"}]}}`}
 	out.Reset()
 	if code := run(e, "plan", "show", "hab"); code != 0 || !strings.Contains(out.String(), "hab  partial  Add foo  1 of 2 finished (2 handed off)") ||
 		!strings.Contains(out.String(), "h2  failed  infra/feat/cfg on kube: failed (no report yet)") {
 		t.Fatalf("show: %d %s %s", code, out, errb)
 	}
-	f.answers["POST /api/handoffs"] = answer{body: `{"entry":{"id":"h1","branch":"feat/foo","host":"laharl","status":"running"}}`}
+	f.answers["POST /api/handoffs"] = answer{body: `{"entry":{"id":"h1","branch":"feat/foo","host":"lab","status":"running"}}`}
 	e.Stdin = strings.NewReader("brief")
-	if code := run(e, "handoff", "--host", "laharl", "--repo", "/r", "--branch", "feat/foo", "--brief", "-", "--plan", "hab"); code != 0 {
+	if code := run(e, "handoff", "--host", "lab", "--repo", "/r", "--branch", "feat/foo", "--brief", "-", "--plan", "hab"); code != 0 {
 		t.Fatalf("handoff: %d %s", code, errb)
 	}
 	if b := f.find("POST", "/api/handoffs").body; !strings.Contains(b, `"plan":"hab"`) {
@@ -817,21 +817,21 @@ func TestPlan(t *testing.T) {
 func TestHandoffAfterReleaseCancel(t *testing.T) {
 	f, e, out, errb := newFake(t)
 	e.Stdin = strings.NewReader("brief")
-	if code := run(e, "handoff", "--host", "laharl", "--repo", "/r", "--branch", "feat/b", "--brief", "-", "--after", "h1"); code != 2 || !strings.Contains(errb.String(), "--after needs --plan") {
+	if code := run(e, "handoff", "--host", "lab", "--repo", "/r", "--branch", "feat/b", "--brief", "-", "--after", "h1"); code != 2 || !strings.Contains(errb.String(), "--after needs --plan") {
 		t.Fatalf("after without plan: %d %s", code, errb)
 	}
-	f.answers["POST /api/handoffs"] = answer{body: `{"queued":true,"entry":{"id":"h3","branch":"feat/b","host":"laharl","status":"waiting","after":["h1","h2"]}}`}
+	f.answers["POST /api/handoffs"] = answer{body: `{"queued":true,"entry":{"id":"h3","branch":"feat/b","host":"lab","status":"waiting","after":["h1","h2"]}}`}
 	e.Stdin = strings.NewReader("brief")
-	if code := run(e, "handoff", "--host", "laharl", "--repo", "/r", "--branch", "feat/b", "--brief", "-", "--plan", "hab", "--after", "h1,research/x", "--after", "h2"); code != 0 ||
-		!strings.Contains(out.String(), "Queued feat/b on laharl (h3): it starts when h1, h2 has reported") {
+	if code := run(e, "handoff", "--host", "lab", "--repo", "/r", "--branch", "feat/b", "--brief", "-", "--plan", "hab", "--after", "h1,research/x", "--after", "h2"); code != 0 ||
+		!strings.Contains(out.String(), "Queued feat/b on lab (h3): it starts when h1, h2 has reported") {
 		t.Fatalf("queue: %d %s %s", code, out, errb)
 	}
 	if b := f.find("POST", "/api/handoffs").body; !strings.Contains(b, `"after":["h1","research/x","h2"]`) || !strings.Contains(b, `"plan":"hab"`) {
 		t.Fatalf("body %s", b)
 	}
-	f.answers["POST /api/handoffs/h3/release"] = answer{body: `{"entry":{"id":"h3","branch":"feat/b","host":"laharl","agent_name":"feat-b","agent_id":"laharl/w4:p1"}}`}
+	f.answers["POST /api/handoffs/h3/release"] = answer{body: `{"entry":{"id":"h3","branch":"feat/b","host":"lab","agent_name":"feat-b","agent_id":"lab/w4:p1"}}`}
 	out.Reset()
-	if code := run(e, "release", "h3"); code != 0 || !strings.Contains(out.String(), "Started feat/b on laharl (feat-b, laharl/w4:p1)") {
+	if code := run(e, "release", "h3"); code != 0 || !strings.Contains(out.String(), "Started feat/b on lab (feat-b, lab/w4:p1)") {
 		t.Fatalf("release: %d %s %s", code, out, errb)
 	}
 	f.answers["POST /api/handoffs/h3/cancel"] = answer{body: `{"entry":{"id":"h3","branch":"feat/b"}}`}
@@ -883,7 +883,7 @@ func TestPromptQueueAndQueueCommand(t *testing.T) {
 		t.Fatalf("self queue: %d %s", code, errb)
 	}
 
-	f.answers["GET /api/queue"] = answer{body: `{"queue":[{"id":"q1","agent_id":"laharl/w5:p2","name":"solo","from":"coordinator","at":"2026-10-26T12:00:00Z","state":"pending","text":"please\nrebase"}]}`}
+	f.answers["GET /api/queue"] = answer{body: `{"queue":[{"id":"q1","agent_id":"lab/w5:p2","name":"solo","from":"coordinator","at":"2026-10-26T12:00:00Z","state":"pending","text":"please\nrebase"}]}`}
 	out.Reset()
 	if code := run(e, "queue", "solo"); code != 0 || !strings.Contains(out.String(), "q1") || !strings.Contains(out.String(), "please rebase") {
 		t.Fatalf("queue: %d %s %s", code, out, errb)
@@ -900,8 +900,8 @@ func TestPromptQueueAndQueueCommand(t *testing.T) {
 
 func TestModelColumnsAndInspect(t *testing.T) {
 	f, e, out, _ := newFake(t)
-	f.answers["GET /api/inspect"] = answer{body: `{"agent_id":"laharl/w3:p1","host":"laharl","name":"fix-a","status":"idle","model":"homelab/fast","thinking":"high","checks":{"path":"/home/u/.worktrees/proj/fix-a","exists":true,"branch":"fix/a"}}`}
-	for _, args := range [][]string{{"agents"}, {"ledger"}, {"inspect", "laharl/w3:p1"}} {
+	f.answers["GET /api/inspect"] = answer{body: `{"agent_id":"lab/w3:p1","host":"lab","name":"fix-a","status":"idle","model":"homelab/fast","thinking":"high","checks":{"path":"/home/u/.worktrees/proj/fix-a","exists":true,"branch":"fix/a"}}`}
+	for _, args := range [][]string{{"agents"}, {"ledger"}, {"inspect", "lab/w3:p1"}} {
 		out.Reset()
 		if code := run(e, args...); code != 0 || !strings.Contains(out.String(), "homelab/fast (thinking high)") {
 			t.Errorf("%v: %d\n%s", args, code, out)
@@ -956,9 +956,9 @@ func TestModelsCommand(t *testing.T) {
 		}
 	}
 	// No host: the local one.
-	f.answers["GET /api/models"] = answer{body: `{"host":"laharl","catalogs":[]}`}
+	f.answers["GET /api/models"] = answer{body: `{"host":"lab","catalogs":[]}`}
 	out.Reset()
-	if code := run(e, "models"); code != 0 || !strings.Contains(out.String(), "0 agent kinds that take a model are installed on laharl\n") {
+	if code := run(e, "models"); code != 0 || !strings.Contains(out.String(), "0 agent kinds that take a model are installed on lab\n") {
 		t.Fatalf("empty: %d %s", code, out)
 	}
 	if code := run(e, "models", "stray"); code != 2 {
@@ -968,34 +968,34 @@ func TestModelsCommand(t *testing.T) {
 
 func TestModelSwitchCommand(t *testing.T) {
 	f, e, out, errb := newFake(t)
-	f.answers["POST /api/hosts/laharl/agents/w2:p1/model"] = answer{body: `{"agent":{"pane_id":"w2:p1"},"commands":["/model homelab/fast","/thinking high"]}`}
-	if code := run(e, "model", "laharl/w2:p1", "homelab/fast", "--thinking", "high"); code != 0 ||
+	f.answers["POST /api/hosts/lab/agents/w2:p1/model"] = answer{body: `{"agent":{"pane_id":"w2:p1"},"commands":["/model homelab/fast","/thinking high"]}`}
+	if code := run(e, "model", "lab/w2:p1", "homelab/fast", "--thinking", "high"); code != 0 ||
 		!strings.Contains(out.String(), "to homelab/fast (thinking high) (sent /model homelab/fast, /thinking high)") {
 		t.Fatalf("model: %d %s %s", code, out, errb)
 	}
 	var body map[string]string
-	json.Unmarshal([]byte(f.find("POST", "/api/hosts/laharl/agents/w2:p1/model").body), &body)
+	json.Unmarshal([]byte(f.find("POST", "/api/hosts/lab/agents/w2:p1/model").body), &body)
 	if body["model"] != "homelab/fast" || body["thinking"] != "high" {
 		t.Fatalf("body = %v", body)
 	}
-	f.answers["POST /api/hosts/laharl/agents/w2:p1/model"] = answer{code: 409, body: `{"code":"agent_busy","message":"the agent is working: switch its model when it is idle"}`}
+	f.answers["POST /api/hosts/lab/agents/w2:p1/model"] = answer{code: 409, body: `{"code":"agent_busy","message":"the agent is working: switch its model when it is idle"}`}
 	errb.Reset()
-	if code := run(e, "model", "laharl/w2:p1", "opus"); code != 1 || !strings.Contains(errb.String(), "when it is idle") {
+	if code := run(e, "model", "lab/w2:p1", "opus"); code != 1 || !strings.Contains(errb.String(), "when it is idle") {
 		t.Fatalf("busy: %d %s", code, errb)
 	}
-	if code := run(e, "model", "laharl/w2:p1"); code != 2 {
+	if code := run(e, "model", "lab/w2:p1"); code != 2 {
 		t.Fatalf("no model: %d", code)
 	}
 }
 
 func TestLand(t *testing.T) {
 	f, e, out, errb := newFake(t)
-	f.answers["POST /api/hosts/laharl/agents/w3:p1/prompt"] = answer{body: `{"agent":{}}`}
+	f.answers["POST /api/hosts/lab/agents/w3:p1/prompt"] = answer{body: `{"agent":{}}`}
 	f.answers["POST /api/queue"] = answer{body: `{"queued":{"id":"q1"}}`}
 	f.answers["POST /api/landings"] = answer{body: `{"entry":{"status":"landing"}}`}
 
 	// No note: refused before anything is recorded or sent.
-	if code := run(e, "land", "laharl/w3:p1"); code != 2 || !strings.Contains(errb.String(), "--note") {
+	if code := run(e, "land", "lab/w3:p1"); code != 2 || !strings.Contains(errb.String(), "--note") {
 		t.Fatalf("no note: %d %s", code, errb)
 	}
 	if f.find("POST", "/api/landings") != nil {
@@ -1014,15 +1014,15 @@ func TestLand(t *testing.T) {
 	}
 
 	// A finished worker with a report gets the standard prompt.
-	if code := run(e, "land", "laharl/w3:p1", "--base", "trunk", "--note", `user: "land it"`); code != 0 {
+	if code := run(e, "land", "lab/w3:p1", "--base", "trunk", "--note", `user: "land it"`); code != 0 {
 		t.Fatalf("land: %d %s", code, errb)
 	}
 	var rec map[string]string
 	json.Unmarshal([]byte(f.find("POST", "/api/landings").body), &rec)
-	if rec["agent_id"] != "laharl/w3:p1" || rec["note"] != `user: "land it"` || rec["base"] != "trunk" {
+	if rec["agent_id"] != "lab/w3:p1" || rec["note"] != `user: "land it"` || rec["base"] != "trunk" {
 		t.Fatalf("landing record = %v", rec)
 	}
-	body := f.find("POST", "/api/hosts/laharl/agents/w3:p1/prompt").body
+	body := f.find("POST", "/api/hosts/lab/agents/w3:p1/prompt").body
 	for _, want := range []string{"origin/trunk", "plain commits", "no merge commits", "Re-run the tests", "Never force-push", "Watch CI", "Clean up your branch", "Do not deploy",
 		"git log --merges origin/trunk..HEAD", "gh run list --branch trunk --commit SHA", "gh run rerun ID --failed", "gh run watch ID --exit-status", "gh run view ID --json conclusion", "tail",
 		"git switch --detach origin/trunk", "git ls-remote --heads origin BRANCH", "primary checkout", "UI or browser tests",
@@ -1033,19 +1033,19 @@ func TestLand(t *testing.T) {
 	}
 	// --deploy and --queue.
 	out.Reset()
-	if code := run(e, "land", "laharl/w3:p1", "--deploy", "--queue", "--note", "ok"); code != 0 || !strings.Contains(out.String(), "Queued q1") {
+	if code := run(e, "land", "lab/w3:p1", "--deploy", "--queue", "--note", "ok"); code != 0 || !strings.Contains(out.String(), "Queued q1") {
 		t.Fatalf("land --queue: %d %s %s", code, out, errb)
 	}
 	if b := f.find("POST", "/api/queue").body; !strings.Contains(b, "Deploy as the project") || strings.Contains(b, "Do not deploy") {
 		t.Errorf("queued body %s", b)
 	}
-	if code := run(e, "land", "laharl/w3:p1", "--base", "a b", "--note", "ok"); code == 0 {
+	if code := run(e, "land", "lab/w3:p1", "--base", "a b", "--note", "ok"); code == 0 {
 		t.Error("bad base accepted")
 	}
 	// The prompt bounces: the landing is undone.
-	f.answers["POST /api/hosts/laharl/agents/w3:p1/prompt"] = answer{code: 409, body: `{"code":"dialog_open","message":"a dialog is open"}`}
+	f.answers["POST /api/hosts/lab/agents/w3:p1/prompt"] = answer{code: 409, body: `{"code":"dialog_open","message":"a dialog is open"}`}
 	errb.Reset()
-	if code := run(e, "land", "laharl/w3:p1", "--note", "ok"); code != 1 || !strings.Contains(errb.String(), "the landing was not recorded") {
+	if code := run(e, "land", "lab/w3:p1", "--note", "ok"); code != 1 || !strings.Contains(errb.String(), "the landing was not recorded") {
 		t.Fatalf("bounced: %d %s", code, errb)
 	}
 	if last := f.find("POST", "/api/landings").body; !strings.Contains(last, `"cancel":true`) {
@@ -1122,19 +1122,19 @@ func TestHandoffPurpose(t *testing.T) {
 // Landing report-only work (here a poc/ branch) is warned about, not refused.
 func TestLandWarnsOnReportOnlyWork(t *testing.T) {
 	f, e, _, errb := newFake(t)
-	f.answers["POST /api/hosts/laharl/agents/w3:p1/prompt"] = answer{body: `{"agent":{}}`}
+	f.answers["POST /api/hosts/lab/agents/w3:p1/prompt"] = answer{body: `{"agent":{}}`}
 	f.answers["POST /api/landings"] = answer{body: `{"entry":{"status":"landing"}}`}
 	f.answers["GET /api/ledger"] = answer{body: strings.Replace(ledgerJSON, `"branch":"fix/a"`, `"branch":"poc/a"`, 1)}
-	if code := run(e, "land", "laharl/w3:p1", "--note", "ok"); code != 0 || !strings.Contains(errb.String(), "is poc work (from its branch name)") {
+	if code := run(e, "land", "lab/w3:p1", "--note", "ok"); code != 0 || !strings.Contains(errb.String(), "is poc work (from its branch name)") {
 		t.Fatalf("land poc: %d %s", code, errb)
 	}
-	if f.find("POST", "/api/hosts/laharl/agents/w3:p1/prompt") == nil {
+	if f.find("POST", "/api/hosts/lab/agents/w3:p1/prompt") == nil {
 		t.Fatal("the land prompt was not sent")
 	}
 	f2, e2, _, errb2 := newFake(t)
-	f2.answers["POST /api/hosts/laharl/agents/w3:p1/prompt"] = answer{body: `{"agent":{}}`}
+	f2.answers["POST /api/hosts/lab/agents/w3:p1/prompt"] = answer{body: `{"agent":{}}`}
 	f2.answers["POST /api/landings"] = answer{body: `{"entry":{"status":"landing"}}`}
-	if code := run(e2, "land", "laharl/w3:p1", "--note", "ok"); code != 0 || strings.Contains(errb2.String(), "warning") {
+	if code := run(e2, "land", "lab/w3:p1", "--note", "ok"); code != 0 || strings.Contains(errb2.String(), "warning") {
 		t.Fatalf("land fix: %d %s", code, errb2)
 	}
 }
@@ -1198,10 +1198,10 @@ func TestLoopSetAndClear(t *testing.T) {
 // loop set says when the next pass comes; when that is about an interval
 // away, how to run one now.
 func TestLoopSetNextPass(t *testing.T) {
-	// The fake's clock is 2026-10-22 09:00 UTC; laharl/w3:p1 is idle in
-	// agentsJSON, laharl/w2:p1 working.
+	// The fake's clock is 2026-10-22 09:00 UTC; lab/w3:p1 is idle in
+	// agentsJSON, lab/w2:p1 working.
 	entry := func(extra string) string {
-		return `{"entry":{"id":"hd1","branch":"steward/notes","agent_name":"steward","agent_id":"laharl/w3:p1","status":"running","loop":"run a steward pass","loop_every_minutes":60` + extra + `}}`
+		return `{"entry":{"id":"hd1","branch":"steward/notes","agent_name":"steward","agent_id":"lab/w3:p1","status":"running","loop":"run a steward pass","loop_every_minutes":60` + extra + `}}`
 	}
 	for name, c := range map[string]struct {
 		extra, want, notWant string

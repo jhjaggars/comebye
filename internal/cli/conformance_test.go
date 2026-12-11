@@ -332,16 +332,16 @@ func TestConformanceEnums(t *testing.T) {
 }
 
 // agents --host names a host the hub knows, or exits 2 with "no such
-// host"; a known host with no agents (bee) is an empty list, not an error.
+// host"; a known host with no agents (gateway) is an empty list, not an error.
 func TestAgentsNoSuchHost(t *testing.T) {
 	_, e, out, errb := newFake(t)
 	if code := run(e, "agents", "--host", "nosuchhost"); code != 2 || out.Len() != 0 ||
-		!strings.Contains(errb.String(), `no such host "nosuchhost" (the hub knows bee, kube, laharl)`) {
+		!strings.Contains(errb.String(), `no such host "nosuchhost" (the hub knows gateway, kube, lab)`) {
 		t.Fatalf("agents --host nosuchhost: exit %d, stdout %q, stderr %q", code, out, errb)
 	}
 	errb.Reset()
-	if code := run(e, "agents", "--host", "bee", "--json"); code != 0 || errb.Len() != 0 || !strings.Contains(out.String(), `"items":[],"total":0`) {
-		t.Fatalf("agents --host bee: exit %d, stdout %q, stderr %q", code, out, errb)
+	if code := run(e, "agents", "--host", "gateway", "--json"); code != 0 || errb.Len() != 0 || !strings.Contains(out.String(), `"items":[],"total":0`) {
+		t.Fatalf("agents --host gateway: exit %d, stdout %q, stderr %q", code, out, errb)
 	}
 }
 
@@ -393,7 +393,7 @@ func TestNoSuchHost(t *testing.T) {
 		{"restart", "--all", "--kind", "claude", "--host", "nosuchhost", "--login", "you@example.com"},
 	} {
 		_, e, out, errb := newFake(t)
-		if code := run(e, args...); code != 2 || out.Len() != 0 || !strings.Contains(errb.String(), `no such host "nosuchhost" (the hub knows bee, kube, laharl)`) {
+		if code := run(e, args...); code != 2 || out.Len() != 0 || !strings.Contains(errb.String(), `no such host "nosuchhost" (the hub knows gateway, kube, lab)`) {
 			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, out, errb)
 		}
 	}
@@ -476,7 +476,7 @@ func TestFrontBareInAgentEnv(t *testing.T) {
 	h := out.String()
 	for _, want := range []string{
 		"comebye " + Version + " (",
-		"whoami: coordinator (laharl/w1:p1), agent role, host laharl; this host is the hub\n",
+		"whoami: coordinator (lab/w1:p1), agent role, host lab; this host is the hub\n",
 		"board:  needs you 2 · running 5\n",
 		"help: comebye help ",
 	} {
@@ -538,8 +538,8 @@ func bigHub(n int) (map[string]answer, string) {
 	long := strings.Repeat("0123456789", 300)
 	var ledger, agents, parked, events, todos []string
 	for i := range n {
-		ledger = append(ledger, fmt.Sprintf(`{"id":"h%03d","host":"laharl","repo":"/r","repo_name":"proj","branch":"b%d","agent_name":"w%d","agent_id":"laharl/w%d:p1","status":"finished","brief":%q,"final_report":%q,"created_at":"2026-10-22T08:00:00Z"}`, i, i, i, i, long, long))
-		agents = append(agents, fmt.Sprintf(`{"id":"laharl/w%d:p1","host":"laharl","pane_id":"w%d:p1","name":"w%d","agent":"claude","agent_status":"idle","cwd":"/home/u/%s"}`, i, i, i, long))
+		ledger = append(ledger, fmt.Sprintf(`{"id":"h%03d","host":"lab","repo":"/r","repo_name":"proj","branch":"b%d","agent_name":"w%d","agent_id":"lab/w%d:p1","status":"finished","brief":%q,"final_report":%q,"created_at":"2026-10-22T08:00:00Z"}`, i, i, i, i, long, long))
+		agents = append(agents, fmt.Sprintf(`{"id":"lab/w%d:p1","host":"lab","pane_id":"w%d:p1","name":"w%d","agent":"claude","agent_status":"idle","cwd":"/home/u/%s"}`, i, i, i, long))
 		parked = append(parked, fmt.Sprintf(`{"id":"pk_%010d","name":"w%d","kind":"claude","branch":"b%d","worktree":"/w","why":%q,"parked_at":"2026-10-22T08:00:00Z"}`, i, i, i, long))
 		// A hub notice is a sentence or two; one is a long outlier.
 		text := long[:200]
@@ -551,32 +551,32 @@ func bigHub(n int) (map[string]answer, string) {
 	}
 	var queue, lands, archived, pages, threads, rows, produced, coords, catalogs, peers []string
 	for i := range n {
-		queue = append(queue, fmt.Sprintf(`{"id":"q%09d","agent_id":"laharl/w%d:p1","name":"w%d","text":"run the tests","from":"coordinator","at":"2026-10-22T08:00:00Z","state":"pending","tries":0,"held":%q}`, i, i, i, long))
-		lands = append(lands, fmt.Sprintf(`{"agent_id":"laharl/w%d:p1/%s","agent_name":"w%d","branch":"b%d","position":%d,"turn":%v}`, i, long, i, i, i+1, i == 0))
-		archived = append(archived, fmt.Sprintf(`{"id":"h%03d","name":"w%d","host":"laharl","project":"proj","branch":"b%d","purpose":%q,"archive":{"at":"2026-10-22T08:00:00Z","by":"hub","why":"poc work, reported","unmerged":0,"unpushed":0}}`, i, i, i, long))
+		queue = append(queue, fmt.Sprintf(`{"id":"q%09d","agent_id":"lab/w%d:p1","name":"w%d","text":"run the tests","from":"coordinator","at":"2026-10-22T08:00:00Z","state":"pending","tries":0,"held":%q}`, i, i, i, long))
+		lands = append(lands, fmt.Sprintf(`{"agent_id":"lab/w%d:p1/%s","agent_name":"w%d","branch":"b%d","position":%d,"turn":%v}`, i, long, i, i, i+1, i == 0))
+		archived = append(archived, fmt.Sprintf(`{"id":"h%03d","name":"w%d","host":"lab","project":"proj","branch":"b%d","purpose":%q,"archive":{"at":"2026-10-22T08:00:00Z","by":"hub","why":"poc work, reported","unmerged":0,"unpushed":0}}`, i, i, i, long))
 		pages = append(pages, fmt.Sprintf(`{"id":"pg_%010d","key":%q,"title":"page %d","kind":"html","by":"w%d","created_at":"2026-10-22T08:00:00Z","updated_at":"2026-10-22T08:00:00Z","version":1,"size":100}`, i, long, i, i))
 		threads = append(threads, fmt.Sprintf(`{"id":"t-%08d","title":"thread %d","brief":%q,"started":"2026-10-22","ended":"2026-10-22","verdict":"landed","outcome":"landed","sessions":[]}`, i, i, long))
-		rows = append(rows, fmt.Sprintf(`{"id":"%08d-aaaa","host":"laharl","kind":"claude","repo":"proj","branch":"b%d","started":"2026-10-22T08:00:00Z","title":"s%d","summary":%q}`, i, i, i, long))
-		produced = append(produced, fmt.Sprintf(`{"session":{"host":"laharl","kind":"claude","id":"%08d"},"type":"commit","ref":"abc%04d","detail":%q,"seq":1}`, i, i, long))
-		coords = append(coords, fmt.Sprintf(`{"id":"laharl/c%d:p1","host":"laharl","pane_id":"c%d:p1","name":"c%d","status":"idle","at":"2026-10-22T08:00:00Z","handoffs":[%q]}`, i, i, i, long))
+		rows = append(rows, fmt.Sprintf(`{"id":"%08d-aaaa","host":"lab","kind":"claude","repo":"proj","branch":"b%d","started":"2026-10-22T08:00:00Z","title":"s%d","summary":%q}`, i, i, i, long))
+		produced = append(produced, fmt.Sprintf(`{"session":{"host":"lab","kind":"claude","id":"%08d"},"type":"commit","ref":"abc%04d","detail":%q,"seq":1}`, i, i, long))
+		coords = append(coords, fmt.Sprintf(`{"id":"lab/c%d:p1","host":"lab","pane_id":"c%d:p1","name":"c%d","status":"idle","at":"2026-10-22T08:00:00Z","handoffs":[%q]}`, i, i, i, long))
 		catalogs = append(catalogs, fmt.Sprintf(`{"kind":"k%d","models":[{"id":"m%d"}],"default":"m%d","source":"curated","exact":true,"thinking_levels":[],"error":"","note":%q}`, i, i, i, long))
 		peers = append(peers, fmt.Sprintf(`{"name":"p%d","urls":["https://p%d.example"],"source":"dynamic","tag":%q,"status":"ok","agents":1,"version":"v1"}`, i, i, long))
 	}
 	j := func(s []string) string { return strings.Join(s, ",") }
 	return map[string]answer{
-		"GET /api/queue":               {body: `{"queue":[` + j(queue) + `]}`},
-		"GET /api/landings/queue":      {body: `{"queues":[{"host":"laharl","repo":"/r/proj","base":"main","items":[` + j(lands) + `]}],"turn_timeout_seconds":2700}`},
-		"GET /api/archived":            {body: fmt.Sprintf(`{"archived":[%s],"count":%d,"build_freed":0}`, j(archived), n)},
-		"GET /api/pages":               {body: `{"pages":[` + j(pages) + `]}`},
-		"POST /api/recall/query":       {body: `{"threads":[` + j(threads) + `],"rows":[` + j(rows) + `],"items":[` + j(produced) + `],"known":true}`},
-		"GET /api/coordinators":        {body: `{"coordinators":[` + j(coords) + `]}`},
-		"GET /api/models":              {body: `{"host":"laharl","catalogs":[` + j(catalogs) + `]}`},
-		"GET /api/peers":               {body: `{"peers":[` + j(peers) + `],"version":"v1"}`},
-		"GET /api/ledger":              {body: `{"entries":[` + j(ledger) + `],"marks":[],"roles":{}}`},
-		"GET /api/agents":              {body: `{"agents":[` + j(agents) + `],"hosts":[{"name":"laharl","local":true,"status":"ok"}]}`},
-		"GET /api/hosts/laharl/parked": {body: `{"host":"laharl","parked":[` + j(parked) + `]}`},
-		"GET /api/log":                 {body: `{"events":[` + j(events) + `]}`},
-		"GET /api/todos":               {body: fmt.Sprintf(`{"todos":[%s],"open":%d,"answered":0}`, j(todos), n)},
+		"GET /api/queue":            {body: `{"queue":[` + j(queue) + `]}`},
+		"GET /api/landings/queue":   {body: `{"queues":[{"host":"lab","repo":"/r/proj","base":"main","items":[` + j(lands) + `]}],"turn_timeout_seconds":2700}`},
+		"GET /api/archived":         {body: fmt.Sprintf(`{"archived":[%s],"count":%d,"build_freed":0}`, j(archived), n)},
+		"GET /api/pages":            {body: `{"pages":[` + j(pages) + `]}`},
+		"POST /api/recall/query":    {body: `{"threads":[` + j(threads) + `],"rows":[` + j(rows) + `],"items":[` + j(produced) + `],"known":true}`},
+		"GET /api/coordinators":     {body: `{"coordinators":[` + j(coords) + `]}`},
+		"GET /api/models":           {body: `{"host":"lab","catalogs":[` + j(catalogs) + `]}`},
+		"GET /api/peers":            {body: `{"peers":[` + j(peers) + `],"version":"v1"}`},
+		"GET /api/ledger":           {body: `{"entries":[` + j(ledger) + `],"marks":[],"roles":{}}`},
+		"GET /api/agents":           {body: `{"agents":[` + j(agents) + `],"hosts":[{"name":"lab","local":true,"status":"ok"}]}`},
+		"GET /api/hosts/lab/parked": {body: `{"host":"lab","parked":[` + j(parked) + `]}`},
+		"GET /api/log":              {body: `{"events":[` + j(events) + `]}`},
+		"GET /api/todos":            {body: fmt.Sprintf(`{"todos":[%s],"open":%d,"answered":0}`, j(todos), n)},
 	}, long
 }
 
@@ -799,14 +799,14 @@ func TestBoardEmpty(t *testing.T) {
 // What an empty list says it searched follows its filters.
 func TestEmptyListSearched(t *testing.T) {
 	for args, want := range map[string]string{
-		"ledger --active":                   "0 handoffs match --active (removed and failed ones hidden)\nhelp: `comebye ledger` lists every handoff\n",
-		"log --kind relay":                  "0 events of kind relay in the last 24h\nhelp: `comebye log --since 24h` lists every kind\n",
-		"log --since 2d":                    "0 events in the last 2d\nhelp: `comebye log --since 7d` looks further back\n",
-		"todo list --state done":            "0 items are done (--state done)\nhelp: `comebye todo list --all` lists every item\n",
-		"pages list --handoff h1":           "0 pages are for handoff h1\nhelp: `comebye pages list` lists every page\n",
-		"queue --all":                       "0 queued prompts are pending or settled in the last day (--all)\n",
-		"land --status":                     "0 landings are queued or in progress\n",
-		"recall search zebra --host laharl": "0 sessions match \"zebra\" --host laharl\nhelp: without --since, --until, --host, --kind, --project, --branch and --ledger it looks through every session\n",
+		"ledger --active":                "0 handoffs match --active (removed and failed ones hidden)\nhelp: `comebye ledger` lists every handoff\n",
+		"log --kind relay":               "0 events of kind relay in the last 24h\nhelp: `comebye log --since 24h` lists every kind\n",
+		"log --since 2d":                 "0 events in the last 2d\nhelp: `comebye log --since 7d` looks further back\n",
+		"todo list --state done":         "0 items are done (--state done)\nhelp: `comebye todo list --all` lists every item\n",
+		"pages list --handoff h1":        "0 pages are for handoff h1\nhelp: `comebye pages list` lists every page\n",
+		"queue --all":                    "0 queued prompts are pending or settled in the last day (--all)\n",
+		"land --status":                  "0 landings are queued or in progress\n",
+		"recall search zebra --host lab": "0 sessions match \"zebra\" --host lab\nhelp: without --since, --until, --host, --kind, --project, --branch and --ledger it looks through every session\n",
 	} {
 		f, e, out, errb := newFake(t)
 		hub, _ := bigHub(0)
