@@ -53,6 +53,21 @@
       "minimumReleaseAge": "1 day"
     },
     {
+      "description": "A Go security release would otherwise come as its own PR for go.mod's toolchain line alone (vulnerability alerts ungroup by default) while GO_VERSION waits in the group PR, and neither can pass CI by itself. Keep it in the Go toolchain group.",
+      "matchDatasources": ["golang-version"],
+      "isVulnerabilityAlert": true,
+      "groupName": "Go toolchain"
+    },
+    {
+      "description": "The worker's test runner downloads Go by version and sha256; Renovate moves the version but cannot move the sum.",
+      "matchDatasources": ["golang-version"],
+      "matchDepTypes": ["testRunner"],
+      "groupName": "Go toolchain",
+      "schedule": ["at any time"],
+      "minimumReleaseAge": "1 day",
+      "prBodyNotes": ["Set `GoSHA256` in `tools/worker/testrunner.go` to go.dev/dl's sha256 for `go{{{newVersion}}}.linux-amd64.tar.gz` before merging: Renovate changes only `GoVersion`, and a stale sum fails the test runner's `sha256sum -c` at runtime, not in CI."]
+    },
+    {
       "description": "Leave go.mod's go directive alone on point releases; a new minor shows on the dashboard, to raise along with the toolchain.",
       "matchManagers": ["gomod"],
       "matchDepTypes": ["golang"],
@@ -92,6 +107,15 @@
       "depNameTemplate": "go",
       "datasourceTemplate": "golang-version",
       "depTypeTemplate": "GO_VERSION"
+    },
+    {
+      "customType": "regex",
+      "description": "The worker test runner's Go pin, which TestTestRunnerPins holds equal to go.mod's toolchain. Its GoSHA256 has to be updated by hand (see the prBodyNotes rule).",
+      "managerFilePatterns": ["/^tools/worker/testrunner\\.go$/"],
+      "matchStrings": ["GoVersion:\\s*\"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""],
+      "depNameTemplate": "go",
+      "datasourceTemplate": "golang-version",
+      "depTypeTemplate": "testRunner"
     }
   ]
 }
