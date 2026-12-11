@@ -212,6 +212,9 @@ type Entry struct {
 	// Unmarked is why the hub took the entry's last mark off by itself
 	// (the user chatted with the agent); cleared when it is marked again.
 	Unmarked *Unmark `json:"unmarked,omitempty"`
+	// Kept is the user's unmark: no automatic path marks the entry again
+	// until its next round of work ends (kept.go).
+	Kept *Kept `json:"kept,omitempty"`
 	// NoticeKeys are the last notices delivered for this entry, each a key
 	// of recipient, report content and notice text (the hub's callbacks):
 	// the same report is never announced to the same agent twice, and a
@@ -641,6 +644,9 @@ type file struct {
 	// Unmarks are the hub's own unmarks of agents that are not ledger
 	// workers (newest last, pruned by unmarkKeep and unmarkMax).
 	Unmarks []*Unmark `json:"unmarks,omitempty"`
+	// Kept are the user's keeps of agents that are not ledger workers
+	// (kept.go).
+	Kept []*Kept `json:"kept,omitempty"`
 	// Deliveries are the records of work captured in Pages, one per agent.
 	Deliveries []*Delivery   `json:"deliveries,omitempty"`
 	Plans      []*Plan       `json:"plans,omitempty"`
@@ -756,6 +762,10 @@ func copyEntry(e *Entry) Entry {
 	if e.Unmarked != nil {
 		u := *e.Unmarked
 		c.Unmarked = &u
+	}
+	if e.Kept != nil {
+		k := *e.Kept
+		c.Kept = &k
 	}
 	if e.Approval != nil {
 		a := *e.Approval
@@ -1111,12 +1121,13 @@ func (s *Store) SetMark(m Mark) (*Entry, error) {
 		if e.Status != ReadyToRemove {
 			e.MarkedFrom = e.Status
 		}
-		e.Mark, e.Unmarked = &m, nil
+		e.Mark, e.Unmarked, e.Kept = &m, nil, nil
 		e.Status = ReadyToRemove
 		c := copyEntry(e)
 		return &c, s.save()
 	}
 	s.dropUnmarksLocked(m.AgentID)
+	s.dropKeptLocked(m.AgentID)
 	for i, old := range s.data.Marks {
 		if old.AgentID == m.AgentID {
 			s.data.Marks[i] = &m
@@ -1260,6 +1271,7 @@ func (s *Store) Removed(agentID string, removal json.RawMessage, now time.Time) 
 	}
 	s.dropMarksLocked(agentID)
 	s.dropUnmarksLocked(agentID)
+	s.dropKeptLocked(agentID)
 	dk := s.data.Deliveries[:0]
 	for _, d := range s.data.Deliveries {
 		if d.AgentID != agentID {
@@ -1284,7 +1296,7 @@ func (s *Store) Observe(agents []herdr.AgentInfo, now time.Time) []Entry {
 		byID[agents[i].ID] = &agents[i]
 		s.inst[agents[i].ID] = agents[i].Instance
 	}
-	changed := false
+	changed := s.observeKeptLocked(byID, now)
 	var capture []Entry
 	for _, e := range s.data.Entries {
 		if e.Status != Running && e.Status != Landing && !e.Reported() && e.Status != Archived {
@@ -1558,6 +1570,10 @@ func (s *Store) Report(agentID, text string, now time.Time) (Entry, bool, error)
 	// again has told the requester nothing new: the mark no longer holds,
 	// but the round and the notice do not repeat.
 	again := (e.Status == Finished || e.Status == ReadyToRemove || e.Status == Landed) && e.ReportSource == "explicit" && e.FinalReport == Truncate(text, MaxReport)
+	if !again && e.Kept != nil && now.After(e.Kept.At) {
+		// A new report ends the round the user kept it for.
+		endKeepLocked(e)
+	}
 	if e.Status == ReadyToRemove {
 		// A marked worker that reports again is at work again: the mark
 		// no longer holds, and this is a new round's report.
