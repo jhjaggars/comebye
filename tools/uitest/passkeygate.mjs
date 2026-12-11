@@ -6,7 +6,7 @@
 //   - The CLI: `comebye peer add` and `comebye peer remove` wait while the approval they filed in To do is
 //     answered there, then finish.
 //
-//   node gatejourney.mjs BASE OUT_DIR       (env: COMEBYE_BIN; SCHEME)
+//   node passkeygate.mjs BASE OUT_DIR       (env: COMEBYE_BIN; SCHEME)
 //
 // WebAuthn needs a registrable host name: the page is opened as localhost (the hub allows that under -test-mode).
 import { launch } from "./lib.mjs";
@@ -18,7 +18,7 @@ import path from "node:path";
 const [rawBase, out] = process.argv.slice(2);
 const base = rawBase.replace("127.0.0.1", "localhost");
 const bin = process.env.COMEBYE_BIN;
-if (!bin || !out) { console.error("gatejourney.mjs: node gatejourney.mjs BASE OUT_DIR (env COMEBYE_BIN)"); process.exit(2); }
+if (!bin || !out) { console.error("passkeygate.mjs: node passkeygate.mjs BASE OUT_DIR (env COMEBYE_BIN)"); process.exit(2); }
 fs.mkdirSync(out, { recursive: true });
 const dark = process.env.SCHEME !== "light";
 const tag = dark ? "dark" : "light";
@@ -103,7 +103,9 @@ await check(`gate (${tag}): Approve with passkey sends the confirm again, once, 
   await openGate();
   await page.click("#gt-go");
   await page.waitForSelector("#gate[hidden]", { state: "attached", timeout: 15000 });
-  await until(async () => !(await marked()), "the removal");
+  await until(async () => !(await marked()), "the removal").catch(async (e) => {
+    throw new Error(e.message + "; the row says: " + JSON.stringify(await page.evaluate((id) => review.results.get(id), victim.id)));
+  });
   const r = await page.evaluate((id) => review.results.get(id), victim.id);
   if (!r || !r.ok) throw new Error("result: " + JSON.stringify(r));
   await page.screenshot({ path: `${out}/gate-removed-1280-${tag}.png` });
@@ -153,5 +155,5 @@ await check(`gate (${tag}): comebye peer remove waits for the passkey in To do, 
 
 await browser.close();
 const bad = results.filter((r) => !r.ok).length;
-console.log(`gatejourney: ${results.length - bad}/${results.length} passed`);
+console.log(`passkeygate: ${results.length - bad}/${results.length} passed`);
 process.exit(bad ? 1 : 0);

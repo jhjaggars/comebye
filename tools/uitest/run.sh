@@ -342,9 +342,9 @@ if want paneljourney; then PANEL_HOME="$pdir" COMEBYE_BIN="$tmp/comebye" COMEBYE
 for _ in $(seq 300); do [ -S "$tmp/gt.sock" ] && break; sleep 0.1; done
 gtport=$((port + 380))
 COMEBYE_TEST_INSECURE_PEERS=1 "$tmp/comebye" serve -sock "$tmp/gt.sock" -addr "127.0.0.1:$gtport" -insecure-no-auth -test-mode -push=false \
-  -hub-mode -passkey-gate peer-add,peer-remove,remove -state-dir "$tmp/state-gt" -host-name uitest >"$out/comebye-gt.log" 2>&1 &
+  -hub-mode -launch-root "$tmp" -passkey-gate peer-add,peer-remove,remove -state-dir "$tmp/state-gt" -host-name uitest >"$out/comebye-gt.log" 2>&1 &
 for _ in $(seq 300); do curl -sf "http://127.0.0.1:$gtport/api/agents" >/dev/null && break; sleep 0.1; done
-if want gatejourney; then COMEBYE_BIN="$tmp/comebye" node gatejourney.mjs "http://127.0.0.1:$gtport" "$out" || rc=1 ; fi
+if want passkeygate; then COMEBYE_BIN="$tmp/comebye" node passkeygate.mjs "http://127.0.0.1:$gtport" "$out" || rc=1 ; fi
 # The Peers screen and the host defaults: real servers (a hub, a peer, a peer that is down) on the same fake herdr.
 if want peers; then FAKE_SOCK="$tmp/h.sock" COMEBYE_BIN="$tmp/comebye" node peers.mjs "$out" || rc=1 ; fi
 # Test runs on a test VM (#138): a hub and a peer playing the VM, with run records in its state dir.
