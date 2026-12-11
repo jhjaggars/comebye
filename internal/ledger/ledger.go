@@ -239,6 +239,10 @@ type Entry struct {
 	// --progress`): it says what the worker is doing and is not a report,
 	// so it never finishes or lands anything.
 	Progress *Progress `json:"progress,omitempty"`
+	// NeededAsked is the last word from a standing worker (NeededSince) that
+	// the hub's "Is NAME still needed?" to-do asked about (stillneeded.go):
+	// it asks once per quiet spell, so a later note starts a new one.
+	NeededAsked *time.Time `json:"needed_asked,omitempty"`
 	// AwaitLandReport: the hub found the work on the base before the worker
 	// filed its landing report (so the entry is landed already); that report,
 	// when it comes, is the landing turn's, not a new round's.
@@ -767,6 +771,10 @@ func copyEntry(e *Entry) Entry {
 		k := *e.Kept
 		c.Kept = &k
 	}
+	if e.NeededAsked != nil {
+		t := *e.NeededAsked
+		c.NeededAsked = &t
+	}
 	if e.Approval != nil {
 		a := *e.Approval
 		if a.TurnAt != nil {
@@ -995,6 +1003,36 @@ func (s *Store) SetLoop(id, text string, every time.Duration) (Entry, error) {
 		return copyEntry(e), s.save()
 	}
 	return Entry{}, fmt.Errorf("no handoff %s", id)
+}
+
+// NeededSince is the last word from the worker: its latest progress note
+// or report, else its start. A standing worker silent for a week from here
+// is asked about once (the server's stillneeded.go).
+func (e Entry) NeededSince() time.Time {
+	t := e.CreatedAt
+	if e.Progress != nil && e.Progress.At.After(t) {
+		t = e.Progress.At
+	}
+	if e.ReportAt != nil && e.ReportAt.After(t) {
+		t = *e.ReportAt
+	}
+	return t
+}
+
+// SetNeededAsked records that the "still needed?" to-do asked about the
+// quiet spell that began at since. ok is false when there is no such entry.
+func (s *Store) SetNeededAsked(id string, since time.Time) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.data.Entries {
+		if e.ID != id {
+			continue
+		}
+		t := since.UTC()
+		e.NeededAsked = &t
+		return true, s.save()
+	}
+	return false, nil
 }
 
 // SetStanding declares an active handoff's standing role (text non-empty),

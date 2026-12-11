@@ -144,7 +144,6 @@ func TestJanitorSlowStageStaysInItsBox(t *testing.T) {
 // Each stage keeps its own cadence on the one-minute clock.
 func TestJanitorStagesKeepTheirClocks(t *testing.T) {
 	s, _, _ := coordServer(t)
-	s.cfg.ParkRetention = 24 * time.Hour
 	s.cfg.ScratchDir, s.cfg.ScratchEvery = t.TempDir(), time.Hour
 	j := newJanitor(s)
 	runs := map[string]int{}
@@ -162,16 +161,16 @@ func TestJanitorStagesKeepTheirClocks(t *testing.T) {
 		waitStages(t, j)
 	}
 	want := map[string]int{
-		"autoclean":  121, // every tick (each entry at most every 3 minutes)
-		"autoremove": 121, // every tick (each worker at most every 3 minutes)
-		"sweep":      121, // every tick: the sweep is hourly and the clean-up every 20 minutes inside it
-		"archive":    121, // every tick: it acts after a sweep
-		"autopark":   120, // every parkSugTick, from its first minute
-		"parkretain": 2,   // hourly
-		"reask":      60,  // every 2 minutes
-		"scratch":    2,   // 2 minutes after the start, then hourly
-		"ship":       121, // every tick: each child keeps its own interval (archiveship.go)
-		"steward":    2,   // 5 minutes after the start, then hourly (steward.go)
+		"autoclean":   121, // every tick (each entry at most every 3 minutes)
+		"autoremove":  121, // every tick (each worker at most every 3 minutes)
+		"sweep":       121, // every tick: the sweep is hourly and the clean-up every 20 minutes inside it
+		"archive":     121, // every tick: it acts after a sweep
+		"autopark":    120, // every parkSugTick, from its first minute
+		"stillneeded": 2,   // hourly
+		"reask":       60,  // every 2 minutes
+		"scratch":     2,   // 2 minutes after the start, then hourly
+		"ship":        121, // every tick: each child keeps its own interval (archiveship.go)
+		"steward":     2,   // 5 minutes after the start, then hourly (steward.go)
 	}
 	mu.Lock()
 	defer mu.Unlock()

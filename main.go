@@ -137,12 +137,13 @@ func serverMain(args []string, bare bool) {
 		releaseCanary  = flag.String("release-canary", getenv("COMEBYE_RELEASE_CANARY"), "the rollout's canary: this peer is upgraded first, alone, and soaks (10 minutes by default) before the others; the hub setting rollout.canary wins over it (default: the -release-host peer)")
 		releaseDepLbl  = flag.String("release-deploy-label", getenv("COMEBYE_RELEASE_DEPLOY_LABEL"), "the name of that button (default Deploy)")
 		testArchive    = flag.Duration("test-archive-after", 0, "with -test-mode only (the dev harness): the sweep loop archives finished work after this idle time instead of days, and re-runs the archived proof every 2 s; 0 keeps the settings")
+		testNeeded     = flag.Duration("test-still-needed-after", 0, "with -test-mode only (the dev harness and live checks): ask \"Is NAME still needed?\" of a standing worker after this time without a progress note or a report instead of 7 days, and look every 2 s; 0 keeps the settings")
 		testMode       = flag.Bool("test-mode", false, "browser tests and the dev server: the app polls every 300 ms instead of every 3 to 20 s, a down peer is retried every 2 s at most instead of 30 s, and the to-do list and page publishing have no per-minute limit; nothing else changes")
 		releaseSim     = flag.Bool("release-simulate", false, "demo and browser tests: the release button runs nothing at all and answers with canned results")
 		landTurn       = flag.Duration("land-turn-timeout", envDuration("COMEBYE_LAND_TURN_TIMEOUT", server.DefaultLandTurnTimeout), "how long a worker may hold its turn in a landing queue before the slot is released and its coordinator told; negative never. Hub only")
 		parkMode       = flag.String("park-mode", envOr("COMEBYE_PARK_MODE", server.ParkModeAuto), "auto: the hub parks an agent idle for a day whose worktree is clean (no edits, no untracked files) and that has no open question, queued prompt, background task, loop or wakeup; it shows under Recently closed as parked automatically. suggest: only the \"can park\" chip and review. off: neither")
 		parkSuggest    = flag.Duration("park-suggest-after", envDuration("COMEBYE_PARK_SUGGEST_AFTER", server.DefaultParkSuggestAfter), "how long an agent must have been idle before the app suggests parking it (a \"can park\" chip and a one-tap review; nothing is parked by itself), at least 1h. 0 turns the suggestions off")
-		parkRetention  = flag.Duration("park-retention", envDuration("COMEBYE_PARK_RETENTION", server.DefaultParkRetention), "how long a parked agent is kept before the hub proposes removing it (it goes into the Ready to remove review; you confirm, nothing is deleted by retention alone); a pinned (kept) one is never proposed. 0 keeps parked agents for ever. Hub only")
+		_              = flag.Duration("park-retention", 0, "retired (#154): the hub no longer proposes removing parked agents by age; archived work that never lands is kept until you remove it. Accepted and ignored, as is COMEBYE_PARK_RETENTION")
 		loopAfter      = flag.Duration("loop-nudge-after", envDuration("COMEBYE_LOOP_NUDGE_AFTER", server.DefaultLoopNudgeAfter), "how long a worker handed off with --loop may sit idle with nothing running before the hub nudges it, and the wait after the second nudge before it tells the requester the loop is dead (also what shortened timings in a check change). 0 turns the loop nudge off (a standing loop's passes, `loop set --every`, still go out). Hub only")
 		loopAgain      = flag.Duration("loop-nudge-again", envDuration("COMEBYE_LOOP_NUDGE_AGAIN", server.DefaultLoopNudgeAgain), "how long after the first loop nudge the second goes out if the worker is still idle. Hub only")
 		quietAfter     = flag.Duration("quiet-after", envDuration("COMEBYE_QUIET_AFTER", server.DefaultQuietAfter), "how long a working handoff worker may write nothing to its session file before the hub marks it quiet (in the app and `comebye agents`) and files one to-do for it, cleared when it writes again; not for a worker with a background task running. 0 turns it off. Hub only")
@@ -546,18 +547,19 @@ func serverMain(args []string, bare bool) {
 		AllowLogins:    logins,
 		// Checked again by ListenAndServe, so a library caller cannot
 		// end up open by accident either.
-		InsecureNoAuth:   *noAuth,
-		AllowHosts:       server.SplitHosts(allowHosts...),
-		PublicURL:        strings.TrimRight(strings.TrimSpace(*publicURL), "/"),
-		PagesURL:         strings.TrimRight(strings.TrimSpace(*pagesURL), "/"),
-		ReadLines:        1000,
-		TestMode:         *testMode,
-		TestArchiveAfter: *testArchive,
-		PasskeyGate:      gated,
-		Push:             pushSvc,
-		Presence:         presence,
-		AutoTodo:         autoCfg,
-		Fleet:            fl,
+		InsecureNoAuth:       *noAuth,
+		AllowHosts:           server.SplitHosts(allowHosts...),
+		PublicURL:            strings.TrimRight(strings.TrimSpace(*publicURL), "/"),
+		PagesURL:             strings.TrimRight(strings.TrimSpace(*pagesURL), "/"),
+		ReadLines:            1000,
+		TestMode:             *testMode,
+		TestArchiveAfter:     *testArchive,
+		TestStillNeededAfter: *testNeeded,
+		PasskeyGate:          gated,
+		Push:                 pushSvc,
+		Presence:             presence,
+		AutoTodo:             autoCfg,
+		Fleet:                fl,
 		// Images sent from the app, for agents on this host to read.
 		UploadDir:   filepath.Join(expandHome(*stateDir), "uploads"),
 		LaunchRoots: launchRootList(*launchOn, launchRoots),
@@ -591,7 +593,6 @@ func serverMain(args []string, bare bool) {
 		LoopNudgeAgain:         *loopAgain,
 		ParkSuggestAfter:       *parkSuggest,
 		ParkMode:               *parkMode,
-		ParkRetention:          *parkRetention,
 		LandTurnTimeout:        *landTurn,
 		DigestEvery:            *digestEvery,
 		AutoRemove:             *autoRemove,
@@ -604,7 +605,7 @@ func serverMain(args []string, bare bool) {
 		go announceToHub(upstream, localAPI, *hostName, *announceURL)
 	}
 	go srv.RunWatch(context.Background())   // report, quiet, auto to-do, blocked relay, loop nudge, park suggest, reset
-	go srv.RunJanitor(context.Background()) // auto-clean, auto-remove, sweep, archive, auto-park, park retention, reask, scratch, ship
+	go srv.RunJanitor(context.Background()) // auto-clean, auto-remove, sweep, archive, auto-park, still needed, reask, scratch, ship
 	transcript.DefaultResolver.OpencodeDir = acfg.OpencodeDir
 	transcript.DefaultResolver.GooseDir = acfg.GooseDir
 	go srv.RunUsage(context.Background())

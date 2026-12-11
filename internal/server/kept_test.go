@@ -9,7 +9,6 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
-	"github.com/jhjaggars/comebye/internal/park"
 )
 
 // unmarkOf posts the user's unmark (the review's Keep).
@@ -134,20 +133,5 @@ func TestArchiveHonoursKeep(t *testing.T) {
 	r.s.archiveRecheckAll(context.Background(), time.Now())
 	if g, _ := r.s.ledger.Get(e.ID); g.Status != ledger.Archived || g.Mark != nil {
 		t.Fatalf("kept, it left the archive: %s %+v", g.Status, g.Mark)
-	}
-}
-
-// Park retention does not propose a parked agent the user kept.
-func TestParkRetentionHonoursKeep(t *testing.T) {
-	r, _ := newPQRig(t)
-	r.s.cfg.ParkRetention = 14 * 24 * time.Hour
-	now := time.Now()
-	if err := r.s.parkStore().Add(park.Record{ID: "pk_kept000001", Name: "kept", Kind: "claude", Host: "desk", PaneID: "w5:p1", Worktree: "/wt/kept", ParkedAt: now.Add(-20 * 24 * time.Hour)}); err != nil {
-		t.Fatal(err)
-	}
-	r.s.ledger.SetMark(ledger.Mark{AgentID: "desk/pk_kept000001", Name: "kept", By: "hub"})
-	r.s.ledger.KeepMark("desk/pk_kept000001", ledger.Kept{By: "the user"})
-	if n := r.s.parkRetentionStep(now); n != 0 || len(r.s.ledger.Marks()) != 0 {
-		t.Fatalf("proposed a kept agent: %d", n)
 	}
 }

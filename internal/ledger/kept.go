@@ -9,7 +9,7 @@ import (
 // Keeping (issue #154). An unmark is the user saying "keep it": the hub
 // records Kept where the mark was (Entry.Kept for a ledger worker, the
 // ledger's kept list for any other agent), and no automatic marking path (the
-// sweep, the auto clean-up, the archive's re-proof, park retention) marks the
+// sweep, the auto clean-up, the archive clock and its re-proof) marks the
 // agent again until its next round of work ends: a new report, or the agent
 // seen at work since (a delivered prompt, the user's chat) and idle again.
 // After that it is a candidate like any other. A deliberate mark takes the

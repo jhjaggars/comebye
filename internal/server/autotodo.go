@@ -496,6 +496,18 @@ func (t *todoStore) wantsAuto(key, agentID string) bool {
 	return true
 }
 
+// hasAutoKey reports whether an item (open or closed) carries the key.
+func (t *todoStore) hasAutoKey(key string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, e := range t.data.Items {
+		if e.AutoKey == key {
+			return true
+		}
+	}
+	return false
+}
+
 // addAuto stores an auto item. It is exempt from the per-creator rate limit
 // but not from the global cap, and it has caps of its own: autoMaxActive in
 // all and autoMaxPerAgent for one agent. It refuses (errAutoHuman) when an

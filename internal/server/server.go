@@ -164,6 +164,10 @@ type Config struct {
 	// TestArchiveAfter (with TestMode, the dev harness): the sweep loop's
 	// archive clock, in place of days (archived.go).
 	TestArchiveAfter time.Duration
+	// TestStillNeededAfter (with TestMode, the dev harness and live checks):
+	// how long a standing worker may go without a note before the hub asks
+	// "Is NAME still needed?", in place of 7 days (stillneeded.go).
+	TestStillNeededAfter time.Duration
 	// PasskeyGate lists the actions that need the user's passkey each time
 	// (gate.go: push, peer-add, peer-remove, remove); empty gates nothing.
 	PasskeyGate []string
@@ -205,9 +209,6 @@ type Config struct {
 	// with a clean worktree and every guard passing), "suggest" (a chip and a
 	// review only) or "off".
 	ParkMode string
-	// ParkRetention, when positive, is how long a parked agent is kept before the
-	// hub proposes removing it in the removal review (the user confirms).
-	ParkRetention time.Duration
 	// LandTurnTimeout is how long a worker may hold its turn in a landing
 	// queue before the slot is released and its coordinator told (0: the
 	// default, 45 minutes; negative: never). Hub only.
@@ -420,9 +421,6 @@ type Server struct {
 	parkErr  error
 	// pcache is the hub's view of every host's park records (parkhub.go).
 	pcache parkCache
-	// prop remembers the parked agents already proposed for removal (parkretain.go).
-	propOnce sync.Once
-	prop     *parkProposed
 	// seen is the user's record of done agents they have looked at (seen.go).
 	seenOnce sync.Once
 	seen     *seenStore

@@ -12,7 +12,8 @@ import (
 // The hub used to tidy up on six clocks of its own: auto-clean and
 // auto-remove on the ledger pump's 30 s tick (and every fleet event), the
 // sweep loop (1 m, with the sweep hourly, sweep-clean every 20 m and the
-// archive of finished work after each sweep), park retention (1 h), the
+// archive of finished work after each sweep), park retention (1 h, retired
+// by #154: the stillneeded stage took its slot), the
 // re-ask of stale UNSAFE answers (2 m) and the scratch prune (1 h); and
 // outside the binary a desktop timer shipped session files to the archive
 // every 5 minutes while the hub pod's sidecar rebuilt the recall index
@@ -26,7 +27,10 @@ import (
 //  4. archive: put away finished work idle for 7 days (3 for research-type
 //     work), after each sweep;
 //  5. autopark: park agents idle for a day with a clean worktree;
-//  6. parkretain: propose removing parked agents past retention (hourly);
+//  6. stillneeded: ask once whether a standing worker quiet for 7 days is
+//     still needed (hourly; stillneeded.go). Park retention, which proposed
+//     removing parked agents after 14 days, ran here until #154 retired it
+//     (archiving covers it);
 //  7. reask: ask again where an UNSAFE answer went stale (every 2 m);
 //  8. scratch: prune the temporary directory (hourly);
 //  9. ship: copy idle session files to the archive and, on the hub, build
@@ -150,10 +154,10 @@ func newJanitor(s *Server) *janitor {
 			},
 		},
 		{
-			name:  "parkretain",
-			on:    func() bool { return s.ledger != nil && s.cfg.ParkRetention > 0 },
-			every: parkRetentionTick,
-			run:   func(_ context.Context, now time.Time) { s.parkRetentionStep(now) },
+			name:  "stillneeded",
+			on:    func() bool { return s.ledger != nil && s.todos != nil },
+			every: stillNeededTick,
+			run:   func(ctx context.Context, now time.Time) { s.stillNeededStep(ctx, s.fleet.Agents(), now) },
 		},
 		{
 			name:  "reask",
@@ -183,6 +187,9 @@ func newJanitor(s *Server) *janitor {
 		// The dev harness and live checks: seconds, not an hour.
 		st := j.stage("steward")
 		st.every, st.first = 20*time.Second, 3*time.Second
+		if s.cfg.TestStillNeededAfter > 0 {
+			j.stage("stillneeded").every = 2 * time.Second
+		}
 	}
 	return j
 }

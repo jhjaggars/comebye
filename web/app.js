@@ -6625,7 +6625,7 @@ function parkCostHTML(list) {
   const wt = sum("worktree_bytes"), ses = sum("session_bytes"), pad = sum("scratch_bytes");
   if (!wt && !ses && !pad) return "";
   const parts = [wt && `${fmtBytes(wt)} of worktrees`, ses && `${fmtBytes(ses)} of sessions`, pad && `${fmtBytes(pad)} of scratchpads moved off /tmp`].filter(Boolean);
-  return `<div class="pk-cost" title="What these closed agents keep on disk. Removal is proposed after they have been closed for a while (14 days by default), and you confirm it under Ready to remove.">${esc(list.length)} kept: ${esc(parts.join(", "))}</div>`;
+  return `<div class="pk-cost" title="What these closed agents keep on disk. Nothing removes them by age: they stay until you remove one (its Remove… sends it to Ready to remove).">${esc(list.length)} kept: ${esc(parts.join(", "))}</div>`;
 }
 
 function bindParkedRows(wrap) {
