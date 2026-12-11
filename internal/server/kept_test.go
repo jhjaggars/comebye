@@ -33,7 +33,9 @@ func TestSweepHonoursKeep(t *testing.T) {
 	id := f.ids["merged"]
 	e, _ := f.s.ledger.ByAgent(id)
 	fin := time.Now().Add(-time.Hour)
-	f.s.ledger.Update(e.ID, func(x *ledger.Entry) { x.FinishedAt, x.FinalReport, x.ReportSource, x.ReportAt = &fin, "done", "explicit", &fin })
+	f.s.ledger.Update(e.ID, func(x *ledger.Entry) {
+		x.FinishedAt, x.FinalReport, x.ReportSource, x.ReportAt = &fin, "done", "explicit", &fin
+	})
 	if cl, why := classOf(sweepOf(t, f.s, `{}`), id); cl != SweepReady {
 		t.Fatalf("first sweep: %s %q", cl, why)
 	}
