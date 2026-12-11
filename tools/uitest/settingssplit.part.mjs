@@ -110,7 +110,7 @@ try {
 
       await check(`${tag}: the panel's fifth tab is Settings, drawn beside the chat; the agent's route stays and the ids are unique`, async () => {
         await openAgent(A);
-        same((await page.locator("#sp .sp-tab").allInnerTexts()).map((t) => t.trim().replace(/\d+$/, "")), ["Doc", "Diff", "Status", "Pages", "Settings"], "tabs");
+        same((await page.locator("#sp .sp-tab:not([hidden])").allInnerTexts()).map((t) => t.trim().replace(/\d+$/, "")), ["Doc", "Diff", "Status", "Pages", "Settings"], "tabs");
         await page.click("#sp-btn");
         await page.click("#sp-tab-settings");
         await loaded();
@@ -248,7 +248,7 @@ try {
         await loaded();
         const g = await page.evaluate(() => {
           const tl = document.querySelector("#sp .sp-tl"), x = document.querySelector("#sp .sp-x").getBoundingClientRect(), t = tl.getBoundingClientRect();
-          const tabs = [...document.querySelectorAll("#sp .sp-tab")].map((e) => { const r = e.getBoundingClientRect(); return { id: e.id, h: Math.round(r.height), w: Math.round(r.width), l: r.left, r: r.right }; });
+          const tabs = [...document.querySelectorAll("#sp .sp-tab:not([hidden])")].map((e) => { const r = e.getBoundingClientRect(); return { id: e.id, h: Math.round(r.height), w: Math.round(r.width), l: r.left, r: r.right }; });
           const sel = document.querySelector("#sp-tab-settings").getBoundingClientRect();
           const b = document.querySelector("#sp-body");
           return { over: document.documentElement.scrollWidth - innerWidth, body: b.scrollWidth - b.clientWidth, scrolls: tl.scrollWidth > tl.clientWidth,

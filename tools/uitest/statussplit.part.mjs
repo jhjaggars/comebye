@@ -66,7 +66,7 @@ for (const width of (process.env.WIDTHS || "1280,390").split(",").map(Number)) {
 
     await check(`${tag}: the panel has a Status tab and shows the hub's Status beside the chat`, async () => {
       await openAgent(A);
-      same((await page.locator("#sp .sp-tab").allInnerTexts()).map((t) => t.trim()), ["Doc", "Diff", "Status", "Pages", "Settings"], "tabs");
+      same((await page.locator("#sp .sp-tab:not([hidden])").allInnerTexts()).map((t) => t.trim()), ["Doc", "Diff", "Status", "Pages", "Settings"], "tabs");
       await page.click("#sp-btn");
       await page.click("#sp-tab-status");
       await page.waitForSelector("#sp-st .st", { state: "visible" });

@@ -90,7 +90,7 @@ try {
       await page.waitForSelector("#sp-btn", { state: "visible", timeout: 15000 });
 
       await check(`${tag}: Pages is the fourth tab; with no Pages it says so quietly`, async () => {
-        same((await page.locator("#sp .sp-tab").allInnerTexts()).map((t) => t.trim()), ["Doc", "Diff", "Status", "Pages", "Settings"], "tabs");
+        same((await page.locator("#sp .sp-tab:not([hidden])").allInnerTexts()).map((t) => t.trim()), ["Doc", "Diff", "Status", "Pages", "Settings"], "tabs");
         await page.click("#sp-btn");
         await page.click("#sp-tab-pages");
         await page.waitForSelector("#sp-body .sp-pg0", { state: "visible" });
