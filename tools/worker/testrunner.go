@@ -29,8 +29,8 @@ type testRunnerPins struct {
 }
 
 var testPins = testRunnerPins{
-	GoVersion:     "1.26.11",
-	GoSHA256:      "9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec",
+	GoVersion:     "1.26.12",
+	GoSHA256:      "625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f",
 	NodeVersion:   "22.23.5",
 	NodeSHA256:    "cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8",
 	ChromeVersion: "158.0.8127.36",

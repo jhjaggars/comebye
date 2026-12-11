@@ -16,7 +16,7 @@
 # which KubeVirt does not publish a sum for), and rebuild. Base images: pin the
 # digest in your own registry mirror if you need byte-for-byte rebuilds.
 
-ARG GO_VERSION=1.26.11
+ARG GO_VERSION=1.26.12
 ARG ALPINE_VERSION=3.22
 
 FROM golang:${GO_VERSION}-alpine AS build

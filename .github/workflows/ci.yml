@@ -29,7 +29,7 @@ concurrency:
 # 1.26.0 when given go.mod, and Go then downloads the toolchain into the module cache, where the cache restore hits
 # "Cannot open: File exists" on it. Installing the right one and never switching (GOTOOLCHAIN=local) avoids both.
 env:
-  GO_VERSION: "1.26.11"
+  GO_VERSION: "1.26.12"
   GOTOOLCHAIN: local
 
 jobs:
