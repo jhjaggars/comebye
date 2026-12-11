@@ -24,6 +24,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -271,6 +272,27 @@ func (f *fake) answer(method string, p map[string]any) (any, *rpcErr) {
 		}
 		f.agents = kept
 		return map[string]any{"type": "ok"}, nil
+	case "worktree.create":
+		// A real git worktree (so a handoff can start a stand-in worker in a
+		// temp repository), opened as a new workspace like workspace.create.
+		cwd, _ := p["cwd"].(string)
+		branch, _ := p["branch"].(string)
+		path, _ := p["path"].(string)
+		base, _ := p["base"].(string)
+		args := []string{"-C", cwd, "worktree", "add", "-b", branch, path}
+		if base != "" {
+			args = append(args, base)
+		}
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			return nil, &rpcErr{"worktree_failed", strings.TrimSpace(string(out))}
+		}
+		f.wsN++
+		ws := fmt.Sprintf("w%d", 40+f.wsN)
+		f.pending = map[string]string{ws + ":p1": path}
+		return map[string]any{"type": "worktree_created",
+			"workspace": map[string]any{"workspace_id": ws, "label": p["label"]},
+			"root_pane": map[string]any{"pane_id": ws + ":p1", "workspace_id": ws},
+			"worktree":  map[string]any{"path": path, "branch": branch}}, nil
 	case "workspace.create":
 		f.wsN++
 		ws := fmt.Sprintf("w%d", 40+f.wsN)
