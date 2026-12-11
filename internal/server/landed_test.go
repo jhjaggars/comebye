@@ -207,7 +207,8 @@ func TestLandedGoneWithoutARepoStillWarns(t *testing.T) {
 }
 
 // A branch equal to main (a deploy branch), with no upstream of its own,
-// and one that is behind main, have no work of their own: not unpushed.
+// and one that is behind main, have no work of their own: not unpushed, and
+// not merged work either (#154): the sweep leaves them to the idle clock.
 func TestBranchEqualToOrBehindBaseIsNotUnpushed(t *testing.T) {
 	r := newLandedRepo(t)
 	git(t, r.wt, "switch", "-q", "-c", "deploy/hub", "main")
@@ -224,7 +225,7 @@ func TestBranchEqualToOrBehindBaseIsNotUnpushed(t *testing.T) {
 			t.Fatalf("local=%v: unmerged %d unpushed %d upstream %q", local, c.Unmerged, c.Detail.Unpushed, c.Detail.Upstream)
 		}
 		class, reason := sweepClassify(ledger.Entry{Status: ledger.Finished}, nil, &c, "")
-		if class != SweepReady {
+		if class != SweepSkip || reason != NoOwnCommitsReason {
 			t.Fatalf("local=%v: sweep = %s %q", local, class, reason)
 		}
 	}

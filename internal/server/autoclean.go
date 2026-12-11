@@ -41,6 +41,16 @@ func autoCleanOK(c *worktreeChecks) bool {
 		c.Unmerged == 0 && c.RemoteGone != nil && *c.RemoteGone
 }
 
+// autoCleanOwn: the landed work has commits of its own (issue #154): the
+// hub's landing check found them in the base under other SHAs, or the
+// worktree's checks count one or more. An empty branch is not landed work.
+func autoCleanOwn(e ledger.Entry, c *worktreeChecks) bool {
+	if e.LandCheck != nil && len(e.LandCheck.Landed) > 0 {
+		return true
+	}
+	return !noOwnCommits(c)
+}
+
 // autoCleanup looks at the landed entries that qualify, at most once per
 // autoCleanEvery each.
 func (s *Server) autoCleanup(agents []herdr.AgentInfo) {
@@ -81,7 +91,7 @@ func (s *Server) autoCleanOne(e ledger.Entry) {
 		base = e.Approval.Base
 	}
 	c, lerr := s.checksOn(ctx, e.Host, e.Worktree, landBranch(e), base, opts)
-	if lerr != nil || !autoCleanOK(c) {
+	if lerr != nil || !autoCleanOK(c) || !autoCleanOwn(e, c) {
 		return
 	}
 	// The entry may have changed while the checks ran.

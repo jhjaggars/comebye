@@ -765,7 +765,7 @@ type entryView struct {
 	Live liveInfo `json:"live"`
 	// Candidate hints that the entry could be marked ready to remove: it
 	// finished with a report, and its worktree is clean and merged (per
-	// checks at most checksTTL old). Comebye never marks on its own.
+	// checks at most checksTTL old), with commits of its own (#154). Comebye never marks on its own.
 	Candidate bool            `json:"candidate"`
 	Checks    *worktreeChecks `json:"checks,omitempty"`
 	// Queue is the entry's place in its landing queue (landqueue.go).
@@ -822,7 +822,7 @@ func (s *Server) handleLedger(w http.ResponseWriter, r *http.Request) {
 		if e.Reported() && e.Worktree != "" {
 			if c := s.cachedChecks(e); c != nil {
 				v.Checks = c
-				v.Candidate = e.FinalReport != "" && c.Exists && !c.Primary && !c.Dirty && c.Unmerged == 0 && c.Error == ""
+				v.Candidate = e.FinalReport != "" && c.Exists && !c.Primary && !c.Dirty && c.Unmerged == 0 && c.Error == "" && !noOwnCommits(c)
 			}
 		}
 		views = append(views, v)

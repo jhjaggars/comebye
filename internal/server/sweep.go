@@ -187,7 +187,22 @@ func sweepClassify(e ledger.Entry, live *herdr.AgentInfo, c *worktreeChecks, che
 	if c.Detail != nil && c.Detail.Unpushed > 0 {
 		return SweepNeedsLook, fmt.Sprintf("%d commits on no remote", c.Detail.Unpushed)
 	}
+	if noOwnCommits(c) {
+		return SweepSkip, NoOwnCommitsReason
+	}
 	return SweepReady, sweepReason(e, c)
+}
+
+// NoOwnCommitsReason is the sweep's word for a branch with nothing in it.
+const NoOwnCommitsReason = "no commits of its own: follows the idle clock"
+
+// noOwnCommits: every commit of the branch is in the base, but none of
+// them is the branch's own (an empty branch, or one that only took the
+// base's new commits). That is not merged work (issue #154): nothing
+// marks it for it; it parks and archives by idle time like any other.
+// A count the host could not take (nil) keeps the older rule.
+func noOwnCommits(c *worktreeChecks) bool {
+	return c != nil && c.OwnCommits != nil && *c.OwnCommits == 0 && c.Unmerged == 0
 }
 
 // sweepDelivered: a report-only (research, plan, poc, eval, …) worker that
@@ -241,6 +256,9 @@ func sweepReason(e ledger.Entry, c *worktreeChecks) string {
 		return fmt.Sprintf("Sweep: %s; worktree clean; %s has %d commits with no equal in %s, but %s", sweepState(e), c.Branch, c.Unmerged, base, c.Equivalent)
 	}
 	r := fmt.Sprintf("Sweep: %s; worktree clean; every commit of %s is in %s", sweepState(e), c.Branch, base)
+	if c.OwnCommits != nil && *c.OwnCommits > 0 {
+		r = fmt.Sprintf("Sweep: %s; worktree clean; every commit of %s is in %s, %d of its own", sweepState(e), c.Branch, base, *c.OwnCommits)
+	}
 	if len(c.Landed) > 0 {
 		r += " (" + landedText(base, c.Landed) + ")"
 	}

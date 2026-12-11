@@ -290,7 +290,8 @@ upstream since the last fetch counts as merged; a failing fetch is logged once a
 day and the check goes on with what it has) and classified:
 
 - **ready**: worktree clean, no unfinished rebase or merge, every commit of
-  its branch is in the base (or it has none), nothing on no remote. A
+  its branch is in the base and at least one of them is the branch's own,
+  nothing on no remote. A
   squash-merged branch counts: its commits have no equal in the base, but
   every file it changed has the tip's content there, or `gh pr list --state
   merged --head <branch>` shows a PR whose head is the branch tip (skipped
@@ -318,7 +319,14 @@ day and the check goes on with what it has) and classified:
   the worktree and its recorded repository both no longer exist). A plain
   sweep marks them (there is nothing to lose); removing clears the record;
 - **skipped**: already marked, a coordinator, the primary checkout, no
-  worktree.
+  worktree, or a branch with **no commits of its own** ("no commits of its
+  own: follows the idle clock"). An empty branch, or one that only took the
+  base's new commits, is not merged work (issue #154): nothing marks it for
+  that; it parks and archives by idle time. The branch's own commits are the
+  ones its worktree's reflogs show it made (a commit, cherry-pick, revert or
+  a rebase's replay, including the commits a `rebase` replayed onto the base)
+  and the ones that landed under another SHA; a host that cannot read a
+  reflog keeps the older rule.
 
 Uncommitted changes name the files ("uncommitted changes (1 file: NOTES.md)").
 An idle agent in a worktree of its own that has no live handoff (started by

@@ -232,6 +232,14 @@ type worktreeChecks struct {
 	// identical in the base, or a merged PR's head is its tip). Unmerged
 	// still counts the commits; "" when not shown (see equivalence).
 	Equivalent string `json:"equivalent,omitempty"`
+	// OwnCommits counts the branch's own commits that are still on it:
+	// commits the worker made (its branch's and its worktree's reflogs
+	// say so: a commit, a cherry-pick, a rebase's picks) and commits that
+	// landed under another SHA (Landed). A branch whose every commit is in
+	// the base is merged only when it has one or more of its own (issue
+	// #154): an empty branch is not merged work, it follows the idle clock.
+	// nil: not counted (no reflog to read, or a host from before the count).
+	OwnCommits *int `json:"own_commits,omitempty"`
 	// Gone: the worktree does not exist, so the checks fell back to the
 	// repository: Records names what was checked (the branch if it is
 	// still there, commits the ledger recorded); none means nothing of the
@@ -600,7 +608,93 @@ func checkWorktree(ctx context.Context, path, branch, base string) worktreeCheck
 			c.Equivalent = equivalence(ctx, path, branch, c.Tip, best.ref, best.name)
 		}
 	}
+	logs := []string{"HEAD"} // the worktree's own HEAD reflog
+	if strings.HasPrefix(tip, "refs/heads/") {
+		logs = append(logs, tip)
+	}
+	c.OwnCommits = ownCommits(ctx, path, c.Tip, logs, c.Landed)
 	return c
+}
+
+// maxOwnLooked bounds how many reflog commits are checked against the tip.
+const maxOwnLooked = 200
+
+// rebaseOnto reads a branch reflog's rebase end ("rebase (finish):
+// refs/heads/x onto SHA"): the commits between SHA and the new tip are
+// the branch's own, replayed.
+var rebaseOnto = regexp.MustCompile(`^rebase(?: -[a-z]+)? \(finish\): refs/heads/\S+ onto ([0-9a-f]{40})$`)
+
+// rebasePick reads a rebase replaying a commit in a HEAD reflog.
+var rebasePick = regexp.MustCompile(`^rebase(?: -[a-z]+)? \((?:pick|reword|edit|squash|fixup|continue)\): `)
+
+// ownMade says a reflog entry's message is a commit the checkout made:
+// a commit (also amend, merge, initial), a cherry-pick, a revert, an am,
+// or a rebase replaying a commit. A checkout, reset, pull or fast-forward
+// moves the ref onto commits that are not its own.
+func ownMade(msg string) bool {
+	for _, p := range []string{"commit:", "commit (", "cherry-pick", "revert:", "am:"} {
+		if strings.HasPrefix(msg, p) {
+			return true
+		}
+	}
+	return rebasePick.MatchString(msg)
+}
+
+// ownCommits counts the commits of the checkout at dir that are its own
+// and still reachable from tip: the reflogs named (the worktree's HEAD,
+// its branch) say which commits it made, and landed are its commits the
+// base has under another SHA. nil when there is no reflog to read and
+// nothing landed: the count is unknown, not zero.
+func ownCommits(ctx context.Context, dir, tip string, logs []string, landed []landedCommit) *int {
+	if tip == "" {
+		return nil
+	}
+	own := map[string]bool{}
+	var order []string
+	add := func(sha string) {
+		if len(sha) == 40 && !own[sha] {
+			own[sha] = true
+			order = append(order, sha)
+		}
+	}
+	for _, l := range landed {
+		add(l.SHA)
+	}
+	read := false
+	for _, ref := range logs {
+		out, err := runGit(ctx, dir, "reflog", "show", "--format=%H %gs", "--end-of-options", ref, "--")
+		if err != nil || strings.TrimSpace(out) == "" {
+			continue
+		}
+		read = true
+		for _, line := range strings.Split(out, "\n") {
+			sha, msg, _ := strings.Cut(line, " ")
+			switch {
+			case ownMade(msg):
+				add(sha)
+			case rebaseOnto.MatchString(msg):
+				onto := rebaseOnto.FindStringSubmatch(msg)[1]
+				if r, err := runGit(ctx, dir, "rev-list", "-n", strconv.Itoa(maxOwnLooked), "--end-of-options", onto+".."+sha); err == nil {
+					for _, s := range strings.Fields(r) {
+						add(s)
+					}
+				}
+			}
+		}
+	}
+	if !read && len(landed) == 0 {
+		return nil
+	}
+	n := 0
+	for i, sha := range order {
+		if i >= maxOwnLooked {
+			break
+		}
+		if _, err := runGit(ctx, dir, "merge-base", "--is-ancestor", sha, tip); err == nil {
+			n++
+		}
+	}
+	return &n
 }
 
 // baseCmp is a branch compared with the better of its two bases.

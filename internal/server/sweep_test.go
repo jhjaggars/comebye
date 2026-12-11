@@ -84,6 +84,12 @@ func newSweepFix(t *testing.T) *sweepFix {
 		wts[n] = wt
 		agents = append(agents, herdr.AgentInfo{Name: n, PaneID: "w" + itoa(i+1) + ":p1", WorkspaceID: "w" + itoa(i+1), Agent: "pi", Status: herdr.StatusIdle, CWD: wt})
 	}
+	// "merged": a commit of its own, merged into main (#154: an empty
+	// branch is not merged work).
+	os.WriteFile(wts["merged"]+"/m.txt", []byte("m\n"), 0o644)
+	git(t, wts["merged"], "add", ".")
+	git(t, wts["merged"], "commit", "-q", "-m", "m")
+	git(t, repo, "merge", "-q", "--ff-only", "merged")
 	// "pushed": a commit on a remote-tracking ref but not in main.
 	os.WriteFile(wts["pushed"]+"/p.txt", []byte("p\n"), 0o644)
 	git(t, wts["pushed"], "add", ".")

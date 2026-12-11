@@ -205,6 +205,19 @@ it), with a link to the agent.
 - `-test-mode -test-still-needed-after 30s` shortens the week for the dev
   harness and live checks.
 
+### Merged needs commits
+
+"Merged" means landed work: every commit of the branch is in the base **and**
+one or more of them is the branch's own (issue #154). The host's checks count
+them (`own_commits`: commits its worktree's and branch's reflogs show it made,
+still on the branch, plus commits that landed under another SHA). A branch
+with none (an empty branch, or one that only fast-forwarded to the base) is
+not merged: the sweep skips it ("no commits of its own: follows the idle
+clock"), the auto clean-up does not mark it, and the archive's daily proof
+leaves it archived. It follows the idle clock (park, then archive) like any
+other idle work. Landed work with its own commits is removed automatically as
+before, with the 24 h Undo. Nothing already marked is unmarked by this rule.
+
 ### The scheduled sweep
 
 The hub runs `comebye sweep` for you and cleans up what it proves safe
