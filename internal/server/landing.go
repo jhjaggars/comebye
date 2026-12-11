@@ -61,10 +61,12 @@ func (s *Server) handleLanding(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusConflict, apiErr("self", "an agent cannot land its own work this way: the coordinator does, after the user OKs it"))
 		return
 	}
-	if !s.landerOK(w, r) {
+	e, ok := s.ledger.ByAgent(b.AgentID)
+	// A plan's running shepherd may land its own plan's members, and
+	// nothing else (shepherd.go).
+	if !(ok && s.shepherdLands(callerOf(r), e)) && !s.landerOK(w, r) {
 		return
 	}
-	e, ok := s.ledger.ByAgent(b.AgentID)
 	if !ok {
 		writeJSONStatus(w, http.StatusNotFound, apiErr("no_handoff", "this agent has no handoff in the ledger"))
 		return

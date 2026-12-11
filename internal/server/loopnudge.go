@@ -209,12 +209,7 @@ func loopDeadText(e ledger.Entry, idle time.Duration) string {
 // with a nil error means nobody could take it yet.
 func (s *Server) loopNotifyRequester(ctx context.Context, e ledger.Entry, text string) (string, error) {
 	agents := s.fleet.Agents()
-	to := e.ReplyTo
-	if to == nil && e.PlanID != "" {
-		if p, ok := s.ledger.GetPlan(e.PlanID); ok {
-			to = p.ReplyTo
-		}
-	}
+	to := s.noticeRef(e)
 	var target *herdr.AgentInfo
 	found := false
 	if to != nil && s.directOK(to, s.entryProject(e)) {

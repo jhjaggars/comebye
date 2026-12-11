@@ -504,7 +504,7 @@ record holds:
 | `planner` | the handoff id of the agent that writes the plan | `handoff --plan P --role planner` |
 | `page` | the plan's Page id | `publish --plan P`, or the planner's first Page (its `--handoff`, or the planner's own agent) |
 | `sets` | the to-do ids of its decision sets, newest last (a superseded set stays listed) | `todo set create` with `plan`, or `--replaces` a set of it |
-| `shepherd` | the handoff id of the worker that sees it through while building | the hub (planned) |
+| `shepherd` | the handoff id of the worker that sees it through while building | the hub, when the set is submitted |
 | `issue` | the tracking issue's URL | `plan link P --issue URL` |
 | `size` | how many workers the change takes (the planner is not one) | `plan create --size`, the set's submit, or `plan size P N` |
 
@@ -523,6 +523,22 @@ drafting → deciding → building → done | partial
   handed off without a set. On submit a plan without a size takes the
   number of handoffs queued on it; `plan size` corrects it.
 - **done** or **partial**: it settled.
+
+**The shepherd.** When the user submits a plan's set, the hub queues the
+plan's shepherd: a worker on the planner's host and repository, on branch
+`shepherd/<plan id>`, briefed from a fixed template (the plan, its Page
+and version, the submitted set quoted as data, the user's note). It is a
+standing loop with a pass every 2 hours as a backstop, so the sweep leaves
+it alone between passes; it is not a member. When it starts, the planner
+gets one note naming it and the coordinator gets "shepherd started".
+
+The plan has **one owner** at a time: the coordinator that made it while
+it is drafting or deciding, the shepherd while it is building and its
+worker runs (once it is gone, the coordinator again). The members'
+notices (finished, landing failed, landed with red CI, blocked) go to the
+owner, and `handoff --plan P` from any other agent is refused (403
+`not_plan_owner`, naming the owner). The shepherd may also `land` its own
+plan's members, which is otherwise the user's or a coordinator's.
 
 **Revising a set.** `todo set create --from FILE --replaces ID` files a
 new set in the place of an open one that is not submitted. The old set

@@ -196,12 +196,7 @@ func (s *Server) relayWorker(a herdr.AgentInfo) (ledger.Entry, *ledger.Ref, bool
 	if !ok || (e.Status != ledger.Running && e.Status != ledger.Landing) {
 		return ledger.Entry{}, nil, false
 	}
-	to := e.ReplyTo
-	if to == nil && e.PlanID != "" {
-		if p, ok := s.ledger.GetPlan(e.PlanID); ok {
-			to = p.ReplyTo
-		}
-	}
+	to := s.noticeRef(e) // a building plan's member: its shepherd
 	if to == nil || to.AgentID == "" || to.AgentID == state.AgentKey(&a) {
 		return e, nil, false
 	}

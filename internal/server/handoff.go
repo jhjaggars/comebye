@@ -327,7 +327,10 @@ type handoffBody struct {
 	// Loop: what a looping worker (a PR watcher) keeps doing; the hub nudges
 	// it when it goes idle with no loop running (see ledger.Entry.Loop).
 	Loop string `json:"loop"`
-	Name string `json:"name"`
+	// LoopEvery (minutes) makes the worker a standing loop with a pass that
+	// often (the shepherd's backstop). The hub sets it; a request cannot.
+	LoopEvery int    `json:"-"`
+	Name      string `json:"name"`
 	// Model and Thinking choose the worker's model (see launchBody): they
 	// are recorded on the entry.
 	Model    string `json:"model"`
@@ -432,8 +435,13 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_role", "message": "a planner does not wait for plan steps: leave out --after"})
 		return
 	default:
-		if _, ok := s.ledger.GetPlan(b.Plan); !ok {
+		p, ok := s.ledger.GetPlan(b.Plan)
+		if !ok {
 			writeJSONStatus(w, http.StatusNotFound, map[string]string{"code": "unknown_plan", "message": "no such plan"})
+			return
+		}
+		if why := s.planOwnerRefusal(r, p); why != "" {
+			writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "not_plan_owner", "message": why})
 			return
 		}
 		// Not a member: the entry does not join the plan; the plan names it.
@@ -445,6 +453,9 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 	if b.Plan != "" {
 		if p, ok := s.ledger.GetPlan(b.Plan); !ok {
 			writeJSONStatus(w, http.StatusNotFound, map[string]string{"code": "unknown_plan", "message": "no such plan"})
+			return
+		} else if why := s.planOwnerRefusal(r, p); why != "" {
+			writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "not_plan_owner", "message": why})
 			return
 		} else if members := s.ledger.Members(p.ID); p.Size > 0 && len(members) >= p.Size && !slices.ContainsFunc(members, func(m ledger.Entry) bool {
 			return m.Host == b.Host && m.RepoName == filepath.Base(filepath.Clean(b.Repo)) && m.Branch == strings.TrimSpace(b.Branch)
@@ -615,7 +626,7 @@ func (s *Server) doHandoff(ctx context.Context, b handoffBody, from string, repl
 	purpose, purposeSrc := ledger.InferPurpose(b.Purpose, branch)
 	e := ledger.Entry{
 		Host: b.Host, Repo: filepath.Clean(b.Repo), RepoName: repoName, Branch: branch, Base: strings.TrimSpace(b.Base),
-		Kind: b.Kind, Purpose: purpose, PurposeSource: purposeSrc, Loop: cleanLoop(b.Loop), Model: strings.TrimSpace(b.Model), Thinking: strings.TrimSpace(b.Thinking),
+		Kind: b.Kind, Purpose: purpose, PurposeSource: purposeSrc, Loop: cleanLoop(b.Loop), LoopEveryMinutes: b.LoopEvery, Model: strings.TrimSpace(b.Model), Thinking: strings.TrimSpace(b.Thinking),
 		Brief: strings.TrimSpace(b.Brief), From: from, ReplyTo: reply, PlanID: b.Plan,
 	}
 	if lerr != nil {

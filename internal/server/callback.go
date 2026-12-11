@@ -92,7 +92,7 @@ func (s *Server) deliverCallbacks(agents []herdr.AgentInfo) {
 	for _, e := range s.ledger.PendingCallbacks() {
 		e := e
 		jobs = append(jobs, cbJob{
-			key: e.ID, subject: finishSubject(e), replyTo: e.ReplyTo, cb: e.Callback, ready: !e.ReportPending(), project: s.entryProject(e),
+			key: e.ID, subject: finishSubject(e), replyTo: s.noticeRef(e), cb: e.Callback, ready: !e.ReportPending(), project: s.entryProject(e),
 			text:    func(standIn bool) string { return callbackText(e, standIn) },
 			hold:    func(ctx context.Context) string { return s.holdFinished(ctx, e, time.Now()) },
 			routine: func() (string, string, string, bool) { return routineLine(e) },

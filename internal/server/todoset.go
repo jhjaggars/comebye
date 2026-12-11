@@ -770,6 +770,7 @@ func (s *Server) handleTodoSubmit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	note := block(body.Note, todoMaxNote)
+	var setMD string // the submitted set, for the plan's shepherd
 	it, err := s.todos.mutate(r.PathValue("id"), func(it *Todo) error {
 		if it.Set == nil {
 			return reqErr(http.StatusBadRequest, "not_a_set", "that item is not a decision set")
@@ -811,6 +812,7 @@ func (s *Server) handleTodoSubmit(w http.ResponseWriter, r *http.Request) {
 		res.Note = ts.Draft.Note
 		ts.Result, ts.SubmittedAt = res, &now
 		md := ts.setMarkdown(true)
+		setMD = md
 		if res.Note != "" {
 			md += "\n\nThe user's note on the set (their own words):\n\n" + res.Note
 		}
@@ -836,6 +838,7 @@ func (s *Server) handleTodoSubmit(w http.ResponseWriter, r *http.Request) {
 	}
 	if it.Set.Plan != "" {
 		s.planSetSubmitted(it.Set.Plan)
+		s.startShepherd(it.Set.Plan, setMD, strings.TrimSpace(strings.Join([]string{it.Set.Result.Note, note}, "\n\n")))
 		s.kickQueued() // the plan's handoffs waited on this answer
 	}
 	writeJSON(w, map[string]any{"todo": s.todoGone(it)})
