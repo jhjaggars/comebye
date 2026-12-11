@@ -14,7 +14,7 @@ import (
 // `comebye steward pass --post` as the server's steward stage runs it.
 func TestStewardPassAgainstAHub(t *testing.T) {
 	ago := hubAgo
-	h := startAPIHub(t, []any{
+	h := startAPIHubLedger(t, map[string]any{"entries": []any{
 		hubEntry(1, "fix-detail-menu", "w3:p1", "running", "progress", map[string]any{"text": "running the browser tests", "at": ago(0.05)}),
 		hubEntry(2, "nap-loop", "w4:p1", "running", "loop", "run a pass", "loop_every_minutes", 60, "last_pass_at", ago(3)),
 		hubEntry(3, "decider", "w5:p1", "finished", "final_report", "## Summary\nx\n\n## Decisions for the user\n1. Land it?\n   Recommend: 1\n",
@@ -31,7 +31,13 @@ func TestStewardPassAgainstAHub(t *testing.T) {
 		// Slice 1 of #46 reported 5 hours ago and is not landed: in flight.
 		hubEntry(14, "s46-one", "w75:p1", "finished", "brief", "slice 1 of issues/46", "report_at", ago(5), "finished_at", ago(5)),
 		hubEntry(12, "quiet-worker", "w77:p1", "running", "created_at", ago(7), "progress", map[string]any{"text": "thinking", "at": ago(6)}),
-	}, []any{
+		// Plans' shepherds (#151): #47's runs, so the issue is its own; #48's ended.
+		hubEntry(15, "shepherd-pa47", "w74:p1", "running", "branch", "shepherd/pa47", "progress", map[string]any{"text": "slice 2: handed off", "at": ago(0.1)}),
+		hubEntry(16, "shepherd-pa48", "w73:p1", "finished", "branch", "shepherd/pa48", "report_at", ago(30), "finished_at", ago(30)),
+	}, "plans": []any{
+		map[string]any{"id": "pa47", "title": "Shepherded", "size": 2, "created_at": ago(40), "shepherd": "h00000abc00f", "issue": "https://github.com/OWNER/REPO/issues/47/"},
+		map[string]any{"id": "pa48", "title": "Shepherd ended", "size": 2, "created_at": ago(40), "shepherd": "h00000abc010", "issue": "https://github.com/OWNER/REPO/issues/48"},
+	}}, []any{
 		map[string]any{"id": "t0000000001", "question": "Land OWNER/REPO#12?", "kind": "followup", "state": "open",
 			"created_at": ago(2), "updated_at": ago(2)},
 		map[string]any{"id": "t0000000002", "question": "Land PR #7?", "kind": "decision", "state": "done",
@@ -169,7 +175,7 @@ func TestStewardPassAgainstAHub(t *testing.T) {
 			t.Errorf("the message has no %q:\n%s", want, msg)
 		}
 	}
-	for _, gone := range []string{"t0000000005", "OWNER/REPO#13"} { // never flagged; filed as a to-do instead
+	for _, gone := range []string{"t0000000005", "OWNER/REPO#13", "OWNER/REPO#47"} { // never flagged; a to-do instead; a shepherd's
 		if strings.Contains(msg, gone) {
 			t.Errorf("the message has %q:\n%s", gone, msg)
 		}

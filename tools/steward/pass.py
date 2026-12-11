@@ -24,7 +24,8 @@ host started with -steward CONFIG (see README.md); nothing else schedules it.
 
 The checks:
   1. prs      open PRs per configured repo: age, CI, a to-do about it, a worker on it
-  2. plans    open issues with a Slices checklist: due unticked slices, fully ticked but open
+  2. plans    open issues with a Slices checklist: due unticked slices, fully ticked but open;
+              an issue that is the tracking issue of a plan whose shepherd runs is the shepherd's
   3. agents   overdue standing loops (not the caller's own), prompts queued over an hour,
               failed handoffs, answered to-dos whose agent never acted
   4. hosts    a host down, unless its probe says it is idle (host_idle)
@@ -133,6 +134,12 @@ def clip(s, n):
     return cut.rstrip(" ,;:(") + "..."
 
 
+def issue_key(url):
+    """An issue URL in one form, to compare a plan's issue with gh's url."""
+    u = (url or "").strip().split("#", 1)[0].rstrip("/").lower()
+    return "https://" + u[len("http://"):] if u.startswith("http://") else u
+
+
 def short_hash(s):
     return hashlib.sha1(s.encode()).hexdigest()[:8]
 
@@ -192,6 +199,7 @@ class Pass:
         self.quiet = []      # checked and fine
         self.errors = []     # a check that could not run
         self.notes = ""
+        self.shepherds = {}  # issue_key -> the plan whose running shepherd owns it
         if conf.get("notes") and not posting:
             try:
                 with open(os.path.expanduser(conf["notes"])) as f:
@@ -261,10 +269,26 @@ class Pass:
         self.agents = {a.id: a for a in hub(cb.agents)}
         self.hosts = hub(cb.hosts)
         self.entries = hub(cb.entries)
+        self.shepherds = self.live_shepherds(hub(lambda: cb.ledger().plans))
         self.todos_all = hub(cb.todos, "all")
         self.queue = hub(cb.queue)
         coord = self.conf.get("coordinator") or ""
         self.coord_ids = {a.id for a in self.agents.values() if coord and (a.id == coord or a.name == coord)}
+
+    def live_shepherds(self, plans):
+        """{issue URL (issue_key): "plan ID (shepherd NAME)"} for each plan whose shepherd runs.
+
+        A plan's shepherd owns its tracking issue while it runs (#151): it
+        hands off the slices, ticks them and closes the issue, so the plans
+        check leaves that issue to it.
+        """
+        by_id = {e.id: e for e in self.entries}
+        out = {}
+        for p in plans or []:
+            e = by_id.get(p.shepherd or "")
+            if p.issue and e is not None and e.status == "running":
+                out[issue_key(p.issue)] = "plan %s (shepherd %s)" % (p.id, e.agent_name or e.id)
+        return out
 
     def active_on(self, branch=None, needle=None):
         """Live workers on a branch, or whose brief names needle (an issue)."""
@@ -341,6 +365,10 @@ class Pass:
             later = [s for done, s in slices if not done and self.NOT_DUE.search(s)]
             ticked = sum(1 for done, _ in slices if done)
             ref = "%s#%d" % (repo, i["number"])
+            owner = self.shepherds.get(issue_key(i["url"]))
+            if owner:
+                self.quiet.append("plans %s: %d/%d ticked, owned by %s" % (ref, ticked, len(slices), owner))
+                continue
             if not due and not later:
                 self.add("plans", "coord", "%s %s: every slice is ticked (%d/%d) but the issue is still open" % (
                     ref, clip(i["title"], 60), ticked, len(slices)),

@@ -44,6 +44,12 @@ func hubEntry(i int, name, pane, status string, kv ...any) map[string]any {
 // into a new state dir and starts the hub on it.
 func startAPIHub(t *testing.T, entries []any, todos []any) *apiHub {
 	t.Helper()
+	return startAPIHubLedger(t, map[string]any{"entries": entries}, todos)
+}
+
+// startAPIHubLedger is startAPIHub with more of the ledger seeded (plans).
+func startAPIHubLedger(t *testing.T, seed map[string]any, todos []any) *apiHub {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("builds and starts comebye")
 	}
@@ -76,7 +82,11 @@ func startAPIHub(t *testing.T, entries []any, todos []any) *apiHub {
 			t.Fatal(err)
 		}
 	}
-	write("ledger.json", map[string]any{"version": 1, "marks": []any{}, "entries": entries})
+	led := map[string]any{"version": 1, "marks": []any{}}
+	for k, v := range seed {
+		led[k] = v
+	}
+	write("ledger.json", led)
 	if todos != nil {
 		write("todo.json", map[string]any{"version": 1, "items": todos})
 	}

@@ -112,6 +112,20 @@ class StewardPass(unittest.TestCase):
         self.assertEqual(on["why_watch"], "a worker is running on it")
         self.assertIn("retry-me (running)", on["evidence"])
 
+    def test_plan_with_a_live_shepherd_is_its_own(self):
+        # #47 is the tracking issue of a plan whose shepherd runs (#151): the
+        # shepherd hands off its slices and closes it, so it is quiet here.
+        self.absent("OWNER/REPO#47")
+        self.assertTrue(any("plans OWNER/REPO#47: 1/2 ticked, owned by plan pa47 (shepherd shepherd-pa47)" == q
+                            for q in self.p.quiet), self.p.quiet)
+        # #48's shepherd has ended: the issue is the steward's again.
+        due = self.find("OWNER/REPO#48")
+        self.assertIn("the second", due["evidence"])
+
+    def test_issue_key(self):
+        self.assertEqual(sp.issue_key("http://GitHub.com/O/R/issues/7/#issuecomment-1"), "https://github.com/o/r/issues/7")
+        self.assertEqual(sp.issue_key(""), "")
+
     def test_plan_waits_an_hour_after_a_slice_lands(self):
         w = self.find("OWNER/REPO#45", self.w)
         self.assertEqual(w["why_watch"], "under 1h old")

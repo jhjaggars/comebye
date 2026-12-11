@@ -48,6 +48,10 @@
      "body": "Approved.\n\n## Slices\n\n- [ ] 1. the first\n- [ ] 2. the second\n"},
     {"number": 45, "title": "Slice 1 just landed", "url": "https://github.com/OWNER/REPO/issues/45", "updatedAt": "-0.3h",
      "body": "Approved.\n\n## Slices\n\n- [x] 1. the first\n- [ ] 2. the second\n"},
+    {"number": 47, "title": "A shepherd owns it", "url": "https://github.com/OWNER/REPO/issues/47", "updatedAt": "-20h",
+     "body": "Approved.\n\n## Slices\n\n- [x] 1. the first\n- [ ] 2. the second\n"},
+    {"number": 48, "title": "Its shepherd ended", "url": "https://github.com/OWNER/REPO/issues/48", "updatedAt": "-20h",
+     "body": "Approved.\n\n## Slices\n\n- [x] 1. the first\n- [ ] 2. the second\n"},
     {"number": 43, "title": "No checklist", "url": "https://github.com/OWNER/REPO/issues/43", "updatedAt": "-20h",
      "body": "just a bug"}
   ],
