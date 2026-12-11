@@ -34,8 +34,8 @@ if (process.argv[2] === "seed") {
   // An item that waits on the gone agent (its own question): Waiting links the transcript.
   const it2 = { ...it, id: GONE_WAIT_ID, question: "Drop the cache warm-up cron?", waiting: { id: `${host}/w97:p9`, name: "plan-cache" } };
   fs.writeFileSync(path.join(dir, "todo.json"), JSON.stringify({ version: 1, items: [it, it2] }));
-  // The fixture laharl (w4:p1) is the coordinator: it may file an item that waits on a worker.
-  fs.writeFileSync(path.join(dir, "roles.json"), JSON.stringify({ [`${host}/${COORD_PANE}`]: { role: "coordinator", name: "laharl", at: now, main: true } }));
+  // The fixture coordinator lab (w4:p1) is the coordinator: it may file an item that waits on a worker.
+  fs.writeFileSync(path.join(dir, "roles.json"), JSON.stringify({ [`${host}/${COORD_PANE}`]: { role: "coordinator", name: "lab", at: now, main: true } }));
   console.log(`proposer fixtures: ${GONE_ID} (proposer gone) in ${dir}/todo.json`);
   process.exit(0);
 }
@@ -180,7 +180,7 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
       await openItem(ids.coord);
       const f = await from("", ids.coord);
       const w = f.links.filter((l) => l.role === "Waiting"), fr = f.links.filter((l) => l.role === "From");
-      if (!w.length || !fr.length || !w.every((l) => l.text.includes(PLANNER_NAME)) || !fr.every((l) => l.text.includes("laharl")) || f.links.some((l) => l.gone) || f.open !== 1) throw new Error(JSON.stringify(f));
+      if (!w.length || !fr.length || !w.every((l) => l.text.includes(PLANNER_NAME)) || !fr.every((l) => l.text.includes("lab")) || f.links.some((l) => l.gone) || f.open !== 1) throw new Error(JSON.stringify(f));
       await page.screenshot({ path: shot("coord") });
     });
 
@@ -189,7 +189,8 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
       await page.waitForSelector("#sp .pf-title", { state: "visible", timeout: 15000 });
       await page.locator('#sp [data-pf-part="decide"]').click();
       await until(page, (id) => [...document.querySelectorAll(`#sp .pf-dec .td-item[data-id="${id}"] .td-alink`)].some((e) => e.offsetWidth), ids.plan);
-      want(await from("#sp .pf-dec", ids.plan), "From", "laharl");
+      // Open plan is hidden inside that plan's own focus (#151), so no open button shows here.
+      want(await from("#sp .pf-dec", ids.plan), "From", "lab", { open: 0 });
       await page.screenshot({ path: shot("planfocus") });
     });
 
