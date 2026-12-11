@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/buildout"
+	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/park"
 	"github.com/jhjaggars/comebye/internal/playbook"
@@ -627,6 +628,19 @@ func (s *Server) handleRemove(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid body", http.StatusBadRequest)
 		return
 	}
+	// A peer running the hub's own call (a removal the user confirmed on
+	// the hub, gated there) goes ahead; any other call is gated here when
+	// "remove" is in this instance's -passkey-gate.
+	if s.ledger != nil || r.Header.Get(fleet.HeaderHubCall) != "1" {
+		target := removeTarget(s.fleet.LocalName(), body)
+		text, terr := GateTextRemove([]string{target}, map[string]string{target: body.DiscardTip}, body.AllowWorking)
+		if body.Discard && body.DiscardTip == "" {
+			terr = errors.New(GateRemove + ": a discard names the tip it drops")
+		}
+		if !s.gate(w, r, GateRemove, "", text, terr) {
+			return
+		}
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), removeTimeout)
 	defer cancel()
 	res, lerr := s.removeSession(ctx, body)
@@ -640,6 +654,18 @@ func (s *Server) handleRemove(w http.ResponseWriter, r *http.Request) {
 		s.chats.dropAgent(state.QualifiedID(s.fleet.LocalName(), body.Agent))
 	}
 	writeJSON(w, res)
+}
+
+// removeTarget names what a direct remove closes, for its gate text: the
+// agent (HOST/PANE), else its workspace, else its worktree.
+func removeTarget(host string, b removeBody) string {
+	switch {
+	case b.Agent != "":
+		return state.QualifiedID(host, b.Agent)
+	case b.WorkspaceID != "":
+		return "workspace:" + b.WorkspaceID
+	}
+	return "worktree:" + b.Worktree
 }
 
 // removeSession closes the agent's workspace when nothing else lives in it

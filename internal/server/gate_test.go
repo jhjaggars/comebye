@@ -62,7 +62,8 @@ func TestGateTexts(t *testing.T) {
 		{m(GateTextPeerAdd("peerbox", []string{"https://a.example", "https://b.example"}, "")), "peer-add peerbox https://a.example,https://b.example"},
 		{m(GateTextPeerAdd("peerbox", []string{"https://a.example"}, "tag:worker")), "peer-add peerbox https://a.example tag=tag:worker"},
 		{m(GateTextPeerRemove("peerbox")), "peer-remove peerbox"},
-		{m(GateTextRemove("devbox/w1:p1")), "remove devbox/w1:p1"},
+		{m(GateTextRemove([]string{"devbox/w1:p1"}, nil, false)), "remove devbox/w1:p1"},
+		{m(GateTextRemove([]string{"devbox/w1:p1", "peerbox/w2:p1"}, map[string]string{"peerbox/w2:p1": "4c1e9a0"}, true)), "remove devbox/w1:p1,peerbox/w2:p1 discard=peerbox/w2:p1@4c1e9a0 working"},
 	} {
 		if c.got != c.want {
 			t.Errorf("text = %q, want %q", c.got, c.want)
@@ -72,7 +73,7 @@ func TestGateTexts(t *testing.T) {
 	for _, err := range []error{
 		func() error { _, e := GateTextPeerRemove("a b"); return e }(),
 		func() error { _, e := GateTextPeerRemove(""); return e }(),
-		func() error { _, e := GateTextRemove("w1\nremove w2"); return e }(),
+		func() error { _, e := GateTextRemove([]string{"w1\nremove w2"}, nil, false); return e }(),
 		func() error { _, e := GateTextPush("h", "r", "b", "", "u"); return e }(),
 	} {
 		if err == nil {
@@ -170,7 +171,11 @@ func TestGatePeerAndRemoveBindings(t *testing.T) {
 		{GatePeerAdd, m(GateTextPeerAdd("peerbox", []string{"https://peerbox.example"}, "")), m(GateTextPeerAdd("otherbox", []string{"https://peerbox.example"}, ""))},
 		{GatePeerAdd, m(GateTextPeerAdd("peerbox", []string{"https://peerbox.example"}, "")), m(GateTextPeerAdd("peerbox", []string{"https://peerbox.example"}, "tag:admin"))},
 		{GatePeerRemove, m(GateTextPeerRemove("peerbox")), m(GateTextPeerRemove("otherbox"))},
-		{GateRemove, m(GateTextRemove("devbox/w1:p1")), m(GateTextRemove("devbox/w2:p1"))},
+		{GateRemove, m(GateTextRemove([]string{"devbox/w1:p1"}, nil, false)), m(GateTextRemove([]string{"devbox/w2:p1"}, nil, false))},
+		{GateRemove, m(GateTextRemove([]string{"devbox/w1:p1"}, nil, false)), m(GateTextRemove([]string{"devbox/w1:p1", "devbox/w2:p1"}, nil, false))},
+		{GateRemove, m(GateTextRemove([]string{"devbox/w1:p1"}, nil, false)), m(GateTextRemove([]string{"devbox/w1:p1"}, map[string]string{"devbox/w1:p1": "4c1e9a0"}, false))},
+		{GateRemove, m(GateTextRemove([]string{"devbox/w1:p1"}, map[string]string{"devbox/w1:p1": "4c1e9a0"}, false)), m(GateTextRemove([]string{"devbox/w1:p1"}, map[string]string{"devbox/w1:p1": "91b07d2"}, false))},
+		{GateRemove, m(GateTextRemove([]string{"devbox/w1:p1"}, nil, false)), m(GateTextRemove([]string{"devbox/w1:p1"}, nil, true))},
 	} {
 		_, _, out := callGate(t, s, userHdr, c.action, "", c.text, nil)
 		if out.Code != "approval_required" {
@@ -319,5 +324,61 @@ func TestGatedPeerRoutes(t *testing.T) {
 	s.cfg.PasskeyGate = nil
 	if w = do(s, "DELETE", "/api/peers/peerbox", userHdr, ""); w.Code == 428 {
 		t.Fatalf("ungated remove = %d %s", w.Code, w.Body)
+	}
+}
+
+// TestGatedRemovalRoutes: confirming a removal and a direct remove ask when
+// "remove" is listed, bound to the sessions, the discarded tips and whether
+// working ones close; a peer running the hub's own call does not ask again.
+func TestGatedRemovalRoutes(t *testing.T) {
+	s, h, a := passkeyServer(t)
+	s.cfg.PasskeyGate = []string{GateRemove}
+	body := `{"ids":["desk/w9:p1"],"discard":{"desk/w9:p1":"4c1e9a0"}}`
+	var out gateResp
+	w := do(s, "POST", "/api/removals/confirm", userHdr, body)
+	decodeJSON(t, w, &out)
+	if w.Code != 428 || out.Code != "approval_required" || out.Text != "remove desk/w9:p1 discard=desk/w9:p1@4c1e9a0" {
+		t.Fatalf("confirm = %d %s", w.Code, w.Body)
+	}
+	if code, b := assertFor(t, s, h, out.Approval.ID, a); code != 200 {
+		t.Fatalf("approve = %d %s", code, b)
+	}
+	with := map[string]string{"Tailscale-User-Login": "me@example.com", HeaderApproval: out.Approval.ID}
+	for _, other := range []string{
+		`{"ids":["desk/w9:p1"]}`,                                                 // the discard dropped
+		`{"ids":["desk/w9:p1"],"discard":{"desk/w9:p1":"91b07d2"}}`,              // another tip
+		`{"ids":["desk/w9:p1","desk/w8:p1"],"discard":{"desk/w9:p1":"4c1e9a0"}}`, // one more session
+		`{"ids":["desk/w9:p1"],"discard":{"desk/w9:p1":"4c1e9a0"},"allow_working":true}`,
+	} {
+		if w := do(s, "POST", "/api/removals/confirm", with, other); w.Code != 403 {
+			t.Fatalf("%s with the approval of %s = %d %s", other, body, w.Code, w.Body)
+		}
+	}
+	if w := do(s, "POST", "/api/removals/confirm", with, body); w.Code != 200 || !strings.Contains(w.Body.String(), "not_marked") {
+		t.Fatalf("approved confirm = %d %s", w.Code, w.Body)
+	}
+	if w := do(s, "POST", "/api/removals/confirm", with, body); w.Code != 403 {
+		t.Fatalf("second confirm = %d %s", w.Code, w.Body)
+	}
+
+	// A direct remove on the hub asks, whoever says it is the hub.
+	local := s.fleet.LocalName()
+	w = do(s, "POST", "/api/remove", map[string]string{"Tailscale-User-Login": "me@example.com", fleet.HeaderHubCall: "1"}, `{"agent":"w9:p1"}`)
+	decodeJSON(t, w, &out)
+	if w.Code != 428 || out.Text != "remove "+local+"/w9:p1" {
+		t.Fatalf("direct remove = %d %s", w.Code, w.Body)
+	}
+	// A peer (no ledger) runs the hub's own call without asking.
+	led := s.ledger
+	s.ledger = nil
+	w = do(s, "POST", "/api/remove", map[string]string{"Tailscale-User-Login": "me@example.com", fleet.HeaderHubCall: "1"}, `{"agent":"w9:p1"}`)
+	s.ledger = led
+	if w.Code == 428 || w.Code == 403 {
+		t.Fatalf("hub's call on a peer = %d %s", w.Code, w.Body)
+	}
+
+	s.cfg.PasskeyGate = nil
+	if w := do(s, "POST", "/api/removals/confirm", userHdr, body); w.Code != 200 {
+		t.Fatalf("ungated confirm = %d %s", w.Code, w.Body)
 	}
 }

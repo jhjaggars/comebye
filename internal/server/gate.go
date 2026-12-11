@@ -24,7 +24,7 @@ import (
 //	push HOST REPO BRANCH TIP REMOTE-URL
 //	peer-add NAME URL
 //	peer-remove NAME
-//	remove AGENT
+//	remove AGENT[,AGENT...] [discard=AGENT@TIP,...] [working]
 //
 // The app shows that text and asks for the passkey; the caller then sends
 // the same call again with the header "Approval: ID". The hub recomputes the
@@ -132,8 +132,34 @@ func GateTextPeerAdd(name string, urls []string, tag string) (string, error) {
 // GateTextPeerRemove is the text removing a peer is approved by.
 func GateTextPeerRemove(name string) (string, error) { return gateText(GatePeerRemove, name) }
 
-// GateTextRemove is the text removing an agent is approved by.
-func GateTextRemove(agent string) (string, error) { return gateText(GateRemove, agent) }
+// GateTextRemove is the text removing agents is approved by: their IDs
+// comma-separated, in order. What changes what the removal may do is bound
+// too: each agent whose work is discarded, with the tip the user reviewed
+// (discard=ID@TIP,...), and closing agents that are working (working).
+func GateTextRemove(agents []string, discard map[string]string, allowWorking bool) (string, error) {
+	if len(agents) == 0 {
+		return "", errors.New(GateRemove + ": no agent named")
+	}
+	for _, a := range agents {
+		if a == "" || strings.ContainsAny(a, ",@") {
+			return "", errors.New(GateRemove + ": an agent ID is empty or has a comma in it")
+		}
+	}
+	fields := []string{strings.Join(agents, ",")}
+	var dis []string
+	for _, a := range agents {
+		if tip, ok := discard[a]; ok && tip != "" {
+			dis = append(dis, a+"@"+tip)
+		}
+	}
+	if len(dis) > 0 {
+		fields = append(fields, "discard="+strings.Join(dis, ","))
+	}
+	if allowWorking {
+		fields = append(fields, "working")
+	}
+	return gateText(GateRemove, fields...)
+}
 
 func (s *Server) gated(action string) bool {
 	for _, g := range s.cfg.PasskeyGate {

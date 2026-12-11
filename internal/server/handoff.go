@@ -1327,6 +1327,13 @@ func (s *Server) handleConfirmRemovals(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid body", http.StatusBadRequest)
 		return
 	}
+	// With "remove" in -passkey-gate, the user's passkey approves exactly
+	// these sessions, the work discarded with them and whether working
+	// ones close (gate.go).
+	text, terr := GateTextRemove(b.IDs, b.Discard, b.AllowWorking)
+	if !s.gate(w, r, GateRemove, "", text, terr) {
+		return
+	}
 	byID := map[string]*removal{}
 	for _, it := range s.marked() {
 		byID[it.ID] = it
