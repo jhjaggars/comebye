@@ -182,6 +182,8 @@ if want origins; then node origins.mjs "http://127.0.0.1:$port" "$out" || rc=1 ;
 # Decision sets in the To do panel: the card, the phone stepper, conflicts, drafts and Submit.
 if want decisionsets; then node decisionsets.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 if want setfreetext; then node setfreetext.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
+# A set revised with --replaces: the "replaces" chip, carried answers, the superseded old set.
+if want setreplaces; then node setreplaces.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 if want chatswitch; then node chatswitch.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 # Agent chat on a phone in landscape (with the notch insets) uses the width; portrait and desktop unchanged.
 if want landscape; then node landscape.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi

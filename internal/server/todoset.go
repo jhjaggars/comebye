@@ -103,6 +103,9 @@ type SetChoice struct {
 	Option    int    `json:"option"`
 	Text      string `json:"text,omitempty"`
 	Confirmed bool   `json:"confirmed"`
+	// Carried: the choice came from the set this one replaced, and the
+	// user has not changed it since (set by the hub, never by a request).
+	Carried bool `json:"carried,omitempty"`
 }
 
 // answered: the decision has an option or typed text.
@@ -162,6 +165,10 @@ type TodoSet struct {
 	EarlyPending []string   `json:"early_pending,omitempty"`
 	Result       *SetResult `json:"result,omitempty"`
 	SubmittedAt  *time.Time `json:"submitted_at,omitempty"`
+	// Replaces is the set this one took the place of; SupersededBy, on a
+	// superseded set, the one that replaced it. The hub sets both.
+	Replaces     string `json:"replaces,omitempty"`
+	SupersededBy string `json:"superseded_by,omitempty"`
 }
 
 // clone copies what a mutation changes, so copies of the item handed out
@@ -434,11 +441,86 @@ func (ts *TodoSet) setMarkdown(withDraft bool) string {
 	return strings.TrimRight(sb.String(), "\n")
 }
 
+// ---- revisions (--replaces) ----
+
+// sameLabels: two decisions offer the same options, in the same order.
+func sameLabels(a, b []SetOption) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Label != b[i].Label {
+			return false
+		}
+	}
+	return true
+}
+
+// replaceSet readies it, a new set, to take the place of old (with the
+// store's lock held): it refuses a replacement that is not the caller's to
+// make, and carries over what still fits. A choice carries when its
+// decision's id and option labels are unchanged, marked as carried; the
+// waiting agent and the page unless the request gave them (explicitWait,
+// hasPage); and the plan, which the new set may not change.
+func (s *Server) replaceSet(c caller, old Todo, it *Todo, explicitWait, hasPage bool) error {
+	switch {
+	case old.Set == nil:
+		return reqErr(http.StatusConflict, "not_a_set", "the item to replace is not a decision set")
+	case old.State != TodoOpen || old.Set.SubmittedAt != nil:
+		return reqErr(http.StatusConflict, "set_closed", "the set to replace is already submitted or closed: file a new set without --replaces")
+	}
+	if c.agent() && !s.callerIsCoordinator(c) {
+		me := s.replyID(c)
+		if old.CreatedByID != me && !(old.Source == SourceReport && old.Waiting != nil && old.Waiting.ID == me) {
+			return reqErr(http.StatusForbidden, "not_your_set", "an agent replaces only a set it filed")
+		}
+	}
+	ts := it.Set
+	switch {
+	case ts.Plan == "":
+		ts.Plan = old.Set.Plan
+	case old.Set.Plan != "" && ts.Plan != old.Set.Plan:
+		return reqErr(http.StatusConflict, "plan_mismatch", "the new set names another plan than the set it replaces ("+old.Set.Plan+")")
+	}
+	ts.Replaces = old.ID
+	od := old.Set.Draft
+	for _, d := range ts.Decisions {
+		was := old.Set.decision(d.ID)
+		ch, ok := od.Choices[d.ID]
+		if was == nil || !ok || !ch.answered() || !sameLabels(was.Options, d.Options) {
+			continue
+		}
+		ch.Carried = true
+		ts.Draft.Choices[d.ID] = ch
+		// Told already, ahead of Submit: not told again.
+		if d.Early && ch.Confirmed && contains(old.Set.Released, d.ID) {
+			ts.Released = addUnique(ts.Released, d.ID)
+		}
+	}
+	if len(ts.Draft.Choices) > 0 {
+		ts.Draft.UpdatedAt, ts.Draft.By = od.UpdatedAt, od.By
+	}
+	if !explicitWait {
+		it.Waiting = nil
+		if old.Waiting != nil {
+			w := *old.Waiting
+			w.Gone, w.Parked, w.ParkID = false, false, ""
+			it.Waiting = &w
+		}
+	}
+	if !hasPage && old.Page != nil {
+		pg := *old.Page
+		it.Page = &pg
+	}
+	return nil
+}
+
 // ---- plans ----
 
 // planGate says whether the handoffs of a plan may start: "wait" while a
 // decision set naming the plan is open and not submitted, "fail" (with why)
-// when such a set was dropped unanswered, else "go".
+// when such a set was dropped unanswered, else "go". A superseded set is
+// not counted: the set that replaced it stands in its place.
 func (t *todoStore) planGate(plan string) (state, why string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -448,6 +530,7 @@ func (t *todoStore) planGate(plan string) (state, why string) {
 			continue
 		}
 		switch {
+		case it.State == TodoSuperseded:
 		case it.Set.SubmittedAt != nil:
 		case it.State == TodoOpen:
 			state = "wait"
@@ -563,6 +646,12 @@ func (ts *TodoSet) applyDraft(b draftBody, by string, now time.Time) (SetDraft, 
 		if c.Option < 1 || c.Option > len(dec.Options) {
 			return d, reqErr(http.StatusBadRequest, "bad_choice", fmt.Sprintf("decision %s has %d options, not %d", id, len(dec.Options), c.Option))
 		}
+		d.Choices[id] = c
+	}
+	// A carried choice stays marked while it is what was carried.
+	for id, c := range d.Choices {
+		prev := ts.Draft.Choices[id]
+		c.Carried = prev.Carried && prev.Option == c.Option && prev.Text == c.Text
 		d.Choices[id] = c
 	}
 	d.Note = ts.Draft.Note

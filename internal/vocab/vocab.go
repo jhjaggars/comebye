@@ -36,10 +36,12 @@ const (
 	TodoAnswered = "answered" // the answer is in; it has still to reach whoever waits
 	TodoDone     = "done"     // the answer was relayed / the action happened
 	TodoDropped  = "dropped"
+	// TodoSuperseded is a decision set a newer set replaced (todo set create --replaces).
+	TodoSuperseded = "superseded"
 )
 
 // TodoStates are every to-do state.
-var TodoStates = []string{TodoOpen, TodoAnswered, TodoDone, TodoDropped}
+var TodoStates = []string{TodoOpen, TodoAnswered, TodoDone, TodoDropped, TodoSuperseded}
 
 // TodoApproval is the kind of an approval item, which POST /api/approvals
 // makes; it is never filed with `todo add`.

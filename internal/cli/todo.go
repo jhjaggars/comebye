@@ -69,10 +69,13 @@ type apiTodo struct {
 			Choices map[string]struct {
 				Option    int  `json:"option"`
 				Confirmed bool `json:"confirmed"`
+				Carried   bool `json:"carried"`
 			} `json:"choices"`
 		} `json:"draft"`
-		Released    []string `json:"released"`
-		SubmittedAt *string  `json:"submitted_at"`
+		Released     []string `json:"released"`
+		SubmittedAt  *string  `json:"submitted_at"`
+		Replaces     string   `json:"replaces"`
+		SupersededBy string   `json:"superseded_by"`
 	} `json:"set"`
 	Release *struct {
 		Version    string `json:"version"`
@@ -208,7 +211,7 @@ func printOpen(e *Env, c *client, id string) {
 type todoOpts struct {
 	json, noWait, all, skipOffline                         bool
 	kind, version, commit, ctxFile, waiting, pageRef, note string
-	noteKind, state, reason, from, login                   string
+	noteKind, state, reason, from, login, replaces         string
 	links, handoffs, options, recommends                   listFlag
 	// out: list's --fields, --limit and --full (asJSON is json).
 	out outOpts
@@ -230,10 +233,11 @@ func (o *todoOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.note, "note", "", "verdict: the user's note")
 	fs.StringVar(&o.noteKind, "note-kind", "", "verdict changes: fix (default), idea or looks_off")
 	fs.BoolVar(&o.all, "all", false, "list: every item, closed ones too")
-	fs.StringVar(&o.state, "state", "", "list: only open, answered, done or dropped items")
+	fs.StringVar(&o.state, "state", "", "list: only open, answered, done, dropped or superseded items")
 	fs.StringVar(&o.reason, "reason", "", "drop: why")
 	fs.BoolVar(&o.skipOffline, "skip-offline", false, "done, on a release item: close it although offline hosts still run an older version (named on the item; a rollout that skipped them upgrades them when they are back)")
 	fs.StringVar(&o.from, "from", "", "set create: the set as JSON: a file, or - for stdin")
+	fs.StringVar(&o.replaces, "replaces", "", "set create: the open set this one revises: it closes as superseded, and the answers so far to decisions whose id and option labels are unchanged carry over, as do its waiting agent, Page and plan unless given again")
 	fs.StringVar(&o.login, "login", "", "list, show: "+readLoginUsage)
 	o.out.bindOut(fs)
 }
@@ -289,7 +293,7 @@ var todoSpec = &cmdSpec{
 		"state":     oneOf(vocab.TodoStates...),
 		"note-kind": oneOf(vocab.ReviewNoteKinds...),
 	},
-	placeholders: map[string]string{"fields": "a,b|all", "limit": "N", "context": "FILE|-", "from": "FILE|-", "page": "pg_ID[@vN]", "version": "vX.Y.Z", "commit": "REV", "option": `"LABEL[|DETAIL]"`, "recommend": "N[,N]", "link": "[LABEL=]URL", "handoff": "ID", "waiting": "AGENT", "login": "LOGIN"},
+	placeholders: map[string]string{"fields": "a,b|all", "limit": "N", "context": "FILE|-", "from": "FILE|-", "page": "pg_ID[@vN]", "version": "vX.Y.Z", "commit": "REV", "option": `"LABEL[|DETAIL]"`, "recommend": "N[,N]", "link": "[LABEL=]URL", "handoff": "ID", "waiting": "AGENT", "login": "LOGIN", "replaces": "ID"},
 	examples: []string{
 		`comebye todo add "Ship v0.6 today?" --option "yes|tag it now" --option "no|wait for the fix" --recommend 1`,
 		`comebye todo list --state answered`,
@@ -303,9 +307,9 @@ var todoSpec = &cmdSpec{
 				`comebye todo add "Sign claude in on the build host" --kind action --no-wait`,
 				`comebye todo add --kind release --version v0.6.0 --commit HEAD`,
 			}},
-		{name: "set create", args: "--from FILE|-", summary: "file a decision set: one To do card for a planning step with many decisions, answered with one Submit",
-			flags:    []string{"from", "waiting", "no-wait", "link", "page"},
-			examples: []string{`comebye todo set create --from set.json`, `comebye todo set create --from - --no-wait < set.json`},
+		{name: "set create", args: "--from FILE|-", summary: "file a decision set: one To do card for a planning step with many decisions, answered with one Submit; --replaces revises an open set",
+			flags:    []string{"from", "waiting", "no-wait", "link", "page", "replaces"},
+			examples: []string{`comebye todo set create --from set.json`, `comebye todo set create --from - --no-wait < set.json`, `comebye todo set create --from set.json --replaces t0123456789`},
 			schema:   todoSetSchema},
 		{name: "set add", args: "ID QUESTION", summary: "add one decision to an open decision set you filed, before it is submitted (related decisions go in one set, not separate items)",
 			flags:    []string{"option", "recommend", "context"},
@@ -450,7 +454,7 @@ func cmdTodo(e *Env, args []string) error {
 	case "set create":
 		// A decision set: many decisions answered in one go (internal/server/todoset.go).
 		if len(pos) != 0 || o.from == "" {
-			return usageErr("want todo set create --from FILE|- [--waiting AGENT | --no-wait] [--link URL] (the file is JSON: question, context, decided, risks, decisions, facts, rules, plan)")
+			return usageErr("want todo set create --from FILE|- [--waiting AGENT | --no-wait] [--link URL] [--replaces ID] (the file is JSON: question, context, decided, risks, decisions, facts, rules, plan)")
 		}
 		if o.waiting != "" && o.noWait {
 			return usageErr("--waiting and --no-wait exclude each other")
@@ -474,6 +478,9 @@ func cmdTodo(e *Env, args []string) error {
 			return usageErr("the set needs a \"question\"")
 		}
 		body["set"] = set
+		if o.replaces != "" {
+			body["replaces"] = o.replaces
+		}
 		var ls []map[string]string
 		for _, l := range o.links {
 			if m := linkLabelRE.FindStringSubmatch(l); m != nil && !strings.Contains(m[1], "://") {
@@ -515,6 +522,15 @@ func cmdTodo(e *Env, args []string) error {
 			return nil
 		}
 		fmt.Fprintf(e.Stdout, "Added decision set %s; it shows in the app's To do panel as one card. Waiting: %s.\n", r.Todo.ID, r.Todo.waiter())
+		if st := r.Todo.Set; st != nil && st.Replaces != "" {
+			n := 0
+			for _, ch := range st.Draft.Choices {
+				if ch.Carried {
+					n++
+				}
+			}
+			fmt.Fprintf(e.Stdout, "It replaces %s, now superseded; %d answer%s carried over.\n", st.Replaces, n, map[bool]string{true: "", false: "s"}[n == 1])
+		}
 		printOpen(e, c, r.Todo.ID)
 		return nil
 	case "set add":
@@ -759,6 +775,12 @@ func cmdTodo(e *Env, args []string) error {
 				fmt.Fprint(e.Stdout, " Submitted.")
 			}
 			fmt.Fprintln(e.Stdout)
+			if st.Replaces != "" {
+				fmt.Fprintf(e.Stdout, "Replaces %s.\n", st.Replaces)
+			}
+			if st.SupersededBy != "" {
+				fmt.Fprintf(e.Stdout, "Superseded by %s: answer that set instead (comebye todo show %s).\n", st.SupersededBy, st.SupersededBy)
+			}
 		}
 		if a := t.Answer; a != nil {
 			fmt.Fprintf(e.Stdout, "\nAnswer (%s, %s, %s):\n%s\n", a.By, a.Via, ago(e, a.At), a.Text)

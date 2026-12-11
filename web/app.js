@@ -3429,6 +3429,23 @@ function todoSrcChip(t) {
     (t.suggested && t.state === "open" ? `<span class="td-chip td-sug" title="The hub guessed this from the agent's last message: keep it or dismiss it">suggested</span>` : "");
 }
 
+// A revised decision set (todo set create --replaces) names the set it replaced: a chip on the row, a link in the open card.
+function todoReplChip(t, asLink) {
+  const id = t.set && t.set.replaces;
+  if (!id || !/^t[0-9a-f]{10}$/.test(id)) return "";
+  const tip = `This set revises ${id}: answers to decisions that did not change carried over`;
+  return asLink ? `<a class="td-chip td-repl" href="#/todo/${id}" title="${escAttr(tip)}">replaces ${esc(id.slice(0, 6))}…</a>`
+    : `<span class="td-chip td-repl" title="${escAttr(tip)}">replaces ${esc(id.slice(0, 6))}…</span>`;
+}
+// todoClosedNote: the read-only line of a closed item a deep link opened.
+function todoClosedNote(t) {
+  if (t.state === "superseded") return "Replaced by a revised set" + (t.set && t.set.superseded_by ? " (" + t.set.superseded_by + ")" : "") + ". Read only.";
+  if (t.state === "dropped") return "Dropped" + (t.drop_reason ? ": " + t.drop_reason : "") + ". Read only.";
+  if (t.state === "done") return todoSentTo(t) ? "Sent to " + todoSentTo(t) + ". Read only." : "Done. Read only.";
+  return "Already answered. Read only.";
+}
+const todoClosed = (t) => t.state === "done" || t.state === "dropped" || t.state === "superseded";
+
 // drafts: item id -> { text, q }; q is the question, for a draft whose item is gone.
 function loadTodoDrafts() {
   const m = new Map();
@@ -3921,6 +3938,7 @@ function todoSentTo(t) {
 function todoStateChip(t) {
   const to = todoSentTo(t);
   if (to) return `<span class="td-chip st-answered" title="The hub typed your answer into ${escAttr(to)}'s pane">${esc("Sent to " + to)}</span>`;
+  if (t.state === "superseded") return `<span class="td-chip td-repl" title="A revised set replaced this one">superseded</span>`;
   return `<span class="td-chip st-answered">${esc(t.state === "open" ? "answered" : t.state)}</span>`;
 }
 function todoRelayNote(t) {
@@ -3945,7 +3963,7 @@ function todoItemHtml(t, pfx, asPanel) {
   const ans = t.state !== "open";
   const draft = todoDraft(t.id).trim() !== "";
   const rid = `${pfx}-row-${t.id}`, pid = `${pfx}-panel-${t.id}`;
-  const chips = `<span class="td-chip td-draft"${draft ? "" : " hidden"}>draft</span>` + todoSrcChip(t) +
+  const chips = `<span class="td-chip td-draft"${draft ? "" : " hidden"}>draft</span>` + todoSrcChip(t) + todoReplChip(t, false) +
     (ans ? todoStateChip(t) : `<span class="td-chip st-open">open</span>`) +
     (todos.pend.busy(t.id) ? `<span class="td-chip st-sending">sending…</span>` : "") +
     (t.kind === "review" && !ans && t.review && t.review.stale ? `<span class="td-chip st-warn" title="Open for 3 days or more">stale</span>` : "");
@@ -3984,7 +4002,7 @@ function todoItemHtml(t, pfx, asPanel) {
         ${who ? `<div><span class="td-sl">Waiting</span><span class="td-sv"><span class="td-adot"></span>${agentId && agentById(agentId) ? `<button type="button" class="td-agent" data-agent="${escAttr(agentId)}" title="Open ${escAttr(who)}">${esc(who)} ↗</button>` : esc(who)}${t.waiting && t.waiting.parked ? ' <span class="chip teal" title="Its pane is closed. Whatever is sent to it waits and is delivered when it is resumed.">parked</span>' : ""}</span></div>` : ""}
         ${age ? `<div><span class="td-sl">Asked</span><span class="td-sv td-asked" data-at="${at}">${esc(old ? age : age + " ago")}</span></div>` : ""}
         ${links.length ? `<div><span class="td-sl">Links</span><span class="td-sv td-dlinks">${links.join("")}</span></div>` : ""}</div>`;
-    const dhead = `<div class="td-dh"><div class="td-dtop"><span class="td-kind">${esc(TODO_KIND[t.kind] || t.kind)}</span>${todoSrcChip(t)}${ans ? todoStateChip(t) : `<span class="td-chip st-open">open</span>`}</div>
+    const dhead = `<div class="td-dh"><div class="td-dtop"><span class="td-kind">${esc(TODO_KIND[t.kind] || t.kind)}</span>${todoSrcChip(t)}${todoReplChip(t, true)}${ans ? todoStateChip(t) : `<span class="td-chip st-open">open</span>`}</div>
         <h3 class="td-dtitle">${renderInline(t.question.replace(/\s*\n\s*/g, " "), false)}</h3>${strip}</div>`;
     const isRel = t.kind === "release" && !!t.release;
     const after = ans || isRel || todoIsReview(t) || t.kind === "approval" ? "" : `<div class="td-after">${who ? `Goes to ${esc(who)} through the coordinator. ` : ""}${nx ? `Next: ${esc(nx.question.replace(/\s*\n\s*/g, " ").slice(0, 70))}` : "That clears the queue."}</div>`;
@@ -3997,7 +4015,7 @@ function todoItemHtml(t, pfx, asPanel) {
     panel = `<div class="td-panel" id="${escAttr(pid)}" role="region" aria-labelledby="${escAttr(rid)}">
         ${dhead}
         <div class="td-scroll">
-          ${ans && todos.deepId === t.id ? `<div class="td-deepnote" role="note">${esc(t.state === "dropped" ? "Dropped" + (t.drop_reason ? ": " + t.drop_reason : "") + ". Read only." : t.state === "done" ? (todoSentTo(t) ? "Sent to " + todoSentTo(t) + ". Read only." : "Done. Read only.") : "Already answered. Read only.")}</div>` : ""}
+          ${ans && todos.deepId === t.id ? `<div class="td-deepnote" role="note">${esc(todoClosedNote(t))}${t.state === "superseded" && t.set && /^t[0-9a-f]{10}$/.test(t.set.superseded_by || "") ? ` <a href="#/todo/${t.set.superseded_by}">Open the revised set</a>` : ""}</div>` : ""}
           ${meta ? `<div class="td-meta">${meta}</div>` : ""}
           ${isRel ? relPingHtml(t) : ""}
           ${asPanel ? rsNotesHtml(t) : ""}
@@ -4016,8 +4034,8 @@ function todoItemHtml(t, pfx, asPanel) {
             ${t.suggested && !ans ? `<button type="button" class="td-keep" title="Make this a real item">Keep</button><button type="button" class="td-dismiss" data-why="not_a_question">Not a question</button><button type="button" class="td-dismiss" data-why="already_handled">Already handled</button>` : ""}
             ${ans || isRel ? "" : `<button type="button" class="td-answer-btn"${busy}>Answer</button>`}
             ${todoOpenBtn(t)}
-            ${t.state === "done" || t.state === "dropped" ? "" : `<button type="button" class="td-done"${busy}>Done</button>`}
-            ${t.state === "done" || t.state === "dropped" ? "" : `<button type="button" class="td-drop"${busy}>Drop</button>`}
+            ${todoClosed(t) ? "" : `<button type="button" class="td-done"${busy}>Done</button>`}
+            ${todoClosed(t) ? "" : `<button type="button" class="td-drop"${busy}>Drop</button>`}
           </div>${after}
         </div>`}
       </div>`;
@@ -4084,7 +4102,7 @@ function setDecHtml(t, d, compact) {
     (ch && ch.option && !ch.confirmed && d.one_way ? `<div class="ds-note warn"><span>Suggested, not yet confirmed. A one-way door needs your explicit yes.</span><button type="button" class="ds-confirm" data-d="${escAttr(d.id)}"${setLocked(t) ? " disabled" : ""}>Confirm</button></div>` : "");
   return `<div class="ds-dec${bad ? " bad" : rules.length ? " warn" : ""}${ch && ch.confirmed ? " done" : ""}" data-dec="${escAttr(d.id)}">
       <h4><span class="ds-id">${esc(d.id)}</span>${esc(d.title)}</h4>
-      <div class="ds-chips">${d.one_way ? `<span class="td-chip st-warn">one-way door</span>` : ""}${d.release_early ? `<span class="td-chip st-answered">unblocks now${(t.set.released || []).includes(d.id) ? " · sent" : ""}</span>` : ""}${(d.after || []).length ? `<span class="td-chip">after ${esc(d.after.join(", "))}</span>` : ""}${d.surface ? `<span class="td-chip st-surf">changes: ${esc(d.surface)}</span>` : ""}</div>
+      <div class="ds-chips">${ch && ch.carried ? `<span class="td-chip td-carried" title="Your answer from the set this one replaced: the decision and its options did not change">carried from the earlier set</span>` : ""}${d.one_way ? `<span class="td-chip st-warn">one-way door</span>` : ""}${d.release_early ? `<span class="td-chip st-answered">unblocks now${(t.set.released || []).includes(d.id) ? " · sent" : ""}</span>` : ""}${(d.after || []).length ? `<span class="td-chip">after ${esc(d.after.join(", "))}</span>` : ""}${d.surface ? `<span class="td-chip st-surf">changes: ${esc(d.surface)}</span>` : ""}</div>
       ${!compact && d.question ? `<div class="ds-q">${esc(d.question)}</div>` : ""}
       <div class="ds-opts" role="radiogroup" aria-label="${escAttr(d.title)}">${d.options.map((_, i) => setOptHtml(t, d, i)).join("")}${setOtherHtml(t, d)}</div>${notes}</div>`;
 }
@@ -4097,7 +4115,7 @@ function setFixLabel(t, fix) {
 function setStatusHtml(t) {
   const n = setDone(t), N = t.set.decisions.length, bl = setBlockers(t).length, wn = setConflicts(t).length - bl;
   return `<span class="td-chip ${n === N ? "st-answered" : "st-open"}">${n}/${N} decided</span><span class="td-chip ${bl ? "st-err" : wn ? "st-warn" : "st-answered"}">${bl ? `${bl} blocking` : wn ? `${wn} warning${wn > 1 ? "s" : ""}` : "0 conflicts"}</span>` +
-    `<span class="td-chip">${t.state !== "open" ? "submitted" : "draft saved on the hub"}</span>${t.set.plan && !t.set.submitted_at ? `<span class="td-chip st-surf" title="The plan's waiting handoffs start when you submit">plan waits on this</span>` : ""}`;
+    `<span class="td-chip">${t.state === "superseded" ? "replaced by a revised set" : t.state !== "open" ? "submitted" : "draft saved on the hub"}</span>${t.set.plan && !t.set.submitted_at ? `<span class="td-chip st-surf" title="The plan's waiting handoffs start when you submit">plan waits on this</span>` : ""}`;
 }
 
 function setBarHtml(t) {
@@ -4106,7 +4124,7 @@ function setBarHtml(t) {
   return `<div class="td-form ds-bar"><div class="ds-st">${setStatusHtml(t)}</div>
     <div class="td-acts"><button type="button" class="ds-all"${lock ? " disabled" : ""}>Accept all suggestions</button>
     <button type="button" class="ds-submit td-answer-btn"${lock || why ? " disabled" : ""}${why ? ` title="${escAttr(why)}"` : ""}>Submit to agent</button>
-    ${todoOpenBtn(t)}<button type="button" class="td-done">Done</button><button type="button" class="td-drop">Drop</button></div>${why ? `<div class="td-after">${esc(why)}. Held-back one-way doors wait for you; warnings do not stop Submit.</div>` : ""}</div>`;
+    ${todoOpenBtn(t)}${todoClosed(t) ? "" : `<button type="button" class="td-done">Done</button><button type="button" class="td-drop">Drop</button>`}</div>${why ? `<div class="td-after">${esc(why)}. Held-back one-way doors wait for you; warnings do not stop Submit.</div>` : ""}</div>`;
 }
 
 function setBodyHtml(t) {
@@ -4122,7 +4140,7 @@ function setBodyHtml(t) {
   if (isDesktop()) decs = `<div class="ds-h">Decisions</div><div class="ds-list">${S.decisions.map((d) => setDecHtml(t, d, false)).join("")}</div>`;
   else if (step >= N) decs = `<div class="ds-dots">${setDotsHtml(t, step)}</div><div class="ds-h">Review</div><div class="ds-review">${S.decisions.map((d, i) => {
     const c = setChoices(t)[d.id];
-    return `<button type="button" class="ds-rv" data-step="${i}"><b>${esc(d.id)}</b><span>${c && c.text ? "Other: " + esc(c.text) : c && c.option ? esc(d.options[c.option - 1].short || d.options[c.option - 1].label) + (c.confirmed ? "" : " (confirm)") : "<i>open</i>"}</span></button>`;
+    return `<button type="button" class="ds-rv" data-step="${i}"><b>${esc(d.id)}</b><span>${c && c.text ? "Other: " + esc(c.text) : c && c.option ? esc(d.options[c.option - 1].short || d.options[c.option - 1].label) + (c.confirmed ? "" : " (confirm)") : "<i>open</i>"}${c && c.carried ? ` <span class="td-chip td-carried" title="Carried from the earlier set">carried</span>` : ""}</span></button>`;
   }).join("")}</div>${setConflicts(t).map((r) => `<div class="ds-note ${r.level}"><span><b>${r.level === "block" ? "Conflict" : "Heads up"}:</b> ${esc(r.say)}</span></div>`).join("")}${setNoteHtml(t)}`;
   else decs = `<div class="ds-dots">${setDotsHtml(t, step)}</div>${setDecHtml(t, S.decisions[step], true)}
       <div class="ds-nav"><button type="button" class="ds-back" data-step="${step - 1}"${step ? "" : " disabled"}>Back</button><button type="button" class="ds-next" data-step="${step + 1}">${step === N - 1 ? "Review" : "Next"}</button></div>`;

@@ -43,6 +43,8 @@ const (
 	TodoAnswered = vocab.TodoAnswered // the answer is in; it has still to reach whoever waits
 	TodoDone     = vocab.TodoDone     // the answer was relayed / the action happened
 	TodoDropped  = vocab.TodoDropped
+	// TodoSuperseded: a decision set a newer one replaced (todoset.go).
+	TodoSuperseded = vocab.TodoSuperseded
 
 	todoMaxQuestion = 300
 	todoMaxContext  = 8 << 10
@@ -303,13 +305,36 @@ func (t *todoStore) pruneLocked() {
 // add stores a new item. An identical active one (same question, creator
 // and waiting agent) is returned instead (dup).
 func (t *todoStore) add(it Todo) (out Todo, dup bool, err error) {
+	return t.addReplacing(it, "", nil)
+}
+
+// addReplacing is add for a decision set that takes the place of the open
+// set replaces (todoset.go): under one lock, prep readies the new item from
+// the old one (or refuses), the old one is not a duplicate, and once the new
+// item is stored the old closes as superseded, pointing at it.
+func (t *todoStore) addReplacing(it Todo, replaces string, prep func(old Todo, it *Todo) error) (out Todo, dup bool, err error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.pruneLocked()
 	now := t.now()
+	if replaces != "" {
+		found := false
+		for _, e := range t.data.Items {
+			if e.ID == replaces {
+				if err := prep(e, &it); err != nil {
+					return it, false, err
+				}
+				found = true
+				break
+			}
+		}
+		if !found {
+			return it, false, errTodoNotFound
+		}
+	}
 	active := 0
 	for _, e := range t.data.Items {
-		if !e.active() {
+		if !e.active() || e.ID == replaces {
 			continue
 		}
 		active++
@@ -337,6 +362,14 @@ func (t *todoStore) add(it Todo) (out Todo, dup bool, err error) {
 	t.rate[key] = append(recent, now)
 	it.ID, it.CreatedAt, it.UpdatedAt, it.State = newTodoID(), now, now, TodoOpen
 	t.data.Items = append(t.data.Items, it)
+	for i := range t.data.Items {
+		if o := &t.data.Items[i]; replaces != "" && o.ID == replaces {
+			ts := o.Set.clone()
+			ts.SupersededBy, ts.EarlyPending = it.ID, nil
+			o.Set = ts
+			o.State, o.ClosedBy, o.ClosedAt, o.Notice, o.UpdatedAt = TodoSuperseded, it.CreatedBy, &now, nil, now
+		}
+	}
 	return it, false, t.save()
 }
 
@@ -722,6 +755,10 @@ type todoAddBody struct {
 	// Set makes the item a decision set (todoset.go); the kind is decision
 	// and options are refused.
 	Set *TodoSet `json:"set"`
+	// Replaces names an open set this one takes the place of: it closes
+	// as superseded, and its draft, waiting agent, page and plan carry over
+	// (todoset.go).
+	Replaces string `json:"replaces"`
 	// Release is required for kind "release" and refused for any other.
 	Release *struct {
 		Version string `json:"version"`
@@ -786,6 +823,11 @@ func (s *Server) handleTodoAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	if b.Kind == "review" && (page == nil || b.Set != nil || len(opts) > 0) {
 		bad("bad_review", "a review needs a Page (--page pg_…) and takes no options or set: it is answered Looks good or Needs changes")
+		return
+	}
+	b.Replaces = strings.TrimSpace(b.Replaces)
+	if b.Replaces != "" && b.Set == nil {
+		bad("bad_replaces", "replaces goes with a decision set: only a set replaces a set")
 		return
 	}
 	var set *TodoSet
@@ -861,10 +903,29 @@ func (s *Server) handleTodoAdd(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	out, dup, err := s.late(it)
-	if err != nil {
-		todoErr(w, err)
-		return
+	var out Todo
+	var dup bool
+	if b.Replaces != "" {
+		cur, ok := s.todos.get(b.Replaces)
+		if !ok || (c.tagged && !todoVisible(cur, c.host)) || !s.readScopeOf(r).todo(cur) {
+			todoErr(w, errTodoNotFound)
+			return
+		}
+		explicit := strings.TrimSpace(b.Waiting) != "" || b.NoWait
+		out, _, err = s.todos.addReplacing(it, b.Replaces, func(old Todo, it *Todo) error {
+			return s.replaceSet(c, old, it, explicit, b.Page != nil)
+		})
+		if err != nil {
+			todoSetErr(w, err)
+			return
+		}
+		set = out.Set
+	} else {
+		out, dup, err = s.late(it)
+		if err != nil {
+			todoErr(w, err)
+			return
+		}
 	}
 	if !dup && out.Set != nil && c.agent() {
 		s.todos.absorbIntoSet(out)
@@ -892,7 +953,7 @@ func (s *Server) handleTodoAdd(w http.ResponseWriter, r *http.Request) {
 	writeJSONStatus(w, http.StatusCreated, resp)
 }
 
-// handleTodoList: GET /api/todos?state=open|answered|done|dropped|all
+// handleTodoList: GET /api/todos?state=open|answered|done|dropped|superseded|all
 // (default: open and answered).
 func (s *Server) handleTodoList(w http.ResponseWriter, r *http.Request) {
 	if s.todoOff(w, r) {
@@ -900,9 +961,9 @@ func (s *Server) handleTodoList(w http.ResponseWriter, r *http.Request) {
 	}
 	st := r.URL.Query().Get("state")
 	switch st {
-	case "", "all", TodoOpen, TodoAnswered, TodoDone, TodoDropped:
+	case "", "all", TodoOpen, TodoAnswered, TodoDone, TodoDropped, TodoSuperseded:
 	default:
-		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_state", "message": "state is open, answered, done, dropped or all"})
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_state", "message": "state is open, answered, done, dropped, superseded or all"})
 		return
 	}
 	s.sweepApprovals()

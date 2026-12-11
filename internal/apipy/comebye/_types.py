@@ -1003,6 +1003,7 @@ class SetChoice(Record):
         "option": ("option", "int"),
         "text": ("text", "str"),
         "confirmed": ("confirmed", "bool"),
+        "carried": ("carried", "bool"),
     }
 
 
@@ -1370,6 +1371,8 @@ class TodoSet(Record):
         "early_pending": ("early_pending", "[str]"),
         "result": ("result", "SetResult?"),
         "submitted_at": ("submitted_at", "time?"),
+        "replaces": ("replaces", "str"),
+        "superseded_by": ("superseded_by", "str"),
     }
 
 

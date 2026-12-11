@@ -513,7 +513,7 @@ func (s *Server) recheck(ctx context.Context, it *removal, item ledger.AskItem) 
 			return unchecked("not in this hub's to-do list (it may have been pruned)")
 		}
 		switch t.State {
-		case TodoDone, TodoDropped:
+		case TodoDone, TodoDropped, TodoSuperseded:
 			when := ""
 			if t.ClosedAt != nil {
 				when = " " + agoText(time.Now(), *t.ClosedAt)

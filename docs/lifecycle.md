@@ -503,7 +503,7 @@ record holds:
 | --- | --- | --- |
 | `planner` | the handoff id of the agent that writes the plan | `handoff --plan P --role planner` |
 | `page` | the plan's Page id | `publish --plan P`, or the planner's first Page (its `--handoff`, or the planner's own agent) |
-| `sets` | the to-do ids of its decision sets, newest last | `todo set create` with `plan` |
+| `sets` | the to-do ids of its decision sets, newest last (a superseded set stays listed) | `todo set create` with `plan`, or `--replaces` a set of it |
 | `shepherd` | the handoff id of the worker that sees it through while building | the hub (planned) |
 | `issue` | the tracking issue's URL | `plan link P --issue URL` |
 | `size` | how many workers the change takes (the planner is not one) | `plan create --size`, the set's submit, or `plan size P N` |
@@ -523,6 +523,25 @@ drafting → deciding → building → done | partial
   handed off without a set. On submit a plan without a size takes the
   number of handoffs queued on it; `plan size` corrects it.
 - **done** or **partial**: it settled.
+
+**Revising a set.** `todo set create --from FILE --replaces ID` files a
+new set in the place of an open one that is not submitted. The old set
+closes as `superseded` (`set.superseded_by` names the new one; the new
+one's `set.replaces` the old). The gate ignores a superseded set, so the
+plan's queued handoffs keep waiting on the new set instead of failing, as
+they do when a set is dropped. What carries over:
+
+- the draft's answers to decisions whose id and option labels are
+  unchanged (a title, detail or recommendation may change), each marked
+  `carried` until the user changes it; an early-released one is not told
+  to the coordinator again;
+- the waiting agent and the Page, unless the request gives them again
+  (`--waiting`, `--no-wait`, `--page`);
+- the plan: the new set may not name another one, and its id joins the
+  plan's `sets`.
+
+Only the agent that filed the old set (or the one a report set waits on),
+a coordinator or the user may replace it.
 
 A plan never settles before building, nor while its size is unknown.
 `plan show`, `--json` and `GET /api/plans` carry every field and the

@@ -676,6 +676,7 @@ SetChoice  (server.SetChoice)  The draft answer to one decision: a 1-based Optio
   option int
   text str
   confirmed bool
+  carried bool    The choice came from the set this one replaced, and the user has not changed it since (set by the hub, never by a request).
 
 SetConflict  (server.SetConflict)  A rule that fires on the current answers.
   rule str
@@ -913,6 +914,8 @@ TodoSet  (server.TodoSet)  The set on a Todo.
   early_pending [str]
   result SetResult?
   submitted_at time?
+  replaces str             The set this one took the place of; SupersededBy, on a superseded set, the one that replaced it.
+  superseded_by str
 
 TranscriptBackgroundTask  (transcript.BackgroundTask)  A task a session started in the background and has not seen end.
   id str

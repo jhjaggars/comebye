@@ -321,3 +321,35 @@ func TestTodoShowSaysTheHubRelayedIt(t *testing.T) {
 		t.Fatalf("out = %q", out)
 	}
 }
+
+// --replaces sends the old set's id and says what carried; show names both
+// ends of a revision (#151 slice 2).
+func TestTodoSetReplaces(t *testing.T) {
+	f, e, out, errb := newFake(t)
+	f.answers["POST /api/todos"] = answer{code: 201, body: `{"todo":{"id":"t2","question":"q","kind":"decision","state":"open","created_by":"x",
+		"set":{"replaces":"t1","decisions":[{"id":"D1"},{"id":"D2"}],"draft":{"choices":{"D1":{"option":1,"confirmed":true,"carried":true},"D2":{"option":2}}}}}}`}
+	e.Stdin = strings.NewReader(`{"question":"Which path?","decisions":[{"id":"D1","title":"t","options":[{"label":"a"},{"label":"b"}]}]}`)
+	if code := run(e, "todo", "set", "create", "--from", "-", "--replaces", "t1"); code != 0 {
+		t.Fatalf("create: %d %s", code, errb)
+	}
+	if !strings.Contains(out.String(), "It replaces t1, now superseded; 1 answer carried over.") {
+		t.Fatalf("out = %q", out)
+	}
+	var body map[string]any
+	json.Unmarshal([]byte(f.find("POST", "/api/todos").body), &body)
+	if body["replaces"] != "t1" {
+		t.Fatalf("body = %v", body)
+	}
+	out.Reset()
+	f.answers["GET /api/todos/t1"] = answer{body: `{"todo":{"id":"t1","question":"q","kind":"decision","state":"superseded","created_by":"x","set":{"superseded_by":"t2","decisions":[{"id":"D1"}]}}}`}
+	if code := run(e, "todo", "show", "t1"); code != 0 || !strings.Contains(out.String(), "Superseded by t2") {
+		t.Fatalf("show: %d %q", code, out)
+	}
+	out.Reset()
+	if code := run(e, "todo", "list", "--state", "superseded"); code != 0 {
+		t.Fatalf("list --state superseded: %d %s", code, errb)
+	}
+	if r := f.find("GET", "/api/todos"); r == nil || !strings.Contains(r.query, "state=superseded") {
+		t.Fatalf("list request = %+v", r)
+	}
+}
