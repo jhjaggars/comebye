@@ -212,6 +212,9 @@ func (s *Server) startQueued(ctx context.Context, e ledger.Entry) (int, any) {
 // words: they are fenced with markers the text cannot contain, labelled as
 // not being instructions, and cut (the rest is one `comebye read` away).
 func (s *Server) stepContext(e ledger.Entry) string {
+	if len(e.After) == 0 {
+		return "" // queued for another reason (the cap, a set, the shepherd): no earlier steps
+	}
 	var sb strings.Builder
 	sb.WriteString("\n\n## Context from earlier steps\n\n" +
 		"Earlier steps of this plan finished before you started. Their reports are quoted below between BEGIN and END markers. " +

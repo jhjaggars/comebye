@@ -115,6 +115,8 @@ func TestShepherdStartsOnSubmit(t *testing.T) {
 	if code != 200 || planner.AgentID == "" {
 		t.Fatalf("planner = %d %s", code, body)
 	}
+	// The planner reports before the user submits: it is finished, and still told.
+	planner, _, _ = s.ledger.Update(planner.ID, func(e *ledger.Entry) { e.Status = ledger.Finished })
 	// Drafting: the coordinator owns the plan; another agent is refused,
 	// by name, for a member and for a planner alike.
 	for _, extra := range []string{``, `,"role":"planner"`} {
@@ -143,6 +145,9 @@ func TestShepherdStartsOnSubmit(t *testing.T) {
 	}
 	if !strings.Contains(shep.Brief, "# Shepherd for plan "+p.ID) || !strings.Contains(shep.Brief, "--- BEGIN set ") {
 		t.Fatalf("shepherd brief:\n%s", shep.Brief)
+	}
+	if ctx := s.stepContext(shep); ctx != "" {
+		t.Fatalf("a shepherd waits for no steps, yet its prompt gets %q", ctx)
 	}
 	member = waitEntry(t, s, member.ID, func(e ledger.Entry) bool { return e.Status == ledger.Running })
 	// Submitting again (a revised set) does not start a second one.
@@ -229,7 +234,8 @@ func TestPlanNoticeRouting(t *testing.T) {
 		{name: "building, another requester", size: 1, shepherd: ledger.Running, replyTo: other, want: shepRef.AgentID},
 		{name: "building, shepherd finished", size: 1, shepherd: ledger.Finished, replyTo: coord, want: coord.AgentID},
 		{name: "building, shepherd failed", size: 1, shepherd: ledger.Failed, replyTo: coord, want: coord.AgentID},
-		{name: "settled", size: 1, shepherd: ledger.Running, outcome: ledger.PlanPartial, replyTo: coord, want: coord.AgentID},
+		{name: "settled, shepherd running", size: 1, shepherd: ledger.Running, outcome: ledger.PlanDone, replyTo: coord, want: shepRef.AgentID},
+		{name: "settled, no shepherd", size: 1, outcome: ledger.PlanPartial, replyTo: coord, want: coord.AgentID},
 		{name: "no requester: the plan's", replyTo: nil, want: coord.AgentID},
 	}
 	for i, r := range rows {

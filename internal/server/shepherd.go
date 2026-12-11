@@ -164,7 +164,8 @@ func (s *Server) shepherdStarted(e ledger.Entry) {
 		return
 	}
 	who := fmt.Sprintf("%s (handoff %s, agent %s)", plainText(nameOr(e), 80), safeText(e.ID), plainText(e.AgentID, 80))
-	if pl, ok := s.ledger.Get(p.Planner); ok && pl.Status == ledger.Running && pl.AgentID != "" {
+	// The planner has usually reported by now (finished): its agent is still there to read the note.
+	if pl, ok := s.ledger.Get(p.Planner); ok && (pl.Status == ledger.Running || pl.Status == ledger.Finished) && pl.AgentID != "" {
 		s.tellAgent(pl.AgentID, pl.AgentName, fmt.Sprintf("Comebye (hub notice): the user submitted the decision set of plan %q (%s). Its shepherd, %s, sees the plan through from now on: questions about building it go there. Finish with your report (`comebye report -`) if you have not.",
 			plainText(p.Title, maxPlanTitle), safeText(p.ID), who))
 	}
@@ -174,9 +175,11 @@ func (s *Server) shepherdStarted(e ledger.Entry) {
 	}
 }
 
-// shepherdOf is the plan's shepherd while its worker runs.
+// shepherdOf is the plan's shepherd while its worker runs. A plan settles
+// when its members have reported, before they land, so a settled plan's
+// shepherd still runs (it ends itself once every slice has landed).
 func (s *Server) shepherdOf(p ledger.Plan) (ledger.Entry, bool) {
-	if p.Shepherd == "" || p.Outcome != "" {
+	if p.Shepherd == "" {
 		return ledger.Entry{}, false
 	}
 	e, ok := s.ledger.Get(p.Shepherd)
@@ -186,11 +189,11 @@ func (s *Server) shepherdOf(p ledger.Plan) (ledger.Entry, bool) {
 	return e, true
 }
 
-// planOwner is who owns the plan now: its running shepherd once it is
-// building, else the agent that made it (nil when the user did). shepherd
-// says which.
+// planOwner is who owns the plan now: its running shepherd from the set's
+// submit on (building, then settled), else the agent that made it (nil
+// when the user did). shepherd says which.
 func (s *Server) planOwner(p ledger.Plan) (owner *ledger.Ref, shepherd bool) {
-	if e, ok := s.shepherdOf(p); ok && s.planPhase(p) == phaseBuilding {
+	if e, ok := s.shepherdOf(p); ok && s.planPhase(p) != phaseDrafting && s.planPhase(p) != phaseDeciding {
 		return &ledger.Ref{AgentID: e.AgentID, Name: e.AgentName}, true
 	}
 	if p.ReplyTo == nil || p.ReplyTo.AgentID == "" {
@@ -236,7 +239,7 @@ func (s *Server) planOwnerRefusal(r *http.Request, p ledger.Plan) string {
 	}
 	role := "its coordinator, while it is " + s.planPhase(p)
 	if shep {
-		role = "its shepherd, while it is building"
+		role = "its shepherd, from the set's submit until it ends"
 	}
 	return "plan " + safeText(p.ID) + " is owned by " + name + ", " + role + ": only the owner hands off into it (send it a message with `comebye prompt`)"
 }
