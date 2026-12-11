@@ -390,8 +390,10 @@
     const n = $("sp-pgn");
     if (!n) return;
     const k = st.id && pgs.loaded ? mine().length : 0;
+    if (n.textContent === String(k) && n.hidden === !k) return;
     n.textContent = String(k);
     n.hidden = !k;
+    if (st.open) reveal(); // the badge widens the strip: the selected tab (Plan, the last) stays in view
   }
   function openPg(id) {
     st.pg = id; st.pgVer = 0;
