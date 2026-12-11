@@ -517,6 +517,7 @@ class Entry(Record):
         "land_check": ("land_check", "LandCheck?"),
         "push_fetch": ("push_fetch", "PushFetch?"),
         "progress": ("progress", "Progress?"),
+        "needed_asked": ("needed_asked", "time?"),
         "await_land_report": ("await_land_report", "bool"),
         "removed_at": ("removed_at", "time?"),
         "lost_at": ("lost_at", "time?"),

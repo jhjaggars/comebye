@@ -53,7 +53,6 @@ var storeKinds = map[string]string{
 	"unrec":    "-unrecognised dialogs, kept for debugging",
 	"pins":     "-Doc panel pins; the panel's own stream follows them",
 	"settings": "-a host's agent settings: read on the screen that changes them",
-	"prop":     "-park removals already proposed",
 	"seen":     "-what the hub has seen of each agent",
 	"labels":   "-the side labels: no screen shows them yet (comebye labels reads them)",
 }
