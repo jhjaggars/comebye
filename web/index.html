@@ -990,11 +990,11 @@
     }
     .prompt:focus-within { border-color: var(--blue); }
     /* The composer and the bars above it share the chat's reading column. */
-    #detail main > :is(.prompt, #queued, #d-markbar, #d-chatstrip, #d-planstrip, #keypad) { width: 100%; max-width: var(--col); margin-left: auto; margin-right: auto; box-sizing: border-box; }
+    #detail main > :is(.prompt, #queued, #d-markbar, #d-chatstrip, #keypad) { width: 100%; max-width: var(--col); margin-left: auto; margin-right: auto; box-sizing: border-box; }
     /* Where the column fills the pane (Wider and Full, or any width in a narrow pane) the conversation keeps a
        10px gutter; the composer and the bars keep it too, so they stay lined up with the text. */
     @media (min-width: 601px) {
-      #detail main > :is(.prompt, #queued, #d-markbar, #d-chatstrip, #d-planstrip, #keypad) { max-width: min(var(--col), calc(100% - 2 * var(--sp-10))); }
+      #detail main > :is(.prompt, #queued, #d-markbar, #d-chatstrip, #keypad) { max-width: min(var(--col), calc(100% - 2 * var(--sp-10))); }
     }
     .prompt .composer {
       flex: 1; min-width: 0; min-height: var(--hit-40);
@@ -1345,17 +1345,8 @@
     .chatstrip .cs-t b { font-weight: 650; }
     .chatstrip .cs-sep { flex: none; color: var(--muted); }
     .chatstrip .cs-open { flex: none; font-weight: 600; color: var(--purple); min-height: var(--hit-32); display: inline-flex; align-items: center; }
-    /* On a phone, under a planner's or shepherd's chat header: the plan in one line; a tap opens the sheet on Plan (issue 151). */
-    .planstrip { margin-bottom: var(--sp-10); }
+    /* The plan chip (issue 151) hangs under the phone chat's left capsule: "The agent's chat on floating chrome". */
     .planstrip[hidden] { display: none; }
-    .planstrip .pls-open { display: flex; align-items: center; gap: var(--sp-8); width: 100%; min-height: var(--hit-44); padding: var(--sp-6) var(--sp-12); border-radius: var(--r-10);
-      background: var(--chip-purple); color: var(--text); border: 1px solid color-mix(in srgb, var(--purple) 35%, transparent); font: inherit; font-size: var(--fs-14); text-align: left; cursor: pointer; }
-    .planstrip .pls-ico { flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--purple); }
-    .planstrip .pls-k { flex: none; color: var(--purple); font-weight: 650; }
-    .planstrip .pls-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-    .planstrip .pls-m { flex: none; margin-left: auto; color: var(--muted); font-size: var(--fs-13); white-space: nowrap; }
-    .planstrip .pls-go { flex: none; color: var(--purple); }
-    .planstrip .pls-open:active { background: color-mix(in srgb, var(--purple) 22%, var(--panel)); }
     .markbar { display: flex; align-items: center; gap: var(--sp-8); flex-wrap: wrap; margin-bottom: var(--sp-10); font-size: var(--fs-13); }
     .markbar[hidden] { display: none; }
     .markbar .mb-why { flex: 1 1 140px; min-width: 0; color: var(--orange); overflow-wrap: anywhere; }
@@ -3433,12 +3424,15 @@
       ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
     }
 
-    /* ---- Floating chrome: the agent's chat below 1100px (issue 142, design D) ----
-       No header bar: two glass capsules float over the conversation, which scrolls under them. The left one is back
-       and the name (the status dot with its context ring, the name over host · path), each its own 44 px target with
-       its own press layer; the name opens the agent menu. The right one is the side panel and ⋮. The blocked reason,
-       the progress note, the usage chip and the offline strip hang under the left capsule as chips (beside it in
-       landscape, where the row stays one row). The busy bar runs along the left capsule's foot.
+    /* ---- Floating chrome (issue 142, design D): below 1100px a screen's header floats over its content ----
+       A screen opts in with class="fc" on its root, whose header holds .fc-cap-l (the left capsule), .fc-chips (the
+       chips hanging under it) and .fc-cap-r (the right one); a chip with .fc-chip gets the glass, and .fc-chip-end
+       marks the chips that stay last (the offline strip goes before them). app.js floatSync measures where the
+       capsules and chips end and sets --fc-top on the root: where its content starts at rest, and the foot of the blur
+       band. From 1100px the wrappers are display: contents, so the header lays out as it always has. The agent's chat
+       is the screen that uses it (see "The agent's chat on floating chrome" below).
+       No header bar: two glass capsules float over the content, which scrolls under them (beside them in landscape,
+       where the row stays one row).
        iOS's top edge (see "#detail header" above, 5aaaca4): an installed web app gets a blur over the status bar and
        ~40pt under it unless WebKit finds, 4px under the middle of the top edge, a full-width fixed or sticky box with a
        solid background colour (LocalFrameView::fixedContainerEdges; a backdrop-filter on the way up gives "Multiple",
@@ -3446,44 +3440,84 @@
        and hides its edge effect (WKWebView _shouldHideTopScrollPocket). So the header itself is that box: fixed, full width,
        as tall as the status bar (at least 12px, WebKit skips a box 10px or thinner), solid --bg. Its glass and the
        capsules' glass are pseudo-elements and children, never ancestors of what the hit test finds, so iOS never blurs
-       the capsules' text: it draws no blur at all. Our own blur band (header::before) lies over the messages under
+       the capsules' text: it draws no blur at all. Our own blur band (header::before) lies over the content under
        the status bar instead. With the keyboard out (html.vv-panned) the header is 0 tall: WebKit then keeps the last
        top box's colour while that box is still rendered and visible, so iOS most likely keeps the solid band.
        tools/uitest/gradients.mjs (topEdge) replays the rule. On a real iPhone the rule was not enough (see "#detail
-       header" above): the installed app now starts below the status bar, so --d-st is its 12px floor there. */
-    .d-cap, .d-name, .d-nm, .d-chips { display: contents; }
+       header" above): the installed app now starts below the status bar, so --fc-st is its 12px floor there.
+       The selectors start :is(.fc, #_), which matches every .fc (no element has the id "_") with an id's weight: as
+       much as "#screen > header", so these win over a screen's own header rules as the chat's #detail ones did. */
+    .fc-cap, .fc-chips, .d-name, .d-nm { display: contents; }
     @media (max-width: 1099px) {
-      #detail { --d-st: max(env(safe-area-inset-top, 0px), 12px); --d-l: max(10px, env(safe-area-inset-left, 0px)); --d-r: max(10px, env(safe-area-inset-right, 0px));
-        --d-row: calc(var(--d-st) + 6px); --d-top: calc(var(--d-st) + 64px); --glass-a: 86%; } /* --d-top: app.js floatSync measures it; 86%: contrast.mjs */
-      #detail > header, html.vv-panned #detail > header {
+      :is(.fc, #_) { --fc-st: max(env(safe-area-inset-top, 0px), 12px); --fc-l: max(10px, env(safe-area-inset-left, 0px)); --fc-r: max(10px, env(safe-area-inset-right, 0px));
+        --fc-row: calc(var(--fc-st) + 6px); --fc-top: calc(var(--fc-st) + 64px); --glass-a: 86%; } /* --fc-top: app.js floatSync measures it; 86%: contrast.mjs */
+      :is(.fc, #_) > header, html.vv-panned :is(.fc, #_) > header {
         position: fixed; top: 0; left: 0; right: 0; z-index: var(--z-bar); display: block; box-sizing: border-box;
-        height: var(--d-st); min-height: 0; padding: 0; margin: 0; border: 0; overflow: visible; background: var(--bg);
+        height: var(--fc-st); min-height: 0; padding: 0; margin: 0; border: 0; overflow: visible; background: var(--bg);
       }
-      html.vv-panned #detail > header { height: 0; background: transparent; }
-      #detail > header.busy::after { content: none; }
-      /* Our own band: from under the status bar to where the messages start at rest, blurred, fading out at its foot. */
-      #detail > header::before {
-        content: ""; position: absolute; left: 0; right: 0; top: var(--d-st); height: calc(var(--d-top) - var(--d-st) - 4px); pointer-events: none;
+      html.vv-panned :is(.fc, #_) > header { height: 0; background: transparent; }
+      :is(.fc, #_) > header.busy::after { content: none; }
+      /* Our own band: from under the status bar to where the content starts at rest, blurred, fading out at its foot. */
+      :is(.fc, #_) > header::before {
+        content: ""; position: absolute; left: 0; right: 0; top: var(--fc-st); height: calc(var(--fc-top) - var(--fc-st) - 4px); pointer-events: none;
         background: linear-gradient(color-mix(in srgb, var(--bg) 88%, transparent), color-mix(in srgb, var(--bg) 45%, transparent));
         -webkit-backdrop-filter: blur(14px) saturate(1.5); backdrop-filter: blur(14px) saturate(1.5);
         /* a mask reads only alpha: any opaque token will do */ -webkit-mask-image: linear-gradient(var(--bg) calc(100% - 24px), transparent); mask-image: linear-gradient(var(--bg) calc(100% - 24px), transparent);
       }
-      #detail > header .d-cap { position: absolute; top: var(--d-row); height: 48px; display: flex; align-items: center; border-radius: 24px; isolation: isolate; box-sizing: border-box;
+      :is(.fc, #_) > header .fc-cap { position: absolute; top: var(--fc-row); height: 48px; display: flex; align-items: center; border-radius: 24px; isolation: isolate; box-sizing: border-box;
         box-shadow: 0 4px 16px var(--sh-md); }
-      #detail > header .d-cap::before {
+      :is(.fc, #_) > header .fc-cap::before {
         content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
         background-color: color-mix(in srgb, var(--panel) var(--glass-a), transparent);
         -webkit-backdrop-filter: blur(18px) saturate(1.7); backdrop-filter: blur(18px) saturate(1.7);
         border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); box-shadow: inset 0 1px 0 var(--hi, transparent);
       }
-      #detail > header .d-cap-l { left: var(--d-l); max-width: min(320px, calc(100% - var(--d-l) - var(--d-r) - 112px)); }
-      #detail > header .d-cap-r { right: var(--d-r); overflow: hidden; padding: 0 4px; }
-      #detail > header:has(#d-dot-in.blocked) .d-cap-l::before { border-color: var(--orange); }
+      :is(.fc, #_) > header .fc-cap-l { left: var(--fc-l); max-width: min(320px, calc(100% - var(--fc-l) - var(--fc-r) - 112px)); }
+      :is(.fc, #_) > header .fc-cap-r { right: var(--fc-r); overflow: hidden; padding: 0 4px; }
       /* The buttons: no background of their own, so the press layer is their shape inside the capsule. */
-      #detail > header .d-cap :is(.back, .more) { margin: 0; padding: 0; width: 46px; min-width: 46px; height: 48px; min-height: 48px; border-radius: 0; background-color: transparent; }
-      #detail > header .d-cap-l .back { padding-left: 4px; width: 44px; min-width: 44px; border-radius: 24px 0 0 24px; }
+      :is(.fc, #_) > header .fc-cap :is(.back, .more) { margin: 0; padding: 0; width: 46px; min-width: 46px; height: 48px; min-height: 48px; border-radius: 0; background-color: transparent; }
+      :is(.fc, #_) > header .fc-cap-l .back { padding-left: 4px; width: 44px; min-width: 44px; border-radius: 24px 0 0 24px; }
       /* The right capsule clips its buttons to its own rounding (nothing hangs under it), with 4px of glass at each end. */
-      #detail > header .d-cap-r .more { width: 44px; min-width: 44px; }
+      :is(.fc, #_) > header .fc-cap-r .more { width: 44px; min-width: 44px; }
+      /* The chips under the left capsule. */
+      :is(.fc, #_) > header .fc-chips {
+        position: absolute; top: calc(100% + 6px); left: 0; width: calc(100vw - var(--fc-l) - var(--fc-r)); display: flex; flex-direction: column;
+        align-items: flex-start; gap: 6px; pointer-events: none;
+      }
+      :is(.fc, #_) > header .fc-chips > * { pointer-events: auto; max-width: 100%; box-sizing: border-box; margin: 0; }
+      :is(.fc, #_) > header .fc-chips > [hidden] { display: none !important; }
+      :is(.fc, #_) > header .fc-chips > :is(.fc-chip, .hub-strip) {
+        border-radius: 18px; border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); color: var(--text);
+        background-color: color-mix(in srgb, var(--panel) var(--glass-a), transparent); background-image: none;
+        -webkit-backdrop-filter: blur(18px) saturate(1.7); backdrop-filter: blur(18px) saturate(1.7); box-shadow: 0 4px 16px var(--sh-md);
+      }
+      /* The offline strip (app.js stripSync) is one of the chips. */
+      :is(.fc, #_) > header .fc-chips > .hub-strip { position: static; border-radius: 22px; min-height: var(--tap-hit, 36px); padding: 0 6px 0 14px; width: auto; }
+      :is(.fc, #_) > header .fc-chips > .hub-strip .hs-text { flex: 0 1 auto; }
+      /* Where blur is missing or the device asks for plainness, the glass is near solid. */
+      @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+        :is(.fc, #_) { --glass-a: 94%; }
+        :is(.fc, #_) > header::before { background: linear-gradient(color-mix(in srgb, var(--bg) 96%, transparent) 60%, transparent); -webkit-mask-image: none; mask-image: none; }
+      }
+      @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+        :is(.fc, #_) { --glass-a: 100%; }
+        :is(.fc, #_) > header::before { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--bg); -webkit-mask-image: none; mask-image: none; }
+        :is(.fc, #_) > header .fc-cap::before, :is(.fc, #_) > header .fc-chips > * { -webkit-backdrop-filter: none; backdrop-filter: none; border-color: var(--border); }
+      }
+    }
+    /* Landscape (a phone on its side): one row. The chips sit beside the left capsule, between it and the right one. */
+    @media (max-width: 1099px) and (pointer: coarse) and (max-height: 500px) and (min-width: 601px) {
+      :is(.fc, #_) > header .fc-cap-l { max-width: 300px; }
+      :is(.fc, #_) > header .fc-chips { top: 0; left: calc(100% + 8px); width: calc(100vw - var(--fc-l) - var(--fc-r) - 300px - 8px - 112px); }
+    }
+
+    /* ---- The agent's chat on floating chrome (issue 142 slice 1): #detail is .fc ----
+       The left capsule is back and the name (the status dot with its context ring, the name over host · path), each
+       its own 44 px target with its own press layer; the name opens the agent menu. The right one is the side panel
+       and ⋮. The blocked reason, the progress note, the usage chip, the offline strip and the plan chip (issue 151)
+       hang under the left capsule. The busy bar runs along the left capsule's foot. */
+    @media (max-width: 1099px) {
+      #detail > header:has(#d-dot-in.blocked) .d-cap-l::before { border-color: var(--orange); }
       #detail > header .d-cap-r #sp-btn[aria-pressed="true"] { background-color: var(--chip-blue); }
       #detail > header .d-cap-l .meta { display: contents; }
       #detail > header .d-name {
@@ -3501,18 +3535,6 @@
         content: ""; position: absolute; left: 16px; right: 16px; bottom: 2px; height: 2px; border-radius: 2px; pointer-events: none;
         background: linear-gradient(90deg, transparent, var(--blue), transparent) 0 0 / 40% 100% no-repeat; animation: d-sweep 1.4s ease-in-out infinite;
       }
-      /* The chips under the left capsule. */
-      #detail > header .d-chips {
-        position: absolute; top: calc(100% + 6px); left: 0; width: calc(100vw - var(--d-l) - var(--d-r)); display: flex; flex-direction: column;
-        align-items: flex-start; gap: 6px; pointer-events: none;
-      }
-      #detail > header .d-chips > * { pointer-events: auto; max-width: 100%; box-sizing: border-box; margin: 0; }
-      #detail > header .d-chips > [hidden] { display: none !important; }
-      #detail > header .d-chips > :is(.why, .d-note, .hub-strip) {
-        border-radius: 18px; border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); color: var(--text);
-        background-color: color-mix(in srgb, var(--panel) var(--glass-a), transparent); background-image: none;
-        -webkit-backdrop-filter: blur(18px) saturate(1.7); backdrop-filter: blur(18px) saturate(1.7); box-shadow: 0 4px 16px var(--sh-md);
-      }
       #detail > header .d-chips > .why { display: block; line-height: 34px; padding: 0 14px; font-size: var(--fs-13); font-weight: 600; width: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       #detail > header .d-chips > .why::before { content: ""; display: inline-block; vertical-align: 1px; margin-right: var(--sp-8); width: 8px; height: 8px; border-radius: 50%; background: var(--orange); }
       #detail > header .d-chips > .why:not(.quiet, .stuck) { border-color: var(--orange); }
@@ -3521,35 +3543,41 @@
       #detail > header .d-chips > .why.quiet { color: var(--muted); font-weight: 500; padding-left: 14px; }
       #detail > header .d-chips > .why.quiet::before { content: none; }
       #detail > header .d-chips > .d-note { padding: 6px 12px; border-radius: 14px; max-width: min(100%, 420px); }
-      #detail > header .d-chips > .hub-strip { position: static; border-radius: 22px; min-height: var(--tap-hit, 36px); padding: 0 6px 0 14px; width: auto; }
-      #detail > header .d-chips > .hub-strip .hs-text { flex: 0 1 auto; }
+      /* The plan chip (issue 151): purple glass (--panel with 10% --purple, as glass; contrast.mjs), one line; a tap
+         opens the side panel's sheet on the Plan tab. */
+      #detail > header .d-chips > .planstrip { display: block; }
+      #detail > header .d-chips > .planstrip[hidden] { display: none !important; }
+      #detail > header .planstrip .pls-open {
+        display: flex; align-items: center; gap: var(--sp-6); max-width: 100%; min-height: var(--tap-hit, 36px); padding: 0 12px 0 14px; box-sizing: border-box;
+        border-radius: 18px; border: 1px solid color-mix(in srgb, var(--purple) 55%, transparent); color: var(--text);
+        background-color: color-mix(in srgb, color-mix(in srgb, var(--purple) 10%, var(--panel)) var(--glass-a), transparent); background-image: none;
+        -webkit-backdrop-filter: blur(18px) saturate(1.7); backdrop-filter: blur(18px) saturate(1.7); box-shadow: 0 4px 16px var(--sh-md);
+        font: inherit; font-size: var(--fs-13); text-align: left; cursor: pointer;
+      }
+      #detail > header .planstrip .pls-ico { flex: none; width: 8px; height: 8px; margin-right: 2px; border-radius: 2px; background: var(--purple); }
+      #detail > header .planstrip .pls-k { flex: none; color: var(--purple); font-weight: 650; }
+      #detail > header .planstrip .pls-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+      #detail > header .planstrip .pls-m { flex: none; white-space: nowrap; font-weight: 400; }
+      #detail > header .planstrip .pls-m::before { content: "·"; margin-right: var(--sp-6); }
+      #detail > header .planstrip .pls-go { flex: none; color: var(--purple); font-size: var(--fs-15); line-height: 1; }
+      #detail > header .planstrip .pls-open:active { background-color: color-mix(in srgb, var(--purple) 22%, var(--panel)); }
       /* Keyboard out: the note waits (it is the same line as in the list, and the menu's mark state). */
       :is(html.vv-panned #detail, #detail:has(.composer:focus)) > header .d-chips > .d-note { display: none !important; }
       /* The conversation runs to the top of the screen, under the capsules; at rest it starts under them (and their
-         chips), at --d-top, which app.js floatSync measures. A strip above the chat (ready to remove, a page's chat) is
+         chips), at --fc-top, which app.js floatSync measures. A strip above the chat (ready to remove, a page's chat) is
          pushed down instead, and the chat starts under it as before. */
       #detail main { padding-top: 0; }
       #detail main > :is(#chat, #output) { margin-top: 0; }
-      #detail main > #chat { padding-top: var(--d-top); scroll-padding-top: var(--d-top); }
-      #detail main > #output { margin-top: var(--d-top); }
+      #detail main > #chat { padding-top: var(--fc-top); scroll-padding-top: var(--fc-top); }
+      #detail main > #output { margin-top: var(--fc-top); }
       /* The raw terminal's Copy screen sits above it: then it is what starts under the capsules. */
-      #detail main > #btn-copy-screen:not([hidden]) { margin-top: var(--d-top); }
+      #detail main > #btn-copy-screen:not([hidden]) { margin-top: var(--fc-top); }
       #detail main > #btn-copy-screen:not([hidden]) ~ #output { margin-top: 0; }
-      #detail main:has(> #d-markbar:not([hidden]), > #d-chatstrip:not([hidden]), > #d-planstrip:not([hidden])) { padding-top: var(--d-top); }
-      #detail main:has(> #d-markbar:not([hidden]), > #d-chatstrip:not([hidden]), > #d-planstrip:not([hidden])) > #chat { padding-top: var(--sp-12); scroll-padding-top: 0; }
-      #detail main:has(> #d-markbar:not([hidden]), > #d-chatstrip:not([hidden]), > #d-planstrip:not([hidden])) > :is(#output, #btn-copy-screen) { margin-top: 0; }
+      #detail main:has(> #d-markbar:not([hidden]), > #d-chatstrip:not([hidden])) { padding-top: var(--fc-top); }
+      #detail main:has(> #d-markbar:not([hidden]), > #d-chatstrip:not([hidden])) > #chat { padding-top: var(--sp-12); scroll-padding-top: 0; }
+      #detail main:has(> #d-markbar:not([hidden]), > #d-chatstrip:not([hidden])) > :is(#output, #btn-copy-screen) { margin-top: 0; }
       /* The old top fade sat under a header bar; the band does its work here. */
       :root:not([data-depth="flat"]) #detail #chat::before { content: none; }
-      /* Where blur is missing or the device asks for plainness, the glass is near solid. */
-      @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-        #detail { --glass-a: 94%; }
-        #detail > header::before { background: linear-gradient(color-mix(in srgb, var(--bg) 96%, transparent) 60%, transparent); -webkit-mask-image: none; mask-image: none; }
-      }
-      @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-        #detail { --glass-a: 100%; }
-        #detail > header::before { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--bg); -webkit-mask-image: none; mask-image: none; }
-        #detail > header .d-cap::before, #detail > header .d-chips > * { -webkit-backdrop-filter: none; backdrop-filter: none; border-color: var(--border); }
-      }
     }
     @keyframes d-sweep { from { background-position: -60% 0; } to { background-position: 160% 0; } }
     /* #/debug/sharp (app.js syncDebugSharp): an on-device test of iOS's top-edge blur, linked from nowhere. It hides the
@@ -3572,12 +3600,10 @@
     #dbg-sharp pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 11px/1.35 var(--ff-code); margin: 8px 0; }
     #dbg-sharp .dbs-probe { display: block; height: 0; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
     @media (max-width: 1099px) and (prefers-reduced-motion: reduce) { #detail > header.busy .d-cap-l::after { animation: none; background-size: 100% 100%; opacity: .6; } }
-    /* Landscape (a phone on its side): one row. The chips sit beside the left capsule, between it and the right one. */
+    /* Landscape: the chat's side panel sheet takes the height under the capsule row, so back, the name and ⋮ stay in
+       reach; with the keyboard out the chips go in one row. */
     @media (max-width: 1099px) and (pointer: coarse) and (max-height: 500px) and (min-width: 601px) {
-      #detail > header .d-cap-l { max-width: 300px; }
-      /* The side panel's sheet takes the height under the capsule row, so back, the name and ⋮ stay in reach. */
-      #detail.sp-open > #sp { top: calc(var(--d-row) + 48px + 6px); }
-      #detail > header .d-chips { top: 0; left: calc(100% + 8px); width: calc(100vw - var(--d-l) - var(--d-r) - 300px - 8px - 112px); }
+      #detail.sp-open > #sp { top: calc(var(--fc-row) + 48px + 6px); }
       :is(html.vv-panned #detail, #detail:has(.composer:focus)) > header .d-chips { flex-direction: row; }
       :is(html.vv-panned #detail, #detail:has(.composer:focus)) > header .d-chips > * { min-width: 0; flex: 0 1 auto; }
     }
@@ -4080,12 +4106,12 @@
   </section>
 
   <!-- Agent detail view -->
-  <div id="detail">
+  <div id="detail" class="fc">
     <header>
-      <!-- Below 1100px the header floats over the chat (index.html "Floating chrome"): .d-cap-l is the left capsule
-           (back, then the name), .d-chips hang under it, .d-cap-r is the right one. From 1100px the wrappers are
-           display: contents, so the header lays out as it always has. -->
-      <div class="d-cap d-cap-l">
+      <!-- Below 1100px the header floats over the chat (index.html "Floating chrome", the class fc): .d-cap-l is the
+           left capsule (back, then the name), .d-chips hang under it, .d-cap-r is the right one. From 1100px the
+           wrappers are display: contents, so the header lays out as it always has. -->
+      <div class="fc-cap fc-cap-l d-cap d-cap-l">
       <button type="button" class="back" id="back" aria-label="Back">&#8592;</button>
       <div class="meta">
         <div class="d-name" id="d-name">
@@ -4096,10 +4122,12 @@
             <div class="subtitle" id="d-subtitle"></div>
           </div>
         </div>
-        <div class="d-chips" id="d-chips">
-          <div class="why" id="d-why" hidden></div>
-          <div class="d-note" id="d-note" hidden></div>
+        <div class="fc-chips d-chips" id="d-chips">
+          <div class="fc-chip why" id="d-why" hidden></div>
+          <div class="fc-chip d-note" id="d-note" hidden></div>
           <div class="d-usage" id="d-usage" hidden></div>
+          <!-- A phone only (app.js renderPlanStrip): the plan chip, last, after the offline strip. -->
+          <div id="d-planstrip" class="planstrip fc-chip-end" hidden></div>
         </div>
       </div>
       </div>
@@ -4107,7 +4135,7 @@
       <button type="button" class="chip d-ctx" id="d-ctx" hidden></button>
       <button type="button" class="pgs-ib d-term" id="btn-terminal" aria-label="Show raw terminal" title="Show raw terminal" hidden></button>
       <span class="status" id="d-status"></span>
-      <div class="d-cap d-cap-r">
+      <div class="fc-cap fc-cap-r d-cap d-cap-r">
       <button type="button" class="more" id="d-refresh" aria-label="Refresh this view">&#8635;</button>
       <button type="button" class="more" id="d-more" aria-label="More" aria-haspopup="menu" aria-expanded="false" aria-controls="d-menu">&#8942;</button>
       </div>
@@ -4130,8 +4158,7 @@
     <main>
       <div id="d-markbar" class="markbar" hidden></div>
       <div id="d-chatstrip" class="chatstrip" hidden></div>
-      <div id="d-planstrip" class="planstrip" hidden></div>
-      <div id="chat"></div>
+      <div id="chat" class="fc-scroll"></div>
       <div id="tool-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
       <button type="button" class="cpb cpb-out" id="btn-copy-screen" data-copy-key="term-screen" aria-label="Copy what the terminal shows" hidden>Copy screen</button>
       <pre id="output" style="display:none"></pre>
@@ -4149,7 +4176,7 @@
           <button type="button" id="attach-keys">Keys…</button>
         </div>
         <!-- A rich contenteditable, not a textarea: iOS only offers Paste for an image-only clipboard on rich editors. Its content is kept plain text. -->
-        <div id="prompt-text" class="composer" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Prompt" data-placeholder="Send a prompt…" enterkeyhint="send" autocapitalize="sentences" autocorrect="on" spellcheck="true"></div>
+        <div id="prompt-text" class="composer fc-hold" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Prompt" data-placeholder="Send a prompt…" enterkeyhint="send" autocapitalize="sentences" autocorrect="on" spellcheck="true"></div>
         <button type="button" class="stt-mic" data-stt="prompt" data-state="idle" aria-label="Voice input" title="Voice input (Ctrl+Shift+Space)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
         <button class="send" id="btn-send" type="button" aria-label="Send prompt"></button>
       </div>

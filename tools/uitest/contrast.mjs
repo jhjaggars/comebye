@@ -12,7 +12,8 @@
 //   - text stops reading on a surface while it is pressed (the press layer's 10% --text);
 //   - text, or a status dot, stops reading on a gradient stop (--g-attn, --g-blk, --g-off) or muted on a blocked row;
 //   - text stops reading on a row marked on the way back to its list (the return mark's 16% --blue);
-//   - text stops reading on the phone chat's floating glass (86% --panel over what scrolls under it);
+//   - text stops reading on the phone chat's floating glass (86% --panel over what scrolls under it), or on its purple
+//     plan chip;
 //   - a var(--token) used by index.html is missing from the theme.
 // Tokens themes.js nudged to pass (an official palette colour that failed
 // AA) are listed under "adjusted" in the output.
@@ -126,6 +127,10 @@ const MARKED = [
 const GLASS = 0.86;
 const GLASS_FILLS = ["bg", "bubble", "code-bg", "panel2", "s2", "blocked-bg", "chip-blue", "chip-yellow", "chip-red", "chip-green", "chip-purple"];
 const GLASS_FG = [["text", AA, "the name and chip text"], ["muted", AA, "host · path"], ["blue", AA, "back"], ["orange", UI, "the blocked dot and edge"], ["yellow", UI, "the stuck dot"]];
+// The plan chip (#151, #142 slice 2) is the same glass tinted purple: 86% of (--panel or --s1 with 10% --purple). Its
+// text is --text (--muted fails on One Dark and Rosé Pine there), "Plan" and › are --purple.
+const PLAN_TINT = 0.10;
+const PLAN_GLASS_FG = [["text", AA, "the plan chip's title, phase and count"], ["purple", AA, "the plan chip's Plan and ›"]];
 
 let fails = 0, checks = 0;
 for (const t of THEMES) {
@@ -140,6 +145,18 @@ for (const t of THEMES) {
         checks++;
         const r = contrast(t.vars[fg], g);
         if (r < min) bad.push(`floating glass: ${what} (${fg}) on ${base} ${GLASS * 100}% over ${fill} (${g}) = ${r.toFixed(2)} < ${min}`);
+      }
+    }
+  }
+  for (const pb of ["panel", "s1"]) if (hex(t.vars.purple) && hex(t.vars[pb])) {
+    const fills = GLASS_FILLS.filter((f) => hex(t.vars[f])).map((f) => [f, t.vars[f]]);
+    if (hex(t.vars.bg) && hex(t.vars.text)) fills.push(["blurred text", mix(t.vars.bg, t.vars.text, 0.25)]);
+    for (const [fill, fc] of fills) {
+      const g = mix(fc, mix(t.vars[pb], t.vars.purple, PLAN_TINT), GLASS);
+      for (const [fg, min, what] of PLAN_GLASS_FG) {
+        checks++;
+        const r = contrast(t.vars[fg], g);
+        if (r < min) bad.push(`plan chip glass: ${what} (${fg}) on ${pb} + ${PLAN_TINT * 100}% purple, ${GLASS * 100}% over ${fill} (${g}) = ${r.toFixed(2)} < ${min}`);
       }
     }
   }

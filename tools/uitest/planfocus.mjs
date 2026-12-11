@@ -10,7 +10,7 @@
 //   - #/plan/<id> with the planner gone opens the plan full screen, with a link to its transcript;
 //   - every entry point (#151 slice 4) lands on the same place, the planner's chat with the Plan tab: To do's Open plan,
 //     the plan card's title, the Pages viewer's "Plan: …" chip, the planner's "plan" chip in Agents, Ctrl K's Plans…,
-//     and on a phone the plan strip under the chat header (it opens the sheet on Plan);
+//     and on a phone the plan chip, a glass chip in the row under the chat's left capsule (#142; it opens the sheet on Plan);
 //   - the CLI: `todo set create` naming the plan and `plan link` print the plan's URL.
 //
 //   node planfocus.mjs BASE OUT_DIR       (env: COMEBYE_BIN, COMEBYE_STATE_DIR, SCHEME, WIDTHS)
@@ -215,7 +215,7 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
       await page.keyboard.press("Enter");
       await landed("Ctrl K");
     });
-    if (phone) await check(`${tag}: the plan strip under the chat header opens the sheet on Plan`, async () => {
+    if (phone) await check(`${tag}: the plan chip under the chat's left capsule opens the sheet on Plan`, async () => {
       await cold("#/agent/" + encodeURIComponent(PLANNER_PANE));
       const strip = page.locator("#d-planstrip .pls-open");
       await strip.waitFor({ state: "visible", timeout: 15000 });
@@ -223,9 +223,14 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
       await until(page, () => !document.getElementById("detail").classList.contains("sp-open"));
       const g = await page.evaluate(() => {
         const s = document.querySelector("#d-planstrip").getBoundingClientRect(), b = document.querySelector("#d-planstrip .pls-open");
-        return { h: b.getBoundingClientRect().height, w: s.width, left: s.left, txt: b.innerText.replace(/\s+/g, " ").trim(), lines: [...b.children].every((c) => c.getBoundingClientRect().height < 30) };
+        const el = document.querySelector("#d-planstrip"), cap = document.querySelector("#detail > header .fc-cap-l").getBoundingClientRect();
+        const pad = parseFloat(getComputedStyle(document.getElementById("chat")).paddingTop);
+        return { h: b.getBoundingClientRect().height, w: s.width, left: s.left, top: s.top, bottom: s.bottom, capB: cap.bottom, pad, row: el.parentElement.id, last: !el.nextElementSibling,
+          txt: b.innerText.replace(/\s+/g, " ").trim(), lines: [...b.children].every((c) => c.getBoundingClientRect().height < 30) };
       });
-      if (!/^Plan Plan focus \w+ · /.test(g.txt) || !g.lines || g.h > 52 || g.left < 0 || g.left + g.w > width) throw new Error("the strip: " + JSON.stringify(g));
+      if (!/^Plan Plan focus \w+ · /.test(g.txt) || !g.lines || g.h > 52 || g.left < 0 || g.left + g.w > width) throw new Error("the chip: " + JSON.stringify(g));
+      // A chip in the row that hangs under the left capsule (last in it), not a bar: the chat starts under it.
+      if (g.row !== "d-chips" || !g.last || g.top < g.capB || g.pad < g.bottom) throw new Error("the chip is not in the hanging row: " + JSON.stringify(g));
       await page.screenshot({ path: shot("strip") });
       await strip.click();
       await landed("the plan strip");
