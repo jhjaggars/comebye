@@ -1,0 +1,97 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Renovate opens the PRs; nothing automerges (the maintainer's agent merges after CI passes). Non-security updates are grouped, wait ~3 days after release and come weekly; security fixes come at once.",
+  "extends": [
+    "config:recommended",
+    ":dependencyDashboard",
+    "schedule:weekly",
+    "helpers:pinGitHubActionDigestsToSemver"
+  ],
+  "labels": ["renovate"],
+  "automerge": false,
+  "minimumReleaseAge": "3 days",
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "schedule": ["at any time"],
+    "minimumReleaseAge": null,
+    "automerge": false,
+    "labels": ["renovate", "security"]
+  },
+  "postUpdateOptions": ["gomodTidy", "gomodUpdateImportPaths"],
+  "packageRules": [
+    {
+      "description": "Majors of anything need a tick on the Dependency Dashboard before Renovate opens the PR.",
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Container base images (deploy/kubernetes/provisioner, tools/worker/openshell) in one PR. The dockerfile manager follows the provisioner's ARG defaults.",
+      "matchManagers": ["dockerfile"],
+      "groupName": "Container base images"
+    },
+    {
+      "description": "Go modules: minors and patches in one PR; majors one each (dashboard approval above).",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["require", "indirect"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "Go modules"
+    },
+    {
+      "description": "Go toolchain: go.mod's toolchain line, GO_VERSION in ci.yml and release.yml (the lint job checks they agree) and the provisioner's golang build image move together in one PR. Go point releases are security releases (govulncheck turns CI red without them), so they skip the weekly schedule and wait a day, not three.",
+      "matchDatasources": ["golang-version"],
+      "matchDepTypes": ["toolchain", "GO_VERSION"],
+      "groupName": "Go toolchain",
+      "schedule": ["at any time"],
+      "minimumReleaseAge": "1 day"
+    },
+    {
+      "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["golang"],
+      "groupName": "Go toolchain",
+      "schedule": ["at any time"],
+      "minimumReleaseAge": "1 day"
+    },
+    {
+      "description": "Leave go.mod's go directive alone on point releases; a new minor shows on the dashboard, to raise along with the toolchain.",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["golang"],
+      "matchUpdateTypes": ["patch"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["golang"],
+      "matchUpdateTypes": ["minor", "major"],
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "GitHub Actions stay pinned by digest with a # vX.Y.Z comment; one PR for all of them.",
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchFileNames": ["tools/uitest/**"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
+      "groupName": "npm tools/uitest"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchFileNames": ["tools/stt/**"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin"],
+      "groupName": "npm tools/stt"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "GO_VERSION in the workflows' env block, kept equal to go.mod's toolchain line.",
+      "managerFilePatterns": ["/^\\.github/workflows/(ci|release)\\.ya?ml$/"],
+      "matchStrings": ["\\n\\s+GO_VERSION:\\s*[\"']?(?<currentValue>\\d+\\.\\d+\\.\\d+)[\"']?"],
+      "depNameTemplate": "go",
+      "datasourceTemplate": "golang-version",
+      "depTypeTemplate": "GO_VERSION"
+    }
+  ]
+}
