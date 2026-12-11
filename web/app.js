@@ -3227,9 +3227,12 @@ function ledgerChip(a) {
   const l = landLabel(e, a);
   if (l) return `<span class="lg-chip ${l.cls}" title="${esc(l.title)}">${esc(l.text)}</span>`;
   if (e.status === "finished") {
-    return e.candidate
-      ? '<span class="lg-chip candidate" title="Finished; its worktree is clean and merged">finished · merged</span>'
-      : '<span class="lg-chip finished">finished</span>';
+    if (e.candidate) return '<span class="lg-chip candidate" title="Finished; its worktree is clean and merged">finished · merged</span>';
+    // An empty branch is not merged work (#154): it follows the idle clock.
+    const c = e.checks;
+    if (c && c.exists && c.unmerged_commits === 0 && c.own_commits === 0)
+      return '<span class="lg-chip finished" title="Finished with no commits of its own: nothing marks it as merged; it parks and archives by idle time">finished · no commits</span>';
+    return '<span class="lg-chip finished">finished</span>';
   }
   // A running worker whose brief was never delivered looks broken, not
   // busy: the error says why (and how) it can be resent.
@@ -8008,12 +8011,15 @@ function renderSweep() {
       <div class="rv-top"><span class="rv-name">${esc(it.name || it.id)}</span>${it.host ? `<span class="status">${esc(it.host)}</span>` : ""}${it.ad_hoc ? `<span class="status" title="started by hand: no live handoff">no handoff</span>` : ""}</div>
       ${it.branch ? `<div class="rv-sub">${esc(it.branch)}</div>` : ""}
       <div class="rv-reason">${esc(it.reason)}</div></div>`;
-  const ready = d.ready || [], look = d.needs_look || [], skipped = d.skipped || [];
+  // A branch with no commits of its own is not merged work (#154): listed apart
+  // so the user sees why it was not marked; the rest of the skipped are counted.
+  const noOwn = (it) => (it.reason || "").startsWith("no commits of its own");
+  const ready = d.ready || [], look = d.needs_look || [], empty = (d.skipped || []).filter(noOwn), skipped = (d.skipped || []).filter((it) => !noOwn(it));
   const delivered = d.delivered || [], gone = d.gone || [];
   // Gone rows have nothing to lose: a plain sweep marks them with the ready ones.
   const toMark = ready.length + gone.length;
   let h = `<div class="sw-box"><div class="sw-row"><b class="rv-grow">${toMark || look.length || delivered.length ? "Finished agents" : "Sweep"}</b><button type="button" class="btn" data-act="sw-dismiss">${sweep.marked ? "Dismiss" : "Not now"}</button></div>`;
-  if (!toMark && !look.length && !delivered.length) h += `<div class="ln-empty">No finished workers to sweep.</div>`;
+  if (!toMark && !look.length && !delivered.length && !empty.length) h += `<div class="ln-empty">No finished workers to sweep.</div>`;
   if (ready.length) h += `<div class="sw-h">${sweep.marked ? "Marked ready to remove" : "Ready to remove"} (${ready.length})</div>` + ready.map(item).join("");
   if (gone.length) h += `<div class="sw-h">Gone: nothing left to lose or check, ${sweep.marked ? "marked" : "marked with the ready ones"} (${gone.length})</div>` + gone.map(item).join("");
   // Delivered rows hold unpushed commits: never marked by the sweep itself,
@@ -8021,6 +8027,7 @@ function renderSweep() {
   if (delivered.length) h += `<div class="sw-h">Work delivered in the report; branch has local commits (${delivered.length})</div>` + delivered.map(item).join("") +
     `<div class="sw-row"><button type="button" class="btn" data-act="sw-delivered">Mark for discard: ${delivered.length}</button></div>`;
   if (look.length) h += `<div class="sw-h">Needs a look, not marked (${look.length})</div>` + look.map(item).join("");
+  if (empty.length) h += `<div class="sw-h" data-sweep-empty>No commits of their own, not marked: they follow the idle clock (${empty.length})</div>` + empty.map(item).join("");
   if (skipped.length) h += `<div class="ln-note">${skipped.length} skipped (already marked, coordinators, primary checkouts).</div>`;
   if (sweep.marked) h += `<div class="sw-done">${toMark ? `Marked ${toMark} ready to remove. They are in the list below.` : "Nothing was marked."}</div>`;
   else if (toMark) h += `<div class="sw-row" style="margin-top:8px"><button type="button" class="btn go" id="sw-mark" data-act="sw-mark">Mark ${toMark} ready to remove</button></div>`;
