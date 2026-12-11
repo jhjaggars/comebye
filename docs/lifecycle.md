@@ -17,7 +17,10 @@ each section ends with what was decided.
 The shape: **one shared lifecycle** (states, report format, evidence
 grading, marking and removal), **workflows** that say which parts of it a
 handoff uses, **typed waits** that say when something may start, and a
-**backlog** on the hub that holds the work before it starts. Items marked **(planned)** are
+**backlog** on the hub that holds the work before it starts. Once work stops,
+**one ladder by idle time** (active → parked after a day → archived after 7
+days, 3 for reports → removed by the user) puts it away, and **one hold set**
+stops that ladder for anything still in use ([The ladder](#the-ladder)). Items marked **(planned)** are
 decided but not built yet; see [Build order](#build-order).
 
 ## Who acts
@@ -90,6 +93,55 @@ same call that moves the entry to `landing`.
 | `failed` | the worker never started | hub | (final) |
 | `lost` | the worker's host was removed from the hub, or its name taken over by another machine (a reused spot-worker name), before the work was reported. Entries follow one *instance* of a host (the hub's peer registry: a UUID, or the cloud instance id `worker create` records), so the new machine's panes never move an old entry. The branch and brief remain; `error` says why | hub | (final) |
 
+### The ladder
+
+Where an agent stands is the other half of its state: **how long it has been
+idle**. One ladder, by idle time, takes every agent from the board to removal
+(issue #154). Parking and archiving are automatic; removal is the user's
+except on the fast path below.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    active --> parked: idle 1 day
+    parked --> archived: no progress 7 days (3 for reports)
+    archived --> removed: the user removes it
+    active --> removed: fast path - landed with commits of its own, 24 h Undo
+    parked --> active: resume, a prompt
+    archived --> active: restore, resume, a report, a note, a new commit
+```
+
+| Rung | When | Who | What it keeps |
+| --- | --- | --- | --- |
+| **active** | working, or idle under a day | | everything; it is on the board |
+| **parked** | idle a full day with a clean worktree and every park guard passing (`-park-mode auto`, the default; `suggest` only offers it) | hub (`autopark` stage) | worktree, branches, session; the pane is closed. *Recently closed*, Resume |
+| **archived** | finished work with no progress for 7 days (`sweep_loop.archive_after_days`), 3 for reports (research, plan, review, spike, poc, eval and test work); see [Archived](#archived) | hub (`archive` stage) | worktree source, branches, transcript, scratchpad, a park record; only regenerable build output is cleared |
+| **removed** | the user confirms in the removals review | user | nothing on the host (the worktree is kept whenever anything is not provably in the base) |
+
+- **The holds.** Anything in the [hold set](#holds) stops every clock on the
+  ladder: a held agent is not parked, archived, marked or removed by itself,
+  however long it sits. A standing agent quiet for a week is asked about once
+  ([Still needed?](#still-needed)), never moved.
+- **The fast path.** Landed work with commits of its own (one or more, every
+  one in `origin/<default>`), CI green, a clean worktree and a SAFE answer is
+  still marked and removed automatically (`autoclean`, `autoremove`), listed in
+  the review for a day with an **Undo**. A branch with no commits of its own is
+  not landed work: it follows the clock **(planned: #154, slice 4)**.
+- **Archived work that never lands is kept** until the user removes it. Git
+  still decides: the archive's daily proof sends work that landed since down
+  the normal path (mark, proof, removal). Nothing removes archived work by age.
+- **Park retention is retired.** Until #154 the hub proposed removing a parked
+  agent after 14 days (`-park-retention`). Archiving covers a worker's
+  session, and a parked session the ledger has no entry for (a chat helper, an
+  agent started by hand) stays in *Recently closed* until the user removes it
+  (its sheet's Remove…). The flag is accepted and ignored. Marks it made
+  before the change stay as they are: nothing already marked is unmarked or
+  removed by the change.
+
+*Decided (#154):* one ladder by idle time, with one hold set that stops every
+clock; landed work with its own commits keeps the automatic removal and its
+Undo; archived work that never lands waits for the user.
+
 ### Holds
 
 One hold set (`internal/server/holds.go`, issue #154) stops every path that
@@ -118,7 +170,7 @@ one is held for all:
   ⋮ menu's "Keep") records `kept {by, at}` on the entry (or, for an agent
   with no handoff, in the ledger's `kept` list). It holds until the agent's
   next round of work ends: a new report, or the agent seen working since
-  (a delivered prompt, a chat) and idle again. Park retention honours it too.
+  (a delivered prompt, a chat) and idle again.
   A deliberate mark (`comebye mark`) takes it off.
 
 Background tasks and cron need the agent's session, so they hold only a live
@@ -127,6 +179,31 @@ with the reason (`held: to-do t… is waiting on it`). Parking keeps its own
 guards (`parksuggest.go`), which these were built from; a standing role (or a
 loop) is one of them, so the hub does not park a standing worker either. The
 Agents list and the board show a *standing* chip on such a worker.
+
+### Still needed?
+
+A held agent never moves down the ladder by itself, which is right while it
+shepherds a PR or waits on a decision and wrong once the reason is gone and
+nobody noticed. So the janitor's `stillneeded` stage
+(`internal/server/stillneeded.go`, hourly) asks the user once: a **standing**
+worker (a declared `--standing` role, or a loop) whose last word (its latest
+progress note or report, else its start) is **7 days** old gets exactly one
+to-do, *"Is NAME still needed?"*, waiting on it (so your answer is sent to
+it), with a link to the agent.
+
+- It closes itself when the worker sends a progress note or a report, stops
+  standing (`comebye standing clear`, `comebye loop clear`), is marked, or
+  ends.
+- **Once per quiet spell.** The ledger records the spell it asked about
+  (`needed_asked`), so answering it, or the item being pruned, does not bring
+  it back. A worker that speaks and then goes quiet for another week is asked
+  again, once.
+- A to-do already waiting on the worker comes first: the question waits for
+  it to close.
+- Nothing is marked, parked or removed: you decide (keep it, tell it to stop
+  standing, or remove it from its menu).
+- `-test-mode -test-still-needed-after 30s` shortens the week for the dev
+  harness and live checks.
 
 ### The scheduled sweep
 
@@ -312,9 +389,9 @@ build output inside the worktree is cleared, and the bytes freed are recorded.
   round), reports, or sends a progress note. `comebye archived restore NAME`
   returns it to the state it was archived from (its mark is not restored);
   `--resume` also resumes the parked pane.
-- **Park retention** (14 days, then a removal proposal) no longer applies to a
-  session the ledger knows about: that one is archived and kept. It stays only
-  for parked sessions with no ledger entry, such as a chat helper.
+- **Kept until you remove it.** Archived work that never lands stays archived:
+  nothing removes it by age (park retention, which proposed removal after 14
+  days, is retired; see [The ladder](#the-ladder)).
 - **A host that gets destroyed.** A provisioned host is destroyed 3 days after it
   stops (`destroy_after_hours`), and its sessions are saved first, but not its
   worktrees. While an archived worktree on it has commits on no remote (or not
@@ -1057,6 +1134,12 @@ Task workers have a branch, a report and a landing. Standing roles do not:
   flag a home session whose checkout has uncommitted or unpushed changes;
   the coordinator asks the user whether to commit it, hand it off or leave
   it. Comebye never commits there itself;
+- **standing workers**: a worker handed off with `--standing TEXT` (or
+  given a role later with `comebye standing set`, or a loop) stands by: a PR
+  shepherd, a planner waiting on decisions. It is held (see [Holds](#holds)):
+  never parked, archived, swept or removed by itself. After 7 days without a
+  progress note or a report the hub asks once whether it is still needed
+  ([Still needed?](#still-needed));
 - **reviewers and watchers** are now workflows (`review`, `watch`): a
   review is a standing entry tied to the work it reviews, and a watch is a
   hub wait, not an idle session. Neither is swept while it is open.

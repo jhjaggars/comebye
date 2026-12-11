@@ -42,6 +42,8 @@ Gone, because the hub does them itself now:
   - stale release items and hosts on different versions: the release loop rolls out
     and closes its own items, and the Releases tab shows the spread (releases.go,
     rollout_auto.go);
+  - a standing worker quiet for a week: the janitor's stillneeded stage files one
+    "Is NAME still needed?" to-do (stillneeded.go);
   - the pile-up count: the janitor cleans, removes, sweeps and archives (janitor.go).
 
 All times are UTC. Repos, ids and thresholds live in the config (see
