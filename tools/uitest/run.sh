@@ -250,6 +250,13 @@ if want keyed; then
   fixture_hub keyed 284
   node keyed.mjs "http://127.0.0.1:$fxport" "$out" || rc=1
 fi
+# The plan focus (#151 slice 3): the Plan tab beside a planner's chat (only there), Submit from Decide, a Page update's
+# reload, #/plan/<id> cold, and the full screen when the planner is gone. planfix.mjs writes the plans before the hub starts.
+if want planfocus; then
+  mkdir -p "$tmp/state-planfocus" && node planfix.mjs "$tmp/state-planfocus/ledger.json" uitest >/dev/null
+  fixture_hub planfocus 288
+  COMEBYE_BIN="$tmp/comebye" COMEBYE_STATE_DIR="$tmp/state-planfocus" node planfocus.mjs "http://127.0.0.1:$fxport" "$out" || rc=1
+fi
 if want seenidle; then node seenidle.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 if want notes; then node notes.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 if want refused; then node refused.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi

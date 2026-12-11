@@ -1,0 +1,202 @@
+// The plan focus (#151 slice 3): the Plan tab beside a planner's chat, and #/plan/<id>. The hub's ledger was written by
+// planfix.mjs before it started (run.sh): PLAN_LIVE, whose planner is the fixture worker on w3:p1, and PLAN_GONE, whose
+// planner's agent is gone. Here the planner publishes the plan's Page with the real CLI, and each width files a decision
+// set naming the plan. Checks, at each width:
+//   - the tab shows only on a plan's agent (not on the coordinator), and D and the arrows work on it as on the others;
+//   - #/plan/<id> from a cold load opens the planner with the Plan tab: header, stepper, links;
+//   - Submit from Decide submits the set (the hub says so);
+//   - a new version of the Page offers "vN is out · reload", and the reload shows it;
+//   - #/plan/<id> with the planner gone opens the plan full screen, with a link to its transcript.
+//
+//   node planfocus.mjs BASE OUT_DIR       (env: COMEBYE_BIN, COMEBYE_STATE_DIR, SCHEME, WIDTHS)
+import { launch } from "./lib.mjs";
+import { PLAN_LIVE, PLAN_GONE, PLANNER_GONE, PLANNER_PANE } from "./planfix.mjs";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const [base, out] = process.argv.slice(2);
+const bin = process.env.COMEBYE_BIN, stateDir = process.env.COMEBYE_STATE_DIR;
+if (!bin || !stateDir) { console.error("planfocus.mjs: set COMEBYE_BIN and COMEBYE_STATE_DIR"); process.exit(2); }
+fs.mkdirSync(out, { recursive: true });
+const dark = process.env.SCHEME !== "light";
+const tag0 = dark ? "dark" : "light";
+const work = fs.mkdtempSync(path.join(os.tmpdir(), "planfocus-ui-"));
+const J = { "Content-Type": "application/json" };
+
+// The planner publishes: its first Page becomes the plan's Page (the hub matches the publishing agent to the planner's handoff).
+let ver = 0;
+function publish() {
+  ver++;
+  const f = path.join(work, "plan.html");
+  fs.writeFileSync(f, `<!doctype html><html><head><meta charset="utf-8"><title>Plan focus</title></head><body style="font:20px system-ui;margin:24px"><h1>Plan focus</h1><p id="v">Version ${ver}</p><ol><li>The plan's links</li><li>Set revisions</li><li>The Plan tab</li></ol></body></html>`);
+  const o = execFileSync(bin, ["publish", f, "--key", "planfocus", "--title", "Plan focus"], { env: { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: PLANNER_PANE }, encoding: "utf8" });
+  return o.match(/pg_[0-9a-f]{10}/)[0];
+}
+const plan = async (id) => (await (await fetch(base + "/api/plans/" + id)).json()).plan;
+const getTodo = async (id) => (await (await fetch(base + "/api/todos/" + id)).json()).todo;
+async function addSet(width) {
+  const r = await (await fetch(base + "/api/todos", { method: "POST", headers: J, body: JSON.stringify({ no_wait: true, kind: "decision", question: `Plan focus (${width}px): 2 decisions`, set: { plan: PLAN_LIVE, decisions: [
+    { id: "D1", title: "Where the focus lives", surface: "web", recommend: 1, options: [{ label: "A tab beside the chat", short: "tab" }, { label: "A screen of its own", short: "screen" }] },
+    { id: "D2", title: "Who opens the issue", surface: "process", recommend: 1, options: [{ label: "The shepherd", short: "shepherd" }, { label: "The coordinator", short: "coordinator" }] } ] } }) })).json();
+  if (!r.todo) throw new Error("set: " + JSON.stringify(r));
+  return r.todo;
+}
+
+// Polls a page function with evaluate: waitForFunction compiles its predicate with eval, which the app's CSP can refuse.
+async function until(page, fn, arg, opts = {}) {
+  const end = Date.now() + (opts.timeout || 8000);
+  for (;;) {
+    if (await page.evaluate(fn, arg)) return;
+    if (Date.now() > end) throw new Error("timed out waiting for " + String(fn).slice(0, 140));
+    await page.waitForTimeout(50);
+  }
+}
+async function untilNode(fn, what, timeout = 8000) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    if (await fn()) return;
+    if (Date.now() > end) throw new Error("timed out waiting for " + what);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+const results = [];
+async function check(name, fn) {
+  try { await fn(); results.push({ name, ok: true }); console.log("ok   " + name); }
+  catch (e) { results.push({ name, ok: false }); console.log("FAIL " + name + "\n     " + String(e.message).split("\n").join("\n     ")); }
+}
+
+const pageId = publish();
+await check("the planner's first Page is the plan's Page", async () => {
+  const p = await plan(PLAN_LIVE);
+  if (!p || p.page !== pageId) throw new Error(`plan.page = ${p && p.page}, want ${pageId}`);
+});
+
+for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
+  const phone = width < 500, tag = `${width}px ${tag0}`, shot = (n) => `${out}/planfocus-${width}-${tag0}-${n}.png`;
+  const set = await addSet(width);
+  const { browser, page } = await launch({ width, height: phone ? 844 : 800, dark, bypassCSP: false });
+  page.setDefaultTimeout(8000);
+  const errs = [];
+  page.on("pageerror", (e) => errs.push(String(e)));
+  const cold = async (hash) => {
+    await page.goto("about:blank");
+    await page.goto(base + "/" + hash, { waitUntil: "load" });
+  };
+  const noOverflow = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+  const selTab = () => page.evaluate(() => document.querySelector("#sp .sp-tab[aria-selected=true]")?.dataset.tab);
+  try {
+    await check(`${tag}: #/plan/<id> from a cold load opens the planner with the Plan tab`, async () => {
+      await cold("#/plan/" + PLAN_LIVE);
+      await until(page, (pane) => location.hash === "#/agent/" + encodeURIComponent(pane), PLANNER_PANE, { timeout: 15000 });
+      await page.waitForSelector("#sp .pf-title", { state: "visible" });
+      if ((await selTab()) !== "plan") throw new Error("the Plan tab is not the one shown");
+      const h = await page.evaluate(() => {
+        const q = (s) => document.querySelector("#sp " + s);
+        return { title: q(".pf-title").textContent, cur: q(".pf-steps li.cur")?.textContent, steps: document.querySelectorAll("#sp .pf-steps li").length,
+          links: [...document.querySelectorAll("#sp .pf-links a")].map((a) => [a.textContent.trim(), a.getAttribute("href")]),
+          sheet: getComputedStyle(document.getElementById("sp")).position };
+      });
+      if (h.title !== "Plan focus") throw new Error("title " + h.title);
+      // The hub's phase: deciding at the first width, building once a set of this plan was submitted (the width before).
+      const ph = (await plan(PLAN_LIVE)).phase, label = { drafting: "Drafting", deciding: "Deciding", building: "Building", done: "Done" }[ph];
+      if (h.steps !== 4 || h.cur !== label) throw new Error(`stepper: ${h.steps} steps, current ${h.cur}, the hub's phase ${ph}`);
+      const want = [["Page v" + ver, "#/pages/" + pageId], ["Set", "/#/todo/" + set.id], ["Issue #151 ↗", "https://github.com/example/repo/issues/151"], ["plan " + PLAN_LIVE, "#/plan/" + PLAN_LIVE]];
+      if (JSON.stringify(h.links) !== JSON.stringify(want)) throw new Error("links " + JSON.stringify(h.links));
+      if (phone !== (h.sheet === "fixed")) throw new Error(`the panel's position is ${h.sheet} at ${width}px (a phone has the bottom sheet)`);
+      if (!(await noOverflow())) throw new Error("the page scrolls sideways");
+      await page.screenshot({ path: shot("decide") });
+    });
+
+    await check(`${tag}: the Plan tab shows only on a plan's agent; D and the arrows work on it`, async () => {
+      const tabs = () => page.evaluate(() => [...document.querySelectorAll("#sp .sp-tab")].filter((t) => !t.hidden).map((t) => t.dataset.tab).join(" "));
+      if ((await tabs()) !== "doc diff status pages settings plan") throw new Error("planner's tabs: " + (await tabs()));
+      // The arrows: from Plan, right wraps to Doc, left comes back.
+      await page.locator("#sp-tab-plan").focus();
+      await page.keyboard.press("ArrowRight");
+      if ((await selTab()) !== "doc") throw new Error("ArrowRight from Plan went to " + (await selTab()));
+      await page.keyboard.press("ArrowLeft");
+      if ((await selTab()) !== "plan") throw new Error("ArrowLeft from Doc went to " + (await selTab()));
+      // D closes the panel and opens it again on Plan (from the chat, not a field).
+      await page.locator("#sp-tab-plan").evaluate((b) => b.blur());
+      await page.keyboard.press("d");
+      await until(page, () => !document.getElementById("detail").classList.contains("sp-open"));
+      await page.keyboard.press("d");
+      await until(page, () => document.getElementById("detail").classList.contains("sp-open"));
+      if ((await selTab()) !== "plan") throw new Error("D reopened on " + (await selTab()));
+      // The coordinator is no plan's agent: no Plan tab, and the arrows skip it.
+      await page.evaluate(() => { location.hash = "#/agent/w4%3Ap1"; });
+      await until(page, () => state.selected && state.selected.endsWith("/w4:p1"));
+      if (!(await page.evaluate(() => document.getElementById("detail").classList.contains("sp-open")))) await page.keyboard.press("d");
+      await until(page, () => document.getElementById("detail").classList.contains("sp-open"));
+      if ((await tabs()) !== "doc diff status pages settings") throw new Error("coordinator's tabs: " + (await tabs()));
+      await page.locator("#sp-tab-" + (await selTab())).click();
+      await page.locator("#sp-tab-settings").click();
+      await page.locator("#sp-tab-settings").focus();
+      await page.keyboard.press("ArrowRight");
+      if ((await selTab()) !== "doc") throw new Error("ArrowRight from Settings went to " + (await selTab()) + " on the coordinator");
+    });
+
+    await check(`${tag}: Submit from Decide submits the set`, async () => {
+      await cold("#/plan/" + PLAN_LIVE);
+      await page.waitForSelector("#sp .pf-title", { state: "visible", timeout: 15000 });
+      await page.locator('#sp [data-pf-part="decide"]').click();
+      const item = `#sp .pf-dec .td-item[data-id="${set.id}"]`;
+      await page.waitForSelector(`${item} .ds-all`, { state: "visible" });
+      await page.locator(`${item} .ds-all`).click();
+      await untilNode(async () => { const t = await getTodo(set.id); return Object.keys((t.set.draft && t.set.draft.choices) || {}).length === 2; }, "the draft to hold both answers");
+      const sub = page.locator(`${item} .ds-submit`);
+      await until(page, (s) => { const b = document.querySelector(s); return b && !b.disabled; }, `${item} .ds-submit`);
+      await sub.click();
+      await untilNode(async () => !!(await getTodo(set.id)).set.submitted_at, "the hub to record the submit");
+      await until(page, (s) => !document.querySelector(s), `${item} .ds-submit:not([disabled])`); // the panel shows it as sent
+      await page.screenshot({ path: shot("submitted") });
+    });
+
+    await check(`${tag}: a new version of the Page offers a reload`, async () => {
+      await page.locator('#sp [data-pf-part="page"]').click();
+      const fr = () => page.evaluate(() => document.querySelector("#sp .pf-pgv iframe.pgs-frame")?.getAttribute("src") || "");
+      await until(page, () => !!document.querySelector("#sp .pf-pgv iframe.pgs-frame"));
+      const v0 = ver;
+      if (!(await fr()).endsWith(`/p/${pageId}/${v0}`)) throw new Error("frame " + (await fr()));
+      if (publish() !== pageId) throw new Error("a new Page, not a new version");
+      await page.evaluate(() => pagesLoad());
+      await page.waitForSelector("#sp .pf-reload", { state: "visible" });
+      const say = await page.locator("#sp .pf-reload").textContent();
+      if (say !== `v${ver} is out · reload`) throw new Error("reload says " + say);
+      if (!(await fr()).endsWith(`/${v0}`)) throw new Error("the frame moved before the reload: " + (await fr()));
+      await page.screenshot({ path: shot("reload") });
+      await page.locator("#sp .pf-reload").click();
+      await until(page, (v) => (document.querySelector("#sp .pf-pgv iframe.pgs-frame")?.getAttribute("src") || "").endsWith("/" + v), ver);
+      if ((await page.locator("#sp .pf-ver").textContent()) !== "v" + ver) throw new Error("the pill does not say v" + ver);
+      if (await page.locator("#sp .pf-reload").count()) throw new Error("the reload offer stayed");
+    });
+
+    await check(`${tag}: with the planner gone, #/plan/<id> opens the plan full screen with its transcript`, async () => {
+      await cold("#/plan/" + PLAN_GONE);
+      await page.waitForSelector("#planf .pf-gone", { state: "visible", timeout: 15000 });
+      const g = await page.evaluate(() => ({ hash: location.hash, title: document.querySelector("#planf .pf-title")?.textContent, sel: state.selected,
+        tr: document.querySelector("#planf .pf-gone a.pf-tr")?.getAttribute("href"), box: document.getElementById("planf").getBoundingClientRect().toJSON() }));
+      if (g.hash !== "#/plan/" + PLAN_GONE) throw new Error("hash " + g.hash);
+      if (g.title !== "Old cache plan") throw new Error("title " + g.title);
+      if (g.sel) throw new Error("an agent is open: " + g.sel);
+      if (g.tr !== "#/search/for?ledger=" + PLANNER_GONE) throw new Error("transcript link " + g.tr);
+      if (phone ? g.box.left !== 0 || g.box.width !== width : g.box.width < 600) throw new Error("not full screen: " + JSON.stringify(g.box));
+      if (!(await noOverflow())) throw new Error("the page scrolls sideways");
+      await page.screenshot({ path: shot("gone") });
+      await page.locator("#planf a.pf-tr").click();
+      await until(page, () => location.hash.startsWith("#/search/"));
+      if (await page.locator("#planf").isVisible()) throw new Error("the plan screen stayed over the transcript");
+    });
+
+    if (errs.length) throw new Error("page errors: " + errs.join("; "));
+  } catch (e) {
+    results.push({ name: `planfocus ${tag}: ${e.message.split("\n")[0]}`, ok: false }); console.log("FAIL " + tag + " " + e.message);
+  } finally {
+    await browser.close();
+  }
+}
+const bad = results.filter((r) => !r.ok).length;
+console.log(`\n${results.length - bad}/${results.length} plan focus checks passed`);
+process.exit(bad ? 1 : 0);
