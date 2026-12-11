@@ -809,6 +809,7 @@ class PlanView(Record):
         "page": ("page", "str"),
         "shepherd": ("shepherd", "str"),
         "issue": ("issue", "str"),
+        "cancelled": ("cancelled", "str"),
         "phase": ("phase", "str"),
         "sets": ("sets", "[str]"),
         "state": ("state", "str"),

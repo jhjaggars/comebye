@@ -794,6 +794,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/plans/{id}", s.authAgent(s.handleGetPlan))
 	s.mux.HandleFunc("POST /api/plans/{id}/size", s.authAgent(s.handlePlanSize))
 	s.mux.HandleFunc("POST /api/plans/{id}/issue", s.authAgent(s.handlePlanIssue))
+	s.mux.HandleFunc("POST /api/plans/{id}/cancel", s.authAgent(s.handlePlanCancel))
 	s.mux.HandleFunc("POST /api/queue", s.authWorker(s.handleQueueAdd))
 	s.mux.HandleFunc("GET /api/queue", s.authWorker(s.handleQueueList))
 	s.mux.HandleFunc("DELETE /api/queue/{id}", s.authWorker(s.handleQueueCancel))

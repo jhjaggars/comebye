@@ -547,6 +547,7 @@ PlanView  (server.planView)  A plan with its members, for the app and CLI.
   page str              The plan's Page id.
   shepherd str          The handoff id of the worker that sees the plan through once it is building.
   issue str             The plan's tracking issue (a URL).
+  cancelled str         Who cancelled the plan (`comebye plan cancel`): its queued members failed and it settled as partial, for good.
   phase str             Drafting, deciding, building, done or partial
   sets [str]            The to-do ids of the plan's decision sets, newest last ([] when it has none).
   state str             Open, done or partial

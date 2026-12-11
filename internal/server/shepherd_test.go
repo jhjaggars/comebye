@@ -328,3 +328,154 @@ func TestShepherdThatCannotStart(t *testing.T) {
 		t.Fatalf("shepherd = %s", got.Shepherd)
 	}
 }
+
+// The rules part of the brief names each of the shepherd's rules (#151).
+func TestShepherdRules(t *testing.T) {
+	b := shepherdBrief(ledger.Plan{ID: "h0123456789a", Title: "t"}, "", "x", "")
+	for _, want := range []string{
+		"### You own", "`comebye plan link h0123456789a --issue URL`", "`comebye plan size h0123456789a N`",
+		"**Intent**", "**Spec**", "demo Page", "approved landing", "green CI",
+		"### You may, without asking", "nudge an idle worker once", "send a worker back once", "tick a slice",
+		"### You ask the user first", "outside the accepted set", "failed twice", "deploy or release", "closing the issue while slices are unticked",
+		"### Progress", "`comebye report --progress \"slice N: what happened\"`",
+		"### Stalls", "24 hours", "raise it once",
+		"### The end", "close the issue", "final version of the plan's Page", "`comebye report -`", "`comebye loop clear shepherd/h0123456789a`",
+		"### GitHub text", "public", "no hostnames, IP addresses, private names", "dry run",
+	} {
+		if !strings.Contains(b, want) {
+			t.Errorf("rules lack %q", want)
+		}
+	}
+	if strings.Contains(b, "{{") {
+		t.Errorf("a placeholder is left:\n%s", b)
+	}
+}
+
+// plan cancel: the queued members fail, the plan settles as partial for
+// good (a running member finishing later does not make it done), the user
+// is pushed once, and the running shepherd is told to wind up. Only the
+// user, a coordinator or the owner may cancel; a second cancel is refused.
+func TestPlanCancel(t *testing.T) {
+	s, _ := shepherdServer(t)
+	pu := &pushed{}
+	s.planPush = pu.fn
+	coord := agentHdr("w1:p1")
+	var pr struct {
+		Plan planView `json:"plan"`
+	}
+	json.Unmarshal(do(s, "POST", "/api/plans", coord, `{"title":"Toy"}`).Body.Bytes(), &pr)
+	p := pr.Plan
+	hand := func(branch, extra string) ledger.Entry {
+		w := do(s, "POST", "/api/handoffs", coord, `{"host":"kube","repo":"/home/k/code/proj","branch":"`+branch+`","kind":"claude","brief":"Do it.","plan":"`+p.ID+`"`+extra+`}`)
+		s.releasing.Wait()
+		var r struct {
+			Entry ledger.Entry `json:"entry"`
+		}
+		json.Unmarshal(w.Body.Bytes(), &r)
+		if w.Code != 200 {
+			t.Fatalf("handoff %s = %d %s", branch, w.Code, w.Body)
+		}
+		return r.Entry
+	}
+	hand("plan/toy", `,"role":"planner"`)
+	set := todoOf(t, do(s, "POST", "/api/todos", userHdr, strings.Replace(setBody, `"set":{`, `"set":{"plan":"`+p.ID+`",`, 1)).Body.Bytes())
+	a := hand("feat/a", ``)
+	b := hand("feat/b", `,"after":["`+a.ID+`"]`)
+	submitSet(t, s, set.ID)
+	shepID := getPlan(t, s, p.ID).Shepherd
+	shep := waitEntry(t, s, shepID, func(e ledger.Entry) bool { return e.Status == ledger.Running })
+	a = waitEntry(t, s, a.ID, func(e ledger.Entry) bool { return e.Status == ledger.Running })
+	if e, _ := s.ledger.Get(b.ID); e.Status != ledger.Waiting {
+		t.Fatalf("b = %s, want waiting on a", e.Status)
+	}
+
+	if w := do(s, "POST", "/api/plans/"+p.ID+"/cancel", agentHdr("w2:p1"), `{}`); w.Code != 403 || !strings.Contains(w.Body.String(), "not_plan_owner") || !strings.Contains(w.Body.String(), "cancels it") {
+		t.Fatalf("a stranger cancels = %d %s", w.Code, w.Body)
+	}
+	w := do(s, "POST", "/api/plans/"+p.ID+"/cancel", userHdr, `{}`)
+	var cr struct {
+		Plan    planView `json:"plan"`
+		Stopped []string `json:"stopped"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &cr)
+	if w.Code != 200 || cr.Plan.Outcome != ledger.PlanPartial || cr.Plan.Cancelled == "" || len(cr.Stopped) != 1 || cr.Stopped[0] != b.ID || cr.Plan.Working != 1 {
+		t.Fatalf("cancel = %d %s", w.Code, w.Body)
+	}
+	if e, _ := s.ledger.Get(b.ID); e.Status != ledger.Failed || !strings.Contains(e.Error, "cancelled") {
+		t.Fatalf("b after cancel = %s %q", e.Status, e.Error)
+	}
+	if got := pu.get(); len(got) != 1 || !strings.HasPrefix(got[0][1], "Plan cancelled: Toy") {
+		t.Fatalf("pushes = %+v", got)
+	}
+	n := 0
+	for _, q := range s.pq.list(shep.AgentID, false) {
+		if strings.Contains(q.Text, "was cancelled by") {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("the shepherd got %d cancel notes: %+v", n, s.pq.list(shep.AgentID, false))
+	}
+	// a finishes: the plan stays partial, and nobody is pushed again.
+	now := time.Now()
+	s.ledger.Update(a.ID, func(e *ledger.Entry) { e.Status, e.FinishedAt, e.FinalReport = ledger.Finished, &now, "done" })
+	s.evalPlans()
+	if q := getPlan(t, s, p.ID); q.Outcome != ledger.PlanPartial || len(pu.get()) != 1 {
+		t.Fatalf("after a finished: %s, pushes %+v", q.Outcome, pu.get())
+	}
+	if !strings.Contains(s.planNoticeText(getPlan(t, s, p.ID), false), "It was cancelled by") {
+		t.Errorf("the creator's notice does not say it was cancelled")
+	}
+	if w := do(s, "POST", "/api/plans/"+p.ID+"/cancel", userHdr, `{}`); w.Code != 409 {
+		t.Fatalf("cancel again = %d %s", w.Code, w.Body)
+	}
+}
+
+// A plan's running shepherd may add a version to the plan's Page (its
+// final version at the end), and nothing more: not delete it, not change
+// another Page, and not once it has ended (#151).
+func TestShepherdPublishesPlanPage(t *testing.T) {
+	s, _ := shepherdServer(t)
+	publish := func(h map[string]string, body string) *httptest.ResponseRecorder {
+		return do(s, "POST", "/api/pages", h, body)
+	}
+	var pg struct {
+		Page Page `json:"page"`
+	}
+	w := publish(agentHdr("w3:p1"), `{"title":"Plan","kind":"md","body":"# v1"}`)
+	json.Unmarshal(w.Body.Bytes(), &pg)
+	other := publish(agentHdr("w3:p1"), `{"title":"Other","kind":"md","body":"# x"}`)
+	var og struct {
+		Page Page `json:"page"`
+	}
+	json.Unmarshal(other.Body.Bytes(), &og)
+	if pg.Page.ID == "" || og.Page.ID == "" {
+		t.Fatalf("publish = %d %s", w.Code, w.Body)
+	}
+	p, _ := s.ledger.AddPlan(ledger.Plan{Title: "P", Size: 1, Page: pg.Page.ID})
+	sh, _ := s.ledger.Add(ledger.Entry{Host: "desk", RepoName: "proj", Branch: "shepherd/" + p.ID, AgentID: "desk/w5:p1", Status: ledger.Running})
+	s.ledger.UpdatePlan(p.ID, func(q *ledger.Plan) error { q.Shepherd = sh.ID; return nil })
+	s.ledger.Add(ledger.Entry{Host: "desk", RepoName: "proj", Branch: "feat/a", AgentID: "desk/w6:p1", Status: ledger.Running, PlanID: p.ID})
+
+	if w := publish(agentHdr("w5:p1"), `{"id":"`+pg.Page.ID+`","kind":"md","body":"# final"}`); w.Code != 200 || !strings.Contains(w.Body.String(), `"version":2`) {
+		t.Fatalf("the shepherd's final version = %d %s", w.Code, w.Body)
+	}
+	for name, c := range map[string]struct {
+		h      map[string]string
+		method string
+		path   string
+		body   string
+	}{
+		"another Page":    {agentHdr("w5:p1"), "POST", "/api/pages", `{"id":"` + og.Page.ID + `","kind":"md","body":"# no"}`},
+		"delete the Page": {agentHdr("w5:p1"), "DELETE", "/api/pages/" + pg.Page.ID, ``},
+		"a member":        {agentHdr("w6:p1"), "POST", "/api/pages", `{"id":"` + pg.Page.ID + `","kind":"md","body":"# no"}`},
+	} {
+		if w := do(s, c.method, c.path, c.h, c.body); w.Code != 403 {
+			t.Errorf("%s = %d %s", name, w.Code, w.Body)
+		}
+	}
+	s.ledger.Update(sh.ID, func(e *ledger.Entry) { e.Status = ledger.Finished })
+	if w := publish(agentHdr("w5:p1"), `{"id":"`+pg.Page.ID+`","kind":"md","body":"# late"}`); w.Code != 403 {
+		t.Fatalf("an ended shepherd = %d %s", w.Code, w.Body)
+	}
+}

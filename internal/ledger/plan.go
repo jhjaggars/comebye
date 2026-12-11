@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"errors"
 	"time"
 )
 
@@ -50,6 +51,9 @@ type Plan struct {
 	Shepherd string `json:"shepherd,omitempty"`
 	// Issue is the plan's tracking issue (a URL).
 	Issue string `json:"issue,omitempty"`
+	// Cancelled is who cancelled the plan (`comebye plan cancel`): its
+	// queued members failed and it settled as partial, for good.
+	Cancelled string `json:"cancelled,omitempty"`
 }
 
 func copyPlan(p *Plan) Plan {
@@ -188,7 +192,7 @@ func (s *Store) EvalPlans(now time.Time, building func(Plan) bool) []Plan {
 	var settled []Plan
 	changed := false
 	for _, p := range s.data.Plans {
-		if p.Outcome == PlanDone {
+		if p.Outcome == PlanDone || p.Cancelled != "" {
 			continue // settled once; follow-up work on a member does not reopen it
 		}
 		if p.Size < 1 || !ready[p.ID] {
@@ -232,6 +236,39 @@ func (s *Store) EvalPlans(now time.Time, building func(Plan) bool) []Plan {
 	}
 	return settled
 }
+
+// CancelPlan settles an open or partial plan as partial for good: by is
+// who cancelled it. Its queued members are the caller's to fail first. It
+// reports false when there is no such plan, and refuses a done or already
+// cancelled one (ErrPlanSettled).
+func (s *Store) CancelPlan(id, by string, now time.Time) (Plan, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.data.Plans {
+		if p.ID != id {
+			continue
+		}
+		if p.Outcome == PlanDone || p.Cancelled != "" {
+			return copyPlan(p), true, ErrPlanSettled
+		}
+		if by == "" {
+			by = "someone"
+		}
+		t := now.UTC()
+		p.Cancelled = by
+		if p.Outcome != PlanPartial {
+			p.Outcome, p.SettledAt, p.Notified = PlanPartial, &t, true
+			if p.ReplyTo != nil {
+				p.Callback = &Callback{State: CallbackPending, At: t}
+			}
+		}
+		return copyPlan(p), true, s.save()
+	}
+	return Plan{}, false, nil
+}
+
+// ErrPlanSettled: the plan is done or was cancelled already.
+var ErrPlanSettled = errors.New("the plan is done or was cancelled already")
 
 // supersededLocked reports whether a failed entry has been replaced by a
 // later, not failed handoff of the same plan, host, repository and branch.

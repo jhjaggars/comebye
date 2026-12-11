@@ -771,6 +771,15 @@ func TestPlan(t *testing.T) {
 		t.Fatalf("issue body %s", b)
 	}
 	out.Reset()
+	f.answers["POST /api/plans/hd/cancel"] = answer{body: `{"plan":{"id":"hd","title":"Add foo","outcome":"partial","cancelled":"me","working":1},"stopped":["h2"]}`}
+	if code := run(e, "plan", "cancel", "hd"); code != 0 || !strings.Contains(out.String(), "Plan hd cancelled: it settled as partial, and 1 queued handoff(s) were stopped.") ||
+		!strings.Contains(out.String(), "Still at work: 1 running") {
+		t.Fatalf("cancel: %d %s %s", code, out, errb)
+	}
+	if code := run(e, "plan", "cancel"); code != 2 {
+		t.Fatalf("cancel without an id: %d", code)
+	}
+	out.Reset()
 	if code := run(e, "plan", "show", "--size", "2"); code != 2 {
 		t.Fatalf("size on show: %d", code)
 	}

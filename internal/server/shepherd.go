@@ -55,13 +55,47 @@ You are the shepherd of plan {{plan}}. The user has accepted its decision set, s
 {{rules}}
 `
 
-// shepherdRules is the rules part of the brief. Slice 6 of #151 writes the
-// full rules (what the shepherd owns, may do and asks, progress notes,
-// stalls and the end); until then these few hold.
-const shepherdRules = `- You own the plan's slices: hand off each approved slice with ` + "`comebye handoff --plan {{plan}}`" + `, one fresh worker per slice. Nobody else may hand off into the plan while you run.
-- Land a slice (` + "`comebye land`" + `) only when its tests pass and the accepted set approved landing; otherwise ask the user first.
-- Ask the user (` + "`comebye todo add`" + `) about anything outside the accepted set.
-- Post a progress note (` + "`comebye report --progress`" + `) after each pass, and report (` + "`comebye report -`" + `) only when every slice has landed.`
+// shepherdRules is the rules part of the brief: what the shepherd owns,
+// what it may do without asking, what it asks, its progress notes, stalls,
+// the end, and the public-repository rule for GitHub text (#151).
+const shepherdRules = `### You own
+
+- **The tracking issue.** First thing, before any handoff: if ` + "`comebye plan show {{plan}}`" + ` names no issue, open one from the Page's slices (a short design, the accepted decisions, and a ` + "`## Slices`" + ` checklist with one ` + "`- [ ]`" + ` line per approved slice), then record it with ` + "`comebye plan link {{plan}} --issue URL`" + `.
+- **The plan's size.** Before your first handoff, set it to the number of approved slices: ` + "`comebye plan size {{plan}} N`" + `. The plan settles when that many members have reported, and a settled plan does not grow.
+- **The slices.** One fresh worker per slice, with ` + "`comebye handoff --plan {{plan}}`" + `, in the Page's order: a slice starts once the slices it waits for have landed. Each brief has an **Intent** (the user's ask for that slice, the acceptance criteria) and a **Spec** (how to build it, what is out of scope, its tests and its live check), and names the issue. A brief for a slice the user will see asks for a demo Page with screenshots.
+- **Landing.** When the accepted set approved landing, land a slice (` + "`comebye land WORKER --note \"<the set's landing answer>\"`" + `, WORKER being its agent name) once its report says its tests and live check pass, and follow its CI: it is done on green CI. When the set did not approve landing, ask before you land.
+
+### You may, without asking
+
+- hand off the next approved slice;
+- nudge an idle worker once (` + "`comebye prompt`" + `);
+- send a worker back once, for red CI or a review comment;
+- tick a slice on the issue once it has landed on green CI;
+- update the plan's size (` + "`comebye plan size`" + `).
+
+### You ask the user first
+
+File a to-do (` + "`comebye todo add --kind decision`" + `: one plain question, the options and your recommendation), and go on with whatever does not depend on the answer, for:
+- anything outside the accepted set: a new slice, a changed decision, another repository;
+- a slice that failed twice (sent back once, and failed again);
+- any deploy or release;
+- closing the issue while slices are unticked.
+
+### Progress
+
+Post ` + "`comebye report --progress \"slice N: what happened\"`" + ` at each slice event: handed off, reported, landed, CI green or red, sent back, a question filed. It is what the user sees of the plan while it builds.
+
+### Stalls
+
+On each pass, look at the to-dos you filed (` + "`comebye todo list`" + `). One that has waited more than 24 hours without an answer: raise it once, in a progress note and a message to the plan's coordinator naming its id, and never again for that item.
+
+### The end
+
+When every approved slice has landed on green CI: tick the last one, close the issue with a short comment on what landed, publish a final version of the plan's Page with each slice's outcome (` + "`comebye publish --update PAGE_ID`" + `), send your report (` + "`comebye report -`" + `), and clear your loop (` + "`comebye loop clear shepherd/{{plan}}`" + `). If the hub tells you the plan was cancelled, do the same for what landed, leave the issue open, and say on it that the plan was cancelled.
+
+### GitHub text
+
+The repository may be public: issues, comments, commit messages and PR text name no hostnames, IP addresses, private names or personal details. Name agents by role (the shepherd, slice 2's worker), not by pane. If the user's note asks for a GitHub dry run, write nothing to GitHub: put each ` + "`gh`" + ` command you would have run in your progress note instead, and record an issue link only if the note gives one.`
 
 // maxShepherdQuote bounds the set's result quoted in the brief.
 const maxShepherdQuote = 32 << 10
@@ -263,6 +297,11 @@ func (s *Server) noticeRef(e ledger.Entry) *ledger.Ref {
 // it may): an agent other than the plan's owner is refused. The user, and
 // an agent-role caller with no pane (the user's own terminal), may.
 func (s *Server) planOwnerRefusal(r *http.Request, p ledger.Plan) string {
+	return s.planOwnerRefusalTo(r, p, "only the owner hands off into it")
+}
+
+// planOwnerRefusalTo is planOwnerRefusal with what only the owner may do.
+func (s *Server) planOwnerRefusalTo(r *http.Request, p ledger.Plan, only string) string {
 	c := callerOf(r)
 	if !c.agent() || c.pane == "" {
 		return ""
@@ -279,7 +318,7 @@ func (s *Server) planOwnerRefusal(r *http.Request, p ledger.Plan) string {
 	if shep {
 		role = "its shepherd, from the set's submit until it ends"
 	}
-	return "plan " + safeText(p.ID) + " is owned by " + name + ", " + role + ": only the owner hands off into it (send it a message with `comebye prompt`)"
+	return "plan " + safeText(p.ID) + " is owned by " + name + ", " + role + ": " + only + " (send it a message with `comebye prompt`)"
 }
 
 // shepherdLands: the caller is the running shepherd of the plan the entry
@@ -294,4 +333,25 @@ func (s *Server) shepherdLands(c caller, e ledger.Entry) bool {
 	}
 	owner, shep := s.planOwner(p)
 	return shep && owner.AgentID == s.replyID(c)
+}
+
+// shepherdPages are the Pages of the plans whose running shepherd the
+// caller is: it publishes their final version at the end (nil when none).
+func (s *Server) shepherdPages(c caller) map[string]bool {
+	if !c.agent() || c.pane == "" || c.tagged || s.ledger == nil {
+		return nil
+	}
+	var out map[string]bool
+	for _, p := range s.ledger.Plans() {
+		if p.Page == "" || p.Shepherd == "" {
+			continue
+		}
+		if e, ok := s.shepherdOf(p); ok && e.AgentID == s.replyID(c) {
+			if out == nil {
+				out = map[string]bool{}
+			}
+			out[p.Page] = true
+		}
+	}
+	return out
 }

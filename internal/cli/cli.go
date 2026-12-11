@@ -2934,7 +2934,13 @@ type apiPlan struct {
 	Sets     []string `json:"sets"`
 	Shepherd string   `json:"shepherd"`
 	Issue    string   `json:"issue"`
-	Members  []struct {
+	Outcome  string   `json:"outcome"`
+	// Cancelled is who cancelled the plan; Working and Landing count members
+	// of a settled plan still at work.
+	Cancelled string `json:"cancelled"`
+	Working   int    `json:"working"`
+	Landing   int    `json:"landing"`
+	Members   []struct {
 		ID       string `json:"id"`
 		Host     string `json:"host"`
 		RepoName string `json:"repo_name"`
@@ -2982,6 +2988,8 @@ var planSpec = &cmdSpec{
 			examples: []string{`comebye plan size p0123456789 6`}},
 		{name: "link", args: "ID", summary: "print the plan's link in the app; --issue sets its tracking issue", flags: []string{"issue"},
 			examples: []string{`comebye plan link p0123456789`, `comebye plan link p0123456789 --issue https://github.com/o/r/issues/1`}},
+		{name: "cancel", args: "ID", summary: "stop the plan: its queued handoffs fail and it settles as partial for good (running workers keep running); the user, a coordinator or the plan's owner",
+			examples: []string{`comebye plan cancel p0123456789`}},
 	},
 }
 
@@ -3069,6 +3077,29 @@ func cmdPlan(e *Env, args []string) error {
 		}
 		fmt.Fprintf(e.Stdout, "Plan %s takes %d workers (%s).\n", p.ID, p.Size, p.Phase)
 		return nil
+	case "cancel":
+		if len(pos) != 2 {
+			return usageErr("want plan cancel ID")
+		}
+		data, err := c.raw("POST", "/api/plans/"+url.PathEscape(pos[1])+"/cancel", nil, map[string]any{})
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return rawJSON(e, data)
+		}
+		var r struct {
+			Plan    apiPlan  `json:"plan"`
+			Stopped []string `json:"stopped"`
+		}
+		if err := json.Unmarshal(data, &r); err != nil {
+			return fmt.Errorf("unexpected answer: %v", err)
+		}
+		fmt.Fprintf(e.Stdout, "Plan %s cancelled: it settled as %s, and %d queued handoff(s) were stopped.\n", r.Plan.ID, r.Plan.Outcome, len(r.Stopped))
+		if r.Plan.Working > 0 || r.Plan.Landing > 0 {
+			fmt.Fprintf(e.Stdout, "Still at work: %d running, %d landing (stop them with `comebye remove` or let them finish).\n", r.Plan.Working, r.Plan.Landing)
+		}
+		return nil
 	case "link":
 		if len(pos) != 2 {
 			return usageErr("want plan link ID [--issue URL]")
@@ -3140,7 +3171,7 @@ func cmdPlan(e *Env, args []string) error {
 			}
 			fmt.Fprintf(e.Stdout, "%s  %s  %s  %s (%d handed off)\n", p.ID, dash(phase), p.Title, size, len(p.Members))
 			if r.Plan != nil {
-				for _, kv := range [][2]string{{"planner", p.Planner}, {"page", p.Page}, {"sets", strings.Join(p.Sets, ", ")}, {"shepherd", p.Shepherd}, {"issue", p.Issue}} {
+				for _, kv := range [][2]string{{"planner", p.Planner}, {"page", p.Page}, {"sets", strings.Join(p.Sets, ", ")}, {"shepherd", p.Shepherd}, {"issue", p.Issue}, {"cancelled by", p.Cancelled}} {
 					if kv[1] != "" {
 						fmt.Fprintf(e.Stdout, "  %s: %s\n", kv[0], kv[1])
 					}
@@ -3152,7 +3183,7 @@ func cmdPlan(e *Env, args []string) error {
 		}
 		return nil
 	}
-	return usageErr("want create, show ID, list, size ID N or link ID")
+	return usageErr("want create, show ID, list, size ID N, link ID or cancel ID")
 }
 
 // stringList is a repeatable, comma-separable flag.

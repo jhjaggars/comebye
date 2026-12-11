@@ -148,6 +148,9 @@ type pageWho struct {
 	coord  bool
 	// rs is what the caller may read under scope (nil: everything).
 	rs *readScope
+	// planPages are the Pages of the plans this caller is the running
+	// shepherd of: it may add versions to them (#151), not delete them.
+	planPages map[string]bool
 }
 
 func (w pageWho) rateKey() string {
@@ -319,7 +322,7 @@ func (st *pageStore) publish(in pageIn, who pageWho) (out Page, created bool, er
 	}
 	if idx >= 0 {
 		p := st.data.Pages[idx]
-		if !who.mayChange(p) {
+		if !who.mayChange(p) && !who.planPages[p.ID] {
 			return Page{}, false, errPageForbidden
 		}
 		if in.IfVersion != nil && *in.IfVersion != p.Version {
@@ -624,7 +627,8 @@ func (s *Server) pageCaller(r *http.Request) pageWho {
 	if host == "" {
 		host = s.fleet.LocalName()
 	}
-	return pageWho{by: s.by(r, ""), agent: c.agentRef(), host: host, tagged: c.tagged, coord: !c.tagged && s.callerIsCoordinator(c), rs: s.readScopeOf(r)}
+	return pageWho{by: s.by(r, ""), agent: c.agentRef(), host: host, tagged: c.tagged, coord: !c.tagged && s.callerIsCoordinator(c), rs: s.readScopeOf(r),
+		planPages: s.shepherdPages(c)}
 }
 
 func pageErr(w http.ResponseWriter, err error) {
