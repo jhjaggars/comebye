@@ -458,6 +458,27 @@ func (t *todoStore) planGate(plan string) (state, why string) {
 	return state, ""
 }
 
+// planSets says where a plan's decision sets stand: any is true when a
+// set names the plan at all, open while one is open and not submitted,
+// submitted once one was submitted.
+func (t *todoStore) planSets(plan string) (anySet, open, submitted bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, it := range t.data.Items {
+		if it.Set == nil || it.Set.Plan != plan {
+			continue
+		}
+		anySet = true
+		switch {
+		case it.Set.SubmittedAt != nil:
+			submitted = true
+		case it.State == TodoOpen:
+			open = true
+		}
+	}
+	return anySet, open, submitted
+}
+
 // planHeld: the plan has a decision set that is not submitted yet, so a new
 // handoff of the plan queues instead of starting.
 func (s *Server) planHeld(plan string) bool {
@@ -725,6 +746,7 @@ func (s *Server) handleTodoSubmit(w http.ResponseWriter, r *http.Request) {
 		s.deliverTodoNotices(s.fleet.Agents())
 	}
 	if it.Set.Plan != "" {
+		s.planSetSubmitted(it.Set.Plan)
 		s.kickQueued() // the plan's handoffs waited on this answer
 	}
 	writeJSON(w, map[string]any{"todo": s.todoGone(it)})

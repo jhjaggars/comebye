@@ -46,7 +46,7 @@ with the matches listed.
 | `comebye usage [--by kind\|model\|host\|project\|role\|purpose\|handoff\|session\|token] [--since 14d]` | tokens spent (fresh = input + output + cache writes; cache reads apart) with estimated dollars, top handoffs and sessions, and cache efficiency; yours to read, workers cannot |
 | `comebye settings [--host H]` | a host's agent settings: the default kind, the model and thinking level each kind starts with, the allowed kinds (read only for you) |
 | `comebye models [--host H] [--kind K]` | the models an agent kind can start with on a host (for `--model`) |
-| `comebye plan create --title T --size N` / `plan show ID` / `plan list` | group handoffs that make up one change |
+| `comebye plan create --title T [--size N]` / `plan show ID` / `plan list` / `plan size ID N` / `plan link ID [--issue URL]` | group handoffs that make up one change; `handoff --plan ID --role planner` hands off the agent that writes it, `publish --plan ID` files its Page |
 | `comebye land --status` / `comebye land AGENT --skip` / `--move N` | show the landing queues (who is landing now, who waits), send a worker's landing to the back, or move it up or down (see Landing) |
 | `comebye land AGENT --note "<the user's OK>" [--base main] [--branch B] [--deploy] [--queue]` | after the user OKs it, record their OK and tell a finished worker to land its own work (see Landing); refused unless its ledger entry is finished with a report |
 | `comebye prompt AGENT TEXT` | send an agent a message (`-` reads stdin) |

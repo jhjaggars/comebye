@@ -660,6 +660,8 @@ type pageBody struct {
 	BodyB64   string `json:"body_b64"`
 	Handoff   string `json:"handoff"`
 	IfVersion *int   `json:"if_version"`
+	// Plan files the Page as that plan's Page (see planPagePublished).
+	Plan string `json:"plan"`
 }
 
 // pagesBase is where page links point: the pages origin when there is one,
@@ -710,6 +712,17 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 	if in.Handoff != "" && !todoHandoffRE.MatchString(in.Handoff) {
 		bad("bad_handoff", "not a handoff id")
 		return
+	}
+	plan := strings.TrimSpace(b.Plan)
+	if plan != "" {
+		if !todoHandoffRE.MatchString(plan) || s.ledger == nil {
+			bad("bad_plan", "not a plan id")
+			return
+		}
+		if p, ok := s.ledger.GetPlan(plan); !ok || !s.readScopeOf(r).plan(s.planViewOf(p)) {
+			writeJSONStatus(w, http.StatusNotFound, map[string]string{"code": "unknown_plan", "message": "no such plan"})
+			return
+		}
 	}
 	switch {
 	case b.Body != "" && b.BodyB64 != "":
@@ -772,6 +785,13 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.pages.dir != "" {
 		s.pages.preview(p.ID, p.Version) // keep this version's preview now, so the gallery never waits for it
+	}
+	if c := callerOf(r); plan != "" || in.Handoff != "" || c.agent() {
+		agent := ""
+		if c.agent() {
+			agent = c.agentRef()
+		}
+		s.planPagePublished(plan, in.Handoff, agent, p.ID)
 	}
 	m := s.pageJSON(p)
 	m.Created = &created

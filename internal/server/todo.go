@@ -869,6 +869,9 @@ func (s *Server) handleTodoAdd(w http.ResponseWriter, r *http.Request) {
 	if !dup && out.Set != nil && c.agent() {
 		s.todos.absorbIntoSet(out)
 	}
+	if !dup && set != nil && set.Plan != "" {
+		s.planAddSet(set.Plan, out.ID)
+	}
 	if c.tagged && !todoVisible(out, c.host) {
 		// A duplicate another caller's item matched: the id says enough.
 		out = Todo{ID: out.ID, State: out.State, Question: out.Question}

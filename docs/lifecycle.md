@@ -493,6 +493,41 @@ item without a host or repo is not started; the user approves, drops and
 reprioritises in the app; the hub renders the backlog, and the
 coordinator adds prose; the coordinator files follow-ups.
 
+## Plans
+
+A plan (`comebye plan create`) groups the handoffs that make up one
+change, and ties together the work that leads up to them (#151). Its
+record holds:
+
+| Field | What it is | Set by |
+| --- | --- | --- |
+| `planner` | the handoff id of the agent that writes the plan | `handoff --plan P --role planner` |
+| `page` | the plan's Page id | `publish --plan P`, or the planner's first Page (its `--handoff`, or the planner's own agent) |
+| `sets` | the to-do ids of its decision sets, newest last | `todo set create` with `plan` |
+| `shepherd` | the handoff id of the worker that sees it through while building | the hub (planned) |
+| `issue` | the tracking issue's URL | `plan link P --issue URL` |
+| `size` | how many workers the change takes (the planner is not one) | `plan create --size`, the set's submit, or `plan size P N` |
+
+The hub derives a **phase** from the record and its sets:
+
+```
+drafting → deciding → building → done | partial
+```
+
+- **drafting**: no decision set yet (or every set was dropped). The
+  coordinator creates the plan first, without `--size`, then hands the
+  planner off into it.
+- **deciding**: a set naming the plan is open. Member handoffs queue; the
+  planner is not a member and starts at once.
+- **building**: a set was submitted, or the plan was made with a size and
+  handed off without a set. On submit a plan without a size takes the
+  number of handoffs queued on it; `plan size` corrects it.
+- **done** or **partial**: it settled.
+
+A plan never settles before building, nor while its size is unknown.
+`plan show`, `--json` and `GET /api/plans` carry every field and the
+phase; `plan link P` prints the plan's address in the app.
+
 ## History, notes and re-priming
 
 - **History.** Every entry and backlog item keeps an append-only event

@@ -377,7 +377,7 @@ func TestPlanSupersedesFailedMember(t *testing.T) {
 	now := time.Now()
 	p, _ := s.AddPlan(Plan{Title: "x", Size: 1})
 	s.Add(Entry{Host: "desk", RepoName: "r", Branch: "b", Status: Failed, PlanID: p.ID, CreatedAt: now.Add(-time.Minute)})
-	if got := s.EvalPlans(now); len(got) != 1 || got[0].Outcome != PlanPartial {
+	if got := s.EvalPlans(now, nil); len(got) != 1 || got[0].Outcome != PlanPartial {
 		t.Fatalf("failed alone = %+v", got)
 	}
 	again, _ := s.Add(Entry{Host: "desk", RepoName: "r", Branch: "b", AgentID: "desk/w1:p1", Status: Running, PlanID: p.ID, CreatedAt: now})
@@ -386,7 +386,7 @@ func TestPlanSupersedesFailedMember(t *testing.T) {
 	}
 	s.Observe([]herdr.AgentInfo{agent(again.AgentID, herdr.StatusWorking)}, now)
 	s.Observe([]herdr.AgentInfo{agent(again.AgentID, herdr.StatusIdle)}, now)
-	if got := s.EvalPlans(now); len(got) != 1 || got[0].Outcome != PlanDone {
+	if got := s.EvalPlans(now, nil); len(got) != 1 || got[0].Outcome != PlanDone {
 		t.Fatalf("after the retry = %+v", got)
 	}
 }

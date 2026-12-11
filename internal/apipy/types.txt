@@ -535,7 +535,7 @@ ParkHint  (herdr.ParkHint)  Says an agent can be parked: it has been idle since 
 PlanView  (server.planView)  A plan with its members, for the app and CLI.
   id str
   title str
-  size int
+  size int              How many workers the change takes: 0 while it is not known yet (a plan being drafted), set when its decision set is submitted or with `comebye plan size`.
   by str                Display string of the creator
   reply_to Ref?         Creator, when an agent
   created_at time
@@ -543,6 +543,12 @@ PlanView  (server.planView)  A plan with its members, for the app and CLI.
   settled_at time?
   notified bool         The user was pushed for this settling.
   callback Callback?
+  planner str           The handoff id of the agent that writes the plan (it is not a member: it does not count toward Size).
+  page str              The plan's Page id.
+  shepherd str          The handoff id of the worker that sees the plan through once it is building.
+  issue str             The plan's tracking issue (a URL).
+  phase str             Drafting, deciding, building, done or partial
+  sets [str]            The to-do ids of the plan's decision sets, newest last ([] when it has none).
   state str             Open, done or partial
   done int              Members that finished
   landing int           And Working count members of a settled plan that are back at work.

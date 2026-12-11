@@ -738,9 +738,39 @@ func TestReportProblems(t *testing.T) {
 
 func TestPlan(t *testing.T) {
 	f, e, out, errb := newFake(t)
-	if code := run(e, "plan", "create", "--title", "Add foo"); code != 2 {
-		t.Fatalf("no size: %d", code)
+	if code := run(e, "plan", "create", "--size", "2"); code != 2 {
+		t.Fatalf("no title: %d", code)
 	}
+	// Without a size the plan is drafted: the size comes later.
+	f.answers["POST /api/plans"] = answer{body: `{"plan":{"id":"hd","title":"Add foo","size":0,"phase":"drafting","state":"open"}}`}
+	if code := run(e, "plan", "create", "--title", "Add foo"); code != 0 || !strings.Contains(out.String(), "Plan hd created (drafting)") || !strings.Contains(out.String(), "--role planner") {
+		t.Fatalf("create without size: %d %s %s", code, out, errb)
+	}
+	if b := f.find("POST", "/api/plans").body; b != `{"title":"Add foo"}` {
+		t.Fatalf("body %s", b)
+	}
+	out.Reset()
+	f.answers["POST /api/plans/hd/size"] = answer{body: `{"plan":{"id":"hd","title":"Add foo","size":3,"phase":"drafting"}}`}
+	if code := run(e, "plan", "size", "hd", "3"); code != 0 || !strings.Contains(out.String(), "Plan hd takes 3 workers (drafting)") {
+		t.Fatalf("size: %d %s %s", code, out, errb)
+	}
+	if b := f.find("POST", "/api/plans/hd/size").body; b != `{"size":3}` {
+		t.Fatalf("size body %s", b)
+	}
+	for _, bad := range [][]string{{"plan", "size", "hd"}, {"plan", "size", "hd", "x"}, {"plan", "size", "hd", "0"}, {"plan", "link"}} {
+		if code := run(e, bad...); code != 2 {
+			t.Fatalf("%v = %d", bad, code)
+		}
+	}
+	out.Reset()
+	f.answers["POST /api/plans/hd/issue"] = answer{body: `{"plan":{"id":"hd","title":"Add foo","issue":"https://example.com/o/r/issues/1"}}`}
+	if code := run(e, "plan", "link", "hd", "--issue", "https://example.com/o/r/issues/1"); code != 0 || !strings.Contains(out.String(), "/#/plan/hd") {
+		t.Fatalf("link: %d %s %s", code, out, errb)
+	}
+	if b := f.find("POST", "/api/plans/hd/issue").body; b != `{"issue":"https://example.com/o/r/issues/1"}` {
+		t.Fatalf("issue body %s", b)
+	}
+	out.Reset()
 	if code := run(e, "plan", "show", "--size", "2"); code != 2 {
 		t.Fatalf("size on show: %d", code)
 	}

@@ -336,6 +336,10 @@ type handoffBody struct {
 	From     string `json:"from"`
 	// Plan joins the handoff to a plan made with POST /api/plans.
 	Plan string `json:"plan"`
+	// Role "planner" makes the handoff the plan's planner (the agent that
+	// writes it) rather than a member: it does not count toward the size,
+	// and it starts even while the plan's decision set is open.
+	Role string `json:"role,omitempty"`
 	// After queues the handoff behind earlier members of the plan (their
 	// ids or branches): it starts when all of them have reported.
 	After []string `json:"after"`
@@ -414,11 +418,35 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 		writeSideRefusal(w, f)
 		return
 	}
+	planner := ""
+	var plannerPayload any // the answer with the planner's entry, recorded on the plan
+	switch b.Role = strings.TrimSpace(b.Role); {
+	case b.Role == "":
+	case b.Role != "planner":
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_role", "message": "role is planner (or left out for a member)"})
+		return
+	case b.Plan == "":
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_role", "message": "a planner hands off into a plan: add --plan ID"})
+		return
+	case len(b.After) > 0:
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_role", "message": "a planner does not wait for plan steps: leave out --after"})
+		return
+	default:
+		if _, ok := s.ledger.GetPlan(b.Plan); !ok {
+			writeJSONStatus(w, http.StatusNotFound, map[string]string{"code": "unknown_plan", "message": "no such plan"})
+			return
+		}
+		// Not a member: the entry does not join the plan; the plan names it.
+		planner, b.Plan = b.Plan, ""
+	}
+	if planner != "" {
+		defer func() { s.planSetPlanner(planner, plannerPayload) }()
+	}
 	if b.Plan != "" {
 		if p, ok := s.ledger.GetPlan(b.Plan); !ok {
 			writeJSONStatus(w, http.StatusNotFound, map[string]string{"code": "unknown_plan", "message": "no such plan"})
 			return
-		} else if members := s.ledger.Members(p.ID); len(members) >= p.Size && !slices.ContainsFunc(members, func(m ledger.Entry) bool {
+		} else if members := s.ledger.Members(p.ID); p.Size > 0 && len(members) >= p.Size && !slices.ContainsFunc(members, func(m ledger.Entry) bool {
 			return m.Host == b.Host && m.RepoName == filepath.Base(filepath.Clean(b.Repo)) && m.Branch == strings.TrimSpace(b.Branch)
 		}) {
 			writeJSONStatus(w, http.StatusConflict, map[string]string{"code": "plan_full", "message": "the plan already has all its members"})
@@ -430,11 +458,13 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(b.After) > 0 || s.planHeld(b.Plan) {
 		status, payload := s.queueHandoff(b, from, s.replyRef(r))
+		plannerPayload = payload
 		writeJSONStatus(w, status, payload)
 		return
 	}
 	if over, note := s.overCap(b); over {
 		status, payload := s.queueHandoff(b, from, s.replyRef(r))
+		plannerPayload = payload
 		if m, ok := payload.(map[string]any); ok && status == http.StatusOK {
 			if e, ok := m["entry"].(ledger.Entry); ok {
 				s.setWait(e, waitCap, note)
@@ -455,6 +485,7 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), workerTimeout+15*time.Second)
 	defer cancel()
 	status, payload := s.doHandoff(ctx, b, from, s.replyRef(r), nil, "")
+	plannerPayload = payload
 	writeJSONStatus(w, status, payload)
 }
 

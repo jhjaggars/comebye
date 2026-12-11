@@ -3,7 +3,10 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -55,11 +58,55 @@ type memberView struct {
 	After []string `json:"after,omitempty"`
 }
 
+// A plan's phases, in order: drafting (no decision set yet), deciding (a
+// set is open), building (a set was submitted, or the plan was made with a
+// size and no set), then done or partial once it settles.
+const (
+	phaseDrafting = "drafting"
+	phaseDeciding = "deciding"
+	phaseBuilding = "building"
+)
+
+// planPhase derives a plan's phase from its outcome and its decision sets.
+// A dropped set alone leaves a plan drafting: the coordinator files another.
+func (s *Server) planPhase(p ledger.Plan) string {
+	if p.Outcome != "" {
+		return p.Outcome
+	}
+	var anySet, open, submitted bool
+	if s.todos != nil {
+		anySet, open, submitted = s.todos.planSets(p.ID)
+	}
+	switch {
+	case submitted:
+		return phaseBuilding
+	case open:
+		return phaseDeciding
+	case !anySet && p.Size > 0 && len(s.ledger.Members(p.ID)) > 0:
+		return phaseBuilding // a plan made with a size, handed off without a set
+	}
+	return phaseDrafting
+}
+
+// planBuilding: the plan may settle (EvalPlans asks it). Its members are
+// counted there, so a plan with a size and no set may settle here.
+func (s *Server) planBuilding(p ledger.Plan) bool {
+	var anySet, submitted bool
+	if s.todos != nil {
+		anySet, _, submitted = s.todos.planSets(p.ID)
+	}
+	return submitted || (!anySet && p.Size > 0)
+}
+
 // planView is a plan with its members, for the app and CLI.
 type planView struct {
 	ledger.Plan
-	State string `json:"state"` // open, done or partial
-	Done  int    `json:"done"`  // members that finished
+	Phase string `json:"phase"` // drafting, deciding, building, done or partial
+	// Sets are the to-do ids of the plan's decision sets, newest last ([]
+	// when it has none).
+	Sets  []string `json:"sets"`
+	State string   `json:"state"` // open, done or partial
+	Done  int      `json:"done"`  // members that finished
 	// Landing and Working count members of a settled plan that are back at work.
 	Landing int          `json:"landing,omitempty"`
 	Working int          `json:"working,omitempty"`
@@ -67,7 +114,10 @@ type planView struct {
 }
 
 func (s *Server) planViewOf(p ledger.Plan) planView {
-	v := planView{Plan: p, State: ledger.PlanOpen, Members: []memberView{}}
+	v := planView{Plan: p, Phase: s.planPhase(p), State: ledger.PlanOpen, Members: []memberView{}}
+	if v.Sets = p.Sets; v.Sets == nil {
+		v.Sets = []string{}
+	}
 	if p.Outcome != "" {
 		v.State = p.Outcome
 	}
@@ -102,9 +152,11 @@ func (s *Server) planViews() []planView {
 	return out
 }
 
-// handleCreatePlan: POST {title, size}. The plan settles when size
+// handleCreatePlan: POST {title, size?}. The plan settles when size
 // handoffs have joined it (handoff --plan) and none is pending, so size
-// is how many workers the whole change takes.
+// is how many workers the whole change takes. It may be left out while the
+// plan is drafted: it is set when the plan's decision set is submitted, or
+// with POST /api/plans/{id}/size.
 func (s *Server) handleCreatePlan(w http.ResponseWriter, r *http.Request) {
 	if s.ledgerOff(w, r) {
 		return
@@ -122,7 +174,7 @@ func (s *Server) handleCreatePlan(w http.ResponseWriter, r *http.Request) {
 	case title == "":
 		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_title", "message": "a title is required"})
 		return
-	case b.Size < 1 || b.Size > maxPlanSize:
+	case b.Size < 0 || b.Size > maxPlanSize:
 		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_size", "message": fmt.Sprintf("size is how many workers the plan has (1 to %d)", maxPlanSize)})
 		return
 	}
@@ -161,12 +213,196 @@ func (s *Server) handleGetPlan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"plan": rs.planView(s.planViewOf(p))})
 }
 
+// planFor finds the plan a write names and checks the caller may change
+// it; it writes the refusal and reports false otherwise.
+func (s *Server) planFor(w http.ResponseWriter, r *http.Request) (ledger.Plan, bool) {
+	p, ok := s.ledger.GetPlan(r.PathValue("id"))
+	if !ok || !s.readScopeOf(r).plan(s.planViewOf(p)) {
+		writeJSONStatus(w, http.StatusNotFound, map[string]string{"code": "unknown_plan", "message": "no such plan"})
+		return ledger.Plan{}, false
+	}
+	if !s.scopeWrite(w, r, nil, s.planProject(p)) {
+		return ledger.Plan{}, false
+	}
+	return p, true
+}
+
+// handlePlanSize: POST /api/plans/{id}/size {size}: how many workers the
+// plan takes, for a plan made without one (or to correct it). A plan that
+// is done keeps its size.
+func (s *Server) handlePlanSize(w http.ResponseWriter, r *http.Request) {
+	if s.ledgerOff(w, r) {
+		return
+	}
+	var b struct {
+		Size int `json:"size"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&b); err != nil {
+		http.Error(w, "invalid body", http.StatusBadRequest)
+		return
+	}
+	if b.Size < 1 || b.Size > maxPlanSize {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_size", "message": fmt.Sprintf("size is how many workers the plan has (1 to %d)", maxPlanSize)})
+		return
+	}
+	p, ok := s.planFor(w, r)
+	if !ok {
+		return
+	}
+	if p.Outcome == ledger.PlanDone {
+		writeJSONStatus(w, http.StatusConflict, map[string]string{"code": "plan_done", "message": "the plan is done"})
+		return
+	}
+	p, _, err := s.ledger.UpdatePlan(p.ID, func(q *ledger.Plan) error { q.Size = b.Size; return nil })
+	if err != nil {
+		writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"code": "ledger_error", "message": err.Error()})
+		return
+	}
+	s.evalPlans()
+	p, _ = s.ledger.GetPlan(p.ID)
+	writeJSON(w, map[string]any{"plan": s.readScopeOf(r).planView(s.planViewOf(p))})
+}
+
+// maxIssueURL bounds a plan's issue link.
+const maxIssueURL = 300
+
+// cleanIssueURL accepts an http(s) URL with a host and nothing a link
+// should not carry (spaces, controls), else "".
+func cleanIssueURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > maxIssueURL || strings.ContainsFunc(raw, func(r rune) bool { return r <= ' ' || r == 0x7f || r == '"' || r == '<' || r == '>' }) {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
+		return ""
+	}
+	return u.String()
+}
+
+// handlePlanIssue: POST /api/plans/{id}/issue {issue}: the plan's
+// tracking issue ("" clears it).
+func (s *Server) handlePlanIssue(w http.ResponseWriter, r *http.Request) {
+	if s.ledgerOff(w, r) {
+		return
+	}
+	var b struct {
+		Issue string `json:"issue"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&b); err != nil {
+		http.Error(w, "invalid body", http.StatusBadRequest)
+		return
+	}
+	issue := cleanIssueURL(b.Issue)
+	if issue == "" && strings.TrimSpace(b.Issue) != "" {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_issue", "message": fmt.Sprintf("the issue is an http(s) URL, up to %d characters", maxIssueURL)})
+		return
+	}
+	p, ok := s.planFor(w, r)
+	if !ok {
+		return
+	}
+	p, _, err := s.ledger.UpdatePlan(p.ID, func(q *ledger.Plan) error { q.Issue = issue; return nil })
+	if err != nil {
+		writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"code": "ledger_error", "message": err.Error()})
+		return
+	}
+	writeJSON(w, map[string]any{"plan": s.readScopeOf(r).planView(s.planViewOf(p))})
+}
+
+// planAddSet records a decision set naming the plan (newest last).
+func (s *Server) planAddSet(plan, todoID string) {
+	if s.ledger == nil {
+		return
+	}
+	if _, _, err := s.ledger.UpdatePlan(plan, func(p *ledger.Plan) error {
+		if !slices.Contains(p.Sets, todoID) {
+			p.Sets = append(p.Sets, todoID)
+		}
+		return nil
+	}); err != nil {
+		log.Printf("plan %s: %v", plan, err)
+	}
+}
+
+// planSetSubmitted: the user submitted a set naming the plan. A plan made
+// without a size takes the number of handoffs queued on it so far (a
+// later `plan size` corrects it).
+func (s *Server) planSetSubmitted(plan string) {
+	if s.ledger == nil {
+		return
+	}
+	n := len(s.ledger.Members(plan))
+	if n == 0 {
+		return
+	}
+	if _, _, err := s.ledger.UpdatePlan(plan, func(p *ledger.Plan) error {
+		if p.Size == 0 {
+			p.Size = min(n, maxPlanSize)
+		}
+		return nil
+	}); err != nil {
+		log.Printf("plan %s: %v", plan, err)
+	}
+}
+
+// planSetPlanner records the planner's handoff on its plan.
+func (s *Server) planSetPlanner(plan string, payload any) {
+	m, ok := payload.(map[string]any)
+	if !ok || s.ledger == nil {
+		return
+	}
+	e, ok := m["entry"].(ledger.Entry)
+	if !ok || e.ID == "" || e.Status == ledger.Failed {
+		return
+	}
+	if _, _, err := s.ledger.UpdatePlan(plan, func(p *ledger.Plan) error { p.Planner = e.ID; return nil }); err != nil {
+		log.Printf("plan %s: %v", plan, err)
+	}
+}
+
+// planPagePublished files a just-published Page on its plan: the plan it
+// names, else the plan whose planner published it (by --handoff, or as
+// the planner's own agent), when that plan has no Page yet.
+func (s *Server) planPagePublished(plan, handoff, agent, pageID string) {
+	if s.ledger == nil {
+		return
+	}
+	if plan != "" {
+		if _, _, err := s.ledger.UpdatePlan(plan, func(p *ledger.Plan) error { p.Page = pageID; return nil }); err != nil {
+			log.Printf("plan %s: %v", plan, err)
+		}
+		return
+	}
+	for _, p := range s.ledger.Plans() {
+		if p.Planner == "" || p.Page != "" || p.Outcome != "" {
+			continue
+		}
+		by := handoff == p.Planner
+		if !by && agent != "" {
+			if e, ok := s.ledger.Get(p.Planner); ok && e.AgentID == agent {
+				by = true
+			}
+		}
+		if by {
+			if _, _, err := s.ledger.UpdatePlan(p.ID, func(q *ledger.Plan) error {
+				if q.Page == "" {
+					q.Page = pageID
+				}
+				return nil
+			}); err != nil {
+				log.Printf("plan %s: %v", p.ID, err)
+			}
+		}
+	}
+}
+
 // evalPlans settles plans and tells the user, once per settling.
 func (s *Server) evalPlans() {
 	if s.ledger == nil {
 		return
 	}
-	for _, p := range s.ledger.EvalPlans(time.Now()) {
+	for _, p := range s.ledger.EvalPlans(time.Now(), s.planBuilding) {
 		if s.planPush == nil {
 			continue
 		}

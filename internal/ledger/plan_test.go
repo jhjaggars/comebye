@@ -1,6 +1,7 @@
 package ledger
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -13,7 +14,7 @@ func TestPlanSettles(t *testing.T) {
 	now := time.Now()
 	p, _ := s.AddPlan(Plan{Title: "add foo", Size: 2, ReplyTo: &Ref{AgentID: "desk/w1:p1"}})
 	a, _ := s.Add(Entry{AgentID: "desk/w9:p1", Status: Running, PlanID: p.ID})
-	if got := s.EvalPlans(now); len(got) != 0 {
+	if got := s.EvalPlans(now, nil); len(got) != 0 {
 		t.Fatalf("settled with one of two members: %+v", got)
 	}
 	b, _ := s.Add(Entry{AgentID: "desk/w9:p2", Status: Running, PlanID: p.ID})
@@ -22,16 +23,16 @@ func TestPlanSettles(t *testing.T) {
 	}
 	s.Observe(both(herdr.StatusWorking, herdr.StatusWorking), now)
 	s.Observe(both(herdr.StatusIdle, herdr.StatusWorking), now)
-	if got := s.EvalPlans(now); len(got) != 0 {
+	if got := s.EvalPlans(now, nil); len(got) != 0 {
 		t.Fatalf("settled with a member working: %+v", got)
 	}
 	s.Observe(both(herdr.StatusIdle, herdr.StatusIdle), now)
-	got := s.EvalPlans(now)
+	got := s.EvalPlans(now, nil)
 	if len(got) != 1 || got[0].Outcome != PlanDone || got[0].Callback == nil || got[0].Callback.State != CallbackPending {
 		t.Fatalf("settled = %+v", got)
 	}
 	// Once: a second look settles nothing new, and the callback is findable.
-	if got := s.EvalPlans(now); len(got) != 0 {
+	if got := s.EvalPlans(now, nil); len(got) != 0 {
 		t.Fatalf("settled twice: %+v", got)
 	}
 	pc := s.PendingPlanCallbacks()
@@ -47,14 +48,14 @@ func TestPlanSettles(t *testing.T) {
 	// finishing again does not tell anyone a second time.
 	for round := 0; round < 3; round++ {
 		s.Observe(both(herdr.StatusIdle, herdr.StatusWorking), now)
-		if got := s.EvalPlans(now); len(got) != 0 {
+		if got := s.EvalPlans(now, nil); len(got) != 0 {
 			t.Fatalf("settled again while a member worked: %+v", got)
 		}
 		if q, _ := s.GetPlan(p.ID); q.Outcome != PlanDone || !q.Notified {
 			t.Fatalf("reopened: %+v", q)
 		}
 		s.Observe(both(herdr.StatusIdle, herdr.StatusIdle), now)
-		if got := s.EvalPlans(now); len(got) != 0 {
+		if got := s.EvalPlans(now, nil); len(got) != 0 {
 			t.Fatalf("settled twice: %+v", got)
 		}
 		if len(s.PendingPlanCallbacks()) != 0 {
@@ -63,7 +64,7 @@ func TestPlanSettles(t *testing.T) {
 	}
 	// A finished member that is removed later still counts as finished.
 	s.Removed(a.AgentID, nil, now)
-	if got := s.EvalPlans(now); len(got) != 0 {
+	if got := s.EvalPlans(now, nil); len(got) != 0 {
 		t.Fatalf("removal of a finished member changed the plan: %+v", got)
 	}
 	if q, _ := s.GetPlan(p.ID); q.Outcome != PlanDone {
@@ -77,17 +78,83 @@ func TestPlanPartial(t *testing.T) {
 	p, _ := s.AddPlan(Plan{Title: "x", Size: 2})
 	ok, _ := s.Add(Entry{AgentID: "desk/w9:p1", Status: Running, PlanID: p.ID})
 	s.Add(Entry{Status: Failed, Error: "no room", PlanID: p.ID})
-	if got := s.EvalPlans(now); len(got) != 0 {
+	if got := s.EvalPlans(now, nil); len(got) != 0 {
 		t.Fatalf("settled with a member pending: %+v", got)
 	}
 	s.Observe([]herdr.AgentInfo{agent(ok.AgentID, herdr.StatusWorking)}, now)
 	s.Observe([]herdr.AgentInfo{agent(ok.AgentID, herdr.StatusIdle)}, now)
-	got := s.EvalPlans(now)
+	got := s.EvalPlans(now, nil)
 	if len(got) != 1 || got[0].Outcome != PlanPartial || got[0].Callback != nil {
 		t.Fatalf("settled = %+v", got)
 	}
 	// A worker removed before it ever finished is a failed member.
 	if MemberOutcome(Entry{Status: Removed}) != MemberFailed || MemberOutcome(Entry{Status: ReadyToRemove}) != MemberPending {
 		t.Fatal("member outcomes")
+	}
+}
+
+// A plan saved before it had links loads unchanged; its links round-trip.
+func TestPlanLinksRoundTripAndOldPlansLoad(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "ledger.json")
+	old := `{"entries":[],"plans":[{"id":"p0ld","title":"Old","size":2,"by":"the user","created_at":"2026-01-02T03:04:05Z"}]}`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := s.GetPlan("p0ld")
+	if !ok || p.Title != "Old" || p.Size != 2 || p.Planner != "" || p.Page != "" || p.Sets != nil || p.Shepherd != "" || p.Issue != "" {
+		t.Fatalf("old plan = %+v", p)
+	}
+	if _, ok, err := s.UpdatePlan("p0ld", func(q *Plan) error {
+		q.Planner, q.Page, q.Shepherd, q.Issue = "h1", "pg_1", "h2", "https://example.com/i/1"
+		q.Sets = append(q.Sets, "t1", "t2")
+		return nil
+	}); !ok || err != nil {
+		t.Fatalf("update = %v %v", ok, err)
+	}
+	// An error from fn changes nothing; an unknown plan says so.
+	if _, _, err := s.UpdatePlan("p0ld", func(q *Plan) error { q.Page = "x"; return os.ErrInvalid }); err == nil {
+		t.Fatal("no error")
+	}
+	if _, ok, _ := s.UpdatePlan("nope", func(*Plan) error { return nil }); ok {
+		t.Fatal("unknown plan found")
+	}
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, _ = s2.GetPlan("p0ld")
+	if p.Planner != "h1" || p.Page != "pg_1" || p.Shepherd != "h2" || p.Issue != "https://example.com/i/1" || len(p.Sets) != 2 || p.Sets[1] != "t2" {
+		t.Fatalf("reloaded = %+v", p)
+	}
+	// A copy handed out does not share its sets with the store.
+	p.Sets[0] = "changed"
+	if q, _ := s2.GetPlan("p0ld"); q.Sets[0] != "t1" {
+		t.Fatalf("sets shared: %+v", q.Sets)
+	}
+}
+
+// A plan settles only when the hub says it is building, and never without a size.
+func TestPlanSettlesOnlyWhenBuilding(t *testing.T) {
+	s, _ := Open(filepath.Join(t.TempDir(), "ledger.json"))
+	now := time.Now()
+	fin := now.UTC()
+	p, _ := s.AddPlan(Plan{Title: "gated", Size: 1})
+	free, _ := s.AddPlan(Plan{Title: "no size"})
+	s.Add(Entry{AgentID: "desk/w1:p1", Status: Finished, FinishedAt: &fin, PlanID: p.ID})
+	s.Add(Entry{AgentID: "desk/w1:p2", Status: Finished, FinishedAt: &fin, PlanID: free.ID})
+	building := false
+	gate := func(Plan) bool { return building }
+	if got := s.EvalPlans(now, gate); len(got) != 0 {
+		t.Fatalf("settled before building: %+v", got)
+	}
+	building = true
+	got := s.EvalPlans(now, gate)
+	if len(got) != 1 || got[0].ID != p.ID || got[0].Outcome != PlanDone {
+		t.Fatalf("settled = %+v", got)
 	}
 }

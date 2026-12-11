@@ -98,6 +98,7 @@ type publishOpts struct {
 	update    string
 	ifVersion int
 	handoff   string
+	plan      string
 	review    string
 	try       string
 }
@@ -110,6 +111,7 @@ func (o *publishOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.update, "update", "", "the id of a page of yours to add a new version to (same link)")
 	fs.IntVar(&o.ifVersion, "if-version", 0, "with --update or --key: refuse unless the page is still at this version")
 	fs.StringVar(&o.handoff, "handoff", "", "the ledger handoff this page is about")
+	fs.StringVar(&o.plan, "plan", "", "the plan this page is (from `comebye plan create`): it becomes the plan's Page. A plan's planner publishing its first Page files it there too")
 	fs.StringVar(&o.review, "review", "", `also file a review for the user in To do, titled "Review: <this>" (what you built, e.g. the slice); needs a page with something to look at`)
 	fs.StringVar(&o.try, "try", "", "with --review: what to try, as markdown: a file, or - for stdin (not the page itself)")
 }
@@ -121,7 +123,7 @@ var publishSpec = &cmdSpec{
 	args:    "FILE|-",
 	enums:   map[string]enum{"kind": {values: []string{"html", "md"}, fold: true}},
 	placeholders: map[string]string{
-		"title": "TEXT", "key": "KEY", "update": "pg_ID", "if-version": "N", "handoff": "ID", "review": `"SLICE"`, "try": "FILE|-",
+		"title": "TEXT", "key": "KEY", "update": "pg_ID", "if-version": "N", "handoff": "ID", "plan": "ID", "review": `"SLICE"`, "try": "FILE|-",
 	},
 	examples: []string{
 		`comebye publish report.html --title "Slice 3 report"`,
@@ -140,7 +142,7 @@ func cmdPublish(e *Env, args []string) error {
 	}
 	asJSON, title, kind, key, update, ifVersion, handoff, review, try := &o.asJSON, &o.title, &o.kind, &o.key, &o.update, &o.ifVersion, &o.handoff, &o.review, &o.try
 	if len(pos) != 1 {
-		return usageErr(`want publish FILE|- [--title T] [--kind html|md] [--key K | --update ID] [--handoff ID] [--review "SLICE" [--try FILE|-]]`)
+		return usageErr(`want publish FILE|- [--title T] [--kind html|md] [--key K | --update ID] [--handoff ID] [--plan ID] [--review "SLICE" [--try FILE|-]]`)
 	}
 	if *try != "" && *review == "" {
 		return usageErr("--try goes with --review")
@@ -195,6 +197,9 @@ func cmdPublish(e *Env, args []string) error {
 	}
 	isHTML := k == "html" || (k == "" && looksHTML(body))
 	req := map[string]any{"body": body, "kind": k, "title": *title, "key": *key, "id": *update, "handoff": *handoff}
+	if o.plan != "" {
+		req["plan"] = o.plan
+	}
 	if *ifVersion > 0 {
 		req["if_version"] = *ifVersion
 	}

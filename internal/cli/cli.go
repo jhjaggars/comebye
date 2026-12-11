@@ -1719,6 +1719,7 @@ type handoffOpts struct {
 	thinking string
 	brief    string
 	plan     string
+	role     string
 	after    stringList
 	approved string
 }
@@ -1738,6 +1739,7 @@ func (o *handoffOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.thinking, "thinking", "", "pi's thinking level (default: pi's own)")
 	fs.StringVar(&o.brief, "brief", "", "the brief: a markdown file, or - for stdin")
 	fs.StringVar(&o.plan, "plan", "", "join this plan (from `comebye plan create`)")
+	fs.StringVar(&o.role, "role", "", "with --plan: planner makes this the agent that writes the plan (not a member: it does not count toward the size, and it starts while the plan is decided)")
 	fs.StringVar(&o.approved, "approved", "", "the to-do the hub filed when it refused this brief (needs_approval: it grants a force-push, or a kubectl delete over a label filter or all namespaces), once the user answered it ok in the app; it allows this exact brief once")
 	fs.Var(&o.after, "after", "wait for this earlier step of the plan (its id or branch; repeat or comma-separate) and start when it has reported")
 }
@@ -1752,6 +1754,7 @@ var handoffSpec = &cmdSpec{
 		"thinking": oneOf(thinkingLevels...),
 		"purpose":  oneOf(append(append([]string{}, ledger.DisposablePurposes...), "smoke")...),
 		"workflow": oneOf(append(append([]string{}, ledger.DisposablePurposes...), "smoke")...),
+		"role":     oneOf("planner"),
 	},
 	placeholders: map[string]string{
 		"host": "HOST", "repo": "PATH", "branch": "BRANCH", "base": "BRANCH", "brief": "FILE|-", "plan": "ID",
@@ -1759,8 +1762,8 @@ var handoffSpec = &cmdSpec{
 	},
 	examples: []string{
 		`comebye handoff --host myhost --repo /home/me/code/app --branch feat/x --brief brief.md`,
-		`comebye handoff --host myhost --repo /home/me/code/app --branch research/y --purpose research --brief - < brief.md`,
 		`comebye handoff --host myhost --repo /home/me/code/app --branch feat/z --plan p0123456789 --after feat/x --brief brief.md`,
+		`comebye handoff --host myhost --repo /home/me/code/app --branch plan/axi --plan p0123456789 --role planner --brief brief.md`,
 	},
 }
 
@@ -1783,6 +1786,10 @@ func cmdHandoff(e *Env, args []string) error {
 		return usageErr("--repo must be an absolute path on the host")
 	case len(after) > 0 && *plan == "":
 		return usageErr("--after needs --plan")
+	case o.role != "" && *plan == "":
+		return usageErr("--role needs --plan")
+	case o.role != "" && len(after) > 0:
+		return usageErr("a planner does not wait: leave out --after")
 	case *purpose != "" && !ledger.DisposablePurpose(*purpose):
 		return usageErr("--purpose must be one of %s (or smoke, the same as test)", strings.Join(ledger.DisposablePurposes, ", "))
 	}
@@ -1804,7 +1811,7 @@ func cmdHandoff(e *Env, args []string) error {
 	if len(after) > 0 {
 		body["after"] = []string(after)
 	}
-	for k, v := range map[string]string{"base": *base, "kind": *kind, "name": *name, "plan": *plan, "model": *model, "thinking": *thinking, "purpose": *purpose, "loop": *loop} {
+	for k, v := range map[string]string{"base": *base, "kind": *kind, "name": *name, "plan": *plan, "role": o.role, "model": *model, "thinking": *thinking, "purpose": *purpose, "loop": *loop} {
 		if v != "" {
 			body[k] = v
 		}
@@ -2922,12 +2929,18 @@ func upperFirst(s string) string {
 }
 
 type apiPlan struct {
-	ID      string `json:"id"`
-	Title   string `json:"title"`
-	Size    int    `json:"size"`
-	State   string `json:"state"`
-	Done    int    `json:"done"`
-	Members []struct {
+	ID       string   `json:"id"`
+	Title    string   `json:"title"`
+	Size     int      `json:"size"`
+	Phase    string   `json:"phase"`
+	State    string   `json:"state"`
+	Done     int      `json:"done"`
+	Planner  string   `json:"planner"`
+	Page     string   `json:"page"`
+	Sets     []string `json:"sets"`
+	Shepherd string   `json:"shepherd"`
+	Issue    string   `json:"issue"`
+	Members  []struct {
 		ID       string `json:"id"`
 		Host     string `json:"host"`
 		RepoName string `json:"repo_name"`
@@ -2943,12 +2956,14 @@ type planOpts struct {
 	asJSON bool
 	title  string
 	size   int
+	issue  string
 }
 
 func (o *planOpts) bind(fs *flag.FlagSet) {
 	fs.BoolVar(&o.asJSON, "json", false, "machine-readable output")
 	fs.StringVar(&o.title, "title", "", "create: what the change is, in a few words")
-	fs.IntVar(&o.size, "size", 0, "create: how many workers the whole change takes")
+	fs.IntVar(&o.size, "size", 0, "create: how many workers the whole change takes (leave it out while the plan is drafted: it is set when its decision set is submitted, or with `plan size`)")
+	fs.StringVar(&o.issue, "issue", "", "link: the plan's tracking issue (an http(s) URL)")
 }
 
 var planSpec = &cmdSpec{
@@ -2956,20 +2971,38 @@ var planSpec = &cmdSpec{
 	flags:        func(fs *flag.FlagSet) { new(planOpts).bind(fs) },
 	summary:      "group handoffs into one change: the user is told once when all of them are done",
 	common:       []string{"json"},
-	placeholders: map[string]string{"title": "TEXT", "size": "N"},
+	placeholders: map[string]string{"title": "TEXT", "size": "N", "issue": "URL"},
 	examples: []string{
-		`comebye plan create --title "AXI CLI" --size 6`,
+		`comebye plan create --title "AXI CLI"`,
 		`comebye plan show p0123456789`,
 		`comebye plan list --json`,
 	},
 	verbs: []verbSpec{
-		{name: "create", args: "--title TEXT --size N", summary: "start a plan; hand each worker off with `comebye handoff --plan ID`", flags: []string{"title", "size"},
-			examples: []string{`comebye plan create --title "AXI CLI" --size 6`}},
-		{name: "show", args: "ID", summary: "one plan, with each of its handoffs and where it stands",
+		{name: "create", args: "--title TEXT [--size N]", summary: "start a plan; hand the planner off with `comebye handoff --plan ID --role planner`, and each worker with `comebye handoff --plan ID`", flags: []string{"title", "size"},
+			examples: []string{`comebye plan create --title "AXI CLI"`, `comebye plan create --title "AXI CLI" --size 6`}},
+		{name: "show", args: "ID", summary: "one plan: its phase, planner, Page, decision sets, issue, and each of its handoffs and where it stands",
 			examples: []string{`comebye plan show p0123456789`}},
 		{name: "list", summary: "every plan",
 			examples: []string{`comebye plan list`, `comebye plan list --json`}},
+		{name: "size", args: "ID N", summary: "set how many workers the plan takes (a plan made without --size takes the handoffs queued on it when its set is submitted)",
+			examples: []string{`comebye plan size p0123456789 6`}},
+		{name: "link", args: "ID", summary: "print the plan's link in the app; --issue sets its tracking issue", flags: []string{"issue"},
+			examples: []string{`comebye plan link p0123456789`, `comebye plan link p0123456789 --issue https://github.com/o/r/issues/1`}},
 	},
+}
+
+// planLink is the address that opens a plan in the app (see todoLink).
+func planLink(c *client, id string) (link string, full bool) {
+	path := "/#/plan/" + id
+	if w, err := c.getWhoami(); err == nil {
+		if w.Hub != "" && w.Hub != "self" {
+			return strings.TrimRight(w.Hub, "/") + path, true
+		}
+		if w.PublicURL != "" {
+			return strings.TrimRight(w.PublicURL, "/") + path, true
+		}
+	}
+	return path, false
 }
 
 func cmdPlan(e *Env, args []string) error {
@@ -2986,25 +3019,91 @@ func cmdPlan(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	decode := func(data []byte) (apiPlan, error) {
+		var r struct {
+			Plan apiPlan `json:"plan"`
+		}
+		if err := json.Unmarshal(data, &r); err != nil {
+			return apiPlan{}, fmt.Errorf("unexpected answer: %v", err)
+		}
+		return r.Plan, nil
+	}
 	switch pos[0] {
 	case "create":
-		if len(pos) != 1 || strings.TrimSpace(*title) == "" || *size < 1 {
-			return usageErr("want plan create --title T --size N")
+		if len(pos) != 1 || strings.TrimSpace(*title) == "" || *size < 0 {
+			return usageErr("want plan create --title T [--size N]")
 		}
-		data, err := c.raw("POST", "/api/plans", nil, map[string]any{"title": *title, "size": *size})
+		body := map[string]any{"title": *title}
+		if *size > 0 {
+			body["size"] = *size
+		}
+		data, err := c.raw("POST", "/api/plans", nil, body)
 		if err != nil {
 			return err
 		}
 		if *asJSON {
 			return rawJSON(e, data)
 		}
-		var r struct {
-			Plan apiPlan `json:"plan"`
+		p, err := decode(data)
+		if err != nil {
+			return err
 		}
-		if err := json.Unmarshal(data, &r); err != nil {
-			return fmt.Errorf("unexpected answer: %v", err)
+		if p.Size == 0 {
+			fmt.Fprintf(e.Stdout, "Plan %s created (drafting). Hand the planner off with `comebye handoff --plan %s --role planner …` and file its decision set with plan %s; the size is set when the set is submitted (or `comebye plan size %s N`).\n", p.ID, p.ID, p.ID, p.ID)
+			return nil
 		}
-		fmt.Fprintf(e.Stdout, "Plan %s created (%d workers). Hand each one off with `comebye handoff --plan %s …`; the user is told once all %d are done.\n", r.Plan.ID, r.Plan.Size, r.Plan.ID, r.Plan.Size)
+		fmt.Fprintf(e.Stdout, "Plan %s created (%d workers). Hand each one off with `comebye handoff --plan %s …`; the user is told once all %d are done.\n", p.ID, p.Size, p.ID, p.Size)
+		return nil
+	case "size":
+		if len(pos) != 3 {
+			return usageErr("want plan size ID N")
+		}
+		n, err := strconv.Atoi(pos[2])
+		if err != nil || n < 1 {
+			return usageErr("N is how many workers the plan takes (a number from 1)")
+		}
+		data, err := c.raw("POST", "/api/plans/"+url.PathEscape(pos[1])+"/size", nil, map[string]any{"size": n})
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return rawJSON(e, data)
+		}
+		p, err := decode(data)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(e.Stdout, "Plan %s takes %d workers (%s).\n", p.ID, p.Size, p.Phase)
+		return nil
+	case "link":
+		if len(pos) != 2 {
+			return usageErr("want plan link ID [--issue URL]")
+		}
+		path := "/api/plans/" + url.PathEscape(pos[1])
+		var data []byte
+		if o.issue != "" {
+			data, err = c.raw("POST", path+"/issue", nil, map[string]any{"issue": o.issue})
+		} else {
+			data, err = c.raw("GET", path, nil, nil)
+		}
+		if err != nil {
+			return err
+		}
+		p, err := decode(data)
+		if err != nil {
+			return err
+		}
+		link, full := planLink(c, p.ID)
+		if *asJSON {
+			return rawJSONValue(e, map[string]any{"plan": p.ID, "url": link, "full": full, "issue": p.Issue})
+		}
+		fmt.Fprintln(e.Stdout, link)
+		if !full {
+			fmt.Fprintln(e.Stderr, "That is a path on the hub: open it in the app, or set the hub's -public-url for a full link.")
+		}
+		if o.issue != "" {
+			fmt.Fprintf(e.Stderr, "Issue: %s\n", p.Issue)
+		}
 		return nil
 	case "show", "list":
 		path := "/api/plans"
@@ -3037,14 +3136,29 @@ func cmdPlan(e *Env, args []string) error {
 			fmt.Fprintln(e.Stdout, "No plans.")
 		}
 		for _, p := range r.Plans {
-			fmt.Fprintf(e.Stdout, "%s  %s  %s  %d of %d finished (%d handed off)\n", p.ID, p.State, p.Title, p.Done, p.Size, len(p.Members))
+			size := "size not set"
+			if p.Size > 0 {
+				size = fmt.Sprintf("%d of %d finished", p.Done, p.Size)
+			}
+			phase := p.Phase
+			if phase == "" {
+				phase = p.State // a hub from before phases
+			}
+			fmt.Fprintf(e.Stdout, "%s  %s  %s  %s (%d handed off)\n", p.ID, dash(phase), p.Title, size, len(p.Members))
+			if r.Plan != nil {
+				for _, kv := range [][2]string{{"planner", p.Planner}, {"page", p.Page}, {"sets", strings.Join(p.Sets, ", ")}, {"shepherd", p.Shepherd}, {"issue", p.Issue}} {
+					if kv[1] != "" {
+						fmt.Fprintf(e.Stdout, "  %s: %s\n", kv[0], kv[1])
+					}
+				}
+			}
 			for _, m := range p.Members {
 				fmt.Fprintf(e.Stdout, "  %s  %s  %s/%s on %s: %s (%s)\n", m.ID, m.Outcome, dash(m.RepoName), m.Branch, m.Host, m.Status, map[bool]string{true: "report captured", false: "no report yet"}[m.Reported])
 			}
 		}
 		return nil
 	}
-	return usageErr("want create, show ID or list")
+	return usageErr("want create, show ID, list, size ID N or link ID")
 }
 
 // stringList is a repeatable, comma-separable flag.

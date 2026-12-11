@@ -48,7 +48,7 @@ func TestPlanJoinPushesOnceAndTellsCreator(t *testing.T) {
 	coord := cbAgent("w1:p1", "coordinator", herdr.StatusIdle)
 
 	// Validation, and the creator is recorded from the caller.
-	for _, bad := range []string{`{"title":"","size":2}`, `{"title":"x","size":0}`, `{"title":"x","size":99}`} {
+	for _, bad := range []string{`{"title":"","size":2}`, `{"title":"x","size":99}`} {
 		if w := do(s, "POST", "/api/plans", agentHdr("w1:p1"), bad); w.Code != 400 {
 			t.Fatalf("%s = %d", bad, w.Code)
 		}

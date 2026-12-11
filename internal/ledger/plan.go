@@ -16,10 +16,17 @@ const MaxPlans = 100
 
 // Plan groups handoffs that make up one change, possibly in several
 // repositories and on several hosts. It is settled when Size members
-// exist and none is still pending; the hub then tells the user once.
+// exist and none is still pending, and only once it is building (the
+// hub decides that: see EvalPlans); the hub then tells the user once.
+//
+// A plan also ties together the work that leads up to it: the planner
+// (the agent that writes the plan), its Page, and its decision sets.
 type Plan struct {
-	ID        string    `json:"id"`
-	Title     string    `json:"title"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Size is how many workers the change takes: 0 while it is not known
+	// yet (a plan being drafted), set when its decision set is submitted
+	// or with `comebye plan size`.
 	Size      int       `json:"size"`
 	By        string    `json:"by,omitempty"`       // display string of the creator
 	ReplyTo   *Ref      `json:"reply_to,omitempty"` // creator, when an agent
@@ -31,10 +38,23 @@ type Plan struct {
 	// creator's notice (same delivery as an entry's).
 	Notified bool      `json:"notified,omitempty"`
 	Callback *Callback `json:"callback,omitempty"`
+	// Planner is the handoff id of the agent that writes the plan (it is
+	// not a member: it does not count toward Size).
+	Planner string `json:"planner,omitempty"`
+	// Page is the plan's Page id.
+	Page string `json:"page,omitempty"`
+	// Sets are the to-do ids of the plan's decision sets, newest last.
+	Sets []string `json:"sets,omitempty"`
+	// Shepherd is the handoff id of the worker that sees the plan through
+	// once it is building.
+	Shepherd string `json:"shepherd,omitempty"`
+	// Issue is the plan's tracking issue (a URL).
+	Issue string `json:"issue,omitempty"`
 }
 
 func copyPlan(p *Plan) Plan {
 	c := *p
+	c.Sets = append([]string(nil), p.Sets...)
 	if p.ReplyTo != nil {
 		r := *p.ReplyTo
 		c.ReplyTo = &r
@@ -127,13 +147,42 @@ func (s *Store) Members(planID string) []Entry {
 	return out
 }
 
+// UpdatePlan changes a plan in place under the lock and saves it. fn
+// returns an error to change nothing. It reports false when there is no
+// such plan.
+func (s *Store) UpdatePlan(id string, fn func(*Plan) error) (Plan, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.data.Plans {
+		if p.ID != id {
+			continue
+		}
+		c := copyPlan(p)
+		if err := fn(&c); err != nil {
+			return copyPlan(p), true, err
+		}
+		*p = c
+		return copyPlan(p), true, s.save()
+	}
+	return Plan{}, false, nil
+}
+
 // EvalPlans settles plans whose members are all accounted for and
 // returns those that just settled (each once; the user's push and the
 // creator's callback are queued here). A done plan stays done (a partial one can still become done when a
 // failed member is handed off again and finishes): a
 // member that goes back to work (to land, or on a follow-up) neither
 // reopens it nor tells anyone again; the views show that as a follow-up.
-func (s *Store) EvalPlans(now time.Time) []Plan {
+// building says whether a plan has reached its building phase: one that
+// has not (it is still being drafted or decided) never settles, and nor
+// does one whose size is not known yet. A nil building lets every plan
+// with a size settle.
+func (s *Store) EvalPlans(now time.Time, building func(Plan) bool) []Plan {
+	// Asked before the lock: building may read other stores (or this one).
+	ready := map[string]bool{}
+	for _, p := range s.Plans() {
+		ready[p.ID] = p.Outcome != "" || building == nil || building(p)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var settled []Plan
@@ -141,6 +190,9 @@ func (s *Store) EvalPlans(now time.Time) []Plan {
 	for _, p := range s.data.Plans {
 		if p.Outcome == PlanDone {
 			continue // settled once; follow-up work on a member does not reopen it
+		}
+		if p.Size < 1 || !ready[p.ID] {
+			continue // not building yet: its members may still be queued or unnamed
 		}
 		members, pending, failed := 0, 0, 0
 		for _, e := range s.data.Entries {
