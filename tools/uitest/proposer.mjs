@@ -1,14 +1,14 @@
-// To-dos link back to the agent that proposed them (proposed_by, internal/server/proposer.go). The hub's ledger was written
-// by planfix.mjs and its todo.json by this script (seedGone) before it started (run.sh): the planner fix-detail-menu runs on
-// w3:p1, and plan-cache (w97:p9) is gone. Through the real CLI, the planner reports (the hub files its decisions as a set,
-// then one more as a single item), files an action of its own and a Page review; the coordinator files a set for the
-// plan and an item that waits on the planner. Checks, at each width:
-//   - a live proposer's "From" link opens its session; when it is also the agent the item waits on there is no second
-//     "Open session" button;
-//   - a gone proposer's link opens its transcript and says so (an item from before proposers were recorded);
-//   - the hub's report decisions, single and set (list, phone steps), say From the worker, not the hub;
-//   - a coordinator's item says From the coordinator and keeps "Open session" for the worker it waits on;
-//   - the plan focus's Decide panel and the split review mode say From too (the meta line).
+// To-dos link back to the agents they name (proposed_by, internal/server/proposer.go): one link per agent, the agent the item
+// waits on, else the one that proposed it; both only when they differ. The hub's ledger was written by planfix.mjs and its
+// todo.json and roles.json by this script (seed) before it started (run.sh): the planner fix-detail-menu runs on w3:p1, and
+// plan-cache (w97:p9) is gone. Through the real CLI, the planner reports (the hub files its decisions as a set, then one more
+// as a single item), files an action of its own and a Page review; the coordinator files a set for the plan (nothing waits)
+// and an item that waits on the planner. Checks, at each width:
+//   - an item the planner waits on itself: one link (Waiting), which opens its session; no "Open session" beside it;
+//   - the hub's report decisions, single and set (list, phone steps): one link, the worker, not the hub;
+//   - a gone agent: an item that waits on it links its transcript, and so does one only proposed by it (no Waiting);
+//   - a coordinator's item that waits on the worker: Waiting the worker and From the coordinator;
+//   - the plan focus's Decide panel (From, nothing waits) and the split review mode (the meta line).
 //
 //   node proposer.mjs seed STATE_DIR HOST    (before the hub starts)
 //   node proposer.mjs BASE OUT_DIR           (env: COMEBYE_BIN, COMEBYE_STATE_DIR, SCHEME, WIDTHS)
@@ -19,7 +19,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-export const GONE_ID = "t9a9e000001"; // the seeded item whose proposer is gone
+export const GONE_ID = "t9a9e000001"; // seeded: proposed by a gone agent, nothing waits
+export const GONE_WAIT_ID = "t9a9e000002"; // seeded: waits on a gone agent
 const PLANNER_NAME = "fix-detail-menu", COORD_PANE = "w4:p1";
 
 if (process.argv[2] === "seed") {
@@ -30,7 +31,9 @@ if (process.argv[2] === "seed") {
     created_by: `plan-cache (${host}/w97:p9)`, created_by_id: `${host}/w97:p9`, source: "agent",
     options: [{ label: "Keep it" }, { label: "Remove it" }], links: [{ label: "Transcript", handoff: PLANNER_GONE, kind: "transcript" }] };
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "todo.json"), JSON.stringify({ version: 1, items: [it] }));
+  // An item that waits on the gone agent (its own question): Waiting links the transcript.
+  const it2 = { ...it, id: GONE_WAIT_ID, question: "Drop the cache warm-up cron?", waiting: { id: `${host}/w97:p9`, name: "plan-cache" } };
+  fs.writeFileSync(path.join(dir, "todo.json"), JSON.stringify({ version: 1, items: [it, it2] }));
   // The fixture laharl (w4:p1) is the coordinator: it may file an item that waits on a worker.
   fs.writeFileSync(path.join(dir, "roles.json"), JSON.stringify({ [`${host}/${COORD_PANE}`]: { role: "coordinator", name: "laharl", at: now, main: true } }));
   console.log(`proposer fixtures: ${GONE_ID} (proposer gone) in ${dir}/todo.json`);
@@ -89,12 +92,13 @@ await check("the items are filed through the CLI", async () => {
   ids.review = (await todosAll()).find((t) => t.kind === "review" && t.state === "open").id;
   ids.coord = idIn(cli(COORD_PANE, ["todo", "add", "Is the cache plan still wanted?", "--kind", "decision", "--option", "Yes", "--option", "No", "--waiting", (await todosAll()).find((t) => t.id === ids.own).waiting.id]));
   ids.gone = GONE_ID;
+  ids.goneWait = GONE_WAIT_ID;
   const byId = Object.fromEntries((await todosAll()).map((t) => [t.id, t]));
   for (const [k, id] of Object.entries(ids)) {
     const p = byId[id] && byId[id].proposed_by;
     if (!p) throw new Error(`${k} ${id}: no proposed_by`);
     if (k === "plan" && p.id.endsWith("/" + COORD_PANE)) continue;
-    if (k === "gone" ? !p.gone || !p.derived || p.handoff !== PLANNER_GONE : p.gone) throw new Error(`${k} ${id}: proposed_by ${JSON.stringify(p)}`);
+    if (k === "gone" || k === "goneWait" ? !p.gone || !p.derived || p.handoff !== PLANNER_GONE : p.gone) throw new Error(`${k} ${id}: proposed_by ${JSON.stringify(p)}`);
     if (k === "set" || k === "rep") { if (p.handoff !== PLANNER_LIVE || p.name !== PLANNER_NAME) throw new Error(`${k}: proposed_by ${JSON.stringify(p)}`); }
   }
 });
@@ -112,81 +116,91 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
     const its = [...document.querySelectorAll(`${sc} .td-item[data-id="${id}"]`)];
     const vis = (e) => !!(e.offsetWidth || e.offsetHeight);
     const all = (sel) => its.flatMap((it) => [...it.querySelectorAll(sel)]).filter(vis);
-    return { links: all(".td-from").map((a) => ({ text: a.textContent.trim(), href: a.getAttribute("href"), gone: a.classList.contains("gone"), hub: a.classList.contains("hub") })),
+    return { links: all(".td-alink").map((a) => ({ role: a.dataset.role, text: a.textContent.trim(), href: a.getAttribute("href"), gone: a.classList.contains("gone") })),
       open: all(".td-open").length };
   }, [scope, id]);
   const openItem = async (id) => {
     await cold("#/todo/" + id);
-    await page.waitForSelector(`.td-item[data-id="${id}"] .td-panel .td-from`, { state: "attached", timeout: 15000 });
-    await until(page, (id) => [...document.querySelectorAll(`.td-item[data-id="${id}"] .td-from`)].some((e) => e.offsetWidth), id);
+    await page.waitForSelector(`.td-item[data-id="${id}"] .td-panel .td-alink`, { state: "attached", timeout: 15000 });
+    await until(page, (id) => [...document.querySelectorAll(`.td-item[data-id="${id}"] .td-alink`)].some((e) => e.offsetWidth), id);
   };
-  const want = (f, text, { gone = false, open = 0 } = {}) => {
-    if (!f || !f.links.length) throw new Error("no From link: " + JSON.stringify(f));
-    if (!f.links.every((l) => l.text.includes(text) && l.gone === gone)) throw new Error(`From links ${JSON.stringify(f.links)}, want "${text}"${gone ? " (gone)" : ""}`);
+  // want: every visible agent link has this role and names this agent; and the number of Open session buttons.
+  const want = (f, role, text, { gone = false, open = 0 } = {}) => {
+    if (!f || !f.links.length) throw new Error("no agent link: " + JSON.stringify(f));
+    if (!f.links.every((l) => l.role === role && l.text.includes(text) && l.gone === gone)) throw new Error(`agent links ${JSON.stringify(f.links)}, want only ${role} "${text}"${gone ? " (gone)" : ""}`);
     if (f.open !== open) throw new Error(`${f.open} Open session buttons, want ${open}`);
   };
   try {
-    await check(`${tag}: a live proposer that the item waits on: one From link, no second button, and it opens the session`, async () => {
+    await check(`${tag}: an item the agent waits on itself: one link, no Open session beside it, and it opens the session`, async () => {
       await openItem(ids.own);
       const f = await from("", ids.own);
-      want(f, PLANNER_NAME);
+      want(f, "Waiting", PLANNER_NAME);
       if (!f.links[0].href.startsWith("#/agent/")) throw new Error("href " + f.links[0].href);
       if (!(await noOverflow())) throw new Error("the page scrolls sideways");
       await page.screenshot({ path: shot("live") });
-      await page.locator(`.td-item[data-id="${ids.own}"] .td-from:visible`).first().click();
-      await until(page, (pane) => location.hash === "#/agent/" + encodeURIComponent(pane) || location.hash.endsWith(encodeURIComponent(pane)), PLANNER_PANE);
+      await page.locator(`.td-item[data-id="${ids.own}"] .td-alink:visible`).first().click();
+      await until(page, (pane) => location.hash.endsWith(encodeURIComponent(pane)), PLANNER_PANE);
       await until(page, () => document.activeElement && document.activeElement.id === "prompt-text");
     });
 
-    await check(`${tag}: a gone proposer (an older item) links its transcript and says so`, async () => {
-      await openItem(ids.gone);
-      const f = await from("", ids.gone);
-      want(f, "plan-cache", { gone: true });
+    await check(`${tag}: waiting on a gone agent links its transcript and says so`, async () => {
+      await openItem(ids.goneWait);
+      const f = await from("", ids.goneWait);
+      want(f, "Waiting", "plan-cache", { gone: true });
       if (f.links[0].href !== "#/search/for?ledger=" + PLANNER_GONE || !f.links[0].text.includes("gone, open transcript")) throw new Error(JSON.stringify(f.links));
-      await page.screenshot({ path: shot("gone") });
-      await page.locator(`.td-item[data-id="${ids.gone}"] .td-from:visible`).first().click();
+      await page.screenshot({ path: shot("gonewait") });
+      await page.locator(`.td-item[data-id="${ids.goneWait}"] .td-alink:visible`).first().click();
       await until(page, () => location.hash.startsWith("#/search/"));
     });
 
-    await check(`${tag}: the hub's report decision says From the worker`, async () => {
+    await check(`${tag}: proposed by a gone agent, nothing waiting: From links its transcript (an item from before proposers were recorded)`, async () => {
+      await openItem(ids.gone);
+      const f = await from("", ids.gone);
+      want(f, "From", "plan-cache", { gone: true });
+      if (f.links[0].href !== "#/search/for?ledger=" + PLANNER_GONE) throw new Error(JSON.stringify(f.links));
+      await page.screenshot({ path: shot("gone") });
+    });
+
+    await check(`${tag}: the hub's report decision links the worker once`, async () => {
       await openItem(ids.rep);
-      want(await from("", ids.rep), PLANNER_NAME);
+      want(await from("", ids.rep), "Waiting", PLANNER_NAME);
       await page.screenshot({ path: shot("report") });
     });
 
-    await check(`${tag}: the report's decision set says From the worker${phone ? " on the phone's steps" : ""}`, async () => {
+    await check(`${tag}: the report's decision set links the worker once${phone ? " on the phone's steps" : ""}`, async () => {
       await openItem(ids.set);
-      want(await from("", ids.set), PLANNER_NAME);
+      want(await from("", ids.set), "Waiting", PLANNER_NAME);
       if (phone && !(await page.locator(`.td-item[data-id="${ids.set}"] .ds-dots`).count())) throw new Error("not the stepper");
       if (!(await noOverflow())) throw new Error("the page scrolls sideways");
       await page.screenshot({ path: shot("set") });
     });
 
-    await check(`${tag}: the coordinator's item says From the coordinator and keeps Open session for the worker`, async () => {
+    await check(`${tag}: the coordinator's item that waits on the worker links both`, async () => {
       await openItem(ids.coord);
       const f = await from("", ids.coord);
-      if (!f.links.length || f.links.some((l) => l.text.includes(PLANNER_NAME) || l.gone) || f.open !== 1) throw new Error(JSON.stringify(f));
+      const w = f.links.filter((l) => l.role === "Waiting"), fr = f.links.filter((l) => l.role === "From");
+      if (!w.length || !fr.length || !w.every((l) => l.text.includes(PLANNER_NAME)) || !fr.every((l) => l.text.includes("laharl")) || f.links.some((l) => l.gone) || f.open !== 0) throw new Error(JSON.stringify(f));
       await page.screenshot({ path: shot("coord") });
     });
 
-    await check(`${tag}: the plan focus's Decide panel says From`, async () => {
+    await check(`${tag}: the plan focus's Decide panel links the coordinator (nothing waits)`, async () => {
       await cold("#/plan/" + PLAN_LIVE);
       await page.waitForSelector("#sp .pf-title", { state: "visible", timeout: 15000 });
       await page.locator('#sp [data-pf-part="decide"]').click();
-      await until(page, (id) => [...document.querySelectorAll(`#sp .pf-dec .td-item[data-id="${id}"] .td-from`)].some((e) => e.offsetWidth), ids.plan);
-      want(await from("#sp .pf-dec", ids.plan), "laharl");
+      await until(page, (id) => [...document.querySelectorAll(`#sp .pf-dec .td-item[data-id="${id}"] .td-alink`)].some((e) => e.offsetWidth), ids.plan);
+      want(await from("#sp .pf-dec", ids.plan), "From", "laharl");
       await page.screenshot({ path: shot("planfocus") });
     });
 
-    await check(`${tag}: the split review mode says From`, async () => {
+    await check(`${tag}: the split review mode links the worker`, async () => {
       await cold("#/todo/" + ids.review);
       if (phone) { // the phone's split shows the Page first: the Verdict tab has the item
         await page.waitForSelector('[data-rs-tab="decide"]', { state: "visible", timeout: 15000 });
         await page.locator('[data-rs-tab="decide"]').click();
       }
-      await until(page, (id) => [...document.querySelectorAll(`.td-item[data-id="${id}"] .td-from`)].some((e) => e.offsetWidth), ids.review, { timeout: 15000 });
+      await until(page, (id) => [...document.querySelectorAll(`.td-item[data-id="${id}"] .td-alink`)].some((e) => e.offsetWidth), ids.review, { timeout: 15000 });
       const inSplit = await page.evaluate((id) => !!document.querySelector(`#rs-side .td-item[data-id="${id}"]`), ids.review);
-      want(await from(inSplit ? "#rs-side" : "", ids.review), PLANNER_NAME);
+      want(await from(inSplit ? "#rs-side" : "", ids.review), "Waiting", PLANNER_NAME);
       if (!phone && !inSplit) throw new Error("the review did not open in the split");
       await page.screenshot({ path: shot("review") });
     });
