@@ -529,7 +529,7 @@ function anySignal(signals) {
 }
 
 async function api(path, opts = {}) {
-  const { timeout = API_TIMEOUT_MS, ...init } = opts;
+  const { timeout = API_TIMEOUT_MS, _gated, ...init } = opts;
   // A write while the hub can't be reached is not sent (the buttons say so; this catches keys and timers too).
   if (init.method && init.method !== "GET" && init.method !== "HEAD" && typeof hubOff === "function" && hubOff()) {
     const n = new Error(hubOffWhy().replace(/\.$/, "") + " — not sent");
@@ -565,13 +565,19 @@ async function api(path, opts = {}) {
     throw err;
   }
   if (!res.ok) {
-    let detail = res.statusText, code = "", parkId = "";
+    let detail = res.statusText, code = "", parkId = "", body = null;
     try {
-      const body = await res.json();
+      body = await res.json();
       detail = body.message || body.code || detail;
       code = body.code || "";
       parkId = body.park_id || "";
     } catch {}
+    // A passkey gate (#3): the hub wants the user's passkey for exactly this action. Ask for it, then send the
+    // same call once more with the approval. A second 428 on that retry is an error, not another prompt.
+    if (res.status === 428 && !_gated && body && body.approval && body.approval.id && /^approval_(required|pending)$/.test(code)) {
+      await gateApprove(body);
+      return api(path, { ...opts, _gated: true, headers: { ...(init.headers || {}), Approval: body.approval.id } });
+    }
     const err = new Error(detail);
     err.status = res.status;
     err.code = code;
@@ -13217,6 +13223,86 @@ async function approvalGo(id, item) {
   }
 }
 
+/* ---------- Passkey gates (issue #3, slice 5) ---------- */
+//
+// With -passkey-gate, the hub answers some of the user's own actions (adding or removing a peer, removing
+// sessions) 428 approval_required: it opened an approval bound to the action's exact text, which the hub
+// wrote. api() calls gateApprove, which shows that text and asks for the passkey; when the passkey has
+// answered, api() sends the same call again with the approval. Cancel ends the call with an error and
+// nothing is done (the approval runs out by itself).
+
+const gate = { cur: null }; // { body, resolve, reject, busy, err }
+
+// gateWhat says in words what a gate text does ("remove A,B discard=A@tip working").
+function gateWhat(text) {
+  const f = String(text || "").split(" "), act = f[0];
+  const one = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  if (act === "peer-add") return `Add the peer ${f[1]}${f.slice(3).some((x) => x.startsWith("tag=")) ? " with a tag" : ""}`;
+  if (act === "peer-remove") return `Remove the peer ${f[1]}`;
+  if (act === "push") return `Push ${f[3] || "a branch"}`;
+  if (act === "remove") {
+    const ids = (f[1] || "").split(",").filter(Boolean);
+    const dis = f.find((x) => x.startsWith("discard="));
+    const n = dis ? dis.slice(8).split(",").length : 0;
+    let w = `Remove ${one(ids.length, "session")}`;
+    if (n) w += `, discarding the work of ${n}`;
+    if (f.includes("working")) w += ", closing any that are working";
+    return w;
+  }
+  return "Approve this action";
+}
+
+function gateRender() {
+  const el = $("gate"), g = gate.cur;
+  if (!el) return;
+  if (!g) { el.hidden = true; el.innerHTML = ""; return; }
+  const a = g.body.approval, until = new Date(a.expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  el.innerHTML = `<div class="pal gt-box" role="document">
+    <h2 id="gt-title">${esc(gateWhat(g.body.text))}</h2>
+    <p class="sx-note">This needs your passkey. It approves exactly this, once, until ${esc(until)}:</p>
+    <code class="gt-text" id="gt-text">${esc(g.body.text)}</code>
+    ${g.err ? `<p class="sx-msg err" role="alert">${esc(g.err)}</p>` : `<p class="sx-note" role="status">${g.busy ? "Waiting for your passkey…" : "Nothing is done until you approve."}</p>`}
+    <div class="gt-acts"><button type="button" class="btn primary" id="gt-go"${g.busy ? " disabled" : ""}>${g.busy ? "Waiting for your passkey…" : "Approve with passkey"}</button><button type="button" class="btn" id="gt-no">Cancel</button></div>
+  </div>`;
+  el.hidden = false;
+  $("gt-go").addEventListener("click", gateGo);
+  $("gt-no").addEventListener("click", () => gateEnd(new Error("Not approved: nothing was done.")));
+  if (!g.busy) $("gt-go").focus({ preventScroll: true });
+}
+
+function gateEnd(err) {
+  const g = gate.cur;
+  if (!g) return;
+  gate.cur = null;
+  gateRender();
+  if (err) g.reject(err); else g.resolve();
+}
+
+async function gateGo() {
+  const g = gate.cur;
+  if (!g || g.busy) return;
+  if (!sxSupported()) { g.err = "This browser cannot use a passkey here: it needs a secure (https) address."; gateRender(); return; }
+  g.busy = true; g.err = ""; gateRender();
+  try {
+    if (!sx.csrf) await sxLoad();
+    const res = await sxAssert(g.body.approval.id);
+    if (!res.approval || res.approval.state !== "approved") throw new Error("The passkey did not approve.");
+    if (gate.cur === g) gateEnd(null);
+  } catch (e) {
+    if (gate.cur !== g) return;
+    g.busy = false; g.err = e.message || "Not approved."; gateRender();
+  }
+}
+
+// gateApprove resolves once the user approved body's approval with the passkey; rejects when they cancel.
+function gateApprove(body) {
+  if (gate.cur) gateEnd(new Error("Not approved: another action asked for the passkey."));
+  return new Promise((resolve, reject) => {
+    gate.cur = { body, resolve, reject, busy: false, err: "" };
+    gateRender();
+  });
+}
+
 /* ---------- GPG unlock (issue #3, slice 3) ---------- */
 //
 // The items "GPG is locked on HOST" (action gpg-unlock), "Set up GPG unlock
@@ -18221,6 +18307,7 @@ window.addEventListener("DOMContentLoaded", () => {
   $("rt-close").addEventListener("click", closeRestart);
   $("rt-go").addEventListener("click", submitRestart);
   $("rt").addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); closeRestart(); } });
+  $("gate").addEventListener("keydown", (ev) => { if (ev.key === "Escape" && gate.cur && !gate.cur.busy) { ev.preventDefault(); ev.stopPropagation(); gateEnd(new Error("Not approved: nothing was done.")); } });
   $("row-park").addEventListener("click", () => { const id = $("row-menu").dataset.id; closeRowMenu(); if (id) parkAgentUI(id); });
   $("ps-close").addEventListener("click", closeParkAll);
   $("ps-go").addEventListener("click", submitParkAll);
