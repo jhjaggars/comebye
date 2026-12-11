@@ -37,6 +37,7 @@ class Ledger(Record):
         "entries": ("entries", "[Entry]"),
         "marks": ("marks", "[Mark]"),
         "unmarks": ("unmarks", "[Unmark]"),
+        "kept": ("kept", "[Kept]"),
         "plans": ("plans", "[PlanView]"),
         "roles": ("roles", "{Role}"),
         "scopes_on": ("scopes_on", "bool"),
@@ -508,6 +509,7 @@ class Entry(Record):
         "notice_seq": ("notice_seq", "int"),
         "mark": ("mark", "Mark?"),
         "unmarked": ("unmarked", "Unmark?"),
+        "kept": ("kept", "Kept?"),
         "notice_keys": ("notice_keys", "[str]"),
         "park_history": ("park_history", "[ParkEvent]"),
         "marked_from": ("marked_from", "str"),
@@ -611,6 +613,19 @@ class ItemView(Record):
         "changed_at": ("changed_at", "time?"),
         "stale": ("stale", "bool"),
         "proof": ("proof", "str"),
+    }
+
+
+class Kept(Record):
+    "Records an agent kept by the user's unmark. (Go: ledger.Kept)"
+    _go = "ledger.Kept"
+    _fields = {
+        "agent_id": ("agent_id", "str"),
+        "name": ("name", "str"),
+        "by": ("by", "str"),
+        "at": ("at", "time"),
+        "busy": ("busy", "bool"),
+        "worked": ("worked", "bool"),
     }
 
 
@@ -1531,6 +1546,7 @@ RECORDS = {
     "Host": Host,
     "ItemDone": ItemDone,
     "ItemView": ItemView,
+    "Kept": Kept,
     "LandCheck": LandCheck,
     "LandedCommit": LandedCommit,
     "Live": Live,

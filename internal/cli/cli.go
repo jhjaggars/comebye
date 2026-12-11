@@ -984,6 +984,9 @@ func printLedger(e *Env, o *outOpts, lg *ledgerResp, entries []apiEntry, total s
 		if u := en.Unmarked; u != nil && en.Mark == nil && e.Now().Sub(u.At) < unmarkShown {
 			notes = append(notes, unmarkText(u))
 		}
+		if k := en.Kept; k != nil && en.Mark == nil {
+			notes = append(notes, "kept by "+dash(k.By)+" "+ago(e, k.At)+": not marked again until its next round of work ends")
+		}
 		if x := en.Archive; x != nil {
 			n := "archived " + ago(e, x.At) + " by " + dash(x.By) + ": " + dash(x.Why)
 			if x.BuildFreed > 0 {
@@ -3723,7 +3726,7 @@ func shortSHAs(shas []string) []string {
 var unmarkSpec = &cmdSpec{
 	name:    "unmark",
 	flags:   func(fs *flag.FlagSet) { new(jsonOpts).bind(fs) },
-	summary: "withdraw a removal proposal",
+	summary: "withdraw a removal proposal and keep the agent",
 	args:    "AGENT",
 	examples: []string{
 		`comebye unmark feat-x`,
@@ -3763,7 +3766,7 @@ func cmdUnmark(e *Env, args []string) error {
 	}
 	_ = json.Unmarshal(data, &r)
 	if r.Cleared {
-		fmt.Fprintf(e.Stdout, "Unmarked %s.\n", t.label())
+		fmt.Fprintf(e.Stdout, "Unmarked %s: kept, so nothing marks it again until its next round of work ends.\n", t.label())
 	} else {
 		fmt.Fprintf(e.Stdout, "%s was not marked.\n", t.label())
 	}

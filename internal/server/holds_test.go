@@ -33,6 +33,7 @@ func TestHoldReason(t *testing.T) {
 		{"a decision set waiting on it", ledger.Entry{}, holdFacts{Todo: &Todo{ID: "t0123456789", Set: &TodoSet{}, Waiting: &TodoAgent{ID: agent}}}, "held: decision set t0123456789 is waiting on it"},
 		{"its own open question", ledger.Entry{}, holdFacts{Todo: &Todo{ID: "t0123456789", CreatedByID: agent}}, "held: to-do t0123456789 is its open question"},
 		{"a queued prompt", ledger.Entry{}, holdFacts{Queued: 2}, "held: 2 prompts queued for it"},
+		{"kept by the user", ledger.Entry{Kept: &ledger.Kept{By: "the user", At: time.Now()}}, holdFacts{}, "held: kept by the user"},
 	} {
 		got := holdReason(c.e, c.f)
 		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {

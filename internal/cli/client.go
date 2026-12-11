@@ -520,6 +520,12 @@ type apiEntry struct {
 	Mark *apiMark `json:"mark"`
 	// Unmarked is why the hub took the entry's last mark off by itself.
 	Unmarked *apiUnmark `json:"unmarked"`
+	// Kept is the user's unmark: nothing marks the entry again until its
+	// next round of work ends.
+	Kept *struct {
+		By string    `json:"by"`
+		At time.Time `json:"at"`
+	} `json:"kept"`
 	// Archive is the archive record of an archived entry (archived.go).
 	Archive  *archivedRecord `json:"archive"`
 	Approval *struct {

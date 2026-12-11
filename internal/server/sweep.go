@@ -284,6 +284,8 @@ func (s *Server) sweepCandidates(agents []herdr.AgentInfo, idleAfter time.Durati
 			continue // waiting, removed, failed
 		}
 		switch {
+		case e.Kept != nil:
+			item.Reason = keptText(*e.Kept)
 		case e.AgentID == "":
 			item.Reason = "no agent"
 		case s.isCoordinator(e.AgentID, name):
@@ -322,9 +324,12 @@ func (s *Server) sweepCandidates(agents []herdr.AgentInfo, idleAfter time.Durati
 		e := ledger.Entry{Host: host, Repo: "", RepoName: a.Worktree.RepoName, Branch: a.Worktree.Branch, AgentID: a.ID, PaneID: a.PaneID,
 			AgentName: a.Name, WorkspaceID: a.WorkspaceID, Worktree: a.Worktree.CheckoutPath, Status: ledger.Running}
 		item := sweepItem{ID: a.ID, Host: host, Name: a.Name, Repo: e.RepoName, Branch: e.Branch, Class: SweepSkip, AdHoc: true}
+		e.Kept = s.ledger.KeptOf(a.ID)
 		switch {
 		case marked[a.ID]:
 			item.Reason = "already marked ready to remove"
+		case e.Kept != nil:
+			item.Reason = keptText(*e.Kept)
 		case s.isCoordinator(a.ID, a.Name):
 			item.Reason = "a coordinator is never swept"
 		case self != "" && a.ID == self:

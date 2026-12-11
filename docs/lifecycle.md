@@ -84,7 +84,7 @@ same call that moves the entry to `landing`.
 | `finished` | the worker reported | worker, hub | `comebye land` → `landing`; more work → `running`; mark → `ready_to_remove` |
 | `landing` | `comebye land WORKER --note "<the user's OK>"` | coordinator, after the user OKs | the hub finds every approved commit in `origin/<base>` (`landed`), or the worker has said it is done or stopped with nothing running and the work is not there (back to `finished`, "land failed") |
 | `landed` | the hub's check found every approved commit in `origin/<base>` (it polls while the entry is landing; the worker's landing report is not needed) | hub | mark/sweep → `ready_to_remove`; more work → `running` (a new round) |
-| `ready_to_remove` | `comebye mark`, `comebye sweep`, the hub's scheduled sweep, or the app | coordinator, user, hub | unmark → back; the user confirms → `removed` |
+| `ready_to_remove` | `comebye mark`, `comebye sweep`, the hub's scheduled sweep, or the app | coordinator, user, hub | unmark (Keep) → back, kept until its next round of work ends (see [Holds](#holds)); the user confirms → `removed` |
 | `archived` | finished work put away: the sweep loop after 7 days without progress (3 for research, plan, review, spike, poc, eval and test work) or once a LEFT answer outlasts the hub's re-asks, or `comebye archived add` (see [Archived](#archived)) | hub, coordinator, user | `comebye archived restore`, a resume, a report, a progress note or a new commit → back to `finished` (or `running`); its work found landed → marked |
 | `removed` | the user confirmed the removal in the app | user | (final) |
 | `failed` | the worker never started | hub | (final) |
@@ -113,7 +113,13 @@ one is held for all:
 - an open (or answered, not yet relayed) to-do or decision set waiting on it,
   except a follow-up, which is the user's alone; or an open question it filed
   for the user that the hub did not file for it;
-- a prompt queued for it.
+- a prompt queued for it;
+- kept by the user: an unmark (the review's **Keep**, `comebye unmark`, the
+  ⋮ menu's "Keep") records `kept {by, at}` on the entry (or, for an agent
+  with no handoff, in the ledger's `kept` list). It holds until the agent's
+  next round of work ends: a new report, or the agent seen working since
+  (a delivered prompt, a chat) and idle again. Park retention honours it too.
+  A deliberate mark (`comebye mark`) takes it off.
 
 Background tasks and cron need the agent's session, so they hold only a live
 agent; the rest hold a gone one too. The sweep lists a held worker as skipped

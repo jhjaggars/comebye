@@ -20,6 +20,7 @@ Ledger  (server.ledgerView)  Answers GET /api/ledger.
   entries [Entry]
   marks [Mark]
   unmarks [Unmark]   The marks the hub took off by itself, because the user talked to the agent, on agents that are not workers (a worker's is its entry's unmarked).
+  kept [Kept]        The user's keeps (an unmark) of agents that are not workers (a worker's is its entry's kept).
   plans [PlanView]
   roles {Role}
   scopes_on bool     Labels exist, so coordinator scopes are checked (a coordinator with none is read-only).
@@ -341,6 +342,7 @@ Entry  (server.entryView)  A ledger entry with live hints.
   notice_seq int
   mark Mark?
   unmarked Unmark?                Why the hub took the entry's last mark off by itself (the user chatted with the agent); cleared when it is marked again.
+  kept Kept?                      The user's unmark: no automatic path marks the entry again until its next round of work ends (kept.go).
   notice_keys [str]               The last notices delivered for this entry, each a key of recipient, report content and notice text (the hub's callbacks): the same report is never announced...
   park_history [ParkEvent]        When the worker was parked (its pane closed, worktree and session kept) and resumed (a new pane, which the entry then follows).
   marked_from str                 The status the entry had when it was marked, which unmarking restores.
@@ -419,6 +421,14 @@ ItemView  (server.itemView)  One item of an answer with what the hub found when 
   changed_at time?  When it resolved, when known (a PR merging, a to-do closing): an event after the answer is a reason to ask again.
   stale bool        The item is deleting a remote branch of the session's own whose every commit is provably in the default branch (Proof says how): the sweep may do it...
   proof str
+
+Kept  (ledger.Kept)  Records an agent kept by the user's unmark.
+  agent_id str  And Name are set on a standalone keep (an agent that is not a ledger worker).
+  name str
+  by str
+  at time
+  busy bool     The agent was at work when it was kept (answering the mark's "what is left?", say).
+  worked bool   The agent was seen at work since; the keep ends when it is idle again.
 
 LandCheck  (ledger.LandCheck)  The hub's verdict on a landing: OK when the worktree is clean and every approved commit is in the base.
   at time

@@ -20,8 +20,11 @@ type ledgerView struct {
 	// talked to the agent, on agents that are not workers (a worker's is
 	// its entry's unmarked).
 	Unmarks []ledger.Unmark `json:"unmarks,omitempty"`
-	Plans   []planView      `json:"plans"`
-	Roles   map[string]Role `json:"roles"`
+	// Kept are the user's keeps (an unmark) of agents that are not workers
+	// (a worker's is its entry's kept).
+	Kept  []ledger.Kept   `json:"kept,omitempty"`
+	Plans []planView      `json:"plans"`
+	Roles map[string]Role `json:"roles"`
 	// ScopesOn: labels exist, so coordinator scopes are checked (a
 	// coordinator with none is read-only).
 	ScopesOn bool                  `json:"scopes_on,omitempty"`

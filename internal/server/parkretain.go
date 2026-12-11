@@ -18,7 +18,7 @@ import (
 // proposes removing it: it marks the agent "ready to remove", and the user
 // confirms in the normal review (nothing is deleted by retention alone). A
 // pinned record is never proposed, and a record is proposed once: if the user
-// unmarks it in the review, it stays.
+// keeps it in the review (an unmark), it stays.
 
 const (
 	// DefaultParkRetention is how long a parked agent is kept before removal is proposed.
@@ -116,6 +116,9 @@ func (s *Server) parkRetentionStep(now time.Time) int {
 			// A session the ledger knows about is archived and kept, not
 			// proposed for removal by age: git decides that (archived.go).
 			continue
+		}
+		if s.ledger.KeptOf(pr.Host+"/"+r.ID) != nil || s.ledger.KeptOf(pr.Host+"/"+r.PaneID) != nil {
+			continue // the user kept it
 		}
 		days := int(now.Sub(r.ParkedAt).Hours() / 24)
 		why := "Parked " + itoa(days) + " days ago and not resumed (retention)"

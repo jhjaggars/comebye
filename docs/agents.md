@@ -185,7 +185,10 @@ anything on its own.
 
 **Pruning.** Any session can be marked ready to remove from the ⋮ menu of
 its chat or its row's menu in the list (with an optional reason), not only
-workers; unmark it the same way. If you start talking to a marked session,
+workers; unmark it the same way (the review's and the menu's **Keep**): a
+session you keep is not marked again by the sweep, the auto clean-up, the
+archive or park retention until its next round of work ends (a new report,
+or work after a prompt), and its row shows *kept*. If you start talking to a marked session,
 the hub unmarks it itself: a message you send from the app does, and so does
 one you type in its pane (the hub reads its session to see what set it
 working, and its own notices, other agents' prompts, scheduled wake-ups,
@@ -973,7 +976,7 @@ id "x"; `comebye agents` lists them".
 | `comebye models [--host H] [--kind K] [--json [--fields F]]` | The models each installed agent kind can start with on a host (default: this one), where the list came from and which is the default (`GET /api/models`). |
 | `comebye prompt AGENT TEXT\|-` | Send an agent a message. TEXT is sent as is: a TEXT that is an existing file is refused (send a file with `comebye prompt AGENT - < file`). If the agent has a dialog open (permission prompt, question, menu) the prompt is refused with `dialog_open` (exit non-zero) and nothing is typed: the host that owns the pane checks the screen right before sending. It is refused rather than held automatically, so the caller always knows the message did not arrive; use `--queue` to hold it. The hub labels what an agent sends: the target reads `From agent NAME (host/pane), not the user and not the hub: TEXT`, and TEXT whose line starts like a hub message (`Comebye (hub notice)`, `Comebye (hub relay)`) is refused. Control and escape characters are removed from any prompt. |
 | `comebye reask AGENT [--item N]` | Ask a marked session again what is left to finish. The old answer stands until it replies; `comebye ledger` shows each UNSAFE answer's items as the hub last checked them, with the answer's age. |
-| `comebye mark AGENT --reason R [--discard] [--no-ask] [--wait]` / `comebye unmark AGENT` | Propose a session for removal (a reason is required), or discarding its work as well; or withdraw it. Marking an idle session asks it whether it is safe to remove (see below); `--wait` waits for and prints the answer, `--no-ask` skips asking. |
+| `comebye mark AGENT --reason R [--discard] [--no-ask] [--wait]` / `comebye unmark AGENT` | Propose a session for removal (a reason is required), or discarding its work as well; or withdraw it (unmark keeps it: nothing automatic marks it again until its next round of work ends). Marking an idle session asks it whether it is safe to remove (see below); `--wait` waits for and prints the answer, `--no-ask` skips asking. |
 | `comebye scratch [--dry-run] [--json]` | Prune this host's temporary directory (see [Scratch space](#scratch-space-tmp)): scratchpads whose worktree is gone and your old `tmp.*` / `hl.*` directories, never a live agent's. `--dry-run` lists what would go, how big it is and which processes would be stopped, and changes nothing. |
 | `comebye park AGENT [--dirty] [--login L]` | Close an idle agent but keep its worktree, branch and session (claude, pi, opencode, goose). The host writes a park record (`parked.json` in its state directory) before it closes the pane. A claude agent's `/tmp` scratchpad moves to disk and comes back on resume. Refused while the agent works or is blocked, has a background task, has no known session, or its worktree has uncommitted edits (`--dirty` confirms; the edits stay in place). The user's alone: pass `--login`. |
 | `comebye restart AGENT [--force-schedule] [--login L] [--json]` | Restart an idle agent in its own pane on the same session, with the flags it was started with where they can be read (claude, pi, opencode, goose). It says when flags could not be recovered. The user's alone: pass `--login`. |

@@ -843,7 +843,10 @@ func (s *Server) handleLedger(w http.ResponseWriter, r *http.Request) {
 	unmarks := filterOf(rs, s.ledger.Unmarks(), func(u ledger.Unmark) bool {
 		return rs.mark(ledger.Mark{AgentID: u.AgentID})
 	})
-	writeJSON(w, ledgerView{Entries: rs.entryViews(views), Marks: filterOf(rs, s.ledger.Marks(), rs.mark), Unmarks: unmarks, Plans: rs.plans(s.planViews()), Roles: s.liveRoles(), ScopesOn: s.labels.get() != nil, Asks: asks})
+	kept := filterOf(rs, s.ledger.KeptList(), func(k ledger.Kept) bool {
+		return rs.mark(ledger.Mark{AgentID: k.AgentID})
+	})
+	writeJSON(w, ledgerView{Entries: rs.entryViews(views), Marks: filterOf(rs, s.ledger.Marks(), rs.mark), Unmarks: unmarks, Kept: kept, Plans: rs.plans(s.planViews()), Roles: s.liveRoles(), ScopesOn: s.labels.get() != nil, Asks: asks})
 }
 
 // askReviews re-checks the answers of every marked session, by agent id
@@ -1005,7 +1008,9 @@ func (s *Server) applyMark(m ledger.Mark, agent *herdr.AgentInfo, ask bool) (led
 	return m, entry, nil
 }
 
-// handleUnmark clears a mark: POST {agent_id}.
+// handleUnmark clears a mark and keeps the agent: POST {agent_id, by?}. No
+// automatic path marks it again until its next round of work ends
+// (ledger.Kept).
 func (s *Server) handleUnmark(w http.ResponseWriter, r *http.Request) {
 	if s.ledgerOff(w, r) {
 		return
@@ -1018,12 +1023,18 @@ func (s *Server) handleUnmark(w http.ResponseWriter, r *http.Request) {
 	if !s.scopeWriteAgent(w, r, b.AgentID, "") {
 		return
 	}
-	found, err := s.ledger.ClearMark(b.AgentID)
+	k := ledger.Kept{By: s.by(r, b.By)}
+	for _, a := range s.fleet.Agents() {
+		if a.ID == b.AgentID && (a.Status == herdr.StatusWorking || a.Status == herdr.StatusBlocked) {
+			k.Busy = true // the turn it is in (the mark's ask, say) is not its next round
+		}
+	}
+	found, err := s.ledger.KeepMark(b.AgentID, k)
 	if err != nil {
 		writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"code": "ledger_error", "message": err.Error()})
 		return
 	}
-	writeJSON(w, map[string]any{"cleared": found})
+	writeJSON(w, map[string]any{"cleared": found, "kept": s.ledger.KeptOf(b.AgentID)})
 }
 
 // removal is one session marked ready to remove, as the review list shows

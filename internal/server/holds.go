@@ -32,7 +32,9 @@ import (
 //   - an open to-do or decision set waiting on it (a follow-up is the
 //     user's alone and does not hold), or an open question it filed for the
 //     user (the park guard's rule);
-//   - a prompt queued for it.
+//   - a prompt queued for it;
+//   - kept by the user: an unmark (ledger.Kept), until the agent's next round
+//     of work ends.
 //
 // Background tasks and cron need the agent's session, so they hold only a
 // live agent; the rest hold whether the agent is live or not.
@@ -58,6 +60,8 @@ func holdReason(e ledger.Entry, f holdFacts) string {
 		return "held: a hub loop runs it (" + loopEveryText(e) + "); `comebye loop clear` takes it off"
 	case e.Standing != "":
 		return "held: standing (" + clip(e.Standing, 80) + "); `comebye standing clear` ends it"
+	case e.Kept != nil:
+		return "held: " + keptText(*e.Kept)
 	case len(f.Background) > 0:
 		return "held: waiting on " + bgWhat(f.Background)
 	case f.Cron:
@@ -68,6 +72,15 @@ func holdReason(e ledger.Entry, f holdFacts) string {
 		return fmt.Sprintf("held: %d %s queued for it", f.Queued, plural(f.Queued, "prompt", "prompts"))
 	}
 	return ""
+}
+
+// keptText says who kept the agent, and until when.
+func keptText(k ledger.Kept) string {
+	by := k.By
+	if by == "" {
+		by = "the user"
+	}
+	return "kept by " + by + " (unmarked " + k.At.Local().Format("Jan 2 15:04") + "); a candidate again once its next round of work ends"
 }
 
 func todoHoldText(t Todo) string {
