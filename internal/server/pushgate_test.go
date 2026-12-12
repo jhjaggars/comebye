@@ -219,6 +219,22 @@ func TestPushChangedURLRefused(t *testing.T) {
 	if gitPushRuns.Load() != runs || remoteTip(t, elsewhere, "w") != "" || remoteTip(t, f.r.origin, "w") != "" {
 		t.Fatal("a push ran")
 	}
+	// The item and the entry say that nothing ran, and why.
+	item, _ := f.s.todos.get(ap.Todo.ID)
+	if item.Push == nil || item.Push.Result == nil || item.Push.Result.Outcome != pushOutRefused || item.Push.URL != f.r.origin ||
+		!strings.Contains(item.Context, "Result: Nothing ran") || !strings.Contains(item.Context, "is now "+elsewhere) {
+		t.Fatalf("item = %+v", item)
+	}
+	if e, _ := f.s.ledger.Get(f.e.ID); e.LastPush == nil || e.LastPush.Outcome != pushOutRefused || e.LastPush.URL != f.r.origin {
+		t.Fatalf("entry = %+v", e.LastPush)
+	}
+	// Asked again, the approval stays refused and the item says it once.
+	if code, _, _ := f.ask(t, ap.Approval.ID); code != 403 {
+		t.Fatalf("again = %d", code)
+	}
+	if item, _ := f.s.todos.get(ap.Todo.ID); strings.Count(item.Context, "Result:") != 1 {
+		t.Fatalf("context = %q", item.Context)
+	}
 
 	// The host checks once more right before it pushes.
 	tip := git(t, f.r.wt, "rev-parse", "HEAD")

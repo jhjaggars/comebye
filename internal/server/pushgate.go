@@ -400,7 +400,7 @@ func gitPush(ctx context.Context, dir, remote, tip, branch string) pushRunResult
 }
 
 // gitTailLines are the last n non-empty lines of git's output, progress
-// rewrites (\r) reduced to their last state.
+// rewrites (\r) reduced to their last state and its hints left out.
 func gitTailLines(s string, n int) []string {
 	var out []string
 	for _, l := range strings.Split(s, "\n") {
@@ -408,7 +408,7 @@ func gitTailLines(s string, n int) []string {
 			l = l[i+1:]
 		}
 		l = strings.TrimSpace(l)
-		if l != "" {
+		if l != "" && !strings.HasPrefix(l, "hint:") { // git's advice, not what happened
 			out = append(out, clip(l, 200))
 		}
 	}
@@ -511,6 +511,17 @@ func (s *Server) peekGate(id, action string) (approval, bool) {
 	return *a, true
 }
 
+// spendApproval marks approval id used.
+func (s *Server) spendApproval(id string) {
+	st := s.approvals
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if a := st.find(id); a != nil && !a.Used {
+		a.Used = true
+		_ = st.saveLocked()
+	}
+}
+
 // pushContext is the to-do item's account of a push.
 func pushContext(p *TodoPush) string {
 	var sb strings.Builder
@@ -550,7 +561,7 @@ func pushResultText(p ledger.Push) string {
 	case pushOutRejected:
 		head = fmt.Sprintf("%s rejected the push of %s: the remote has moved. Nothing was forced or retried; look again.", p.Remote, p.Branch)
 	case pushOutRefused:
-		head = "Nothing ran."
+		head = "Nothing ran: the push was not run as approved."
 	case pushOutTimeout:
 		head = "The push was stopped."
 	default:
@@ -612,8 +623,10 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 	// The retry pins the tip the user approved; while the passkey has not
 	// answered, the host is not asked again.
 	pinned := ""
+	var given *approval // the approval the retry carries, when it is a push's
 	if id := strings.TrimSpace(r.Header.Get(HeaderApproval)); id != "" && s.approvals != nil {
 		if a, ok := s.peekGate(id, GatePush); ok {
+			given = &a
 			if a.State == apPending && !a.relaying {
 				writeJSONStatus(w, http.StatusPreconditionRequired, map[string]any{
 					"code": "approval_pending", "message": "waiting for your passkey: approve it in the app, then send this again",
@@ -634,13 +647,31 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 		writeLaunchError(w, lerr)
 		return
 	}
+	tp := &TodoPush{Entry: e.ID, Host: host, Repo: e.RepoName, Branch: pv.Branch, Tip: pv.Tip, Remote: pv.Remote, URL: pv.URL,
+		Base: pv.Base, Commits: pv.Commits, More: pv.More, Diffstat: pv.Diffstat}
+	text, terr := GateTextPush(host, e.RepoName, pv.Branch, pv.Tip, pv.URL)
+	// An approved push that cannot run as approved (the URL changed, or the
+	// host now refuses it) runs nothing; the item and the entry say so.
+	if given != nil && given.State == apApproved && !given.Used && (pv.Refused != "" || given.Subject != text) {
+		why := pv.Refused
+		if why == "" {
+			why = "what the host reads now is not what you approved: " + text
+			if f := strings.Fields(given.Subject); len(f) == 6 && f[5] != pv.URL {
+				why = fmt.Sprintf("the push URL of %s is now %s, not the %s you approved", pv.Remote, pv.URL, f[5])
+			}
+		}
+		s.spendApproval(given.ID) // it can never run as approved: said once
+		old := *tp
+		if f := strings.Fields(given.Subject); len(f) == 6 {
+			old.Tip, old.URL = f[4], f[5]
+		}
+		s.recordPush(r, e, given.ID, &old, ledger.Push{At: time.Now().UTC(), Approval: given.ID, Host: host, Remote: pv.Remote, URL: old.URL,
+			Branch: e.Branch, Tip: old.Tip, Outcome: pushOutRefused, Lines: []string{why + ": nothing ran"}}, given.Subject)
+	}
 	if pv.Refused != "" {
 		apErr(w, http.StatusConflict, "push_refused", pv.Refused)
 		return
 	}
-	tp := &TodoPush{Entry: e.ID, Host: host, Repo: e.RepoName, Branch: pv.Branch, Tip: pv.Tip, Remote: pv.Remote, URL: pv.URL,
-		Base: pv.Base, Commits: pv.Commits, More: pv.More, Diffstat: pv.Diffstat}
-	text, terr := GateTextPush(host, e.RepoName, pv.Branch, pv.Tip, pv.URL)
 	if !s.gateFor(w, r, GatePush, host, text, terr, &gateDetail{context: pushContext(tp), push: tp}) {
 		return
 	}
@@ -655,6 +686,13 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 	}
 	rec := ledger.Push{At: time.Now().UTC(), Approval: apID, Host: host, Remote: pv.Remote, URL: pv.URL, Branch: pv.Branch, Tip: pv.Tip,
 		OK: res.OK, Outcome: res.Outcome, Lines: res.Lines}
+	todoID := s.recordPush(r, e, apID, tp, rec, text)
+	writeJSON(w, map[string]any{"push": rec, "todo": todoID, "entry": e.ID})
+}
+
+// recordPush puts a push's outcome on the entry (last_push) and on the item
+// of approval apID; it returns the item's id.
+func (s *Server) recordPush(r *http.Request, e ledger.Entry, apID string, tp *TodoPush, rec ledger.Push, text string) string {
 	_, _, _ = s.ledger.SetLastPush(e.ID, rec)
 	todoID := ""
 	if a, ok := s.peekGate(apID, GatePush); ok && a.TodoID != "" && s.todos != nil {
@@ -666,6 +704,6 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	}
-	s.audit(r, ledger.AuditEvent{Action: "push.run", Todo: todoID, Host: host, OK: rec.OK, Detail: rec.Outcome + " " + text})
-	writeJSON(w, map[string]any{"push": rec, "todo": todoID, "entry": e.ID})
+	s.audit(r, ledger.AuditEvent{Action: "push.run", Todo: todoID, Host: rec.Host, OK: rec.OK, Detail: rec.Outcome + " " + text})
+	return todoID
 }
