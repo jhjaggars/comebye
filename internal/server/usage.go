@@ -27,6 +27,10 @@ import (
 // operations), labels each session with its project, handoff and role from
 // the ledger, and answers GET /api/usage.
 //
+// Plan limits (#158) ride along: each host keeps the subscription windows its
+// readers saw in limits.json, the hub gathers them (GET /api/usage/limits,
+// hub-only) and answers them merged by account in GET /api/usage's limits.
+//
 // Who may read: the user, and a coordinator (any host; its request is
 // forwarded to the hub). A worker, a tagged node and an agent that is
 // neither get a 403. Only the user changes the prices, and only the hub
@@ -46,6 +50,7 @@ const defaultUsageInterval = 2 * time.Minute
 
 type usageState struct {
 	store    *usage.Store
+	limits   *usage.LimitsStore // nil when limits.json could not be read
 	prices   *usagePrices
 	mu       sync.Mutex
 	scanning bool
@@ -63,6 +68,12 @@ func (s *Server) initUsage() {
 		return
 	}
 	s.usage = &usageState{store: st}
+	lim, err := usage.OpenLimits(filepath.Join(s.cfg.StateDir, "limits.json"), s.fleet.LocalName())
+	if err != nil {
+		log.Printf("usage: limits: %v (plan limits are off; the file is left as it is)", err)
+	} else {
+		s.usage.limits = lim
+	}
 	if s.ledger != nil {
 		s.usage.prices = openUsagePrices(filepath.Join(s.cfg.StateDir, "usage-prices.json"))
 	}
@@ -104,11 +115,18 @@ func (s *Server) usageOnce(ctx context.Context) {
 	_, err := u.store.Scan(ctx, s.cfg.Usage.Sources)
 	if s.ledger != nil {
 		s.gatherUsage(ctx)
+		s.gatherLimits(ctx)
 		u.store.Relabel(s.usageLabeler())
 	}
 	u.store.Prune()
 	if serr := u.store.Save(); serr != nil && err == nil {
 		err = serr
+	}
+	if u.limits != nil {
+		u.limits.Prune()
+		if lerr := u.limits.Save(); lerr != nil && err == nil {
+			err = lerr
+		}
 	}
 	u.mu.Lock()
 	u.scanning, u.lastScan, u.scanErr = false, time.Now(), ""
@@ -146,6 +164,32 @@ func (s *Server) gatherUsage(ctx context.Context) {
 			if !snap.More {
 				break
 			}
+		}
+	}
+}
+
+// gatherLimits pulls each peer's plan-limit readings (all of them: a host
+// holds a few accounts at most). A peer that cannot be reached keeps what was
+// gathered before, which ages into stale.
+func (s *Server) gatherLimits(ctx context.Context) {
+	if s.usage.limits == nil {
+		return
+	}
+	for _, h := range s.fleet.Hosts() {
+		if h.Local || h.Status != "ok" {
+			continue
+		}
+		status, body, err := s.fleet.CallHost(ctx, h.Name, "usage-limits", nil, nil)
+		var snap usage.LimitsSnapshot
+		switch {
+		case err != nil:
+			s.usage.limits.PeerFailed(h.Name, err.Error())
+		case status == http.StatusNotFound:
+			s.usage.limits.PeerFailed(h.Name, "this peer's comebye does not read plan limits yet (upgrade it)")
+		case status != http.StatusOK || json.Unmarshal(body, &snap) != nil:
+			s.usage.limits.PeerFailed(h.Name, "unexpected answer ("+strconv.Itoa(status)+")")
+		default:
+			s.usage.limits.MergePeer(h.Name, snap)
 		}
 	}
 }
@@ -338,15 +382,21 @@ type usageHost struct {
 	Gathered int64  `json:"gathered,omitempty"`
 	Err      string `json:"err,omitempty"`
 	Local    bool   `json:"local,omitempty"`
+	// LimitsErr says why the hub could not gather this host's plan limits
+	// (what it had before is still answered, marked stale when old).
+	LimitsErr string `json:"limits_err,omitempty"`
 }
 
 type usageResponse struct {
 	*usage.Result
-	AsOf       int64       `json:"as_of"`
-	Hosts      []usageHost `json:"hosts"`
-	Scanning   bool        `json:"scanning,omitempty"`
-	ScanError  string      `json:"scan_error,omitempty"`
-	PricesNote string      `json:"prices_note"`
+	AsOf  int64       `json:"as_of"`
+	Hosts []usageHost `json:"hosts"`
+	// Limits: the plan limits of every subscription account a host has read,
+	// one per account (merged by the hub; newest reading per window wins).
+	Limits     []usage.Limits `json:"limits"`
+	Scanning   bool           `json:"scanning,omitempty"`
+	ScanError  string         `json:"scan_error,omitempty"`
+	PricesNote string         `json:"prices_note"`
 }
 
 func (s *Server) usageReady(w http.ResponseWriter) bool {
@@ -486,6 +536,12 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 	out := usageResponse{Result: res, AsOf: now.Unix(),
 		PricesNote: "Dollars are estimates from list prices (cache writes at the 5-minute rate); a model with no price counts tokens only."}
 	peers := s.usage.store.Peers()
+	out.Limits = []usage.Limits{}
+	var limitPeers map[string]usage.LimitsPeer
+	if s.usage.limits != nil {
+		out.Limits = s.usage.limits.Merged()
+		limitPeers = s.usage.limits.Peers()
+	}
 	for _, h := range s.fleet.Hosts() {
 		uh := usageHost{Name: h.Name, Local: h.Local}
 		if h.Local {
@@ -500,6 +556,9 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 			uh.Gathered, uh.Err = p.OK, p.Err
 		} else if h.Status != "ok" {
 			uh.Err = "host is " + h.Status
+		}
+		if lp, ok := limitPeers[h.Name]; ok && !h.Local {
+			uh.LimitsErr = lp.Err
 		}
 		out.Hosts = append(out.Hosts, uh)
 	}
@@ -532,6 +591,16 @@ func (s *Server) handleUsageSessions(w http.ResponseWriter, r *http.Request) {
 		since = 0 // the hub's cursor is for another store
 	}
 	writeJSON(w, s.usage.store.SnapshotSince(since, limit))
+}
+
+// handleUsageLimits answers the hub's gather: this host's own plan-limit
+// readings. User role only (the hub calls as itself).
+func (s *Server) handleUsageLimits(w http.ResponseWriter, r *http.Request) {
+	if s.usage == nil || s.usage.limits == nil {
+		writeJSONStatus(w, http.StatusNotFound, map[string]string{"code": "usage_off", "message": "plan limits are off on this instance"})
+		return
+	}
+	writeJSON(w, s.usage.limits.Snapshot())
 }
 
 type pricesDoc struct {
@@ -586,6 +655,7 @@ func (s *Server) usageRoutes() {
 	s.mux.HandleFunc("GET /api/usage", s.authAgent(s.handleUsage))
 	// Hub gathering and prices: the user alone.
 	s.mux.HandleFunc("GET /api/usage/sessions", s.auth(s.handleUsageSessions))
+	s.mux.HandleFunc("GET /api/usage/limits", s.auth(s.handleUsageLimits))
 	s.mux.HandleFunc("GET /api/usage/prices", s.auth(s.handleGetUsagePrices))
 	s.mux.HandleFunc("PUT /api/usage/prices", s.auth(s.handlePutUsagePrices))
 }

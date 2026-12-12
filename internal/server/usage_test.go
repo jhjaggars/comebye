@@ -21,7 +21,8 @@ import (
 // filled by scanning a transcript directory, served the way a peer serves it.
 type usagePeer struct {
 	*readPeer
-	store *usage.Store
+	store  *usage.Store
+	limits *usage.LimitsStore
 }
 
 func (p *usagePeer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -34,6 +35,14 @@ func (p *usagePeer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Sscan(r.URL.Query().Get("limit"), &limit)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(p.store.SnapshotSince(since, limit))
+		return
+	}
+	if r.URL.Path == "/api/usage/limits" {
+		p.readPeer.mu.Lock()
+		p.readPeer.hits = append(p.readPeer.hits, "GET "+r.URL.RequestURI())
+		p.readPeer.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(p.limits.Snapshot())
 		return
 	}
 	p.readPeer.ServeHTTP(w, r)
@@ -76,7 +85,11 @@ func newUsageRig(t *testing.T) *usageRig {
 	if _, err := ks.Scan(context.Background(), []usage.Source{{Kind: "claude", Root: kdir}}); err != nil {
 		t.Fatal(err)
 	}
-	pr := &usagePeer{readPeer: &readPeer{}, store: ks}
+	kl, err := usage.OpenLimits(filepath.Join(t.TempDir(), "limits.json"), "kube")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr := &usagePeer{readPeer: &readPeer{}, store: ks, limits: kl}
 	srv := httptest.NewServer(pr)
 	t.Cleanup(srv.Close)
 
@@ -242,6 +255,9 @@ func TestUsageAuthMatrix(t *testing.T) {
 		{"an agent with no pane cannot", "GET", "/api/usage", "", noPane, 403},
 		{"no login at all", "GET", "/api/usage", "", map[string]string{}, 401},
 		{"a coordinator cannot gather sessions", "GET", "/api/usage/sessions", "", coordHere, 403},
+		{"a coordinator cannot gather limits", "GET", "/api/usage/limits", "", coordHere, 403},
+		{"a worker cannot gather limits", "GET", "/api/usage/limits", "", workerHere, 403},
+		{"the user (the hub) gathers limits", "GET", "/api/usage/limits", "", userHdr, 200},
 		{"a coordinator cannot read prices", "GET", "/api/usage/prices", "", coordHere, 403},
 		{"a coordinator cannot set prices", "PUT", "/api/usage/prices", `{"custom":{}}`, coordHere, 403},
 		{"a worker cannot set prices", "PUT", "/api/usage/prices", `{"custom":{}}`, workerHere, 403},
@@ -300,5 +316,89 @@ func TestUsagePurposeFlagWinsOverBranchPrefix(t *testing.T) {
 		if got := usagePurpose(c.flag, c.branch); got != c.want {
 			t.Errorf("usagePurpose(%q,%q) = %q, want %q", c.flag, c.branch, got, c.want)
 		}
+	}
+}
+
+// Plan limits: the hub gathers the peer's readings and answers one box per
+// account, the newest reading of each window winning, with the hosts that
+// read it; a peer that stops answering keeps its readings, marked stale.
+func TestUsageLimitsGatheredAndMergedByAccount(t *testing.T) {
+	r := newUsageRig(t)
+	now := time.Now()
+	acct := usage.AccountKey("claude", "acct-test-1")
+	week := func(pct float64, seen time.Time) usage.LimitWindow {
+		return usage.LimitWindow{ID: "seven_day", Label: "week", UsedPct: pct, WindowMin: 7 * 24 * 60, ResetsAt: seen.Add(48 * time.Hour).Unix(), Seen: seen.Unix()}
+	}
+	five := func(pct float64, seen time.Time, resets time.Time) usage.LimitWindow {
+		return usage.LimitWindow{ID: "five_hour", Label: "5 hours", UsedPct: pct, WindowMin: 300, ResetsAt: resets.Unix(), Seen: seen.Unix()}
+	}
+	// The hub read the account a minute ago; the peer read it just now, and
+	// an older five-hour window (one that has since reset).
+	hubSeen, peerSeen := now.Add(-time.Minute), now.Add(-10*time.Second)
+	if err := r.s.usage.limits.Record(usage.Limits{Provider: "claude", Account: acct, Plan: "max", Source: "fixture", Seen: hubSeen.Unix(),
+		Windows: []usage.LimitWindow{week(30, hubSeen), five(55, hubSeen, now.Add(time.Hour))}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.peer.limits.Record(usage.Limits{Provider: "claude", Account: acct, Source: "fixture", Seen: peerSeen.Unix(),
+		Windows: []usage.LimitWindow{week(31, peerSeen), five(90, now.Add(-6*time.Hour), now.Add(-time.Hour))}}); err != nil {
+		t.Fatal(err)
+	}
+	r.s.usageOnce(context.Background())
+
+	type box struct {
+		Account string
+		Plan    string
+		Hosts   []string
+		Stale   bool
+		Windows []struct {
+			ID      string
+			UsedPct float64 `json:"used_pct"`
+			Host    string
+			Passed  bool
+		}
+	}
+	read := func() []box {
+		t.Helper()
+		code, body := r.call(r.main, "GET", "/api/usage", "", userHdr)
+		if code != 200 {
+			t.Fatalf("code %d %s", code, body)
+		}
+		var a struct{ Limits []box }
+		if err := json.Unmarshal([]byte(body), &a); err != nil {
+			t.Fatal(err)
+		}
+		return a.Limits
+	}
+	got := read()
+	if len(got) != 1 {
+		t.Fatalf("%d boxes, want one: %+v", len(got), got)
+	}
+	b := got[0]
+	if b.Account != acct || b.Plan != "max" || strings.Join(b.Hosts, ",") != "desk,kube" || b.Stale || len(b.Windows) != 2 {
+		t.Fatalf("box %+v", b)
+	}
+	// Five hours: the hub's reading is newer. The week: the peer's.
+	if w := b.Windows[0]; w.ID != "five_hour" || w.UsedPct != 55 || w.Host != "desk" || w.Passed {
+		t.Fatalf("five hours %+v", w)
+	}
+	if w := b.Windows[1]; w.ID != "seven_day" || w.UsedPct != 31 || w.Host != "kube" {
+		t.Fatalf("week %+v", w)
+	}
+	if r.kube.count("/api/usage/limits") == 0 {
+		t.Fatal("the peer's limits were not gathered")
+	}
+	// A coordinator reads the same answer.
+	if code, _ := r.call(r.main, "GET", "/api/usage", "", map[string]string{HeaderAgentToken: testToken, HeaderAgent: "wH:p1"}); code != 200 {
+		t.Fatalf("coordinator %d", code)
+	}
+
+	// The store is on disk, mode 0600, and holds no email.
+	path := filepath.Join(r.s.cfg.StateDir, "limits.json")
+	fi, err := os.Stat(path)
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("limits.json %v %v", fi, err)
+	}
+	if raw, _ := os.ReadFile(path); usage.HasEmail(string(raw)) || !strings.Contains(string(raw), acct) {
+		t.Fatalf("limits.json: %s", raw)
 	}
 }

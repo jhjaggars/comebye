@@ -92,7 +92,9 @@ var hostProxyOps = map[string]struct {
 	"probe": {proxyOp{method: http.MethodGet, query: []string{"kind", "repo", "number", "pid", "name", "path"}, timeout: 30 * time.Second}, []string{"api", "probe"}, true},
 	// A peer's token counts (usage.Store.SnapshotSince), gathered by the hub.
 	"usage-sessions": {proxyOp{method: http.MethodGet, query: []string{"since", "epoch", "limit"}, timeout: 60 * time.Second}, []string{"api", "usage", "sessions"}, true},
-	"worker":         {proxyOp{method: http.MethodPost, maxBody: 1<<20 + 64<<10, timeout: 160 * time.Second}, []string{"api", "worker"}, true},
+	// A peer's plan-limit readings (usage.LimitsStore.Snapshot), gathered by the hub.
+	"usage-limits": {proxyOp{method: http.MethodGet, timeout: 30 * time.Second}, []string{"api", "usage", "limits"}, true},
+	"worker":       {proxyOp{method: http.MethodPost, maxBody: 1<<20 + 64<<10, timeout: 160 * time.Second}, []string{"api", "worker"}, true},
 	// Park and resume: close an agent keeping its worktree and session, and
 	// start it again (the user's click, through the hub).
 	"park":        {proxyOp{method: http.MethodPost, maxBody: 4 << 10, timeout: 100 * time.Second}, []string{"api", "park"}, false},

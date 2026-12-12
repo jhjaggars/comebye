@@ -687,6 +687,13 @@ secrets check. The hub gathers its peers' counts with a hub-only call
 (`GET /api/usage/sessions`, user role, never forwardable by an agent) and
 labels them from the ledger; a peer never sees the ledger.
 
+Plan limits (how much of a subscription's five-hour and weekly windows is
+used) are kept the same way: `limits.json` in the state directory, mode 0600,
+gathered by the hub with a hub-only call (`GET /api/usage/limits`). An
+account is stored only as a hash of the provider's account or organisation
+id; any field holding an email-shaped string is dropped when a reading is
+recorded, when the hub takes a peer's answer and when the file is read back.
+
 Who may read the totals: **you, and a coordinator** (any host; a peer forwards
 its coordinator's request to the hub). A worker, a tagged node and an agent
 that is not a coordinator get 403: spend is the coordinator's to watch, and a
