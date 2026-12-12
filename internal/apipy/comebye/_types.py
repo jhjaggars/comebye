@@ -516,6 +516,7 @@ class Entry(Record):
         "approval": ("approval", "Approval?"),
         "land_check": ("land_check", "LandCheck?"),
         "push_fetch": ("push_fetch", "PushFetch?"),
+        "last_push": ("last_push", "Push?"),
         "progress": ("progress", "Progress?"),
         "needed_asked": ("needed_asked", "time?"),
         "await_land_report": ("await_land_report", "bool"),
@@ -844,6 +845,32 @@ class Progress(Record):
         "text": ("text", "str"),
         "phase": ("phase", "str"),
         "at": ("at", "time"),
+    }
+
+
+class Push(Record):
+    "One push the user approved with a passkey: the host ran a plain `git push REMOTE TIP:refs/heads/BRANCH` once, never forced or retried. (Go: ledger.Push)"
+    _go = "ledger.Push"
+    _fields = {
+        "at": ("at", "time"),
+        "approval": ("approval", "str"),
+        "host": ("host", "str"),
+        "remote": ("remote", "str"),
+        "url": ("url", "str"),
+        "branch": ("branch", "str"),
+        "tip": ("tip", "str"),
+        "ok": ("ok", "bool"),
+        "outcome": ("outcome", "str"),
+        "lines": ("lines", "[str]"),
+    }
+
+
+class PushCommit(Record):
+    "One commit a push carries. (Go: server.PushCommit)"
+    _go = "server.PushCommit"
+    _fields = {
+        "sha": ("sha", "str"),
+        "subject": ("subject", "str"),
     }
 
 
@@ -1208,6 +1235,7 @@ class Todo(Record):
         "notice": ("notice", "TodoNotice?"),
         "release": ("release", "TodoRelease?"),
         "approval": ("approval", "TodoApproval?"),
+        "push": ("push", "TodoPush?"),
         "set": ("set", "TodoSet?"),
         "source": ("source", "str"),
         "dialog": ("dialog", "TodoDialog?"),
@@ -1336,6 +1364,25 @@ class TodoProposer(Record):
         "instance": ("instance", "str"),
         "gone": ("gone", "bool"),
         "derived": ("derived", "bool"),
+    }
+
+
+class TodoPush(Record):
+    "A push's approval item: what the hub read on the worktree's host, and Result once it ran. (Go: server.TodoPush)"
+    _go = "server.TodoPush"
+    _fields = {
+        "entry": ("entry", "str"),
+        "host": ("host", "str"),
+        "repo": ("repo", "str"),
+        "branch": ("branch", "str"),
+        "tip": ("tip", "str"),
+        "remote": ("remote", "str"),
+        "url": ("url", "str"),
+        "base": ("base", "str"),
+        "commits": ("commits", "[PushCommit]"),
+        "more": ("more", "int"),
+        "diffstat": ("diffstat", "str"),
+        "result": ("result", "Push?"),
     }
 
 
@@ -1564,6 +1611,8 @@ RECORDS = {
     "ParkHint": ParkHint,
     "PlanView": PlanView,
     "Progress": Progress,
+    "Push": Push,
+    "PushCommit": PushCommit,
     "PushFetch": PushFetch,
     "QueueState": QueueState,
     "QueuedPrompt": QueuedPrompt,
@@ -1599,6 +1648,7 @@ RECORDS = {
     "TodoOption": TodoOption,
     "TodoPage": TodoPage,
     "TodoProposer": TodoProposer,
+    "TodoPush": TodoPush,
     "TodoRelay": TodoRelay,
     "TodoRelease": TodoRelease,
     "TodoReview": TodoReview,

@@ -736,6 +736,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/worker", s.auth(s.handleWorker))
 	s.mux.HandleFunc("POST /api/remove", s.auth(s.handleRemove))
 	s.mux.HandleFunc("POST /api/stale-branch", s.auth(s.handleStaleBranch))
+	// Push approvals (pushgate.go): a worker asks, the user's passkey
+	// approves, the worktree's host pushes once.
+	s.mux.HandleFunc("POST /api/push", s.authAgent(s.handlePush))
+	s.mux.HandleFunc("POST /api/push/preview", s.auth(s.handlePushPreview))
+	s.mux.HandleFunc("POST /api/push/run", s.auth(s.handlePushRun))
 	s.mux.HandleFunc("POST /api/scratch", s.authAgentLocal(s.handleScratch))
 	// Park and resume (park.go): the user's alone. The host writes the record.
 	s.mux.HandleFunc("POST /api/park", s.auth(s.handlePark))

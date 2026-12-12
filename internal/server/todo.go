@@ -161,6 +161,9 @@ type Todo struct {
 	// Approval is set on a kind "approval" item: the action that waits for the
 	// user's passkey and where it stands (approvals.go).
 	Approval *TodoApproval `json:"approval,omitempty"`
+	// Push is set on the approval item of a push (pushgate.go): what the
+	// hub read on the worktree's host, and, once it ran, how it ended.
+	Push *TodoPush `json:"push,omitempty"`
 	// Set is a decision set: many decisions answered in one go (todoset.go).
 	Set *TodoSet `json:"set,omitempty"`
 	// Source says how the item came to be: "agent" (an agent added it),

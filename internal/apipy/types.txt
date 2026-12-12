@@ -349,6 +349,7 @@ Entry  (server.entryView)  A ledger entry with live hints.
   approval Approval?              The user's OK to land, as relayed by `comebye land` (kept after it landed, until the next landing replaces it).
   land_check LandCheck?           The hub's latest check of the landing (see LandCheck).
   push_fetch PushFetch?           The hub bringing the branch back from a push-less host (one with no GitHub login): fetched over the provisioner's ssh and pushed to origin from there, for...
+  last_push Push?                 The last push the user approved with a passkey (`comebye push request`): what was pushed where, and how it ended.
   progress Progress?              The worker's latest progress note (`comebye report --progress`): it says what the worker is doing and is not a report, so it never finishes or lands anything.
   needed_asked time?              The last word from a standing worker (NeededSince) that the hub's "Is NAME still needed?" to-do asked about (stillneeded.go): it asks once per quiet spell,...
   await_land_report bool          The hub found the work on the base before the worker filed its landing report (so the entry is landed already); that report, when it comes, is the landing...
@@ -572,6 +573,22 @@ Progress  (ledger.Progress)  A worker's note on what it is doing now.
   text str
   phase str  One of ProgressPhases
   at time
+
+Push  (ledger.Push)  One push the user approved with a passkey: the host ran a plain `git push REMOTE TIP:refs/heads/BRANCH` once, never forced or retried.
+  at time
+  approval str  The passkey approval it spent
+  host str
+  remote str
+  url str
+  branch str
+  tip str
+  ok bool
+  outcome str   Pushed (a new branch or a fast-forward), up_to_date, rejected (the remote moved: look again), refused (nothing ran: the URL changed, or the host would not...
+  lines [str]   Git's last lines of output.
+
+PushCommit  (server.PushCommit)  One commit a push carries.
+  sha str
+  subject str
 
 PushFetch  (ledger.PushFetch)  One fetch-and-push of a push-less host's branch.
   at time
@@ -811,6 +828,7 @@ Todo  (server.Todo)  One item.
   notice TodoNotice?
   release TodoRelease?       Set on a kind "release" item: the version and commit a coordinator proposes, and what the user's approval did (release.go).
   approval TodoApproval?     Set on a kind "approval" item: the action that waits for the user's passkey and where it stands (approvals.go).
+  push TodoPush?             Set on the approval item of a push (pushgate.go): what the hub read on the worktree's host, and, once it ran, how it ended.
   set TodoSet?               A decision set: many decisions answered in one go (todoset.go).
   source str                 Says how the item came to be: "agent" (an agent added it), "hub-blocked" (the hub filed it, autotodo.go), or empty (a person).
   dialog TodoDialog?         Binds a hub-blocked item to the dialog it was filed for, so an answer chosen from its Options is sent to the pane (todoanswer.go).
@@ -889,6 +907,20 @@ TodoProposer  (server.TodoProposer)  The agent whose words an item carries: the 
   instance str  Its host's incarnation then, as TodoAgent's.
   gone bool     Computed when the item is served: the agent is no longer in the fleet, or its host restarted since.
   derived bool  Computed when the item is served: an item from before proposers were recorded, whose proposer is read from its other fields.
+
+TodoPush  (server.TodoPush)  A push's approval item: what the hub read on the worktree's host, and Result once it ran.
+  entry str
+  host str
+  repo str
+  branch str
+  tip str
+  remote str
+  url str
+  base str              What the commits are counted against (origin/main).
+  commits [PushCommit]
+  more int              How many commits are not listed in Commits.
+  diffstat str
+  result Push?
 
 TodoRelay  (server.TodoRelay)  Where the hub's relay of one answer stands.
   subject str

@@ -289,6 +289,8 @@ func (s *Server) forwardToHub(w http.ResponseWriter, r *http.Request, c caller) 
 		maxBody = maxReportBody
 	case r.URL.Path == "/api/landings":
 		timeout = 75 * time.Second // the hub checks the worktree on its host first
+	case r.URL.Path == "/api/push":
+		timeout = 190 * time.Second // the read, then the push the user approved (pushgate.go)
 	}
 	// Only the query parameters the agent role's routes read.
 	q := url.Values{}
@@ -303,6 +305,9 @@ func (s *Server) forwardToHub(w http.ResponseWriter, r *http.Request, c caller) 
 	}
 	if c.pane != "" {
 		req.Header.Set(HeaderAgent, c.pane)
+	}
+	if ap := r.Header.Get(HeaderApproval); ap != "" { // the retry of a gated call (gate.go)
+		req.Header.Set(HeaderApproval, ap)
 	}
 	if r.Method == http.MethodPost || r.Method == http.MethodPut { // a PUT carries a body too (the page thumbnails)
 		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))

@@ -119,6 +119,11 @@ var hostProxyOps = map[string]struct {
 	// stale-branch: whether a session's own remote branch is provably in the
 	// default branch, and (with delete) removing it from origin. Hub-only.
 	"stale-branch": {proxyOp{method: http.MethodPost, maxBody: 4 << 10, timeout: 70 * time.Second}, []string{"api", "stale-branch"}, true},
+	// A push the user approved with a passkey (the server's pushgate.go):
+	// what it would carry, read on the worktree's host, and the push itself
+	// (up to 60s for the SSH agent to sign, 120s in all). Hub-only.
+	"push-preview": {proxyOp{method: http.MethodPost, maxBody: 8 << 10, timeout: 45 * time.Second}, []string{"api", "push", "preview"}, true},
+	"push-run":     {proxyOp{method: http.MethodPost, maxBody: 8 << 10, timeout: 140 * time.Second}, []string{"api", "push", "run"}, true},
 	// The side panels: an agent's per-file diff and its documents, read on
 	// the agent's host (see the server's panel.go). Hub-only.
 	"panel-diff": {proxyOp{method: http.MethodGet, query: []string{"dir", "since"}, timeout: 40 * time.Second}, []string{"api", "panel", "diff"}, true},

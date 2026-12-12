@@ -180,6 +180,19 @@ func fromCLI(r *http.Request) bool {
 // cannot be written as one. It answers the call itself and returns false
 // unless the action may go ahead now.
 func (s *Server) gate(w http.ResponseWriter, r *http.Request, action, host, text string, err error) bool {
+	return s.gateFor(w, r, action, host, text, err, nil)
+}
+
+// gateDetail is what the hub read about a gated action beyond its text, for
+// the user to see before approving it: more words for the to-do item, and
+// a push's preview.
+type gateDetail struct {
+	context string
+	push    *TodoPush
+}
+
+// gateFor is gate with detail for the approval's to-do item.
+func (s *Server) gateFor(w http.ResponseWriter, r *http.Request, action, host, text string, err error, d *gateDetail) bool {
 	if !s.gated(action) {
 		return true
 	}
@@ -196,7 +209,7 @@ func (s *Server) gate(w http.ResponseWriter, r *http.Request, action, host, text
 	host = strings.ToLower(host)
 	id := strings.TrimSpace(r.Header.Get(HeaderApproval))
 	if id == "" {
-		s.openGate(w, r, action, host, text)
+		s.openGate(w, r, action, host, text, d)
 		return false
 	}
 	pending, gerr := s.spendGate(id, action, text)
@@ -263,14 +276,16 @@ func (s *Server) spendGate(id, action, text string) (pending *approval, err erro
 }
 
 // openGate answers 428 approval_required with a new approval for text, or
-// the one already waiting for it.
-func (s *Server) openGate(w http.ResponseWriter, r *http.Request, action, host, text string) {
+// the one already waiting for it. d (may be nil) adds to the to-do item.
+func (s *Server) openGate(w http.ResponseWriter, r *http.Request, action, host, text string, d *gateDetail) {
 	rp := s.passkeys.RPID()
 	if rp == "" {
 		apErr(w, http.StatusConflict, "no_passkeys", errGateNoPasskeys.Error())
 		return
 	}
-	cli := fromCLI(r)
+	// The CLI, and any agent (whose call may reach the hub forwarded by its
+	// own host), cannot ask for the passkey itself: the user finds a to-do.
+	cli := fromCLI(r) || callerOf(r).agent()
 	st := s.approvals
 	st.mu.Lock()
 	expired := st.expireLocked()
@@ -307,6 +322,18 @@ func (s *Server) openGate(w http.ResponseWriter, r *http.Request, action, host, 
 	if needTodo {
 		it := Todo{Question: "Approve: " + text, Kind: "approval", CreatedBy: s.by(r, ""), Approval: cp.todoView(),
 			Context: approvalContext(&cp, false)}
+		if d != nil {
+			if d.context != "" {
+				it.Context += "\n\n" + d.context
+			}
+			it.Push = d.push
+		}
+		if c := callerOf(r); c.agent() {
+			it.Source = SourceAgent
+			if c.pane != "" {
+				it.CreatedByID = s.replyID(c)
+			}
+		}
 		if out, _, err := s.todos.add(it); err == nil {
 			item = &out
 			st.mu.Lock()
@@ -325,7 +352,11 @@ func (s *Server) openGate(w http.ResponseWriter, r *http.Request, action, host, 
 	if !cli {
 		msg = "this action needs your passkey"
 	}
-	writeJSONStatus(w, http.StatusPreconditionRequired, map[string]any{
+	body := map[string]any{
 		"code": "approval_required", "message": msg, "text": text, "approval": cp.view(), "todo": item,
-	})
+	}
+	if d != nil && d.push != nil {
+		body["push"] = d.push
+	}
+	writeJSONStatus(w, http.StatusPreconditionRequired, body)
 }
