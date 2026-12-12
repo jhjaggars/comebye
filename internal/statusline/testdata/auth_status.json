@@ -1,0 +1,10 @@
+{
+  "loggedIn": true,
+  "authMethod": "claude.ai",
+  "apiProvider": "firstParty",
+  "email": "someone@example.com",
+  "orgId": "00000000-0000-4000-8000-0000000000aa",
+  "orgName": "someone@example.com's Organization",
+  "subscriptionType": "max",
+  "planTier": "max_5x"
+}

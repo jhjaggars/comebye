@@ -1,0 +1,6 @@
+{
+  "cwd": "/work/proj",
+  "model": {"display_name": "Opus"},
+  "workspace": {"current_dir": "/work/proj", "project_dir": "/work/proj"},
+  "rate_limits": {"seven_day": {"used_percentage": 44, "resets_at": 1738857600}}
+}

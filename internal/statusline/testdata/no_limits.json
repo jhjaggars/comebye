@@ -1,0 +1,5 @@
+{
+  "cwd": "/work/proj",
+  "model": {"id": "claude-opus-5-5", "display_name": "Opus"},
+  "workspace": {"current_dir": "/work/proj", "project_dir": "/work/proj"}
+}

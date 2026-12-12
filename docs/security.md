@@ -694,6 +694,19 @@ account is stored only as a hash of the provider's account or organisation
 id; any field holding an email-shaped string is dropped when a reading is
 recorded, when the hub takes a peer's answer and when the file is read back.
 
+Claude's limits come from its documented status line (`rate_limits` in the
+JSON Claude Code hands a status line command), and only for the Claude
+agents Comebye starts: they start with `--settings` naming a file in
+`<state>/statusline/` whose status line is `comebye statusline`. The user's
+`~/.claude/settings.json` is never written; the tap reads the user's own
+status line command from it (and from the project's `.claude/settings*.json`)
+and runs it with the same input, so the user's line is unchanged. The account
+comes from `claude auth status --json`: only `loggedIn`, the account or
+organisation id (hashed at once), `planTier` and `subscriptionType` are read,
+never the email, and no login token or credentials file is opened. The
+answer is cached for ten minutes as the hash and the plan. The tap drops its
+reading in `<state>/limits-in/` (mode 0600 files) and the server takes it in.
+
 Who may read the totals: **you, and a coordinator** (any host; a peer forwards
 its coordinator's request to the hub). A worker, a tagged node and an agent
 that is not a coordinator get 403: spend is the coordinator's to watch, and a

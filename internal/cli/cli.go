@@ -105,6 +105,7 @@ func init() {
 		{"unmark", "", "", cmdUnmark},           // unmarkSpec
 		{"reask", "", "", cmdReask},             // reaskSpec
 		{"usage", "", "", cmdUsage},             // usageSpec
+		{"statusline", "", "", cmdStatusline},   // statuslineSpec
 		{"settings", "", "", cmdSettings},       // settingsSpec
 		{"labels", "", "", cmdLabels},           // labelsSpec
 		{"peer", "", "", cmdPeer},               // peerSpec
@@ -136,6 +137,7 @@ func init() {
 // but help and version (the conformance test holds it).
 var specs = map[string]*cmdSpec{
 	"usage":       usageSpec,
+	"statusline":  statuslineSpec,
 	"publish":     publishSpec,
 	"land":        landSpec,
 	"handoff":     handoffSpec,
