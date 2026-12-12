@@ -82,6 +82,7 @@ func init() {
 		{"loop", "", "", cmdLoop},               // loopSpec
 		{"standing", "", "", cmdStanding},       // standingSpec
 		{"report", "", "", cmdReport},           // reportSpec
+		{"push", "", "", cmdPush},               // pushSpec
 		{"prompt", "", "", cmdPrompt},           // promptSpec
 		{"land", "", "", cmdLand},               // landSpec
 		{"queue", "", "", cmdQueue},             // queueSpec
@@ -140,6 +141,7 @@ var specs = map[string]*cmdSpec{
 	"handoff":     handoffSpec,
 	"prompt":      promptSpec,
 	"report":      reportSpec,
+	"push":        pushSpec,
 	"read":        readSpec,
 	"ledger":      ledgerSpec,
 	"log":         logSpec,
