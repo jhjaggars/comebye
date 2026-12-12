@@ -157,8 +157,8 @@ try {
       "agents list": [12, 378, 47], // #142 slice 2c: the header is the status bar's strip, its capsules float under it
       "To do, an open item": [12, 378, 47],
       "Status": [12, 378, 100],
-      "Pages": [12, 378, 98],
-      "a page": [0, 390, 95],
+      "Pages": [12, 378, 47], // #142 slice 2d: as the list, and an open Page's bar is a header too
+      "a page": [0, 390, 47],
       "Peers: Hosts": [12, 378, 98],
       "Peers: Add host": [12, 378, 98],
       "Peers: Releases": [12, 378, 98],

@@ -9675,19 +9675,23 @@ function renderPageView() {
     chat: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11l-5 4v-4h-.5A1.5 1.5 0 0 1 4 14.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
     more: '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="5" cy="12" r="1.5" fill="currentColor"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/><circle cx="19" cy="12" r="1.5" fill="currentColor"/></svg>',
   };
-  const bar = `<div class="pgs-bar">
+  // Below 1100px the bar floats over the Page as two capsules (index.html "Floating chrome", #pgs-view is .fc): back, the
+  // title and the version at the left (the offline strip hangs under them), the Page's own actions at the right.
+  const bar = `<header class="pgs-bar"><div class="fc-cap fc-cap-l">
     <button type="button" class="pgs-ib" id="pgs-vback" aria-label="Back to Pages">${ICON.back}</button>
     <h2 class="pgs-t">${esc(p.title)}</h2>
     ${newer ? `<button type="button" class="btn sm pgs-new" id="pgs-new">v${newer} is out · reload</button>` : `<span class="pgs-pill${ver === p.version ? " cur" : ""}" id="pgs-vpill">v${ver}${ver < p.version ? " · older" : ""}</span>`}
+    <div class="fc-chips"></div></div>
     <span class="pgs-sp"></span>
-    <button type="button" class="pgs-ib" id="pgs-infob" aria-label="About this page" aria-haspopup="dialog" aria-controls="pgs-infopop" aria-expanded="${!$("pgs-infopop").hidden}">${ICON.info}</button>
+    <div class="fc-cap fc-cap-r"><button type="button" class="pgs-ib" id="pgs-infob" aria-label="About this page" aria-haspopup="dialog" aria-controls="pgs-infopop" aria-expanded="${!$("pgs-infopop").hidden}">${ICON.info}</button>
     <button type="button" class="pgs-ib pgs-chatb" id="pgs-chat" aria-label="Chat about this page" title="Chat about this page: start a read-only helper">${ICON.chat}<span class="pgs-chatl">Chat</span></button>
     <button type="button" class="pgs-ib pgs-focusb" id="pgs-focus" aria-label="Focus: hide the list" aria-pressed="${pgs.focus}" title="Focus: hide the list ( [ )">${ICON.focus}</button>
-    <button type="button" class="pgs-ib" id="pgs-menub" aria-label="More" aria-haspopup="menu" aria-controls="pgs-menu" aria-expanded="${!$("pgs-menu").hidden}">${ICON.more}</button></div>`;
+    <button type="button" class="pgs-ib" id="pgs-menub" aria-label="More" aria-haspopup="menu" aria-controls="pgs-menu" aria-expanded="${!$("pgs-menu").hidden}">${ICON.more}</button></div></header>`;
   pgsFillPops(p, ver, r, opts, vers.length > 1);
   if (view.dataset.id === p.id && pgs.frameKey === key) {
     // Same page and version: refresh the bar only, so the page keeps its state.
     view.querySelector(".pgs-bar").outerHTML = bar;
+    floatWatch(view); stripSoon(); // the new bar's capsules, and the offline strip back under them
     pgsPlanSync();
     pagesMade(p.id, ver);
     pgsChatGate(p.id);
@@ -9699,6 +9703,7 @@ function renderPageView() {
   pgs.frameVer = ver;
   pgs.frameFollow = !r.ver;
   view.innerHTML = bar + `<div class="pgs-planrow" hidden></div><div class="pgs-sel" id="pgs-sel" hidden></div><div class="pgs-body">${pageFrameHtml(p, ver)}<aside class="pgs-tray" id="pgs-tray" aria-label="Comments" hidden></aside></div>`;
+  floatWatch(view); stripSoon();
   pgsPlanSync();
   pageFrameWire(view);
   pgcOpen(p, ver);

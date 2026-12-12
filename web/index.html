@@ -2343,6 +2343,7 @@
         border-left: 1px solid var(--border);
       }
       .screen header, #review header { padding-left: var(--sp-20); min-height: calc(var(--hit-48) + var(--sp-8)); }
+      .screen header.pgs-bar { z-index: auto; padding-left: max(var(--sp-6), env(safe-area-inset-left, 0px)); min-height: calc(var(--hit-48) + env(safe-area-inset-top, 0px)); } /* an open Page's bar is a header too (for its floating chrome): it keeps its own size */
       #recall #rc-back, #review #rv-close, #pr-back, #us-back, #sx-back, #ar-back, #pf-back, #pages:not(.in-page) #pgs-back { display: none; }
       #recall #rc-form, #recall.in-session #rc-form { display: block; flex: 1 1 280px; order: 0; max-width: 640px; }
       #recall .rc-list { flex: 0 0 clamp(320px, 40%, 460px); display: block !important; border-right: 1px solid var(--border); }
@@ -3549,6 +3550,7 @@
        The selectors start :is(.fc, #_), which matches every .fc (no element has the id "_") with an id's weight: as
        much as "#screen > header", so these win over a screen's own header rules as the chat's #detail ones did. */
     .fc-cap, .fc-chips, .d-name, .d-nm { display: contents; }
+    .fc-sep { display: none; } /* a "·" between a capsule's title and its count (Pages): shown below 1100px only */
     @media (max-width: 1099px) {
       :is(.fc, #_) { --fc-st: max(env(safe-area-inset-top, 0px), 12px); --fc-l: max(10px, env(safe-area-inset-left, 0px)); --fc-r: max(10px, env(safe-area-inset-right, 0px));
         --fc-row: calc(var(--fc-st) + 6px); --fc-top: calc(var(--fc-st) + 64px); --glass-a: 86%; } /* --fc-top: app.js floatSync measures it; 86%: contrast.mjs */
@@ -3695,8 +3697,41 @@
       #list#list > header .l-cap-r .bell { margin: 0; padding: 0; width: 44px; min-width: 44px; height: 48px; min-height: 48px; border-radius: 0; background-color: transparent; }
       #list > header .l-cap-r #btn-fleet { font-size: var(--fs-22); }
       #list > main { padding-top: var(--fc-top); }
+      /* To do on a phone is the card at the head of the list (#/todo scrolls to it, #/todo/<id> to its item): what is
+         scrolled to stops under the capsules, not behind them (issue 142 slice 2d). */
+      #list > main :is(#todo, #todo .td-item) { scroll-margin-top: var(--fc-top); }
     }
     @media (min-width: 1100px) { #f-menu .f-phone { display: none !important; } }
+    /* ---- Pages on floating chrome (issue 142 slice 2d): #pages is .fc ----
+       The left capsule is back, "Pages" and the count ("← Pages · 4 pages"); the right one is ⋮. The filter, the sort,
+       the view switch and the host chips scroll with the list, under the capsules; at rest the list starts under them
+       (--fc-top). An open Page keeps its own bar, and the header is hidden then (#pages.in-page > header). */
+    @media (max-width: 1099px) {
+      #pages > header .fc-cap-l { gap: var(--sp-6); padding: 0 18px 0 0; }
+      #pages > header .fc-cap-l h1 { flex: none; }
+      /* #pages#pages: over "header .bell" and "#pgs-back" (its margins); the buttons are the capsule's height, the press layer their shape. */
+      #pages#pages > header .fc-cap .bell { margin: 0; padding: 0; width: 44px; min-width: 44px; height: 48px; min-height: 48px; background-color: transparent; }
+      #pages#pages > header #pgs-back { padding-left: 4px; border-radius: 24px 0 0 24px; color: var(--text); }
+      #pages#pages > header .fc-cap-r .bell { border-radius: 0; font-size: var(--fs-22); }
+      #pages > header #pgs-count { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-15); }
+      #pages > header .fc-sep { display: inline; flex: none; color: var(--muted); font-size: var(--fs-15); }
+      #pages > header .fc-sep:has(+ #pgs-count:empty) { display: none; }
+      #pages .pgs-list { padding-top: var(--fc-top); scroll-padding-top: var(--fc-top); }
+      /* An open Page (#pgs-view is .fc): back, the title and the version at the left; About, Chat and ⋯ at the right. The
+         Page is a frame that scrolls inside itself, so it starts under the capsules; the plan chip (issue 151) is a glass
+         chip on the row between. */
+      #pgs-view { padding-top: var(--fc-top); }
+      #pgs-view > header .fc-cap-l { gap: var(--sp-6); padding: 0 16px 0 0; }
+      #pgs-view > header .pgs-sp { display: none; }
+      #pgs-view#pgs-view > header .fc-cap .pgs-ib { margin: 0; padding: 0; width: 44px; min-width: 44px; height: 48px; min-height: 48px; border-radius: 0; background-color: transparent; }
+      #pgs-view#pgs-view > header #pgs-vback { padding-left: 4px; border-radius: 24px 0 0 24px; color: var(--text); }
+      #pgs-view#pgs-view > header .fc-cap-r .pgs-chatb { width: auto; padding: 0 10px; }
+      #pgs-view#pgs-view > header .fc-cap .pgs-ib:is([aria-pressed="true"], [aria-expanded="true"]) { background-color: var(--panel2); }
+      #pgs-view > header .pgs-t { flex: 0 1 auto; font-size: var(--fs-15); }
+      #pgs-view > .pgs-planrow { background: transparent; border-bottom: 0; padding-top: 0; }
+      #pgs-view > .pgs-planrow .pgs-plan { background-color: color-mix(in srgb, color-mix(in srgb, var(--purple) 10%, var(--panel)) var(--glass-a), transparent); box-shadow: 0 4px 16px var(--sh-md); }
+      #pgs-view > .pgs-planrow .pgs-planph { color: var(--text); font-weight: 400; } /* --muted does not read on the tinted glass everywhere (contrast.mjs) */
+    }
     @keyframes d-sweep { from { background-position: -60% 0; } to { background-position: 160% 0; } }
     /* #/debug/sharp (app.js syncDebugSharp): an on-device test of iOS's top-edge blur, linked from nowhere. It hides the
        app and starts at the top of the page; the columns differ by one property each. */
@@ -3820,12 +3855,21 @@
   </div>
 
   <!-- Pages: reports agents publish with `comebye publish` -->
-  <div id="pages" class="screen" hidden>
+  <div id="pages" class="screen fc" hidden>
     <header>
+      <!-- Below 1100px the header floats over the list (index.html "Floating chrome", the class fc): .fc-cap-l is back,
+           the title and the count, .fc-chips hang under it (the offline strip), .fc-cap-r is ⋮. From 1100px the wrappers
+           are display: contents. An open Page has its own bar (.pgs-bar) and this header is hidden. -->
+      <div class="fc-cap fc-cap-l">
       <button type="button" class="bell" id="pgs-back" aria-label="Back"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <h1>Pages</h1>
+      <span class="fc-sep" aria-hidden="true">·</span>
       <span class="rc-fresh" id="pgs-count"></span>
+      <div class="fc-chips"></div>
+      </div>
+      <div class="fc-cap fc-cap-r">
       <button type="button" class="bell scr-more" aria-label="More" aria-haspopup="menu" aria-expanded="false" aria-controls="scr-menu">&#8942;</button>
+      </div>
     </header>
     <div class="pgs-panes">
       <section class="pgs-list" id="pgs-list-pane" aria-label="Pages">
@@ -3840,7 +3884,7 @@
         <div class="pgs-chips" id="pgs-chips" role="group" aria-label="Filter by host" hidden></div>
         <div id="pgs-items" class="pgs-grid" aria-live="polite"></div>
       </section>
-      <section class="pgs-view" id="pgs-view" aria-label="Page"></section>
+      <section class="pgs-view fc" id="pgs-view" aria-label="Page"></section>
     </div>
     <!-- The viewer bar's two popovers (app.js POPS: Escape, a click outside, arrow keys; a bottom sheet on a phone) -->
     <div id="pgs-infopop" class="attach-menu pop" role="dialog" aria-label="About this page" hidden>

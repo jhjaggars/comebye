@@ -124,7 +124,8 @@ const MARKED = [
 // bubble, code, a raised card, a chip or a blocked wash, and blurred body text (taken as 25% --text over --bg). The
 // name and the strips' text are --text, host · path and the quiet lines --muted, ← is --blue (a glyph: AA); the blocked,
 // stuck and offline dots are non-text (3:1), and so is the list's connection dot (--green; slice 2c: "Comebye" is --text,
-// search, New and ⋮ --muted). Where blur is missing the glass is 94%, and with reduced transparency solid.
+// search, New and ⋮ --muted; slice 2d: Pages' ← and title are --text and its count, About, Chat and ⋯ --muted, and an open
+// Page's plan chip is the plan chip below). Where blur is missing the glass is 94%, and with reduced transparency solid.
 const GLASS = 0.86;
 const GLASS_FILLS = ["bg", "bubble", "code-bg", "panel2", "s2", "blocked-bg", "chip-blue", "chip-yellow", "chip-red", "chip-green", "chip-purple"];
 const GLASS_FG = [["text", AA, "the name and chip text"], ["muted", AA, "host · path"], ["blue", AA, "back"], ["orange", UI, "the blocked dot and edge"], ["yellow", UI, "the stuck dot"], ["green", UI, "the list's connection dot"]];

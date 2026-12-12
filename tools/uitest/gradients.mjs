@@ -6,9 +6,10 @@
 // wash, the offline strip a soft wash, and the working and blocked dots are lit. Under each of prefers-contrast: more,
 // prefers-reduced-transparency: reduce and forced-colors: active (emulated through CDP, and checked with matchMedia so
 // the check cannot pass on a feature the browser ignored), and under Surfaces: Flat, every one of them is gone and the
-// rules are back. The top fade (pixels, at 390x844 and 844x390, light and dark): on the list, To do, Pages, Status,
-// Peers and Settings the band under the top bars is the same with every pseudo-element hidden (nothing is drawn over
-// the screen's real colours); in a phone's conversation (the floating capsules, #142) a message at rest is the same
+// rules are back. The top fade (pixels, at 390x844 and 844x390, light and dark): on Status, Peers and Settings the band
+// under the top bars is the same with every pseudo-element hidden (nothing is drawn over the screen's real colours); the
+// list, To do and Pages float their headers (#142 slices 2c, 2d), and their blur band ends above what starts them at rest;
+// in a phone's conversation (the floating capsules, #142) a message at rest is the same
 // too, and one scrolled under the capsules has the blur band over it. The top edge (same sizes and themes): on each of
 // those screens and in a conversation, WebKit's rule for iOS's status-bar blur (topEdge, below) finds a solid bar to
 // take its colour from (in a conversation, the strip as tall as the status bar, with the capsules under it, and kept with
@@ -326,17 +327,20 @@ for (const [width, height] of [[390, 844], [844, 390]]) {
           await page.goto(base + route, { waitUntil: "load" });
           if (route === "/") await page.waitForSelector("#agents .agent");
           await page.waitForTimeout(500);
-          if ((route === "/" || route === "/#/todo") && await page.evaluate(() => matchMedia("(max-width: 1099px)").matches)) {
-            // The list floats its header (#142 slice 2c, index.html "Floating chrome"): its band is meant to lie under the
-            // capsules; at rest it ends above the host picker (or whatever starts the list; To do is the list's too). Measured, as for the chat.
-            await page.evaluate(() => scrollTo(0, 0)); // To do scrolls the list to its card: at rest is the top
+          const float = { "/": ["#list", "#list > main"], "/#/todo": ["#list", "#list > main"], "/#/pages": ["#pages", "#pages .pgs-list"] }[route];
+          if (float && await page.evaluate(() => matchMedia("(max-width: 1099px)").matches)) {
+            // The list floats its header (#142 slice 2c, index.html "Floating chrome"), and so does Pages (slice 2d): the
+            // band is meant to lie under the capsules; at rest it ends above the host picker (or whatever starts the list;
+            // To do is the list's too), or above Pages' filter. Measured, as for the chat.
+            await page.evaluate(([, list]) => { scrollTo(0, 0); document.querySelector(list).scrollTop = 0; }, float); // To do scrolls the list to its card: at rest is the top
             await page.waitForTimeout(200);
-            const g = await page.evaluate(() => {
-              const h = document.querySelector("#list > header"), b = getComputedStyle(h, "::before");
-              const first = [...document.querySelector("#list > main").children].find((e) => e.getClientRects().length && e.getBoundingClientRect().height > 0);
-              return { band: h.getBoundingClientRect().top + parseFloat(b.top) + parseFloat(b.height), first: first.getBoundingClientRect().top, id: first.id };
-            });
-            if (g.band > g.first) throw new Error(`${name}: at rest the band (to ${g.band}) covers #${g.id} (at ${g.first})`);
+            const g = await page.evaluate(([root, list]) => {
+              const h = document.querySelector(root + " > header"), b = getComputedStyle(h, "::before");
+              const first = [...document.querySelector(list).children].find((e) => e.getClientRects().length && e.getBoundingClientRect().height > 0);
+              return { band: h.getBoundingClientRect().top + parseFloat(b.top) + parseFloat(b.height), first: first.getBoundingClientRect().top, id: first.id || first.className };
+            }, float);
+            if (!(g.band > 0)) throw new Error(`${name}: no band under the capsules`);
+            if (g.band > g.first) throw new Error(`${name}: at rest the band (to ${g.band}) covers ${g.id} (at ${g.first})`);
           } else {
             const y = await barBottom(page);
             if (!(await sameWithout(page, y))) throw new Error(`${name}: something is drawn over the 24 px under its top bar (y ${y})`);
@@ -357,6 +361,14 @@ for (const [width, height] of [[390, 844], [844, 390]]) {
         if (!(await capsPlain(page, "#list"))) throw new Error("list: something is drawn over the capsules (Comebye, search, New or ⋮)");
         await solidTop(page, "the list, scrolled");
         await page.screenshot({ path: `${out}/topedge-${width}x${height}-${theme}-list.png`, clip: { x: 0, y: 0, width, height: 140 } });
+        // Pages' capsules over cards scrolled under them (slice 2d), the same.
+        await page.goto(base + "/#/pages", { waitUntil: "load" });
+        await page.waitForSelector("#pages > header .fc-cap-l", { state: "visible" });
+        await page.waitForTimeout(400);
+        await page.evaluate(() => { document.querySelector("#pages .pgs-list").scrollTop = 400; });
+        await page.waitForTimeout(300);
+        if (!(await capsPlain(page, "#pages"))) throw new Error("Pages: something is drawn over the capsules (back, Pages, the count or ⋮)");
+        await solidTop(page, "Pages, scrolled");
         await chat(page);
         await page.waitForTimeout(300);
         // The phone's chat has no bar (index.html "Floating chrome"): the header is a strip as tall as the status bar,
