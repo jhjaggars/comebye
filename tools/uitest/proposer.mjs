@@ -1,7 +1,7 @@
 // To-dos link back to the agents they name (proposed_by, internal/server/proposer.go): one link per agent, the agent the item
 // waits on, else the one that proposed it; both only when they differ. The hub's ledger was written by planfix.mjs and its
-// todo.json and roles.json by this script (seed) before it started (run.sh): the planner fix-detail-menu runs on w3:p1, and
-// plan-cache (w97:p9) is gone. Through the real CLI, the planner reports (the hub files its decisions as a set, then one more
+// todo.json and roles.json by this script (seed) before it started (run.sh): the planner fix-detail-menu runs on fx3:p1, and
+// plan-cache (fx97:p9) is gone. Through the real CLI, the planner reports (the hub files its decisions as a set, then one more
 // as a single item), files an action of its own and a Page review; the coordinator files a set for the plan (nothing waits)
 // and an item that waits on the planner. Checks, at each width:
 //   - an item the planner waits on itself: one link (Waiting), which opens its session (Open session stays, as on main);
@@ -21,20 +21,20 @@ import path from "node:path";
 
 export const GONE_ID = "t9a9e000001"; // seeded: proposed by a gone agent, nothing waits
 export const GONE_WAIT_ID = "t9a9e000002"; // seeded: waits on a gone agent
-const PLANNER_NAME = "fix-detail-menu", COORD_PANE = "w4:p1";
+const PLANNER_NAME = "fix-detail-menu", COORD_PANE = "fx4:p1";
 
 if (process.argv[2] === "seed") {
   const [dir, host] = process.argv.slice(3);
   const now = new Date().toISOString();
   // An item from before proposers were recorded: only created_by_id names the agent, and the handoff link its work.
   const it = { id: GONE_ID, question: "Keep the old cache layer behind a flag?", kind: "decision", state: "open", created_at: now, updated_at: now,
-    created_by: `plan-cache (${host}/w97:p9)`, created_by_id: `${host}/w97:p9`, source: "agent",
+    created_by: `plan-cache (${host}/fx97:p9)`, created_by_id: `${host}/fx97:p9`, source: "agent",
     options: [{ label: "Keep it" }, { label: "Remove it" }], links: [{ label: "Transcript", handoff: PLANNER_GONE, kind: "transcript" }] };
   fs.mkdirSync(dir, { recursive: true });
   // An item that waits on the gone agent (its own question): Waiting links the transcript.
-  const it2 = { ...it, id: GONE_WAIT_ID, question: "Drop the cache warm-up cron?", waiting: { id: `${host}/w97:p9`, name: "plan-cache" } };
+  const it2 = { ...it, id: GONE_WAIT_ID, question: "Drop the cache warm-up cron?", waiting: { id: `${host}/fx97:p9`, name: "plan-cache" } };
   fs.writeFileSync(path.join(dir, "todo.json"), JSON.stringify({ version: 1, items: [it, it2] }));
-  // The fixture coordinator lab (w4:p1) is the coordinator: it may file an item that waits on a worker.
+  // The fixture coordinator lab (fx4:p1) is the coordinator: it may file an item that waits on a worker.
   fs.writeFileSync(path.join(dir, "roles.json"), JSON.stringify({ [`${host}/${COORD_PANE}`]: { role: "coordinator", name: "lab", at: now, main: true } }));
   console.log(`proposer fixtures: ${GONE_ID} (proposer gone) in ${dir}/todo.json`);
   process.exit(0);

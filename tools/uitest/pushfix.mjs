@@ -52,7 +52,7 @@ export function addPushRepo(dir, ledgerFile, host) {
   try { d = JSON.parse(fs.readFileSync(ledgerFile, "utf8")); } catch {}
   d.entries = (d.entries || []).filter((e) => e.id !== ENTRY);
   d.entries.push({ id: ENTRY, host, repo: proj, repo_name: "proj", branch: BRANCH, base: "main", kind: "claude", agent_name: "retry-budget",
-    agent_id: `${host}/w88:p1`, worktree: wt, brief: "fixture: a retry budget", status: "running", created_at: new Date(Date.now() - 50 * 60e3).toISOString() });
+    agent_id: `${host}/fx88:p1`, worktree: wt, brief: "fixture: a retry budget", status: "running", created_at: new Date(Date.now() - 50 * 60e3).toISOString() });
   fs.writeFileSync(ledgerFile, JSON.stringify(d));
   return { remote, proj, wt, tip: git(wt, "rev-parse", "HEAD") };
 }
