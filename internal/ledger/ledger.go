@@ -235,6 +235,9 @@ type Entry struct {
 	// (one with no GitHub login): fetched over the provisioner's ssh and
 	// pushed to origin from there, for the report of round ReportSeq.
 	PushFetch *PushFetch `json:"push_fetch,omitempty"`
+	// LastPush is the last push the user approved with a passkey (`comebye
+	// push request`): what was pushed where, and how it ended.
+	LastPush *Push `json:"last_push,omitempty"`
 	// Progress is the worker's latest progress note (`comebye report
 	// --progress`): it says what the worker is doing and is not a report,
 	// so it never finishes or lands anything.
@@ -798,6 +801,11 @@ func copyEntry(e *Entry) Entry {
 	if e.PushFetch != nil {
 		f := *e.PushFetch
 		c.PushFetch = &f
+	}
+	if e.LastPush != nil {
+		p := *e.LastPush
+		p.Lines = append([]string(nil), e.LastPush.Lines...)
+		c.LastPush = &p
 	}
 	if e.LandCheck != nil {
 		l := *e.LandCheck
@@ -1582,6 +1590,40 @@ func (s *Store) SetPushFetch(id string, f PushFetch) (Entry, bool, error) {
 	for _, e := range s.data.Entries {
 		if e.ID == id {
 			e.PushFetch = &f
+			return copyEntry(e), true, s.save()
+		}
+	}
+	return Entry{}, false, nil
+}
+
+// Push is one push the user approved with a passkey: the host ran a plain
+// `git push REMOTE TIP:refs/heads/BRANCH` once, never forced or retried.
+type Push struct {
+	At       time.Time `json:"at"`
+	Approval string    `json:"approval,omitempty"` // the passkey approval it spent
+	Host     string    `json:"host"`
+	Remote   string    `json:"remote"`
+	URL      string    `json:"url"`
+	Branch   string    `json:"branch"`
+	Tip      string    `json:"tip"`
+	OK       bool      `json:"ok"`
+	// Outcome is pushed (a new branch or a fast-forward), up_to_date,
+	// rejected (the remote moved: look again), refused (nothing ran: the
+	// URL changed, or the host would not push), timeout (the SSH agent did
+	// not sign in time, or the push ran too long) or failed.
+	Outcome string `json:"outcome"`
+	// Lines are git's last lines of output.
+	Lines []string `json:"lines,omitempty"`
+}
+
+// SetLastPush records a push on the entry. ok is false when there is no
+// such entry.
+func (s *Store) SetLastPush(id string, p Push) (Entry, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.data.Entries {
+		if e.ID == id {
+			e.LastPush = &p
 			return copyEntry(e), true, s.save()
 		}
 	}
