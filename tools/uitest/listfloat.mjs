@@ -120,6 +120,17 @@ for (const [width, height] of [[390, 844], [844, 390]]) {
 
       await check(`${tag}: the host picker, filter and tabs start under the capsules and scroll with the list, under them`, async () => {
         await openList(page);
+        // run.sh's hub has a short list, and how short depends on the scripts that ran before this one (in CI's shard it
+        // does not scroll): add rows enough to scroll, and stub setAgents so the next refresh does not put the server's back.
+        await page.evaluate(() => {
+          const a0 = state.agents[0];
+          const more = Array.from({ length: 30 }, (_, i) => ({ ...a0, id: a0.host + "/fx" + (700 + i) + ":p1", pane_id: "fx" + (700 + i) + ":p1", name: "filler-" + i }));
+          setAgents({ agents: [...state.agents, ...more] });
+          window.setAgents = () => {};
+          renderList();
+          scrollTo(0, 0);
+        });
+        await page.waitForTimeout(400);
         const why = [];
         const cap0 = await rect(page, "#list > header .l-cap-l");
         const caps = Math.max((await rect(page, "#list > header .l-cap-l")).b, (await rect(page, "#list > header .l-cap-r")).b);
