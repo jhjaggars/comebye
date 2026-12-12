@@ -19,7 +19,7 @@ const bin = process.env.COMEBYE_BIN, stateDir = process.env.COMEBYE_STATE_DIR;
 if (!bin || !stateDir) { console.error("pagefixed.mjs: set COMEBYE_BIN and COMEBYE_STATE_DIR"); process.exit(2); }
 const dark = process.env.SCHEME !== "light";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "pagefixed-ui-"));
-const env = { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "w4:p1" };
+const env = { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "fx4:p1" };
 const cli = (args) => execFileSync(bin, args, { env, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }).trim();
 const results = [];
 async function check(name, fn) {

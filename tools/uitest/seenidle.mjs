@@ -14,7 +14,7 @@ async function check(name, fn) {
   catch (e) { results.push({ name, ok: false }); console.log("FAIL " + name + "\n     " + String(e.message).split("\n").join("\n     ")); }
 }
 
-const PANE = "w1:p1"; // alpha: a Claude agent with a transcript
+const PANE = "fx1:p1"; // alpha: a Claude agent with a transcript
 for (const width of [390, 1280]) {
   const { browser, page } = await launch({ width, height: width > 500 ? 800 : 844, dark });
   const status = () => page.evaluate((pane) => { const a = state.agents.find((x) => x.pane_id === pane); return a && a.agent_status; }, PANE);

@@ -67,20 +67,24 @@ PNG and prints console errors, failed requests and the geometry of the
 selectors you ask about:
 
     shot.mjs /                                        # the agent list, 390px
-    shot.mjs agent/w3:p1 --wait '#detail' \
+    shot.mjs agent/fx3:p1 --wait '#detail' \
         --inspect '#d-more'                            # is the ⋯ menu visible?
-    shot.mjs agent/w3:p1 --width 1280 --light --out after-1280-light.png
+    shot.mjs agent/fx3:p1 --width 1280 --light --out after-1280-light.png
     shot.mjs / --click '#btn-launch' --wait '#launch'  # open a sheet
-    shot.mjs agent/w6:p1 --dom '#d-menu'                # print some DOM
+    shot.mjs agent/fx6:p1 --dom '#d-menu'                # print some DOM
 
-Routes: a path or `#/agent/<pane>` (`agent/w3:p1` for short; a peer's is
-`agent/peerbox/w21:p1`). Options: `--width N` (390, 768, 1280), `--dark` /
+Routes: a path or `#/agent/<pane>` (`agent/fx3:p1` for short; a peer's is
+`agent/peerbox/fx21:p1`). Options: `--width N` (390, 768, 1280), `--dark` /
 `--light`, `--click`, `--wait`, `--scroll SEL:PX`, `--full`, `--out`,
 `--inspect SEL` (visible/hidden and x y w h), `--dom SEL`, `--a11y SEL`;
-the header of `shot.mjs` has the full list. Fixture panes: `w1` alpha and
-`w2` bravo (the `run.sh` agents), `w3` fix-detail-menu (working worker), `w4`
-lab (coordinator), `w5` notes-home, `w6` needs-input (blocked), `w7`
-old-worker (marked), `w8` the long names (`tools/devserver/fixtures.go`).
+the header of `shot.mjs` has the full list. Fixture panes: `fx1` alpha and
+`fx2` bravo (the `run.sh` agents), `fx3` fix-detail-menu (working worker), `fx4`
+lab (coordinator), `fx5` notes-home, `fx6` needs-input (blocked), `fx7`
+old-worker (marked), `fx8` the long names (`tools/devserver/fixtures.go`).
+The fake herdr's panes are `fxN:pM`, never herdr's own `wN:pM`, so an agent
+running the harness from its own pane is never taken for one of the fixtures
+(the hub refuses user-role requests from a process started in a local agent's
+pane).
 
 Inputs must answer within a frame whatever the network does: a tap changes
 the app's own state first (optimistic), the request follows, a refusal rolls

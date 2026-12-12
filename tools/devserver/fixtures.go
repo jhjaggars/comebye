@@ -97,31 +97,31 @@ func (f *fake) addFixtures(dir, tag string) {
 		}
 	}
 	if tag != "" {
-		a := mk(tag+"-build", "w21:p1", "claude", "Claude", "idle", tag+"-build", "/srv/"+tag+"/build")
+		a := mk(tag+"-build", "fx21:p1", "claude", "Claude", "idle", tag+"-build", "/srv/"+tag+"/build")
 		chat(a, "status of the nightly?", "The nightly finished green on "+tag+".")
-		mk(tag+"-docs", "w22:p1", "codex", "Codex", "working", tag+"-docs", "/srv/"+tag+"/docs")
+		mk(tag+"-docs", "fx22:p1", "codex", "Codex", "working", tag+"-docs", "/srv/"+tag+"/docs")
 		f.addContextAgents(dir, tag)
 		return
 	}
 
 	// A worker: a linked worktree under ~/.worktrees, working.
-	w := mk("fix-detail-menu", "w3:p1", "claude", "Claude", "working", "fix the agent view menu", "/home/u/.worktrees/comebye/fix-detail-menu")
+	w := mk("fix-detail-menu", "fx3:p1", "claude", "Claude", "working", "fix the agent view menu", "/home/u/.worktrees/comebye/fix-detail-menu")
 	w.repo, w.checkout, w.linked = "comebye", w.CWD, true
 	chat(w, "Make the ⋯ menu in the agent view always visible.",
 		"I'll start by reading `web/app.js` for the detail header.\n\n- the menu button is `#btn-more`\n- it is hidden below 400px\n\n```css\n#btn-more { display: none; }\n```\n\nI'll change that rule now.")
 
 	// A coordinator (given its role by dev.sh through the API).
-	c := mk("lab", "w4:p1", "claude", "Claude", "idle", "coordinator", "/home/u/code/comebye")
+	c := mk("lab", "fx4:p1", "claude", "Claude", "idle", "coordinator", "/home/u/code/comebye")
 	c.repo, c.checkout = "comebye", c.CWD
 	chat(c, "what is outstanding?", "Two workers are running: **fix-detail-menu** and **old-worker** (finished, marked ready to remove).")
 
 	// A home agent in another repository's primary checkout.
-	h := mk("notes-home", "w5:p1", "pi", "Pi", "idle", "notes", "/home/u/code/notes")
+	h := mk("notes-home", "fx5:p1", "pi", "Pi", "idle", "notes", "/home/u/code/notes")
 	h.repo, h.checkout = "notes", h.CWD
 	h.screen = []string{"Trust project folder?", "  /home/u/code/notes", "", " ↑↓ navigate  enter select  escape/ctrl+c cancel"} // an unrecognised dialog on an idle agent
 
 	// Blocked on a dialog: the app shows the question card.
-	b := mk("needs-input", "w6:p1", "claude", "Claude", "blocked", "waiting on you", "/home/u/code/notes")
+	b := mk("needs-input", "fx6:p1", "claude", "Claude", "blocked", "waiting on you", "/home/u/code/notes")
 	b.repo, b.checkout = "notes", b.CWD
 	chat(b, "pick a cache database", "I need to pick a database for the cache layer.")
 	b.screen = dialogScreen
@@ -129,18 +129,18 @@ func (f *fake) addFixtures(dir, tag string) {
 	f.addTrustPrompt()
 
 	// Claude at its startup "trust this folder" dialog (herdr: blocked).
-	ct := mk("claude-trust", "w10:p1", "claude", "Claude", "blocked", "trust this folder", "/home/u/code/scratch")
+	ct := mk("claude-trust", "fx10:p1", "claude", "Claude", "blocked", "trust this folder", "/home/u/code/scratch")
 	ct.repo, ct.checkout = "scratch", ct.CWD
 	chat(ct, "set up the scratch repo", "Starting in /home/u/code/scratch.")
 	ct.screen = claudeTrustScreen
 
 	// Marked ready to remove (dev.sh marks it through the API).
-	m := mk("old-worker", "w7:p1", "claude", "Claude", "idle", "done", "/home/u/.worktrees/comebye/old-worker")
+	m := mk("old-worker", "fx7:p1", "claude", "Claude", "idle", "done", "/home/u/.worktrees/comebye/old-worker")
 	m.repo, m.checkout, m.linked = "comebye", m.CWD, true
 	chat(m, "finish the sweep change", "Done: merged into the branch and all tests pass.")
 
 	// Long names and a long title, which the rows must truncate.
-	l := mk("refactor-the-authentication-middleware-to-support-rotating-signing-keys", "w8:p1", "claude", "Claude", "idle",
+	l := mk("refactor-the-authentication-middleware-to-support-rotating-signing-keys", "fx8:p1", "claude", "Claude", "idle",
 		"Refactor the authentication middleware to support rotating signing keys without downtime for existing sessions",
 		"/home/u/.worktrees/some-very-long-repository-name-for-testing/feature-branch-with-a-very-long-descriptive-name")
 	l.repo, l.checkout, l.linked = "some-very-long-repository-name-for-testing", l.CWD, true
@@ -177,20 +177,20 @@ func (f *fake) addContextAgents(dir, tag string) {
 		f.record(a, "assistant", "Quite.")
 	}
 	if tag != "" { // a peer host has one, to see the chip on an agent of another host
-		ask(mk(tag+"-ctx", "w23:p1", "claude", "claude-sonnet-4-6", 124000-20000, 20000, false))
+		ask(mk(tag+"-ctx", "fx23:p1", "claude", "claude-sonnet-4-6", 124000-20000, 20000, false))
 		return
 	}
-	ask(mk("ctx-ok", "w31:p1", "claude", "claude-sonnet-4-6", 124000-20000, 20000, false))
-	ask(mk("ctx-warn", "w32:p1", "claude", "claude-opus-5-5", 830000-5000, 5000, false))
-	ask(mk("ctx-danger", "w33:p1", "claude", "claude-sonnet-4-6", 192000-1000, 1000, false))
-	ask(mk("ctx-live", "w38:p1", "claude", "claude-sonnet-4-6", 60000-20000, 20000, false))  // the test talks to this one
-	ask(mk("ctx-live2", "w39:p1", "claude", "claude-sonnet-4-6", 60000-20000, 20000, false)) // the same, for the second viewport
-	ask(mk("ctx-nowindow", "w34:p1", "claude", "claude-haiku-5-5", 40000-1000, 1000, false))
-	ask(mk("ctx-pi", "w35:p1", "pi", "m1", 64000-4000, 4000, true))
-	ask(mk("ctx-pi-long", "w40:p1", "pi", "gateway/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017", 64000-4000, 4000, true)) // a long provider path: the model chip truncates
-	none := mk("ctx-none", "w36:p1", "claude", "", 0, 0, false)
+	ask(mk("ctx-ok", "fx31:p1", "claude", "claude-sonnet-4-6", 124000-20000, 20000, false))
+	ask(mk("ctx-warn", "fx32:p1", "claude", "claude-opus-5-5", 830000-5000, 5000, false))
+	ask(mk("ctx-danger", "fx33:p1", "claude", "claude-sonnet-4-6", 192000-1000, 1000, false))
+	ask(mk("ctx-live", "fx38:p1", "claude", "claude-sonnet-4-6", 60000-20000, 20000, false))  // the test talks to this one
+	ask(mk("ctx-live2", "fx39:p1", "claude", "claude-sonnet-4-6", 60000-20000, 20000, false)) // the same, for the second viewport
+	ask(mk("ctx-nowindow", "fx34:p1", "claude", "claude-haiku-5-5", 40000-1000, 1000, false))
+	ask(mk("ctx-pi", "fx35:p1", "pi", "m1", 64000-4000, 4000, true))
+	ask(mk("ctx-pi-long", "fx40:p1", "pi", "gateway/rits/deepseek-ai/DeepSeek-V4.1-Flash-1017", 64000-4000, 4000, true)) // a long provider path: the model chip truncates
+	none := mk("ctx-none", "fx36:p1", "claude", "", 0, 0, false)
 	ask(none)
-	st := mk("ctx-compacted", "w37:p1", "claude", "claude-sonnet-4-6", 100000-1000, 1000, false)
+	st := mk("ctx-compacted", "fx37:p1", "claude", "claude-sonnet-4-6", 100000-1000, 1000, false)
 	ask(st)
 	if fh, err := os.OpenFile(st.transcript, os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
 		fh.WriteString(`{"type":"system","subtype":"compact_boundary","timestamp":"` + time.Now().UTC().Format(time.RFC3339Nano) + `","content":"Conversation compacted"}` + "\n")
@@ -222,7 +222,7 @@ var trustScreen = []string{
 // addTrustPrompt adds the Pi agent that sits at the trust prompt (status
 // idle, as herdr reports it).
 func (f *fake) addTrustPrompt() {
-	f.agents = append(f.agents, &agent{Name: "trust-prompt", PaneID: "w9:p1", Workspace: "w9", TabID: "w9:t1", Agent: "pi", Display: "Pi",
+	f.agents = append(f.agents, &agent{Name: "trust-prompt", PaneID: "fx9:p1", Workspace: "fx9", TabID: "fx9:t1", Agent: "pi", Display: "Pi",
 		Status: "idle", Title: "trust-prompt", CWD: "/home/u/.worktrees/notes/fix-gateway-creator", Ready: true,
 		repo: "notes", checkout: "/home/u/.worktrees/notes/fix-gateway-creator", linked: true,
 		trust: true, screen: trustScreen})
@@ -232,7 +232,7 @@ func (f *fake) addTrustPrompt() {
 // in recent command output matched one of its rules) while nobody is asked
 // anything: a long command runs under a spinner. comebye shows it as working.
 func (f *fake) addLongCommand() {
-	f.agents = append(f.agents, &agent{Name: "long-command", PaneID: "w8:p1", Workspace: "w8", TabID: "w8:t1", Agent: "claude", Display: "Claude",
+	f.agents = append(f.agents, &agent{Name: "long-command", PaneID: "fx8:p1", Workspace: "fx8", TabID: "fx8:t1", Agent: "claude", Display: "Claude",
 		Status: "blocked", Title: "watching a run", CWD: "/home/u/code/rollout", Ready: true,
 		repo: "notes", checkout: "/home/u/code/notes",
 		screen: []string{
@@ -254,7 +254,7 @@ func (f *fake) addLongCommand() {
 // countdown sit between the command and the question. Same screen as
 // internal/dialog/testdata/claude_autoblock.txt.
 func (f *fake) addAutoBlock() {
-	f.agents = append(f.agents, &agent{Name: "auto-block", PaneID: "w11:p1", Workspace: "w11", TabID: "w11:t1", Agent: "claude", Display: "Claude",
+	f.agents = append(f.agents, &agent{Name: "auto-block", PaneID: "fx11:p1", Workspace: "fx11", TabID: "fx11:t1", Agent: "claude", Display: "Claude",
 		Status: "blocked", Title: "clean up the live worktree", CWD: "/home/u/code/comebye", Ready: true,
 		repo: "comebye", checkout: "/home/u/code/comebye",
 		screen: strings.Split(autoBlockScreen, "\n")})
@@ -290,10 +290,10 @@ const autoBlockScreen = `    kill $(cat $T/cbpid) $(sed -n 1p $T/pids) 2>/dev/nu
 // idle that asks the user something.
 func (f *fake) addPlanAgents(dir string) {
 	for _, x := range []struct{ name, pane, status, title string }{
-		{"plan-shepherd", "w60:p1", "idle", "shepherd of the cache plan"},
-		{"cache-store", "w61:p1", "working", "the cache store"},
-		{"cache-evict", "w62:p1", "working", "eviction"},
-		{"cache-metrics", "w63:p1", "idle", "cache metrics"},
+		{"plan-shepherd", "fx60:p1", "idle", "shepherd of the cache plan"},
+		{"cache-store", "fx61:p1", "working", "the cache store"},
+		{"cache-evict", "fx62:p1", "working", "eviction"},
+		{"cache-metrics", "fx63:p1", "idle", "cache metrics"},
 	} {
 		ws := x.pane[:len(x.pane)-3]
 		cwd := "/home/u/.worktrees/comebye/" + x.name

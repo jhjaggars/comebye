@@ -1,5 +1,5 @@
 // The plan focus (#151 slice 3): the Plan tab beside a planner's chat, and #/plan/<id>. The hub's ledger was written by
-// planfix.mjs before it started (run.sh): PLAN_LIVE, whose planner is the fixture worker on w3:p1, and PLAN_GONE, whose
+// planfix.mjs before it started (run.sh): PLAN_LIVE, whose planner is the fixture worker on fx3:p1, and PLAN_GONE, whose
 // planner's agent is gone. Here the planner publishes the plan's Page with the real CLI, and each width files a decision
 // set naming the plan. Checks, at each width:
 //   - the tab shows only on a plan's agent (not on the coordinator), and D and the arrows work on it as on the others;
@@ -139,8 +139,8 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
       await until(page, () => document.getElementById("detail").classList.contains("sp-open"));
       if ((await selTab()) !== "plan") throw new Error("D reopened on " + (await selTab()));
       // The coordinator is no plan's agent: no Plan tab, and the arrows skip it.
-      await page.evaluate(() => { location.hash = "#/agent/w4%3Ap1"; });
-      await until(page, () => state.selected && state.selected.endsWith("/w4:p1"));
+      await page.evaluate(() => { location.hash = "#/agent/fx4%3Ap1"; });
+      await until(page, () => state.selected && state.selected.endsWith("/fx4:p1"));
       if (!(await page.evaluate(() => document.getElementById("detail").classList.contains("sp-open")))) await page.keyboard.press("d");
       await until(page, () => document.getElementById("detail").classList.contains("sp-open"));
       if ((await tabs()) !== "doc diff status pages settings") throw new Error("coordinator's tabs: " + (await tabs()));
@@ -191,7 +191,7 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
       await cold(listHash);
       const chip = page.locator(`#agents .agent[data-id="uitest/${PLANNER_PANE}"] .plan-chip`);
       await chip.waitFor({ state: "visible", timeout: 15000 });
-      if (await page.locator('#agents .agent[data-id="uitest/w4:p1"] .plan-chip').count()) throw new Error("a plan chip on the coordinator");
+      if (await page.locator('#agents .agent[data-id="uitest/fx4:p1"] .plan-chip').count()) throw new Error("a plan chip on the coordinator");
       await chip.scrollIntoViewIfNeeded();
       await page.locator(`#agents .agent[data-id="uitest/${PLANNER_PANE}"]`).screenshot({ path: shot("agents-chip") });
       await chip.click();

@@ -4,7 +4,7 @@
 // header: the model is the first item of the agent's menu (#d-mx-model, slimheader.mjs), checked here the same way.
 //
 //   node modelchip.mjs BASE OUT_DIR       (env: SCHEME=light|dark)
-// BASE is the hub on the fake herdr -context (see ctxchip.mjs); adds ctx-pi-long (w40:p1) with a long gateway model.
+// BASE is the hub on the fake herdr -context (see ctxchip.mjs); adds ctx-pi-long (fx40:p1) with a long gateway model.
 import { launch } from "./lib.mjs";
 
 const [base, out] = process.argv.slice(2);
@@ -15,7 +15,7 @@ async function check(name, fn) {
   try { await fn(); results.push({ name, ok: true }); console.log("ok   " + name); }
   catch (e) { results.push({ name, ok: false }); console.log("FAIL " + name + "\n     " + String(e.message).split("\n").join("\n     ")); }
 }
-const PANES = { claude: "w32:p1", long: "w40:p1", none: "w36:p1", live: "w38:p1", live2: "w39:p1" };
+const PANES = { claude: "fx32:p1", long: "fx40:p1", none: "fx36:p1", live: "fx38:p1", live2: "fx39:p1" };
 
 for (const width of [390, 1280]) {
   const { browser, page } = await launch({ width, height: width > 500 ? 800 : 844, dark });

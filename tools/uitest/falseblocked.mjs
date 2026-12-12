@@ -18,7 +18,7 @@ for (const width of [390, 1280]) {
   const { browser, page } = await launch({ width, height: width > 500 ? 800 : 844, dark });
   await check(`false blocked at ${width}px: herdr says blocked, the screen shows a running command, so it is working, with why, and not in Needs you`, async () => {
     await page.goto(base + "/", { waitUntil: "load" });
-    const sel = '#agents .agent[data-id$="w8:p1"]';
+    const sel = '#agents .agent[data-id$="fx8:p1"]';
     await page.waitForFunction((q) => { const r = document.querySelector(q); return r && r.classList.contains("working") && /^working \(running: Running/.test(r.querySelector(".why.quiet")?.textContent || ""); }, sel, { timeout: 15000 });
     if (await page.locator(".needs-sec").count()) throw new Error("a Needs you group is shown");
     if (await page.locator(sel + ".blocked").count()) throw new Error("the row is styled blocked");

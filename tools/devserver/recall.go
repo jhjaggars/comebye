@@ -168,7 +168,7 @@ func writeRecallFixture(index string) error {
 	if err != nil {
 		return err
 	}
-	links := []archive.Link{{ID: "h-fixture1", Host: "devbox", AgentID: "devbox/w3:p1", RepoName: "comebye", Branch: "fix/smoke-retry", Worktree: smokeCwd,
+	links := []archive.Link{{ID: "h-fixture1", Host: "devbox", AgentID: "devbox/fx3:p1", RepoName: "comebye", Branch: "fix/smoke-retry", Worktree: smokeCwd,
 		Brief: "Make the upgrade smoke check tolerate a server that is still restarting. Retry transient failures with backoff.", CreatedAt: base.Format(time.RFC3339),
 		Status: "finished", FinalReport: "## Summary\nThree attempts with backoff. A live restart passes on the second attempt.", ReportSource: "explicit"}}
 	ix := &archive.Index{Path: index}

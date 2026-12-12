@@ -117,7 +117,7 @@ await check("todo: Copy question and context copies the Markdown source", async 
 const MARK = "q" + Date.now();
 const SENT = "run it\n```sh\necho " + MARK + "\n```";
 await check("chat: Copy under a message copies its Markdown source (yours and the reply)", async () => {
-  await page.goto(base + "/#/agent/" + encodeURIComponent("w1:p1"), { waitUntil: "load" });
+  await page.goto(base + "/#/agent/" + encodeURIComponent("fx1:p1"), { waitUntil: "load" });
   await page.waitForSelector("#detail", { state: "visible" });
   await page.locator("#prompt-text").click();
   for (const [i, line] of SENT.split("\n").entries()) {
@@ -154,7 +154,7 @@ await check("chat: a tool call copies the command and the result", async () => {
   // A fresh load: the same URL again would not reload, and the mocked transcript is no change on the host, so no
   // transcript:<id> event would make the open chat read it.
   await page.goto("about:blank");
-  await page.goto(base + "/#/agent/" + encodeURIComponent("w1:p1"), { waitUntil: "load" });
+  await page.goto(base + "/#/agent/" + encodeURIComponent("fx1:p1"), { waitUntil: "load" });
   const card = page.locator('#chat .tr-item[data-id="tc1"]');
   await card.waitFor({ state: "attached", timeout: 8000 });
   await page.locator("#chat .tr-line").click(); // the run's line opens the list
@@ -319,7 +319,7 @@ async function screenCheck(pg, rd, sent) {
   const SCREEN = "$ go test ./...\nok  \tgithub.com/x/y\t0.4s\n\n  indented line\n";
   await pg.route(/\/output\?lines=/, (r) => r.fulfill({ json: { text: SCREEN } }));
   await pg.goto("about:blank");
-  await pg.goto(base + "/#/agent/" + encodeURIComponent("w1:p1"), { waitUntil: "load" });
+  await pg.goto(base + "/#/agent/" + encodeURIComponent("fx1:p1"), { waitUntil: "load" });
   const b = pg.locator("#btn-copy-screen");
   await b.waitFor({ state: "visible" });
   await pg.waitForFunction(() => document.querySelector("#output").textContent.includes("indented line"));

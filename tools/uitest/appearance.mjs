@@ -95,7 +95,7 @@ async function store(page, vals) {
 const clearAll = () => Object.fromEntries([...RESET_KEYS, "font"].map((k) => [k, null]));
 async function openChat(page, vals = {}) {
   await store(page, { ...clearAll(), ...vals });
-  await page.goto(base + "/#/agent/" + encodeURIComponent("w1:p1"), { waitUntil: "load" });
+  await page.goto(base + "/#/agent/" + encodeURIComponent("fx1:p1"), { waitUntil: "load" });
   await page.waitForSelector("#chat .msg.assistant .cb pre");
   await page.waitForSelector("#chat .thinking .tr-line");
   await page.waitForSelector("#chat .toolrun .tr-line");
@@ -314,7 +314,7 @@ function ordered(spec, ms, what) {
     same(await p2.evaluate(() => ["data-sp", "data-wrap"].map((a) => document.documentElement.getAttribute(a))), [null, null], "tab 2 sp, wrap");
     await p2.close();
     // The chat is the default one again: every setting's metric is what it was with nothing stored (the font stays Serif).
-    await page.goto(base + "/#/agent/" + encodeURIComponent("w1:p1"), { waitUntil: "load" });
+    await page.goto(base + "/#/agent/" + encodeURIComponent("fx1:p1"), { waitUntil: "load" });
     await page.waitForSelector("#chat .thinking .tr-line");
     const m = await measure(page, "#chat");
     for (const s of SETTINGS.filter((x) => x.key !== "font")) same(s.metric(m), s.metric(dflt[s.key]), s.key + " metric after Reset");

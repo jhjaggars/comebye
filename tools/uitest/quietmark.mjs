@@ -22,9 +22,9 @@ for (const width of [390, 1280]) {
     await page.waitForSelector("#agents .agent", { timeout: 15000 });
     // The shared fleet changes between runs: add a working worker of our own.
     const id = await page.evaluate(() => {
-      const a = { ...state.agents[0], pane_id: "w98:p1", id: (state.agents[0].host ? state.agents[0].host + "/" : "") + "w98:p1", name: "quiet-worker",
+      const a = { ...state.agents[0], pane_id: "fx98:p1", id: (state.agents[0].host ? state.agents[0].host + "/" : "") + "fx98:p1", name: "quiet-worker",
         agent_status: "working", status_since: new Date(Date.now() - 90 * 60000).toISOString(), quiet_since: new Date(Date.now() - 47 * 60000).toISOString(), background: undefined, blocked_on: undefined };
-      state.agents = [...state.agents.filter((x) => x.pane_id !== "w98:p1"), a];
+      state.agents = [...state.agents.filter((x) => x.pane_id !== "fx98:p1"), a];
       renderList();
       return agentId(a);
     });
@@ -63,7 +63,7 @@ for (const width of [390, 1280]) {
     const n = await page.evaluate(() => {
       const mk = (pane, st) => ({ ...state.agents[0], pane_id: pane, id: (state.agents[0].host ? state.agents[0].host + "/" : "") + pane, name: pane,
         agent_status: st, quiet_since: new Date(Date.now() - 47 * 60000).toISOString(), background: undefined, blocked_on: undefined });
-      state.agents = [mk("w96:p1", "working"), mk("w97:p1", "idle")];
+      state.agents = [mk("fx96:p1", "working"), mk("fx97:p1", "idle")];
       renderList();
       return document.querySelectorAll("#agents .why.stuck").length;
     });

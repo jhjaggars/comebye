@@ -16,11 +16,11 @@ async function check(name, fn) {
 }
 
 const FLEET = [
-  ["w90:p1", "calm-claude", "claude", "idle"],
-  ["w91:p1", "busy-claude", "claude", "working"],
-  ["w92:p1", "quiet-pi", "pi", "done"],
-  ["w93:p1", "codex-thing", "codex", "idle"],
-  ["w94:p1", "loopy-claude", "claude", "idle"],
+  ["fx90:p1", "calm-claude", "claude", "idle"],
+  ["fx91:p1", "busy-claude", "claude", "working"],
+  ["fx92:p1", "quiet-pi", "pi", "done"],
+  ["fx93:p1", "codex-thing", "codex", "idle"],
+  ["fx94:p1", "loopy-claude", "claude", "idle"],
 ];
 
 for (const width of [390, 1280]) {
@@ -31,9 +31,9 @@ for (const width of [390, 1280]) {
     const body = r.request().postDataJSON();
     posts.push({ url: new URL(r.request().url()).pathname, body });
     if (hold) await hold;
-    if (body.agent === "w91:p1") return r.fulfill({ status: 409, json: { code: "agent_working", message: "the agent is working; restart it when it is idle" } });
-    if (body.agent === "w94:p1" && !body.force_schedule) return r.fulfill({ status: 409, json: { code: "schedule_pending", message: "the session has a loop or wakeup scheduled, which a restart ends (force_schedule restarts anyway)" } });
-    const pi = body.agent === "w92:p1";
+    if (body.agent === "fx91:p1") return r.fulfill({ status: 409, json: { code: "agent_working", message: "the agent is working; restart it when it is idle" } });
+    if (body.agent === "fx94:p1" && !body.force_schedule) return r.fulfill({ status: 409, json: { code: "schedule_pending", message: "the session has a loop or wakeup scheduled, which a restart ends (force_schedule restarts anyway)" } });
+    const pi = body.agent === "fx92:p1";
     return r.fulfill({ json: { agent: { pane_id: body.agent }, session: "s", old_pid: 11, new_pid: 12, args: [], args_from: pi ? "session" : "recorded" } });
   });
 
@@ -90,7 +90,7 @@ for (const width of [390, 1280]) {
     await page.waitForFunction(() => /Restarted in the same pane/.test(document.querySelector("#rt-result").textContent));
     const g = await page.evaluate(() => ({ go: document.querySelector("#rt-go").textContent, cls: document.querySelector("#rt-result").className, text: document.querySelector("#rt-result").textContent }));
     if (g.go !== "Done" || !/rt-ok/.test(g.cls) || /could not be recovered/.test(g.text)) throw new Error("result " + JSON.stringify(g));
-    const p = posts.filter((x) => x.body.agent === "w90:p1");
+    const p = posts.filter((x) => x.body.agent === "fx90:p1");
     if (p.length !== 1 || !/\/api\/hosts\/[^/]+\/restart$/.test(p[0].url) || p[0].body.name !== "calm-claude") throw new Error("posts " + JSON.stringify(posts));
     await shot("restart-result");
     await page.click("#rt-go");
@@ -111,7 +111,7 @@ for (const width of [390, 1280]) {
 
   await check(`refusal at ${width}px: the plain sentence, the sheet stays open and can be closed`, async () => {
     // The menu hides the row for a working agent, so open the sheet the way a stale list would.
-    await page.evaluate(() => { const a = state.agents.find((x) => x.pane_id === "w91:p1"); a.agent_status = "idle"; openRestart(agentId(a)); });
+    await page.evaluate(() => { const a = state.agents.find((x) => x.pane_id === "fx91:p1"); a.agent_status = "idle"; openRestart(agentId(a)); });
     await page.waitForSelector("#rt:not([hidden])");
     await page.click("#rt-go");
     await page.waitForFunction(() => /restart it when it is idle/.test(document.querySelector("#rt-result").textContent));
@@ -129,7 +129,7 @@ for (const width of [390, 1280]) {
     await page.waitForFunction(() => document.querySelector("#rt-go").textContent === "Restart anyway");
     await page.click("#rt-go");
     await page.waitForFunction(() => /Restarted/.test(document.querySelector("#rt-result").textContent));
-    const p = posts.filter((x) => x.body.agent === "w94:p1");
+    const p = posts.filter((x) => x.body.agent === "fx94:p1");
     if (p.length !== 2 || p[0].body.force_schedule || p[1].body.force_schedule !== true) throw new Error("posts " + JSON.stringify(p));
     await page.click("#rt-go");
     await page.waitForSelector("#rt", { state: "hidden" });

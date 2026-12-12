@@ -18,7 +18,7 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), "todonav-ui-"));
 const results = [];
 const f = path.join(work, "nav.html");
 fs.writeFileSync(f, `<!doctype html><html><head><meta charset="utf-8"><title>Nav demo</title></head><body style="background:#ffeedd;color:#222;font:32px system-ui"><h1>Nav demo</h1></body></html>`);
-const pid = execFileSync(bin, ["publish", f, "--key", "todonav", "--title", "Nav demo"], { env: { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "w4:p1" }, encoding: "utf8" }).match(/pg_[0-9a-f]{10}/)[0];
+const pid = execFileSync(bin, ["publish", f, "--key", "todonav", "--title", "Nav demo"], { env: { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "fx4:p1" }, encoding: "utf8" }).match(/pg_[0-9a-f]{10}/)[0];
 const J = { "Content-Type": "application/json" };
 const add = async (b) => { const j = await (await fetch(base + "/api/todos", { method: "POST", headers: J, body: JSON.stringify({ no_wait: true, kind: "decision", ...b }) })).json(); if (!j.todo) throw new Error("add: " + JSON.stringify(j)); return j.todo; };
 const drop = (id) => fetch(base + `/api/todos/${id}/drop`, { method: "POST", headers: J, body: "{}" });

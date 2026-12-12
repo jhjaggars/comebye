@@ -34,7 +34,7 @@ for (const width of [390, 1280]) {
     const body = req.postDataJSON();
     posts.push({ url: new URL(req.url()).pathname, body });
     if (/\/park$/.test(req.url()) && !body.dirty && posts.dirtyOnce) return r.fulfill({ status: 409, json: { code: "dirty_worktree", message: "the worktree has 2 uncommitted file(s); parking keeps them in place. Confirm to park anyway" } });
-    if (/\/resume$/.test(req.url())) return r.fulfill({ json: { agent: { id: "uitest/w9:p1", name: "netpol-guard-impl" }, note: "n" } });
+    if (/\/resume$/.test(req.url())) return r.fulfill({ json: { agent: { id: "uitest/fx9:p1", name: "netpol-guard-impl" }, note: "n" } });
     if (/\/park$/.test(req.url())) return r.fulfill({ json: { record: rec("pk_dddddddddd", "x", "claude"), closed: "pane", scratch: "moved 1.0 MB to disk" } });
     return r.fulfill({ json: { record: {} } });
   });
@@ -109,7 +109,7 @@ for (const width of [390, 1280]) {
     await page.waitForSelector("#agents .agent[data-id]", { timeout: 15000 });
     const ids = await page.evaluate(() => {
       const mk = (pane, st, name) => ({ ...state.agents[0], pane_id: pane, id: (state.agents[0].host ? state.agents[0].host + "/" : "") + pane, name, agent: "claude", agent_status: st, background: undefined, blocked_on: undefined });
-      const a = mk("w91:p1", "idle", "park-me"), b = mk("w92:p1", "working", "busy-one");
+      const a = mk("fx91:p1", "idle", "park-me"), b = mk("fx92:p1", "working", "busy-one");
       window.setAgents = () => {}; // the app's next refresh would put the server's agents back (a goto drops this)
       state.agents = [a, b]; renderList();
       return [agentId(a), agentId(b)];
@@ -123,7 +123,7 @@ for (const width of [390, 1280]) {
     await page.click("#row-park");
     await page.waitForFunction(() => /Parked park-me/.test(document.querySelector("#toast").textContent), null, { timeout: 5000 });
     const p = posts.filter((x) => x.url.endsWith("/park"));
-    if (p.length !== 2 || p[0].body.dirty || p[1].body.dirty !== true || p[0].body.agent !== "w91:p1" || p[0].body.name !== "park-me") throw new Error("park posts " + JSON.stringify(p));
+    if (p.length !== 2 || p[0].body.dirty || p[1].body.dirty !== true || p[0].body.agent !== "fx91:p1" || p[0].body.name !== "park-me") throw new Error("park posts " + JSON.stringify(p));
     posts.dirtyOnce = false;
   });
   await check(`suggest at ${width}px: a "can park" chip, a banner, and one tap parks the listed agents`, async () => {
@@ -133,7 +133,7 @@ for (const width of [390, 1280]) {
       const mk = (pane, name, hint) => ({ ...state.agents[0], pane_id: pane, id: (state.agents[0].host ? state.agents[0].host + "/" : "") + pane, name, agent: "claude", agent_status: "idle",
         background: undefined, blocked_on: undefined, park_hint: hint ? { since: new Date(Date.now() - 30 * 3600e3).toISOString() } : undefined });
       window.setAgents = () => {}; // as above
-      state.agents = [mk("w81:p1", "idle-a", true), mk("w82:p1", "idle-b", true), mk("w83:p1", "fresh-c", false)];
+      state.agents = [mk("fx81:p1", "idle-a", true), mk("fx82:p1", "idle-b", true), mk("fx83:p1", "fresh-c", false)];
       renderList();
     });
     const g = await page.evaluate(() => ({ chips: [...document.querySelectorAll("#agents .can-park")].length, banner: document.querySelector("#park-banner")?.textContent.trim(),
@@ -160,7 +160,7 @@ for (const width of [390, 1280]) {
     await p2.route(/\/api\/ledger$/, (r) => r.fulfill({ json: { plans: [], entries: [], marks: [], roles: {} } }));
     await p2.route(/\/api\/parked\/all$/, (r) => r.fulfill({ json: { hosts: HOSTS } }));
     await p2.route(/\/api\/todos$/, (r) => r.fulfill({ json: { open: 1, answered: 0, todos: [{ id: "t4f1a000001", kind: "decision", question: "Should the guard also cover egress rules?", state: "open",
-      context: "", agent_name: "netpol-guard-impl", created_at: ago(3), waiting: { id: "uitest/w5:p1", name: "netpol-guard-impl", parked: true, park_id: "pk_aaaaaaaaaa" } }] } }));
+      context: "", agent_name: "netpol-guard-impl", created_at: ago(3), waiting: { id: "uitest/fx5:p1", name: "netpol-guard-impl", parked: true, park_id: "pk_aaaaaaaaaa" } }] } }));
     await p2.goto(base + "/#/todo", { waitUntil: "load" });
     await p2.waitForSelector(".td-row", { state: "attached", timeout: 15000 });
     await p2.locator(".td-row:visible").first().click();

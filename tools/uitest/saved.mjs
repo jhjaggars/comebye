@@ -96,7 +96,7 @@ async function phase(width) {
     try {
       // The fixture hub has no Pages: its list answers one page here (the list only is saved, never a body).
       const at = new Date(Date.now() - 3600000).toISOString();
-      const pagesList = { pages: [{ id: "pg_5a7ed0c0de", title: "Saved list check", kind: "markdown", by: "saved.mjs", agent: "uitest/w1:p1", host: "uitest", created_at: at, updated_at: at, version: 1, size: 120, versions: [{ version: 1, size: 120, created_at: at }] }] };
+      const pagesList = { pages: [{ id: "pg_5a7ed0c0de", title: "Saved list check", kind: "markdown", by: "saved.mjs", agent: "uitest/fx1:p1", host: "uitest", created_at: at, updated_at: at, version: 1, size: 120, versions: [{ version: 1, size: 120, created_at: at }] }] };
       await page.route(/\/api\/pages$/, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(pagesList) }));
       await page.goto(base + "/");
       await page.waitForFunction(() => typeof agentsSrc !== "undefined" && agentsSrc.at > 0);
@@ -217,7 +217,7 @@ async function phase(width) {
       // Reload: the app reads the filled store; its next write must bring it under 2 MB. The agents answer is 3 MB.
       const big = await page.evaluate(() => fetch("/api/agents").then((r) => r.json()));
       const a0 = big.agents[0];
-      big.agents = Array.from({ length: 1500 }, (_, i) => ({ ...a0, id: a0.host + "/w" + (900 + i) + ":p1", pane_id: "w" + (900 + i) + ":p1", name: "big-" + i, cwd: "/home/u/" + "d".repeat(1900) }));
+      big.agents = Array.from({ length: 1500 }, (_, i) => ({ ...a0, id: a0.host + "/fx" + (900 + i) + ":p1", pane_id: "fx" + (900 + i) + ":p1", name: "big-" + i, cwd: "/home/u/" + "d".repeat(1900) }));
       const bigJson = JSON.stringify(big);
       if (bigJson.length < 3e6) throw new Error("the big answer is only " + bigJson.length);
       await page.route(/\/api\/events/, () => {}); // never answered: the list comes from /api/agents alone

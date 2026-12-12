@@ -27,11 +27,11 @@ const SETUP = () => {
     return [a, { id: "h-" + pane, agent_id: agentId(a), status: "running", created_at: ago(300), ...entry }];
   };
   const rows = [
-    mk("w91:p1", "note-fresh", { progress: { text: "Writing the Go tests for the CLI; next the web checks.", at: ago(12) } }),
-    mk("w92:p1", "note-old", { progress: { text: "Plan done, starting on the server side.", at: ago(200) } }),
-    mk("w93:p1", "note-none", {}),
+    mk("fx91:p1", "note-fresh", { progress: { text: "Writing the Go tests for the CLI; next the web checks.", at: ago(12) } }),
+    mk("fx92:p1", "note-old", { progress: { text: "Plan done, starting on the server side.", at: ago(200) } }),
+    mk("fx93:p1", "note-none", {}),
   ];
-  state.agents = [...state.agents.filter((x) => !/^w9[123]:p1$/.test(x.pane_id)), ...rows.map((r) => r[0])];
+  state.agents = [...state.agents.filter((x) => !/^fx9[123]:p1$/.test(x.pane_id)), ...rows.map((r) => r[0])];
   ledger.on = true;
   const put = () => {
     for (const [a, e] of rows) ledger.byAgent.set(agentId(a), e);
@@ -78,7 +78,7 @@ for (const width of [390, 1280]) {
   });
   await check(`notes at ${width}px: a note over 2 h old is muted, and the worker shows "no update"`, async () => {
     const g = await page.evaluate((q) => {
-      const n = document.querySelector(q + " .pnote"), f = document.querySelector(q.replace(/w92/, "w91") + " .pnote .pn-t");
+      const n = document.querySelector(q + " .pnote"), f = document.querySelector(q.replace(/fx92/, "fx91") + " .pnote .pn-t");
       return { old: n.classList.contains("old"), color: getComputedStyle(n.querySelector(".pn-t")).color, fresh: getComputedStyle(f).color, nou: !!n.querySelector(".nou"), text: n.textContent };
     }, row(1));
     if (!g.old || g.color === g.fresh || !g.nou || !/3h ago/.test(g.text)) throw new Error(JSON.stringify(g));
@@ -97,7 +97,7 @@ for (const width of [390, 1280]) {
   await check(`notes at ${width}px: the opened agent's header shows the note`, async () => {
     // A real agent of the fixture fleet (the fake ones have no pane to open), given a ledger entry.
     const id = await page.evaluate(() => {
-      const a = state.agents.find((x) => !/^w9[123]:p1$/.test(x.pane_id));
+      const a = state.agents.find((x) => !/^fx9[123]:p1$/.test(x.pane_id));
       a.agent_status = "working";
       ledger.byAgent.set(agentId(a), { id: "h-real", agent_id: agentId(a), status: "running", created_at: new Date(Date.now() - 300 * 60000).toISOString(),
         progress: { text: "Writing the Go tests for the CLI; next the web checks.", at: new Date(Date.now() - 12 * 60000).toISOString() } });

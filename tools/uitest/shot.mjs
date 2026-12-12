@@ -6,7 +6,7 @@
 //   node tools/uitest/shot.mjs ROUTE [options]
 //
 // ROUTE is a full URL, or a path/hash against the dev server (the URL that
-// `dev.sh url` prints): "/", "#/agent/w3:p1", "agent/w3:p1" (shorthand for
+// `dev.sh url` prints): "/", "#/agent/fx3:p1", "agent/fx3:p1" (shorthand for
 // the hash). Open the launch sheet with --click '#btn-launch'.
 //
 //   --width N            viewport width: 390 (phone, default), 768, 1280...

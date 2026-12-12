@@ -15,7 +15,7 @@ async function check(name, fn) {
   try { await fn(); results.push({ name, ok: true }); console.log("ok   " + name); }
   catch (e) { results.push({ name, ok: false }); console.log("FAIL " + name + "\n     " + String(e.message).split("\n").join("\n     ")); }
 }
-const PANES = { ok: "w31:p1", warn: "w32:p1", danger: "w33:p1", nowindow: "w34:p1", none: "w36:p1", live: "w38:p1" };
+const PANES = { ok: "fx31:p1", warn: "fx32:p1", danger: "fx33:p1", nowindow: "fx34:p1", none: "fx36:p1", live: "fx38:p1" };
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
 const SIZES = [
   { name: "portrait", w: 390, h: 844, phone: true },

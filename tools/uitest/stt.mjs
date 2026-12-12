@@ -66,7 +66,7 @@ const text = async (loc) => (await loc.innerText()).replace(/\s+/g, " ").trim();
 const promptText = (page) => page.evaluate(() => document.getElementById("prompt-text").innerText.replace(/ /g, " ").trim());
 
 async function openAlpha(page, base) {
-  await page.goto(base + "/#/agent/" + encodeURIComponent("w1:p1"), { waitUntil: "load" });
+  await page.goto(base + "/#/agent/" + encodeURIComponent("fx1:p1"), { waitUntil: "load" });
   await page.waitForSelector("#detail", { state: "visible" });
   await page.waitForSelector("#prompt-text", { state: "visible" });
 }

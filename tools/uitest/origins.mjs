@@ -36,7 +36,7 @@ for (const width of [390, 1280]) {
   await page.setViewportSize({ width, height: width > 500 ? 800 : 844 });
   await check(`origin labels at ${width}px: user bubbles, hub lines with a chip, an agent chip, a spoofed prefix stays a bubble`, async () => {
     await page.goto("about:blank");
-    await page.goto(base + "/#/agent/" + encodeURIComponent("w1:p1"), { waitUntil: "load" });
+    await page.goto(base + "/#/agent/" + encodeURIComponent("fx1:p1"), { waitUntil: "load" });
     await page.waitForSelector("#chat .msg.sys");
     const g = await page.evaluate(() => {
       const chat = document.getElementById("chat");

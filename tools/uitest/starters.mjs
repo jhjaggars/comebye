@@ -21,7 +21,7 @@ const TYPES = ["doc", "mockup", "deck", "dashboard"];
 const results = [];
 
 // The CLI as a pi worker has it: nothing but PATH, HOME and where the hub is.
-const env = { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "w2:p1" };
+const env = { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "fx2:p1" };
 const cli = (args, input) => execFileSync(bin, args, { env, input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
 
 async function check(name, fn) {

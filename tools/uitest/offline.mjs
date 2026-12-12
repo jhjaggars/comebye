@@ -79,12 +79,12 @@ async function phase(width) {
     const { browser, page } = await open();
     try {
       await hold(page);
-      await page.goto(base + "/#/agent/uitest/w9:p1");
-      await page.waitForFunction(() => /Opening w9:p1/.test(document.querySelector("#agents")?.innerText || ""), null, { timeout: 5000 }).catch(() => {});
+      await page.goto(base + "/#/agent/uitest/fx9:p1");
+      await page.waitForFunction(() => /Opening fx9:p1/.test(document.querySelector("#agents")?.innerText || ""), null, { timeout: 5000 }).catch(() => {});
       await page.clock.fastForward(1500);
       const t = await textOf(page, "#agents");
       if (/No agents running/.test(t)) throw new Error("empty list shown");
-      if (!/Opening w9:p1/.test(t)) throw new Error("no 'Opening w9:p1…': " + JSON.stringify(t));
+      if (!/Opening fx9:p1/.test(t)) throw new Error("no 'Opening fx9:p1…': " + JSON.stringify(t));
     } finally { await browser.close(); }
   });
 

@@ -30,8 +30,8 @@ const dark = process.env.SCHEME !== "light";
 const tag0 = dark ? "dark" : "light";
 const wt = path.join(home, ".worktrees", "proj", "feat");
 const live = (await (await fetch(base + "/api/agents")).json()).agents.filter((a) => a.pane_id);
-const A = live.find((a) => a.pane_id === "w7:p1"), B = live.find((a) => a.pane_id !== "w7:p1");
-if (!A || !B) { console.error("settingssplit.mjs: the server needs the \"panel\" agent (w7:p1) and another"); process.exit(2); }
+const A = live.find((a) => a.pane_id === "fx7:p1"), B = live.find((a) => a.pane_id !== "fx7:p1");
+if (!A || !B) { console.error("settingssplit.mjs: the server needs the \"panel\" agent (fx7:p1) and another"); process.exit(2); }
 const route = (a) => "#/agent/" + a.pane_id;
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "settingssplit-ui-"));

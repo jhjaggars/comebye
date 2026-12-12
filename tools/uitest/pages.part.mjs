@@ -29,7 +29,7 @@ const results = [];
 const log = [];
 
 // The CLI as a pi worker has it: nothing but PATH, HOME and where the hub is.
-function publish(args, input, pane = "w2:p1", more = {}) {
+function publish(args, input, pane = "fx2:p1", more = {}) {
   const env = { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: pane, ...more };
   return execFileSync(bin, ["publish", ...args], { env, input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }).trim();
 }
@@ -127,11 +127,11 @@ async function until(fr, fn, arg, ms = 8000) {
 await check("publish: the CLI alone prints a link, lists, shows, updates in place", async () => {
   pages.secret = idOf(publish([file("secret.md", "# Quarterly numbers\n\nsecret-marker-4711"), "--handoff", "h-report"]));
   // stdin and a key, the way a script without a file does it
-  pages.md = idOf(publish(["-", "--key", "failover", "--title", "Failover test"], mdSource, "w1:p1"));
+  pages.md = idOf(publish(["-", "--key", "failover", "--title", "Failover test"], mdSource, "fx1:p1"));
   pages.chart = idOf(publish([file("latency.html", chartHtml)]));
-  const again = publish(["-", "--key", "failover"], mdSource.replace("3 of 3", "3 of 3 (rerun)"), "w1:p1");
+  const again = publish(["-", "--key", "failover"], mdSource.replace("3 of 3", "3 of 3 (rerun)"), "fx1:p1");
   if (idOf(again) !== pages.md) throw new Error("same key made another page: " + again);
-  const list = execFileSync(bin, ["pages", "list"], { env: { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "w2:p1" }, encoding: "utf8" });
+  const list = execFileSync(bin, ["pages", "list"], { env: { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "fx2:p1" }, encoding: "utf8" });
   for (const id of [pages.secret, pages.md, pages.chart]) if (!list.includes(id)) throw new Error("not listed: " + id + "\n" + list);
   if (!/Latency by hour/.test(list) || !/Failover test/.test(list)) throw new Error("titles missing:\n" + list);
   const probeFile = file("probe.html", probePage(base, pages.secret, "frame"));
@@ -315,7 +315,7 @@ await check("images: publish inlines a page's local images, and the frame shows 
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Shots</title><style>.bg{width:20px;height:20px;background:url(img/shot.png)}</style></head><body>
 <img id="a" src="img/shot.png" alt="a"><img id="b" srcset="img/shot.png 1x, img/shot.png 2x" alt="b"><div id="c" class="bg"></div><img id="d" src="img/missing.png" alt="d"></body></html>`;
   const f = file("shots.html", html);
-  const out2 = execFileSync(bin, ["publish", f], { env: { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "w2:p1" }, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+  const out2 = execFileSync(bin, ["publish", f], { env: { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "fx2:p1" }, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
   pages.shots = idOf(out2);
   const body = await (await fetch(base + "/api/pages/" + pages.shots + "?body=1")).text().catch(() => "");
   await page.goto(base + `/#/pages/${pages.shots}`, { waitUntil: "load" });
@@ -530,7 +530,7 @@ await check("screens: the list and an open page at 1280 and 390", async () => {
   if (await page.locator("#pgs-infopop").isVisible()) throw new Error("the info popover opened by itself");
   await page.locator("#pgs-infob").click();
   const prov = await page.locator("#pgs-infopop").innerText();
-  if (!/Published by .*w2:p1/.test(prov) || !/sandbox/.test(prov)) throw new Error("provenance: " + prov);
+  if (!/Published by .*fx2:p1/.test(prov) || !/sandbox/.test(prov)) throw new Error("provenance: " + prov);
   await page.keyboard.press("Escape");
   if (await page.locator("#pgs-infopop").isVisible()) throw new Error("Escape did not close the info popover");
   await shot("pages-open-1280");
@@ -718,7 +718,7 @@ await check("gallery: grid and list, chips, sort, and the new/updated dot", asyn
   if (titles.join("|") !== sorted.join("|")) throw new Error("title sort: " + titles.join("|"));
   await page.locator("#pgs-sort").selectOption("updated");
   // The dot: a page published after the first look is "new" until it is opened; a republish is "updated".
-  publish(["-", "--key", "dotprobe", "--title", "Dot probe"], "# Dot probe\n\nfirst\n", "w1:p1");
+  publish(["-", "--key", "dotprobe", "--title", "Dot probe"], "# Dot probe\n\nfirst\n", "fx1:p1");
   await page.reload({ waitUntil: "load" });
   const card = () => page.locator(".pgs-card", { hasText: "Dot probe" });
   await card().waitFor({ timeout: 8000 });
@@ -735,7 +735,7 @@ await check("gallery: grid and list, chips, sort, and the new/updated dot", asyn
   await page.locator("#pgs-vback").click();
   await page.waitForSelector("#pages:not(.in-page) .pgs-card");
   if (await card().locator(".pgs-dot").count()) throw new Error("dot stays after the page was opened");
-  publish(["-", "--key", "dotprobe", "--title", "Dot probe"], "# Dot probe\n\nsecond\n", "w1:p1");
+  publish(["-", "--key", "dotprobe", "--title", "Dot probe"], "# Dot probe\n\nsecond\n", "fx1:p1");
   await page.reload({ waitUntil: "load" });
   await card().waitFor({ timeout: 8000 });
   if ((await card().locator(".pgs-dot").innerText().catch(() => "")) !== "updated") throw new Error("no updated dot after a republish");
@@ -776,7 +776,7 @@ await check("pages: an empty gallery says so, with the command as a copy button,
 
 await check("previews: a card shows its page's skeleton, escaped, per version, fetched by version", async () => {
   const doc = (lead) => `<!doctype html><title>Preview probe</title><body><h1>Preview probe</h1><p>${lead}</p><h2>Heading one</h2><h2>Heading two</h2><table></table><script>document.title="X"</script>`;
-  publish(["-", "--key", "pvprobe", "--title", "Preview probe"], doc("First paragraph quotes &lt;img src=x onerror=window.__pv=1&gt; as text, and is long enough to lead."), "w1:p1");
+  publish(["-", "--key", "pvprobe", "--title", "Preview probe"], doc("First paragraph quotes &lt;img src=x onerror=window.__pv=1&gt; as text, and is long enough to lead."), "fx1:p1");
   const reqs = [];
   const onReq = (r) => { if (/\/preview\?/.test(r.url())) reqs.push(r.url()); };
   page.on("request", onReq);
@@ -793,7 +793,7 @@ await check("previews: a card shows its page's skeleton, escaped, per version, f
   if (!reqs.length || reqs.some((u) => !/[?]v=\d+$/.test(u))) throw new Error("preview requests are not by version: " + reqs.join(" "));
   await shot("pages-previews-1280");
   // A republish is a new version with its own preview.
-  publish(["-", "--key", "pvprobe", "--title", "Preview probe"], doc("The second version leads with different words that are long enough to read."), "w1:p1");
+  publish(["-", "--key", "pvprobe", "--title", "Preview probe"], doc("The second version leads with different words that are long enough to read."), "fx1:p1");
   await page.reload({ waitUntil: "load" });
   await card().locator(".pgs-lead", { hasText: "second version" }).waitFor({ timeout: 8000 });
   if (!reqs.some((u) => /[?]v=2$/.test(u))) throw new Error("no request for v2: " + reqs.join(" "));
@@ -814,8 +814,8 @@ await check("previews: a card shows its page's skeleton, escaped, per version, f
 
 await check("thumbnails: Chrome's pictures of new pages, for the current theme; the skeleton for a page without one", async () => {
   const body = (n) => `<!doctype html><title>Thumb probe ${n}</title><style>body{background:#ffeedd;color:#222;font:40px system-ui;margin:40px}@media(prefers-color-scheme:dark){body{background:#101820;color:#eee}}</style><h1>Thumb probe ${n}</h1><p>A picture of this page is the card.</p>`;
-  const withPic = idOf(publish(["-", "--key", "tp-pic", "--title", "Thumb probe pic"], body("pic"), "w1:p1"));
-  const noPic = idOf(publish(["-", "--key", "tp-none", "--title", "Thumb probe none"], body("none"), "w1:p1", { COMEBYE_NO_THUMBNAILS: "1" }));
+  const withPic = idOf(publish(["-", "--key", "tp-pic", "--title", "Thumb probe pic"], body("pic"), "fx1:p1"));
+  const noPic = idOf(publish(["-", "--key", "tp-none", "--title", "Thumb probe none"], body("none"), "fx1:p1", { COMEBYE_NO_THUMBNAILS: "1" }));
   const info = async (id) => (await (await fetch(base + "/api/pages/" + id)).json()).page;
   const th = (await info(withPic)).versions.at(-1).thumbs;
   if (!th || th.join() !== "light,dark") throw new Error("the hub has no thumbnails for a page published with Chrome: " + JSON.stringify(th));
@@ -867,7 +867,7 @@ await check("thumbnails: a page whose scripts and fonts never load still gets it
   // and no picture was stored: only cdnjs is reachable from the render now, the rest fails at once.
   const slow = `<!doctype html><title>Dead hosts</title><script src="http://10.255.255.1/a.js"></script><script src="http://192.0.2.1/b.js"></script><link rel=stylesheet href="https://fonts.googleapis.com/css2?family=Inter"><body style="background:#ffeedd;color:#222;font:40px system-ui;margin:40px"><h1>Dead hosts</h1><p>Still has a card picture.</p>`;
   const t0 = Date.now();
-  const id = idOf(publish(["-", "--key", "tp-dead", "--title", "Thumb probe dead hosts"], slow, "w1:p1"));
+  const id = idOf(publish(["-", "--key", "tp-dead", "--title", "Thumb probe dead hosts"], slow, "fx1:p1"));
   const took = Date.now() - t0;
   const th = (await (await fetch(base + "/api/pages/" + id)).json()).page.versions.at(-1).thumbs;
   if (!th || th.join() !== "light,dark") throw new Error("no thumbnails for a page with dead hosts: " + JSON.stringify(th));
@@ -879,7 +879,7 @@ await check("thumbnails: a page whose scripts and fonts never load still gets it
     await d.page.waitForFunction((id) => { const i = document.querySelector(`.pgs-card[data-id="${id}"] img.pgs-img`); return i && i.complete && i.naturalWidth === 400; }, id, { timeout: 8000 });
   } finally { await d.browser.close(); }
   // A Chrome that cannot run: the page is published and the publisher is told, in one line.
-  const r = spawnSync(bin, ["publish", "-", "--key", "tp-nochrome", "--title", "Thumb probe no chrome"], { env: { PATH: "/usr/bin:/bin", COMEBYE_CHROME: "/nonexistent/chrome", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "w1:p1" }, input: slow, encoding: "utf8" });
+  const r = spawnSync(bin, ["publish", "-", "--key", "tp-nochrome", "--title", "Thumb probe no chrome"], { env: { PATH: "/usr/bin:/bin", COMEBYE_CHROME: "/nonexistent/chrome", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "fx1:p1" }, input: slow, encoding: "utf8" });
   const lines = r.stderr.split("\n").filter((l) => /thumbnail/i.test(l));
   if (r.status !== 0 || lines.length !== 1 || !/^No gallery thumbnail: .*no such file/.test(lines[0])) throw new Error("publish with a broken Chrome: " + r.status + " " + r.stderr);
 });

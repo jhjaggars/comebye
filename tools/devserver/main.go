@@ -82,8 +82,8 @@ func main() {
 	falseBlocked := flag.Bool("false-blocked", false, "add a Claude agent that herdr reports as blocked while its screen shows a running command and no dialog")
 	autoBlock := flag.Bool("autoblock", false, "add a Claude agent blocked on an auto-mode permission prompt with the \"will automatically block this request\" warning")
 	trust := flag.Bool("trust-prompt", false, "add a Pi agent that herdr reports as idle while its screen shows the \"Trust project folder?\" prompt (any Enter answers it)")
-	planAgents := flag.Bool("plan-agents", false, "add the panes of a building plan (#151): its shepherd (w60:p1) and three members (w61..w63), for planfix.mjs's plan")
-	panelDir := flag.String("panel-dir", "", "add an agent \"panel\" (w7:p1) working in this git worktree, for the side-panel checks")
+	planAgents := flag.Bool("plan-agents", false, "add the panes of a building plan (#151): its shepherd (fx60:p1) and three members (fx61..fx63), for planfix.mjs's plan")
+	panelDir := flag.String("panel-dir", "", "add an agent \"panel\" (fx7:p1) working in this git worktree, for the side-panel checks")
 	piDirs := flag.String("pi-dir", "", "comma-separated git worktrees: add an idle pi agent (pi-a, pi-b, ...) working in each, with a session file, for park/resume checks (workspace.close, workspace.create and agent.start work)")
 	recallFixture := flag.String("recall-fixture", "", "write a synthetic transcript index to this file and exit")
 	flag.Parse()
@@ -109,11 +109,11 @@ func main() {
 		log.Fatal(err)
 	}
 	f.agents = []*agent{
-		{Name: "alpha", PaneID: "w1:p1", Workspace: "w1", TabID: "w1:t1", Agent: "claude", Display: "Claude",
+		{Name: "alpha", PaneID: "fx1:p1", Workspace: "fx1", TabID: "fx1:t1", Agent: "claude", Display: "Claude",
 			Status: "idle", Title: "alpha", CWD: "/tmp/alpha", Ready: true, transcript: alphaFile,
 			Session: map[string]string{"source": "fake", "agent": "claude", "kind": "path", "value": alphaFile},
 			screen:  []string{"alpha ready"}},
-		{Name: "bravo", PaneID: "w2:p1", Workspace: "w2", TabID: "w2:t1", Agent: "codex", Display: "Codex",
+		{Name: "bravo", PaneID: "fx2:p1", Workspace: "fx2", TabID: "fx2:t1", Agent: "codex", Display: "Codex",
 			Status: "idle", Title: "bravo", CWD: "/tmp/bravo", Ready: true,
 			screen: []string{"bravo ready"}},
 	}
@@ -132,7 +132,7 @@ func main() {
 		f.addPlanAgents(*dir)
 	}
 	if *panelDir != "" {
-		f.agents = append(f.agents, &agent{Name: "panel", PaneID: "w7:p1", Workspace: "w7", TabID: "w7:t1", Agent: "claude", Display: "Claude",
+		f.agents = append(f.agents, &agent{Name: "panel", PaneID: "fx7:p1", Workspace: "fx7", TabID: "fx7:t1", Agent: "claude", Display: "Claude",
 			Status: "idle", Title: "panel", CWD: *panelDir, Ready: true, repo: "proj", checkout: *panelDir, linked: true,
 			screen: []string{"panel ready"}})
 	}
@@ -145,7 +145,7 @@ func main() {
 		if err := os.WriteFile(sess, []byte("{}\n"), 0o644); err != nil {
 			log.Fatal(err)
 		}
-		ws := fmt.Sprintf("w%d", 20+i)
+		ws := fmt.Sprintf("fx%d", 20+i)
 		f.agents = append(f.agents, &agent{Name: n, PaneID: ws + ":p1", Workspace: ws, TabID: ws + ":t1", Agent: "pi", Display: "Pi",
 			Status: "idle", Title: n, CWD: d, Ready: true, repo: "proj", checkout: d, linked: true,
 			Session: map[string]string{"source": "fake", "agent": "pi", "kind": "path", "value": sess},
@@ -291,7 +291,7 @@ func (f *fake) answer(method string, p map[string]any) (any, *rpcErr) {
 			return nil, &rpcErr{"worktree_failed", strings.TrimSpace(string(out))}
 		}
 		f.wsN++
-		ws := fmt.Sprintf("w%d", 40+f.wsN)
+		ws := fmt.Sprintf("fx%d", 40+f.wsN)
 		f.pending = map[string]string{ws + ":p1": path}
 		return map[string]any{"type": "worktree_created",
 			"workspace": map[string]any{"workspace_id": ws, "label": p["label"]},
@@ -299,7 +299,7 @@ func (f *fake) answer(method string, p map[string]any) (any, *rpcErr) {
 			"worktree":  map[string]any{"path": path, "branch": branch}}, nil
 	case "workspace.create":
 		f.wsN++
-		ws := fmt.Sprintf("w%d", 40+f.wsN)
+		ws := fmt.Sprintf("fx%d", 40+f.wsN)
 		f.pending = map[string]string{ws + ":p1": fmt.Sprint(p["cwd"])}
 		return map[string]any{"type": "workspace_created",
 			"workspace": map[string]any{"workspace_id": ws, "number": 40 + f.wsN, "label": p["label"], "focused": false, "pane_count": 1, "tab_count": 1, "active_tab_id": ws + ":t1", "agent_status": "unknown"},

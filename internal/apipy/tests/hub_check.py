@@ -18,8 +18,8 @@ class Hub(unittest.TestCase):
     def test_agents(self):
         names = {a.name for a in cb.agents()}
         self.assertIn("alpha", names)
-        self.assertEqual(cb.agent("alpha").id, "devbox/w1:p1")
-        self.assertEqual(cb.agent("devbox/w1:p1").name, "alpha")
+        self.assertEqual(cb.agent("alpha").id, "devbox/fx1:p1")
+        self.assertEqual(cb.agent("devbox/fx1:p1").name, "alpha")
         self.assertEqual([h.name for h in cb.hosts()], ["devbox"])
         with self.assertRaises(cb.NotFound):
             cb.agent("nobody")
@@ -58,7 +58,7 @@ class Hub(unittest.TestCase):
     def test_queue(self):
         q = cb.queue()
         self.assertEqual([(p.name, p.text) for p in q], [("needs-input", "please check the flaky test")])
-        self.assertEqual(cb.queue(agent="devbox/w1:p1"), [])
+        self.assertEqual(cb.queue(agent="devbox/fx1:p1"), [])
 
     def test_pages(self):
         p = [p for p in cb.pages() if p.title == "API demo page"]

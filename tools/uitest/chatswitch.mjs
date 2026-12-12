@@ -2,7 +2,7 @@
 // switches to the chat by itself. A raw terminal chosen by hand stays until "Show chat".
 //
 //   node chatswitch.mjs BASE OUT_DIR       (env: SCHEME)
-// The transcript route of the terminal-only agent (bravo, w2:p1) is mocked: 404, then 200.
+// The transcript route of the terminal-only agent (bravo, fx2:p1) is mocked: 404, then 200.
 // The switch is the header's button on desktop; below 1100px it is the agent menu's first action (#d-mx-term).
 import { launch } from "./lib.mjs";
 
@@ -17,13 +17,13 @@ const MSGS = { messages: [{ id: "m1", kind: "user", text: "hello there" }, { id:
 for (const width of [390, 1280]) {
   const { browser, page } = await launch({ width, height: width > 500 ? 800 : 844, dark });
   let transcriptUp = false, hits = 0;
-  await page.route(/\/api\/agents\/w2(:|%3A)p1\/transcript/, (r) => {
+  await page.route(/\/api\/agents\/fx2(:|%3A)p1\/transcript/, (r) => {
     hits++;
     if (!transcriptUp) return r.fulfill({ status: 404, json: { code: "no_session", message: "no session" } });
     return r.fulfill({ json: MSGS });
   });
   const open = async () => {
-    await page.goto(base + "/#/agent/" + encodeURIComponent("w2:p1"), { waitUntil: "load" });
+    await page.goto(base + "/#/agent/" + encodeURIComponent("fx2:p1"), { waitUntil: "load" });
     await page.waitForSelector("#detail", { state: "visible" });
   };
   const vis = (sel) => page.evaluate((s) => { const e = document.querySelector(s); return !!e && getComputedStyle(e).display !== "none" && !e.hidden; }, sel);

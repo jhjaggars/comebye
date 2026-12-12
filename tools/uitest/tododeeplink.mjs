@@ -19,7 +19,7 @@ const tag0 = dark ? "dark" : "light";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "tododeeplink-ui-"));
 const f = path.join(work, "dl.html");
 fs.writeFileSync(f, `<!doctype html><html><head><meta charset="utf-8"><title>Deep link demo</title></head><body style="background:#e8f0ff;color:#222;font:32px system-ui"><h1>Deep link demo</h1></body></html>`);
-const pid = execFileSync(bin, ["publish", f, "--key", "tododeeplink", "--title", "Deep link demo"], { env: { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "w4:p1" }, encoding: "utf8" }).match(/pg_[0-9a-f]{10}/)[0];
+const pid = execFileSync(bin, ["publish", f, "--key", "tododeeplink", "--title", "Deep link demo"], { env: { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "fx4:p1" }, encoding: "utf8" }).match(/pg_[0-9a-f]{10}/)[0];
 const J = { "Content-Type": "application/json" };
 const add = async (b) => { const j = await (await fetch(base + "/api/todos", { method: "POST", headers: J, body: JSON.stringify({ no_wait: true, kind: "decision", ...b }) })).json(); if (!j.todo) throw new Error("add: " + JSON.stringify(j)); return j.todo; };
 const post = (id, what, body = {}) => fetch(base + `/api/todos/${id}/${what}`, { method: "POST", headers: J, body: JSON.stringify(body) });
@@ -115,11 +115,11 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
       const target = await mk({ question: "link target " + width });
       const src = await mk({
         question: "link source " + width,
-        context: `Go to [the target](/#/todo/${target.id}) or [bare](#/todo/${target.id}).\n\n[agent](#/agent/w1:p1) [js](javascript:alert(1)) [other id](/#/todo/nonsense) [evil](/#/todo/${target.id}/../x) [web](https://example.com/x)`,
+        context: `Go to [the target](/#/todo/${target.id}) or [bare](#/todo/${target.id}).\n\n[agent](#/agent/fx1:p1) [js](javascript:alert(1)) [other id](/#/todo/nonsense) [evil](/#/todo/${target.id}/../x) [web](https://example.com/x)`,
         links: [{ label: "Sibling", url: "#/todo/" + target.id }],
       });
       // The hub still refuses every other scheme in a link.
-      for (const u of ["javascript:alert(1)", "#/agent/w1:p1", "#/todo/nonsense", "/#/todo/" + target.id + "x", "data:text/html,x"]) {
+      for (const u of ["javascript:alert(1)", "#/agent/fx1:p1", "#/todo/nonsense", "/#/todo/" + target.id + "x", "data:text/html,x"]) {
         const r = await fetch(base + "/api/todos", { method: "POST", headers: J, body: JSON.stringify({ question: "bad link " + u, kind: "decision", no_wait: true, links: [{ url: u }] }) });
         if (r.status !== 400) { const j = await r.json().catch(() => ({})); if (j.todo) ids.push(j.todo.id); throw new Error(`link ${u} was accepted: ${r.status}`); }
       }

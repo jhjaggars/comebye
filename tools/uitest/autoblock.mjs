@@ -18,7 +18,7 @@ for (const width of [390, 1280]) {
   const { browser, page } = await launch({ width, height: width > 500 ? 800 : 844, dark });
   await check(`auto-block prompt at ${width}px: command, warning note and Yes/No buttons`, async () => {
     await page.goto(base + "/", { waitUntil: "load" });
-    const sel = '#agents .agent[data-id$="w11:p1"]';
+    const sel = '#agents .agent[data-id$="fx11:p1"]';
     await page.waitForSelector(sel, { timeout: 15000 });
     await page.screenshot({ path: `${out}/autoblock-list-${width}.png` });
     await page.locator(sel).first().click();

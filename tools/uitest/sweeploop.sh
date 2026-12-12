@@ -84,7 +84,7 @@ const fs = require("fs");
 const now = Date.now();
 const entries = list.split(" ").map((n, i) => ({
   id: "h" + String(i + 1).padStart(11, "0"), host: "devbox", repo: d + "/proj", repo_name: "proj", branch: n, base: "main", kind: "claude",
-  agent_name: n, agent_id: "devbox/w" + (50 + i) + ":p1", pane_id: "w" + (50 + i) + ":p1", workspace_id: "w" + (50 + i),
+  agent_name: n, agent_id: "devbox/fx" + (50 + i) + ":p1", pane_id: "fx" + (50 + i) + ":p1", workspace_id: "fx" + (50 + i),
   worktree: d + "/worktrees/proj/" + n, brief: "fixture", status: "finished", saw_working: true,
   created_at: new Date(now - 6 * 3600e3).toISOString(), finished_at: new Date(now - 3 * 3600e3).toISOString(),
   final_report: "Done: " + n, report_source: "explicit" }));
@@ -99,10 +99,10 @@ const left = [
 ];
 left.forEach((s, j) => { const i = entries.length + j; entries.push({
   id: "h" + String(i + 1).padStart(11, "0"), host: "devbox", repo: d + "/proj", repo_name: "proj", branch: s.b, base: "main", kind: "claude",
-  agent_name: s.n, agent_id: "devbox/w" + (50 + i) + ":p1", pane_id: "w" + (50 + i) + ":p1", workspace_id: "w" + (50 + i),
+  agent_name: s.n, agent_id: "devbox/fx" + (50 + i) + ":p1", pane_id: "fx" + (50 + i) + ":p1", workspace_id: "fx" + (50 + i),
   worktree: d + "/worktrees/proj/" + s.dir, brief: "fixture", status: "ready_to_remove", saw_working: true,
   created_at: ago(80), finished_at: ago(60), final_report: "Done: " + s.n, report_source: "explicit",
-  mark: { agent_id: "devbox/w" + (50 + i) + ":p1", host: "devbox", name: s.n, by: "coordinator", reason: "landed, CI green", at: ago(48),
+  mark: { agent_id: "devbox/fx" + (50 + i) + ":p1", host: "devbox", name: s.n, by: "coordinator", reason: "landed, CI green", at: ago(48),
     ask: { state: "unsafe", reason: "see items", at: ago(26), asked_at: ago(26), items: s.items || [{ type: "cleanup", text: s.text }], reasks: s.reasks || 0 } } }); });
 fs.writeFileSync(state + "/ledger.json", JSON.stringify({ version: 1, entries, marks: [] }));
 fs.writeFileSync(state + "/settings.json", JSON.stringify({ rev: 1, sweep_loop: { enabled: true, every_minutes: 15 } }));

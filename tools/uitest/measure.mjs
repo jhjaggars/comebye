@@ -48,11 +48,11 @@ const noDis = (s) => `(${s}).replace(/ disabled=""/g, "")`;
 const rows = {};
 const rec = (name, L, m) => { (rows[name] ||= {})[L] = m; };
 async function open(path) { await page.goto(base + path, { waitUntil: "load" }); await page.waitForSelector("#agents .agent"); }
-const W6 = "/#/agent/" + encodeURIComponent("w6:p1");
+const W6 = "/#/agent/" + encodeURIComponent("fx6:p1");
 
 for (const L of LATS) {
   delay = 0;
-  // --- dialog option tap (Claude permission dialog on w6:p1) ---
+  // --- dialog option tap (Claude permission dialog on fx6:p1) ---
   await open(W6);
   await page.waitForSelector("#answer button.opt", { timeout: 8000 });
   await sleep(500);
@@ -64,7 +64,7 @@ for (const L of LATS) {
   await sleep(L * 3 + 1200); delay = 0;
 
   // --- send prompt (chat view, alpha) ---
-  await open("/#/agent/" + encodeURIComponent("w1:p1"));
+  await open("/#/agent/" + encodeURIComponent("fx1:p1"));
   await page.waitForFunction(() => document.querySelector("#chat")?.innerText.includes("alpha says hi"));
   await page.locator("#prompt-text").click(); await page.keyboard.type("hello m" + L);
   delay = L;
@@ -98,9 +98,9 @@ for (const L of LATS) {
   await sleep(L * 3 + 1200); delay = 0;
   for (const i of ids) await post(page, `/api/todos/${i}/drop`, {});
 
-  // --- unmark (w7 is marked) ---
-  await open("/#/agent/" + encodeURIComponent("w7:p1"));
-  await post(page, "/api/marks", { agent_id: "devbox/w7:p1", reason: "m" });
+  // --- unmark (fx7 is marked) ---
+  await open("/#/agent/" + encodeURIComponent("fx7:p1"));
+  await post(page, "/api/marks", { agent_id: "devbox/fx7:p1", reason: "m" });
   await page.evaluate(() => { ledger.loadedAt = 0; return loadLedger(); });
   await page.waitForSelector("#d-markbar [data-mb=unmark]");
   delay = L;
@@ -108,18 +108,18 @@ for (const L of LATS) {
   await sleep(L * 3 + 1200); delay = 0;
 
   // --- make coordinator (menu) ---
-  await open("/#/agent/" + encodeURIComponent("w5:p1"));
-  await post(page, "/api/roles", { agent_id: "devbox/w5:p1", role: "" });
+  await open("/#/agent/" + encodeURIComponent("fx5:p1"));
+  await post(page, "/api/roles", { agent_id: "devbox/fx5:p1", role: "" });
   await page.evaluate(() => { ledger.loadedAt = 0; return loadLedger(); });
   await page.locator("#d-more").click(); delay = L;
   rec("make coordinator", L, await timeIt(`document.querySelector('#d-role').click()`, {
     menuCloses: `document.querySelector('#d-menu').hidden`, roleShown: `document.querySelector('#agents').innerHTML + document.querySelector('#d-role').textContent`,
   }));
   await sleep(L * 3 + 1200); delay = 0;
-  await post(page, "/api/roles", { agent_id: "devbox/w5:p1", role: "" });
+  await post(page, "/api/roles", { agent_id: "devbox/fx5:p1", role: "" });
 
   // --- mark sheet submit ---
-  await open("/#/agent/" + encodeURIComponent("w1:p1"));
+  await open("/#/agent/" + encodeURIComponent("fx1:p1"));
   await page.locator("#d-more").click(); await page.locator("#d-mark").click();
   await page.waitForSelector("#mk", { state: "visible" });
   delay = L;
@@ -127,11 +127,11 @@ for (const L of LATS) {
     sheetBusy: `document.querySelector('#mk-status').textContent`, sheetCloses: `document.querySelector('#mk').hidden`, barShown: `document.querySelector('#d-markbar').hidden`,
   }));
   await sleep(L * 3 + 1200); delay = 0;
-  await post(page, "/api/marks/clear", { agent_id: "devbox/w1:p1" });
+  await post(page, "/api/marks/clear", { agent_id: "devbox/fx1:p1" });
 
   // --- queue cancel ---
-  await open("/#/agent/" + encodeURIComponent("w3:p1"));
-  await post(page, "/api/queue", { agent: "devbox/w3:p1", text: "queued m" + L });
+  await open("/#/agent/" + encodeURIComponent("fx3:p1"));
+  await post(page, "/api/queue", { agent: "devbox/fx3:p1", text: "queued m" + L });
   await page.evaluate(() => refreshQueued(true));
   await page.waitForSelector("#queued .q-cancel").catch(() => {});
   if (await page.locator("#queued .q-cancel").count()) {

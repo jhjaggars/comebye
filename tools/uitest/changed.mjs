@@ -105,7 +105,7 @@ try {
     const f = path.join(work, "changed.md");
     fs.writeFileSync(f, "# Changed\n\nPublished while the gallery is open.\n");
     const t0 = Date.now();
-    const link = execFileSync(bin, ["publish", f, "--title", "Changed at once"], { env: { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: path.join(work, "state-hub"), HERDR_PANE_ID: "w2:p1" }, encoding: "utf8" });
+    const link = execFileSync(bin, ["publish", f, "--title", "Changed at once"], { env: { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: path.join(work, "state-hub"), HERDR_PANE_ID: "fx2:p1" }, encoding: "utf8" });
     pageId = link.match(/pg_[0-9a-f]{10}/)[0];
     await page.waitForSelector(`#pages .pgs-card[data-id="${pageId}"]`, { state: "attached", timeout: 15000 }).catch(() => { throw new Error("not shown within 15 s"); });
     const ms = Date.now() - t0;
@@ -152,7 +152,7 @@ try {
     const id = r.body.todo.id;
     const f = path.join(work, "down.md");
     fs.writeFileSync(f, "# Down\n\nPublished while the stream was down.\n");
-    const pid = execFileSync(bin, ["publish", f, "--title", "Published while down"], { env: { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: path.join(work, "state-hub"), HERDR_PANE_ID: "w2:p1" }, encoding: "utf8" }).match(/pg_[0-9a-f]{10}/)[0];
+    const pid = execFileSync(bin, ["publish", f, "--title", "Published while down"], { env: { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: path.join(work, "state-hub"), HERDR_PANE_ID: "fx2:p1" }, encoding: "utf8" }).match(/pg_[0-9a-f]{10}/)[0];
     await sleep(1500);
     if (await page.locator(`#pages .pgs-card[data-id="${pid}"]`).count()) throw new Error("shown while the stream was down: something else read it");
     const t0 = Date.now();

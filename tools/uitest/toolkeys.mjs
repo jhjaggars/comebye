@@ -25,7 +25,7 @@ async function check(name, fn) {
 }
 async function open() {
   await page.goto("about:blank");
-  await page.goto(base + "/#/agent/" + encodeURIComponent("w1:p1"), { waitUntil: "load" });
+  await page.goto(base + "/#/agent/" + encodeURIComponent("fx1:p1"), { waitUntil: "load" });
   await page.waitForSelector("#chat .toolrun");
   await page.evaluate(() => { document.activeElement && document.activeElement.blur(); });
 }

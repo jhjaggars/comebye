@@ -179,7 +179,7 @@ export async function mockLaunchRoutes(page, base, hooks = {}) {
   await page.route(/\/api\/launch$/, (r) => {
     if (r.request().method() !== "POST") return r.continue();
     hooks.onLaunch?.(JSON.parse(r.request().postData() || "{}"));
-    r.fulfill({ json: { agent: { pane_id: "w1:p1", name: "alpha" }, workspace_id: "w9" } });
+    r.fulfill({ json: { agent: { pane_id: "fx1:p1", name: "alpha" }, workspace_id: "fx9" } });
   });
 }
 

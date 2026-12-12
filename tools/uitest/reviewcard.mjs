@@ -19,7 +19,7 @@ const dark = process.env.SCHEME !== "light";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "reviewcard-ui-"));
 // The pages written here are published copies by the end: remove the work directory however the script ends.
 process.on("exit", () => { try { fs.rmSync(work, { recursive: true, force: true }); } catch {} });
-const env = { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "w4:p1" };
+const env = { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "fx4:p1" };
 const publish = (key, title, noThumb) => {
   const f = path.join(work, key + ".html");
   fs.writeFileSync(f, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head><body style="background:#ffeedd;color:#222;font:32px system-ui;margin:24px"><h1>${title}</h1><p>Each card shows a picture of its page.</p></body></html>`);

@@ -63,7 +63,7 @@ for (const width of [390, 1280]) {
         const it = await until(async () => (await todos()).find((t) => t.id === id && t.state !== "open"), "the item to close");
         if (it.state !== "done" || !it.answer || it.answer.via !== "dialog" || it.answer.text !== "ok 1") throw new Error("item: " + JSON.stringify(it));
         // The fake herdr writes every key it receives onto the pane's screen.
-        const o = await fetch(base + "/api/agents/w11:p1/output?lines=40").then((r) => r.text());
+        const o = await fetch(base + "/api/agents/fx11:p1/output?lines=40").then((r) => r.text());
         if (!/\[keys\] 1/.test(o)) throw new Error("the key did not reach the pane: " + o.slice(-300));
         await page.waitForTimeout(500);
         await page.screenshot({ path: `${out}/todoanswer-done-${width}.png` });

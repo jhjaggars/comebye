@@ -172,10 +172,10 @@ func (h *apiHub) must(dir, stdin string, args ...string) {
 func TestAPIRunAgainstAHub(t *testing.T) {
 	ago := hubAgo
 	h := startAPIHub(t, []any{
-		hubEntry(1, "fix-detail-menu", "w3:p1", "running", "progress", map[string]any{"text": "running the browser tests", "at": ago(0.05)}),
-		hubEntry(2, "old-worker", "w7:p1", "finished", "final_report", "## Summary\nall done", "report_source", "explicit", "report_seq", 1, "report_at", ago(50), "finished_at", ago(50)),
-		hubEntry(3, "ghost-worker", "w99:p1", "finished", "finished_at", ago(3)),
-		hubEntry(4, "pr-watcher", "w4:p1", "running", "loop", "watch PRs", "final_report", "pass 1: quiet", "report_source", "explicit", "report_seq", 1,
+		hubEntry(1, "fix-detail-menu", "fx3:p1", "running", "progress", map[string]any{"text": "running the browser tests", "at": ago(0.05)}),
+		hubEntry(2, "old-worker", "fx7:p1", "finished", "final_report", "## Summary\nall done", "report_source", "explicit", "report_seq", 1, "report_at", ago(50), "finished_at", ago(50)),
+		hubEntry(3, "ghost-worker", "fx99:p1", "finished", "finished_at", ago(3)),
+		hubEntry(4, "pr-watcher", "fx4:p1", "running", "loop", "watch PRs", "final_report", "pass 1: quiet", "report_source", "explicit", "report_seq", 1,
 			"report_at", ago(26), "last_pass_report", "pass 9: PR #12 green", "last_pass_report_at", ago(0.5)),
 	}, nil)
 	const dir = "internal/apipy"

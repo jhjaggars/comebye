@@ -9,7 +9,7 @@
 //   - with touch input on a fixture hub: a status tab switch, Send and an answer option each call vibrate(8) with the
 //     setting on, and nothing else does (a load, the tab already selected, opening an agent); with it off, none do.
 //
-//   node vibrate.mjs BASE OUT_DIR      (env: SCHEME; BASE is a fixture hub: alpha w1:p1 idle, needs-input w6:p1 blocked)
+//   node vibrate.mjs BASE OUT_DIR      (env: SCHEME; BASE is a fixture hub: alpha fx1:p1 idle, needs-input fx6:p1 blocked)
 import { launch, clickStable } from "./lib.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -123,7 +123,7 @@ async function actions(on) {
     await tap('#lf-tabs .lf-tab[aria-pressed="true"]');
     await take("same tab");
     // Send, in the idle agent alpha.
-    await page.evaluate(() => { location.hash = "#/agent/" + encodeURIComponent("w1:p1"); });
+    await page.evaluate(() => { location.hash = "#/agent/" + encodeURIComponent("fx1:p1"); });
     await page.waitForFunction(() => document.body.classList.contains("has-detail"));
     await take("open");
     await page.locator("#prompt-text").click();
@@ -132,7 +132,7 @@ async function actions(on) {
     await tap("#btn-send");
     await take("send");
     // An answer: the blocked agent needs-input shows its options.
-    await page.evaluate(() => { location.hash = "#/agent/" + encodeURIComponent("w6:p1"); });
+    await page.evaluate(() => { location.hash = "#/agent/" + encodeURIComponent("fx6:p1"); });
     await page.waitForSelector("#answer button.opt:not(:disabled)");
     await take("open blocked");
     await tap("#answer button.opt:not(:disabled)");

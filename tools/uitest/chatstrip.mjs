@@ -18,7 +18,7 @@ fs.mkdirSync(out, { recursive: true });
 const dark = process.env.SCHEME !== "light";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "chatstrip-ui-"));
 const results = [];
-const env = { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "w5:p1" };
+const env = { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "fx5:p1" };
 const J = { "Content-Type": "application/json" };
 const publish = (key, title) => {
   const f = path.join(work, key + ".html");

@@ -22,7 +22,7 @@ if (!bin || !stateDir) { console.error("pageback.mjs: set COMEBYE_BIN and COMEBY
 fs.mkdirSync(out, { recursive: true });
 const dark = process.env.SCHEME !== "light";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "pageback-ui-"));
-const env = { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "w5:p1" };
+const env = { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "fx5:p1" };
 let seq = 0;
 const publish = (title, key) => {
   const f = path.join(work, `p${++seq}.html`);

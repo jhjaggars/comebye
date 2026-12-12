@@ -104,7 +104,7 @@ await check("todo: falls back to execCommand when the clipboard API refuses", as
 // ---- chat: the fake agent echoes the prompt, so a fenced block comes back in a bubble ----
 const MARK = "m" + Date.now();
 await check("chat: a code block in a reply has a strip and copies exactly", async () => {
-  await page.goto(base + "/#/agent/" + encodeURIComponent("w1:p1"), { waitUntil: "load" });
+  await page.goto(base + "/#/agent/" + encodeURIComponent("fx1:p1"), { waitUntil: "load" });
   await page.waitForSelector("#detail", { state: "visible" });
   await page.locator("#prompt-text").click();
   await page.keyboard.type("run");

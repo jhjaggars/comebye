@@ -56,9 +56,9 @@ w(".env", "DB_PASSWORD=supersecretvalue\n");                                    
 fs.mkdirSync(path.join(wt, ".github"), { recursive: true }); w(".github/notes.md", "# hidden\n");
 const PLAN_SIZE = fs.statSync(path.join(wt, "docs/plan.md")).size;
 
-const cli = (...args) => execFileSync(bin, args, { cwd: wt, env: { PATH: "/usr/bin:/bin", HOME: home, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "w7:p1" }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+const cli = (...args) => execFileSync(bin, args, { cwd: wt, env: { PATH: "/usr/bin:/bin", HOME: home, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "fx7:p1" }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const sel = '#agents .agent[data-id$="w7:p1"]';
+const sel = '#agents .agent[data-id$="fx7:p1"]';
 
 await check(`the real CLI declares the document (${(PLAN_SIZE / 1024).toFixed(0)} KB) and refuses ones the panel would not open`, async () => {
   const o = cli("show", "docs/plan.md", "--section", "7. Rollout");

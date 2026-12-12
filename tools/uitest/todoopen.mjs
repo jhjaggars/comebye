@@ -21,15 +21,15 @@ const tag0 = dark ? "dark" : "light";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "todoopen-ui-"));
 const f = path.join(work, "open.html");
 fs.writeFileSync(f, `<!doctype html><html><head><meta charset="utf-8"><title>Open demo</title></head><body style="background:#ffeedd;color:#222;font:32px system-ui"><h1>Open demo</h1></body></html>`);
-const pid = execFileSync(bin, ["publish", f, "--key", "todoopen", "--title", "Open demo"], { env: { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "w4:p1" }, encoding: "utf8" }).match(/pg_[0-9a-f]{10}/)[0];
+const pid = execFileSync(bin, ["publish", f, "--key", "todoopen", "--title", "Open demo"], { env: { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "fx4:p1" }, encoding: "utf8" }).match(/pg_[0-9a-f]{10}/)[0];
 const J = { "Content-Type": "application/json" };
 const add = async (b) => { const j = await (await fetch(base + "/api/todos", { method: "POST", headers: J, body: JSON.stringify({ no_wait: true, kind: "decision", ...b }) })).json(); if (!j.todo) throw new Error("add: " + JSON.stringify(j)); return j.todo; };
 const get = async (id) => (await (await fetch(base + "/api/todos/" + id)).json()).todo;
 const drop = (id) => fetch(base + `/api/todos/${id}/drop`, { method: "POST", headers: J, body: "{}" });
 const live = (await (await fetch(base + "/api/agents")).json()).agents;
 if (!live.length) { console.error("todoopen.mjs: the server has no agents"); process.exit(2); }
-const AG = live[0]; // { id: "uitest/w1:p1", name, pane_id }
-const GONE = "uitest/w97:p9";
+const AG = live[0]; // { id: "uitest/fx1:p1", name, pane_id }
+const GONE = "uitest/fx97:p9";
 const SET = { decisions: [
   { id: "D1", title: "Where", surface: "store", recommend: 1, options: [{ label: "One", short: "one" }, { label: "Two", short: "two" }] },
   { id: "D2", title: "When", surface: "rollout", recommend: 1, options: [{ label: "Now", short: "now" }, { label: "Later", short: "later" }] } ] };
@@ -155,7 +155,7 @@ for (const width of (process.env.WIDTHS || "390,1280,3440").split(",").map(Numbe
     await check(`an agent that goes between the draw and the click: a message, not a broken view: ${tag}`, async () => {
       await openItem(withAgent);
       await page.evaluate(() => { document.getElementById("toast").className = ""; document.getElementById("toast").textContent = ""; });
-      await page.locator(`${item(withAgent)} .td-open`).evaluate((b) => { b.dataset.agent = "uitest/w96:p9"; });
+      await page.locator(`${item(withAgent)} .td-open`).evaluate((b) => { b.dataset.agent = "uitest/fx96:p9"; });
       await page.locator(`${item(withAgent)} .td-open`).click();
       await until(page, () => /no longer running/.test(document.getElementById("toast").textContent));
       if (await page.evaluate(() => !!state.selected)) throw new Error("a detail opened");
@@ -183,10 +183,10 @@ for (const width of (process.env.WIDTHS || "390,1280,3440").split(",").map(Numbe
         ledger.entries = [{ id: "h-test", agent_id: ag.id, name: "x" }];
         const o = {
           filed: todoSessionAgent({ created_by_id: ag.id, created_by: "somebody" }),
-          goneWaitingFiledLive: todoSessionAgent({ waiting: { id: "uitest/w95:p1", name: "old", gone: true }, created_by_id: ag.id }),
+          goneWaitingFiledLive: todoSessionAgent({ waiting: { id: "uitest/fx95:p1", name: "old", gone: true }, created_by_id: ag.id }),
           handoff: todoSessionAgent({ links: [{ handoff: "h-test" }] }),
           none: todoSessionAgent({ links: [{ label: "x", url: "https://example.com" }] }),
-          goneOnly: todoSessionAgent({ waiting: { id: "uitest/w95:p1", name: "old", gone: true } }),
+          goneOnly: todoSessionAgent({ waiting: { id: "uitest/fx95:p1", name: "old", gone: true } }),
         };
         ledger.entries = keep;
         return o;

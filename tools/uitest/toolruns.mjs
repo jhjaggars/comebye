@@ -22,7 +22,7 @@ await page.route(/\/transcript\?/, (r) => r.fulfill({ json: { messages: current,
 async function open(msgs) {
   current = msgs;
   await page.goto("about:blank");
-  await page.goto(base + "/#/agent/" + encodeURIComponent("w1:p1"), { waitUntil: "load" });
+  await page.goto(base + "/#/agent/" + encodeURIComponent("fx1:p1"), { waitUntil: "load" });
   await page.waitForSelector("#chat .toolrun", { timeout: 8000 });
 }
 async function check(name, fn) {
@@ -471,7 +471,7 @@ await browser.close();
     catch (e) { results.push({ name, ok: false }); console.log("FAIL " + name + "\n     " + String(e.message).split("\n").join("\n     ")); }
   };
   await dcheck("desktop: the line is a 32px target and the list and detail open", async () => {
-    await d.page.goto(base + "/#/agent/" + encodeURIComponent("w1:p1"), { waitUntil: "load" });
+    await d.page.goto(base + "/#/agent/" + encodeURIComponent("fx1:p1"), { waitUntil: "load" });
     await d.page.waitForSelector("#chat .toolrun");
     const r = d.page.locator("#chat .toolrun").first();
     const h = await r.locator(".tr-line").evaluate((e) => e.getBoundingClientRect().height);
@@ -487,7 +487,7 @@ await browser.close();
     await d.page.unroute(/\/transcript\?/);
     await d.page.route(/\/transcript\?/, (r) => r.fulfill({ json: { messages: edits, total: edits.length, more: false, format: "claude" } }));
     await d.page.goto("about:blank");
-    await d.page.goto(base + "/#/agent/" + encodeURIComponent("w1:p1"), { waitUntil: "load" });
+    await d.page.goto(base + "/#/agent/" + encodeURIComponent("fx1:p1"), { waitUntil: "load" });
     await d.page.waitForSelector("#chat .toolrun");
     const r = d.page.locator("#chat .toolrun").first();
     await r.locator(".tr-line").click();

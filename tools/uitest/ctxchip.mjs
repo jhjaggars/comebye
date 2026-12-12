@@ -17,7 +17,7 @@ async function check(name, fn) {
   catch (e) { results.push({ name, ok: false }); console.log("FAIL " + name + "\n     " + String(e.message).split("\n").join("\n     ")); }
 }
 
-const PANES = { ok: "w31:p1", warn: "w32:p1", danger: "w33:p1", nowindow: "w34:p1", pi: "w35:p1", live: "w38:p1", live2: "w39:p1", none: "w36:p1", compacted: "w37:p1" };
+const PANES = { ok: "fx31:p1", warn: "fx32:p1", danger: "fx33:p1", nowindow: "fx34:p1", pi: "fx35:p1", live: "fx38:p1", live2: "fx39:p1", none: "fx36:p1", compacted: "fx37:p1" };
 
 for (const width of [1280]) {
   const { browser, page } = await launch({ width, height: width > 500 ? 800 : 844, dark });

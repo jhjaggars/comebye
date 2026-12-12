@@ -36,7 +36,7 @@ const LEDGER = { plans: [], marks: [], roles: {}, entries: [
   { id: "h0000000000a1", agent_id: "uitest/h0000000000a1:p1", agent_name: "oc4025-proof", host: "uitest", repo_name: "openclaw", status: "archived", created_at: ago(300), brief: "x" },
   { id: "h0000000000a2", agent_id: "uitest/h0000000000a2:p1", agent_name: "kv-spoke-build", host: "uitest", repo_name: "homelab", status: "archived", created_at: ago(300), brief: "x", final_report: "## Findings\n\nThe **spoke** builds in 4 min." },
   { id: "h0000000000a3", agent_id: "uitest/h0000000000a3:p1", agent_name: "docs-sweep", host: "uitest", repo_name: "homelab", status: "archived", created_at: ago(300), brief: "x" },
-  { id: "h111111111111", agent_id: "uitest/w77:p1", agent_name: "briefing-board", host: "uitest", repo_name: "comebye", status: "running", created_at: ago(3), brief: "x", worktree: "/home/u/.worktrees/comebye/briefing-board" },
+  { id: "h111111111111", agent_id: "uitest/fx77:p1", agent_name: "briefing-board", host: "uitest", repo_name: "comebye", status: "running", created_at: ago(3), brief: "x", worktree: "/home/u/.worktrees/comebye/briefing-board" },
 ] };
 const rec = (id, name, extra = {}) => ({ id, name, kind: "claude", session_kind: "id", session: "c3eb8f54-1111-4222-8333-444455556666", worktree: `/home/u/.worktrees/homelab/${name}`, branch: `feat/${name}`, why: "manual", parked_at: ago(6), ...extra });
 const PARKED = { hosts: [{ host: "uitest", online: true, local: true, parked: [
@@ -60,7 +60,7 @@ for (const width of [390, 1280]) {
     const body = r.request().postDataJSON();
     posts.push({ url: "/api/archived/restore", body });
     rows = rows.filter((x) => x.id !== body.ref);
-    return r.fulfill({ json: { entry: { id: body.ref, status: "finished" }, ...(body.resume ? { resume: { agent: { id: "uitest/w9:p1" } } } : {}) } });
+    return r.fulfill({ json: { entry: { id: body.ref, status: "finished" }, ...(body.resume ? { resume: { agent: { id: "uitest/fx9:p1" } } } : {}) } });
   });
   await page.route(/\/api\/marks$/, (r) => {
     const body = r.request().postDataJSON();

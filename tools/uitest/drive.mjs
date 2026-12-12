@@ -51,7 +51,7 @@ async function check(name, fn) {
   if (process.env.SHOTS) await page.screenshot({ path: `${out}/${name.replace(/\W+/g, "-")}.png` }).catch(() => {});
 }
 const visible = (sel) => page.locator(sel).isVisible();
-const PANES = { alpha: "w1:p1", bravo: "w2:p1" };
+const PANES = { alpha: "fx1:p1", bravo: "fx2:p1" };
 // Opens an agent by its deep link, as tapping its row would.
 async function openAgent(name) {
   await page.goto(base + "/#/agent/" + encodeURIComponent(PANES[name]), { waitUntil: "load" });
@@ -250,7 +250,7 @@ await check("model: a choice is the host's own; one its pi does not list is neve
 let switchPosts = [];
 await page.route(/\/agents\/[^/]+\/model$/, (r) => {
   switchPosts.push({ url: r.request().url().replace(base, ""), body: JSON.parse(r.request().postData() || "{}") });
-  r.fulfill({ json: { agent: { pane_id: "w1:p1" }, commands: ["/model sonnet"] } });
+  r.fulfill({ json: { agent: { pane_id: "fx1:p1" }, commands: ["/model sonnet"] } });
 });
 await check("switch: the agent menu offers Switch model and opens the list", async () => {
   await openAgent("alpha");
@@ -389,10 +389,10 @@ const sweepPosts = [];
 await page.route(/\/api\/sweep/, (r) => {
   const body = JSON.parse(r.request().postData() || "{}");
   sweepPosts.push(body);
-  const ready = { id: "uitest/w9:p1", host: "uitest", name: "fix-login", branch: "fix/login", class: "ready", reason: "Sweep: finished; worktree clean; every commit of fix/login is in origin/main; nothing unpushed" };
-  const look = { id: "uitest/w8:p1", host: "uitest", name: "feat-search", branch: "feat/search", class: "needs_look", reason: "pushed but not merged: 2 commits not in origin/main (an open PR?)" };
-  const delivered = { id: "uitest/w7:p1", host: "uitest", name: "stt-research", branch: "research/stt", class: "delivered", reason: "work delivered in the report; branch has 5 local commits (on no remote)" };
-  const gone = { id: "arch1/w1:p1", host: "arch1", name: "smoke", branch: "smoke/x", class: "gone", reason: "host arch1 is not in this hub's fleet any more", ad_hoc: true };
+  const ready = { id: "uitest/fx9:p1", host: "uitest", name: "fix-login", branch: "fix/login", class: "ready", reason: "Sweep: finished; worktree clean; every commit of fix/login is in origin/main; nothing unpushed" };
+  const look = { id: "uitest/fx8:p1", host: "uitest", name: "feat-search", branch: "feat/search", class: "needs_look", reason: "pushed but not merged: 2 commits not in origin/main (an open PR?)" };
+  const delivered = { id: "uitest/fx7:p1", host: "uitest", name: "stt-research", branch: "research/stt", class: "delivered", reason: "work delivered in the report; branch has 5 local commits (on no remote)" };
+  const gone = { id: "arch1/fx1:p1", host: "arch1", name: "smoke", branch: "smoke/x", class: "gone", reason: "host arch1 is not in this hub's fleet any more", ad_hoc: true };
   r.fulfill({ json: { dry_run: !!body.dry_run, ready: [{ ...ready, marked: !body.dry_run }], needs_look: [look], delivered: [delivered], gone: [{ ...gone, marked: !body.dry_run }], skipped: [{ id: "x" }] } });
 });
 
@@ -417,7 +417,7 @@ await check("remove page: sweep: delivered rows have their own button (a discard
   const marks = [];
   await page.route(/\/api\/marks$/, (r) => {
     const b = JSON.parse(r.request().postData() || "{}");
-    if (b.agent_id !== "uitest/w7:p1") return r.fallback();
+    if (b.agent_id !== "uitest/fx7:p1") return r.fallback();
     marks.push(b);
     r.fulfill({ json: { mark: {} } });
   });
@@ -445,7 +445,7 @@ await check("remove page: sweep: confirming marks, and the result stays on the p
 // A marked "gone" row (host not in the fleet): the review says there is
 // nothing left to check, counts it as safe, and removing it posts a confirm.
 await check("remove page: a gone row is safe, says it only clears the record, and removing it confirms", async () => {
-  const gone = { id: "arch1/w1:p1", host: "arch1", name: "smoke", branch: "smoke/x", worktree: "/w/smoke", mark: { agent_id: "arch1/w1:p1", by: "sweep", reason: "Sweep: host arch1 is not in this hub's fleet any more", at: new Date().toISOString() },
+  const gone = { id: "arch1/fx1:p1", host: "arch1", name: "smoke", branch: "smoke/x", worktree: "/w/smoke", mark: { agent_id: "arch1/fx1:p1", by: "sweep", reason: "Sweep: host arch1 is not in this hub's fleet any more", at: new Date().toISOString() },
     live: { present: false }, warnings: [], notes: ["host arch1 is not in this hub's fleet: nothing there can be checked or removed; confirming only clears the record"], safe: true };
   const confirms = [];
   let removed = false;
@@ -813,7 +813,7 @@ for (const width of [1280, 390]) {
     await desktopList(width);
     const m = await page.evaluate(() => {
       state.hosts = [{ name: "hub", local: true, status: "ok" }, { name: "buildbox", status: "ok" }];
-      const a = { id: "buildbox/w9:p1", host: "buildbox", pane_id: "w9:p1", name: "a-worker", agent: "claude", agent_status: "idle", cwd: "/x",
+      const a = { id: "buildbox/fx9:p1", host: "buildbox", pane_id: "fx9:p1", name: "a-worker", agent: "claude", agent_status: "idle", cwd: "/x",
         worktree: { repo: "tidepool", checkout: "/x", linked: true, branch: "a-rather-long-branch-name-for-this-one-worker" } };
       const wrap = document.getElementById("agents");
       const measure = () => {
@@ -942,9 +942,9 @@ for (const width of [390, 1280]) {
     for (const cs of ["dark", "light"]) {
       await page.emulateMedia({ colorScheme: cs });
       await page.evaluate(() => { const iso0 = (ms) => new Date(Date.now() - ms).toISOString(); state.agents = [
-        { id: "uit/w2:p1", host: "uit", pane_id: "w2:p1", name: "feat-add-host-slice2", agent: "claude", agent_status: "done", cwd: "/x", background: [{ kind: "bash", label: "race + uitest", since: iso0(4 * 60e3) }] },
-        { id: "uit/w1:p1", host: "uit", pane_id: "w1:p1", name: "feat-other", agent: "claude", agent_status: "done", cwd: "/x" },
-        { id: "uit/w4:p1", host: "uit", pane_id: "w4:p1", name: "feat-busy", agent: "claude", agent_status: "working", cwd: "/x" }]; renderListRows(); });
+        { id: "uit/fx2:p1", host: "uit", pane_id: "fx2:p1", name: "feat-add-host-slice2", agent: "claude", agent_status: "done", cwd: "/x", background: [{ kind: "bash", label: "race + uitest", since: iso0(4 * 60e3) }] },
+        { id: "uit/fx1:p1", host: "uit", pane_id: "fx1:p1", name: "feat-other", agent: "claude", agent_status: "done", cwd: "/x" },
+        { id: "uit/fx4:p1", host: "uit", pane_id: "fx4:p1", name: "feat-busy", agent: "claude", agent_status: "working", cwd: "/x" }]; renderListRows(); });
       await shotOf(page, "#agents", `${out}/background-waiting-${width}-${cs}.png`);
     }
     await page.emulateMedia({ colorScheme: process.env.SCHEME === "light" ? "light" : "dark" });
@@ -960,7 +960,7 @@ for (const width of [390, 1280]) {
     await page.waitForSelector("#agents .agent", { state: "attached", timeout: 8000 });
     await openAgent("alpha");
     const r = await page.evaluate(() => {
-      const a = state.agents.find((x) => x.pane_id === "w1:p1");
+      const a = state.agents.find((x) => x.pane_id === "fx1:p1");
       a.agent_status = "done";
       a.background = [{ kind: "bash", label: "race + uitest", since: new Date(Date.now() - 4 * 60e3).toISOString() }];
       renderDetail();
@@ -973,7 +973,7 @@ for (const width of [390, 1280]) {
       await page.locator("#detail header").first().screenshot({ path: `${out}/background-detail-${width}-${cs}.png` });
     }
     await page.emulateMedia({ colorScheme: process.env.SCHEME === "light" ? "light" : "dark" });
-    const off = await page.evaluate(() => { const a = state.agents.find((x) => x.pane_id === "w1:p1"); a.background = undefined; renderDetail(); return document.getElementById("d-status").textContent; });
+    const off = await page.evaluate(() => { const a = state.agents.find((x) => x.pane_id === "fx1:p1"); a.background = undefined; renderDetail(); return document.getElementById("d-status").textContent; });
     if (/running/.test(off)) throw new Error("detail still running after the task ended: " + off);
   });
 }
@@ -1006,7 +1006,7 @@ await check("hub-only: the hub's own host reads 'no agents here' and the launch 
 await check("desktop: selecting an agent keeps the list visible and opens it beside it", async () => {
   await desktopList(1280);
   const before = await geo("#agents");
-  await page.locator('#agents .agent[data-id$="w1:p1"]').first().click();
+  await page.locator('#agents .agent[data-id$="fx1:p1"]').first().click();
   await page.waitForSelector("#detail", { state: "visible" });
   await page.waitForFunction(() => document.querySelector("#chat")?.innerText.includes("alpha says hi"), null, { timeout: 5000 });
   const [l, d, back] = await Promise.all([geo("#agents"), geo("#detail"), geo("#back")]);
@@ -1014,13 +1014,13 @@ await check("desktop: selecting an agent keeps the list visible and opens it bes
   if (d.x < l.x + l.w - 1 || d.h < 600) throw new Error("agent pane not beside the list: " + JSON.stringify(d));
   if (back.shown) throw new Error("back button shown on desktop");
   const sel = await page.evaluate(() => [...document.querySelectorAll("#agents .agent.selected")].map((r) => r.dataset.id));
-  if (sel.length !== 1 || !sel[0].endsWith("w1:p1")) throw new Error("selected row marked: " + JSON.stringify(sel));
+  if (sel.length !== 1 || !sel[0].endsWith("fx1:p1")) throw new Error("selected row marked: " + JSON.stringify(sel));
   if (!(await visible("#detail-empty")) === false) throw new Error("empty state still shown");
 });
 for (const width of [1280, 1600, 1920, 2560]) {
   await check(`desktop: at ${width}px the agent pane fills all the space beside the list`, async () => {
     await desktopList(width);
-    await page.locator('#agents .agent[data-id$="w1:p1"]').first().click();
+    await page.locator('#agents .agent[data-id$="fx1:p1"]').first().click();
     await page.waitForSelector("#detail", { state: "visible" });
     await page.waitForSelector("#chat", { state: "visible" });
     const [l, d, m, c, h, b] = await Promise.all([geo("#agents"), geo("#detail"), geo("#detail main"), geo("#chat"), geo("#detail header"), geo("#p-status")]);
@@ -1060,42 +1060,42 @@ await check("desktop: the fleet menu opens beside the list and has no Status ite
   await page.keyboard.press("Escape");
 });
 // ---- waiting agents: the tab title, a Needs you group on desktop, the n key ----
-// (w9:p1 is the Pi agent whose trust prompt makes it blocked.)
+// (fx9:p1 is the Pi agent whose trust prompt makes it blocked.)
 await check("waiting: the tab title counts them, the host filter never hides one, and the phone list has no Needs you group", async () => {
   await desktopList(390);
-  await page.waitForFunction(() => /blocked/i.test(document.querySelector('#agents .agent[data-id$="w9:p1"]')?.innerText || ""), null, { timeout: 10000 });
+  await page.waitForFunction(() => /blocked/i.test(document.querySelector('#agents .agent[data-id$="fx9:p1"]')?.innerText || ""), null, { timeout: 10000 });
   if (!/^\(\d+\) Comebye$/.test(await page.title())) throw new Error("title " + (await page.title()));
   if (await page.locator(".needs-sec").count()) throw new Error("a Needs you group on the phone");
   await page.evaluate(() => { setHostFilter("nowhere"); });
-  if (!(await page.locator('#agents .agent[data-id$="w9:p1"]').count())) throw new Error("the host filter hid a waiting agent");
+  if (!(await page.locator('#agents .agent[data-id$="fx9:p1"]').count())) throw new Error("the host filter hid a waiting agent");
   await page.evaluate(() => { setHostFilter("all"); });
 });
 await check("desktop: waiting agents sit in a Needs you group at the top, and n opens the next one", async () => {
   await desktopList(1280);
-  await page.waitForSelector('.needs-sec .agent[data-id$="w9:p1"]', { timeout: 10000 });
+  await page.waitForSelector('.needs-sec .agent[data-id$="fx9:p1"]', { timeout: 10000 });
   const first = await page.evaluate(() => document.querySelector("#agents .agent[data-id]").closest(".needs-sec") !== null);
   if (!first) throw new Error("the Needs you group is not first");
-  if (await page.locator('.proj:not(.needs-sec) .agent[data-id$="w9:p1"]').count()) throw new Error("the waiting agent is listed twice");
+  if (await page.locator('.proj:not(.needs-sec) .agent[data-id$="fx9:p1"]').count()) throw new Error("the waiting agent is listed twice");
   await page.locator("body").press("n");
-  await page.waitForFunction(() => document.querySelector("#agents .agent.selected")?.dataset.id.endsWith("w9:p1") && location.hash.startsWith("#/agent/"), null, { timeout: 5000 });
+  await page.waitForFunction(() => document.querySelector("#agents .agent.selected")?.dataset.id.endsWith("fx9:p1") && location.hash.startsWith("#/agent/"), null, { timeout: 5000 });
 });
 
 // ---- what a blocked agent is blocked on, on its card (blockedrelay.go) ----
 // The hub reads the dialog of every blocked agent; the list row and the opened agent say "blocked: <what>"
-// instead of a bare "blocked". (w9:p1 sits at Pi's "Trust project folder?" selector.)
+// instead of a bare "blocked". (fx9:p1 sits at Pi's "Trust project folder?" selector.)
 for (const width of [390, 1280]) {
   await check(`blocked card at ${width}px: the row and the opened agent say what it is blocked on, inside their boxes`, async () => {
     await desktopList(width);
-    await page.waitForFunction(() => /^blocked: /.test(document.querySelector('#agents .agent[data-id$="w9:p1"] .why')?.textContent || ""), null, { timeout: 15000 });
+    await page.waitForFunction(() => /^blocked: /.test(document.querySelector('#agents .agent[data-id$="fx9:p1"] .why')?.textContent || ""), null, { timeout: 15000 });
     const row = await page.evaluate(() => {
-      const r = document.querySelector('#agents .agent[data-id$="w9:p1"]'), w = r.querySelector(".why");
+      const r = document.querySelector('#agents .agent[data-id$="fx9:p1"]'), w = r.querySelector(".why");
       const rb = r.getBoundingClientRect(), wb = w.getBoundingClientRect();
       return { text: w.textContent, inside: wb.left >= rb.left - 1 && wb.right <= rb.right + 1, scroll: document.documentElement.scrollWidth > innerWidth };
     });
     if (!/choice \(|question \(|permission prompt/.test(row.text) || /undefined|null/.test(row.text)) throw new Error("row text: " + row.text);
     if (!row.inside || row.scroll) throw new Error("row geometry " + JSON.stringify(row));
-    await page.locator('#agents .agent[data-id$="w9:p1"]').first().screenshot({ path: `${out}/blocked-card-row-${width}.png` });
-    await page.locator('#agents .agent[data-id$="w9:p1"]').first().click();
+    await page.locator('#agents .agent[data-id$="fx9:p1"]').first().screenshot({ path: `${out}/blocked-card-row-${width}.png` });
+    await page.locator('#agents .agent[data-id$="fx9:p1"]').first().click();
     await page.waitForSelector("#detail", { state: "visible" });
     await page.waitForFunction(() => { const w = document.querySelector("#d-why"); return w && !w.hidden && /^blocked: /.test(w.textContent); }, null, { timeout: 8000 });
     const head = await page.evaluate(() => {
@@ -1120,9 +1120,9 @@ await check("pages: opening one leaves the agent through closeDetail (presence c
   const onReq = (r) => { if (r.url().includes("/api/push/presence")) posts.push(JSON.parse(r.postData() || "{}")); };
   page.on("request", onReq);
   try {
-    await page.locator('#agents .agent[data-id$="w1:p1"]').first().click();
+    await page.locator('#agents .agent[data-id$="fx1:p1"]').first().click();
     await page.waitForSelector("#detail", { state: "visible" });
-    await page.waitForFunction(() => state.selected && state.selected.endsWith("w1:p1"));
+    await page.waitForFunction(() => state.selected && state.selected.endsWith("fx1:p1"));
     await waitUntil(() => posts.some((p) => p.pane && p.visible));
     if (!posts.some((p) => p.pane && p.visible)) throw new Error("no presence for the open agent: " + JSON.stringify(posts));
     posts.length = 0;
@@ -1157,9 +1157,9 @@ await check("pages: g t then j/k move the To do selection, even with focus left 
     const gt = async () => { await page.keyboard.press("g"); await page.keyboard.press("t"); await page.waitForSelector("#p-todo", { state: "visible" }); };
     const fresh = async () => { await page.evaluate(() => { todos.loadedAt = 0; todos.openId = null; todos.lastId = null; return loadTodos(); }); await page.waitForSelector("#p-todo .td-item", { state: "visible" }); };
     // Focus on an agent row (the case that broke), then g t.
-    await page.locator('#agents .agent[data-id$="w1:p1"]').first().click();
+    await page.locator('#agents .agent[data-id$="fx1:p1"]').first().click();
     await page.waitForSelector("#detail", { state: "visible" });
-    await page.locator('#agents .agent[data-id$="w1:p1"]').first().focus();
+    await page.locator('#agents .agent[data-id$="fx1:p1"]').first().focus();
     await gt();
     await fresh();
     const ord = () => page.evaluate(() => [...document.querySelectorAll("#p-todo .td-item")].map((e) => e.dataset.id));
@@ -1195,7 +1195,7 @@ await check("pages: g t then j/k move the To do selection, even with focus left 
 async function coldStartWith(blocked) {
   const rewrite = (j) => {
     for (const a of j.agents) if (a.agent_status === "blocked") a.agent_status = "idle";
-    if (blocked) { const a = j.agents.find((x) => x.pane_id === "w1:p1"); if (a) a.agent_status = "blocked"; }
+    if (blocked) { const a = j.agents.find((x) => x.pane_id === "fx1:p1"); if (a) a.agent_status = "blocked"; }
     return j;
   };
   const list = async (r) => { const res = await r.fetch(); await r.fulfill({ response: res, json: rewrite(await res.json()) }); };
@@ -1221,7 +1221,7 @@ async function coldStartWith(blocked) {
 }
 await check("desktop opens to a waiting agent when there is one", async () => {
   const r = await coldStartWith(true);
-  if (!r.sel || !r.sel.endsWith("w1:p1") || r.view !== null) throw new Error("opened " + JSON.stringify(r));
+  if (!r.sel || !r.sel.endsWith("fx1:p1") || r.view !== null) throw new Error("opened " + JSON.stringify(r));
 });
 await check("desktop opens to the Status page when nothing is waiting", async () => {
   const r = await coldStartWith(false);
@@ -1341,7 +1341,7 @@ await check("pages: the rows above the list open the pages; the open one is mark
     const [n, l] = await Promise.all([geo("#nav"), geo("#agents")]);
     if (!n.shown || n.x !== 0 || n.y > l.y) throw new Error("the rows are not above the agent list: " + JSON.stringify([n, l]));
     if (await page.locator("#rtr-banner").isVisible() || await page.locator("#lf-rtr").isVisible()) throw new Error("the removal banner or the phone's trash can shows beside its row");
-    await page.locator('#agents .agent[data-id$="w1:p1"]').first().click();
+    await page.locator('#agents .agent[data-id$="fx1:p1"]').first().click();
     await page.waitForSelector("#detail", { state: "visible" });
     await idle();
     if (await page.locator("#nav .nv.on").count()) throw new Error("a page row marked over an agent");
@@ -1368,7 +1368,7 @@ await check("pages: the rows above the list open the pages; the open one is mark
     await page.waitForSelector("#p-status", { state: "visible" });
     await page.waitForSelector("#recall", { state: "hidden" });
     // Opening Search over an agent leaves it through closeDetail too.
-    await page.locator('#agents .agent[data-id$="w1:p1"]').first().click();
+    await page.locator('#agents .agent[data-id$="fx1:p1"]').first().click();
     await page.waitForSelector("#detail", { state: "visible" });
     posts.length = 0;
     await page.locator('#nav .nv[data-page="search"]').click();
@@ -1395,14 +1395,14 @@ await check("pages: the rows above the list open the pages; the open one is mark
 // ---- Status: generated from the ledger, the to-do list and the agents (synthetic data, mocked routes) ----
 const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
 const SYN_LEDGER = { plans: [], marks: [], roles: {}, entries: [
-  { id: "h1", repo_name: "webapp", branch: "fix/login-timeout", agent_name: "fix-login", agent_id: "uitest/w1:p1", status: "running", created_at: ago(12), brief: "x" },
+  { id: "h1", repo_name: "webapp", branch: "fix/login-timeout", agent_name: "fix-login", agent_id: "uitest/fx1:p1", status: "running", created_at: ago(12), brief: "x" },
   { id: "h2", repo_name: "webapp", branch: "feat/after-login", agent_name: "after-login", status: "waiting", after: ["h1"], created_at: ago(11), brief: "x" },
   { id: "h3", repo_name: "webapp", branch: "chore/old-worker", agent_name: "old-worker", status: "ready_to_remove", finished_at: ago(60), created_at: ago(300), final_report: "Fixed the **header** overlap.\n\nTests pass.", brief: "x" },
   { id: "h4", repo_name: "ci-tools", branch: "feat/arm64", agent_name: "arm64", status: "landed", finished_at: ago(200), created_at: ago(400), final_report: "Added arm64.", brief: "x" },
   { id: "h5", repo_name: "ci-tools", branch: "fix/old", agent_name: "ancient", status: "finished", finished_at: ago(60 * 24 * 5), created_at: ago(60 * 24 * 6), final_report: "Too old to show.", brief: "x" },
   { id: "h6", repo_name: "webapp", branch: "fix/never", agent_name: "never", status: "failed", error: "the worker never started", created_at: ago(120), brief: "x" },
 ] };
-const SYN_TODOS = { open: 1, answered: 0, todos: [{ id: "t1", kind: "decision", question: "Keep old session cookies for 30 days?", state: "open", created_at: ago(25), updated_at: ago(25), waiting: { id: "uitest/w1:p1", name: "fix-login" } }] };
+const SYN_TODOS = { open: 1, answered: 0, todos: [{ id: "t1", kind: "decision", question: "Keep old session cookies for 30 days?", state: "open", created_at: ago(25), updated_at: ago(25), waiting: { id: "uitest/fx1:p1", name: "fix-login" } }] };
 async function mockStatusData() {
   await page.route(/\/api\/ledger$/, (r) => r.fulfill({ json: SYN_LEDGER }));
   await page.route(/\/api\/todos$/, (r) => r.fulfill({ json: SYN_TODOS }));
@@ -1566,11 +1566,11 @@ await check("board: empty lanes are left out, and no board shows without one", a
 // the agents working in it are marked. Runs in both schemes (run.sh), at both widths.
 // ---- Plan card: members link to their agents ----
 const PLAN_LEDGER = { marks: [], roles: {}, entries: [
-  { id: "m1", host: "uitest", repo_name: "webapp", branch: "feat/openshell-sandbox", agent_id: "uitest/w1:p1", pane_id: "w1:p1", status: "landing", finished_at: null, created_at: ago(90), brief: "x", plan_id: "pl1", final_report: "Done **it**." },
-  { id: "m2", host: "uitest", repo_name: "infra", branch: "feat/removed-one", agent_id: "uitest/w77:p1", pane_id: "w77:p1", status: "removed", finished_at: ago(30), created_at: ago(80), brief: "x", plan_id: "pl1" },
+  { id: "m1", host: "uitest", repo_name: "webapp", branch: "feat/openshell-sandbox", agent_id: "uitest/fx1:p1", pane_id: "fx1:p1", status: "landing", finished_at: null, created_at: ago(90), brief: "x", plan_id: "pl1", final_report: "Done **it**." },
+  { id: "m2", host: "uitest", repo_name: "infra", branch: "feat/removed-one", agent_id: "uitest/fx77:p1", pane_id: "fx77:p1", status: "removed", finished_at: ago(30), created_at: ago(80), brief: "x", plan_id: "pl1" },
 ], plans: [{ id: "pl1", title: "OpenShell sandbox with a long enough title that it cannot fit on a single line of the card", size: 2, state: "done", done: 2, landing: 1, created_at: ago(95), settled_at: ago(30), members: [
-  { id: "m1", host: "uitest", repo_name: "webapp", branch: "feat/openshell-sandbox", agent_id: "uitest/w1:p1", pane_id: "w1:p1", status: "landing", outcome: "ok", followup: "landing", reported: true },
-  { id: "m2", host: "uitest", repo_name: "infra", branch: "feat/removed-one", agent_id: "uitest/w77:p1", pane_id: "w77:p1", status: "removed", outcome: "ok", reported: false },
+  { id: "m1", host: "uitest", repo_name: "webapp", branch: "feat/openshell-sandbox", agent_id: "uitest/fx1:p1", pane_id: "fx1:p1", status: "landing", outcome: "ok", followup: "landing", reported: true },
+  { id: "m2", host: "uitest", repo_name: "infra", branch: "feat/removed-one", agent_id: "uitest/fx77:p1", pane_id: "fx77:p1", status: "removed", outcome: "ok", reported: false },
 ] }] };
 for (const width of [1280, 390]) {
   await check(`plan card: at ${width}px a member opens its agent, a gone one opens its transcript, a long title stays on one line, keys work`, async () => {
@@ -1593,7 +1593,7 @@ for (const width of [1280, 390]) {
       await page.locator('#plans a.pm').first().focus();
       await page.keyboard.press("Enter");
       await page.waitForSelector("#detail", { state: "visible" });
-      if (!/#\/agent\/w1(:|%3A)p1/.test(await page.evaluate(() => location.hash))) throw new Error("hash " + await page.evaluate(() => location.hash));
+      if (!/#\/agent\/fx1(:|%3A)p1/.test(await page.evaluate(() => location.hash))) throw new Error("hash " + await page.evaluate(() => location.hash));
       // The gone one: a tooltip says so and the click lands on that handoff's transcript.
       // Back to the list. On the phone #/status is the Status screen, which slides in over the list and its plan card
       // (a click on the card then landed on the screen once it was open), so the phone goes to the list itself
@@ -1612,8 +1612,8 @@ for (const width of [1280, 390]) {
   });
 }
 const PLAN_SHORT = { marks: [], roles: {}, entries: [], plans: [{ id: "pl2", title: "Structural to-dos, slice 1", size: 2, state: "open", done: 0, created_at: ago(20), members: [
-  { id: "n1", host: "uitest", repo_name: "comebye", branch: "feat/todo-asks", agent_id: "uitest/w1:p1", pane_id: "w1:p1", status: "running", outcome: "pending", reported: false },
-  { id: "n2", host: "uitest", repo_name: "comebye", branch: "feat/todo-auto", agent_id: "uitest/w2:p1", pane_id: "w2:p1", status: "running", outcome: "pending", reported: false },
+  { id: "n1", host: "uitest", repo_name: "comebye", branch: "feat/todo-asks", agent_id: "uitest/fx1:p1", pane_id: "fx1:p1", status: "running", outcome: "pending", reported: false },
+  { id: "n2", host: "uitest", repo_name: "comebye", branch: "feat/todo-auto", agent_id: "uitest/fx2:p1", pane_id: "fx2:p1", status: "running", outcome: "pending", reported: false },
 ] }] };
 for (const width of [1280, 390]) {
   await check(`plan card: at ${width}px a title stays on one line, the state sits under it, and the focus ring is for the keyboard only`, async () => {
@@ -1707,7 +1707,7 @@ for (const width of [1280, 390]) {
 // chevron; its title opens #/plan/<id>, and so does the "plan" chip on its planner's row: both land on the planner's chat
 // with the Plan tab. A plan with no agent lands on the plan full screen, under the same route.
 const PLAN_ENTRY = { marks: [], roles: {}, entries: [
-  { id: "pe1", host: "uitest", repo_name: "comebye", branch: "plan/entry", agent_id: "uitest/w1:p1", pane_id: "w1:p1", status: "running", created_at: ago(30), brief: "x", purpose: "plan" },
+  { id: "pe1", host: "uitest", repo_name: "comebye", branch: "plan/entry", agent_id: "uitest/fx1:p1", pane_id: "fx1:p1", status: "running", created_at: ago(30), brief: "x", purpose: "plan" },
 ], plans: [
   { id: "pd1", title: "Plan entry points", size: 0, state: "open", phase: "drafting", done: 0, created_at: ago(31), planner: "pe1", members: [] },
   { id: "pd2", title: "Nobody writes this one", size: 0, state: "open", phase: "drafting", done: 0, created_at: ago(40), members: [] },
@@ -1723,13 +1723,13 @@ for (const width of [1280, 390]) {
       if (st !== "drafting") throw new Error("state " + st);
       if (await card.locator(".plan-chev").count()) throw new Error("a chevron on a plan with no members");
       if ((await card.locator(".plan-title").getAttribute("href")) !== "#/plan/pd1") throw new Error("title href " + (await card.locator(".plan-title").getAttribute("href")));
-      const chip = page.locator('#agents .agent[data-id="uitest/w1:p1"] .plan-chip');
+      const chip = page.locator('#agents .agent[data-id="uitest/fx1:p1"] .plan-chip');
       await chip.waitFor({ state: "visible" });
       if ((await chip.getAttribute("data-plan")) !== "pd1") throw new Error("chip plan " + (await chip.getAttribute("data-plan")));
-      if (await page.locator('#agents .agent:not([data-id="uitest/w1:p1"]) .plan-chip').count()) throw new Error("a plan chip on another agent's row");
+      if (await page.locator('#agents .agent:not([data-id="uitest/fx1:p1"]) .plan-chip').count()) throw new Error("a plan chip on another agent's row");
       await page.locator("#plans").screenshot({ path: `${out}/plan-card-drafting-${width}.png` });
       const landed = async (what) => {
-        await page.waitForFunction(() => location.hash === "#/agent/w1%3Ap1", null, { timeout: 8000 }).catch(async () => { throw new Error(`${what}: hash ${await page.evaluate(() => location.hash)}`); });
+        await page.waitForFunction(() => location.hash === "#/agent/fx1%3Ap1", null, { timeout: 8000 }).catch(async () => { throw new Error(`${what}: hash ${await page.evaluate(() => location.hash)}`); });
         await page.waitForSelector("#sp .pf-title", { state: "visible", timeout: 8000 });
         const t = await page.evaluate(() => [document.querySelector("#sp .sp-tab[aria-selected=true]")?.dataset.tab, document.querySelector("#sp .pf-title")?.textContent]);
         if (t[0] !== "plan" || t[1] !== "Plan entry points") throw new Error(`${what}: ${JSON.stringify(t)}`);
@@ -1821,7 +1821,7 @@ await check("phone: 390px is unchanged: one column, back button, no desktop pane
   if (a.x > 20 || a.w < 340 || a.w > 390) throw new Error("agents column: " + JSON.stringify(a));
   if (await visible("#detail-empty") || await visible("#detail")) throw new Error("desktop pane visible");
   const f = await geo("#f-menu"); // hidden until opened
-  await page.locator('#agents .agent[data-id$="w1:p1"]').first().click();
+  await page.locator('#agents .agent[data-id$="fx1:p1"]').first().click();
   await page.waitForSelector("#detail", { state: "visible" });
   if (await visible("#list") && (await geo("#agents")).shown) throw new Error("the list stays visible under the agent on a phone");
   const [d, back] = await Promise.all([geo("#detail"), geo("#back")]);
@@ -1897,9 +1897,9 @@ const toastNow = () => page.evaluate(() => [document.querySelector("#toast").cla
 
 async function openBlocked() { // the Pi trust prompt: five options as buttons
   await page.goto(base + "/", { waitUntil: "load" });
-  const row = page.locator('#agents .agent[data-id$="w9:p1"]');
+  const row = page.locator('#agents .agent[data-id$="fx9:p1"]');
   await row.waitFor({ state: "visible" });
-  await page.waitForFunction(() => /blocked/i.test(document.querySelector('#agents .agent[data-id$="w9:p1"]')?.innerText || ""), null, { timeout: 8000 });
+  await page.waitForFunction(() => /blocked/i.test(document.querySelector('#agents .agent[data-id$="fx9:p1"]')?.innerText || ""), null, { timeout: 8000 });
   await row.click();
   await page.locator(".ans-opts button.opt").first().waitFor({ state: "visible", timeout: 8000 });
 }
@@ -2098,7 +2098,7 @@ await check("latency: To do answer, done and drop leave the open list in a frame
 
 await check("latency: unmark and the coordinator role show in a frame, stay through a refresh, and roll back on a refusal", async () => {
   await openAgent("alpha");
-  await jpost("/api/marks", { agent_id: "uitest/w1:p1", reason: "lat" });
+  await jpost("/api/marks", { agent_id: "uitest/fx1:p1", reason: "lat" });
   await page.evaluate(() => { ledger.loadedAt = 0; return loadLedger(); });
   await page.waitForSelector('#d-markbar [data-mb="unmark"]', { timeout: 5000 });
   const bad = await hold(/\/api\/marks\/clear$/, "POST", 500, { fail: "no ledger" });
@@ -2133,7 +2133,7 @@ await check("latency: unmark and the coordinator role show in a frame, stay thro
     if (!(await page.evaluate(() => isCoordinator(agentById(state.selected))))) throw new Error("a refresh undid the role");
     await sleep(SLOW);
   } finally { await roleSlow(); }
-  await jpost("/api/roles", { agent_id: "uitest/w1:p1", role: "" });
+  await jpost("/api/roles", { agent_id: "uitest/fx1:p1", role: "" });
   await page.evaluate(() => { ledgerOpt.m.clear(); ledger.loadedAt = 0; return loadLedger(); });
 });
 
@@ -2141,7 +2141,7 @@ await check("latency: unmark and the coordinator role show in a frame, stay thro
 // The real hub answers (alpha is a Claude agent with a session file that has no
 // usage lines and no hook), so the refusal path is the real one; the success
 // path is mocked, since the fake herdr has no Claude to clear.
-const freshCtx = (over = {}) => ({ threshold: 150000, last: { at: "2026-11-08T09:00:00Z", trigger: "auto", tokens: 158000 }, coordinators: [{ id: "uitest/w1:p1", name: "alpha", context: { tokens: 163000, hook_active: true, ...over } }] });
+const freshCtx = (over = {}) => ({ threshold: 150000, last: { at: "2026-11-08T09:00:00Z", trigger: "auto", tokens: 158000 }, coordinators: [{ id: "uitest/fx1:p1", name: "alpha", context: { tokens: 163000, hook_active: true, ...over } }] });
 async function openFresh() {
   await page.locator("#d-more").click();
   await page.locator("#d-fresh").click();
@@ -2151,7 +2151,7 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
   await check(`fresh start: the sheet in a coordinator's menu reads, fits and works at ${width}px`, async () => {
     await page.setViewportSize({ width, height });
     await page.goto(base + "/", { waitUntil: "load" });
-    await jpost("/api/roles", { agent_id: "uitest/w1:p1", role: "coordinator" });
+    await jpost("/api/roles", { agent_id: "uitest/fx1:p1", role: "coordinator" });
     await openAgent("alpha");
     await page.evaluate(() => { ledger.loadedAt = 0; return loadLedger(); });
     await page.waitForFunction(() => isCoordinator(agentById(state.selected)), null, { timeout: 8000 });
@@ -2175,7 +2175,7 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
     // Mocked: a large context, the hook there; the reset succeeds.
     let posts = [];
     await page.route(/\/api\/coordinator(\?.*)?$/, (r) => r.fulfill({ json: freshCtx() }));
-    await page.route(/\/api\/coordinator\/reset$/, async (r) => { posts.push(JSON.parse(r.request().postData() || "{}")); await sleep(600); r.fulfill({ json: { tokens: 163000, session_after: "s2", digest_landed: true, record: { agent_id: "uitest/w1:p1", name: "alpha" } } }); });
+    await page.route(/\/api\/coordinator\/reset$/, async (r) => { posts.push(JSON.parse(r.request().postData() || "{}")); await sleep(600); r.fulfill({ json: { tokens: 163000, session_after: "s2", digest_landed: true, record: { agent_id: "uitest/fx1:p1", name: "alpha" } } }); });
     try {
       await openFresh();
       await page.waitForFunction(() => /163k tokens/.test(document.querySelector("#fs-ctx")?.textContent || ""), null, { timeout: 5000 });
@@ -2191,7 +2191,7 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
       await page.waitForFunction(() => document.querySelector("#fs").hidden, null, { timeout: 5000 });
       const [tc, tx] = await toastNow();
       if (/error/.test(tc) || !/Fresh start done \(was 163k tokens\)/.test(tx)) throw new Error("toast " + tc + " " + tx);
-      if (posts.length !== 1 || posts[0].agent_id !== "uitest/w1:p1") throw new Error("posts " + JSON.stringify(posts));
+      if (posts.length !== 1 || posts[0].agent_id !== "uitest/fx1:p1") throw new Error("posts " + JSON.stringify(posts));
       if (nativeDialogs) throw new Error("a native dialog opened");
     } finally { await page.unroute(/\/api\/coordinator\/reset$/); await page.unroute(/\/api\/coordinator(\?.*)?$/); }
 
@@ -2211,7 +2211,7 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
     await openFresh();
     await page.goBack();
     await page.waitForFunction(() => document.querySelector("#fs").hidden, null, { timeout: 3000 });
-    await jpost("/api/roles", { agent_id: "uitest/w1:p1", role: "" });
+    await jpost("/api/roles", { agent_id: "uitest/fx1:p1", role: "" });
     await page.evaluate(() => { ledgerOpt.m.clear(); ledger.loadedAt = 0; return loadLedger(); });
     await page.waitForFunction(() => !isCoordinator(agentById(state.selected)), null, { timeout: 8000 });
     await page.locator("#d-more").click();
@@ -2263,9 +2263,9 @@ await check("latency: cancelling a queued prompt removes it in a frame; a refres
 // show it as blocked and offer the five options as buttons.
 await check("pi trust prompt: an idle-reported Pi agent shows as blocked with its options as buttons, and an answer clears it", async () => {
   await page.goto(base + "/", { waitUntil: "load" });
-  const row = page.locator('#agents .agent[data-id$="w9:p1"]');
+  const row = page.locator('#agents .agent[data-id$="fx9:p1"]');
   await row.waitFor({ state: "visible" });
-  await page.waitForFunction(() => /blocked/i.test(document.querySelector('#agents .agent[data-id$="w9:p1"]')?.innerText || ""), null, { timeout: 8000 });
+  await page.waitForFunction(() => /blocked/i.test(document.querySelector('#agents .agent[data-id$="fx9:p1"]')?.innerText || ""), null, { timeout: 8000 });
   await row.click();
   await page.waitForSelector("#detail", { state: "visible" });
   const card = page.locator(".ans-opts");
@@ -2278,7 +2278,7 @@ await check("pi trust prompt: an idle-reported Pi agent shows as blocked with it
   await card.locator("button.opt").nth(4).click();
   await page.waitForFunction(() => !document.querySelector(".ans-opts"), null, { timeout: 8000 });
   await page.goto(base + "/", { waitUntil: "load" });
-  await page.waitForFunction(() => /idle/i.test(document.querySelector('#agents .agent[data-id$="w9:p1"]')?.innerText || ""), null, { timeout: 40000 });
+  await page.waitForFunction(() => /idle/i.test(document.querySelector('#agents .agent[data-id$="fx9:p1"]')?.innerText || ""), null, { timeout: 40000 });
 });
 
 // ---- version badge: a peer that runs another version than the hub ----
@@ -2936,7 +2936,7 @@ for (const [w, h, tag] of [[390, 844, "phone"], [1280, 800, "desktop"]]) {
 
 await check("threads: a handoff or an agent leads to its session; none yet says so; several lead to the thread", async () => {
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const q of ["ledger=h-fixture1", "agent=" + encodeURIComponent("devbox/w3:p1")]) {
+  for (const q of ["ledger=h-fixture1", "agent=" + encodeURIComponent("devbox/fx3:p1")]) {
     await page.goto(base + "/#/search/for?" + q, { waitUntil: "load" });
     await page.waitForFunction(() => location.hash.startsWith("#/search/devbox/claude/11111111-aaaa"), null, { timeout: 5000 });
     await page.waitForSelector(".rc-stitle", { timeout: 5000 });
@@ -3143,11 +3143,11 @@ await check("search page: on the phone it is a full page with a Back arrow", asy
 });
 
 const RM_ITEMS = () => [
-  { id: "uitest/w7:p1", name: "tidy-docs", host: "uitest", branch: "docs/tidy", repo: "webapp", safe: true, coordinator: false,
+  { id: "uitest/fx7:p1", name: "tidy-docs", host: "uitest", branch: "docs/tidy", repo: "webapp", safe: true, coordinator: false,
     live: { present: false }, mark: { by: "coordinator", at: new Date().toISOString() }, checks: { exists: true, primary: false, dirty: false, unmerged_commits: 0, base_used: "origin/main" }, warnings: [], notes: [] },
-  { id: "uitest/w7:p2", name: "spike-sse", host: "uitest", branch: "spike/sse", repo: "webapp", safe: false, coordinator: false, discardable: false,
+  { id: "uitest/fx7:p2", name: "spike-sse", host: "uitest", branch: "spike/sse", repo: "webapp", safe: false, coordinator: false, discardable: false,
     live: { present: false }, mark: { by: "you", at: new Date().toISOString() }, checks: { exists: true, dirty: true, dirty_files: 1 }, warnings: ["1 uncommitted file: README.md"], notes: [] },
-  { id: "uitest/w7:p3", name: "bump-go", host: "uitest", branch: "chore/go", repo: "webapp", safe: true, coordinator: false,
+  { id: "uitest/fx7:p3", name: "bump-go", host: "uitest", branch: "chore/go", repo: "webapp", safe: true, coordinator: false,
     live: { present: false }, mark: { by: "coordinator", at: new Date().toISOString() }, checks: { exists: true, primary: false, dirty: false, unmerged_commits: 0, base_used: "origin/main" }, warnings: [], notes: [] },
 ];
 async function mockRemovals() {
@@ -3191,7 +3191,7 @@ await check("remove page: sidebar entry hides at zero except on the page; select
     await page.locator('#rv-bulk [data-act="bulk-no"]').click();
     if (posts.confirm.length) throw new Error("cancel sent a removal");
     // an unsafe row: "Remove anyway…" confirms in the row and lists what stays
-    const row2 = page.locator('#rv-list .rv-item[data-id="uitest/w7:p2"]');
+    const row2 = page.locator('#rv-list .rv-item[data-id="uitest/fx7:p2"]');
     await row2.locator('[data-act="remove"]').click();
     const cf = row2.locator(".rv-confirm");
     await cf.waitFor({ timeout: 3000 });
@@ -3200,18 +3200,18 @@ await check("remove page: sidebar entry hides at zero except on the page; select
     await cf.locator('[data-act="confirm-no"]').click();
     if (await row2.locator(".rv-confirm").count()) throw new Error("Cancel left the confirm");
     // a safe row: Remove asks, then removes
-    const row1 = page.locator('#rv-list .rv-item[data-id="uitest/w7:p1"]');
+    const row1 = page.locator('#rv-list .rv-item[data-id="uitest/fx7:p1"]');
     await row1.locator('[data-act="remove"]').click();
     await row1.locator(".rv-confirm").waitFor({ timeout: 3000 });
     if (posts.confirm.length) throw new Error("Remove did not wait for the confirm");
     await page.screenshot({ path: `${out}/remove-page-1440.png` });
     await row1.locator('[data-act="confirm-yes"]').click();
     await row1.locator(".rv-result.ok").waitFor({ timeout: 5000 });
-    if (JSON.stringify(posts.confirm[0].ids) !== '["uitest/w7:p1"]' || posts.confirm[0].allow_working) throw new Error("body " + JSON.stringify(posts.confirm));
+    if (JSON.stringify(posts.confirm[0].ids) !== '["uitest/fx7:p1"]' || posts.confirm[0].allow_working) throw new Error("body " + JSON.stringify(posts.confirm));
     // Keep un-marks
     await row2.locator('[data-act="unmark"]').click();
-    await page.waitForFunction(() => !document.querySelector('#rv-list .rv-item[data-id="uitest/w7:p2"]'), null, { timeout: 3000 });
-    if (posts.clear[0].agent_id !== "uitest/w7:p2") throw new Error("clear " + JSON.stringify(posts.clear));
+    await page.waitForFunction(() => !document.querySelector('#rv-list .rv-item[data-id="uitest/fx7:p2"]'), null, { timeout: 3000 });
+    if (posts.clear[0].agent_id !== "uitest/fx7:p2") throw new Error("clear " + JSON.stringify(posts.clear));
     if (nativeDialogs !== dialogs0) throw new Error("a native dialog opened");
     // leaving the page by the sidebar: Esc did nothing, the entry goes with the page
     await page.keyboard.press("Escape");
@@ -3258,8 +3258,8 @@ await check("remove page: Remove all safe (N) asks once, lists the rows, removes
     await page.locator('#rv-bulk [data-act="bulk-yes"]').click();
     await page.waitForFunction(() => document.querySelectorAll("#rv-list .rv-result.ok").length === 2, null, { timeout: 5000 });
     if (posts.confirm.length !== 1) throw new Error("one request expected: " + JSON.stringify(posts.confirm));
-    if (JSON.stringify(posts.confirm[0].ids.slice().sort()) !== '["uitest/w7:p1","uitest/w7:p3"]' || posts.confirm[0].allow_working) throw new Error("body " + JSON.stringify(posts.confirm[0]));
-    if ((await page.locator('#rv-list .rv-item[data-id="uitest/w7:p2"] .rv-result').count()) !== 0) throw new Error("the unsafe row was touched");
+    if (JSON.stringify(posts.confirm[0].ids.slice().sort()) !== '["uitest/fx7:p1","uitest/fx7:p3"]' || posts.confirm[0].allow_working) throw new Error("body " + JSON.stringify(posts.confirm[0]));
+    if ((await page.locator('#rv-list .rv-item[data-id="uitest/fx7:p2"] .rv-result').count()) !== 0) throw new Error("the unsafe row was touched");
     if (nativeDialogs !== dialogs0) throw new Error("a native dialog opened");
   } finally { await unmockRemovals(); }
 });
@@ -3274,13 +3274,13 @@ const DV_ITEMS = () => {
     warnings: [], notes: [`captured in ${pages.map((p) => "\u201c" + p.title + "\u201d").join(", ")}; discarding drops ${files.length} uncommitted files and ${commits.length} unmerged commits`],
     delivered: { pages, holds: true, files: files.length, file_list: files, commits: commits.length, commit_list: commits.map((c, i) => "a1b2c3d4e" + i + " " + c) } });
   return [
-    delivered("uitest/w8:p1", "credential-bridge-review", "review/credential-bridge", [{ id: "pg_0123456789", title: "Credential bridge review" }], ["?? notes/", "?? docs/investigations/"], ["docs: investigation notes"]),
-    delivered("uitest/w8:p2", "stt-research", "research/stt", [{ id: "pg_abcdef0123", title: "Speech to text options" }, { id: "pg_abcdef0124", title: "STT benchmark table" }], ["?? notes/stt.md", " M README.md"], ["docs: stt notes", "docs: benchmark numbers"]),
-    { id: "uitest/w8:p3", name: "pr4941-review", host: "uitest", branch: "review/pr4941", repo: "webapp", safe: false, coordinator: false, discardable: true,
+    delivered("uitest/fx8:p1", "credential-bridge-review", "review/credential-bridge", [{ id: "pg_0123456789", title: "Credential bridge review" }], ["?? notes/", "?? docs/investigations/"], ["docs: investigation notes"]),
+    delivered("uitest/fx8:p2", "stt-research", "research/stt", [{ id: "pg_abcdef0123", title: "Speech to text options" }, { id: "pg_abcdef0124", title: "STT benchmark table" }], ["?? notes/stt.md", " M README.md"], ["docs: stt notes", "docs: benchmark numbers"]),
+    { id: "uitest/fx8:p3", name: "pr4941-review", host: "uitest", branch: "review/pr4941", repo: "webapp", safe: false, coordinator: false, discardable: true,
       live: { present: false }, mark, checks: { exists: true, dirty: true, dirty_files: 1, unmerged_commits: 0, tip: "tip-pr", base_used: "origin/main", detail: { status: [" M src/fix.go"], commits: [], unpushed: 0 } },
       warnings: ["the session says UNSAFE: there is code in src/", "uncommitted changes (1 files): the worktree will be kept"], notes: [],
       delivered: { pages: [{ id: "pg_0123456790", title: "PR 4941 review" }], holds: false, why: "the session answered UNSAFE after its pages were recorded", files: 0, commits: 0 } },
-    { id: "uitest/w8:p4", name: "tidy-docs", host: "uitest", branch: "docs/tidy", repo: "webapp", safe: true, coordinator: false,
+    { id: "uitest/fx8:p4", name: "tidy-docs", host: "uitest", branch: "docs/tidy", repo: "webapp", safe: true, coordinator: false,
       live: { present: false }, mark: { by: "coordinator", at: new Date().toISOString() }, checks: { exists: true, primary: false, dirty: false, unmerged_commits: 0, base_used: "origin/main" }, warnings: [], notes: [] },
   ];
 };
@@ -3305,12 +3305,12 @@ await check("remove page: Discard all delivered (N) asks once, lists each item w
       await page.goto("about:blank");
       await page.goto(base + "/#/remove", { waitUntil: "load" });
       await page.waitForSelector("#rv-list .rv-item", { timeout: 5000 });
-      const row1 = page.locator('#rv-list .rv-item[data-id="uitest/w8:p1"]');
+      const row1 = page.locator('#rv-list .rv-item[data-id="uitest/fx8:p1"]');
       const rt = await row1.innerText();
       if (!/Captured in/.test(rt) || !rt.includes("Credential bridge review") || !rt.includes("docs/investigations") || !rt.includes("docs: investigation notes")) throw new Error("row text: " + rt);
       if (!(await row1.locator('[data-act="discard"]').count()) || (await row1.locator('[data-act="remove"]').innerText()).trim() !== "Close session only…") throw new Error("row actions");
       if ((await row1.locator(".rv-list.warn li").count()) !== 0) throw new Error("a delivered row warns");
-      if ((await page.locator('#rv-list .rv-item[data-id="uitest/w8:p3"] .rv-list.warn li').count()) !== 2) throw new Error("the UNSAFE-after row lost its warnings");
+      if ((await page.locator('#rv-list .rv-item[data-id="uitest/fx8:p3"] .rv-list.warn li').count()) !== 2) throw new Error("the UNSAFE-after row lost its warnings");
       const b = page.locator("#rv-all-deliv");
       if (!/^Discard all delivered \(2\)$/.test((await b.innerText()).trim())) throw new Error("label " + (await b.innerText()));
       if (!/^Remove all safe \(1\)$/.test((await page.locator("#rv-all-safe").innerText()).trim())) throw new Error("Remove all safe must count only tidy-docs: " + (await page.locator("#rv-all-safe").innerText()));
@@ -3337,10 +3337,10 @@ await check("remove page: Discard all delivered (N) asks once, lists each item w
       await page.waitForFunction(() => document.querySelectorAll("#rv-list .rv-result.ok").length === 2, null, { timeout: 5000 });
       if (posts.length !== 1) throw new Error("one request expected: " + JSON.stringify(posts));
       const body = posts[0];
-      if (JSON.stringify(body.ids.slice().sort()) !== '["uitest/w8:p1","uitest/w8:p2"]' || body.allow_working) throw new Error("body " + JSON.stringify(body));
-      if (body.discard["uitest/w8:p1"] !== "tip-credential-bridge-review" || body.discard["uitest/w8:p2"] !== "tip-stt-research" || Object.keys(body.discard).length !== 2) throw new Error("tips " + JSON.stringify(body.discard));
-      if (!/Discarded the worktree/.test(await page.locator('#rv-list .rv-item[data-id="uitest/w8:p1"] .rv-result').innerText())) throw new Error("no result line");
-      if ((await page.locator('#rv-list .rv-item[data-id="uitest/w8:p3"] .rv-result').count()) !== 0) throw new Error("the UNSAFE-after row was touched");
+      if (JSON.stringify(body.ids.slice().sort()) !== '["uitest/fx8:p1","uitest/fx8:p2"]' || body.allow_working) throw new Error("body " + JSON.stringify(body));
+      if (body.discard["uitest/fx8:p1"] !== "tip-credential-bridge-review" || body.discard["uitest/fx8:p2"] !== "tip-stt-research" || Object.keys(body.discard).length !== 2) throw new Error("tips " + JSON.stringify(body.discard));
+      if (!/Discarded the worktree/.test(await page.locator('#rv-list .rv-item[data-id="uitest/fx8:p1"] .rv-result').innerText())) throw new Error("no result line");
+      if ((await page.locator('#rv-list .rv-item[data-id="uitest/fx8:p3"] .rv-result').count()) !== 0) throw new Error("the UNSAFE-after row was touched");
     }
     if (nativeDialogs !== dialogs0) throw new Error("a native dialog opened");
   } finally { for (const re of [/\/api\/removals$/, /\/api\/removals\/confirm$/]) await page.unroute(re); }
@@ -3395,16 +3395,16 @@ const ASK_ITEMS = () => {
   const item = (type, label, state, now, text, more) => ({ type, label, state, now, text, ...more });
   return [
     // Fresh: the session re-checked and said SAFE two minutes ago.
-    base("uitest/w9:p1", "release-simple", "release/simple", mark("coordinator", 0.05, { state: "safe", reason: "both PRs merged, nothing running", at: hoursAgo(0.005) }),
+    base("uitest/fx9:p1", "release-simple", "release/simple", mark("coordinator", 0.05, { state: "safe", reason: "both PRs merged, nothing running", at: hoursAgo(0.005) }),
       { ask_review: { state: "safe", answered_at: hoursAgo(0.005) } }),
     // Stale, and everything it named has since resolved: a note, counted as safe.
-    base("uitest/w9:p2", "rollout-v0-5-16", "rollout/v0.5.16", mark("coordinator", 7, { state: "unsafe", reason: "PR homelab#343; to-do t972236dfee", at: hoursAgo(6) }),
+    base("uitest/fx9:p2", "rollout-v0-5-16", "rollout/v0.5.16", mark("coordinator", 7, { state: "unsafe", reason: "PR homelab#343; to-do t972236dfee", at: hoursAgo(6) }),
       { notes: ["the session listed what was left at 08:12 UTC (6 h ago), but PR jhjaggars/homelab#343 merged 5 h ago and to-do t972236dfee is done 2 h ago"],
         ask_review: { state: "unsafe", answered_at: hoursAgo(6), resolved: true, event: true, items: [
           item("pr", "PR jhjaggars/homelab#343", "resolved", "merged 5 h ago", "I am watching it until it merges", { repo: "jhjaggars/homelab", number: 343 }),
           item("todo", "to-do t972236dfee", "resolved", "is done 2 h ago", "asked the user which cluster", { id: "t972236dfee" })] } }),
     // Still UNSAFE: an open PR, a cluster nobody can check, and free text, each its own warning.
-    base("uitest/w9:p3", "metrics-spike", "spike/metrics", mark("coordinator", 3, { state: "unsafe", reason: "open PR", at: hoursAgo(2.5) }),
+    base("uitest/fx9:p3", "metrics-spike", "spike/metrics", mark("coordinator", 3, { state: "unsafe", reason: "open PR", at: hoursAgo(2.5) }),
       { safe: false, warnings: ["the session says this is left: PR jhjaggars/webapp#88 is still open (waiting for review) (answered 2 h ago)", "the session says this is left: a loop I run every 10 minutes (answered 2 h ago)"],
         notes: ["the session listed PR jhjaggars/webapp#87 as left, but it merged 1 h ago"],
         ask_review: { state: "unsafe", answered_at: hoursAgo(2.5), items: [
@@ -3413,13 +3413,13 @@ const ASK_ITEMS = () => {
           item("resource", "k3d-cluster dev on uitest", "unchecked", "can't check: k3d is not installed", "", { kind: "k3d-cluster", name: "dev" }),
           item("other", "something else", "unchecked", "can't check: free text", "a loop I run every 10 minutes", {})] } }),
     // Only cleanup the session can do itself is left: "Let it clean up".
-    base("uitest/w9:p4", "docs-fix", "docs/fix", mark("coordinator", 1, { state: "unsafe", reason: "two cleanups", at: hoursAgo(0.5) }),
+    base("uitest/fx9:p4", "docs-fix", "docs/fix", mark("coordinator", 1, { state: "unsafe", reason: "two cleanups", at: hoursAgo(0.5) }),
       { safe: false, warnings: ["the session says this is left: delete branch docs/fix and its worktree (answered 30 min ago)"],
         ask_review: { state: "unsafe", answered_at: hoursAgo(0.5), only_cleanup: true, items: [
           item("cleanup", "cleanup", "unchecked", "can't check: the session can do this itself", "delete branch docs/fix and its worktree", {}),
           item("cleanup", "cleanup", "unchecked", "can't check: the session can do this itself", "close my PR jhjaggars/webapp#90", {})] } }),
     // A decision waits on the user, with cleanup beside it: no "Let it clean up".
-    base("uitest/w9:p5", "key-rotation", "feat/keys", mark("coordinator", 1, { state: "unsafe", reason: "a decision", at: hoursAgo(0.5) }),
+    base("uitest/fx9:p5", "key-rotation", "feat/keys", mark("coordinator", 1, { state: "unsafe", reason: "a decision", at: hoursAgo(0.5) }),
       { safe: false, warnings: ["the session says this is left: decision (to-do t972236dfee) is still open (which key to use) (answered 30 min ago)"],
         ask_review: { state: "unsafe", answered_at: hoursAgo(0.5), items: [
           item("decision", "decision (to-do t972236dfee)", "unresolved", "is still open", "which key to use", { id: "t972236dfee" }),
@@ -3440,7 +3440,7 @@ await check("remove page: what is left to finish shows its age, each item's re-c
       await page.goto("about:blank");
       await page.goto(base + "/#/remove", { waitUntil: "load" });
       await page.waitForSelector("#rv-list .rv-item", { timeout: 5000 });
-      const row = (n) => page.locator(`#rv-list .rv-item[data-id="uitest/w9:p${n}"]`);
+      const row = (n) => page.locator(`#rv-list .rv-item[data-id="uitest/fx9:p${n}"]`);
       // fresh
       const t1 = await row(1).innerText();
       if (!/Nothing is left to finish/.test(t1) || !/answered just now/.test(t1) || !(await row(1).locator('[data-act="reask"]').count())) throw new Error("fresh row: " + JSON.stringify(t1));
@@ -3465,10 +3465,10 @@ await check("remove page: what is left to finish shows its age, each item's re-c
       const t5 = await r5.innerText();
       if (!/waits on you/i.test(t5) || !/agent can do it/i.test(t5) || !t5.includes("which key to use")) throw new Error("decision row: " + t5);
       if ((await r5.locator('[data-act="cleanup"]').count()) !== 0 || (await r3.locator('[data-act="cleanup"]').count()) !== 0) throw new Error("Let it clean up offered with something else left");
-      const lg = await geo('#rv-list .rv-item[data-id="uitest/w9:p4"] button.rv-cleanup');
+      const lg = await geo('#rv-list .rv-item[data-id="uitest/fx9:p4"] button.rv-cleanup');
       if (!lg.shown || lg.x < 0 || lg.x + lg.w > w + 0.5) throw new Error(`Let it clean up is not on screen at ${w}: ${JSON.stringify(lg)}`);
       await reviewFits();
-      for (const sel of ["#rv-list .rv-item[data-id=\"uitest/w9:p3\"] .rv-ai:nth-child(1) button.rv-reask", "#rv-list .rv-item[data-id=\"uitest/w9:p1\"] button.rv-reask"]) {
+      for (const sel of ["#rv-list .rv-item[data-id=\"uitest/fx9:p3\"] .rv-ai:nth-child(1) button.rv-reask", "#rv-list .rv-item[data-id=\"uitest/fx9:p1\"] button.rv-reask"]) {
         const g = await geo(sel);
         if (!g.shown || g.x < 0 || g.x + g.w > w + 0.5) throw new Error(`${sel} is not on screen at ${w}: ${JSON.stringify(g)}`);
       }
@@ -3476,11 +3476,11 @@ await check("remove page: what is left to finish shows its age, each item's re-c
       for (const n of [1, 2, 3, 4, 5]) await row(n).screenshot({ path: `${out}/remove-asks-row${n}-${w}.png` });
       await r4.locator("button.rv-cleanup").click();
       await new Promise((ok) => setTimeout(ok, 300));
-      if (cleanups.length !== 1 || cleanups[0].agent_id !== "uitest/w9:p4") throw new Error("cleanup body " + JSON.stringify(cleanups));
+      if (cleanups.length !== 1 || cleanups[0].agent_id !== "uitest/fx9:p4") throw new Error("cleanup body " + JSON.stringify(cleanups));
       await r3.locator(".rv-ai:nth-child(3) button.rv-reask").click();
       await page.waitForFunction(() => true);
       await new Promise((ok) => setTimeout(ok, 300));
-      if (reasks.length !== 1 || reasks[0].agent_id !== "uitest/w9:p3" || reasks[0].item !== 3) throw new Error("reask body " + JSON.stringify(reasks));
+      if (reasks.length !== 1 || reasks[0].agent_id !== "uitest/fx9:p3" || reasks[0].item !== 3) throw new Error("reask body " + JSON.stringify(reasks));
     }
   } finally { for (const re of [/\/api\/removals$/, /\/api\/marks\/reask$/, /\/api\/marks\/cleanup$/]) await page.unroute(re); }
 });
@@ -3608,7 +3608,7 @@ await check("remove page: on the phone it is a full page with a Back arrow, no o
     if (!/bravo/.test((await items())[0])) throw new Error("fuzzy: " + (await items()));
     await page.keyboard.press("Enter");
     await page.waitForSelector("#detail", { state: "visible" });
-    if (!/w2:p1$/.test(await sel())) throw new Error("opened " + (await sel()));
+    if (!/fx2:p1$/.test(await sel())) throw new Error("opened " + (await sel()));
     if (await palOpen()) throw new Error("the palette stayed open");
     } finally { await page.unroute(/\/api\/todos$/); }
   });
@@ -3616,7 +3616,7 @@ await check("remove page: on the phone it is a full page with a Back arrow, no o
   await check("keys: the palette finds an agent by its workspace (repo) name, hints why, and ranks it below a direct name match", async () => {
     await keysDesk();
     // One agent whose own name matches, next to agents that only live in the "notes" workspace.
-    await page.evaluate(() => { const b = state.agents.find((x) => x.name === "bravo"); state.agents.push({ ...b, name: "notes-taker", pane_id: "w99:p1", id: undefined, worktree: undefined, cwd: "/tmp/elsewhere" }); });
+    await page.evaluate(() => { const b = state.agents.find((x) => x.name === "bravo"); state.agents.push({ ...b, name: "notes-taker", pane_id: "fx99:p1", id: undefined, worktree: undefined, cwd: "/tmp/elsewhere" }); });
     await page.keyboard.press("Control+k");
     await page.keyboard.type("notes");
     const rows = await page.locator("#pal-list .pal-it").evaluateAll((els) => els.filter((e) => e.querySelector(".dot")).map((e) => ({ name: e.querySelector(".pal-main").innerText, meta: e.querySelector(".pal-meta").innerText, why: e.querySelector(".pal-meta").classList.contains("ws-hit") })));
@@ -3630,7 +3630,7 @@ await check("remove page: on the phone it is a full page with a Back arrow, no o
 
   await check("keys: second steps (rename, model, role) and Esc goes back one step, then closes", async () => {
     await keysDesk();
-    await page.locator('#agents .agent[data-id$="w1:p1"]').first().click();
+    await page.locator('#agents .agent[data-id$="fx1:p1"]').first().click();
     await page.waitForSelector("#detail", { state: "visible" });
     await page.evaluate(() => rowFor(state.selected).focus());
     const before = await act();
@@ -3658,7 +3658,7 @@ await check("remove page: on the phone it is a full page with a Back arrow, no o
 
   await check("keys: for an agent that is not Claude the palette says Rename is Claude-only, and r says so", async () => {
   await keysDesk();
-  await page.locator('#agents .agent[data-id$="w2:p1"]').first().click(); // bravo, a codex agent
+  await page.locator('#agents .agent[data-id$="fx2:p1"]').first().click(); // bravo, a codex agent
   await page.waitForSelector("#detail", { state: "visible" });
   await page.evaluate(() => rowFor(state.selected).focus());
   await page.keyboard.press("r");
@@ -3698,7 +3698,7 @@ await check("keys: stop and interrupt are in the palette only, behind a confirm"
 
   await check("keys: i focuses the prompt, nothing fires while typing, Esc leaves it for the agent row", async () => {
     await keysDesk();
-    await page.locator('#agents .agent[data-id$="w1:p1"]').first().click();
+    await page.locator('#agents .agent[data-id$="fx1:p1"]').first().click();
     await page.waitForSelector("#detail", { state: "visible" });
     await page.evaluate(() => rowFor(state.selected).focus());
     const id = await sel();
@@ -3794,7 +3794,7 @@ await check("keys: stop and interrupt are in the palette only, behind a confirm"
 
   await check("keys: m marks the open agent; the existing To do keys still work", async () => {
     await keysDesk();
-    await page.locator('#agents .agent[data-id$="w1:p1"]').first().click();
+    await page.locator('#agents .agent[data-id$="fx1:p1"]').first().click();
     await page.waitForSelector("#detail", { state: "visible" });
     await page.evaluate(() => rowFor(state.selected).focus());
     await page.keyboard.press("m");
