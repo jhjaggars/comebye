@@ -72,9 +72,16 @@ type TodoPush struct {
 	Base    string       `json:"base,omitempty"`
 	Commits []PushCommit `json:"commits,omitempty"`
 	// More is how many commits are not listed in Commits.
-	More     int          `json:"more,omitempty"`
-	Diffstat string       `json:"diffstat,omitempty"`
-	Result   *ledger.Push `json:"result,omitempty"`
+	More     int    `json:"more,omitempty"`
+	Diffstat string `json:"diffstat,omitempty"`
+	// URLKind is ssh (the host's SSH agent signs the push) or file (a local
+	// path: no agent is asked); SignWait is how many seconds the agent has.
+	URLKind  string `json:"url_kind,omitempty"`
+	SignWait int    `json:"sign_wait,omitempty"`
+	// StartedAt is when the approved push began on the host; Result is how
+	// it ended.
+	StartedAt *time.Time   `json:"started_at,omitempty"`
+	Result    *ledger.Push `json:"result,omitempty"`
 }
 
 const (
@@ -648,7 +655,7 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tp := &TodoPush{Entry: e.ID, Host: host, Repo: e.RepoName, Branch: pv.Branch, Tip: pv.Tip, Remote: pv.Remote, URL: pv.URL,
-		Base: pv.Base, Commits: pv.Commits, More: pv.More, Diffstat: pv.Diffstat}
+		Base: pv.Base, Commits: pv.Commits, More: pv.More, Diffstat: pv.Diffstat, URLKind: pushURLKind(pv.URL), SignWait: int(pushSignWait.Seconds())}
 	text, terr := GateTextPush(host, e.RepoName, pv.Branch, pv.Tip, pv.URL)
 	// An approved push that cannot run as approved (the URL changed, or the
 	// host now refuses it) runs nothing; the item and the entry say so.
@@ -678,6 +685,7 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 
 	// Approved, and the approval is spent: the push runs once.
 	apID := strings.TrimSpace(r.Header.Get(HeaderApproval))
+	s.markPushStarted(apID, tp)
 	ctx, cancel = context.WithTimeout(context.WithoutCancel(r.Context()), pushLimit+20*time.Second)
 	defer cancel()
 	res, lerr := s.pushRunOn(ctx, e.Host, pushRunBody{Path: e.Worktree, Branch: pv.Branch, Tip: pv.Tip, Remote: pv.Remote, URL: pv.URL})
@@ -688,6 +696,21 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 		OK: res.OK, Outcome: res.Outcome, Lines: res.Lines}
 	todoID := s.recordPush(r, e, apID, tp, rec, text)
 	writeJSON(w, map[string]any{"push": rec, "todo": todoID, "entry": e.ID})
+}
+
+// markPushStarted says on the item of approval apID that its push is
+// running, so the card can say the host's SSH agent is about to ask.
+func (s *Server) markPushStarted(apID string, tp *TodoPush) {
+	a, ok := s.peekGate(apID, GatePush)
+	if !ok || a.TodoID == "" || s.todos == nil {
+		return
+	}
+	now := time.Now().UTC()
+	tp.StartedAt = &now
+	_, _ = s.todos.mutate(a.TodoID, func(it *Todo) error {
+		it.Push = tp
+		return nil
+	})
 }
 
 // recordPush puts a push's outcome on the entry (last_push) and on the item

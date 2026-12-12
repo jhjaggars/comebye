@@ -1382,6 +1382,9 @@ class TodoPush(Record):
         "commits": ("commits", "[PushCommit]"),
         "more": ("more", "int"),
         "diffstat": ("diffstat", "str"),
+        "url_kind": ("url_kind", "str"),
+        "sign_wait": ("sign_wait", "int"),
+        "started_at": ("started_at", "time?"),
         "result": ("result", "Push?"),
     }
 

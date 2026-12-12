@@ -113,7 +113,7 @@ func TestPushNewBranch(t *testing.T) {
 		t.Fatalf("preview = %+v", p)
 	}
 	it := out.Todo
-	if it == nil || it.Kind != "approval" || it.Push == nil || it.Push.Tip != tip ||
+	if it == nil || it.Kind != "approval" || it.Push == nil || it.Push.Tip != tip || it.Push.URLKind != "file" || it.Push.SignWait != 60 || it.Push.StartedAt != nil ||
 		!strings.Contains(it.Context, "the worker's change") || !strings.Contains(it.Context, "1 commit not in origin/main") ||
 		!strings.Contains(it.Context, "f.txt") || !strings.Contains(it.Context, "never forced") {
 		t.Fatalf("to-do = %+v", it)
@@ -139,6 +139,7 @@ func TestPushNewBranch(t *testing.T) {
 	}
 	item, found := f.s.todos.get(it.ID)
 	if !found || item.State != TodoDone || item.Push == nil || item.Push.Result == nil || item.Push.Result.Outcome != pushOutPushed ||
+		item.Push.StartedAt == nil || item.Push.StartedAt.After(item.Push.Result.At) ||
 		!strings.Contains(item.Context, "Result: Pushed "+short(tip)+" to w on origin.") {
 		t.Fatalf("item after = %+v", item)
 	}
@@ -221,7 +222,7 @@ func TestPushChangedURLRefused(t *testing.T) {
 	}
 	// The item and the entry say that nothing ran, and why.
 	item, _ := f.s.todos.get(ap.Todo.ID)
-	if item.Push == nil || item.Push.Result == nil || item.Push.Result.Outcome != pushOutRefused || item.Push.URL != f.r.origin ||
+	if item.Push == nil || item.Push.Result == nil || item.Push.Result.Outcome != pushOutRefused || item.Push.URL != f.r.origin || item.Push.StartedAt != nil ||
 		!strings.Contains(item.Context, "Result: Nothing ran") || !strings.Contains(item.Context, "is now "+elsewhere) {
 		t.Fatalf("item = %+v", item)
 	}

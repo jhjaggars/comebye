@@ -920,6 +920,9 @@ TodoPush  (server.TodoPush)  A push's approval item: what the hub read on the wo
   commits [PushCommit]
   more int              How many commits are not listed in Commits.
   diffstat str
+  url_kind str          Ssh (the host's SSH agent signs the push) or file (a local path: no agent is asked); SignWait is how many seconds the agent has.
+  sign_wait int
+  started_at time?      When the approved push began on the host; Result is how it ended.
   result Push?
 
 TodoRelay  (server.TodoRelay)  Where the hub's relay of one answer stands.
