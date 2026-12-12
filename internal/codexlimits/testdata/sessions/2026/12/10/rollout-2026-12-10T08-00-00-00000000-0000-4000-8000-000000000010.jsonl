@@ -1,0 +1,2 @@
+{"timestamp":"2026-12-10T08:00:00.000Z","type":"session_meta","payload":{"id":"00000000-0000-4000-8000-000000000010","timestamp":"2026-12-10T08:00:00.000Z","cwd":"/work/proj","originator":"codex_cli_rs","cli_version":"0.0.0"}}
+{"timestamp":"2026-12-10T08:00:01.000Z","type":"event_msg","payload":{"type":"user_message","message":"hello","kind":"plain"}}
