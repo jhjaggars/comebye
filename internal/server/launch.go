@@ -22,6 +22,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/playbook"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/statusline"
 )
 
 // Launching: the app can start a new agent in a directory on a host. The
@@ -811,6 +812,7 @@ func (s *Server) startAgent(ctx context.Context, name, kind, pane string, args .
 	if herdr.IsReported(kind) {
 		return s.startGoose(ctx, name, pane, args...)
 	}
+	args = s.withStatusLine(kind, args)
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		a, err := s.client.StartAgent(ctx, name, kind, pane, launchStartTimeout.Milliseconds(), args...)
@@ -830,6 +832,22 @@ func (s *Server) startAgent(ctx context.Context, name, kind, pane string, args .
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
+}
+
+// withStatusLine gives a Claude agent Comebye's status line, the
+// plan-limits tap (#158), through --settings (the user's settings.json is
+// never edited). Any other kind, plan limits off, or a failure: args as
+// they were.
+func (s *Server) withStatusLine(kind string, args []string) []string {
+	if kind != "claude" || s.cfg.StatusLineExe == "" || s.cfg.StateDir == "" || s.usage == nil || s.usage.limits == nil {
+		return args
+	}
+	out, err := statusline.ClaudeArgs(args, s.cfg.StateDir, s.cfg.StatusLineExe, statusline.UserSettingsPath(os.Getenv))
+	if err != nil {
+		log.Printf("statusline: %v (the agent starts without the plan-limits status line)", err)
+		return args
+	}
+	return out
 }
 
 // waitForNamedAgent polls agent.get until herdr resolves name to an

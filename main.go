@@ -581,6 +581,7 @@ func serverMain(args []string, bare bool) {
 		CoordinatorDir:         expandHome(*coordDir),
 		CoordinatorResetTokens: *resetTokens,
 		CoordinatorArgs:        parseKindArgs(coordArgs),
+		StatusLineExe:          statusLineExe(),
 		DefaultKind:            checkKind("-default-kind", strings.ToLower(strings.TrimSpace(*defaultKind))),
 		AllowedKinds:           parseKinds("-allowed-kinds", allowedKinds),
 		AllowCap:               allowCap,
@@ -1136,4 +1137,17 @@ func archiveShip(on bool, c archive.Config, workers bool, addr, stateDir, index 
 		"COMEBYE_RECALL_INDEX=" + index, "COMEBYE_STATE_DIR=" + stateDir, "COMEBYE_URL=http://" + addr,
 	}
 	return &server.ArchiveShip{Bin: exe, Env: env, Workers: workers}
+}
+
+// statusLineExe is this binary's path, for the status line Claude agents
+// start with (#158); empty when it cannot be found.
+func statusLineExe() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if p, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = p
+	}
+	return exe
 }

@@ -223,6 +223,10 @@ type Config struct {
 	// Coordinator preset appends to the preset's own (e.g. pi: --auto,
 	// a flag only some Pi installs have).
 	CoordinatorArgs map[string][]string
+	// StatusLineExe is this binary: Claude agents start with --settings
+	// whose status line runs `<StatusLineExe> statusline`, the plan-limits
+	// tap (#158). Empty: no tap (and with plan limits off).
+	StatusLineExe string
 	// DefaultKind and AllowedKinds seed the host settings (-default-kind,
 	// -allowed-kinds): used where settings.json has no value.
 	DefaultKind  string
