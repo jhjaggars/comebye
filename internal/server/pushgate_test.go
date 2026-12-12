@@ -306,6 +306,9 @@ func TestPushStopsWhenNothingSigns(t *testing.T) {
 		t.Fatal(err)
 	}
 	git(t, f.r.wt, "config", "core.sshCommand", script)
+	// An inherited GIT_SSH_COMMAND outranks core.sshCommand, and the go command sets one ("ssh -o ControlMaster=no
+	// -o BatchMode=yes"), which would run the real ssh: the stand-in goes there too.
+	t.Setenv("GIT_SSH_COMMAND", script)
 	git(t, f.r.wt, "remote", "set-url", "origin", "ssh://git.example.invalid/o/proj.git")
 	t.Setenv("SSH_AUTH_SOCK", "/nonexistent/agent.sock")
 	old := pushSignWait
