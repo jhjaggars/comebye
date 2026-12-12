@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
@@ -150,6 +151,49 @@ func TestPlanPartialNamesFailedMember(t *testing.T) {
 		}
 		return false
 	})
+}
+
+// A slice cancelled in one plan and run again in another reads as moved,
+// with the other plan named, and the first plan reads done once it
+// finishes there, without a second push.
+func TestPlanMovedSliceReadsDone(t *testing.T) {
+	s, _, _ := coordServer(t)
+	pu := &pushed{}
+	s.planPush = pu.fn
+	t0 := time.Now().Add(-time.Hour)
+	fin := t0.Add(time.Minute)
+	a := newPlan(t, s, `{"title":"Ladder","size":2}`)
+	s.ledger.Add(ledger.Entry{Host: "laharl", RepoName: "code", Branch: "feat/one", Status: ledger.Removed, FinishedAt: &fin, PlanID: a.ID, CreatedAt: t0})
+	cut, _ := s.ledger.Add(ledger.Entry{Host: "laharl", RepoName: "code", Branch: "feat/two", Status: ledger.Failed, Error: "cancelled", PlanID: a.ID, CreatedAt: t0})
+	s.evalPlans()
+	if got := pu.get(); len(got) != 1 || got[0][1] != "Plan needs a look: Ladder" {
+		t.Fatalf("push = %v", got)
+	}
+	b := newPlan(t, s, `{"title":"Ladder on kv1","size":1}`)
+	re, _ := s.ledger.Add(ledger.Entry{Host: "kv1", RepoName: "code", Branch: "feat/two", Status: ledger.Running, PlanID: b.ID, CreatedAt: t0.Add(2 * time.Minute)})
+	show := func() planView {
+		w := do(s, "GET", "/api/plans/"+a.ID, userHdr, "")
+		var r struct {
+			Plan planView `json:"plan"`
+		}
+		json.Unmarshal(w.Body.Bytes(), &r)
+		return r.Plan
+	}
+	v := show()
+	m := v.Members[1]
+	if m.ID != cut.ID || m.Outcome != "moved" || m.MovedTo == nil || m.MovedTo.ID != re.ID || m.MovedTo.Plan != b.ID ||
+		m.MovedTo.PlanTitle != "Ladder on kv1" || m.MovedTo.Host != "kv1" || m.MovedTo.Outcome != "pending" || v.Moved != 1 || v.Done != 1 || v.State != "partial" {
+		t.Fatalf("plan = %+v, moved member = %+v %+v", v, m, m.MovedTo)
+	}
+	s.ledger.Update(re.ID, func(e *ledger.Entry) { e.Status, e.FinishedAt = ledger.Removed, &fin })
+	s.evalPlans()
+	if v := show(); v.State != "done" || v.Phase != "done" || v.Done != 2 || v.Members[1].MovedTo.Outcome != "ok" {
+		t.Fatalf("plan = %+v", v)
+	}
+	got := pu.get()
+	if len(got) != 2 || got[1][0] != b.ID || got[1][1] != "Plan done: Ladder on kv1" {
+		t.Fatalf("push = %v (the first plan reads done quietly; the second tells)", got)
+	}
 }
 
 func TestPlainText(t *testing.T) {

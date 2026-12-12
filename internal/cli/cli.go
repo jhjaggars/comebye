@@ -2979,7 +2979,9 @@ type apiPlan struct {
 	Cancelled string `json:"cancelled"`
 	Working   int    `json:"working"`
 	Landing   int    `json:"landing"`
-	Members   []struct {
+	// Moved counts members whose slice moved to another plan.
+	Moved   int `json:"moved"`
+	Members []struct {
 		ID       string `json:"id"`
 		Host     string `json:"host"`
 		RepoName string `json:"repo_name"`
@@ -2987,6 +2989,14 @@ type apiPlan struct {
 		Status   string `json:"status"`
 		Outcome  string `json:"outcome"`
 		Reported bool   `json:"reported"`
+		// MovedTo: where the member's slice moved (Outcome is "moved").
+		MovedTo *struct {
+			ID        string `json:"id"`
+			Host      string `json:"host"`
+			Plan      string `json:"plan"`
+			PlanTitle string `json:"plan_title"`
+			Outcome   string `json:"outcome"`
+		} `json:"moved_to"`
 	} `json:"members"`
 }
 
@@ -3208,7 +3218,11 @@ func cmdPlan(e *Env, args []string) error {
 			if phase == "" {
 				phase = p.State // a hub from before phases
 			}
-			fmt.Fprintf(e.Stdout, "%s  %s  %s  %s (%d handed off)\n", p.ID, dash(phase), p.Title, size, len(p.Members))
+			moved := ""
+			if p.Moved > 0 {
+				moved = fmt.Sprintf(", %d moved", p.Moved)
+			}
+			fmt.Fprintf(e.Stdout, "%s  %s  %s  %s (%d handed off%s)\n", p.ID, dash(phase), p.Title, size, len(p.Members), moved)
 			if r.Plan != nil {
 				for _, kv := range [][2]string{{"planner", p.Planner}, {"page", p.Page}, {"sets", strings.Join(p.Sets, ", ")}, {"shepherd", p.Shepherd}, {"issue", p.Issue}, {"cancelled by", p.Cancelled}} {
 					if kv[1] != "" {
@@ -3217,6 +3231,16 @@ func cmdPlan(e *Env, args []string) error {
 				}
 			}
 			for _, m := range p.Members {
+				if t := m.MovedTo; t != nil {
+					// The slice was run again in another plan: that plan's
+					// handoff is where it stands (`comebye plan show` it).
+					there := map[string]string{"ok": "finished there", "pending": "still at work there", "failed": "failed there too"}[t.Outcome]
+					if there == "" {
+						there = t.Outcome
+					}
+					fmt.Fprintf(e.Stdout, "  %s  moved  %s/%s on %s: moved → %s %q, %s (%s on %s)\n", m.ID, dash(m.RepoName), m.Branch, m.Host, t.Plan, t.PlanTitle, there, t.ID, t.Host)
+					continue
+				}
 				fmt.Fprintf(e.Stdout, "  %s  %s  %s/%s on %s: %s (%s)\n", m.ID, m.Outcome, dash(m.RepoName), m.Branch, m.Host, m.Status, map[bool]string{true: "report captured", false: "no report yet"}[m.Reported])
 			}
 		}

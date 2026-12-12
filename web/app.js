@@ -3360,7 +3360,15 @@ function savePlanDismissed() {
 // planGone: a settled plan with every member landed or removed has nothing
 // left to look at. A partial plan ("needs a look") is never hidden by itself.
 function planAllGone(p) {
-  return p.state === "done" && p.members.length > 0 && p.members.every((m) => m.status === "landed" || m.status === "removed");
+  return p.state === "done" && p.members.length > 0 && p.members.every((m) => m.status === "landed" || m.status === "removed" || m.outcome === "moved");
+}
+
+// A moved member (its slice was cancelled here and run again in another plan) leads to that plan, not to its own
+// transcript: planMovedLabel is "moved → <that plan>", and planMovedThere says how the slice stands there.
+function planMovedLabel(m) { return "moved → " + (m.moved_to.plan_title || m.moved_to.plan); }
+function planMovedThere(m) {
+  const o = m.moved_to.outcome;
+  return o === "ok" ? "finished there" : o === "failed" ? "failed there too" : "still at work there";
 }
 
 // planMemberTarget says where a member leads: its agent while that is still
@@ -3372,6 +3380,12 @@ function planMemberTarget(m) {
 }
 
 function planMemberHtml(m, p, open) {
+  if (m.outcome === "moved" && m.moved_to) {
+    const mv = m.moved_to, bad = mv.outcome === "failed";
+    const tip = `${planMovedLabel(m)}: ${planMovedThere(m)}. Open that plan`;
+    const detail = open ? `<div class="pm-detail">${esc(m.host || "")}${m.host ? " · " : ""}cancelled here, run again${mv.host ? " on " + esc(mv.host) : ""}: ${esc(planMovedThere(m))}</div>` : "";
+    return `<li><a class="pm pm-mv" href="#/plan/${escAttr(encodeURIComponent(mv.plan))}" title="${escAttr(tip)}"><span class="pm-name">${esc(m.repo_name || "?")}/${esc(m.branch)}</span><span class="pm-moved${bad ? " bad" : ""}">${esc(planMovedLabel(m))}</span></a>${detail}</li>`;
+  }
   const t = planMemberTarget(m);
   // The outcome is what the member reported; the live status is what it does now.
   let live = "";
@@ -3396,7 +3410,7 @@ function renderPlans() {
     const at = Date.parse(p.settled_at);
     return !Number.isNaN(at) && now - at < PLAN_SHOWN_MS;
   });
-  const sig = JSON.stringify([shown.map((p) => [p.id, p.state, planPhase(p), p.title, p.done, p.landing, p.working, planOpen.has(p.id), planDismissed.size, p.members.map((m) => [m.id, m.outcome, m.status, m.followup, m.agent_id, m.reported, !!(m.agent_id && agentById(m.agent_id)), m.agent_id && agentById(m.agent_id)?.agent_status])]), ledger.entries.length]);
+  const sig = JSON.stringify([shown.map((p) => [p.id, p.state, planPhase(p), p.title, p.done, p.landing, p.working, planOpen.has(p.id), planDismissed.size, p.members.map((m) => [m.id, m.outcome, m.status, m.followup, m.moved_to && [m.moved_to.plan_title, m.moved_to.outcome], m.agent_id, m.reported, !!(m.agent_id && agentById(m.agent_id)), m.agent_id && agentById(m.agent_id)?.agent_status])]), ledger.entries.length]);
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
   el.hidden = !shown.length;
@@ -3422,7 +3436,7 @@ function renderPlans() {
     return `<div class="plan ${esc(p.state)}${collapsed ? " collapsed" : ""}${settled ? " settled" : ""}${early ? " early" : ""}" data-phase="${esc(ph)}">
       <div class="plan-head"><div class="plan-tl">${chev}<a class="plan-title" href="#/plan/${escAttr(encodeURIComponent(p.id))}" data-plan="${esc(p.id)}" title="${esc(p.title + "\nOpen the plan: its Page, decisions and slices")}">${p.state === "done" ? `<span class="plan-check" aria-hidden="true">✓</span> ` : ""}${esc(p.title)}</a></div><span class="plan-state">${esc(state)}</span></div>
       ${settled ? `<button type="button" class="plan-x" data-dismiss="${esc(p.id)}" aria-label="Dismiss this plan" title="Dismiss (hides it in this browser)">×</button>` : ""}
-      ${open ? `<div class="plan-meta">${p.done} of ${p.size} finished${created ? ` · started ${fmtAgo(created)} ago` : ""}${p.by ? ` · by ${esc(p.by)}` : ""}</div>` : ""}
+      ${open ? `<div class="plan-meta">${p.done} of ${p.size} finished${p.moved ? ` · ${p.moved} moved to another plan` : ""}${created ? ` · started ${fmtAgo(created)} ago` : ""}${p.by ? ` · by ${esc(p.by)}` : ""}</div>` : ""}
       ${collapsed || !nm ? "" : `<ul class="plan-members">${p.members.map((m) => planMemberHtml(m, p, open)).join("")}</ul>`}
     </div>`;
   }).join("");
@@ -3612,7 +3626,7 @@ function planBuildingHtml(p) {
   const ms = p.members || [];
   const rows = ms.map((m) => planSliceRow(m));
   const n = (k) => rows.filter((r) => r.kind === k).length;
-  const counts = [["landed", "landed"], ["landing", "landing"], ["working", "in progress"], ["finished", "finished, not landed"], ["queued", "queued"], ["failed", "failed"]]
+  const counts = [["landed", "landed"], ["landing", "landing"], ["working", "in progress"], ["finished", "finished, not landed"], ["queued", "queued"], ["moved", "moved"], ["failed", "failed"]]
     .map(([k, l]) => (n(k) ? `<span class="pfs-c pfs-c-${k}">${n(k)} ${l}</span>` : "")).filter(Boolean).join(" · ");
   const marks = rows.filter((r) => r.stalled).length, asks = rows.reduce((s, r) => s + r.todos, 0);
   const need = [marks ? `${marks} stalled` : "", asks ? `${asks} to-do${asks === 1 ? "" : "s"} waiting on you` : ""].filter(Boolean).join(" · ");
@@ -3659,7 +3673,11 @@ function planSliceRow(m) {
   const status = (e && e.status) || m.status;
   let kind = "working", chip = "", sub = "";
   const ll = e && (status === "landed" || status === "landing" || status === "finished") ? landLabel(e, a) : null;
-  if (m.outcome === "failed") {
+  if (m.outcome === "moved" && m.moved_to) {
+    kind = "moved";
+    chip = `<a class="chip ${m.moved_to.outcome === "failed" ? "red" : "teal"} pfs-mv" href="#/plan/${escAttr(encodeURIComponent(m.moved_to.plan))}" title="${escAttr("Open that plan")}">${esc(planMovedLabel(m))}</a>`;
+    sub = "Cancelled here and run again" + (m.moved_to.host ? " on " + m.moved_to.host : "") + ": " + planMovedThere(m) + ".";
+  } else if (m.outcome === "failed") {
     kind = "failed";
     chip = `<span class="chip red">failed</span>`;
     sub = e && e.error ? e.error : status === "removed" ? "Removed before it finished." : "";

@@ -2101,6 +2101,10 @@
     .plan-members a.pm.gone .pm-name { text-decoration: underline dotted; }
     .plan-members .pm-ok { color: var(--green); }
     .plan-members .pm-failed { color: var(--red); }
+    /* A moved slice: the row leads to the plan it moved to; the label gives way before the branch does. */
+    .plan-members .pm-moved { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--teal); }
+    .plan-members .pm-moved.bad { color: var(--red); }
+    .pfs-mv { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
     .plan-members .pm-live { flex: none; font-size: var(--fs-11); font-weight: 600; padding: 0 var(--sp-6); border-radius: var(--r-8); border: 1px solid currentColor; align-self: center; }
     .plan-members .pm-live.working, .plan-members .pm-live.landing { color: var(--blue); }
     .pm-detail { font-size: var(--fs-12); padding: 0 0 var(--sp-4); color: var(--muted); overflow-wrap: anywhere; }

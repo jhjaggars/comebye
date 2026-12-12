@@ -28,13 +28,18 @@ export const BUILD_MEMBERS = {
   failed: ["h5eed0000d06", "cache-warmup", "", "failed"],
 };
 export const ASKING_PANE = "fx63:p1";
-const BUILD_IDS = [SHEPHERD, "h5eed0000b03", ...Object.values(BUILD_MEMBERS).map((m) => m[0])];
+// A plan whose slices moved: PLAN_MOVED "Lifecycle ladder" finished its first slice; its other two were cancelled
+// (failed, never started) and run again in PLAN_MOVED_TO "Lifecycle ladder on kv1", where both finished. The ledger
+// was written as the hub left it before moves were read (PLAN_MOVED partial): the hub reads it as done.
+export const PLAN_MOVED = "h5eed0000a04", PLAN_MOVED_TO = "h5eed0000a05";
+export const MOVED_MEMBERS = { kept: "h5eed0000e01", moved: ["h5eed0000e02", "h5eed0000e03"], there: ["h5eed0000e04", "h5eed0000e05"] };
+const BUILD_IDS = [SHEPHERD, "h5eed0000b03", ...Object.values(BUILD_MEMBERS).map((m) => m[0]), MOVED_MEMBERS.kept, ...MOVED_MEMBERS.moved, ...MOVED_MEMBERS.there];
 
 export function addPlans(file, host) {
   let d = { version: 1, entries: [], marks: [] };
   try { d = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
   d.entries = (d.entries || []).filter((e) => e.id !== PLANNER_LIVE && e.id !== PLANNER_GONE && !BUILD_IDS.includes(e.id));
-  d.plans = (d.plans || []).filter((p) => p.id !== PLAN_LIVE && p.id !== PLAN_GONE && p.id !== PLAN_BUILD);
+  d.plans = (d.plans || []).filter((p) => ![PLAN_LIVE, PLAN_GONE, PLAN_BUILD, PLAN_MOVED, PLAN_MOVED_TO].includes(p.id));
   const now = Date.now(), iso = (ms) => new Date(now - ms).toISOString();
   const entry = (id, branch, name, agent, status, ago) => ({ id, host, repo: "/home/u/code/comebye", repo_name: "comebye", branch, kind: "claude",
     purpose: "plan", agent_name: name, agent_id: `${host}/${agent}`, worktree: `/home/u/.worktrees/comebye/${branch.replace("/", "-")}`,
@@ -45,6 +50,7 @@ export function addPlans(file, host) {
     issue: "https://github.com/example/repo/issues/151" });
   d.plans.push({ id: PLAN_GONE, title: "Old cache plan", size: 0, by: "lab", created_at: iso(27 * 3600e3), planner: PLANNER_GONE });
   addBuilding(d, host, iso);
+  addMoved(d, host, iso);
   fs.writeFileSync(file, JSON.stringify(d));
 }
 
@@ -69,6 +75,23 @@ function addBuilding(d, host, iso) {
   mem("failed", 3 * 3600e3, { error: "the worktree could not be made: branch cache-warmup already exists" });
   d.plans.push({ id: PLAN_BUILD, title: "Cache layer", size: 6, by: "lab", created_at: iso(5.2 * 3600e3), planner: "h5eed0000b03",
     shepherd: SHEPHERD, issue: "https://github.com/example/repo/issues/160" });
+}
+
+// The moved plan's members are in a repository of their own too (laddersvc), none of them running.
+function addMoved(d, host, iso) {
+  const M = MOVED_MEMBERS;
+  const entry = (id, h, plan, branch, status, ago, more = {}) => d.entries.push({ id, host: h, repo: "/home/u/code/laddersvc", repo_name: "laddersvc", branch, kind: "claude",
+    agent_name: branch.replace(/^.*\//, ""), worktree: `/home/u/.worktrees/laddersvc/${branch.replace("/", "-")}`, brief: "fixture: " + branch,
+    status, created_at: iso(ago), plan_id: plan, ...more });
+  const done = (ago) => ({ finished_at: iso(ago), final_report: "## Summary\nDone.", report_seq: 1, report_source: "explicit", report_at: iso(ago) });
+  // Ready to remove, not removed: a done plan with every member gone (or moved) leaves the card list.
+  entry(M.kept, host, PLAN_MOVED, "feat/hold-set", "ready_to_remove", 5 * 3600e3, done(4.5 * 3600e3));
+  entry(M.moved[0], host, PLAN_MOVED, "feat/unmark-keeps", "failed", 5 * 3600e3, { error: "cancelled: running it on kv1", after: [M.kept] });
+  entry(M.moved[1], host, PLAN_MOVED, "feat/lifecycle-ladder", "failed", 5 * 3600e3, { error: "cancelled: running it on kv1", after: [M.moved[0]] });
+  entry(M.there[0], "kv1", PLAN_MOVED_TO, "feat/unmark-keeps", "removed", 4 * 3600e3, done(3 * 3600e3));
+  entry(M.there[1], "kv1", PLAN_MOVED_TO, "feat/lifecycle-ladder", "removed", 4 * 3600e3, { ...done(2 * 3600e3), after: [M.there[0]] });
+  d.plans.push({ id: PLAN_MOVED, title: "Lifecycle ladder", size: 3, by: "lab", created_at: iso(5.5 * 3600e3), outcome: "partial", settled_at: iso(4.2 * 3600e3), notified: true });
+  d.plans.push({ id: PLAN_MOVED_TO, title: "Lifecycle ladder on kv1", size: 2, by: "lab", created_at: iso(4.1 * 3600e3), outcome: "done", settled_at: iso(2 * 3600e3), notified: true });
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {

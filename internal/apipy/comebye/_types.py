@@ -712,6 +712,19 @@ class MemberView(Record):
         "pane_id": ("pane_id", "str"),
         "followup": ("followup", "str"),
         "after": ("after", "[str]"),
+        "moved_to": ("moved_to", "MovedView?"),
+    }
+
+
+class MovedView(Record):
+    "Where a moved member's slice went: the handoff that took it up, its plan, and how it stands there (ok, pending or failed). (Go: server.movedView)"
+    _go = "server.movedView"
+    _fields = {
+        "id": ("id", "str"),
+        "host": ("host", "str"),
+        "plan": ("plan", "str"),
+        "plan_title": ("plan_title", "str"),
+        "outcome": ("outcome", "str"),
     }
 
 
@@ -832,6 +845,7 @@ class PlanView(Record):
         "sets": ("sets", "[str]"),
         "state": ("state", "str"),
         "done": ("done", "int"),
+        "moved": ("moved", "int"),
         "landing": ("landing", "int"),
         "working": ("working", "int"),
         "members": ("members", "[MemberView]"),
@@ -1605,6 +1619,7 @@ RECORDS = {
     "LoopNote": LoopNote,
     "Mark": Mark,
     "MemberView": MemberView,
+    "MovedView": MovedView,
     "OriginCheck": OriginCheck,
     "Page": Page,
     "PageMatch": PageMatch,

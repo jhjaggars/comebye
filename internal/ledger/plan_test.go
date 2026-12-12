@@ -158,3 +158,93 @@ func TestPlanSettlesOnlyWhenBuilding(t *testing.T) {
 		t.Fatalf("settled = %+v", got)
 	}
 }
+
+// A slice cancelled in one plan and run again in another (on another host,
+// say) moved: the first plan counts it by the second's handoff, and reads
+// done once that finishes, without telling anyone a second time.
+func TestPlanMovedSlices(t *testing.T) {
+	s, _ := Open(filepath.Join(t.TempDir(), "ledger.json"))
+	t0 := time.Now().Add(-time.Hour)
+	fin := t0.Add(10 * time.Minute)
+	a, _ := s.AddPlan(Plan{Title: "ladder", Size: 2, ReplyTo: &Ref{AgentID: "desk/w1:p1"}})
+	s.Add(Entry{Host: "laharl", RepoName: "comebye", Branch: "feat/one", Status: Removed, FinishedAt: &fin, PlanID: a.ID, CreatedAt: t0})
+	cut, _ := s.Add(Entry{Host: "laharl", RepoName: "comebye", Branch: "feat/two", Status: Failed, PlanID: a.ID, CreatedAt: t0.Add(time.Minute)})
+	// An unrelated plan's handoff of another branch, and an older one of the same: neither is a move.
+	other, _ := s.AddPlan(Plan{Title: "other", Size: 1})
+	s.Add(Entry{Host: "kv1", RepoName: "comebye", Branch: "feat/two", Status: Removed, FinishedAt: &fin, PlanID: other.ID, CreatedAt: t0.Add(-time.Hour)})
+	s.Add(Entry{Host: "kv1", RepoName: "other", Branch: "feat/two", Status: Running, PlanID: other.ID, CreatedAt: t0.Add(2 * time.Minute)})
+	if got := s.EvalPlans(t0, nil); len(got) != 1 || got[0].ID != a.ID || got[0].Outcome != PlanPartial {
+		t.Fatalf("settled = %+v", got)
+	}
+	if _, _, ok := s.Moved(cut.ID); ok {
+		t.Fatal("moved before any other plan took the slice")
+	}
+	s.PlanCallbackDone(a.ID, s.PendingPlanCallbacks()[0].Callback.At, CallbackDelivered, "desk/w1:p1", t0)
+
+	// The slice is run again in a new plan, on another host.
+	b, _ := s.AddPlan(Plan{Title: "ladder on kv1", Size: 1})
+	re, _ := s.Add(Entry{Host: "kv1", RepoName: "comebye", Branch: "feat/two", Status: Running, PlanID: b.ID, CreatedAt: t0.Add(5 * time.Minute)})
+	to, o, ok := s.Moved(cut.ID)
+	if !ok || to.ID != re.ID || o != MemberPending {
+		t.Fatalf("moved = %v %q %v", to.ID, o, ok)
+	}
+	if got := s.EvalPlans(t0, nil); len(got) != 0 {
+		t.Fatalf("settled while the moved slice works: %+v", got)
+	}
+	if q, _ := s.GetPlan(a.ID); q.Outcome != PlanPartial {
+		t.Fatalf("plan = %+v", q)
+	}
+	// It finishes there: the new plan is done and tells; the first reads done quietly.
+	s.Update(re.ID, func(e *Entry) { e.Status, e.FinishedAt = Removed, &fin })
+	got := s.EvalPlans(t0, nil)
+	if len(got) != 1 || got[0].ID != b.ID || got[0].Outcome != PlanDone {
+		t.Fatalf("settled = %+v", got)
+	}
+	q, _ := s.GetPlan(a.ID)
+	if q.Outcome != PlanDone {
+		t.Fatalf("first plan = %+v", q)
+	}
+	if len(s.PendingPlanCallbacks()) != 0 { // the first plan told its creator once, as partial
+		t.Fatalf("pending = %+v", s.PendingPlanCallbacks())
+	}
+	if _, o, _ := s.Moved(cut.ID); o != MemberOK {
+		t.Fatalf("moved outcome = %q", o)
+	}
+}
+
+// A cancelled plan whose queued slices all moved and finished reads done.
+func TestPlanCancelledMovedDone(t *testing.T) {
+	s, _ := Open(filepath.Join(t.TempDir(), "ledger.json"))
+	t0 := time.Now().Add(-time.Hour)
+	fin := t0.Add(10 * time.Minute)
+	a, _ := s.AddPlan(Plan{Title: "glass", Size: 1})
+	s.Add(Entry{RepoName: "comebye", Branch: "feat/list", Status: Failed, PlanID: a.ID, CreatedAt: t0})
+	if _, _, err := s.CancelPlan(a.ID, "coordinator", t0); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := s.AddPlan(Plan{Title: "glass on kv1", Size: 1})
+	re, _ := s.Add(Entry{RepoName: "comebye", Branch: "feat/list", Status: Running, PlanID: b.ID, CreatedAt: t0.Add(time.Minute)})
+	s.EvalPlans(t0, nil)
+	if q, _ := s.GetPlan(a.ID); q.Outcome != PlanPartial {
+		t.Fatalf("cancelled plan = %+v", q)
+	}
+	s.Update(re.ID, func(e *Entry) { e.Status, e.FinishedAt = Finished, &fin })
+	s.EvalPlans(t0, nil)
+	if q, _ := s.GetPlan(a.ID); q.Outcome != PlanDone || q.Cancelled == "" {
+		t.Fatalf("cancelled plan = %+v", q)
+	}
+}
+
+// A cancelled plan whose members finish later, none moved, stays partial.
+func TestPlanCancelledStaysPartial(t *testing.T) {
+	s, _ := Open(filepath.Join(t.TempDir(), "ledger.json"))
+	t0 := time.Now()
+	a, _ := s.AddPlan(Plan{Title: "x", Size: 1})
+	e, _ := s.Add(Entry{RepoName: "r", Branch: "b", Status: Running, PlanID: a.ID, CreatedAt: t0})
+	s.CancelPlan(a.ID, "me", t0)
+	s.Update(e.ID, func(e *Entry) { e.Status, e.FinishedAt = Finished, &t0 })
+	s.EvalPlans(t0, nil)
+	if q, _ := s.GetPlan(a.ID); q.Outcome != PlanPartial {
+		t.Fatalf("plan = %+v", q)
+	}
+}

@@ -11,6 +11,8 @@
 //   - every entry point (#151 slice 4) lands on the same place, the planner's chat with the Plan tab: To do's Open plan,
 //     the plan card's title, the Pages viewer's "Plan: …" chip, the planner's "plan" chip in Agents, Ctrl K's Plans…,
 //     and on a phone the plan chip, a glass chip in the row under the chat's left capsule (#142; it opens the sheet on Plan);
+//   - a plan whose slices moved to another plan (PLAN_MOVED): the hub reads it as done, and its card says done, each
+//     moved slice "moved → <the other plan>" (no "failed"), a link to that plan;
 //   - the CLI: `todo set create` naming the plan and `plan link` print the plan's URL;
 //   - a building plan (PLAN_BUILD, #151 slice 7): #/plan/<id> opens its shepherd's chat (not the planner's), the stepper
 //     on Building, and Slices shows the shepherd's latest note, the tracking issue and each member's live state (landed,
@@ -19,7 +21,7 @@
 //
 //   node planfocus.mjs BASE OUT_DIR       (env: COMEBYE_BIN, COMEBYE_STATE_DIR, SCHEME, WIDTHS)
 import { launch } from "./lib.mjs";
-import { PLAN_LIVE, PLAN_GONE, PLANNER_GONE, PLANNER_PANE, PLAN_BUILD, SHEPHERD_PANE, BUILD_MEMBERS, ASKING_PANE } from "./planfix.mjs";
+import { PLAN_LIVE, PLAN_GONE, PLANNER_GONE, PLANNER_PANE, PLAN_BUILD, SHEPHERD_PANE, BUILD_MEMBERS, ASKING_PANE, PLAN_MOVED, PLAN_MOVED_TO, MOVED_MEMBERS } from "./planfix.mjs";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -186,6 +188,28 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
       await page.locator("#plans").screenshot({ path: shot("card") });
       await t.click();
       await landed("the plan card");
+    });
+    await check(`${tag}: a plan whose slices moved to another plan reads done; each moved slice links to that plan`, async () => {
+      const p = await plan(PLAN_MOVED);
+      const mv = p.members.filter((m) => m.outcome === "moved");
+      if (p.state !== "done" || p.done !== 3 || p.moved !== 2 || mv.length !== 2 || mv.some((m) => m.moved_to.plan !== PLAN_MOVED_TO || m.moved_to.outcome !== "ok"))
+        throw new Error("the hub's plan: " + JSON.stringify(p));
+      await cold(listHash);
+      const card = page.locator(`#plans .plan:has([data-plan="${PLAN_MOVED}"])`);
+      await card.waitFor({ state: "visible", timeout: 15000 });
+      const st = (await card.locator(".plan-state").innerText()).trim().toLowerCase();
+      if (!st.startsWith("done")) throw new Error("the card says " + st);
+      await card.locator("button.plan-chev").click();
+      await card.locator("a.pm-mv").first().waitFor({ state: "visible" });
+      const rows = await card.evaluate((c) => ({ failed: c.querySelectorAll(".pm-failed").length, meta: c.querySelector(".plan-meta")?.textContent,
+        mv: [...c.querySelectorAll("a.pm-mv")].map((a) => [a.getAttribute("href"), a.querySelector(".pm-moved").textContent]) }));
+      const want = JSON.stringify([0, [["#/plan/" + PLAN_MOVED_TO, "moved → Lifecycle ladder on kv1"], ["#/plan/" + PLAN_MOVED_TO, "moved → Lifecycle ladder on kv1"]]]);
+      if (JSON.stringify([rows.failed, rows.mv]) !== want) throw new Error("rows: " + JSON.stringify(rows));
+      if (!/3 of 3 finished · 2 moved to another plan/.test(rows.meta || "")) throw new Error("meta: " + rows.meta);
+      if (!(await noOverflow())) throw new Error("the page scrolls sideways");
+      await card.screenshot({ path: shot("moved-card") });
+      await card.locator("a.pm-mv").first().click();
+      await until(page, (id) => location.hash.includes(encodeURIComponent(id)) || location.hash.startsWith("#/plan/" + id), PLAN_MOVED_TO);
     });
     await check(`${tag}: the planner's "plan" chip in Agents lands there too (and the coordinator has none)`, async () => {
       await cold(listHash);

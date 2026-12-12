@@ -57,6 +57,19 @@ type memberView struct {
 	Followup string `json:"followup,omitempty"`
 	// After: the member's id waits for these steps (ids).
 	After []string `json:"after,omitempty"`
+	// MovedTo: the member failed before it finished and its slice was
+	// handed off again in another plan (Outcome is then "moved").
+	MovedTo *movedView `json:"moved_to,omitempty"`
+}
+
+// movedView is where a moved member's slice went: the handoff that took
+// it up, its plan, and how it stands there (ok, pending or failed).
+type movedView struct {
+	ID        string `json:"id"`
+	Host      string `json:"host"`
+	Plan      string `json:"plan"`
+	PlanTitle string `json:"plan_title"`
+	Outcome   string `json:"outcome"`
 }
 
 // A plan's phases, in order: drafting (no decision set yet), deciding (a
@@ -107,7 +120,9 @@ type planView struct {
 	// when it has none).
 	Sets  []string `json:"sets"`
 	State string   `json:"state"` // open, done or partial
-	Done  int      `json:"done"`  // members that finished
+	Done  int      `json:"done"`  // members that finished, here or in the plan they moved to
+	// Moved counts members whose slice moved to another plan.
+	Moved int `json:"moved,omitempty"`
 	// Landing and Working count members of a settled plan that are back at work.
 	Landing int          `json:"landing,omitempty"`
 	Working int          `json:"working,omitempty"`
@@ -135,6 +150,19 @@ func (s *Server) planViewOf(p ledger.Plan) planView {
 			case ledger.Running:
 				m.Followup = "working"
 				v.Working++
+			}
+		}
+		if m.Outcome == ledger.MemberFailed {
+			if to, o, ok := s.ledger.Moved(e.ID); ok {
+				m.Outcome = ledger.MemberMoved
+				m.MovedTo = &movedView{ID: to.ID, Host: to.Host, Plan: to.PlanID, Outcome: o}
+				if q, ok := s.ledger.GetPlan(to.PlanID); ok {
+					m.MovedTo.PlanTitle = q.Title
+				}
+				v.Moved++
+				if o == ledger.MemberOK {
+					v.Done++
+				}
 			}
 		}
 		if m.Outcome == ledger.MemberOK {
@@ -483,9 +511,12 @@ func (s *Server) planBody(p ledger.Plan) string {
 	body := fmt.Sprintf("%d of %d workers finished.", v.Done, len(v.Members))
 	var failed []string
 	for _, m := range v.Members {
-		if m.Outcome == ledger.MemberFailed {
+		if m.Outcome == ledger.MemberFailed || m.MovedTo != nil && m.MovedTo.Outcome == ledger.MemberFailed {
 			failed = append(failed, safeText(m.RepoName)+"/"+safeText(m.Branch))
 		}
+	}
+	if v.Moved > 0 {
+		body += fmt.Sprintf(" %d moved to another plan.", v.Moved)
 	}
 	if len(failed) > 0 {
 		body += " Failed: " + strings.Join(failed, ", ") + "."

@@ -810,6 +810,15 @@ func TestPlan(t *testing.T) {
 		!strings.Contains(out.String(), "h2  failed  infra/feat/cfg on kube: failed (no report yet)") {
 		t.Fatalf("show: %d %s %s", code, out, errb)
 	}
+	// A slice that moved to another plan reads as moved, naming that plan, and the plan reads done.
+	f.answers["GET /api/plans/hmv"] = answer{body: `{"plan":{"id":"hmv","title":"Ladder","size":2,"phase":"done","state":"done","done":2,"moved":1,"members":[
+		{"id":"h1","host":"lab","repo_name":"code","branch":"feat/foo","status":"removed","outcome":"ok","reported":true},
+		{"id":"h2","host":"lab","repo_name":"code","branch":"feat/bar","status":"failed","outcome":"moved","moved_to":{"id":"h9","host":"kv1","plan":"hnew","plan_title":"Ladder on kv1","outcome":"ok"}}]}}`}
+	out.Reset()
+	if code := run(e, "plan", "show", "hmv"); code != 0 || !strings.Contains(out.String(), "hmv  done  Ladder  2 of 2 finished (2 handed off, 1 moved)") ||
+		!strings.Contains(out.String(), `h2  moved  code/feat/bar on lab: moved → hnew "Ladder on kv1", finished there (h9 on kv1)`) {
+		t.Fatalf("show moved: %d %s %s", code, out, errb)
+	}
 	f.answers["POST /api/handoffs"] = answer{body: `{"entry":{"id":"h1","branch":"feat/foo","host":"lab","status":"running"}}`}
 	e.Stdin = strings.NewReader("brief")
 	if code := run(e, "handoff", "--host", "lab", "--repo", "/r", "--branch", "feat/foo", "--brief", "-", "--plan", "hab"); code != 0 {

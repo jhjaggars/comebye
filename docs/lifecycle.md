@@ -651,6 +651,16 @@ drafting → deciding → building → done | partial
   number of handoffs queued on it; `plan size` corrects it.
 - **done** or **partial**: it settled.
 
+**Moved slices.** A slice cancelled in one plan and run again in another
+(on another host, say) moved: the hub reads a member that failed before
+it finished as moved when a later handoff of the same repository and
+branch, not failed, belongs to another plan. Nothing records it by hand
+and no migration is needed. A moved member shows as "moved → <that plan>"
+(`plan show`, the plan card, its link opens that plan) and counts as that
+handoff stands: a plan whose every slice finished, here or where it moved,
+reads `done`, a cancelled one included. A partial plan that turns done this
+way does not push again; the plan its slices moved to tells the user.
+
 **The shepherd.** When the user submits a plan's set, the hub queues the
 plan's shepherd: a worker on the planner's host and repository, on branch
 `shepherd/<plan id>`, briefed from a fixed template (the plan, its Page
@@ -693,7 +703,9 @@ shepherd*):
 **Cancelling.** `comebye plan cancel P` (`POST /api/plans/{id}/cancel`;
 the user, a coordinator or the plan's owner) fails the plan's queued
 handoffs and settles it `partial` for good: it records who cancelled it
-(`cancelled`), a member that finishes later does not make it `done`, and
+(`cancelled`), a member that finishes later does not make it `done`
+(unless slices moved and every one finished, here or where it moved: see
+*Moved slices*), and
 a second cancel is refused (409 `plan_settled`). Running members keep
 running. The user is pushed ("Plan cancelled: …"), the creator gets the
 settled notice saying who cancelled it, and a running shepherd is told to

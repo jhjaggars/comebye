@@ -75,6 +75,10 @@ const (
 	MemberPending = "pending"
 	MemberOK      = "ok"
 	MemberFailed  = "failed"
+	// MemberMoved: the member failed before it finished and its slice was
+	// handed off again in another plan (see Moved). Views show it as moved,
+	// and the plan counts it by how the other plan's handoff stands.
+	MemberMoved = "moved"
 )
 
 // MemberOutcome says where a plan member stands: ok once it finished
@@ -192,13 +196,13 @@ func (s *Store) EvalPlans(now time.Time, building func(Plan) bool) []Plan {
 	var settled []Plan
 	changed := false
 	for _, p := range s.data.Plans {
-		if p.Outcome == PlanDone || p.Cancelled != "" {
+		if p.Outcome == PlanDone {
 			continue // settled once; follow-up work on a member does not reopen it
 		}
 		if p.Size < 1 || !ready[p.ID] {
 			continue // not building yet: its members may still be queued or unnamed
 		}
-		members, pending, failed := 0, 0, 0
+		members, pending, failed, moved := 0, 0, 0, 0
 		for _, e := range s.data.Entries {
 			if e.PlanID != p.ID {
 				continue
@@ -207,7 +211,14 @@ func (s *Store) EvalPlans(now time.Time, building func(Plan) bool) []Plan {
 				continue // handed off again since; the new entry counts
 			}
 			members++
-			switch MemberOutcome(*e) {
+			o := MemberOutcome(*e)
+			if o == MemberFailed {
+				if to := s.movedToLocked(e); to != nil {
+					moved++
+					o = s.outcomeLocked(to)
+				}
+			}
+			switch o {
 			case MemberPending:
 				pending++
 			case MemberFailed:
@@ -221,11 +232,18 @@ func (s *Store) EvalPlans(now time.Time, building func(Plan) bool) []Plan {
 		if failed > 0 {
 			outcome = PlanPartial
 		}
-		if p.Outcome == outcome {
-			continue
+		if p.Outcome == outcome || (p.Cancelled != "" && (outcome != PlanDone || moved == 0)) {
+			continue // a cancelled plan stays partial, unless its slices moved and every one finished, here or there
 		}
 		t := now.UTC()
-		p.Outcome, p.SettledAt, p.Notified, changed = outcome, &t, true, true
+		told := p.Outcome != ""
+		p.Outcome, p.SettledAt, changed = outcome, &t, true
+		if moved > 0 && told {
+			// Already told once (as partial): the plan its slices moved to
+			// tells the user when they finish, so this is not news.
+			continue
+		}
+		p.Notified = true
 		if p.ReplyTo != nil {
 			p.Callback = &Callback{State: CallbackPending, At: t}
 		}
@@ -280,6 +298,60 @@ func (s *Store) supersededLocked(f *Entry) bool {
 		}
 	}
 	return false
+}
+
+// movedToLocked: where a member that failed before it finished (failed,
+// or removed unfinished) moved, or nil. It moved when a later handoff of
+// the same repository and branch, not failed, belongs to another plan:
+// its slice was cancelled here and run again there, often on another
+// host. The earliest such handoff took it up.
+func (s *Store) movedToLocked(f *Entry) *Entry {
+	if f.PlanID == "" || f.Branch == "" || f.FinishedAt != nil || MemberOutcome(*f) != MemberFailed {
+		return nil
+	}
+	var to *Entry
+	for _, e := range s.data.Entries {
+		if e.PlanID != "" && e.PlanID != f.PlanID && e.RepoName == f.RepoName && e.Branch == f.Branch &&
+			e.Status != Failed && e.CreatedAt.After(f.CreatedAt) && (to == nil || e.CreatedAt.Before(to.CreatedAt)) {
+			to = e
+		}
+	}
+	return to
+}
+
+// outcomeLocked is a member's outcome, following its moves: a moved
+// member stands as the handoff that took its slice up stands.
+func (s *Store) outcomeLocked(e *Entry) string {
+	for range 16 { // each move is to a later handoff; the bound is only a guard
+		o := MemberOutcome(*e)
+		if o != MemberFailed {
+			return o
+		}
+		to := s.movedToLocked(e)
+		if to == nil {
+			return o
+		}
+		e = to
+	}
+	return MemberFailed
+}
+
+// Moved reports where a plan member's slice moved (see movedToLocked):
+// the handoff in another plan that took it up, and how that slice stands
+// now (ok, pending or failed, following any further move).
+func (s *Store) Moved(id string) (to Entry, outcome string, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.data.Entries {
+		if e.ID != id {
+			continue
+		}
+		if t := s.movedToLocked(e); t != nil {
+			return copyEntry(t), s.outcomeLocked(t), true
+		}
+		break
+	}
+	return Entry{}, "", false
 }
 
 // PendingPlanCallbacks lists settled plans whose creator has not been told.
