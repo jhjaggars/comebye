@@ -87,6 +87,8 @@ while IFS= read -r f; do
     web/embed.go) lint=true; smoke=true; visual=true; add_script shell; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit ;;
     web/*) lint=true; smoke=true; visual=true; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit ;;
     main.go|announce.go|main_test.go) lint=true; smoke=true; merge_browser=true; merge_go=true; add_pkg . ;;
+    # Push approvals (#3 slice 5b/5c): the card's script too.
+    internal/server/pushgate.go|internal/server/pushgate_test.go) lint=true; smoke=true; add_script pushcard; merge_browser=true; merge_go=true; add_pkg ./internal/server ;;
     internal/server/*|internal/herdr/*|internal/state/*)
       lint=true; smoke=true; merge_browser=true; merge_go=true; add_pkg "$(pkg_of "$f")" ;;
     internal/pageskit/*) lint=true; smoke=true; add_script pagesjourney; add_script starters; merge_browser=true; merge_go=true; add_pkg ./internal/pageskit ;;
@@ -104,6 +106,8 @@ while IFS= read -r f; do
     tools/smoke/*) lint=true; smoke=true; merge_browser=true; merge_go=true; add_pkg ./tools/smoke/fakeherdr ;;
     # The helper the GPG scripts share: both of them, and (through tools/smoke/day.mjs) the day in the life.
     tools/uitest/gpghelp.mjs) lint=true; smoke=true; merge_browser=true; add_script gpgunlock ;;
+    # The push fixture: the push approval card's script.
+    tools/uitest/pushfix.mjs) lint=true; smoke=true; merge_browser=true; add_script pushcard ;;
     # The journeys' runner: every journey (#139 slice 6).
     tools/uitest/journey.mjs) lint=true; smoke=true; merge_browser=true; for j in tools/uitest/?*journey.mjs; do add_script "$(basename "$j" .mjs)"; done ;;
     # A journey's part (NAME.part.mjs): the journey that lists it.

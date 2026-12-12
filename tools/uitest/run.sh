@@ -356,6 +356,17 @@ COMEBYE_TEST_INSECURE_PEERS=1 "$tmp/comebye" serve -sock "$tmp/gt.sock" -addr "1
   -hub-mode -launch-root "$tmp" -passkey-gate peer-add,peer-remove,remove -state-dir "$tmp/state-gt" -host-name uitest >"$out/comebye-gt.log" 2>&1 &
 for _ in $(seq 300); do curl -sf "http://127.0.0.1:$gtport/api/agents" >/dev/null && break; sleep 0.1; done
 if want passkeygate; then COMEBYE_BIN="$tmp/comebye" node passkeygate.mjs "http://127.0.0.1:$gtport" "$out" || rc=1 ; fi
+# The push approval card (#3 slice 5c): a hub that gates pushes, whose launch root holds a pushable worktree (pushfix.mjs)
+# and its handoff; the test plays the worker's `comebye push request` and pushes to a file:// remote. It runs both schemes
+# itself (CI's rest suite is dark only), so the light pass leaves it out.
+"$tmp/fake-herdr" -sock "$tmp/pc.sock" -dir "$tmp/pc" >"$out/fake-herdr-pc.log" 2>&1 &
+for _ in $(seq 300); do [ -S "$tmp/pc.sock" ] && break; sleep 0.1; done
+pcport=$((port + 390)); mkdir -p "$tmp/state-pc"
+node pushfix.mjs "$tmp/pushfix" "$tmp/state-pc/ledger.json" uitest >/dev/null
+"$tmp/comebye" serve -sock "$tmp/pc.sock" -addr "127.0.0.1:$pcport" -insecure-no-auth -test-mode -push=false \
+  -launch-root "$tmp/pushfix" -passkey-gate push -state-dir "$tmp/state-pc" -host-name uitest >"$out/comebye-pc.log" 2>&1 &
+for _ in $(seq 300); do curl -sf "http://127.0.0.1:$pcport/api/agents" >/dev/null && break; sleep 0.1; done
+if [ "$SCHEME" != light ] && want pushcard; then PUSH_DIR="$tmp/pushfix" PUSH_HOST=uitest node pushcard.mjs "http://127.0.0.1:$pcport" "$out" || rc=1 ; fi
 # The Peers screen and the host defaults: real servers (a hub, a peer, a peer that is down) on the same fake herdr.
 if want peers; then FAKE_SOCK="$tmp/h.sock" COMEBYE_BIN="$tmp/comebye" node peers.mjs "$out" || rc=1 ; fi
 # Test runs on a test VM (#138): a hub and a peer playing the VM, with run records in its state dir.
