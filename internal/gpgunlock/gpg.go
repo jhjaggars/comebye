@@ -49,10 +49,14 @@ func (g *GPG) bin(name, def string) string {
 }
 
 func (g *GPG) run(stdin []byte, bin string, args ...string) ([]byte, error) {
+	return g.runEnv(os.Environ(), stdin, bin, args...)
+}
+
+func (g *GPG) runEnv(env []string, stdin []byte, bin string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, args...)
-	cmd.Env = os.Environ()
+	cmd.Env = env
 	if g.Home != "" {
 		cmd.Env = append(cmd.Env, "GNUPGHOME="+g.Home)
 	}
@@ -203,27 +207,66 @@ func (g *GPG) Preset(grip string, pass []byte) error {
 	return err
 }
 
-// Forget drops a keygrip's cached passphrase at once. gpg-preset-passphrase
-// --forget works but, on gnupg 2.4.9, exits 2 with "No inquire callback in
-// IPC" after clearing, so its status is not trusted: the agent is asked, and
-// a key still cached is cleared through the agent's own CLEAR_PASSPHRASE.
+// Forget drops a keygrip's cached passphrase at once, through the agent's
+// CLEAR_PASSPHRASE. gpg-agent answers that command by starting pinentry to
+// clear the pinentry's own cache too, whatever the pinentry mode, and
+// pinentry-gnome3 opens a GCR prompt on the desktop as it starts (one flash
+// per lock). So the connection hands the agent an empty display and session
+// bus first: the pinentry starts with no way to reach the desktop, and the
+// agent's cache, cleared before the pinentry runs, is empty either way.
+// (gpg-preset-passphrase --forget is not used: it sends the same command,
+// starts the same pinentry, and fails with "No inquire callback in IPC" on the
+// agent's PINENTRY_LAUNCHED inquiry.) The agent is asked afterwards whether
+// the key is still cached.
 func (g *GPG) Forget(grip string) error {
-	tool, err := g.presetTool()
-	if err != nil {
-		return err
-	}
-	_, toolErr := g.run(nil, tool, "--forget", grip)
+	_, err := g.runNoDesktop(g.bin(g.ConnectBin, "gpg-connect-agent"), noDesktopOptions("CLEAR_PASSPHRASE --mode=normal "+grip, "/bye")...)
 	if !g.cached(grip) {
 		return nil
 	}
-	_, _ = g.run(nil, g.bin(g.ConnectBin, "gpg-connect-agent"), "CLEAR_PASSPHRASE --mode=normal "+grip, "/bye")
-	if g.cached(grip) {
-		if toolErr != nil {
-			return toolErr
-		}
-		return errors.New("the passphrase is still cached after --forget")
+	if err != nil {
+		return err
 	}
-	return nil
+	return errors.New("the passphrase is still cached after CLEAR_PASSPHRASE")
+}
+
+// desktopEnv names the variables through which a pinentry reaches the
+// desktop: the X and Wayland displays and the session bus (GCR's prompter).
+var desktopEnv = []string{"DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"}
+
+// noDesktopOptions returns gpg-connect-agent commands that blank the
+// connection's display and session bus before cmds: a pinentry the agent
+// starts for this connection then cannot open a window or a GCR prompt.
+// DISPLAY is unset in the session environment; WAYLAND_DISPLAY and the bus
+// address are set empty, since unsetting them lets the pinentry inherit the
+// agent's own.
+func noDesktopOptions(cmds ...string) []string {
+	out := []string{"OPTION putenv=DISPLAY"}
+	for _, v := range desktopEnv[1:] {
+		out = append(out, "OPTION putenv="+v+"=")
+	}
+	return append(out, cmds...)
+}
+
+// noDesktopEnv returns env without the display and session bus variables.
+func noDesktopEnv(env []string) []string {
+	var out []string
+	for _, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		drop := false
+		for _, v := range desktopEnv {
+			drop = drop || name == v
+		}
+		if !drop {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
+// runNoDesktop is run with the display and session bus taken out of the
+// tool's environment, so the tool cannot pass them to the agent either.
+func (g *GPG) runNoDesktop(bin string, args ...string) ([]byte, error) {
+	return g.runEnv(noDesktopEnv(os.Environ()), nil, bin, args...)
 }
 
 func (g *GPG) cached(grip string) bool {

@@ -7,7 +7,7 @@
 // bare origin), gpg, and headless Chrome at phone width with a virtual authenticator. Stand-ins: herdr (tools/smoke/fakeherdr)
 // and the agents (this script plays the coordinator and the workers, reading what the hub typed into their panes).
 import { launch } from "../uitest/lib.mjs";
-import { PASS, requireThrowawayGnupg, gpgInstalled, throwawayKey, addAuth } from "../uitest/gpghelp.mjs";
+import { PASS, requireThrowawayGnupg, gpgInstalled, throwawayKey, addAuth, noDesktop } from "../uitest/gpghelp.mjs";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -377,7 +377,7 @@ if (!gpgInstalled()) {
     console.log("     skipped step 6: gpg is not installed on this machine");
   });
 } else {
-  const env = { ...process.env, GNUPGHOME: gnupg };
+  const env = noDesktop({ ...process.env, GNUPGHOME: gnupg });
   const FPR = throwawayKey(env);
   const coordPane = await coord.pane();
   const cdp = await ctx.newCDPSession(page);

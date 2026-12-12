@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/gpgunlock"
+	"github.com/jhjaggars/comebye/internal/gpgunlock/nopinentry"
 )
 
 // Key is a throwaway key in its own GNUPGHOME.
@@ -48,6 +49,8 @@ func New(t *testing.T, lifetime time.Duration) *Key {
 	if err := os.Chmod(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// Never the host's pinentry: it would open a prompt on the desktop.
+	nopinentry.Install(t, home)
 	if err := g.ConfigureAgent(lifetime); err != nil {
 		t.Fatal(err)
 	}

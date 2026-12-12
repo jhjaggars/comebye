@@ -14,7 +14,25 @@ export function requireThrowawayGnupg(who, gnupg = process.env.GNUPGHOME) {
   }
   fs.mkdirSync(gnupg, { recursive: true, mode: 0o700 });
   fs.chmodSync(gnupg, 0o700);
+  noPinentry(gnupg);
   return gnupg;
+}
+
+// env without the display and session bus: a pinentry started under it cannot reach the desktop.
+export function noDesktop(env) {
+  const e = { ...env };
+  for (const v of ["DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS"]) delete e[v];
+  return e;
+}
+
+// The throwaway agent never runs the host's pinentry: gpg-agent starts one for CLEAR_PASSPHRASE (every lock) whatever the
+// pinentry mode, and pinentry-gnome3 opens a GCR prompt on the desktop as it starts. So gpg-agent.conf names /bin/false (the
+// agent's cache is cleared before the pinentry runs), and the agent is started here with no display or session bus.
+function noPinentry(gnupg) {
+  const conf = path.join(gnupg, "gpg-agent.conf");
+  const old = fs.existsSync(conf) ? fs.readFileSync(conf, "utf8") : "";
+  if (!/^pinentry-program \/bin\/false$/m.test(old)) fs.writeFileSync(conf, "pinentry-program /bin/false\n" + old.replace(/^pinentry-program .*\n?/gm, ""), { mode: 0o600 });
+  spawnSync("gpgconf", ["--launch", "gpg-agent"], { env: noDesktop({ ...process.env, GNUPGHOME: gnupg }), stdio: "ignore" });
 }
 
 // Whether gpg and the tools `comebye gpg` needs are installed.

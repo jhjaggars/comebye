@@ -16,7 +16,7 @@
 // set-up card, offering only it); a wrong passphrase stores nothing; then each passkey unlocks alone; `comebye gpg
 // remove-passkey` and the removed one is not offered and cannot unlock, while the first still does.
 import { launch } from "./lib.mjs";
-import { PASS, requireThrowawayGnupg, gpgInstalled, throwawayKey, addAuth } from "./gpghelp.mjs";
+import { PASS, requireThrowawayGnupg, gpgInstalled, throwawayKey, addAuth, noDesktop } from "./gpghelp.mjs";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -37,7 +37,7 @@ async function check(name, fn) {
   catch (e) { results.push({ name, ok: false }); if (shotPage) await shotPage.screenshot({ path: `${out}/gpgunlock-FAIL-${results.length}.png` }).catch(() => {}); console.log("FAIL " + name + "\n     " + String(e.message).split("\n").join("\n     ")); }
 }
 const HOST = "uitest";
-const env = { ...process.env, PATH: process.env.PATH, COMEBYE_URL: rawBase, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "fx2:p1", GNUPGHOME: gnupg };
+const env = noDesktop({ ...process.env, PATH: process.env.PATH, COMEBYE_URL: rawBase, COMEBYE_STATE_DIR: stateDir, HERDR_PANE_ID: "fx2:p1", GNUPGHOME: gnupg });
 const cli = (args, input) => {
   const r = spawnSync(bin, args, { env, input, encoding: "utf8" });
   return { code: r.status, out: (r.stdout || "") + (r.stderr || ""), stdout: r.stdout || "" };

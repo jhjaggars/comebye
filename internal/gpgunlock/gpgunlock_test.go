@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/gpgunlock/nopinentry"
 	"github.com/jhjaggars/comebye/internal/passkey"
 	"github.com/jhjaggars/comebye/internal/passkey/passkeytest"
 )
@@ -160,6 +161,8 @@ func newRig(t *testing.T, lifetime time.Duration) *rig {
 	if err := os.Chmod(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// Never the host's pinentry: it would open a prompt on the desktop.
+	nopinentry.Install(t, home)
 	if err := g.ConfigureAgent(lifetime); err != nil {
 		t.Fatal(err)
 	}
@@ -815,5 +818,39 @@ func TestRequestCreds(t *testing.T) {
 	// A request from before creds (none in it) still allows any pinned passkey.
 	if !requestAllows([]byte(`{"id":"gu_1"}`), "x") || requestAllows([]byte(`{"creds":[]}`), "x") || !requestAllows([]byte(`{"creds":["x"]}`), "x") {
 		t.Fatal("requestAllows")
+	}
+}
+
+// Locking (Forget) must not open a prompt on the host's desktop. gpg-agent
+// starts the pinentry for CLEAR_PASSPHRASE whatever the pinentry mode, and
+// pinentry-gnome3 opens a GCR prompt as it starts: so the test plays a
+// desktop session (display, Wayland socket, session bus in the environment,
+// which gpg-connect-agent would hand the agent) and checks that no pinentry
+// started with any of them, and that the passphrase is gone all the same.
+func TestForgetReachesNoDesktop(t *testing.T) {
+	t.Setenv("DISPLAY", ":99")
+	t.Setenv("WAYLAND_DISPLAY", "wayland-99")
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/bus")
+	r := newRig(t, time.Hour)
+	grips, err := r.g.Keygrips(r.fpr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range grips {
+		if err := r.g.Preset(g, []byte(r.pass)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if l, err := r.g.Locked(grips); err != nil || l {
+		t.Fatalf("after the preset: locked %v, %v", l, err)
+	}
+	if err := r.g.ForgetAll(grips); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := r.g.Locked(grips); err != nil || !l {
+		t.Fatalf("after Forget: locked %v, %v; want locked", l, err)
+	}
+	if bad := nopinentry.Reached(nopinentry.Log(r.g.Home)); len(bad) > 0 {
+		t.Fatalf("Forget started a pinentry that could reach the desktop:\n%s", strings.Join(bad, "\n"))
 	}
 }
