@@ -36,7 +36,7 @@ async function dumpState(tag) {
     lines.push("todos: " + JSON.stringify(await get("/api/todos?state=all").catch((e) => String(e)), null, 1));
     for (const a of Array.isArray(agents) ? agents : []) {
       const r = await rpc("smoke.prompts", { target: a.name }).catch(() => null);
-      if (r) lines.push(`--- prompts typed to ${a.name} (${a.pane_id}):\n` + r.prompts.map((p, i) => `[${i}] ${p.slice(0, 400)}`).join("\n"));
+      if (r) lines.push(`--- prompts typed to ${a.name} (${a.pane_id}):\n` + (r.prompts || []).map((p, i) => `[${i}] ${p.slice(0, 400)}`).join("\n"));
     }
     fs.writeFileSync(`${out}/state-${tag}.txt`, lines.join("\n\n") + "\n");
   } catch { /* a failed dump must never fail the run */ }
@@ -95,7 +95,8 @@ const git = (dir, ...args) => { const r = spawnSync("git", ["-C", dir, ...args],
 class Agent {
   constructor(name) { this.name = name; }
   async pane() { return (await rpc("agent.get", { target: this.name })).agent.pane_id; }
-  async prompts() { return (await rpc("smoke.prompts", { target: this.name })).prompts; }
+  // An agent not yet typed anything has no prompts: the stand-in herdr sends null for its empty list.
+  async prompts() { return (await rpc("smoke.prompts", { target: this.name })).prompts || []; }
   async argv() { return (await rpc("pane.process_info", { pane_id: await this.pane() })).process_info.foreground_processes[0].argv; }
   // The turn ends: what a real agent's status does when it stops (herdr reports idle).
   async idle() { await rpc("smoke.status", { target: this.name, status: "idle" }); }
