@@ -185,21 +185,31 @@ Treat access to it like SSH access to that machine.
   keeps the same rule as on a host: the main listener stays on loopback
   (with `tailscaled` as a sidecar sharing the pod's network namespace, Serve is
   its only client), so no `Service` or `Ingress` should point at it.
-- <a id="local-users-are-trusted"></a>**Local users are trusted.** Any process
-  on the same host can connect to the loopback port and forge the identity
-  header, and to the hub it is then the user. That includes every agent, since
-  agents run as you. It can do anything the user role can: send keys, answer
-  dialogs, launch, mark and remove sessions, add and remove peers
-  (`POST /api/peers`, `DELETE /api/peers/{name}`), tag releases and upgrade
-  hosts. It can also give the app's confirmations itself, because a tap in the
-  app is just another request carrying that same header. Passkeys guard only
-  two actions so far. The GPG unlock works only when a host checks a passkey's
-  assertion from a passkey it pinned at setup
-  ([below](#gpg-unlock-in-the-app-slice-3-of-issue-3)), and adding a second
-  passkey needs an approval from an existing one. A local process cannot make
-  either assertion. Gating the other user-only actions the same way is the
-  remaining part of [issue #3](https://github.com/jhjaggars/comebye/issues/3).
-  Do not run this on a shared multi-user machine.
+- <a id="local-users-are-trusted"></a>**Local users are trusted, except where a
+  passkey gates.** Any process on the same host can connect to the loopback
+  port and forge the identity header, and to the hub it is then the user. That
+  includes every agent, since agents run as you. It can do anything the user
+  role can that no passkey gates: send keys, answer dialogs, launch, mark and
+  keep sessions, answer to-dos, tag releases and upgrade hosts. It can also give
+  the app's confirmations itself, because a tap in the app is just another
+  request carrying that same header. A passkey is what it cannot forge: the
+  private key stays on your phone or security key. So a passkey guards:
+  - **the GPG unlock**, always: a host checks the assertion against the passkeys
+    it pinned at setup ([below](#gpg-unlock-in-the-app-slice-3-of-issue-3));
+  - **adding a second passkey**, always: it needs an approval from an existing one;
+  - **the actions in the hub's `-passkey-gate`** (off by default): pushing a
+    branch, adding a peer, removing a peer, and removing sessions (confirming a
+    removal, or a direct remove). Each needs your passkey every time, for that
+    exact action ([Passkey gates](#passkey-gates-slice-5-of-issue-3)).
+
+  **The limit on the hub's own host:** the hub keeps its passkey list and its
+  approvals in its state directory, as files your user can write. An agent on
+  the hub's host can add a passkey of its own to that list and approve its own
+  gated calls, or restart the hub without `-passkey-gate`. The gates hold
+  against agents on other hosts, and against a mistake by any agent; on the
+  hub's host they hold only while no agent there turns on them. Run the hub
+  where no agent runs (`-hub-only`, see [setup](setup.md#a-hub-with-no-herdr-containers-kubernetes))
+  for them to hold everywhere. Do not run this on a shared multi-user machine.
 - **Agents get a restricted role, not a boundary.** The `comebye` CLI
   authenticates with the local agent token (`<state-dir>/agent-token`,
   0600, compared in constant time; a wrong token is refused, never treated
@@ -213,7 +223,10 @@ Treat access to it like SSH access to that machine.
   can read the token, run git itself, or forge the identity header and act as
   [the user](#local-users-are-trusted), which includes confirming its own
   removals. Confirming removals in the app catches the mistakes of an agent that
-  stays in the workflow, not a determined one. With `-auto-remove` (on by
+  stays in the workflow, not a determined one. With `remove` in
+  [`-passkey-gate`](#passkey-gates-slice-5-of-issue-3), confirming one through
+  the hub needs your passkey, but an agent with a shell can still close a pane
+  or delete a worktree itself. With `-auto-remove` (on by
   default) the hub removes a marked worker whose every check is clean without
   asking you at all, and the removals review lists it for a day with an Undo. A peer with `-hub` forwards only these
   requests to the hub (https, no redirects, bounded, marked as forwarded),
@@ -597,6 +610,71 @@ may withdraw only its own host's request, and a request being answered is not
 withdrawn. This changes nothing about what is trusted: a request is still
 checked by the host against the passkeys it pinned, and a withdrawal only
 removes a prompt.
+
+## Passkey gates (slice 5 of issue #3)
+
+The hub's `-passkey-gate` (`COMEBYE_PASSKEY_GATE`) lists the actions that need
+your passkey each time: `push`, `peer-add`, `peer-remove` and `remove`, or
+`all`. It is empty by default, and it is a flag: no API call changes it.
+
+- **Bound to the exact action.** A gated call without an approval answers 428
+  `approval_required` and opens an approval for the action's text, which the
+  server writes from the request it is about to run, never from anything an
+  agent says:
+
+  ```
+  push HOST REPO BRANCH TIP REMOTE-URL
+  peer-add NAME URL[,URL...] [tag=TAG]
+  peer-remove NAME
+  remove AGENT[,AGENT...] [discard=AGENT@TIP,...] [working]
+  ```
+
+  The app shows that text and asks for the passkey. The caller sends the same
+  call again with the header `Approval: ID`, and the hub writes the text again
+  from the retry: it runs only for an approval of that exact text, approved,
+  unspent and fresh (120 s to answer, three tries, one use). A call from the
+  CLI or an agent also files a to-do of kind `approval`, so you find it in To
+  do. With no passkey registered a gated call is refused (409 `no_passkeys`);
+  it never runs ungated.
+- **`push`** (`comebye push request`; see [the API](api.md)): the hub reads,
+  on the worktree's host, the branch, its tip, the remote and its push URL, the
+  commits against the base and the diffstat, and the item shows them. Once you
+  approve, that host runs one plain `git push REMOTE TIP:refs/heads/BRANCH` of
+  the tip you saw: never forced, never retried, and nothing runs if the URL
+  changed. A default branch and an https URL are refused. Your SSH agent still
+  signs the push itself; comebye holds no key. Nothing runs while you are
+  away: the approval expires after two minutes, and a push the SSH agent does
+  not sign within 60 s is stopped.
+- **`peer-add` and `peer-remove`** gate `POST /api/peers` and
+  `DELETE /api/peers/{name}`. A peer's URLs and tag are in the text, since the
+  tag changes what the peer may do.
+- **`remove`** gates confirming marked removals and a direct remove. The text
+  names each session, each one whose work is discarded with the tip you
+  reviewed, and whether working sessions close.
+
+What the gates do not cover:
+
+- **Doing the thing directly.** A gate binds what the hub runs. An agent with a
+  shell can still run its own `git push` with the same SSH agent (whose prompt
+  cannot say which push it signs), close a pane or delete a worktree; on the
+  hub's host it can edit `peers.json` too. Keeping agents from that is a
+  separate question; a tagged worker VM is the boundary for it.
+- **The hub's own host** ([above](#local-users-are-trusted)): `passkeys.json`
+  and `approvals.json` are files there, so an agent on that host can add its
+  own passkey or approve its own call, or restart the hub with another
+  `-passkey-gate`. The GPG unlock does not depend on the hub's list: a host
+  trusts only the passkeys it pinned.
+- **A peer's own half.** The gate is applied on the hub. A peer runs the
+  removal or the push the hub calls it for without asking again, and the
+  hub-call marker is not authentication, so a process on a peer can forge that
+  call through the peer's loopback port: no more than its shell could do
+  already. Give the peer `-passkey-gate remove` too and it refuses a direct
+  remove (it keeps no passkeys; removals go through the hub), but a forged hub
+  call still goes through.
+- **What stays ungated:** keys, dialog answers, launches, marks, model
+  switches, to-do answers, releases and upgrades, and the automatic paths:
+  `-auto-remove` (on by default: the hub removes a marked worker whose every
+  check is clean) and `-peer-self-register` (opt-in).
 
 ## Token usage
 
