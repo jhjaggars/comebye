@@ -2573,7 +2573,7 @@ const HUB_WRITE_SEL = [
   "#btn-send", "#answer button.opt", "#answer .pad button[data-key]", "#attach-paste", "#attach-pick", "#attach-keys", "#keypad button[data-key]", ".q-cancel",
   // To do: answer, choices, done, drop, keep, dismiss; decision sets; reviews; approvals
   ".td-answer-btn", ".td-opt", ".td-done", ".td-drop", ".td-keep", ".td-dismiss",
-  ".ds-opt", ".ds-use", ".ds-all", ".ds-confirm", ".ds-fix", ".rv-good", ".rv-send", ".rv-chat", ".rv-chatpick", ".ap-go", ".ap-no",
+  ".ds-opt", ".ds-use", ".ds-all", ".ds-confirm", ".ds-fix", ".rv-good", ".rv-send", ".rv-chat", ".rv-chatpick", ".ap-go", ".ap-no", ".pc-deny",
   // Releases: Upgrade, Roll out, Deploy, Approve, Dismiss and their confirmations (Refresh and Cancel only read or close)
   "[data-rel]:not([data-rel='refresh']):not([data-rel='cancel'])",
   // hosts: Start, Stop, destroy, provisioning
@@ -3936,6 +3936,14 @@ async function loadTodos() {
     todos.answered = d.answered | 0;
     // A done or dropped item a deep link opened is not in the list: keep it while it is the open one.
     if (todos.pin && todos.openId === todos.pin.id && !todos.items.some((x) => x.id === todos.pin.id)) todos.items.push(todos.pin);
+    // A push this page approved or denied closes, and leaves the list: read it by itself while it is the open one, so its
+    // card follows the push to the result.
+    for (const id of [...pcStay]) {
+      if (todos.items.some((x) => x.id === id)) continue;
+      if (todos.openId !== id) { pcStay.delete(id); continue; }
+      const j = await api("/api/todos/" + encodeURIComponent(id)).catch(() => null);
+      if (j && j.todo && j.todo.id === id) todos.items.push(j.todo);
+    }
     todoReapply();
   } catch (e) {
     if (e.status === 503 || e.status === 404) { todos.on = false; srcOk(todosSrc); }
@@ -4431,6 +4439,7 @@ function todoSentTo(t) {
   return r && r.state === "delivered" && t.state === "done" ? r.to || (t.waiting && (t.waiting.name || t.waiting.id)) || "the agent" : "";
 }
 function todoStateChip(t) {
+  if (t.push && t.approval) return pcChip(t);
   const to = todoSentTo(t);
   if (to) return `<span class="td-chip st-answered" title="The hub typed your answer into ${escAttr(to)}'s pane">${esc("Sent to " + to)}</span>`;
   if (t.state === "superseded") return `<span class="td-chip td-repl" title="A revised set replaced this one">superseded</span>`;
@@ -4499,7 +4508,7 @@ function todoItemHtml(t, pfx, asPanel) {
         ${age ? `<div><span class="td-sl">Asked</span><span class="td-sv td-asked" data-at="${at}">${esc(old ? age : age + " ago")}</span></div>` : ""}
         ${links.length ? `<div><span class="td-sl">Links</span><span class="td-sv td-dlinks">${links.join("")}</span></div>` : ""}</div>`;
     const dhead = `<div class="td-dh"><div class="td-dtop"><span class="td-kind">${esc(TODO_KIND[t.kind] || t.kind)}</span>${todoSrcChip(t)}${todoReplChip(t, true)}${ans ? todoStateChip(t) : `<span class="td-chip st-open">open</span>`}</div>
-        <h3 class="td-dtitle">${renderInline(t.question.replace(/\s*\n\s*/g, " "), false)}</h3>${strip}</div>`;
+        <h3 class="td-dtitle">${t.push ? esc(pcTitle(t)) : renderInline(t.question.replace(/\s*\n\s*/g, " "), false)}</h3>${strip}</div>`;
     const isRel = t.kind === "release" && !!t.release;
     const after = ans || isRel || todoIsReview(t) || t.kind === "approval" ? "" : `<div class="td-after">${who ? `Goes to ${esc(who)} through the coordinator. ` : ""}${nx ? `Next: ${esc(nx.question.replace(/\s*\n\s*/g, " ").slice(0, 70))}` : "That clears the queue."}</div>`;
     const kept = ans && draft ? todoKeptHtml(t.id, todoDraft(t.id), "Not sent: this was answered before you sent yours.") : "";
@@ -4517,13 +4526,13 @@ function todoItemHtml(t, pfx, asPanel) {
           ${asPanel ? rsNotesHtml(t) : ""}
           ${isRev && !asPanel ? reviewThumbHtml(t) : ""}
           ${isRev && t.context ? `<div class="rv-tryh">What to try</div>` : ""}
-          ${t.set ? setBodyHtml(t) : t.context ? `<div class="md td-ctx">${renderMarkdown(t.context, "todo:" + t.id + ":" + t.updated_at)}</div>` : ""}
+          ${t.set ? setBodyHtml(t) : t.push ? pushCardHtml(t) : t.context ? `<div class="md td-ctx">${renderMarkdown(t.context, "todo:" + t.id + ":" + t.updated_at)}</div>` : ""}
           ${links.length ? `<div class="td-links">${links.join("")}</div>` : ""}
           ${repBody}
           <div class="td-cprow">${copyBtnHtml("todo:" + t.id, t.question + (t.context ? "\n\n" + t.context : ""), "Copy question and context", "Copy the question and its context as Markdown")}</div>
           ${answered}${kept}${isRev && ans ? reviewDoneHtml(t) : ""}
         </div>
-        ${t.set ? setBarHtml(t) : isAp ? approvalBarHtml(t) : isRev && !ans ? reviewBarHtml(t) : `<div class="td-form">${ans || isRel ? "" : todoOptsHtml(t)}${form}
+        ${t.set ? setBarHtml(t) : isAp && t.push ? pushBarHtml(t) : isAp ? approvalBarHtml(t) : isRev && !ans ? reviewBarHtml(t) : `<div class="td-form">${ans || isRel ? "" : todoOptsHtml(t)}${form}
           ${ans || isRel ? "" : sttStatusHtml("todo:" + t.id)}
           <div class="td-acts">
             ${ans || isRel ? "" : sttMicHtml("todo:" + t.id)}
@@ -4539,7 +4548,7 @@ function todoItemHtml(t, pfx, asPanel) {
   if (asPanel) return `<div class="td-item td-${esc(t.kind)}${ans ? " answered" : ""} open" data-id="${escAttr(t.id)}">${panel}</div>`;
   return `<div class="td-item td-${esc(t.kind)}${ans ? " answered" : ""}${open ? " open" : ""}${todos.pend.busy(t.id) ? " sending" : ""}" data-id="${escAttr(t.id)}">
       <button type="button" class="td-row" id="${escAttr(rid)}" aria-expanded="${open}"${open && !inSplit ? ` aria-controls="${escAttr(pid)}"` : ""}>
-        <span class="td-kind">${esc(TODO_KIND[t.kind] || t.kind)}</span><span class="td-q">${renderInline(t.question.replace(/\s*\n\s*/g, " "), false)}</span>${!open && !ans && todos.nxt === t.id ? `<span class="td-nx">Next up</span>` : ""}
+        <span class="td-kind">${esc(TODO_KIND[t.kind] || t.kind)}</span><span class="td-q">${t.push ? esc(pcTitle(t)) : renderInline(t.question.replace(/\s*\n\s*/g, " "), false)}</span>${!open && !ans && todos.nxt === t.id ? `<span class="td-nx">Next up</span>` : ""}
         <span class="td-rm"><span class="td-who">${esc(who)}</span><span class="td-age"${age ? ` data-at="${at}"` : ""}>${esc(age)}</span><span class="td-chips">${chips}</span></span>
         <span class="td-chev" aria-hidden="true"></span>
       </button>${panel}
@@ -4791,6 +4800,9 @@ function todoHasFocus() {
 }
 function todoRowIn(el, id) { return id ? el.querySelector(`.td-item[data-id="${CSS.escape(id)}"] > .td-row`) : null; }
 
+// pcStay: push items this page approved or denied. They stay open where they are, so the card shows how the push went.
+const pcStay = new Set();
+
 // A refresh closed the open item, or someone else answered it: open the
 // next one, as after the user's own answer. Its draft stays in
 // todos.drafts, shown on the answered item or as a kept answer.
@@ -4799,7 +4811,9 @@ function todoFollowRefresh() {
   const id = todos.openId;
   if (id && todos.on === true && !todos.pend.busy(id)) {
     const t = todos.items.find((x) => x.id === id);
-    if (!t || (todos.seen.get(id) === "open" && t.state !== "open")) {
+    // A push this page approved or denied stays open where it is, in the closed group, so its card shows the result.
+    if (t && t.state !== "open" && pcStay.has(id)) todos.ansOpen = true;
+    else if (!t || (todos.seen.get(id) === "open" && t.state !== "open")) {
       const kept = todoDraft(id).trim() !== "";
       todos.openId = todoNextOpen(id, todos.order);
       if (todos.openId) todos.lastId = todos.openId;
@@ -4863,7 +4877,7 @@ function renderTodos(force) {
     }
   } else if (!show && main) { main.innerHTML = ""; delete main.dataset.sig; }
   const folded = lsGet(TODO_FOLDED_KEY) === "1";
-  const sig = JSON.stringify([folded, srcStale(todosSrc), todos.openId, todos.ansOpen, todos.pend.busyKeys(), [...todos.drafts.keys()], [...gu].map(([k, v]) => [k, v.st, v.msg, apBusy.has(k)]),
+  const sig = JSON.stringify([folded, srcStale(todosSrc), todos.openId, todos.ansOpen, todos.pend.busyKeys(), [...todos.drafts.keys()], [...gu].map(([k, v]) => [k, v.st, v.msg, apBusy.has(k)]), [...apBusy],
     todos.items.map((t) => [t.id, t.state, t.updated_at, t.question, t.approval && t.approval.state, t.approval && t.approval.id, t.review && t.review.stale, t.review && t.review.route && t.review.route.state, t.page && (t.page.thumbs || []).length]), [...todos.rv], [...todos.rvBusy], pgsScheme(), rls.loadedAt]);
   // The age moves between renders; a typed answer must not be lost to one.
   const typing = (el) => el && ((el.contains(document.activeElement) && (document.activeElement.classList.contains("td-text") || document.activeElement.classList.contains("ds-text"))) || [...el.querySelectorAll(".ap-pass")].some((p) => p.value));
@@ -5852,6 +5866,7 @@ function onTodoClick(ev) {
   }
   if (ev.target.closest(".td-rep > summary")) { const d = ev.target.closest(".td-rep"); if (d.open) todoRepOpen.delete(id); else todoRepOpen.add(id); }
   if (ev.target.closest(".ap-go")) { approvalGo(id, item); return; }
+  if (ev.target.closest(".pc-deny")) { pushDeny(id, item); return; }
   if (ev.target.closest(".ap-no")) { todoAct(id, "drop"); return; } // "Not now": no confirm box, the hub denies the request
   if (ev.target.closest(".rv-good")) { reviewVerdict(id, "good", item); return; }
   if (ev.target.closest(".rv-chg")) { reviewNote(id, item); return; }
@@ -13539,6 +13554,7 @@ async function approvalGo(id, item) {
   if (!apid || apBusy.has(apid)) return;
   const ti = todos.items.find((x) => x.approval && x.approval.id === apid);
   if (ti && guIs(ti.approval)) { guGo(apid, item, ti.approval); return; }
+  if (ti && ti.push) pcStay.add(ti.id); // the card stays and follows the push
   apBusy.add(apid);
   renderTodos(true);
   try {
@@ -13550,6 +13566,169 @@ async function approvalGo(id, item) {
   } finally {
     apBusy.delete(apid);
     await loadTodos();
+    if (ti && ti.push) pcShowResult(ti.id);
+  }
+}
+
+/* ---------- the push approval card (issue #3, slice 5c) ---------- */
+//
+// A worker's `comebye push request` files an approval item with t.push: what the hub read on the worktree's host
+// (pushgate.go). The card shows it all before the passkey: host, repository, branch, the pinned tip, the remote and its
+// URL, the commits and the diffstat, the exact text the passkey approves, and the machine whose SSH agent signs. Approve
+// with passkey or Deny; once acted on, the item keeps its place and the card follows the push to its result.
+
+const PC_OUT = {
+  pushed: ["pushed", "st-answered", "Pushed"],
+  up_to_date: ["up to date", "st-answered", "Already there"],
+  rejected: ["rejected", "st-err", "Rejected: the remote has moved"],
+  refused: ["nothing ran", "st-err", "Nothing ran"],
+  timeout: ["stopped", "st-err", "Stopped"],
+  failed: ["failed", "st-err", "Failed"],
+};
+const PC_LAPSE = 120e3; // the hub's gateUse: an approval not spent by then never runs
+const pcLapseTimers = new Map();
+
+const PC_SHOW = 8; // commits listed before the rest fold away
+const pcCommitsHtml = (cs, from, n = Infinity) => `<ol class="pc-commits">${cs.slice(from, from + n).map((c) =>
+  `<li><code title="${escAttr(c.sha)}">${esc(c.sha.slice(0, 7))}</code><span>${esc(c.subject)}</span></li>`).join("")}</ol>`;
+const pcTitle = (t) => `Push ${t.push.branch} to ${t.push.remote}`;
+const pcShort = (sha) => String(sha || "").slice(0, 12);
+
+// pcPhase is where a push item stands: ask (waiting for the passkey), lapsed (expired or never ran), denied, approved
+// (waiting for the worker's call), running, or done (t.push.result).
+function pcPhase(t) {
+  const p = t.push, a = t.approval;
+  if (p.result) return "done";
+  if (p.started_at) return "running";
+  if (a.state === "approved") {
+    const at = Date.parse(t.closed_at || t.updated_at);
+    return Number.isNaN(at) || Date.now() - at < PC_LAPSE ? "approved" : "lapsed";
+  }
+  if (a.state === "denied") return "denied";
+  if (a.state === "expired" || Date.parse(a.expires_at) <= Date.now() || (a.state === "pending" && t.state !== "open")) return "expired";
+  return "ask";
+}
+
+function pcChip(t) {
+  const ph = pcPhase(t);
+  if (ph === "done") { const o = PC_OUT[t.push.result.outcome] || PC_OUT.failed; return `<span class="td-chip ${o[1]}">${esc(o[0])}</span>`; }
+  if (ph === "running") return `<span class="td-chip st-surf">pushing…</span>`;
+  if (ph === "approved") return `<span class="td-chip st-surf">approved</span>`;
+  if (ph === "denied") return `<span class="td-chip st-err">denied</span>`;
+  if (ph === "lapsed") return `<span class="td-chip st-warn">never ran</span>`;
+  if (ph === "expired") return `<span class="td-chip st-warn">expired</span>`;
+  return `<span class="td-chip st-open">open</span>`;
+}
+
+// pcStatHtml draws git's --stat lines as a table: the path, the count and its bar of + and -.
+function pcStatHtml(stat) {
+  let rows = [];
+  const sums = [];
+  for (const raw of String(stat || "").split("\n")) {
+    const l = raw.trim();
+    if (!l) continue;
+    const m = l.match(/^(.+?)\s*\|\s*(\d+|Bin\b.*?)\s*([+-]*)$/);
+    if (!m) { sums.push(l); continue; }
+    const plus = (m[3].match(/\+/g) || []).length, minus = (m[3].match(/-/g) || []).length;
+    rows.push({ f: m[1], n: m[2], plus, minus });
+  }
+  // The bar: git's own scale (its count of + and -), drawn as two blocks in proportion, the longest the column's width.
+  const most = Math.max(1, ...rows.map((r) => r.plus + r.minus));
+  rows = rows.map((r) => `<li><span class="pc-sf">${esc(r.f)}</span><span class="pc-sn">${esc(r.n)}</span><span class="pc-sb" aria-hidden="true">${
+    r.plus ? `<i class="pc-add" style="width:${(100 * r.plus / most).toFixed(1)}%"></i>` : ""}${r.minus ? `<i class="pc-del" style="width:${(100 * r.minus / most).toFixed(1)}%"></i>` : ""}</span></li>`);
+  return (rows.length ? `<ul class="pc-stat">${rows.join("")}</ul>` : "") + sums.map((x) => `<div class="pc-sum">${esc(x)}</div>`).join("");
+}
+
+function pushCardHtml(t) {
+  const p = t.push, host = esc(p.host), wait = p.sign_wait || 60;
+  const n = (p.commits || []).length + (p.more || 0);
+  const text = t.approval.subject || String(t.question || "").replace(/^Approve: /, "");
+  // Once acted on, what came of it leads the card.
+  let h = `<div class="pc-card" data-pc="${escAttr(t.id)}">${pcResultHtml(t)}
+    <dl class="pc-grid">
+      <dt>Host</dt><dd><b>${host}</b></dd>
+      <dt>Repository</dt><dd>${esc(p.repo)}</dd>
+      <dt>Branch</dt><dd><code>${esc(p.branch)}</code></dd>
+      <dt>Tip</dt><dd><code class="pc-tip" title="${escAttr(p.tip)}">${esc(pcShort(p.tip))}</code> <span class="pc-pin">pinned: this commit is what is pushed</span></dd>
+      <dt>Remote</dt><dd><code>${esc(p.remote)}</code> <span class="pc-url">${esc(p.url)}</span></dd>
+    </dl>`;
+  if (p.base || n) {
+    h += `<div class="pc-sec"><div class="pc-h">${n} ${n === 1 ? "commit" : "commits"}${p.base ? ` not in <code>${esc(p.base)}</code>` : ""}</div>
+      ${pcCommitsHtml(p.commits || [], 0, PC_SHOW)}${(p.commits || []).length > PC_SHOW
+        ? `<details class="pc-fold"><summary>${(p.commits || []).length - PC_SHOW} more</summary>${pcCommitsHtml(p.commits, PC_SHOW)}</details>` : ""}${
+        p.more ? `<div class="pc-more">and ${p.more} more, not listed</div>` : ""}</div>`;
+  }
+  if (p.diffstat) h += `<div class="pc-sec"><div class="pc-h">Changes</div>${pcStatHtml(p.diffstat)}</div>`;
+  h += `<div class="pc-sec pc-who">${p.url_kind === "file"
+    ? `<p><b>${host}</b> runs the push. The remote is a path on ${host}, so no SSH agent is asked.</p>`
+    : `<p><b>${host}</b> runs the push, signed by the SSH agent of ${host}'s comebye. That agent may ask you to confirm: it has ${wait} seconds to sign.</p>`}
+    <p class="pc-how">One plain <code>git push ${esc(p.remote)} ${esc(pcShort(p.tip))}:refs/heads/${esc(p.branch)}</code>, run once: never forced, never retried. If the remote has moved, it fails and you look again.</p>
+    <div class="pc-exact"><span>Your passkey approves exactly</span><code>${esc(text)}</code></div></div>`;
+  return h + `</div>`;
+}
+
+// pcResultHtml is what came of the item, kept on it once acted on.
+function pcResultHtml(t) {
+  const p = t.push, a = t.approval, host = esc(p.host), ph = pcPhase(t);
+  if (ph === "done") {
+    const r = p.result, o = PC_OUT[r.outcome] || PC_OUT.failed;
+    const at = Date.parse(r.at);
+    const line = r.outcome === "pushed" ? `${esc(pcShort(r.tip))} is on <code>${esc(r.branch)}</code> at ${esc(r.remote)}.`
+      : r.outcome === "up_to_date" ? `${esc(r.remote)} already had <code>${esc(r.branch)}</code> at ${esc(pcShort(r.tip))}: nothing to push.`
+      : r.outcome === "rejected" ? `${esc(r.remote)} refused it: someone pushed to <code>${esc(r.branch)}</code> first. Nothing was forced or retried.`
+      : r.outcome === "refused" ? "The push could not run as you approved it, so nothing ran."
+      : r.outcome === "timeout" ? "The SSH agent did not sign in time, or the push ran too long, so it was stopped."
+      : "git did not finish the push.";
+    return `<div class="pc-res ${r.ok ? "ok" : "bad"}" role="status"><div class="pc-rh"><b>${esc(o[2])}</b>${Number.isNaN(at) ? "" : ` <span class="pc-at">${esc(fmtAgo(at))} ago</span>`}</div>
+      <p>${line}</p>${(r.lines || []).length ? `<pre class="pc-git">${esc(r.lines.join("\n"))}</pre>` : ""}</div>`;
+  }
+  if (ph === "running") return `<div class="pc-res run" role="status"><div class="pc-rh"><b>Pushing</b></div><p>${host} is pushing now.${p.url_kind === "file" ? "" : ` If its SSH agent asks, confirm there.`}</p></div>`;
+  if (ph === "approved") return `<div class="pc-res run" role="status"><div class="pc-rh"><b>Approved</b></div><p>The push starts on ${host} when the worker's request comes back.</p></div>`;
+  if (ph === "lapsed") return `<div class="pc-res bad" role="status"><div class="pc-rh"><b>Never ran</b></div><p>You approved it, but the worker's request did not come back within two minutes. Nothing was pushed; the worker can ask again.</p></div>`;
+  if (ph === "denied") return `<div class="pc-res bad" role="status"><div class="pc-rh"><b>Denied</b></div><p>${a.note && a.note !== "denied" ? esc(a.note) + ". " : ""}Nothing was pushed.</p></div>`;
+  if (ph === "expired") return `<div class="pc-res bad" role="status"><div class="pc-rh"><b>Expired</b></div><p>The request ran out before it was approved. Nothing was pushed; the worker can ask again.</p></div>`;
+  return "";
+}
+
+function pushBarHtml(t) {
+  const a = t.approval, ph = pcPhase(t), busy = apBusy.has(a.id);
+  if (ph === "approved" && !pcLapseTimers.has(t.id)) {
+    const left = PC_LAPSE - (Date.now() - Date.parse(t.closed_at || t.updated_at)) + 500;
+    pcLapseTimers.set(t.id, setTimeout(() => renderTodos(true), Math.max(left, 0)));
+  }
+  if (ph !== "ask") return "";
+  const until = esc(new Date(a.expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
+  return `<div class="td-form ap-card pc-bar" data-ap="${escAttr(a.id)}"><div class="sx-note" role="status">${busy ? "Waiting for your passkey…" : `Waiting for your passkey. The request lasts until ${until}.`}</div>
+    <div class="td-acts"><button type="button" class="ap-go td-answer-btn"${busy ? " disabled" : ""}>${busy ? "Waiting for your passkey…" : "Approve with passkey"}</button><button type="button" class="pc-deny"${busy ? " disabled" : ""}>Deny</button></div></div>`;
+}
+
+async function pushDeny(id, item) {
+  const bar = item.querySelector("[data-ap]");
+  const apid = bar && bar.dataset.ap;
+  if (!apid || apBusy.has(apid)) return;
+  pcStay.add(id);
+  apBusy.add(apid);
+  renderTodos(true);
+  try {
+    if (!sx.csrf) await sxLoad();
+    await sxCall("POST", `/api/approvals/${encodeURIComponent(apid)}/respond`, { deny: true });
+    toast("Denied: nothing is pushed");
+  } catch (e) {
+    toast(e.message || "Not denied", true);
+  } finally {
+    apBusy.delete(apid);
+    todos.loadedAt = 0;
+    await loadTodos();
+    pcShowResult(id);
+  }
+}
+
+// pcShowResult brings the result at the head of push item id's card into view.
+function pcShowResult(id) {
+  for (const el of document.querySelectorAll(`.td-item[data-id="${CSS.escape(id)}"] .pc-res`)) {
+    const sc = el.closest(".td-scroll");
+    if (sc && sc.scrollHeight > sc.clientHeight) sc.scrollTop = 0;
+    el.scrollIntoView?.({ block: "nearest" });
   }
 }
 

@@ -3049,6 +3049,47 @@
     .gu-fpv { font-size: var(--fs-16); letter-spacing: .04em; }
     .gu-check { display: flex; align-items: flex-start; gap: var(--sp-8); font-size: var(--fs-14); line-height: 1.4; min-height: var(--hit-44); align-items: center; }
     .gu-check input { width: 22px; height: 22px; flex: none; accent-color: var(--blue); }
+    /* the push approval card (#3, 5c) */
+    .pc-card { display: flex; flex-direction: column; gap: var(--sp-12); margin: var(--sp-6) 0; font-size: var(--fs-14); min-width: 0; }
+    .pc-card code { font-family: var(--ff-code); font-size: .92em; overflow-wrap: anywhere; }
+    .pc-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-6) var(--sp-14); margin: 0; padding: var(--sp-10) var(--sp-12); border: 1px solid var(--border); border-radius: var(--r-10); background: var(--panel2); }
+    .pc-grid dt { color: var(--muted); font-size: var(--fs-13); line-height: 1.5; }
+    .pc-grid dd { margin: 0; min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
+    .pc-tip { font-weight: 600; color: var(--text); }
+    .pc-pin, .pc-url { color: var(--muted); font-size: var(--fs-13); }
+    .pc-url { font-family: var(--ff-code); overflow-wrap: anywhere; }
+    .pc-sec { display: flex; flex-direction: column; gap: var(--sp-6); min-width: 0; }
+    .pc-sec p { margin: 0; line-height: 1.45; }
+    .pc-h { font-size: var(--fs-12); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+    .pc-h code { text-transform: none; letter-spacing: 0; }
+    .pc-commits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-4); }
+    .pc-commits li { display: flex; gap: var(--sp-10); align-items: baseline; min-width: 0; line-height: 1.4; }
+    .pc-commits li code { flex: none; color: var(--muted); }
+    .pc-commits li span { min-width: 0; overflow-wrap: anywhere; }
+    .pc-more { color: var(--muted); font-size: var(--fs-13); }
+    .pc-fold summary { cursor: pointer; color: var(--blue); font-size: var(--fs-13); min-height: var(--hit-44); display: flex; align-items: center; }
+    .pc-fold[open] summary { min-height: 0; margin-bottom: var(--sp-4); }
+    .pc-stat { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) max-content minmax(0, 8em); gap: var(--sp-2) var(--sp-10); font-family: var(--ff-code); font-size: var(--fs-13); }
+    .pc-stat li { display: contents; }
+    .pc-sf { min-width: 0; overflow-wrap: anywhere; }
+    .pc-sn { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .pc-sb { display: flex; align-items: center; gap: 1px; min-width: 0; }
+    .pc-sb i { display: block; height: 8px; min-width: 3px; border-radius: var(--r-2); }
+    .pc-add { background: var(--green); } .pc-del { background: var(--red); }
+    .pc-sum { color: var(--muted); font-size: var(--fs-13); }
+    .pc-how { color: var(--muted); }
+    .pc-exact { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-8) var(--sp-10); border-left: 3px solid var(--blue); background: var(--chip-blue); border-radius: var(--r-6); }
+    .pc-exact span { font-size: var(--fs-12); color: var(--muted); }
+    .pc-exact code { color: var(--text); font-size: var(--fs-13); line-height: 1.45; }
+    .pc-res { display: flex; flex-direction: column; gap: var(--sp-6); padding: var(--sp-10) var(--sp-12); border-radius: var(--r-10); border: 1px solid var(--border); }
+    .pc-res p { margin: 0; line-height: 1.45; }
+    .pc-res.ok { border-color: var(--green); background: var(--chip-green); }
+    .pc-res.bad { border-color: var(--red); background: var(--chip-red); }
+    .pc-res.run { border-color: var(--blue); background: var(--chip-blue); }
+    .pc-rh b { font-size: var(--fs-15); }
+    .pc-res.ok .pc-rh b { color: var(--green); } .pc-res.bad .pc-rh b { color: var(--red); }
+    .pc-at { color: var(--muted); font-size: var(--fs-13); }
+    .pc-git { margin: 0; padding: var(--sp-8) var(--sp-10); font: var(--fs-12)/1.45 var(--ff-code); background: var(--bg); border-radius: var(--r-6); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
     .ap-pass { width: 100%; min-height: var(--hit-44); padding: 0 var(--sp-10); font: inherit; font-size: var(--fs-16); color: var(--text); background: var(--panel2); border: 1px solid var(--border); border-radius: var(--r-8); box-sizing: border-box; }
     .us-wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--sp-14); min-width: 0; }
     .us-ctl { display: flex; flex-wrap: wrap; gap: var(--sp-8) var(--sp-14); align-items: center; }
