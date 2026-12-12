@@ -202,9 +202,13 @@ await check("390: a tap on Back during the forward slide lands", async () => {
     await tap("#agents .agent[data-id]", { hold: 20 });
     // Mid-slide: the transition has started and not finished.
     await page.waitForFunction(() => window.__vts.length === 1 && window.__vts[0].ready === "ok" && !window.__vts[0].end, null, { timeout: 2000, polling: "raf" });
-    const t0 = await page.evaluate(() => performance.now());
-    await page.evaluate(() => { window.__pressedBack = false; new MutationObserver(() => { if (document.getElementById("back").classList.contains("is-pressed")) window.__pressedBack = true; }).observe(document.getElementById("back"), { attributes: true }); });
+    // The slide must end when the touch lands on Back: time that in the page (the touch's own start; mid-slide it reaches
+    // the document, under the transition's layer), not before the round trips that deliver it, which a busy CI runner
+    // can stretch past the budget.
+    await page.evaluate(() => { window.__pressedBack = false; window.__backDown = 0; new MutationObserver(() => { if (document.getElementById("back").classList.contains("is-pressed")) window.__pressedBack = true; }).observe(document.getElementById("back"), { attributes: true }); document.addEventListener("touchstart", () => { if (!window.__backDown) window.__backDown = performance.now(); }, { capture: true, passive: true }); });
     await tap("#back", { hold: 60 });
+    const t0 = await page.evaluate(() => window.__backDown);
+    assert(t0 > 0, "the touch on Back was not seen");
     await page.waitForFunction(() => !document.body.classList.contains("has-detail"), null, { timeout: 2000 });
     await ended();
     const v = await vts();
