@@ -7,6 +7,9 @@
 //     OUT_DIR/hub/claude/<project>/<session>.jsonl   and .../pi/<dir>/<ts>_<uuid>.jsonl
 //     OUT_DIR/peer/claude, OUT_DIR/peer/pi
 //     OUT_DIR/ledger.json                            entries for the hub's workers
+//     OUT_DIR/hub/limits.json, OUT/peer/limits.json  plan limits (#158), relative to now: a Claude account both
+//                                                    hosts read, a stale Claude account whose 5-hour window has
+//                                                    reset since ("gone"), and a limited Codex account on the peer
 //
 // dev.sh and the uitest point the hub and the peer at these with
 // COMEBYE_ARCHIVE_CLAUDE_DIR / COMEBYE_ARCHIVE_PI_DIR.
@@ -95,6 +98,28 @@ piSession(peer, "--home-p--", "019e9e7c-bfc2-7970-b8c7-1a8c1107ae58", HOME, "glm
 for (const [f, lines] of files) {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   fs.writeFileSync(f, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+}
+// Plan limits (#158): limits.json for each host's state directory. Account keys are fixture hashes, never names.
+const sec = Math.floor(now / 1000), M = 60, H = 3600;
+const win = (id, label, mins, used, resetIn, seenAgo, source) => ({ id, label, used_pct: used, window_min: mins, resets_at: sec + resetIn, seen: sec - seenAgo, source });
+const claudeA = "3f9a1c0e5b7d2a41", claudeB = "8d42e6b0c1f3a957", codexA = "5c0e7a2d9b14f6e3";
+const limits = {
+  hub: [
+    { provider: "claude", account: claudeA, plan: "max_5x", source: "statusline", seen: sec - 2 * M,
+      windows: [win("five_hour", "5 hours", 300, 38, 2 * H + 10 * M, 2 * M, "statusline"), win("seven_day", "7 days", 7 * 1440, 82, 2 * 86400, 2 * M, "statusline")] },
+    { provider: "claude", account: claudeB, plan: "pro", source: "statusline", seen: sec - 3 * H,
+      windows: [win("five_hour", "5 hours", 300, 71, -H, 3 * H, "statusline"), win("seven_day", "7 days", 7 * 1440, 22, 4 * 86400 + 5 * H, 3 * H, "statusline")] },
+  ],
+  peer: [
+    { provider: "claude", account: claudeA, plan: "max_5x", source: "statusline", seen: sec - 20 * M,
+      windows: [win("five_hour", "5 hours", 300, 30, 2 * H + 10 * M, 20 * M, "statusline")] },
+    { provider: "codex", account: codexA, plan: "plus", source: "app-server", seen: sec - 4 * M, extra: { credits: "none" },
+      windows: [win("primary", "5 hours", 300, 100, 40 * M, 4 * M, "app-server"), win("secondary", "7 days", 7 * 1440, 47, 3 * 86400 + 2 * H, 4 * M, "app-server")] },
+  ],
+};
+for (const [h, own] of Object.entries(limits)) {
+  fs.mkdirSync(path.join(out, h), { recursive: true });
+  fs.writeFileSync(path.join(out, h, "limits.json"), JSON.stringify({ v: 1, host: h, own }));
 }
 fs.writeFileSync(path.join(out, "ledger.json"), JSON.stringify({ version: 1, entries, marks: [] }));
 console.log(`usage fixtures: ${files.length} session files, ${entries.length} handoffs in ${out}`);

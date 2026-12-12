@@ -12967,6 +12967,72 @@ async function usageSavePrices(reset) {
   renderUsagePrices();
 }
 
+// The Plan limits card (#158): one box per subscription account the hosts have read (merged on the hub, so hosts on one
+// login show once), a bar per window with its used share, when it resets and a pace mark (the share of the window's
+// time gone by: what an even spend would have used). States: limited (100% used), stale (read over 30 minutes ago,
+// shown as it was), gone (the window has reset since its reading: the number is from before). Provider-neutral: the
+// box reads only the shape GET /api/usage answers in `limits`.
+const US_PACE_SLACK = 5; // points over the pace mark before a window is "ahead of pace" (usage.PaceSlack)
+const usProvName = (p) => ({ claude: "Claude", codex: "Codex" })[p] || (p ? p[0].toUpperCase() + p.slice(1) : "?");
+const usPlanName = (p) => { const s = String(p || "").replace(/[_-]+/g, " ").trim(); return s && s[0].toUpperCase() + s.slice(1); };
+function usSpan(sec) {
+  const m = Math.round(Math.abs(sec) / 60);
+  if (m < 60) return m + "m";
+  if (m < 48 * 60) return Math.floor(m / 60) + "h" + (m % 60 ? " " + (m % 60) + "m" : "");
+  const h = Math.floor((m % 1440) / 60);
+  return Math.floor(m / 1440) + "d" + (h ? " " + h + "h" : "");
+}
+function usResetAt(sec, nowSec) {
+  const d = new Date(sec * 1000), t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return sec - nowSec > 20 * 3600 ? d.toLocaleDateString([], { weekday: "short" }) + " " + t : t;
+}
+// usPace: the pace mark of a window (0 to 100), or null when its length or reset is unknown or it has reset (usage.Pace).
+function usPace(w, nowSec) {
+  if (!(w.window_min > 0) || !(w.resets_at > 0) || w.resets_at <= nowSec) return null;
+  return Math.max(0, Math.min(100, (1 - (w.resets_at - nowSec) / (w.window_min * 60)) * 100));
+}
+function usageLimitWindow(w, acctStale, nowSec) {
+  const used = Math.max(0, Math.min(100, +w.used_pct || 0)), pct = Math.round(+w.used_pct || 0) + "%";
+  const gone = !!w.passed, limited = !gone && used >= 100;
+  const pace = gone || limited ? null : usPace(w, nowSec);
+  const ahead = pace != null && used > pace + US_PACE_SLACK;
+  const state = gone ? "gone" : limited ? "limited" : ahead ? "ahead" : "";
+  const sub = [];
+  if (gone) sub.push(`reset since its reading${w.resets_at ? " at " + esc(usResetAt(w.resets_at, nowSec)) : ""}; ${pct} was before it`);
+  else if (w.resets_at) sub.push(`${limited ? "limited until" : "resets"} ${esc(usResetAt(w.resets_at, nowSec))} · in ${usSpan(w.resets_at - nowSec)}`);
+  if (pace != null) sub.push(ahead ? `<b>ahead of pace</b> (${Math.round(pace)}%)` : `pace ${Math.round(pace)}%`);
+  if (w.stale && !acctStale && w.seen) sub.push(`read ${usSpan(nowSec - w.seen)} ago`);
+  const label = w.label || w.id;
+  const aria = `${label}: ${pct} used${gone ? ", reset since this reading" : limited ? ", limited" : ""}${pace != null ? `, pace ${Math.round(pace)}%` : ""}`;
+  return `<div class="us-win${state ? " " + state : ""}" data-win="${escAttr(w.id)}">
+    <div class="us-win-h"><span class="nm">${esc(label)}</span>${gone ? '<span class="chip">reset</span>' : ""}<span class="val">${gone ? `<s>${pct}</s>` : pct}</span></div>
+    <div class="us-lbar" role="img" aria-label="${escAttr(aria)}"><i style="width:${used}%"></i>${pace != null ? `<b class="pace" style="left:${pace}%" title="pace: ${Math.round(pace)}% of the window has gone by"></b>` : ""}</div>
+    <div class="sub">${sub.join(" · ")}</div></div>`;
+}
+function usageLimits() {
+  const ls = (us.main && us.main.limits) || [];
+  const nowSec = us.asOf || Math.floor(Date.now() / 1000);
+  const errs = us.hosts.filter((h) => h.limits_err);
+  const errNote = errs.length ? `<p class="us-note">${errs.map((h) => `<b>${esc(h.name)}</b>: ${esc(h.limits_err)}`).join("<br>")}</p>` : "";
+  if (!ls.length) {
+    return `<section class="us-card us-limits" aria-label="Plan limits"><h2>Plan limits</h2><div class="us-empty">No plan limits read yet. Claude's come from the status line of the agents Comebye starts, once one on a subscription has replied.</div>${errNote}</section>`;
+  }
+  const boxes = ls.map((l) => {
+    const limited = (l.windows || []).some((w) => !w.passed && w.used_pct >= 100);
+    const hosts = (l.hosts || []).join(", ");
+    const chips = [l.plan ? `<span class="chip purple">${esc(usPlanName(l.plan))}</span>` : "",
+      limited ? '<span class="chip red">limited</span>' : "",
+      l.stale ? `<span class="chip yellow" title="no reading for over 30 minutes: shown as it was">stale · ${usSpan(nowSec - l.seen)} ago</span>` : ""].join("");
+    return `<div class="us-acct${l.stale ? " stale" : ""}${limited ? " limited" : ""}" data-provider="${escAttr(l.provider)}" data-account="${escAttr(l.account)}">
+      <div class="us-acct-h"><span class="pv">${esc(usProvName(l.provider))}</span>${chips}<span class="id" title="account (a hash of its id, never a name)">#${esc(String(l.account || "").slice(0, 6))}</span></div>
+      ${(l.windows || []).map((w) => usageLimitWindow(w, l.stale, nowSec)).join("") || '<div class="sub">No windows read.</div>'}
+      <div class="us-acct-f">${[hosts ? `read on ${esc(hosts)}${l.seen && !l.stale ? ` ${usSpan(nowSec - l.seen)} ago` : ""}` : "",
+        ...Object.entries(l.extra || {}).sort().map(([k, v]) => `${esc(k)}: ${esc(v)}`)].filter(Boolean).join(" · ")}</div></div>`;
+  }).join("");
+  return `<section class="us-card us-limits" aria-label="Plan limits"><h2>Plan limits</h2><div class="us-accts">${boxes}</div>
+    <p class="us-note">The tick on a bar is the pace: how much of the window's time has gone by. A bar past it is spending faster than even.</p>${errNote}</section>`;
+}
+
 function usageHosts() {
   const bad = us.hosts.filter((h) => h.err);
   const warn = bad.length ? `<div class="us-warn" role="status">${bad.map((h) => `<b>${esc(h.name)}</b>: ${esc(h.err)}`).join("<br>")}<br>Its tokens are missing or stale until it answers.</div>` : "";
@@ -12985,6 +13051,7 @@ function renderUsage() {
   const open = $("us-pricedet") && $("us-pricedet").open;
   const keep = $("us-body").scrollTop;
   el.innerHTML = `${usageHosts()}
+    ${usageLimits()}
     <div class="us-ctl"><span class="us-lab">Range</span>${seg("Range", US_RANGES, us.r, "data-us-r")}<span class="us-lab">Measure</span>${seg("Measure", US_MEAS, us.m, "data-us-m")}</div>
     ${usageTiles()}
     <section class="us-card" aria-label="Over time"><h2>Over time, split by</h2>

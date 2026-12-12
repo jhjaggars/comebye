@@ -51,6 +51,9 @@ start_servers() { # uses $d, $port, $peerport
   # Token usage: session files for the hub and the peer (counts only), and the ledger entries of the hub's workers.
   node "$here/usagefix.mjs" "$d/usage" >/dev/null
   mkdir -p "$d/state" && cp "$d/usage/ledger.json" "$d/state/ledger.json"
+  # Plan limits (#158): each host's own readings (a Claude account on both, a Codex account on the peer).
+  cp "$d/usage/hub/limits.json" "$d/state/limits.json"
+  mkdir -p "$d/peer-state" && cp "$d/usage/peer/limits.json" "$d/peer-state/limits.json"
   # A plan with a planner (fix-detail-menu), one whose planner is gone, and a building one with a shepherd and members
   # (the fake herdr's -plan-agents) (#151); seed.mjs adds the first one's Page and set.
   node "$here/planfix.mjs" "$d/state/ledger.json" devbox >/dev/null

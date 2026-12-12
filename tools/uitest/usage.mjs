@@ -28,6 +28,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 spawnSync("node", [path.join(here, "usagefix.mjs"), path.join(work, "usage")], { stdio: "ignore" });
 fs.mkdirSync(path.join(work, "state-hub"), { recursive: true });
 fs.copyFileSync(path.join(work, "usage/ledger.json"), path.join(work, "state-hub/ledger.json"));
+// Plan limits (#158): each host's own readings; the hub merges the shared Claude account and gathers the peer's Codex one.
+fs.copyFileSync(path.join(work, "usage/hub/limits.json"), path.join(work, "state-hub/limits.json"));
+fs.mkdirSync(path.join(work, "state-kube"), { recursive: true });
+fs.copyFileSync(path.join(work, "usage/peer/limits.json"), path.join(work, "state-kube/limits.json"));
 
 function start(name, args, env) {
   const f = fs.openSync(path.join(out, `usage-${name}.log`), "w");
@@ -59,7 +63,8 @@ try {
     const r = await j("GET", "/api/usage?by=role&since=14d");
     const gs = Object.fromEntries((r.body.groups || []).map((g) => [g.key, g.fresh]));
     const kube = (r.body.hosts || []).find((h) => h.name === "kube");
-    if (gs.coordinator && gs.worker && kube && kube.gathered) break;
+    const prov = new Set((r.body.limits || []).map((l) => l.provider));
+    if (gs.coordinator && gs.worker && kube && kube.gathered && prov.has("codex")) break;
     await sleep(200);
   }
 
@@ -111,6 +116,40 @@ try {
       page.on("console", (m) => log.push(`console.${m.type()}: ${m.text()}`));
       page.on("pageerror", (e) => log.push(`pageerror: ${e.message}`));
       await open("#/usage");
+    });
+
+    await check(`${tag}: the Plan limits card has a box per account, a bar per window, and its states`, async () => {
+      const a = await api("/api/usage?since=14d");
+      const lim = a.limits || [];
+      if (lim.length !== 3) throw new Error("the fixture has 3 accounts, the API answers " + lim.length);
+      const card = page.locator(".us-limits");
+      // the card is the first card of the screen, above the controls
+      const first = await page.evaluate(() => document.querySelector("#us-view .us-card")?.classList.contains("us-limits"));
+      if (!first) throw new Error("the Plan limits card is not at the top");
+      const boxes = card.locator(".us-acct");
+      if ((await boxes.count()) !== 3) throw new Error("boxes: " + (await boxes.count()));
+      // the account both hosts read shows once, with both hosts and the newer reading of its 5-hour window
+      const shared = card.locator('.us-acct[data-account="3f9a1c0e5b7d2a41"]');
+      const st = await shared.innerText();
+      if (!/Claude/.test(st) || !/Max 5x/.test(st) || !/devbox/.test(st) || !/kube/.test(st)) throw new Error("shared account: " + st);
+      if (!/38%/.test(await shared.locator('[data-win="five_hour"] .val').innerText())) throw new Error("the 5-hour window is not the newest reading");
+      if (!(await shared.locator('[data-win="five_hour"] .pace').count())) throw new Error("no pace mark");
+      if (!(await shared.locator('[data-win="seven_day"]').getAttribute("class")).includes("ahead")) throw new Error("82% against a 71% pace is not ahead");
+      // Codex: provider-neutral, limited
+      const cx = card.locator('.us-acct[data-provider="codex"]');
+      const ct = await cx.innerText();
+      if (!/Codex/.test(ct) || !/Plus/.test(ct) || !/limited/.test(ct)) throw new Error("codex: " + ct);
+      if (!(await cx.locator('[data-win="primary"]').getAttribute("class")).includes("limited")) throw new Error("100% is not limited");
+      if (await cx.locator('[data-win="primary"] .pace').count()) throw new Error("a limited window has a pace mark");
+      // the stale account, whose 5-hour window has reset since its reading
+      const old = card.locator('.us-acct[data-account="8d42e6b0c1f3a957"]');
+      if (!(await old.getAttribute("class")).includes("stale") || !/stale/.test(await old.innerText())) throw new Error("not stale");
+      const gone = old.locator('[data-win="five_hour"]');
+      if (!(await gone.getAttribute("class")).includes("gone") || !/reset since/.test(await gone.innerText())) throw new Error("the passed window is not gone: " + (await gone.innerText()));
+      // never an email, and the account shows only a short hash
+      if (/@/.test(await card.innerText())) throw new Error("an @ in the card");
+      await noHScroll();
+      await card.screenshot({ path: `${out}/usage-${tag}-limits.png` });
     });
 
     await check(`${tag}: the category switcher regroups the chart (model, host, token type)`, async () => {
