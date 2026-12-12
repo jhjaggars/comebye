@@ -44,6 +44,17 @@ type UsageConfig struct {
 	Sources []usage.Source
 	// Interval is the pause between scans (default 2 minutes).
 	Interval time.Duration
+	// LimitReaders read this host's plan limits in the server, at each pass
+	// (Codex's app-server). A reader paces itself and answers nothing where
+	// its tool is not installed. Claude's status line writes to the spool
+	// instead: it runs outside the server.
+	LimitReaders []LimitReader
+}
+
+// LimitReader reads plan limits on this host. An error is logged; a reader
+// answers each distinct one once.
+type LimitReader interface {
+	Read(ctx context.Context) ([]usage.Limits, error)
 }
 
 const defaultUsageInterval = 2 * time.Minute
@@ -113,6 +124,7 @@ func (s *Server) usageOnce(ctx context.Context) {
 	u.scanning = true
 	u.mu.Unlock()
 	_, err := u.store.Scan(ctx, s.cfg.Usage.Sources)
+	s.readLimits(ctx)
 	s.ingestLimits()
 	if s.ledger != nil {
 		s.gatherUsage(ctx)
@@ -604,6 +616,24 @@ func (s *Server) handleUsageLimits(w http.ResponseWriter, r *http.Request) {
 	}
 	s.ingestLimits()
 	writeJSON(w, s.usage.limits.Snapshot())
+}
+
+// readLimits records what this host's in-server readers read.
+func (s *Server) readLimits(ctx context.Context) {
+	if s.usage == nil || s.usage.limits == nil {
+		return
+	}
+	for _, r := range s.cfg.Usage.LimitReaders {
+		ls, err := r.Read(ctx)
+		if err != nil {
+			log.Printf("usage: limits: %v", err)
+		}
+		for _, l := range ls {
+			if rerr := s.usage.limits.Record(l); rerr != nil {
+				log.Printf("usage: limits: %s: %v", l.Provider, rerr)
+			}
+		}
+	}
 }
 
 // ingestLimits takes in the readings `comebye statusline` dropped in the

@@ -707,6 +707,18 @@ never the email, and no login token or credentials file is opened. The
 answer is cached for ten minutes as the hash and the plan. The tap drops its
 reading in `<state>/limits-in/` (mode 0600 files) and the server takes it in.
 
+Codex's limits are read by the server itself, and only where `codex` is on
+the PATH (no codex, no reader and no error). Every five minutes at most it
+starts `codex app-server` and asks `account/rateLimits/read` over its stdio
+(JSON-RPC), merging any `account/rateLimits/updated` notification sent
+before the server exits; the account is the answer's `accountId`, hashed at
+once. `account/read`, which answers an email, is never called. When the
+app-server gives nothing it falls back to the newest `token_count` event in
+Codex's session logs (`$CODEX_HOME/sessions`, default `~/.codex/sessions`),
+whose account is the session's `creator_account_id`: only the session_meta
+line and the token_count lines are decoded, never what was said. Codex's
+`auth.json` and login tokens are never opened.
+
 Who may read the totals: **you, and a coordinator** (any host; a peer forwards
 its coordinator's request to the hub). A worker, a tagged node and an agent
 that is not a coordinator get 403: spend is the coordinator's to watch, and a

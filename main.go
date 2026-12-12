@@ -29,6 +29,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/agenttoken"
 	"github.com/jhjaggars/comebye/internal/cli"
+	"github.com/jhjaggars/comebye/internal/codexlimits"
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/hublock"
@@ -539,12 +540,14 @@ func serverMain(args []string, bare bool) {
 		ArchiveSources: acfg.Sources(),
 		OpencodeDir:    acfg.OpencodeDir,
 		GooseDir:       acfg.GooseDir,
-		Usage:          server.UsageConfig{Off: !*usageOn, Interval: *usageEvery, Sources: usageSources(acfg.Sources())},
-		RecallIndex:    (&archive.Config{Index: *recallIndex}).IndexPath(),
-		ArchiveShip:    archiveShip(arch != nil, acfg, *archiveWorkers, *addr, expandHome(*stateDir), (&archive.Config{Index: *recallIndex}).IndexPath()),
-		Steward:        stewardPass(expandHome(*stewardConf), *addr, expandHome(*stateDir)),
-		Addr:           *addr,
-		AllowLogins:    logins,
+		Usage: server.UsageConfig{Off: !*usageOn, Interval: *usageEvery, Sources: usageSources(acfg.Sources()),
+			// Codex's plan limits, read only where codex is installed.
+			LimitReaders: []server.LimitReader{&codexlimits.Reader{}}},
+		RecallIndex: (&archive.Config{Index: *recallIndex}).IndexPath(),
+		ArchiveShip: archiveShip(arch != nil, acfg, *archiveWorkers, *addr, expandHome(*stateDir), (&archive.Config{Index: *recallIndex}).IndexPath()),
+		Steward:     stewardPass(expandHome(*stewardConf), *addr, expandHome(*stateDir)),
+		Addr:        *addr,
+		AllowLogins: logins,
 		// Checked again by ListenAndServe, so a library caller cannot
 		// end up open by accident either.
 		InsecureNoAuth:       *noAuth,

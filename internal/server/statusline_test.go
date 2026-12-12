@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,5 +82,43 @@ func TestUsageLimitsTakesInTheSpool(t *testing.T) {
 	}
 	if strings.Contains(w.Body.String(), "acct-test-1") {
 		t.Fatal("the account id itself was answered")
+	}
+}
+
+type fakeLimitReader struct {
+	ls  []usage.Limits
+	err error
+	n   int
+}
+
+func (f *fakeLimitReader) Read(ctx context.Context) ([]usage.Limits, error) {
+	f.n++
+	return f.ls, f.err
+}
+
+// An in-server reader (Codex's) is read at each usage pass, and what it
+// read is this host's limits; a reader's error leaves the others' readings.
+func TestUsageLimitReadersAreRecorded(t *testing.T) {
+	e := restartServer(t)
+	if e.s.usage == nil || e.s.usage.limits == nil {
+		t.Fatal("plan limits are off")
+	}
+	acct := usage.AccountKey("codex", "acct-test-2")
+	now := time.Now().Unix()
+	ok := &fakeLimitReader{ls: []usage.Limits{{Provider: "codex", Account: acct, Plan: "plus", Source: "app-server",
+		Windows: []usage.LimitWindow{{ID: "primary", Label: "5 hours", WindowMin: 300, UsedPct: 12, ResetsAt: now + 3600, Seen: now}}, Seen: now}}}
+	bad := &fakeLimitReader{err: errors.New("codex: no answer")}
+	e.s.cfg.Usage.LimitReaders = []LimitReader{bad, ok}
+	e.s.usageOnce(context.Background())
+	if ok.n != 1 || bad.n != 1 {
+		t.Fatalf("reads = %d, %d", ok.n, bad.n)
+	}
+	w := do(e.s, "GET", "/api/usage/limits", userHdr, "")
+	var snap usage.LimitsSnapshot
+	if err := json.Unmarshal(w.Body.Bytes(), &snap); err != nil || w.Code != 200 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if len(snap.Limits) != 1 || snap.Limits[0].Provider != "codex" || snap.Limits[0].Windows[0].UsedPct != 12 || snap.Limits[0].Windows[0].Host != "desk" {
+		t.Fatalf("limits = %s", w.Body)
 	}
 }
