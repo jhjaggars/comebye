@@ -167,8 +167,8 @@ func TestPlanMovedSlices(t *testing.T) {
 	t0 := time.Now().Add(-time.Hour)
 	fin := t0.Add(10 * time.Minute)
 	a, _ := s.AddPlan(Plan{Title: "ladder", Size: 2, ReplyTo: &Ref{AgentID: "desk/w1:p1"}})
-	s.Add(Entry{Host: "laharl", RepoName: "comebye", Branch: "feat/one", Status: Removed, FinishedAt: &fin, PlanID: a.ID, CreatedAt: t0})
-	cut, _ := s.Add(Entry{Host: "laharl", RepoName: "comebye", Branch: "feat/two", Status: Failed, PlanID: a.ID, CreatedAt: t0.Add(time.Minute)})
+	s.Add(Entry{Host: "desk", RepoName: "comebye", Branch: "feat/one", Status: Removed, FinishedAt: &fin, PlanID: a.ID, CreatedAt: t0})
+	cut, _ := s.Add(Entry{Host: "desk", RepoName: "comebye", Branch: "feat/two", Status: Failed, PlanID: a.ID, CreatedAt: t0.Add(time.Minute)})
 	// An unrelated plan's handoff of another branch, and an older one of the same: neither is a move.
 	other, _ := s.AddPlan(Plan{Title: "other", Size: 1})
 	s.Add(Entry{Host: "kv1", RepoName: "comebye", Branch: "feat/two", Status: Removed, FinishedAt: &fin, PlanID: other.ID, CreatedAt: t0.Add(-time.Hour)})

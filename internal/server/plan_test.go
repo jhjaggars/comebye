@@ -163,8 +163,8 @@ func TestPlanMovedSliceReadsDone(t *testing.T) {
 	t0 := time.Now().Add(-time.Hour)
 	fin := t0.Add(time.Minute)
 	a := newPlan(t, s, `{"title":"Ladder","size":2}`)
-	s.ledger.Add(ledger.Entry{Host: "laharl", RepoName: "code", Branch: "feat/one", Status: ledger.Removed, FinishedAt: &fin, PlanID: a.ID, CreatedAt: t0})
-	cut, _ := s.ledger.Add(ledger.Entry{Host: "laharl", RepoName: "code", Branch: "feat/two", Status: ledger.Failed, Error: "cancelled", PlanID: a.ID, CreatedAt: t0})
+	s.ledger.Add(ledger.Entry{Host: "desk", RepoName: "code", Branch: "feat/one", Status: ledger.Removed, FinishedAt: &fin, PlanID: a.ID, CreatedAt: t0})
+	cut, _ := s.ledger.Add(ledger.Entry{Host: "desk", RepoName: "code", Branch: "feat/two", Status: ledger.Failed, Error: "cancelled", PlanID: a.ID, CreatedAt: t0})
 	s.evalPlans()
 	if got := pu.get(); len(got) != 1 || got[0][1] != "Plan needs a look: Ladder" {
 		t.Fatalf("push = %v", got)
