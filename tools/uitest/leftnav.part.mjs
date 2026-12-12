@@ -54,7 +54,7 @@ async function open(width, dark) {
     state.hosts = f.hosts; setAgents(f);
     for (const fn of ["setAgents", "setLedger", "loadLedger", "loadTodos"]) window[fn] = () => {};
     todos.on = true; todos.open = 3; ledger.on = true;
-    ledger.marked = new Set(["a", "b", "c", "d", "e"]); renderList(); renderNav(); renderFleetMenu();
+    ledger.marked = new Map(["a", "b", "c", "d", "e"].map((id) => [id, { by: "hub", reason: "test" }])); renderList(); renderNav(); renderFleetMenu();
   }, fleet());
   await settled(page);
   return { browser, page, errs };
