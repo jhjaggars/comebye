@@ -568,3 +568,24 @@ func writeFileAtomic(path string, b []byte) error {
 	}
 	return werr
 }
+
+// PaceSlack is how far (percentage points) a window's used share may run
+// over its pace before it is called ahead of pace.
+const PaceSlack = 5.0
+
+// Pace is the pace mark of a window at now: the share (0 to 100) of the
+// window's time that has gone by, which is what an even spend would have
+// used. false when the window's length or reset is unknown, or it has
+// already reset.
+func Pace(w LimitWindow, now time.Time) (float64, bool) {
+	if w.WindowMin <= 0 || w.ResetsAt <= 0 {
+		return 0, false
+	}
+	left := float64(w.ResetsAt - now.Unix())
+	span := float64(w.WindowMin) * 60
+	if left <= 0 {
+		return 0, false
+	}
+	p := (1 - left/span) * 100
+	return math.Max(0, math.Min(100, p)), true
+}

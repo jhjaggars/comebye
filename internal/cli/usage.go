@@ -3,6 +3,7 @@ package cli
 import (
 	"flag"
 	"fmt"
+	"io"
 	"net/url"
 	"strconv"
 	"strings"
@@ -52,6 +53,7 @@ type apiUsage struct {
 		Err      string `json:"err"`
 		Gathered int64  `json:"gathered"`
 	} `json:"hosts"`
+	Limits []usage.Limits `json:"limits"`
 }
 
 type usageTotal struct {
@@ -121,7 +123,7 @@ func (o *usageOpts) bind(fs *flag.FlagSet) {
 var usageSpec = &cmdSpec{
 	name:    "usage",
 	flags:   func(fs *flag.FlagSet) { new(usageOpts).bind(fs) },
-	summary: "tokens spent by agents: fresh tokens (input + output + cache writes) with cache reads apart, by kind, model, host, project, role, purpose, handoff or session, with top handoffs and sessions and cache efficiency; dollars are list-price estimates. The user's, and a coordinator's",
+	summary: "tokens spent by agents: fresh tokens (input + output + cache writes) with cache reads apart, by kind, model, host, project, role, purpose, handoff or session, with top handoffs and sessions and cache efficiency; dollars are list-price estimates; then each subscription account's plan limits (used share of each window, when it resets, the pace mark). The user's, and a coordinator's",
 	enums: map[string]enum{
 		"by":     oneOf(append(append([]string{}, usage.Dimensions...), "token")...),
 		"bucket": oneOf(usage.Buckets...),
@@ -199,6 +201,7 @@ func cmdUsage(e *Env, args []string) error {
 			fmt.Fprintf(w, "  ! %s: %s\n", h.Name, h.Err)
 		}
 	}
+	printLimits(w, a.Limits, time.Now())
 	tw := tabwriter.NewWriter(w, 2, 4, 2, ' ', 0)
 	fmt.Fprintf(tw, "\n%s\tfresh\tshare\tcache read\thit\test. cost\n", strings.ToUpper(a.By))
 	for _, g := range a.Groups {
@@ -238,4 +241,102 @@ func cmdUsage(e *Env, args []string) error {
 		tw.Flush()
 	}
 	return nil
+}
+
+// printLimits prints the plan limits block (#158): one line per account,
+// then one per window with its used share, when it resets and the pace
+// mark (how much of the window's time has gone by). Nothing when no host
+// has read any limits.
+func printLimits(w io.Writer, ls []usage.Limits, now time.Time) {
+	if len(ls) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "\nPlan limits")
+	for _, l := range ls {
+		head := []string{l.Provider}
+		if l.Plan != "" {
+			head = append(head, l.Plan)
+		}
+		if len(l.Hosts) > 0 {
+			head = append(head, strings.Join(l.Hosts, ", "))
+		}
+		for _, k := range sortedKeys(l.Extra) {
+			head = append(head, k+": "+l.Extra[k])
+		}
+		if l.Stale && l.Seen > 0 {
+			head = append(head, "stale: read "+agoText(now.Sub(time.Unix(l.Seen, 0)))+" ago")
+		}
+		fmt.Fprintf(w, "  %s\n", strings.Join(head, " · "))
+		tw := tabwriter.NewWriter(w, 2, 4, 2, ' ', 0)
+		for _, win := range l.Windows {
+			label := win.Label
+			if label == "" {
+				label = win.ID
+			}
+			if l.Stale {
+				win.Stale = false // the account's line says how old it is
+			}
+			fmt.Fprintf(tw, "    %s\t%3.0f%%\t%s\n", label, win.UsedPct, windowNote(win, now))
+		}
+		tw.Flush()
+	}
+}
+
+// windowNote says a window's state: limited, reset since its reading, or
+// when it resets and where the pace mark is.
+func windowNote(win usage.LimitWindow, now time.Time) string {
+	if win.Passed {
+		return fmt.Sprintf("reset since this reading (was %.0f%%)", win.UsedPct)
+	}
+	var parts []string
+	reset := ""
+	if win.ResetsAt > 0 {
+		at := time.Unix(win.ResetsAt, 0)
+		f := "15:04"
+		if at.Sub(now) > 20*time.Hour {
+			f = "Jan 2 15:04"
+		}
+		reset = at.Format(f) + ", in " + agoText(at.Sub(now))
+	}
+	if win.UsedPct >= 100 {
+		s := "LIMITED"
+		if reset != "" {
+			s += " until " + reset
+		}
+		parts = append(parts, s)
+	} else if reset != "" {
+		parts = append(parts, "resets "+reset)
+	}
+	if p, ok := usage.Pace(win, now); ok && win.UsedPct < 100 {
+		s := fmt.Sprintf("pace %.0f%%", p)
+		if win.UsedPct > p+usage.PaceSlack {
+			s += ", ahead"
+		}
+		parts = append(parts, s)
+	}
+	if win.Stale {
+		parts = append(parts, "read "+agoText(now.Sub(time.Unix(win.Seen, 0)))+" ago")
+	}
+	return strings.Join(parts, " · ")
+}
+
+// agoText is a short span: 40m, 2h10m, 3d4h.
+func agoText(d time.Duration) string {
+	if d < 0 {
+		d = -d
+	}
+	m := int(d.Round(time.Minute) / time.Minute)
+	switch {
+	case m < 60:
+		return fmt.Sprintf("%dm", m)
+	case m < 48*60:
+		if m%60 == 0 {
+			return fmt.Sprintf("%dh", m/60)
+		}
+		return fmt.Sprintf("%dh%02dm", m/60, m%60)
+	}
+	if h := m % (24 * 60) / 60; h > 0 {
+		return fmt.Sprintf("%dd%dh", m/(24*60), h)
+	}
+	return fmt.Sprintf("%dd", m/(24*60))
 }

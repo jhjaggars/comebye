@@ -309,3 +309,24 @@ func TestLimitsStoreRoundTrip(t *testing.T) {
 		t.Fatal("opened a broken file")
 	}
 }
+
+func TestPaceIsTheShareOfTheWindowGone(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	for _, c := range []struct {
+		w    LimitWindow
+		want float64
+		ok   bool
+	}{
+		{LimitWindow{WindowMin: 300, ResetsAt: now.Add(150 * time.Minute).Unix()}, 50, true},
+		{LimitWindow{WindowMin: 300, ResetsAt: now.Add(300 * time.Minute).Unix()}, 0, true},
+		{LimitWindow{WindowMin: 300, ResetsAt: now.Add(400 * time.Minute).Unix()}, 0, true}, // clamped
+		{LimitWindow{WindowMin: 300, ResetsAt: now.Unix()}, 0, false},                       // reset
+		{LimitWindow{WindowMin: 0, ResetsAt: now.Add(time.Hour).Unix()}, 0, false},
+		{LimitWindow{WindowMin: 300}, 0, false},
+	} {
+		got, ok := Pace(c.w, now)
+		if ok != c.ok || math.Abs(got-c.want) > 0.01 {
+			t.Errorf("Pace(%+v) = %v %v, want %v %v", c.w, got, ok, c.want, c.ok)
+		}
+	}
+}
