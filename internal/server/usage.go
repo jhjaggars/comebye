@@ -113,6 +113,7 @@ func (s *Server) usageOnce(ctx context.Context) {
 	u.scanning = true
 	u.mu.Unlock()
 	_, err := u.store.Scan(ctx, s.cfg.Usage.Sources)
+	s.ingestLimits()
 	if s.ledger != nil {
 		s.gatherUsage(ctx)
 		s.gatherLimits(ctx)
@@ -539,6 +540,7 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 	out.Limits = []usage.Limits{}
 	var limitPeers map[string]usage.LimitsPeer
 	if s.usage.limits != nil {
+		s.ingestLimits()
 		out.Limits = s.usage.limits.Merged()
 		limitPeers = s.usage.limits.Peers()
 	}
@@ -600,7 +602,17 @@ func (s *Server) handleUsageLimits(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusNotFound, map[string]string{"code": "usage_off", "message": "plan limits are off on this instance"})
 		return
 	}
+	s.ingestLimits()
 	writeJSON(w, s.usage.limits.Snapshot())
+}
+
+// ingestLimits takes in the readings `comebye statusline` dropped in the
+// spool since the last time (#158).
+func (s *Server) ingestLimits() {
+	if s.usage == nil || s.usage.limits == nil || s.cfg.StateDir == "" {
+		return
+	}
+	s.usage.limits.IngestSpool(usage.LimitsSpoolDir(s.cfg.StateDir))
 }
 
 type pricesDoc struct {
