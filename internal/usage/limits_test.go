@@ -266,7 +266,7 @@ func TestLimitsNeverHoldAnEmail(t *testing.T) {
 	check("reopened snapshot", st2.Snapshot())
 	check("reopened merged", st2.Merged())
 	check("reopened peers", st2.Peers())
-	st2.Record(limitsFixture("def", time.Unix(2, 0), 1, 1))
+	// Saved with no new reading, the file holds only what was kept.
 	if err := st2.Save(); err != nil {
 		t.Fatal(err)
 	}

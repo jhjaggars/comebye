@@ -252,6 +252,8 @@ func OpenLimits(path, host string) (*LimitsStore, error) {
 		cp.Limits = sanitizeAll(p.Limits, name)
 		st.peers[name] = cp
 	}
+	// Written back at the next save, so the file holds only what was kept.
+	st.dirty = true
 	return st, nil
 }
 
