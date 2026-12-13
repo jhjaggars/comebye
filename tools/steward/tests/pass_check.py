@@ -153,13 +153,16 @@ class StewardPass(unittest.TestCase):
         self.assertEqual(loop["id"], "agents:loop:h00000abc002")
         self.find("handoff h00000abc009 (launch-fail) failed to start")
         self.assertTrue(any("was retried as retry-me" in q for q in self.p.quiet), self.p.quiet)
-        never = self.find("to-do t0000000002, and ghost-worker has not acted")
+        # Its worker gone and the item still open a day on: the coordinator's to close.
+        never = self.find("to-do t0000000002 was answered")
+        self.assertIn("is not closed; ghost-worker is gone", never["title"])
+        self.assertEqual(never["id"], "agents:unclosed:t0000000002")
         self.assertIn("Land PR #7?", never["evidence"])
         # The to-do whose worker landed afterwards counts as acted on.
         self.absent("landed-worker")
         # An approved review has nothing left to do; one asking for changes still has.
         self.absent("approved-worker")
-        self.find("to-do t0000000005, and changes-worker has not acted")
+        self.find("to-do t0000000005 was answered")
         # The coordinator's own queue is not reported to the coordinator.
         self.absent("queued prompt")
         self.absent("a prompt queued for needs-input")
@@ -170,7 +173,7 @@ class StewardPass(unittest.TestCase):
         self.absent("t0000000006")
         self.absent("ack-worker")
         # One answered with a request is still flagged.
-        self.find("to-do t0000000007, and widen-worker has not acted")
+        self.find("to-do t0000000007 was answered")
 
     def test_own_loop_not_flagged(self):
         nap = next(e for e in self.p.entries if e.agent_name == "nap-loop")
@@ -279,6 +282,99 @@ class Hosts(unittest.TestCase):
         p.todos_all, p.hosts = [], [Host("kv9")]
         p.hosts_check()
         self.assertEqual([x["title"].split()[1] for x in p.findings], ["kv9"])
+
+
+def ns(**kw):
+    return types.SimpleNamespace(**kw)
+
+
+def ago_h(h):
+    return cb.now() - datetime.timedelta(hours=h)
+
+
+def answered_todo(id, agent, state="answered", answered_h=3, parked=False):
+    return ns(id=id, question="Land the fix?", context="", links=[], kind="decision", source="", state=state,
+              answer=ns(text="ok 1", at=ago_h(answered_h)), waiting=ns(id="devbox/" + agent, name=agent, parked=parked),
+              review=None, relay=None, created_at=ago_h(answered_h + 1), updated_at=ago_h(answered_h), closed_at=None)
+
+
+def handoff(id, agent, status="finished", branch="fix/it", repo="REPO", created_h=5, **times):
+    e = dict(id=id, agent_id="devbox/" + agent, agent_name=agent, status=status, branch=branch, repo_name=repo,
+             created_at=ago_h(created_h), finished_at=None, report_at=None, last_pass_report_at=None, removed_at=None,
+             progress=None, loop=False, previous_branches=[], brief="")
+    e.update({k: ago_h(v) for k, v in times.items()})
+    return ns(**e)
+
+
+class AnsweredTodos(unittest.TestCase):
+    """The answered to-do check on a made-up hub: live agents the test hub cannot have."""
+
+    def check(self, todos, entries=(), live=()):
+        p = sp.Pass(conf())
+        p.me = ns(agent="", hub="", public_url="https://hub.example")
+        p.agents = {"devbox/" + a: ns(id="devbox/" + a, agent_status="idle", last_active=ago_h(h)) for a, h in live}
+        p.entries, p.todos_all, p.queue, p.coord_ids = list(entries), list(todos), [], set()
+        p.agents_check()
+        return [f for f in p.findings if f["check"] == "agents"], p
+
+    def test_done_or_dropped_is_never_flagged(self):
+        for state in ("done", "dropped"):
+            f, _ = self.check([answered_todo("t00000000a1", "w1:p1", state=state, answered_h=30)],
+                              [handoff("h1", "w1:p1")], live=[("w1:p1", 10)])
+            self.assertEqual(f, [], state)
+            f, _ = self.check([answered_todo("t00000000a1", "gone:p1", state=state, answered_h=30)])
+            self.assertEqual(f, [], state)
+
+    def test_gone_agent_answered_under_a_day(self):
+        f, p = self.check([answered_todo("t00000000a2", "gone:p1", answered_h=5)], [handoff("h2", "gone:p1", status="removed")])
+        self.assertEqual(f, [])
+        self.assertTrue(any("t00000000a2: answered 5h ago, its agent gone:p1 gone" in q for q in p.quiet), p.quiet)
+
+    def test_gone_agent_answered_over_a_day_is_flagged_once(self):
+        f, _ = self.check([answered_todo("t00000000a3", "gone:p1", answered_h=30)])
+        self.assertEqual(len(f), 1, f)
+        self.assertEqual(f[0]["id"], "agents:unclosed:t00000000a3")
+        self.assertEqual(f[0]["who"], "coord")
+        self.assertIn("answered 30h ago and is not closed; gone:p1 is gone", f[0]["title"])
+        self.assertEqual(f[0]["url"], "https://hub.example/#/todo/t00000000a3")
+        self.assertTrue(f[0]["once"])
+        # An archived handoff counts as gone even if a pane answers at its old id.
+        f, _ = self.check([answered_todo("t00000000a3", "w3:p1", answered_h=30)], [handoff("h3", "w3:p1", status="archived")],
+                          live=[("w3:p1", 40)])
+        self.assertEqual([x["id"] for x in f], ["agents:unclosed:t00000000a3"])
+        # Sent once, never reminded.
+        sent = sp.Sent(os.path.join(TMP, "once.json"))
+        now = cb.now()
+        new, remind = sp.plan(sent, f, [], now, conf())
+        self.assertEqual(len(new), 1)
+        sent.items[f[0]["id"]] = {"title": f[0]["title"], "sent_at": sp._iso(now - datetime.timedelta(hours=30)), "reminders": 0}
+        new, remind = sp.plan(sent, f, [], now, conf())
+        self.assertEqual((new, remind), ([], []))
+
+    def test_live_agent_idle_since_the_answer_is_flagged(self):
+        f, _ = self.check([answered_todo("t00000000a4", "w4:p1", answered_h=3)], [handoff("h4", "w4:p1", finished_at=4)],
+                          live=[("w4:p1", 4)])
+        self.assertEqual([x["id"] for x in f], ["agents:answered:t00000000a4"])
+        self.assertIn("w4:p1 has not acted on it since", f[0]["title"])
+        # Its own session active after the answer: acted.
+        f, _ = self.check([answered_todo("t00000000a4", "w4:p1", answered_h=3)], [handoff("h4", "w4:p1", finished_at=4)],
+                          live=[("w4:p1", 1)])
+        self.assertEqual(f, [])
+        # Its handoff reported after the answer: acted.
+        f, _ = self.check([answered_todo("t00000000a4", "w4:p1", answered_h=3)], [handoff("h4", "w4:p1", report_at=2)],
+                          live=[("w4:p1", 4)])
+        self.assertEqual(f, [])
+
+    def test_a_later_handoff_on_the_same_branch_acted(self):
+        todo = answered_todo("t00000000a5", "w5:p1", answered_h=3)
+        mine = handoff("h5", "w5:p1", finished_at=4)
+        other = handoff("h6", "w6:p1", status="landed", created_h=2, finished_at=1)
+        f, _ = self.check([todo], [mine, other], live=[("w5:p1", 4)])
+        self.assertEqual(f, [])
+        # The same branch name in another repo is not the same work.
+        other.repo_name = "OTHER"
+        f, _ = self.check([todo], [mine, other], live=[("w5:p1", 4)])
+        self.assertEqual([x["id"] for x in f], ["agents:answered:t00000000a5"])
 
 
 def finding(id, who="coord", title=None, url=""):

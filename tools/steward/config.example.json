@@ -16,6 +16,7 @@
   "plans": [{"repo": "OWNER/REPO"}],
   "queue_hours": 1,
   "answered_window_hours": 48,
+  "answered_open_hours": 24,
   "failed_window_hours": 48,
   "host_down_hours": 1,
   "host_probes": {"HOST": ["kubectl", "get", "vm", "HOST", "-n", "NAMESPACE", "--no-headers"]},

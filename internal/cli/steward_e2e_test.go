@@ -40,9 +40,11 @@ func TestStewardPassAgainstAHub(t *testing.T) {
 	}}, []any{
 		map[string]any{"id": "t0000000001", "question": "Land OWNER/REPO#12?", "kind": "followup", "state": "open",
 			"created_at": ago(2), "updated_at": ago(2)},
-		map[string]any{"id": "t0000000002", "question": "Land PR #7?", "kind": "decision", "state": "done",
+		// Answered a day and more ago, its worker gone, and still open: the
+		// coordinator's to close. Done items (t0000000003) are never flagged.
+		map[string]any{"id": "t0000000002", "question": "Land PR #7?", "kind": "decision", "state": "answered",
 			"waiting": map[string]any{"id": "devbox/w99:p1", "name": "ghost-worker"},
-			"answer":  map[string]any{"text": "ok 1", "by": "user", "at": ago(3)}, "created_at": ago(4), "updated_at": ago(3), "closed_at": ago(3)},
+			"answer":  map[string]any{"text": "ok 1", "by": "user", "at": ago(30)}, "created_at": ago(31), "updated_at": ago(30)},
 		map[string]any{"id": "t0000000003", "question": "Land PR #8?", "kind": "decision", "state": "done",
 			"waiting": map[string]any{"id": "devbox/w98:p1", "name": "landed-worker"},
 			"answer":  map[string]any{"text": "ok 1", "by": "user", "at": ago(3)}, "created_at": ago(4), "updated_at": ago(3), "closed_at": ago(3)},
@@ -53,18 +55,18 @@ func TestStewardPassAgainstAHub(t *testing.T) {
 			"answer":     map[string]any{"text": "Looks good", "by": "user", "at": ago(3), "via": "verdict"},
 			"review":     map[string]any{"verdict": map[string]any{"verdict": "good", "by": "user", "at": ago(3)}},
 			"created_at": ago(4), "updated_at": ago(3), "closed_at": ago(3)},
-		map[string]any{"id": "t0000000005", "question": "Review the offline strip", "kind": "review", "state": "done",
+		map[string]any{"id": "t0000000005", "question": "Review the offline strip", "kind": "review", "state": "answered",
 			"waiting":    map[string]any{"id": "devbox/w96:p1", "name": "changes-worker"},
-			"answer":     map[string]any{"text": "Needs changes: wider strip", "by": "user", "at": ago(3), "via": "verdict"},
-			"review":     map[string]any{"verdict": map[string]any{"verdict": "changes", "note": "wider strip", "by": "user", "at": ago(3)}},
-			"created_at": ago(4), "updated_at": ago(3), "closed_at": ago(3)},
+			"answer":     map[string]any{"text": "Needs changes: wider strip", "by": "user", "at": ago(30), "via": "verdict"},
+			"review":     map[string]any{"verdict": map[string]any{"verdict": "changes", "note": "wider strip", "by": "user", "at": ago(30)}},
+			"created_at": ago(31), "updated_at": ago(30)},
 		// Follow-ups: one acknowledged ("Looks good", nothing to act on), one asking for more.
 		map[string]any{"id": "t0000000006", "question": "Built the slim header", "kind": "followup", "state": "done",
 			"waiting": map[string]any{"id": "devbox/w95:p1", "name": "ack-worker"},
 			"answer":  map[string]any{"text": "Looks good", "by": "user", "at": ago(3), "via": "app"}, "created_at": ago(4), "updated_at": ago(3), "closed_at": ago(3)},
-		map[string]any{"id": "t0000000007", "question": "Built the strip", "kind": "followup", "state": "done",
+		map[string]any{"id": "t0000000007", "question": "Built the strip", "kind": "followup", "state": "answered",
 			"waiting": map[string]any{"id": "devbox/w94:p1", "name": "widen-worker"},
-			"answer":  map[string]any{"text": "please widen it", "by": "user", "at": ago(3), "via": "app"}, "created_at": ago(4), "updated_at": ago(3), "closed_at": ago(3)},
+			"answer":  map[string]any{"text": "please widen it", "by": "user", "at": ago(30), "via": "app"}, "created_at": ago(31), "updated_at": ago(30)},
 		// A release a day and a half old that names plan #42: neither flagged (the
 		// release loop's) nor covering the plan's next slice.
 		map[string]any{"id": "t0000000008", "question": "Release v9.9.9? It ships OWNER/REPO#42 slice 1", "kind": "release", "state": "open",
@@ -108,7 +110,7 @@ func TestStewardPassAgainstAHub(t *testing.T) {
 	for _, want := range []string{
 		"steward pass ", "FINDINGS (", "[user] prs: PR OWNER/REPO#13 \"Red and nobody on it\" is open with red CI",
 		"https://github.com/OWNER/REPO/pull/13", "ORG/UP#5: a maintainer's comment has had no reply",
-		"the user answered to-do t0000000002, and ghost-worker has not acted", "WATCH (",
+		"to-do t0000000002 was answered", "and is not closed; ghost-worker is gone", "WATCH (",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("pass.py: no %q in\n%s%s", want, out, errs)
@@ -169,7 +171,7 @@ func TestStewardPassAgainstAHub(t *testing.T) {
 	t.Logf("the message:\n%s", msg)
 	for _, want := range []string{
 		"not a model", "New:", "OWNER/REPO#42 Approved, one due: 1/2 slices ticked", "https://github.com/OWNER/REPO/issues/42",
-		"OWNER/REPO#40 All done: every slice is ticked", "https://github.com/ORG/UP/pull/5", "ghost-worker has not acted",
+		"OWNER/REPO#40 All done: every slice is ticked", "https://github.com/ORG/UP/pull/5", "ghost-worker is gone",
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("the message has no %q:\n%s", want, msg)

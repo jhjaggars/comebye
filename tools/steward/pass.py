@@ -27,7 +27,8 @@ The checks:
   2. plans    open issues with a Slices checklist: due unticked slices, fully ticked but open;
               an issue that is the tracking issue of a plan whose shepherd runs is the shepherd's
   3. agents   overdue standing loops (not the caller's own), prompts queued over an hour,
-              failed handoffs, answered to-dos whose agent never acted
+              failed handoffs, answered to-dos whose agent never acted (or, its agent
+              gone, that the coordinator has not closed after a day)
   4. hosts    a host down, unless its probe says it is idle (host_idle)
   plus the standing watches the config lists: maintainer comments on a PR with no
   reply, and named jobs of a branch's latest workflow run.
@@ -81,6 +82,7 @@ DEFAULTS = {
     "inflight_hours": 24,         # a plan's worker that reported and is not landed: its slice is in flight this long
     "queue_hours": 1,
     "answered_window_hours": 48,  # answered to-dos this recent are checked for an agent that acted
+    "answered_open_hours": 24,    # an answered to-do whose agent is gone, still open this long: the coordinator's to close
     "followup_done": r"^\s*(looks good|lgtm|ok|ok 1|okay|thanks|thank you|done|fine|good)\s*[.!]?\s*$",
     "failed_window_hours": 48,
     "host_down_hours": 1,
@@ -240,15 +242,18 @@ class Pass:
         hay = " ".join([f["title"], f["evidence"], f["url"]] + list(keys))
         return next((n for n in self.conf["never_flag"] if mentions(n, hay)), None)
 
-    def add(self, check, who, title, evidence, keys=(), at=None, url="", id=None, open_only=False, skip_kinds=()):
+    def add(self, check, who, title, evidence, keys=(), at=None, url="", id=None, open_only=False, skip_kinds=(), once=False):
         """who: "user" (a to-do), "coord" (a note to the coordinator) or "info" (printed, never sent).
 
         id is the finding's key in the sent record: stable from pass to pass
-        (no ages in it), and new when the finding is new news."""
+        (no ages in it), and new when the finding is new news. once: sent
+        once, never reminded."""
         keys = [k for k in keys if k]
         f = {"id": id or "%s:%s" % (check, keys[0] if keys else short_hash(title)),
              "check": check, "who": who, "title": title, "evidence": evidence, "url": url,
              "age": dur(hours(at)) if at else ""}
+        if once:
+            f["once"] = True
         n = self.never(f, keys)
         if n:
             self.quiet.append("never flagged (%s): %s" % (n, title))
@@ -477,8 +482,8 @@ class Pass:
         n = 0
         done_re = re.compile(c["followup_done"], re.I) if c.get("followup_done") else None
         for t in self.todos_all:
-            if not (t.answer and t.answer.at and t.waiting and t.waiting.id) or t.state == "dropped":
-                continue
+            if not (t.answer and t.answer.at and t.waiting and t.waiting.id) or t.state in ("done", "dropped"):
+                continue  # closed: whoever closed it handled the answer
             if t.source == "hub-blocked" or t.kind in ("approval", "release"):
                 continue
             if t.kind in ("review", "followup") and t.review and t.review.verdict and t.review.verdict.verdict == "good":
@@ -490,21 +495,39 @@ class Pass:
                 continue
             n += 1
             a = self.agents.get(t.waiting.id)
-            acted = a is not None and (a.agent_status == "working" or (a.last_active and a.last_active > t.answer.at))
             e = next((x for x in reversed(self.entries) if x.agent_id == t.waiting.id), None)
+            url = self.todo_url(t.id)
+            if (a is None and not t.waiting.parked) or (e is not None and e.status in ("removed", "archived")):
+                # Its agent is gone: the coordinator relays and closes answers, so
+                # an item left open is the coordinator's to close, not a stalled agent.
+                if h > c["answered_open_hours"]:
+                    self.add("agents", "coord", "to-do %s was answered %s ago and is not closed; %s is gone" % (
+                                 t.id, dur(h), t.waiting.name or t.waiting.id),
+                             "question \"%s\", answered %s: \"%s\"; state %s; handoff %s%s" % (
+                                 t.question[:70], utc(t.answer.at), " ".join(t.answer.text.split())[:50], t.state,
+                                 ("%s %s" % (e.id, e.status)) if e else "none", ("; " + url) if url else ""),
+                             keys=[t.id], at=t.answer.at, url=url, id="agents:unclosed:%s" % t.id, once=True)
+                else:
+                    self.quiet.append("to-do %s: answered %s ago, its agent %s gone: the coordinator's to close" % (
+                        t.id, dur(h), t.waiting.name or t.waiting.id))
+                continue
+            acted = a is not None and (a.agent_status == "working" or (a.last_active and a.last_active > t.answer.at))
             if not acted and e is not None:
-                # Its handoff moved on after the answer: it landed, or reported, or the hub removed it.
-                moved = [x for x in (e.finished_at, e.report_at, e.last_pass_report_at, e.removed_at,
-                                     e.progress.at if e.progress else None) if x and x > t.answer.at]
+                # Its handoff moved on after the answer: it landed, or reported, or the hub removed it;
+                # or a later handoff on the same repo and branch did something since.
+                same = [x for x in self.entries if x is e or (x.branch and x.branch == e.branch and x.repo_name == e.repo_name)]
+                moved = [y for x in same for y in (x.finished_at, x.report_at, x.last_pass_report_at, x.removed_at,
+                                                    x.progress.at if x.progress else None,
+                                                    x.created_at if x is not e else None) if y and y > t.answer.at]
                 acted = bool(moved) or e.status in ("landed", "removed", "ready_to_remove", "archived")
             relay = (" relay %s" % t.relay.state) if t.relay else ""
             if not acted:
                 self.add("agents", "coord", "the user answered to-do %s, and %s has not acted on it since" % (t.id, t.waiting.name or t.waiting.id),
                          "question \"%s\", answered %s: \"%s\"; agent %s, last active %s; handoff %s%s%s" % (
                              t.question[:70], utc(t.answer.at), " ".join(t.answer.text.split())[:50],
-                             (a.agent_status if a else "gone" + (" (parked)" if t.waiting.parked else "")),
+                             (a.agent_status if a else "parked"),
                              utc(a.last_active) if a else "-", ("%s %s" % (e.id, e.status)) if e else "none", relay,
-                             "; " + self.todo_url(t.id) if self.todo_url(t.id) else ""),
+                             "; " + url if url else ""),
                          keys=[t.id], at=t.answer.at, id="agents:answered:%s" % t.id)
         opened = [t for t in self.todos_all if t.state == "open"]
         self.quiet.append("to-dos: %d open%s" % (len(opened), "".join(
@@ -754,7 +777,7 @@ def plan(sent, findings, watch, now, conf):
             new.append(f)
             continue
         last = cb.parse_time(it.get("reminded_at") or it["sent_at"])
-        if it.get("reminders", 0) < conf["max_reminders"] and last and \
+        if not f.get("once") and it.get("reminders", 0) < conf["max_reminders"] and last and \
                 (now - last).total_seconds() >= conf["remind_after_hours"] * 3600:
             remind.append(f)
     return new, remind

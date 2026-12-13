@@ -107,7 +107,13 @@ Nothing needs a reply. File a to-do for the user only for what they must decide.
    - a failed handoff nobody retried;
    - a to-do the user answered whose waiting agent has not acted since. A review
      with a good verdict, or a follow-up answered "Looks good" or "ok"
-     (`followup_done`), needs nothing and is skipped.
+     (`followup_done`), needs nothing and is skipped, and so is an item already
+     `done` or `dropped`. Activity counts as acting when it comes from the
+     agent, its handoff, or a later handoff on the same repo and branch. When the
+     waiting agent is gone (no longer running, or its handoff removed or
+     archived), the answer is the coordinator's to relay and close: the item is
+     flagged once, as answered but not closed, only when it is still open after
+     `answered_open_hours`.
 4. **hosts**: a host down over `host_down_hours`. A host in `host_probes` has
    its probe run, and when the output matches `host_idle` (such as
    `\bStopped\b` for a VM the idle timer stopped) it is not flagged. A probed
