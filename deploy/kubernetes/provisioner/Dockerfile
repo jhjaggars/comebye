@@ -17,7 +17,7 @@
 # digest in your own registry mirror if you need byte-for-byte rebuilds.
 
 ARG GO_VERSION=1.27.5
-ARG ALPINE_VERSION=3.22
+ARG ALPINE_VERSION=3.25
 
 FROM golang:${GO_VERSION}-alpine AS build
 ARG VERSION=dev
