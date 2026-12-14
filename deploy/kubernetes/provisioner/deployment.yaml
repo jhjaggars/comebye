@@ -81,6 +81,10 @@ spec:
             # The worker tool's state (per-worker ssh keys, known_hosts) lives on
             # the PVC; HOME is writable scratch for kubectl's and ssh's caches.
             - {name: HOME, value: /tmp/home}
+            # The tmp volume's sizeLimit, below: keep the two equal. Status
+            # then measures /tmp against it instead of the node's disk,
+            # which statfs sees behind an emptyDir.
+            - {name: COMEBYE_TMP_LIMIT, value: 256Mi}
             - {name: XDG_STATE_HOME, value: /var/lib/comebye-worker}
           ports:
             - {name: health, containerPort: 8743}
@@ -141,6 +145,6 @@ spec:
         - name: home
           emptyDir: {}
         - name: tmp
-          emptyDir: {}
+          emptyDir: {sizeLimit: 256Mi}  # = COMEBYE_TMP_LIMIT above
         - name: worker
           persistentVolumeClaim: {claimName: comebye-provisioner-worker}

@@ -913,16 +913,28 @@ function idxCardHtml() {
 function tmpCardHtml() {
   const hs = tmpHosts();
   if (!hs.length) return "";
-  const hot = hs.some((h) => h.tmp.warn);
+  // Two different problems: the temporary directory itself filling up (agents' scratch files, which
+  // `comebye scratch` clears), and, for a size-limited directory such as a pod's emptyDir, the disk under
+  // it filling up for other reasons, which scratch cleanup does not touch.
+  const full = hs.some((h) => h.tmp.warn);
+  const disk = hs.filter((h) => h.tmp.limited && h.tmp.disk_warn && !h.tmp.warn);
+  const hot = full || disk.length > 0;
+  const name = (h) => (multiHost() ? h.name : "this host");
   const rows = hs.map((h) => {
     const t = h.tmp;
     const pct = Math.min(100, Math.max(0, t.used_pct));
-    return `<div class="st-row tmp-row${t.warn ? " warn" : ""}"><span class="st-n">${esc(multiHost() ? h.name : "This host")}</span><span class="st-m">${esc(t.path)}${t.tmpfs ? " (RAM)" : ""}</span>` +
+    const kind = t.limited ? " (volume)" : t.tmpfs ? " (RAM)" : "";
+    const dw = t.limited && t.disk_warn && !t.warn;
+    return `<div class="st-row tmp-row${t.warn ? " warn" : ""}"><span class="st-n">${esc(multiHost() ? h.name : "This host")}</span><span class="st-m">${esc(t.path)}${kind}</span>` +
       `<span class="tmp-meter" role="img" aria-label="${pct}% used"><i style="width:${pct}%"></i></span>` +
-      `<span class="st-r${t.warn ? " warn" : ""}">${pct}% of ${esc(fmtBytes(t.total))}</span></div>`;
+      `<span class="st-r${t.warn ? " warn" : ""}">${pct}% of ${esc(fmtBytes(t.total))}</span></div>` +
+      (dw ? `<div class="st-hint tmp-disk">The ${esc(fmtBytes(t.disk_total))} disk under it is ${Math.min(100, Math.max(0, t.disk_pct))}% full, and temporary files are not what fills it: free space on the machine or node it runs on.</div>` : "");
   }).join("");
-  const hint = hot ? `<div class="st-hint">Nearly full: agents' scratch files are filling it. <code>comebye scratch --dry-run</code> lists what can go.</div>` : "";
-  return `<section class="st-proj${hot ? " hot tmp-hot" : ""}" aria-label="Temporary space"><div class="st-ph">${hot ? "Temporary space is nearly full" : "Temporary space"}</div>${rows}${hint}</section>`;
+  const hint = full ? `<div class="st-hint">Nearly full: agents' scratch files are filling it. <code>comebye scratch --dry-run</code> lists what can go.</div>` : "";
+  const head = full ? "Temporary space is nearly full"
+    : disk.length === 1 ? `The disk under ${name(disk[0])} is ${Math.min(100, Math.max(0, disk[0].tmp.disk_pct))}% full`
+    : disk.length ? "Disks under some hosts are nearly full" : "Temporary space";
+  return `<section class="st-proj${hot ? " hot tmp-hot" : ""}" aria-label="Temporary space"><div class="st-ph">${esc(head)}</div>${rows}${hint}</section>`;
 }
 
 // repoDamageOf is the damaged repository an agent works in, if any.

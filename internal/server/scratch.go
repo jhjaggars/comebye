@@ -34,7 +34,7 @@ func (s *Server) TmpUsage() *scratch.Usage {
 	if s.cfg.ScratchDir == "" {
 		return nil
 	}
-	return scratch.UsageOf(s.cfg.ScratchDir)
+	return scratch.UsageWithin(s.cfg.ScratchDir, s.cfg.TmpLimit)
 }
 
 // cleanRemoved cleans up after a worktree that was just removed: its

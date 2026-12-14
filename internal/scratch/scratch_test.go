@@ -202,3 +202,80 @@ func TestUsageOf(t *testing.T) {
 		t.Fatalf("usage %+v", u)
 	}
 }
+
+// A pod's /tmp: an emptyDir with a 256 MiB sizeLimit holding 1 MiB, on a
+// 300 GB node disk that is 81% full. The directory is measured against its
+// limit, and the disk is reported on its own.
+func TestUsageLimitedVolume(t *testing.T) {
+	const mib, gb = 1 << 20, 1000 * 1000 * 1000
+	dir := func(string) int64 { return mib }
+	u := usageFrom("/tmp", false, 243*gb, 300*gb, 256*mib, dir)
+	if !u.Limited || u.Total != 256*mib || u.Used != mib || u.UsedPct != 0 || u.Warn {
+		t.Fatalf("the directory against its limit: %+v", u)
+	}
+	if u.DiskTotal != 300*gb || u.DiskPct != 81 || !u.DiskWarn {
+		t.Fatalf("the disk under it: %+v", u)
+	}
+
+	// Scratch files filling the volume itself: that is the warning, whatever the disk.
+	u = usageFrom("/tmp", false, 30*gb, 300*gb, 256*mib, func(string) int64 { return 230 * mib })
+	if !u.Warn || u.UsedPct != 90 || u.DiskWarn {
+		t.Fatalf("a full volume on a quiet disk: %+v", u)
+	}
+}
+
+// Without a limit, or with one the filesystem already is (a memory-backed
+// emptyDir is a tmpfs of its sizeLimit), the filesystem is the directory's
+// space, as before: nothing is walked.
+func TestUsageUnlimited(t *testing.T) {
+	walk := func(string) int64 { t.Fatal("walked the directory"); return 0 }
+	for _, limit := range []int64{0, 32 << 30} {
+		u := usageFrom("/tmp", true, 26<<30, 31<<30, limit, walk)
+		if u.Limited || u.Total != 31<<30 || u.UsedPct != 84 || !u.Warn || u.DiskWarn || u.DiskTotal != 0 {
+			t.Fatalf("limit %d: %+v", limit, u)
+		}
+	}
+}
+
+func TestUsageWithinMeasuresTheDirectory(t *testing.T) {
+	d := t.TempDir()
+	if err := os.WriteFile(filepath.Join(d, "a"), make([]byte, 600<<10), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(d, "a"), filepath.Join(d, "b")); err != nil {
+		t.Fatal(err)
+	}
+	u := UsageWithin(d, 1<<20)
+	if u == nil || !u.Limited || u.Total != 1<<20 || u.DiskTotal <= 1<<20 {
+		t.Fatalf("usage %+v", u)
+	}
+	// 600 KiB, counted once for its two links, in a 1 MiB limit (a filesystem may allocate a little more).
+	if u.Used < 600<<10 || u.Used > 700<<10 || u.UsedPct < 58 || u.UsedPct > 69 || u.Warn {
+		t.Fatalf("used %d (%d%%)", u.Used, u.UsedPct)
+	}
+}
+
+func TestParseSize(t *testing.T) {
+	for in, want := range map[string]int64{"": 0, "256Mi": 256 << 20, "1Gi": 1 << 30, "500M": 500e6, "2k": 2000, "1048576": 1 << 20, " 1.5Gi ": 3 << 29} {
+		if got, err := ParseSize(in); err != nil || got != want {
+			t.Errorf("ParseSize(%q) = %d, %v; want %d", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"lots", "-1Mi", "Mi"} {
+		if _, err := ParseSize(bad); err == nil {
+			t.Errorf("ParseSize(%q) took it", bad)
+		}
+	}
+}
+
+func TestMeterReusesAMeasurement(t *testing.T) {
+	d := t.TempDir()
+	m := &Meter{Path: d, Limit: 1 << 20, Every: time.Hour}
+	first := m.Usage()
+	if err := os.WriteFile(filepath.Join(d, "a"), make([]byte, 300<<10), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if again := m.Usage(); first == nil || again.Used != first.Used {
+		t.Fatalf("measured again within Every: %+v then %+v", first, again)
+	}
+}

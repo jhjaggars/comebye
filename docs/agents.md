@@ -1396,6 +1396,13 @@ killer, so Comebye cleans up after sessions:
   worktree. Every removal is logged with its size (`scratch: …`);
   `comebye scratch --dry-run` shows what a prune would do.
 - **Status** shows each host's `/tmp` usage and turns red from 80 % full.
+  In a pod, `/tmp` is usually an emptyDir with a `sizeLimit`, and the
+  filesystem behind it is the node's disk. Set `-tmp-limit`
+  (`COMEBYE_TMP_LIMIT`) to the same value as the `sizeLimit`. Status then
+  measures the bytes in `/tmp` against that limit. If the node's disk is
+  past 80 % while `/tmp` is not, the card says "The disk under this host is
+  N % full" and does not suggest `comebye scratch`, because scratch files
+  are not what fills that disk.
 
 What is not done: agents' `TMPDIR` is not redirected to disk. herdr's
 `agent.start` takes no environment, so Comebye cannot set it per worker; to do

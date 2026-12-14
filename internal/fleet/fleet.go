@@ -969,5 +969,7 @@ func clipTmp(u *scratch.Usage) *scratch.Usage {
 	}
 	c.UsedPct = min(max(c.UsedPct, 0), 100)
 	c.Warn = c.UsedPct >= scratch.WarnPct
+	c.DiskPct = min(max(c.DiskPct, 0), 100)
+	c.DiskWarn = c.Limited && c.DiskPct >= scratch.WarnPct
 	return &c
 }

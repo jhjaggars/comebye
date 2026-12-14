@@ -31,6 +31,7 @@
 //                        --click on '#/status' rows, e.g. route '#/status' --click 'details.st-row > summary'
 //   --board              serve a canned GET /api/board (boardfix.mjs), every lane filled
 //   --tmp ok|warn|full   show the Status page's temporary-space card with a canned /tmp usage (22% / 83% / 97% of 31 GB RAM)
+//   --tmp disk           ... a pod's size-limited /tmp (0% of 256 MB) on a node disk that is 81% full (300 GB)
 //   --settle MS          wait this long after the steps (default 400)
 //
 // Prints: the PNG path, console errors/warnings, failed requests, and for
@@ -144,13 +145,17 @@ try {
   }
   await page.waitForTimeout(Number(opt.settle || 400));
   if (opt.tmp) {
-    const pct = { ok: 22, warn: 83, full: 97 }[opt.tmp] ?? 83;
-    await page.evaluate((pct) => {
-      const total = 31 * 1024 ** 3;
-      for (const h of state.hosts) h.tmp = { path: "/tmp", tmpfs: true, total, used: Math.round(total * pct / 100), used_pct: pct, warn: pct >= 80 };
+    const pct = { ok: 22, warn: 83, full: 97, disk: 0 }[opt.tmp] ?? 83;
+    await page.evaluate(([pct, disk]) => {
+      const total = 31 * 1024 ** 3, limit = 256 * 1024 ** 2, node = 300e9;
+      // disk: the local host is the pod; its peers keep a quiet RAM /tmp.
+      for (const h of state.hosts) h.tmp = disk && h.local
+        ? { path: "/tmp", tmpfs: false, total: limit, used: 900 * 1024, used_pct: pct, limited: true, disk_total: node, disk_used: node * 0.81, disk_pct: 81, disk_warn: true }
+        : disk ? { path: "/tmp", tmpfs: true, total, used: Math.round(total * 0.22), used_pct: 22 }
+        : { path: "/tmp", tmpfs: true, total, used: Math.round(total * pct / 100), used_pct: pct, warn: pct >= 80 };
       for (const el of [document.getElementById("ps-body"), document.getElementById("ss-body")]) if (el) el._html = "";
       renderStatus();
-    }, pct);
+    }, [pct, opt.tmp === "disk"]);
     await page.waitForTimeout(200);
   }
   await page.screenshot({ path: out, fullPage: !!opt.full });

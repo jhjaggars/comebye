@@ -423,6 +423,12 @@ func TestPromptMarkBrief(t *testing.T) {
 	if last := f.reqs[len(f.reqs)-1]; last.path != "/api/scratch" || !strings.Contains(last.body, `"dry_run":true`) {
 		t.Fatalf("last request %q", last)
 	}
+	// A size-limited /tmp (a pod's emptyDir): its share of the limit, and the disk under it, apart.
+	f.answers["POST /api/scratch"] = answer{body: `{"report":{"dry_run":true,"removed":[],"stopped":[]},"usage":{"path":"/tmp","total":268435456,"used_pct":1,"limited":true,"disk_pct":81,"disk_warn":true}}`}
+	out.Reset()
+	if code := run(e, "scratch", "--dry-run"); code != 0 || !strings.Contains(out.String(), "/tmp holds 1% of its 256.0 MB limit; the disk under it is 81% full") {
+		t.Fatalf("scratch --dry-run, limited: %d %s %s", code, out, errb)
+	}
 
 	f.answers["POST /api/sweep"] = answer{body: `{"dry_run":true,"ready":[{"id":"lab/w3:p1","name":"fix","branch":"fix/a","reason":"Sweep: clean"}],"needs_look":[{"id":"lab/w4:p1","name":"feat","branch":"feat/b","reason":"pushed but not merged"}],"delivered":[{"id":"lab/w5:p1","name":"res","branch":"research/x","reason":"work delivered in the report; branch has 2 local commits (on no remote)"}],"gone":[{"id":"arch1/w1:p1","name":"smoke","branch":"smoke/x","reason":"host arch1 is not in this hub's fleet any more","ad_hoc":true}],"skipped":[]}`}
 	out.Reset()

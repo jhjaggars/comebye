@@ -1000,13 +1000,18 @@ Unmark  (ledger.Unmark)  Records the hub taking a mark off by itself: the user s
   mark_reason str
   mark_at time
 
-Usage  (scratch.Usage)  How full the temporary directory's filesystem is.
+Usage  (scratch.Usage)  How full the temporary directory is.
   path str
-  tmpfs bool    RAM-backed
+  tmpfs bool      RAM-backed
   total int
   used int
   used_pct int
-  warn bool     UsedPct is at or above WarnPct
+  warn bool       UsedPct is at or above WarnPct
+  limited bool    Total is the volume's limit, Used the bytes in the directory
+  disk_total int  The filesystem under a limited directory
+  disk_used int
+  disk_pct int
+  disk_warn bool  DiskPct is at or above WarnPct
 
 WorktreeChecks  (server.worktreeChecks)  The safety checks before a worker's worktree is removed: it must be clean and have nothing its base lacks.
   path str

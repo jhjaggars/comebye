@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -507,7 +508,14 @@ func procAlive(o Options, pid int) bool {
 	return err == nil
 }
 
-// Usage is how full the temporary directory's filesystem is.
+// Usage is how full the temporary directory is.
+//
+// Usually the directory is a filesystem of its own (a tmpfs, say) and the
+// numbers are that filesystem's. When it is a size-limited volume on a
+// bigger disk (a Kubernetes emptyDir with a sizeLimit: statfs sees the node's
+// disk behind it), Limited is set: Total is the limit, Used the bytes in the
+// directory, and the Disk* fields are the disk under it, which can fill up
+// for reasons that have nothing to do with the directory.
 type Usage struct {
 	Path    string `json:"path"`
 	Tmpfs   bool   `json:"tmpfs"` // RAM-backed
@@ -515,22 +523,145 @@ type Usage struct {
 	Used    int64  `json:"used"`
 	UsedPct int    `json:"used_pct"`
 	Warn    bool   `json:"warn,omitempty"` // UsedPct is at or above WarnPct
+
+	Limited   bool  `json:"limited,omitempty"`    // Total is the volume's limit, Used the bytes in the directory
+	DiskTotal int64 `json:"disk_total,omitempty"` // the filesystem under a limited directory
+	DiskUsed  int64 `json:"disk_used,omitempty"`
+	DiskPct   int   `json:"disk_pct,omitempty"`
+	DiskWarn  bool  `json:"disk_warn,omitempty"` // DiskPct is at or above WarnPct
 }
 
 const tmpfsMagic = 0x01021994
 
+func pctOf(used, total int64) int {
+	if total <= 0 {
+		return 0
+	}
+	return int(min(max((used*100+total/2)/total, 0), 100))
+}
+
 // UsageOf reports the filesystem holding path; nil when it cannot be read.
-func UsageOf(path string) *Usage {
+func UsageOf(path string) *Usage { return UsageWithin(path, 0) }
+
+// UsageWithin reports how full path is when it may hold at most limit bytes
+// (0: no limit but its filesystem's). With a limit smaller than the
+// filesystem, the directory's own bytes are measured against the limit and
+// the filesystem is reported as the disk under it; a filesystem no bigger
+// than the limit (a memory-backed emptyDir is a tmpfs of that size) already
+// is the limit, and is reported as usual. nil when path cannot be read.
+func UsageWithin(path string, limit int64) *Usage {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(path, &st); err != nil || st.Blocks == 0 {
 		return nil
 	}
 	bs := int64(st.Bsize)
 	used := int64(st.Blocks-st.Bfree) * bs
-	avail := int64(st.Bavail) * bs
-	pct := 0
-	if used+avail > 0 {
-		pct = int((used*100 + (used+avail)/2) / (used + avail))
+	total := used + int64(st.Bavail)*bs
+	return usageFrom(path, int64(st.Type) == tmpfsMagic, used, total, limit, DirBytes)
+}
+
+// usageFrom builds a Usage from a filesystem's numbers; dirBytes measures
+// the directory when the limit applies.
+func usageFrom(path string, tmpfs bool, used, total, limit int64, dirBytes func(string) int64) *Usage {
+	if limit <= 0 || total <= limit {
+		pct := pctOf(used, total)
+		return &Usage{Path: path, Tmpfs: tmpfs, Total: total, Used: used, UsedPct: pct, Warn: pct >= WarnPct}
 	}
-	return &Usage{Path: path, Tmpfs: int64(st.Type) == tmpfsMagic, Total: used + avail, Used: used, UsedPct: pct, Warn: pct >= WarnPct}
+	in := dirBytes(path)
+	pct, disk := pctOf(in, limit), pctOf(used, total)
+	return &Usage{Path: path, Tmpfs: tmpfs, Total: limit, Used: in, UsedPct: pct, Warn: pct >= WarnPct,
+		Limited: true, DiskTotal: total, DiskUsed: used, DiskPct: disk, DiskWarn: disk >= WarnPct}
+}
+
+// DirBytes is the disk space the files under dir take up, as du counts it
+// (allocated blocks, a hard-linked file once), which is how the kubelet
+// measures an emptyDir against its sizeLimit. What cannot be read is skipped.
+func DirBytes(dir string) int64 {
+	var n int64
+	seen := map[[2]uint64]bool{}
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok {
+			n += info.Size()
+			return nil
+		}
+		if st.Nlink > 1 && !d.IsDir() {
+			k := [2]uint64{uint64(st.Dev), uint64(st.Ino)}
+			if seen[k] {
+				return nil
+			}
+			seen[k] = true
+		}
+		n += int64(st.Blocks) * 512
+		return nil
+	})
+	return n
+}
+
+// ParseSize reads a size the way a Kubernetes manifest writes one: plain
+// bytes, or a number with a binary (Ki, Mi, Gi, Ti) or decimal (k, M, G, T)
+// suffix: 256Mi, 1Gi, 500M. Empty is 0, no limit.
+func ParseSize(s string) (int64, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, nil
+	}
+	mult := int64(1)
+	for _, u := range []struct {
+		suf string
+		m   int64
+	}{{"Ki", 1 << 10}, {"Mi", 1 << 20}, {"Gi", 1 << 30}, {"Ti", 1 << 40}, {"k", 1e3}, {"K", 1e3}, {"M", 1e6}, {"G", 1e9}, {"T", 1e12}} {
+		if strings.HasSuffix(s, u.suf) {
+			s, mult = strings.TrimSuffix(s, u.suf), u.m
+			break
+		}
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil || f < 0 {
+		return 0, errors.New("not a size (256Mi, 1Gi, 500M or bytes)")
+	}
+	return int64(f * float64(mult)), nil
+}
+
+// Meter reports a directory's usage for the host status, which is asked for
+// often: with a limit, a measurement (a walk of the directory) is reused for
+// Every.
+type Meter struct {
+	Path  string
+	Limit int64
+	Every time.Duration // default 30s
+
+	mu   sync.Mutex
+	at   time.Time
+	last *Usage
+}
+
+// Usage is the directory's usage, at most Every old.
+func (m *Meter) Usage() *Usage {
+	if m.Limit <= 0 {
+		return UsageOf(m.Path)
+	}
+	every := m.Every
+	if every <= 0 {
+		every = 30 * time.Second
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.last != nil && time.Since(m.at) < every {
+		c := *m.last
+		return &c
+	}
+	m.last, m.at = UsageWithin(m.Path, m.Limit), time.Now()
+	if m.last == nil {
+		return nil
+	}
+	c := *m.last
+	return &c
 }

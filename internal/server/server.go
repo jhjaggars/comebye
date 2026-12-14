@@ -138,6 +138,9 @@ type Config struct {
 	// when a session is removed and by the periodic prune (/tmp). Empty
 	// turns all of that off.
 	ScratchDir string
+	// TmpLimit is the most ScratchDir may hold when it is a size-limited
+	// volume on a bigger disk (scratch.UsageWithin); 0: its filesystem.
+	TmpLimit int64
 	// ScratchEvery is how often the prune runs (0: not at all);
 	// TmpMaxAge is how old a tmp.* directory must be to be pruned (0: the
 	// default of 48h; negative: tmp.* directories are left alone).

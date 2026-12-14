@@ -444,3 +444,23 @@ func TestKustomizeBuilds(t *testing.T) {
 		t.Error("kustomize output holds a ClusterRole")
 	}
 }
+
+// The provisioner's and the hub's COMEBYE_TMP_LIMIT is their tmp volume's
+// sizeLimit: Status measures /tmp against it, so the two must not drift.
+func TestTmpLimitMatchesSizeLimit(t *testing.T) {
+	env := regexp.MustCompile(`\{name: COMEBYE_TMP_LIMIT, value: ([^}\s]+)\}`)
+	vol := regexp.MustCompile(`- name: tmp\n\s+emptyDir: \{sizeLimit: ([^}\s]+)\}`)
+	for _, f := range []string{"deployment.yaml", "../statefulset.yaml"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, v := env.FindSubmatch(b), vol.FindSubmatch(b)
+		if e == nil || v == nil {
+			t.Fatalf("%s: COMEBYE_TMP_LIMIT %q, tmp volume sizeLimit %q: want both", f, e, v)
+		}
+		if string(e[1]) != string(v[1]) {
+			t.Errorf("%s: COMEBYE_TMP_LIMIT %s, sizeLimit %s", f, e[1], v[1])
+		}
+	}
+}

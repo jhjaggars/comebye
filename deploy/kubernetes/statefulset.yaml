@@ -48,12 +48,17 @@ spec:
             # /healthz and /readyz only, no login, for the kubelet (the main
             # listener is loopback and unreachable from outside the pod).
             - {name: COMEBYE_HEALTH_ADDR, value: ":8743"}
+            # The tmp volume's sizeLimit, below: keep the two equal. Status
+            # then measures /tmp against it instead of the node's disk,
+            # which statfs sees behind an emptyDir.
+            - {name: COMEBYE_TMP_LIMIT, value: 1Gi}
             # Optional: let tagged worker nodes in through Serve (see docs/setup.md).
             # - {name: COMEBYE_TS_ALLOW_CAP, value: "example.com/cap/comebye"}
           ports:
             - {name: health, containerPort: 8743}
           volumeMounts:
             - {name: state, mountPath: /var/lib/comebye}
+            - {name: tmp, mountPath: /tmp}
             - {name: tailscale-socket, mountPath: /var/run/tailscale}
           livenessProbe:
             httpGet: {path: /healthz, port: health}
@@ -103,6 +108,8 @@ spec:
           emptyDir: {}
         - name: serve-config
           configMap: {name: comebye-serve}
+        - name: tmp
+          emptyDir: {sizeLimit: 1Gi}  # = COMEBYE_TMP_LIMIT above
   volumeClaimTemplates:
     - metadata:
         name: state

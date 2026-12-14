@@ -1500,7 +1500,7 @@ class Unmark(Record):
 
 
 class Usage(Record):
-    "How full the temporary directory's filesystem is. (Go: scratch.Usage)"
+    "How full the temporary directory is. (Go: scratch.Usage)"
     _go = "scratch.Usage"
     _fields = {
         "path": ("path", "str"),
@@ -1509,6 +1509,11 @@ class Usage(Record):
         "used": ("used", "int"),
         "used_pct": ("used_pct", "int"),
         "warn": ("warn", "bool"),
+        "limited": ("limited", "bool"),
+        "disk_total": ("disk_total", "int"),
+        "disk_used": ("disk_used", "int"),
+        "disk_pct": ("disk_pct", "int"),
+        "disk_warn": ("disk_warn", "bool"),
     }
 
 

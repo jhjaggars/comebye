@@ -4252,7 +4252,10 @@ func cmdScratch(e *Env, args []string) error {
 		Usage *struct {
 			Path    string `json:"path"`
 			Tmpfs   bool   `json:"tmpfs"`
+			Total   int64  `json:"total"`
 			UsedPct int    `json:"used_pct"`
+			Limited bool   `json:"limited"`
+			DiskPct int    `json:"disk_pct"`
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(data, &r); err != nil {
@@ -4285,7 +4288,11 @@ func cmdScratch(e *Env, args []string) error {
 		if u.Tmpfs {
 			kind = " (RAM)"
 		}
-		fmt.Fprintf(e.Stdout, "%s%s is %d%% full\n", u.Path, kind, u.UsedPct)
+		if u.Limited {
+			fmt.Fprintf(e.Stdout, "%s holds %d%% of its %s limit; the disk under it is %d%% full\n", u.Path, u.UsedPct, scratch.HumanBytes(u.Total), u.DiskPct)
+		} else {
+			fmt.Fprintf(e.Stdout, "%s%s is %d%% full\n", u.Path, kind, u.UsedPct)
+		}
 	}
 	return nil
 }

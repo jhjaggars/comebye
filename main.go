@@ -93,6 +93,7 @@ func serverMain(args []string, bare bool) {
 		launchOn       = flag.Bool("launch", envBool("COMEBYE_LAUNCH", true), "let the app start new agents in directories under -launch-root")
 		scratchDir     = flag.String("scratch-dir", envOr("COMEBYE_SCRATCH_DIR", "/tmp"), "the temporary directory agents leave scratchpads and tmp.* directories in (often RAM): removing a session cleans up its scratchpad, a periodic prune removes the rest, and Status reports how full it is; empty turns the cleanup off")
 		scratchEvery   = flag.Duration("scratch-prune-every", envDuration("COMEBYE_SCRATCH_PRUNE_EVERY", server.DefaultScratchEvery), "how often to prune scratchpads whose worktree is gone and old tmp.* directories (see `comebye scratch`); 0 turns the prune off")
+		tmpLimitSpec   = flag.String("tmp-limit", getenv("COMEBYE_TMP_LIMIT"), "the most -scratch-dir may hold when it is a size-limited volume on a bigger disk (a Kubernetes emptyDir's sizeLimit, written the same way: 256Mi, 1Gi): Status then measures the directory against it, and reports the disk under it on its own; empty: the directory's filesystem is its limit")
 		tmpMaxAge      = flag.Duration("tmp-max-age", envDuration("COMEBYE_TMP_MAX_AGE", 48*time.Hour), "how long a tmp.* or hl.* directory of this user must be untouched before the prune removes it; negative leaves them alone")
 		worktreeRoot   = flag.String("worktree-root", envOr("COMEBYE_WORKTREE_ROOT", "~/.worktrees"), "where handed-off workers get their git worktrees (<root>/<repo>/<branch>, or see -worktree-layout)")
 		worktreeLayout = flag.String("worktree-layout", envOr("COMEBYE_WORKTREE_LAYOUT", server.LayoutName), "the shape of workers' worktree paths under -worktree-root: name (the default) for <root>/<repo>/<branch>, or origin for <root>/<host>/<owner>/<repo>/<branch> taken from the repository's origin URL (falling back to name when it has no origin of that shape: none, a local path, an ssh host alias or a nested owner such as a GitLab subgroup)")
@@ -398,11 +399,16 @@ func serverMain(args []string, bare bool) {
 	// What git has reported as damaged in the repositories agents work in here,
 	// and the daily fsck that looks for it. Shown on the host, and to the hub.
 	repoHealth := gitfetch.OpenHealth(filepath.Join(expandHome(*stateDir), "repo-health.json"), log.Printf)
+	tmpLimit, err := scratch.ParseSize(*tmpLimitSpec)
+	if err != nil {
+		log.Fatalf("-tmp-limit %q: %v", *tmpLimitSpec, err)
+	}
+	tmpMeter := &scratch.Meter{Path: *scratchDir, Limit: tmpLimit}
 	tmpUsage := func() *scratch.Usage {
 		if *scratchDir == "" {
 			return nil
 		}
-		return scratch.UsageOf(*scratchDir)
+		return tmpMeter.Usage()
 	}
 	// The test suites running here (a test VM's busy slots, written by tools/ci/remote.sh): shown on the host, and to
 	// the hub.
@@ -571,6 +577,7 @@ func serverMain(args []string, bare bool) {
 		WorktreeRoot:   expandHome(*worktreeRoot),
 		WorktreeLayout: *worktreeLayout,
 		ScratchDir:     *scratchDir,
+		TmpLimit:       tmpLimit,
 		ScratchEvery:   *scratchEvery,
 		TmpMaxAge:      *tmpMaxAge,
 		// The handoff ledger, roles and handoff-template.md.
