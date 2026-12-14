@@ -130,7 +130,7 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) f
       });
       await check(`a cold start with the Pages not yet loaded still has the one history entry: ${tag}`, async () => {
         const it = await mk(`Nav cold ${width}?`);
-        await page.route(/\/api\/pages(\?|$)/, async (r) => { await new Promise((x) => setTimeout(x, 800)); r.continue(); });
+        await page.route(/\/api\/pages(\?|$)/, async (r) => { await new Promise((x) => setTimeout(x, 800)); r.continue().catch(() => {}); }); // unroute may have let it through already
         await open(it, true).catch(() => {});
         await page.waitForTimeout(1500);
         if (!(await page.evaluate(() => !!(history.state && history.state.rs)))) throw new Error("no history entry for the split");
