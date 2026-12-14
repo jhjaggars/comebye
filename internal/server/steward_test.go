@@ -26,7 +26,7 @@ func TestStewardStageOffByDefault(t *testing.T) {
 // On, it runs `comebye steward pass --config FILE --post` niced, 5 minutes
 // after the start and then hourly, whatever the janitor's minute ticks do.
 func TestStewardStageRunsHourly(t *testing.T) {
-	bin, logf := fakeComebye(t, `echo "steward pass: 3 findings, 1 new sent, 0 reminders, 0 to-dos filed"`)
+	bin, logf := fakeComebye(t, `echo "steward pass: 3 findings, 1 new sent, 0 reminders"`)
 	s := peerForShip(t)
 	s.cfg.TestMode = false
 	s.steward = newStewarder(s, &StewardPass{Bin: bin, Config: "/conf/steward.json", Env: []string{"COMEBYE_URL=http://127.0.0.1:1"}})

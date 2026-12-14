@@ -16,8 +16,8 @@ import (
 // pane a prompt, a model ran tools/steward/pass.py, judged its findings,
 // wrote notes, and messaged the coordinator or filed a to-do. The pass now
 // acts on its own findings (`comebye steward pass --post`: one queued
-// message to the coordinator the config names, to-dos where the old brief
-// filed them, and a sent record, so each finding goes out once and is
+// message to the coordinator the config names, PRs needing the user's
+// decision included, never a to-do of its own, and a sent record, so each finding goes out once and is
 // reminded once). What is left to schedule is one child process an hour.
 //
 // It is a janitor stage, not a standing loop: a loop's pass is a prompt to

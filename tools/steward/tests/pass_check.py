@@ -78,6 +78,12 @@ class StewardPass(unittest.TestCase):
         self.assertEqual(red["id"], "prs:OWNER/REPO#13:red")
         self.assertIn("CI red (test)", red["evidence"])
         self.assertIn("worker: none", red["evidence"])
+        self.assertIn("by me,", red["evidence"])
+        idle = self.find("OWNER/REPO#16")   # green, but no worker: the user decides
+        self.assertEqual(idle["who"], "user")
+        self.assertEqual(idle["id"], "prs:OWNER/REPO#16:open")
+        self.assertIn("by someone,", idle["evidence"])
+        self.assertIn("CI green", idle["evidence"])
         self.assertEqual(red["url"], "https://github.com/OWNER/REPO/pull/13")
         self.assertTrue(red["age"].startswith("2h") or red["age"].startswith("3h"), red["age"])
         # A to-do already asks about #12: watched, not a finding.
@@ -390,7 +396,7 @@ class Recorder:
         self.calls.append((args, stdin))
         if args[0] == "prompt":
             return {"queued": {"id": "q%010d" % len(self.calls)}}
-        return {"todo": {"id": "t%010d" % len(self.calls)}}
+        raise AssertionError("the steward sends only prompts, not %r" % (args,))
 
     def prompts(self):
         return [s for a, s in self.calls if a[0] == "prompt"]
@@ -468,21 +474,44 @@ class Post(unittest.TestCase):
         self.assertEqual(s["forgot"], [])
         self.assertEqual(rec.calls, [])
 
-    def test_user_findings_become_todos_up_to_the_cap(self):
-        us = [finding("prs:R#%d:red" % i, who="user", title="R#%d has red CI" % i,
-                      url="https://github.com/R/pull/%d" % i) for i in range(5)]
-        rec, s = self.post(0, *us)
-        todos = rec.todos()
-        self.assertEqual(len(todos), 3)
-        self.assertEqual(rec.prompts(), [])   # a to-do is the user's message; nothing for the coordinator
-        self.assertIn("--no-wait", todos[0])
-        self.assertEqual(todos[0][todos[0].index("--link") + 1], "https://github.com/R/pull/0")
-        self.assertIn("Filed by the steward", rec.calls[0][1])
-        # The other two go out next pass.
-        rec, s = self.post(1, *us)
-        self.assertEqual(len(rec.todos()), 2)
-        rec, s = self.post(2, *us)
+    def test_user_findings_go_to_the_coordinator_not_todos(self):
+        red = finding("prs:R#1:red", who="user", title="PR R#1 \"Fix\" is open with red CI",
+                      url="https://github.com/R/pull/1")
+        idle = finding("prs:R#2:open", who="user", title="PR R#2 \"Idle\" is open", url="https://github.com/R/pull/2")
+        more = [finding("prs:R#%d:red" % i, who="user", url="https://github.com/R/pull/%d" % i) for i in range(3, 8)]
+        c = finding("plans:R#9:ticked")
+        rec, s = self.post(0, red, idle, c, *more)
+        self.assertEqual(rec.todos(), [])           # never a to-do
+        self.assertEqual(len(rec.prompts()), 1)     # all in the one message, no cap
+        self.assertEqual(s["new"], 8)
+        self.assertNotIn("todos", s)
+        msg = rec.prompts()[0]
+        self.assertIn("Needs a decision (yours to ask the user):", msg)
+        self.assertLess(msg.index("Needs a decision"), msg.index("R#1"))
+        self.assertLess(msg.index("R#7"), msg.index("New:"))
+        self.assertLess(msg.index("New:"), msg.index("Finding plans:R#9:ticked"))
+        for u in ("https://github.com/R/pull/1", "https://github.com/R/pull/2", "evidence for prs:R#1:red"):
+            self.assertIn(u, msg)
+        with open(self.c["sent"]) as f:
+            self.assertEqual(json.load(f)["items"]["prs:R#1:red"]["via"], "q0000000001")
+        # Once, then one reminder, still marked as needing a decision.
+        for h in (1, 23):
+            rec, s = self.post(h, red)
+            self.assertEqual(rec.calls, [], h)
+        rec, s = self.post(24, red)
+        self.assertIn("needs a decision, yours to ask the user", rec.prompts()[0])
+        rec, s = self.post(60, red)
         self.assertEqual(rec.calls, [])
+
+    def test_only_coord_findings_have_no_decision_heading(self):
+        rec, s = self.post(0, finding("plans:R#9:ticked"))
+        self.assertNotIn("Needs a decision", rec.prompts()[0])
+
+    def test_old_max_todos_key_is_accepted(self):
+        path = os.path.join(tempfile.mkdtemp(dir=TMP), "c.json")
+        with open(path, "w") as f:
+            json.dump({"coordinator": "x", "max_todos_per_pass": 3}, f)
+        self.assertNotIn("max_todos_per_pass", sp.load_config(path))
 
     def test_info_is_never_sent(self):
         rec, s = self.post(0, finding("hosts:laptop", who="info"))

@@ -7,16 +7,18 @@ No model is called. The pass reads the hub and GitHub, and prints the
 findings with their evidence (ids, ages, URLs), what it is watching and what
 was quiet. With --post it acts on them itself:
 
-  - every new finding for the coordinator goes in one message, queued for the
-    agent the config names (`comebye prompt NAME - --queue`), so the hub's
-    typing guard holds;
-  - a finding for the user (a PR with red CI or no worker on it) becomes a
-    to-do, as the old brief did, at most max_todos_per_pass a pass;
+  - every new finding goes in one message, queued for the coordinator the
+    config names (`comebye prompt NAME - --queue`), so the hub's typing guard
+    holds;
+  - a finding for the user (a PR with red CI or no worker on it) goes in that
+    message too, under "Needs a decision (yours to ask the user)": the
+    coordinator handles it, or turns it into a real decision for the user.
+    The steward never files a to-do itself;
   - the sent record (`sent`, a JSON file next to the config) keeps what went
     out and when, so a finding goes out once, then one reminder after
     remind_after_hours if it is still there, and nothing after that.
 
---dry-run prints the message and to-dos it would send and changes nothing.
+--dry-run prints the message it would send and changes nothing.
 --baseline records every finding there is now as sent, and sends nothing: run
 it once when the steward starts, so its first pass does not send the backlog.
 The server runs `comebye steward pass --post` hourly as a janitor stage on the
@@ -75,7 +77,6 @@ DEFAULTS = {
     "remind_after_hours": 24,     # a finding still there this long after it was sent gets one reminder
     "max_reminders": 1,
     "forget_after_hours": 72,     # a finding gone this long is forgotten: if it comes back it is new
-    "max_todos_per_pass": 3,
     "never_flag": [],             # ids or refs (t0123456789, OWNER/REPO#12, a handoff id) never to flag
     "prs": [],                    # [{repo, author?, ignore_authors?, flag_after_hours?}]
     "plans": [],                  # [{repo}]
@@ -95,7 +96,8 @@ DEFAULTS = {
 }
 
 # Keys of checks that are gone: still accepted, so an old config runs, and ignored.
-OBSOLETE = {"quiet_hours", "decisions_window_hours", "release_hours"}
+OBSOLETE = {"quiet_hours", "decisions_window_hours", "release_hours",
+            "max_todos_per_pass"}  # the steward files no to-dos: user findings go to the coordinator
 
 STATS = {"hub": 0, "gh": 0, "gh_seconds": 0.0}
 
@@ -243,7 +245,8 @@ class Pass:
         return next((n for n in self.conf["never_flag"] if mentions(n, hay)), None)
 
     def add(self, check, who, title, evidence, keys=(), at=None, url="", id=None, open_only=False, skip_kinds=(), once=False):
-        """who: "user" (a to-do), "coord" (a note to the coordinator) or "info" (printed, never sent).
+        """who: "user" (a decision only the user can make: sent to the coordinator to ask),
+        "coord" (a note to the coordinator) or "info" (printed, never sent).
 
         id is the finding's key in the sent record: stable from pass to pass
         (no ages in it), and new when the finding is new news. once: sent
@@ -328,7 +331,7 @@ class Pass:
             if any(fnmatch.fnmatchcase(login, pat) or fnmatch.fnmatchcase("app/" + login, pat) for pat in ignore):
                 if ci == "red":
                     self.add("prs", "user", "PR %s by %s has red CI (this author is normally ignored)" % (ref, login),
-                             "failing: %s" % ", ".join(red[:4]), keys=[ref], at=p["createdAt"], url=p["url"],
+                             "by %s; CI red (%s)" % (login, ", ".join(red[:4])), keys=[ref], at=p["createdAt"], url=p["url"],
                              id="prs:%s:red" % ref)
                 continue
             fa = w.get("flag_after_hours")
@@ -336,8 +339,8 @@ class Pass:
                 continue   # waits on the user by design: flag only when old or red
             shown += 1
             workers = self.active_on(branch=p.get("headRefName"))
-            ev = "opened %s (%s ago); CI %s%s; %s; review %s; worker: %s" % (
-                utc(p["createdAt"]), dur(h), ci, (" (" + ", ".join(red[:4]) + ")") if red else "",
+            ev = "by %s, opened %s (%s ago); CI %s%s; %s; review %s; worker: %s" % (
+                login or "?", utc(p["createdAt"]), dur(h), ci, (" (" + ", ".join(red[:4]) + ")") if red else "",
                 "draft" if p.get("isDraft") else "ready", p.get("reviewDecision") or "none yet",
                 ", ".join(workers) or "none")
             self.add("prs", "user" if not workers or ci == "red" else "coord",
@@ -680,7 +683,7 @@ class Pass:
         L.append("steward pass %s (hub %s; %d hub + %d gh calls, %.1fs)" % (
             cb.now().strftime("%Y-%m-%d %H:%MZ"), self.me.version, STATS["hub"], STATS["gh"], self.seconds))
         L.append("")
-        L.append("FINDINGS (%d) - who = user (a to-do) / coord (a note to the coordinator) / info" % len(self.findings))
+        L.append("FINDINGS (%d) - who = user (a decision, for the coordinator to ask) / coord (a note to the coordinator) / info" % len(self.findings))
         for i, f in enumerate(self.findings, 1):
             L.append("%d. [%s] %s: %s%s" % (i, f["who"], f["check"], f["title"], (" (%s)" % f["age"]) if f["age"] else ""))
             L.append("   " + f["evidence"])
@@ -793,8 +796,14 @@ def forget(sent, now, conf):
     return gone
 
 
+DECIDE = "Needs a decision (yours to ask the user):"
+
+
 def message(p, new, remind, sent, now):
-    """The one message to the coordinator: plain, standalone, with full URLs."""
+    """The one message to the coordinator: plain, standalone, with full URLs.
+
+    Findings for the user come first, under DECIDE: the steward files no
+    to-dos, so the coordinator handles each one or asks the user."""
     L = ["Steward check, %s UTC. This is a rule-based check (tools/steward/pass.py), not a model: "
          "check each item before you act on it. Each item is sent once, with one reminder later if it is still true." %
          now.strftime("%Y-%m-%d %H:%M")]
@@ -812,10 +821,17 @@ def message(p, new, remind, sent, now):
         if f.get("url"):
             L.append("   " + f["url"])
 
-    if new:
+    decide = [f for f in new if f["who"] == "user"]
+    rest = [f for f in new if f["who"] != "user"]
+    if decide:
+        L.append("")
+        L.append(DECIDE)
+        for f in decide:
+            item(f)
+    if rest:
         L.append("")
         L.append("New:")
-        for f in new:
+        for f in rest:
             item(f)
     if remind:
         L.append("")
@@ -823,21 +839,12 @@ def message(p, new, remind, sent, now):
         for f in remind:
             it = sent.items.get(f["id"], {})
             via = it.get("via", "")
-            item(f, " (first sent %s%s)" % (utc(it.get("sent_at")), ", as to-do " + via if via.startswith("t") else ""))
+            item(f, " (first sent %s%s%s)" % (utc(it.get("sent_at")), ", as to-do " + via if via.startswith("t") else "",
+                                               "; needs a decision, yours to ask the user" if f["who"] == "user" else ""))
     L.append("")
-    L.append("Nothing needs a reply. File a to-do for the user only for what they must decide.")
+    L.append("Nothing needs a reply. For each item that needs a decision, handle it yourself if you can, "
+             "or ask the user one question with the options. File a to-do for the user only for what they must decide.")
     return "\n".join(L)
-
-
-def todo_args(f):
-    q = "Steward: %s" % f["title"]
-    ctx = ("Filed by the steward, a rule-based check (no model), because a PR is open with red CI or with no "
-           "worker on it, and only you can decide what happens to it (fix it, land it, close it or leave it).\n\n"
-           "- %s\n- %s\n" % (f["evidence"], f["url"] or "(no link)"))
-    args = ["todo", "add", q[:200], "--kind", "action", "--no-wait", "--context", "-", "--json"]
-    if f.get("url"):
-        args += ["--link", f["url"]]
-    return args, ctx
 
 
 def comebye_cli(args, stdin):
@@ -872,32 +879,16 @@ def baseline(p, conf, now=None):
 
 
 def post(p, conf, dry_run=False, send=comebye_cli, now=None, out=sys.stdout):
-    """Act on the pass: one message to the coordinator, to-dos for the user. Returns a summary."""
+    """Act on the pass: one message to the coordinator, with every new finding and reminder. Returns a summary."""
     now = now or cb.now()
     if not conf["coordinator"]:
         raise SystemExit("steward pass: --post needs \"coordinator\" in the config (the agent to message)")
     path = conf["sent"]
-    summary = {"new": 0, "reminders": 0, "todos": [], "message": None, "forgot": [], "errors": []}
+    summary = {"new": 0, "reminders": 0, "message": None, "forgot": [], "errors": []}
     with Sent(path) as sent:
         new, remind = plan(sent, p.findings, p.watch, now, conf)
-        to_file = [f for f in new if f["who"] == "user"][:conf["max_todos_per_pass"]]
-        # A user finding over the to-do limit waits for a later pass (it is not recorded as sent).
-        msg_new = [f for f in new if f["who"] == "coord"]
-        summary["new"], summary["reminders"] = len(to_file) + len(msg_new), len(remind)
-        for f in to_file:
-            args, ctx = todo_args(f)
-            if dry_run:
-                out.write("would file: comebye %s\n%s\n" % (" ".join(args[:3]), ctx))
-                continue
-            try:
-                r = send(args, ctx)
-            except Exception as e:
-                summary["errors"].append(str(e))
-                continue
-            tid = (r.get("todo") or {}).get("id", "")
-            summary["todos"].append(tid)
-            sent.items[f["id"]] = {"title": f["title"], "first_seen": _iso(now), "last_seen": _iso(now),
-                                   "sent_at": _iso(now), "via": tid, "reminders": 0}
+        msg_new = [f for f in new if f["who"] in ("user", "coord")]
+        summary["new"], summary["reminders"] = len(msg_new), len(remind)
         if msg_new or remind:
             text = message(p, msg_new, remind, sent, now)
             summary["message"] = text
@@ -961,7 +952,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="pass.py", description="The steward's pass (see the module doc).")
     ap.add_argument("--config", help="the steward's config (JSON; see tools/steward/config.example.json)")
     ap.add_argument("--json", action="store_true", help="print the result as JSON")
-    ap.add_argument("--post", action="store_true", help="act on the findings: message the coordinator, file to-dos, keep the sent record")
+    ap.add_argument("--post", action="store_true", help="act on the findings: message the coordinator, keep the sent record")
     ap.add_argument("--dry-run", action="store_true", help="with --post: print what it would send, change nothing")
     ap.add_argument("--baseline", action="store_true",
                     help="record every finding there is now as already sent (and reminded), sending nothing: once, at the start")
@@ -984,8 +975,8 @@ def main(argv=None):
         print(json.dumps(d, indent=1, default=str))
     else:
         # One line for the server's log; the errors, if any, after it.
-        print("steward pass: %d findings, %d new sent, %d reminders, %d to-dos filed%s%s%s" % (
-            len(p.findings), s["new"], s["reminders"], len(s["todos"]),
+        print("steward pass: %d findings, %d new sent, %d reminders%s%s%s" % (
+            len(p.findings), s["new"], s["reminders"],
             " (dry run)" if a.dry_run else "", "; %d checks failed" % len(p.errors) if p.errors else "",
             "; %d sends failed" % len(s["errors"]) if s["errors"] else ""))
         for e in p.errors + s["errors"]:

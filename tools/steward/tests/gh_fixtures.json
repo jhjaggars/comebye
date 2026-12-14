@@ -11,6 +11,9 @@
     {"number": 14, "title": "Too young", "url": "https://github.com/OWNER/REPO/pull/14", "author": {"login": "me"},
      "isDraft": false, "createdAt": "-0.2h", "headRefName": "feat/fourteen", "reviewDecision": "",
      "statusCheckRollup": [{"name": "test", "status": "IN_PROGRESS", "conclusion": ""}]},
+    {"number": 16, "title": "Green and nobody on it", "url": "https://github.com/OWNER/REPO/pull/16", "author": {"login": "someone"},
+     "isDraft": false, "createdAt": "-4h", "headRefName": "feat/sixteen", "reviewDecision": "",
+     "statusCheckRollup": [{"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}]},
     {"number": 15, "title": "A worker is on it", "url": "https://github.com/OWNER/REPO/pull/15", "author": {"login": "me"},
      "isDraft": false, "createdAt": "-2h", "headRefName": "feat/retry", "reviewDecision": "",
      "statusCheckRollup": [{"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}]}

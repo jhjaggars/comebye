@@ -6,7 +6,6 @@
   "remind_after_hours": 24,
   "max_reminders": 1,
   "forget_after_hours": 72,
-  "max_todos_per_pass": 3,
   "never_flag": ["t0123456789", "OWNER/REPO#12"],
   "prs": [
     {"repo": "OWNER/REPO"},

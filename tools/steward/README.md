@@ -4,7 +4,9 @@ The steward keeps work from stalling. It looks for PRs nobody is landing, plans
 with an approved slice and no worker, standing loops that stopped, prompts stuck
 in the queue, failed handoffs, to-dos the user answered that nobody acted on,
 maintainer comments with no reply, and hosts that are down for no good reason.
-It tells the coordinator, and it files a to-do only when the user has to decide.
+It tells the coordinator, and only the coordinator: it never files a to-do
+itself. What only the user can decide goes to the coordinator marked as such,
+and the coordinator handles it or turns it into a real decision for the user.
 
 It is a script with rules, not a model. `pass.py` gathers, applies the rules in
 its config, and with `--post` acts on what it found. Until #144 an agent ran it
@@ -27,28 +29,34 @@ checkout, `comebye api run tools/steward/pass.py ...` runs the checkout's copy.
 
 Each finding is tagged:
 
-- **user**: a PR that is open with red CI, or with no worker on it. The user
-  decides what happens to it, so `--post` files a to-do (`--kind action`, with
-  the PR's link), at most `max_todos_per_pass` a pass. The rest wait for the
-  next pass. This is where the old brief filed to-dos.
+- **user**: a PR that is open with red CI, or with no worker on it. Only the
+  user can decide what happens to it, but the steward does not ask them: a
+  bare fact in a to-do reads as information, not a decision. `--post` puts it
+  in the coordinator's message under **Needs a decision (yours to ask the
+  user)**, with the PR's link, its CI and its author. The coordinator handles
+  it, or asks the user one question with the options.
 - **coord**: everything the coordinator can act on: start the next slice, close
-  a finished issue, nudge or relay, retry a handoff. `--post` sends all new ones
-  in **one** message, queued for the config's `coordinator`
-  (`comebye prompt NAME - --queue`), so the hub's typing guard holds and
-  nothing interrupts the user's typing.
+  a finished issue, nudge or relay, retry a handoff.
+
 - **info**: printed, never sent (a host without a probe, such as a laptop that
   sleeps).
+
+`--post` sends all new findings of both kinds in **one** message, queued for
+the config's `coordinator` (`comebye prompt NAME - --queue`), so the hub's
+typing guard holds and nothing interrupts the user's typing. It files no
+to-dos.
 
 A finding is skipped when it is under `min_age_hours` old, when a to-do
 already covers it, or when it names an id in `never_flag`. A to-do covers a
 finding when it is open, or closed less than a week ago, and names the
 finding's ref or URL. A finding for the user that a to-do covers is also
 recorded as handled in the sent record. So once that to-do is more than a week
-closed, the finding is not filed again.
+closed, the finding is not sent again.
 
 **The sent record** (`sent`, `steward-sent.json` next to the config by default)
 keeps each finding's key, when it was first seen and sent, how it was sent (the
-queued prompt's or the to-do's id), and its reminders. A finding goes out once.
+queued prompt's id; a to-do's id for one filed before the steward stopped
+filing them), and its reminders. A finding goes out once.
 If it is still there `remind_after_hours` later, it goes out once more as a
 reminder (`max_reminders`). After that it is not sent again. A finding that has
 been gone for `forget_after_hours` is forgotten, and if it comes back it is new.
@@ -64,13 +72,19 @@ The message is plain and standalone, with full URLs:
 ```
 Steward check, 2026-11-28 15:13 UTC. This is a rule-based check (tools/steward/pass.py), not a model: check each item before you act on it. Each item is sent once, with one reminder later if it is still true.
 
+Needs a decision (yours to ask the user):
+
+1. PR OWNER/REPO#150 "Faster pass" is open with red CI (3h old)
+   by someone, opened 11-28 12:10Z (3h ago); CI red (test); ready; review none yet; worker: none
+   https://github.com/OWNER/REPO/pull/150
+
 New:
 
-1. OWNER/REPO#143 Fewer loops: 5/8 slices ticked; the next unticked slice has no worker running
+2. OWNER/REPO#143 Fewer loops: 5/8 slices ticked; the next unticked slice has no worker running
    next unticked: **6. One release loop.** ...; workers naming the issue: none; body says: ...
    https://github.com/OWNER/REPO/issues/143
 
-Nothing needs a reply. File a to-do for the user only for what they must decide.
+Nothing needs a reply. For each item that needs a decision, handle it yourself if you can, or ask the user one question with the options. File a to-do for the user only for what they must decide.
 ```
 
 ## The checks
@@ -166,7 +180,6 @@ Every key is optional except `coordinator`, which `--post` needs. `pass.py`'s
 | `sent` | The sent record. A relative path is taken from the config's directory |
 | `remind_after_hours`, `max_reminders` | One reminder, 24 hours after a finding was sent |
 | `forget_after_hours` | When a gone finding is forgotten (72 hours) |
-| `max_todos_per_pass` | The to-do cap (3) |
 | `inflight_hours` | How long a plan's reported, unlanded worker keeps its slice in flight (24) |
 | `never_flag` | Ids or refs never to flag: a to-do id, `OWNER/REPO#12`, a handoff id. Each matches as a whole ref, so `#14` does not match `#143` |
 | `host_probes`, `host_idle` | A read-only command per host, and a regex: output that matches it is an idle stop |
@@ -183,8 +196,11 @@ A steward message lists findings from fixed rules. For each one:
   or the config (`never_flag`, `host_idle`), not just the one case.
 - **Act on what is yours:** start the next slice, close a finished issue,
   relay an answer, nudge or retry a worker.
-- **File the user a to-do only for what they must decide.** The steward
-  already filed one for each PR that needs the user.
+- **Triage what needs a decision.** The steward files no to-dos. A PR under
+  "Needs a decision" is one only the user can settle (land, fix, close or
+  leave it). Settle it yourself when you can (a worker can fix red CI), or
+  file the user one decision to-do with the options and your recommendation.
+  Never pass the bare fact on.
 - **Don't reply to the steward.** Nothing reads replies. A finding you settle
   leaves the next pass by itself. One you decide to leave gets one reminder.
   To stop even that, add its id to `never_flag`.
@@ -195,5 +211,6 @@ A steward message lists findings from fixed rules. For each one:
 `tests/fake_gh.py` and its fixtures, from `internal/cli/steward_e2e_test.go`
 (`go test -run TestStewardPassAgainstAHub ./internal/cli/`). That test then
 runs the built binary's `comebye steward pass --post` against the hub, and
-checks the one queued message, the to-do and the sent record. The server
+checks the one queued message (with the PRs that need a decision in it), that
+no to-do was filed, and the sent record. The server
 stage's own tests are in `internal/server/steward_test.go`.

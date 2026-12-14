@@ -128,8 +128,9 @@ func TestStewardPassAgainstAHub(t *testing.T) {
 	}
 
 	// As the server runs it: the built-in copy, --post. One queued message to
-	// the coordinator, a to-do for the PR only the user can decide, and the
-	// sent record next to the config; the next pass sends nothing.
+	// the coordinator, with the PRs only the user can decide under their own
+	// heading and no to-do filed, and the sent record next to the config; the
+	// next pass sends nothing.
 	b, _ = json.Marshal(map[string]any{
 		"coordinator":     "needs-input",
 		"prs":             []any{map[string]any{"repo": "OWNER/REPO"}},
@@ -154,12 +155,17 @@ func TestStewardPassAgainstAHub(t *testing.T) {
 		}
 		return mine
 	}
+	todos := func() string {
+		_, out, _ := h.cli(dir, "", env, "todo", "list", "--json", "--fields", "all", "--full")
+		return out
+	}
+	todosBefore := todos()
 	code, out, errs = h.cli("", "", env, "steward", "pass", "--config", cfg, "--post", "--dry-run")
-	if code != 0 || !strings.Contains(out, "would send to needs-input:") || !strings.Contains(out, "would file: comebye todo add") || len(queued()) != 0 {
+	if code != 0 || !strings.Contains(out, "would send to needs-input:") || strings.Contains(out, "would file") || len(queued()) != 0 {
 		t.Fatalf("--dry-run: exit %d, %d queued\n%s%s", code, len(queued()), out, errs)
 	}
 	code, out, errs = h.cli("", "", env, "steward", "pass", "--config", cfg, "--post")
-	if code != 0 || !strings.Contains(out, "1 to-dos filed") {
+	if code != 0 || !strings.Contains(out, "new sent") || strings.Contains(out, "to-dos filed") {
 		t.Fatalf("steward pass --post: exit %d\n%s%s", code, out, errs)
 	}
 	t.Logf("steward pass --post: %s", out)
@@ -172,26 +178,32 @@ func TestStewardPassAgainstAHub(t *testing.T) {
 	for _, want := range []string{
 		"not a model", "New:", "OWNER/REPO#42 Approved, one due: 1/2 slices ticked", "https://github.com/OWNER/REPO/issues/42",
 		"OWNER/REPO#40 All done: every slice is ticked", "https://github.com/ORG/UP/pull/5", "ghost-worker is gone",
+		"Needs a decision (yours to ask the user):",
+		"OWNER/REPO#13 \"Red and nobody on it\" is open with red CI", "https://github.com/OWNER/REPO/pull/13", "CI red (test)", "by me,",
+		"OWNER/REPO#16 \"Green and nobody on it\" is open", "https://github.com/OWNER/REPO/pull/16", "by someone,", "CI green",
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("the message has no %q:\n%s", want, msg)
 		}
 	}
-	for _, gone := range []string{"t0000000005", "OWNER/REPO#13", "OWNER/REPO#47"} { // never flagged; a to-do instead; a shepherd's
+	if d, n := strings.Index(msg, "Needs a decision"), strings.Index(msg, "New:"); d < 0 || n < d || strings.Index(msg, "OWNER/REPO#13") > n {
+		t.Errorf("the PRs needing a decision are not under their own heading, before New:\n%s", msg)
+	}
+	for _, gone := range []string{"t0000000005", "OWNER/REPO#47"} { // never flagged; a shepherd's
 		if strings.Contains(msg, gone) {
 			t.Errorf("the message has %q:\n%s", gone, msg)
 		}
 	}
-	_, out, _ = h.cli(dir, "", env, "todo", "list", "--json", "--fields", "all", "--full")
-	if !strings.Contains(out, "Steward: PR OWNER/REPO#13 \\\"Red and nobody on it\\\" is open with red CI") || !strings.Contains(out, "Filed by the steward") {
-		t.Errorf("no to-do for #13:\n%s", out)
+	// No to-do: the steward never files one, the coordinator asks the user.
+	if after := todos(); after != todosBefore || strings.Contains(after, "Steward:") {
+		t.Errorf("the steward filed a to-do:\n%s", after)
 	}
 	sentb, err := os.ReadFile(filepath.Join(bin, "steward-sent.json"))
 	if err != nil || !strings.Contains(string(sentb), `"plans:OWNER/REPO#40:ticked"`) || !strings.Contains(string(sentb), `"via": "q`) {
 		t.Errorf("sent record: %v\n%s", err, sentb)
 	}
 	code, out, errs = h.cli("", "", env, "steward", "pass", "--config", cfg, "--post")
-	if code != 0 || !strings.Contains(out, "0 new sent, 0 reminders, 0 to-dos filed") || len(queued()) != 1 {
+	if code != 0 || !strings.Contains(out, "0 new sent, 0 reminders") || len(queued()) != 1 {
 		t.Errorf("the second pass: exit %d, %d queued\n%s%s", code, len(queued()), out, errs)
 	}
 	// Read-only: gh was asked only to list and view.
