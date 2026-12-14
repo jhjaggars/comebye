@@ -286,7 +286,10 @@ try {
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error("page scrolls sideways");
       await shot("chip-detail");
       await page.locator("#d-usage a.us-chip").click();
+      // A chart is no sign the drill has loaded: the screen draws what it already holds (the view opened before, All
+      // projects) at once, and the handoff's name reaches the crumbs only with the drill's own load. Wait for that.
       await page.waitForSelector("#us-chart svg");
+      await page.waitForFunction(() => /usage-collector/.test(document.querySelector(".us-crumbs")?.innerText || ""), null, { timeout: 8000 }).catch(() => {});
       const crumbs = await page.locator(".us-crumbs").innerText();
       if (!crumbs.includes("comebye") || !crumbs.includes("usage-collector")) throw new Error("crumbs " + crumbs);
       const val = (await page.locator(".us-rows .us-row .val").first().innerText()).split(/\s/)[0];

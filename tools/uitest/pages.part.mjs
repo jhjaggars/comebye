@@ -940,7 +940,19 @@ await check("phone: a long page scrolls to its end and the back arrow clears the
   // every control of the bar is under the status bar's inset, not behind it, and the page fills the rest
   if (g.backTop < inset - 0.5) throw new Error("the back arrow is behind the notch: " + JSON.stringify(g));
   if (g.frameTop < inset + 40 || g.frameBottom > g.vh + 0.5) throw new Error("page frame " + JSON.stringify(g));
-  await m.screenshot({ path: `${out}/pages-long-390-top.png` });
+  // No screenshot here, before the swipes: right after one, Chrome often sends touches over this cross-origin frame to the
+  // document behind it for a few seconds (the frame stays at its top while the swipes scroll the agent list), on Playwright
+  // 1.49 and 1.66 alike, and once on CI for longer than all the swipes below. The top is shot after the scrolling instead.
+  // And before swiping, a touch is seen to reach the page itself (a tap the page counts), not the app behind it.
+  await f.evaluate(() => { window.__touches = 0; addEventListener("touchstart", () => { window.__touches++; }, { passive: true, capture: true }); });
+  const reached = Date.now() + 15000;
+  for (;;) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y: 700, id: 1 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    if (await f.evaluate(() => window.__touches > 0).catch(() => false)) break;
+    if (Date.now() > reached) throw new Error("no touch reached the page in 15 s (the browser sent them to the app behind it)");
+    await m.waitForTimeout(100);
+  }
   // real touch swipes (finger moving up) over the page until its end
   const swipe = async () => {
     const pt = (y) => [{ x: 200, y, id: 1 }];
@@ -951,7 +963,10 @@ await check("phone: a long page scrolls to its end and the back arrow clears the
   };
   const atEnd = () => f.evaluate(() => Math.ceil(scrollY + innerHeight) >= document.documentElement.scrollHeight - 2).catch(() => false);
   for (let i = 0; i < 120 && !(await atEnd()); i++) await swipe();
-  if (!(await atEnd())) throw new Error("touch scrolling never reached the end of the page");
+  if (!(await atEnd())) {
+    const at = await f.evaluate(() => ({ scrollY: Math.round(scrollY), height: document.documentElement.scrollHeight, inner: innerHeight })).catch((e) => String(e.message).split("\n")[0]);
+    throw new Error("touch scrolling never reached the end of the page: page " + JSON.stringify(at) + ", app behind it scrollY " + (await m.evaluate(() => Math.round(scrollY))));
+  }
   const top = g;
   g = await geo();
   // The bar, the back arrow and the frame sit where they sat before the scrolling. The window's own scrollY is not asserted:
@@ -961,6 +976,9 @@ await check("phone: a long page scrolls to its end and the back arrow clears the
   for (const k of ["barTop", "backTop", "backBottom", "frameTop", "frameBottom"]) if (Math.abs(g[k] - top[k]) > 0.5) throw new Error(`after scrolling the bar moved (${k}): before ${JSON.stringify(top)}, after ${JSON.stringify(g)}`);
   if (g.backTop < inset - 0.5) throw new Error("after scrolling the back arrow is behind the notch: " + JSON.stringify(g));
   await m.screenshot({ path: `${out}/pages-long-390-end.png` });
+  await f.evaluate(() => scrollTo(0, 0));
+  await settle(m);
+  await m.screenshot({ path: `${out}/pages-long-390-top.png` });
   // comment strip with its note editor and a tray of two comments, on a short screen (the keyboard up): the page keeps room and still scrolls
   const sel = (t) => f.evaluate((t) => { const r = document.createRange(); const p = [...document.querySelectorAll("p")].find((x) => x.textContent.includes(t)); r.selectNodeContents(p); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }, t);
   for (const n of [3, 4]) {
