@@ -3031,8 +3031,10 @@ async function loadLedger() {
   if (ledger.inflight) return afterInflight(ledger, loadLedger);
   ledger.inflight = true;
   try {
+    const reps = todoRepSig();
     setLedger(await api("/api/ledger"));
     srcOk(ledgerSrc);
+    if (todoRepSig() !== reps) renderTodos(); // a report a to-do links to arrived or changed: its "Full report" shows it
     if (!arch.data && !arch.err) loadArchived(); // the board footer and Recently closed need it
     if (Date.now() - todos.loadedAt > 8000) loadTodos();
     loadUsageChips();
@@ -4361,7 +4363,7 @@ function renderSplit(force) {
   }
   const side = $("rs-side");
   const typing = side.contains(document.activeElement) && /^(TEXTAREA|INPUT)$/.test(document.activeElement.tagName);
-  const sig = JSON.stringify([t, todos.rv.get(t.id), todos.rvBusy.has(t.id), todoDraft(t.id), todos.pend.busy(t.id), [...(todos.setBusy.has(t.id) ? [1] : [])], todos.setStep.get(t.id), [...todos.setOther], pgsScheme(), rs.tab]);
+  const sig = JSON.stringify([t, todos.rv.get(t.id), todos.rvBusy.has(t.id), todoDraft(t.id), todos.pend.busy(t.id), [...(todos.setBusy.has(t.id) ? [1] : [])], todos.setStep.get(t.id), [...todos.setOther], pgsScheme(), rs.tab, todoRepSig()]);
   if (first || force === true || (sig !== rs.sig && !typing)) {
     rs.sig = sig;
     todoPaint(side, todoItemHtml(t, "rs", true));
@@ -4891,6 +4893,18 @@ function todoPaint(el, html) {
   }
 }
 
+// todoRepSig: the reports in the ledger that to-dos link to (by handoff), and their versions. It is part of what
+// renderTodos and the split view compare before drawing, and a ledger read that changes it draws To do again: an
+// item drawn before its handoff's report was read would otherwise keep showing its "Full report" link as a second
+// "Transcript".
+function todoRepSig() {
+  const ids = new Set();
+  for (const t of todos.items || []) for (const l of t.links || []) if (l && l.handoff && !l.url) ids.add(l.handoff);
+  if (!ids.size) return "";
+  return (ledger.entries || []).filter((e) => e && ids.has(e.id) && e.final_report)
+    .map((e) => [e.id, e.report_seq, e.report_at, e.final_report.length, e.last_pass_report_at].join("|")).sort().join(",");
+}
+
 function renderTodos(force) {
   const main = $("todo"), page = $("pt-body");
   const moved = todoFollowRefresh();
@@ -4911,7 +4925,7 @@ function renderTodos(force) {
   } else if (!show && main) { main.innerHTML = ""; delete main.dataset.sig; }
   const folded = lsGet(TODO_FOLDED_KEY) === "1";
   const sig = JSON.stringify([folded, srcStale(todosSrc), todos.openId, todos.ansOpen, todos.pend.busyKeys(), [...todos.drafts.keys()], [...gu].map(([k, v]) => [k, v.st, v.msg, apBusy.has(k)]), [...apBusy],
-    todos.items.map((t) => [t.id, t.state, t.updated_at, t.question, t.approval && t.approval.state, t.approval && t.approval.id, t.review && t.review.stale, t.review && t.review.route && t.review.route.state, t.page && (t.page.thumbs || []).length]), [...todos.rv], [...todos.rvBusy], pgsScheme(), rls.loadedAt]);
+    todos.items.map((t) => [t.id, t.state, t.updated_at, t.question, t.approval && t.approval.state, t.approval && t.approval.id, t.review && t.review.stale, t.review && t.review.route && t.review.route.state, t.page && (t.page.thumbs || []).length]), [...todos.rv], [...todos.rvBusy], pgsScheme(), rls.loadedAt, todoRepSig()]);
   // The age moves between renders; a typed answer must not be lost to one.
   const typing = (el) => el && ((el.contains(document.activeElement) && (document.activeElement.classList.contains("td-text") || document.activeElement.classList.contains("ds-text"))) || [...el.querySelectorAll(".ap-pass")].some((p) => p.value));
   if (show && main && (again || (main.dataset.sig !== sig && !typing(main)))) {

@@ -178,9 +178,11 @@ for (const dark of [false, true]) {
       await page.goto(base + (phone ? "/" : "/#/todo"), { waitUntil: "load" });
       await page.waitForSelector(L, { state: "attached" });
       // A stand-in handoff with a report, in the page only; kept across a read of the hub's own ledger (a changed{ledger}).
-      // Put in before the item is filed: the app renders a new item as soon as the hub says the list changed, and an item
-      // rendered before the report is known shows its report link as the transcript, and nothing renders it again.
-      await page.evaluate(() => {
+      // Put in before the item is filed, so the item is drawn with its report known. And only once no ledger read is on the
+      // wire: loadLedger runs setLedger(await api(...)), which takes the setLedger of before the wait, so a read the page
+      // started at load and the hub answers after this would put the hub's ledger back without the report (seen on CI).
+      await page.evaluate(async () => {
+        for (let i = 0; i < 200 && (ledger.on !== true || ledger.inflight); i++) await new Promise((r) => setTimeout(r, 25));
         const add = () => { if (!(ledger.entries || []).some((e) => e.id === "hfb35bacd8016")) (ledger.entries = ledger.entries || []).push({ id: "hfb35bacd8016", final_report: "## Summary\nMockup is the Page. REPORT-BODY-MARK" }); };
         add();
         if (!window.__keepRep) { window.__keepRep = true; const setLedger0 = setLedger; window.setLedger = (d) => { setLedger0(d); add(); }; }
@@ -195,6 +197,7 @@ for (const dark of [false, true]) {
       const it = `${L} .td-item[data-id="${id}"]`;
       await check(`${tag} ${w}: links read Page first, "Full report" has no duplicated handoff, the report opens in place`, async () => {
         const links = phone ? `${it} .td-links a` : `${it} .td-dlinks a`;
+        await page.waitForFunction((sel) => [...document.querySelectorAll(sel)].some((a) => a.innerText === "Full report"), links, { timeout: 5000 }).catch(() => {});
         const txt = await page.locator(links).allInnerTexts();
         eq(txt, ["Page: Review to-do UX", "Full report", "Transcript"], "link labels");
         if ((await page.locator(it).innerText()).includes("(handoff")) throw new Error("a link still says (handoff …)");
