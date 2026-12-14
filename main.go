@@ -454,6 +454,9 @@ func serverMain(args []string, bare bool) {
 			log.Fatalf("archive: %v", err)
 		}
 		log.Printf("archive: final transcript copies go to %s", *archiveDir+*archiveS3)
+		if w := acfg.RecipientWarning(); w != "" {
+			log.Printf("archive: warning: %s", w)
+		}
 	}
 	if err := releaseFlagError(*noAuth, *releaseRepo, *releaseHost, *releaseUp, *releaseSim, *addr, !*ledgerOn, strings.TrimSpace(*hubURL) != ""); err != nil {
 		log.Fatal(err)

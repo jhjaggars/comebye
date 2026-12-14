@@ -25,6 +25,18 @@ func pqIdentity(t *testing.T) (identity, recipient string) {
 	return id.String(), id.Recipient().String()
 }
 
+// classicIdentity returns a new classic X25519 identity and its recipient:
+// keygen no longer makes them, but existing stores and their keys must keep
+// working.
+func classicIdentity(t *testing.T) (identity, recipient string) {
+	t.Helper()
+	id, err := age.GenerateX25519Identity() //nolint:staticcheck // old keys must keep working
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id.String(), id.Recipient().String()
+}
+
 // stanzaTypes reads a sealed segment's age header (after the 5-byte segment
 // prefix) and returns its stanza types.
 func stanzaTypes(t *testing.T, seg []byte) []string {
@@ -57,14 +69,80 @@ func sshEd25519Key(t *testing.T) string {
 	return "ssh-ed25519 " + base64.StdEncoding.EncodeToString(wire)
 }
 
-// The default key stays classic in this slice: nothing changes for new keys.
-func TestGenerateIdentityStaysClassic(t *testing.T) {
+// New keys are post-quantum: they parse as hybrid keys, and seal and open.
+func TestGenerateIdentityIsPostQuantum(t *testing.T) {
 	ident, rcpt, err := GenerateIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(rcpt, "age1") || strings.HasPrefix(rcpt, "age1pq1") || !strings.HasPrefix(ident, "AGE-SECRET-KEY-1") {
-		t.Fatalf("keygen default changed: %s %s", ident[:20], rcpt[:12])
+	if !strings.HasPrefix(rcpt, "age1pq1") || !strings.HasPrefix(ident, "AGE-SECRET-KEY-PQ-1") {
+		t.Fatalf("keygen did not make a post-quantum key: %s %s", ident[:22], rcpt[:12])
+	}
+	if _, err := age.ParseHybridRecipient(rcpt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := age.ParseHybridIdentity(ident); err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewSealer(rcpt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := NewOpener(ident)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seg, err := s.Seal([]byte("hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := o.Open(seg); err != nil || string(got) != "hello" {
+		t.Fatalf("%q %v", got, err)
+	}
+	if d, err := RecipientsOf(ident); err != nil || d != rcpt {
+		t.Fatalf("derived %v", err)
+	}
+}
+
+// The classic-recipient warning: for X25519 and SSH recipients, not for
+// post-quantum ones, nor for a store in mode none or a config with nothing to
+// judge.
+func TestClassicWarning(t *testing.T) {
+	cID, cRcpt := classicIdentity(t)
+	pID, pRcpt := pqIdentity(t)
+	sshKey := sshEd25519Key(t)
+	d := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(d, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for _, tc := range []struct {
+		name string
+		cfg  Config
+		want string
+	}{
+		{"x25519", Config{Encryption: ModeAge, Recipient: cRcpt}, "a classic recipient"},
+		{"ssh", Config{Encryption: ModeAge, Recipient: sshKey}, "a classic recipient"},
+		{"two classic", Config{Encryption: ModeAge, Recipient: cRcpt + "," + sshKey}, "2 classic recipients"},
+		{"classic identity only", Config{Encryption: ModeAge, Identity: write("c.key", cID+"\n")}, "a classic recipient"},
+		{"pq", Config{Encryption: ModeAge, Recipient: pRcpt}, ""},
+		{"pq file", Config{Encryption: ModeAge, Recipient: write("r.pub", pRcpt+"\n")}, ""},
+		{"pq identity only", Config{Encryption: ModeAge, Identity: write("p.key", pID+"\n")}, ""},
+		{"combined identity, pq recipient", Config{Encryption: ModeAge, Identity: write("b.key", cID+"\n"+pID+"\n"), Recipient: pRcpt}, ""},
+		{"none", Config{Encryption: ModeNone}, ""},
+		{"no keys", Config{Encryption: ModeAge}, ""},
+		{"bad recipient", Config{Encryption: ModeAge, Recipient: "age1bogus"}, ""},
+	} {
+		got := tc.cfg.RecipientWarning()
+		if tc.want == "" && got != "" || tc.want != "" && !strings.Contains(got, tc.want) {
+			t.Errorf("%s: warning %q, want %q", tc.name, got, tc.want)
+		}
+		if got != "" && !strings.Contains(got, "post-quantum") {
+			t.Errorf("%s: warning does not say what to do: %q", tc.name, got)
+		}
 	}
 }
 
@@ -136,7 +214,7 @@ func TestRecipientsOfPostQuantumIdentity(t *testing.T) {
 
 func TestMixedRecipientListRefused(t *testing.T) {
 	_, pq := pqIdentity(t)
-	_, classic, _ := GenerateIdentity()
+	_, classic := classicIdentity(t)
 	sshKey := sshEd25519Key(t)
 	for name, spec := range map[string]string{"x25519": pq + "," + classic, "ssh": sshKey + "\n" + pq} {
 		_, err := ParseRecipients(spec)

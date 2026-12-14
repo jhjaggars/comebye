@@ -31,10 +31,9 @@ type rig struct {
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	d := t.TempDir()
-	ident, rcpt, err := GenerateIdentity()
-	if err != nil {
-		t.Fatal(err)
-	}
+	// A classic X25519 key: stores sealed before keys were post-quantum
+	// must keep working (TestGenerateIdentityIsPostQuantum covers new keys).
+	ident, rcpt := classicIdentity(t)
 	s, err := NewSealer(rcpt)
 	if err != nil {
 		t.Fatal(err)
@@ -505,7 +504,7 @@ func TestMultipleRecipientsAndRewrap(t *testing.T) {
 	oldKeys, _ := r.a.B.List("v1/lab/claude/")
 
 	// Identity B joins later: the recipient list becomes A+B for new segments.
-	idB, rcptB, _ := GenerateIdentity()
+	idB, rcptB := classicIdentity(t) // listed next to the rig's classic key
 	opB, _ := NewOpener(idB)
 	rcptA, _ := RecipientsOf(r.identity)
 	both, err := NewSealer(rcptA + "," + rcptB)

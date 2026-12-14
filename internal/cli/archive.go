@@ -36,7 +36,7 @@ func archiveFlags(e *Env, fs *flag.FlagSet) *archive.Config {
 	fs.StringVar(&c.S3Region, "s3-region", env("COMEBYE_ARCHIVE_S3_REGION"), "S3 region (default garage; COMEBYE_ARCHIVE_S3_REGION)")
 	fs.BoolVar(&c.AdoptHost, "adopt-host", false, "write under a host name another machine claimed in the bucket")
 	c.S3Plaintext = env("COMEBYE_ARCHIVE_S3_PLAINTEXT")
-	fs.StringVar(&c.Recipient, "recipient", env("COMEBYE_ARCHIVE_RECIPIENT"), "recipients: age1... and/or ssh-... keys (comma separated), or a file of them (COMEBYE_ARCHIVE_RECIPIENT)")
+	fs.StringVar(&c.Recipient, "recipient", env("COMEBYE_ARCHIVE_RECIPIENT"), "recipients: post-quantum age1pq1... keys, or classic age1... and/or ssh-... keys (comma separated), or a file of them (COMEBYE_ARCHIVE_RECIPIENT)")
 	fs.StringVar(&c.Identity, "identity", env("COMEBYE_ARCHIVE_IDENTITY"), "age identity file, needed to read the archive back (COMEBYE_ARCHIVE_IDENTITY)")
 	fs.StringVar(&c.ClaudeDir, "claude-dir", env("COMEBYE_ARCHIVE_CLAUDE_DIR"), "Claude Code projects dir (default ~/.claude/projects)")
 	fs.StringVar(&c.PiDir, "pi-dir", env("COMEBYE_ARCHIVE_PI_DIR"), "pi sessions dir (default ~/.pi/agent/sessions)")
@@ -73,7 +73,7 @@ func (o *archiveOpts) bind(e *Env, fs *flag.FlagSet) {
 	fs.BoolVar(&o.yes, "yes", false, "delete: really delete (without it, only say what would be deleted)")
 	fs.StringVar(&o.by, "by", "", "summary: who wrote the summary")
 	fs.StringVar(&o.toDir, "to-dir", "", "rewrap: a new, empty archive directory to write the re-encrypted copy to (required)")
-	fs.StringVar(&o.toRcpt, "to-recipient", "", "rewrap: the new recipients: age1... and/or ssh-... keys, or a file of them (with --to-encryption age)")
+	fs.StringVar(&o.toRcpt, "to-recipient", "", "rewrap: the new recipients: age1pq1... keys, or age1... and/or ssh-... keys, or a file of them (with --to-encryption age)")
 	fs.StringVar(&o.toEnc, "to-encryption", "age", "rewrap: the new archive's mode")
 }
 
@@ -95,7 +95,7 @@ var archiveSpec = &cmdSpec{
 		`comebye archive index --all-hosts --if-changed`,
 	},
 	verbs: []verbSpec{
-		{name: "keygen", args: "--out DIR", summary: "make an age identity and its recipient; keep the identity off the archiving host", flags: []string{"out"},
+		{name: "keygen", args: "--out DIR", summary: "make a post-quantum age identity and its recipient; keep the identity off the archiving host", flags: []string{"out"},
 			examples: []string{`comebye archive keygen --out ~/archive-key`}},
 		{name: "run", summary: "copy new session bytes into the archive", flags: []string{"final"},
 			examples: []string{`comebye archive run`, `comebye archive run --final`}},
@@ -141,16 +141,16 @@ func cmdArchive(e *Env, args []string) error {
 			return err
 		}
 		idf, pubf := filepath.Join(*out, "identity.key"), filepath.Join(*out, "recipient.pub")
-		if err := writeNew(idf, "# comebye archive identity (age format; works with the age CLI). Whoever holds this can read the archive: keep it off the archiving host.\n# created: "+time.Now().UTC().Format(time.RFC3339)+"\n# public key: "+rcpt+"\n"+ident+"\n", 0o600); err != nil {
+		if err := writeNew(idf, "# comebye archive identity (post-quantum age key, ML-KEM-768 + X25519; works with the age CLI 1.3 or later). Whoever holds this can read the archive: keep it off the archiving host.\n# created: "+time.Now().UTC().Format(time.RFC3339)+"\n# public key: "+rcpt+"\n"+ident+"\n", 0o600); err != nil {
 			return err
 		}
 		if err := writeNew(pubf, rcpt+"\n", 0o644); err != nil {
 			return err
 		}
 		if *asJSON {
-			return jsonOut(e, map[string]string{"identity": idf, "recipient_file": pubf, "recipient": rcpt})
+			return jsonOut(e, map[string]any{"identity": idf, "recipient_file": pubf, "recipient": rcpt, "post_quantum": true})
 		}
-		fmt.Fprintf(e.Stdout, "identity (secret): %s\nrecipient (public): %s\n%s\n", idf, pubf, rcpt)
+		fmt.Fprintf(e.Stdout, "post-quantum identity (secret): %s\nrecipient (public): %s\n%s\n", idf, pubf, rcpt)
 		return nil
 	}
 	open := cfg.Open
@@ -163,6 +163,17 @@ func cmdArchive(e *Env, args []string) error {
 	a, err := open()
 	if err != nil {
 		return err
+	}
+	// A classic recipient is still accepted, with a note once per run: on
+	// stderr here, and in verify's warnings (which verify prints itself).
+	// rewrap writes under its own --to-recipient and warns about that.
+	classic := cfg.RecipientWarning()
+	if classic != "" && sub != "verify" && sub != "rewrap" {
+		fmt.Fprintln(e.Stderr, "warning:", classic)
+	}
+	var classicWarns []string
+	if classic != "" {
+		classicWarns = []string{classic}
 	}
 	switch sub {
 	case "run":
@@ -208,10 +219,13 @@ func cmdArchive(e *Env, args []string) error {
 				return err
 			}
 			if *asJSON {
-				if jerr := jsonOut(e, map[string]any{"result": c, "seconds": time.Since(t0).Seconds(), "mode": a.S.Mode()}); jerr != nil {
+				if jerr := jsonOut(e, map[string]any{"result": c, "seconds": time.Since(t0).Seconds(), "mode": a.S.Mode(), "warnings": append([]string{}, classicWarns...)}); jerr != nil {
 					return jerr
 				}
 			} else {
+				for _, w := range classicWarns {
+					fmt.Fprintln(e.Stderr, "warning:", w)
+				}
 				fmt.Fprintf(e.Stdout, "%d hosts %v: %d streams, %d segments, %s raw; %d bad, %d gaps, %d overlaps, %d misnamed (%.1fs)\n",
 					len(c.Hosts), c.Hosts, c.Streams, c.Segments, human(c.Bytes), c.Bad, c.Gaps, c.Overlaps, c.Unnamed, time.Since(t0).Seconds())
 				for _, f := range c.Failures {
@@ -227,7 +241,7 @@ func cmdArchive(e *Env, args []string) error {
 		if err != nil {
 			return err
 		}
-		warns := archive.CheckPerms(a.Dir(), filepath.Dir(cfg.IndexPath()), cfg.IndexPath())
+		warns := append(archive.CheckPerms(a.Dir(), filepath.Dir(cfg.IndexPath()), cfg.IndexPath()), classicWarns...)
 		if *asJSON {
 			return jsonOut(e, map[string]any{"result": vr, "seconds": time.Since(t0).Seconds(), "mode": a.S.Mode(), "warnings": warns})
 		}
@@ -379,6 +393,11 @@ func cmdArchive(e *Env, args []string) error {
 			}
 			if ns, err = archive.NewSealer(*toRcpt); err != nil {
 				return err
+			}
+			if r, err := archive.ParseRecipients(*toRcpt); err == nil {
+				if w := archive.ClassicWarning(r); w != "" {
+					fmt.Fprintln(e.Stderr, "warning: the new archive:", w)
+				}
 			}
 		case archive.ModeNone:
 			if *toRcpt != "" {

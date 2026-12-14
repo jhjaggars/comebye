@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,8 +12,6 @@ import (
 	"time"
 
 	"filippo.io/age"
-
-	"github.com/jhjaggars/comebye/internal/archive"
 )
 
 // keygen, run, verify, index, recall and delete, end to end on fixture dirs.
@@ -48,6 +47,9 @@ func TestArchiveAndRecallCommands(t *testing.T) {
 		t.Fatal(out)
 	}
 	rcpt, _ := os.ReadFile(filepath.Join(d, "keys", "recipient.pub"))
+	if !strings.HasPrefix(string(rcpt), "age1pq1") {
+		t.Fatalf("keygen made a classic key: %.20s", rcpt)
+	}
 	os.Setenv("X", "")
 	runR := func(args ...string) (string, error) {
 		return run(append(args, "--recipient", strings.TrimSpace(string(rcpt)))...)
@@ -372,18 +374,22 @@ func TestArchivePostQuantumCommands(t *testing.T) {
 	idf, pubf := filepath.Join(d, "identity.key"), filepath.Join(d, "recipient.pub")
 	os.WriteFile(idf, []byte(id.String()+"\n"), 0o600)
 	os.WriteFile(pubf, []byte(id.Recipient().String()+"\n"), 0o644)
-	_, classic, _ := archive.GenerateIdentity()
+	cid, err := age.GenerateX25519Identity() //nolint:staticcheck // a classic key, as older stores have
+	if err != nil {
+		t.Fatal(err)
+	}
+	classic := cid.Recipient().String()
 	if _, e, err := run("archive", "run", "--recipient", id.Recipient().String()+","+classic); err == nil || !strings.Contains(e, "cannot encrypt to both") {
 		t.Fatalf("a mixed list must be refused: %v %s", err, e)
 	}
 	if _, err := os.Stat(filepath.Join(store, "v1")); err == nil {
 		t.Fatal("the refused run wrote segments")
 	}
-	if out, e, err := run("archive", "run", "--recipient", pubf); err != nil || !strings.Contains(out, "1 segments written") {
+	if out, e, err := run("archive", "run", "--recipient", pubf); err != nil || !strings.Contains(out, "1 segments written") || strings.Contains(e, "classic") {
 		t.Fatalf("%v %s %s", err, out, e)
 	}
 	// Reading commands: identity only, no recipient.
-	if out, e, err := run("archive", "verify", "--identity", idf); err != nil || !strings.Contains(out, "1 match their archive") {
+	if out, e, err := run("archive", "verify", "--identity", idf); err != nil || !strings.Contains(out, "1 match their archive") || strings.Contains(e, "classic") {
 		t.Fatalf("verify: %v %s %s", err, out, e)
 	}
 	if out, e, err := run("archive", "verify", "--no-source", "--identity", idf); err != nil || !strings.Contains(out, "0 bad") {
@@ -414,4 +420,123 @@ func TestArchivePostQuantumCommands(t *testing.T) {
 	if _, e, err := run("archive", "summary", sid[:8], "a note"); err == nil || !strings.Contains(e, "no recipients") {
 		t.Fatalf("summary without keys: %v %s", err, e)
 	}
+}
+
+// keygen makes a post-quantum key; a classic (X25519 or SSH) recipient is
+// still accepted, with a warning printed once per run on stderr and listed in
+// verify's warnings; old X25519 identities still read their segments.
+func TestArchiveClassicRecipientWarning(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("no sqlite3")
+	}
+	d := t.TempDir()
+	sid := "77777777-7777-4777-8777-777777777777"
+	sess := filepath.Join(d, "claude", "-proj", sid+".jsonl")
+	os.MkdirAll(filepath.Dir(sess), 0o755)
+	os.WriteFile(sess, []byte(`{"type":"user","sessionId":"`+sid+`","cwd":"/w/proj","gitBranch":"main","timestamp":"2026-10-07T08:00:00Z","message":{"role":"user","content":"classic marmot"}}`+"\n"), 0o644)
+	os.Chtimes(sess, mtime(), mtime())
+	store := filepath.Join(d, "store")
+	run := func(args ...string) (string, string, error) {
+		var out, errb bytes.Buffer
+		env := &Env{Stdout: &out, Stderr: &errb, Stdin: strings.NewReader(""), Getenv: func(k string) string { return "" }}
+		full := append(args[:2:2], append([]string{"--claude-dir", filepath.Join(d, "claude"), "--pi-dir", filepath.Join(d, "pi"), "--index", filepath.Join(d, "i", "idx.db"), "--host", "lab", "--dir", store, "--encryption", "age"}, args[2:]...)...)
+		if st := Run(full, env); st != 0 {
+			return out.String(), errb.String(), fmt.Errorf("exit %d", st)
+		}
+		return out.String(), errb.String(), nil
+	}
+	// keygen: a post-quantum pair, and its JSON says so.
+	out, e, err := run("archive", "keygen", "--out", filepath.Join(d, "pq"), "--json")
+	if err != nil {
+		t.Fatalf("%v %s", err, e)
+	}
+	var kg struct {
+		Recipient   string `json:"recipient"`
+		PostQuantum bool   `json:"post_quantum"`
+	}
+	if err := json.Unmarshal([]byte(out), &kg); err != nil || !kg.PostQuantum || !strings.HasPrefix(kg.Recipient, "age1pq1") {
+		t.Fatalf("keygen: %v %s", err, out)
+	}
+	if _, err := age.ParseHybridRecipient(kg.Recipient); err != nil {
+		t.Fatal(err)
+	}
+	idText, _ := os.ReadFile(filepath.Join(d, "pq", "identity.key"))
+	if !strings.Contains(string(idText), "AGE-SECRET-KEY-PQ-1") || !strings.Contains(string(idText), "post-quantum") {
+		t.Fatalf("identity file: %.200s", idText)
+	}
+
+	// An old X25519 key, as a store sealed before keygen changed has.
+	cid, err := age.GenerateX25519Identity() //nolint:staticcheck // old keys must keep working
+	if err != nil {
+		t.Fatal(err)
+	}
+	cidf := filepath.Join(d, "classic.key")
+	os.WriteFile(cidf, []byte(cid.String()+"\n"), 0o600)
+	classic := cid.Recipient().String()
+	once := func(what, stderr string) {
+		t.Helper()
+		if n := strings.Count(stderr, "not post-quantum"); n != 1 {
+			t.Fatalf("%s: the classic warning shows %d times, want once: %s", what, n, stderr)
+		}
+	}
+	out, e, err = run("archive", "run", "--recipient", classic)
+	if err != nil || !strings.Contains(out, "1 segments written") {
+		t.Fatalf("run: %v %s %s", err, out, e)
+	}
+	once("run", e)
+	// verify: the old identity still reads its segment; the warning is in its
+	// warnings, printed once.
+	out, e, err = run("archive", "verify", "--identity", cidf)
+	if err != nil || !strings.Contains(out, "1 match their archive") {
+		t.Fatalf("verify: %v %s %s", err, out, e)
+	}
+	once("verify", e)
+	out, e, err = run("archive", "verify", "--identity", cidf, "--recipient", classic, "--json")
+	if err != nil {
+		t.Fatalf("verify --json: %v %s", err, e)
+	}
+	var vj struct {
+		Warnings []string `json:"warnings"`
+	}
+	if err := json.Unmarshal([]byte(out), &vj); err != nil || len(vj.Warnings) != 1 || !strings.Contains(vj.Warnings[0], "classic recipient") {
+		t.Fatalf("verify --json warnings: %v %s", err, out)
+	}
+	if strings.Contains(e, "post-quantum") {
+		t.Fatalf("verify --json also printed the warning: %s", e)
+	}
+	out, e, err = run("archive", "verify", "--no-source", "--identity", cidf, "--json")
+	if err != nil || json.Unmarshal([]byte(out), &vj) != nil || len(vj.Warnings) != 1 {
+		t.Fatalf("verify --no-source --json: %v %s %s", err, out, e)
+	}
+	_, e, err = run("archive", "verify", "--no-source", "--identity", cidf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	once("verify --no-source", e)
+	to := filepath.Join(d, "restored")
+	if out, e, err = run("archive", "restore", sid[:8], "--to", to, "--identity", cidf); err != nil || !strings.Contains(out, "1 files") {
+		t.Fatalf("restore with the old identity: %v %s %s", err, out, e)
+	}
+
+	// Switching writers: the post-quantum recipient, with the old line kept
+	// in the identity file. No warning; the store now holds both kinds.
+	both := filepath.Join(d, "both.key")
+	os.WriteFile(both, append([]byte(cid.String()+"\n"), idText...), 0o600)
+	f, _ := os.OpenFile(sess, os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString(`{"type":"user","sessionId":"` + sid + `","timestamp":"2026-10-08T08:00:00Z","message":{"role":"user","content":"after the switch"}}` + "\n")
+	f.Close()
+	os.Chtimes(sess, mtime(), mtime())
+	pub := filepath.Join(d, "pq", "recipient.pub")
+	if out, e, err = run("archive", "run", "--recipient", pub); err != nil || !strings.Contains(out, "1 segments written") || strings.Contains(e, "post-quantum") {
+		t.Fatalf("run, pq: %v %s %s", err, out, e)
+	}
+	if out, e, err = run("archive", "verify", "--identity", both, "--recipient", pub); err != nil || !strings.Contains(out, "1 match their archive") || strings.Contains(e, "post-quantum") {
+		t.Fatalf("verify, combined: %v %s %s", err, out, e)
+	}
+	// rewrap warns about its own classic destination, once.
+	_, e, err = run("archive", "rewrap", "--identity", both, "--recipient", pub, "--to-dir", filepath.Join(d, "store2"), "--to-recipient", classic)
+	if err != nil {
+		t.Fatalf("rewrap: %v %s", err, e)
+	}
+	once("rewrap", e)
 }

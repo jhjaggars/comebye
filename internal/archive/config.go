@@ -226,6 +226,33 @@ func (c Config) open(deferred, readOnly bool) (*Archiver, error) {
 	return &Archiver{Host: host, B: b, S: s}, nil
 }
 
+// RecipientWarning returns ClassicWarning for the recipients this
+// configuration writes to (COMEBYE_ARCHIVE_RECIPIENT, or those derived from
+// the identity, as Open picks them), or "" when they are post-quantum, when
+// the mode is not age, or when there are none to judge. It never fails:
+// reading commands call it too, and a recipient they cannot use must not
+// stop them (Open reports a bad one to the writers).
+func (c Config) RecipientWarning() string {
+	if c.Encryption != ModeAge {
+		return ""
+	}
+	spec := strings.TrimSpace(c.Recipient)
+	if spec == "" {
+		it, err := identityText(c.Identity)
+		if err != nil || it == "" {
+			return ""
+		}
+		if spec, err = RecipientsOf(it); err != nil {
+			return ""
+		}
+	}
+	r, err := ParseRecipients(spec)
+	if err != nil {
+		return ""
+	}
+	return ClassicWarning(r)
+}
+
 // hostClaim is hosts/<host>.json: which machine writes under this host name.
 // Segments are only safe from a lost HEAD-then-PUT race if one machine writes
 // each host's prefix (see S3Backend), so a second machine is refused.

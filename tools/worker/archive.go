@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/archive"
@@ -191,6 +192,10 @@ func (e *env) pull(ctx context.Context, name, dir string) (int, error) {
 	return res.files, rerr
 }
 
+// classicOnce keeps the classic-recipient warning to one per run: a run can
+// save several workers' sessions.
+var classicOnce sync.Once
+
 // pullDir makes a private directory for one pull, after removing what a killed
 // run left behind.
 func pullDir(c *Config, name string) (string, error) {
@@ -224,6 +229,9 @@ func (e *env) saveSessions(ctx context.Context, inst *Inst, final bool) error {
 	a, err := cfg.Open()
 	if err != nil {
 		return err
+	}
+	if w := cfg.RecipientWarning(); w != "" && e.Err != nil {
+		classicOnce.Do(func() { fmt.Fprintln(e.Err, "warning: archive:", w) })
 	}
 	o, err := cfg.OpenIdentity()
 	if err != nil {

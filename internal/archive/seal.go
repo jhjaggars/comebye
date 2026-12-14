@@ -62,10 +62,12 @@ func (NoneSealer) Seal(plain []byte) ([]byte, error) { return plain, nil }
 func (NoneSealer) Open(b []byte) ([]byte, error)     { return b, nil }
 func (NoneSealer) Mode() string                      { return ModeNone }
 
-// GenerateIdentity returns a new native age identity (secret) and its
-// recipient (public).
+// GenerateIdentity returns a new post-quantum age identity (secret,
+// "AGE-SECRET-KEY-PQ-1...": ML-KEM-768 + X25519) and its recipient (public,
+// "age1pq1..."). age 1.3 and later, and every Comebye release, can decrypt
+// what it seals.
 func GenerateIdentity() (identity, recipient string, err error) {
-	id, err := age.GenerateX25519Identity()
+	id, err := age.GenerateHybridIdentity()
 	if err != nil {
 		return "", "", err
 	}
@@ -105,8 +107,11 @@ func ParseRecipients(spec string) ([]age.Recipient, error) {
 			}
 			out = append(out, r)
 		case strings.HasPrefix(line, "age1"):
-			// Classic X25519 keys: deprecated by age in favour of
-			// post-quantum ones, but still accepted for existing stores.
+			// Classic X25519 keys. age deprecates ParseX25519Recipient in
+			// favour of post-quantum keys, and a later release may refuse
+			// to encrypt to them; Comebye still accepts them (with a
+			// warning, see ClassicWarning) so that existing stores and
+			// their writers keep working until they switch.
 			r, err := age.ParseX25519Recipient(line)
 			if err != nil {
 				return nil, fmt.Errorf("archive: bad age recipient: %w", err)
@@ -135,6 +140,27 @@ func ParseRecipients(spec string) ([]age.Recipient, error) {
 		return nil, fmt.Errorf("archive: %d post-quantum (age1pq1...) and %d classic (age1... or ssh-...) recipients: age cannot encrypt to both kinds at once; list only one kind", pq, len(out)-pq)
 	}
 	return out, nil
+}
+
+// ClassicWarning returns a warning when rcpts include classic (X25519 or
+// SSH) recipients, "" when they are all post-quantum. Segments sealed to a
+// classic key could be recorded now and opened later by a quantum computer,
+// and age plans to stop encrypting to them.
+func ClassicWarning(rcpts []age.Recipient) string {
+	n := 0
+	for _, r := range rcpts {
+		if _, ok := r.(*age.HybridRecipient); !ok {
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	what := "a classic recipient"
+	if n > 1 {
+		what = fmt.Sprintf("%d classic recipients", n)
+	}
+	return "the archive is sealed to " + what + " (age1... or ssh-...), which is not post-quantum and which age plans to stop encrypting to; switch to a post-quantum key (`comebye archive keygen`, see \"Post-quantum keys\" in docs/archive.md)"
 }
 
 type ageSealer struct{ rcpts []age.Recipient }

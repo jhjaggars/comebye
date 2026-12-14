@@ -44,7 +44,7 @@ Indexing needs the `sqlite3` command-line tool with FTS5 on the host.
 ## Commands
 
 ```
-comebye archive keygen --out DIR     # age identity (age-keygen format) + recipient.pub
+comebye archive keygen --out DIR     # post-quantum age identity (age-keygen format) + recipient.pub
 comebye archive run [--final]        # copy new bytes; safe to rerun and after a crash
                                      # --final: the sessions have ended, take each last line too
 comebye archive verify               # restore every stream and compare sha256 with the source
@@ -473,9 +473,14 @@ sessions over ssh and upload them from the machine running the tool:
   Whatever can reach that key could read every transcript. If sops later
   moves to age, add the user's personal age identity as a recipient instead.
 - **Post-quantum keys** (`age1pq1...`, ML-KEM-768 + X25519) are accepted
-  as recipients and identities. `archive keygen` still makes a classic key.
-  To move a store to a post-quantum key: make one (`age-keygen` from age
-  1.4 makes one by default; `age-keygen -pq` on 1.3), **append** its `AGE-SECRET-KEY-PQ-1...` line to the existing
+  as recipients and identities, and `archive keygen` makes one. Classic
+  `age1...` and SSH recipients are still accepted, but every command that
+  uses one prints a warning once per run (on stderr, and in `archive
+  verify`'s warnings, including its `--json` output): they are not
+  post-quantum, and age plans to stop encrypting to them. Old identities keep
+  reading their old segments. To move a store to a post-quantum key: make one
+  (`archive keygen`; or `age-keygen` from age 1.4, `age-keygen -pq` on
+  1.3), **append** its `AGE-SECRET-KEY-PQ-1...` line to the existing
   identity file (do not replace the old line: older segments need it), make
   sure every host that reads or writes the store runs a Comebye that knows
   post-quantum keys, then set `COMEBYE_ARCHIVE_RECIPIENT` to the new
