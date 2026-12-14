@@ -87,7 +87,7 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
     });
 
     await check(`a slow first load still opens the item once the list arrives: ${tag}`, async () => {
-      await page.route("**/api/todos", async (r) => { await new Promise((x) => setTimeout(x, 1500)); await r.continue(); });
+      await page.route("**/api/todos", async (r) => { await new Promise((x) => setTimeout(x, 1500)); await r.continue().catch(() => {}); }); // unroute may have let it through already
       await cold("#/todo/" + a.id);
       await page.waitForTimeout(400);
       if (await page.locator(`${LIST} .td-item.open`).count()) throw new Error("opened before the list arrived");

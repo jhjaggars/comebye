@@ -371,8 +371,8 @@ for (const width of [1440, 390]) {
     if (!held.length) throw new Error("no Doc load came in 6 s");
     await page.locator("#sp-tab-diff").click(); // the click lands during that load
     const t1 = Date.now();
-    await page.unroute(/\/file(\?|$)/);
-    for (const r of held) await r.continue();
+    for (const r of held.splice(0)) await r.continue();
+    await page.unroute(/\/file(\?|$)/); // lets through any load held since (Playwright 1.66 does so on unroute)
     await page.waitForFunction(() => /race-marker/.test(document.querySelector("#sp-body")?.textContent || ""), null, { timeout: 9000 });
     const ms = Date.now() - t1;
     // Dropped, it waited for the next poll (up to 3 s); queued, it runs when the load ends.
