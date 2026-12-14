@@ -153,7 +153,14 @@ func cmdArchive(e *Env, args []string) error {
 		fmt.Fprintf(e.Stdout, "identity (secret): %s\nrecipient (public): %s\n%s\n", idf, pubf, rcpt)
 		return nil
 	}
-	a, err := cfg.Open()
+	open := cfg.Open
+	switch sub {
+	case "verify", "status", "index", "restore", "rewrap":
+		// These only read the store (rewrap writes to a new one with its
+		// own sealer), so they need the identity, not recipients.
+		open = cfg.OpenRead
+	}
+	a, err := open()
 	if err != nil {
 		return err
 	}

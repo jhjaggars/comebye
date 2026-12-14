@@ -9,6 +9,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"filippo.io/age"
+
+	"github.com/jhjaggars/comebye/internal/archive"
 )
 
 // keygen, run, verify, index, recall and delete, end to end on fixture dirs.
@@ -334,5 +338,80 @@ func TestAllHostsIfChangedAndVerifyCommands(t *testing.T) {
 	}
 	if _, e, err = as("hub", "archive", "verify", "--all-hosts", "--no-source"); err == nil || !strings.Contains(e, "fault:") {
 		t.Fatalf("%v %s", err, e)
+	}
+}
+
+// A post-quantum store end to end through the CLI: written to an age1pq1
+// recipient, then read back (verify, status, index, restore, rewrap) with
+// the identity alone; a recipient list mixing post-quantum and classic keys
+// is refused before anything is written.
+func TestArchivePostQuantumCommands(t *testing.T) {
+	if _, err := exec.LookPath("sqlite3"); err != nil {
+		t.Skip("no sqlite3")
+	}
+	d := t.TempDir()
+	sid := "66666666-6666-4666-8666-666666666666"
+	sess := filepath.Join(d, "claude", "-proj", sid+".jsonl")
+	os.MkdirAll(filepath.Dir(sess), 0o755)
+	os.WriteFile(sess, []byte(`{"type":"user","sessionId":"`+sid+`","cwd":"/w/proj","gitBranch":"main","timestamp":"2026-10-07T08:00:00Z","message":{"role":"user","content":"quantum okapi"}}`+"\n"), 0o644)
+	os.Chtimes(sess, mtime(), mtime())
+	store := filepath.Join(d, "store")
+	run := func(args ...string) (string, string, error) {
+		var out, errb bytes.Buffer
+		env := &Env{Stdout: &out, Stderr: &errb, Stdin: strings.NewReader(""), Getenv: func(k string) string { return "" }}
+		full := append(args[:2:2], append([]string{"--claude-dir", filepath.Join(d, "claude"), "--pi-dir", filepath.Join(d, "pi"), "--index", filepath.Join(d, "i", "idx.db"), "--host", "lab", "--dir", store, "--encryption", "age"}, args[2:]...)...)
+		if st := Run(full, env); st != 0 {
+			return out.String(), errb.String(), fmt.Errorf("exit %d", st)
+		}
+		return out.String(), errb.String(), nil
+	}
+	id, err := age.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	idf, pubf := filepath.Join(d, "identity.key"), filepath.Join(d, "recipient.pub")
+	os.WriteFile(idf, []byte(id.String()+"\n"), 0o600)
+	os.WriteFile(pubf, []byte(id.Recipient().String()+"\n"), 0o644)
+	_, classic, _ := archive.GenerateIdentity()
+	if _, e, err := run("archive", "run", "--recipient", id.Recipient().String()+","+classic); err == nil || !strings.Contains(e, "cannot encrypt to both") {
+		t.Fatalf("a mixed list must be refused: %v %s", err, e)
+	}
+	if _, err := os.Stat(filepath.Join(store, "v1")); err == nil {
+		t.Fatal("the refused run wrote segments")
+	}
+	if out, e, err := run("archive", "run", "--recipient", pubf); err != nil || !strings.Contains(out, "1 segments written") {
+		t.Fatalf("%v %s %s", err, out, e)
+	}
+	// Reading commands: identity only, no recipient.
+	if out, e, err := run("archive", "verify", "--identity", idf); err != nil || !strings.Contains(out, "1 match their archive") {
+		t.Fatalf("verify: %v %s %s", err, out, e)
+	}
+	if out, e, err := run("archive", "verify", "--no-source", "--identity", idf); err != nil || !strings.Contains(out, "0 bad") {
+		t.Fatalf("verify --no-source: %v %s %s", err, out, e)
+	}
+	if out, e, err := run("archive", "status"); err != nil || !strings.Contains(out, "1 sessions") {
+		t.Fatalf("status: %v %s %s", err, out, e)
+	}
+	if out, e, err := run("archive", "index", "--identity", idf, "--ledger", "none"); err != nil || !strings.Contains(out, "1 indexed") {
+		t.Fatalf("index: %v %s %s", err, out, e)
+	}
+	to := filepath.Join(d, "restored")
+	if out, e, err := run("archive", "restore", sid[:8], "--to", to, "--identity", idf); err != nil || !strings.Contains(out, "1 files") {
+		t.Fatalf("restore: %v %s %s", err, out, e)
+	}
+	a, _ := os.ReadFile(sess)
+	b, _ := os.ReadFile(filepath.Join(to, "-proj", sid+".jsonl"))
+	if !bytes.Equal(a, b) {
+		t.Fatal("restore is not byte-exact")
+	}
+	if out, e, err := run("archive", "rewrap", "--identity", idf, "--to-dir", filepath.Join(d, "store2"), "--to-encryption", "age", "--to-recipient", pubf); err != nil || !strings.Contains(out, "1 segments") {
+		t.Fatalf("rewrap: %v %s %s", err, out, e)
+	}
+	// Writing still needs a usable recipient (derived here from the identity).
+	if _, e, err := run("archive", "summary", sid[:8], "a note", "--identity", idf); err != nil {
+		t.Fatalf("summary with a derived pq recipient: %v %s", err, e)
+	}
+	if _, e, err := run("archive", "summary", sid[:8], "a note"); err == nil || !strings.Contains(e, "no recipients") {
+		t.Fatalf("summary without keys: %v %s", err, e)
 	}
 }

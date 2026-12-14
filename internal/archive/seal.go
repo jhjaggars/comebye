@@ -16,16 +16,20 @@ import (
 // file, so `age -d -i identity.key` can read one after the 5-byte segment
 // prefix is stripped, and the archive is not tied to a Comebye-only format.
 //
-// Recipients: any number, of two kinds: native age keys ("age1...") and
-// SSH public keys ("ssh-ed25519 ...", "ssh-rsa ..."). A segment is
+// Recipients: any number, of three kinds: post-quantum age keys
+// ("age1pq1...", ML-KEM-768 + X25519), classic age keys ("age1...") and SSH
+// public keys ("ssh-ed25519 ...", "ssh-rsa ..."). age refuses to encrypt to
+// a post-quantum key alongside a classic or SSH one, so a list mixing them
+// is refused when it is parsed (ParseRecipients). A segment is
 // decryptable by the identity of any one recipient it was written for. To
 // add a recipient later (for example a shared homelab identity), add it to
 // the recipient list: only segments written afterwards include it; older
 // segments stay readable with the original identity, or can be re-wrapped
 // with `comebye archive rewrap` (see docs/archive.md).
 //
-// Identities: native age identities ("AGE-SECRET-KEY-1...", one or many in
-// a file, so old and new can sit side by side) or an unencrypted OpenSSH
+// Identities: native age identities ("AGE-SECRET-KEY-PQ-1..." or
+// "AGE-SECRET-KEY-1...", one or many in a file, so old and new can sit side
+// by side and a store holding both kinds of segment opens with one file) or an unencrypted OpenSSH
 // private key. Passphrase-protected SSH keys and plugin identities
 // (age-plugin-yubikey, ...) are not wired in yet.
 
@@ -70,7 +74,10 @@ func GenerateIdentity() (identity, recipient string, err error) {
 
 // ParseRecipients reads recipients from a literal list (comma or newline
 // separated) or, when spec names a file, from that file (one per line, #
-// comments allowed). It rejects an empty list.
+// comments allowed). It rejects an empty list, and a list that mixes a
+// post-quantum recipient with classic or SSH ones: age cannot encrypt to
+// both, and finding that out at configuration time beats every segment
+// failing to seal.
 func ParseRecipients(spec string) ([]age.Recipient, error) {
 	spec = strings.TrimSpace(spec)
 	if spec == "" {
@@ -91,7 +98,15 @@ func ParseRecipients(spec string) ([]age.Recipient, error) {
 			continue
 		}
 		switch {
+		case strings.HasPrefix(line, "age1pq1"):
+			r, err := age.ParseHybridRecipient(line)
+			if err != nil {
+				return nil, fmt.Errorf("archive: bad post-quantum age recipient: %w", err)
+			}
+			out = append(out, r)
 		case strings.HasPrefix(line, "age1"):
+			// Classic X25519 keys: deprecated by age in favour of
+			// post-quantum ones, but still accepted for existing stores.
 			r, err := age.ParseX25519Recipient(line)
 			if err != nil {
 				return nil, fmt.Errorf("archive: bad age recipient: %w", err)
@@ -109,6 +124,15 @@ func ParseRecipients(spec string) ([]age.Recipient, error) {
 	}
 	if len(out) == 0 {
 		return nil, errors.New("archive: no recipients found")
+	}
+	pq := 0
+	for _, r := range out {
+		if _, ok := r.(*age.HybridRecipient); ok {
+			pq++
+		}
+	}
+	if pq > 0 && pq < len(out) {
+		return nil, fmt.Errorf("archive: %d post-quantum (age1pq1...) and %d classic (age1... or ssh-...) recipients: age cannot encrypt to both kinds at once; list only one kind", pq, len(out)-pq)
 	}
 	return out, nil
 }
@@ -139,6 +163,17 @@ func (s *ageSealer) Seal(plain []byte) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// readOnlySealer stands in for the sealer when an archive is opened only to
+// be read (Config.OpenRead): it knows the mode, so segment magic is checked
+// as usual, but refuses to seal.
+type readOnlySealer struct{ mode string }
+
+func (r readOnlySealer) Mode() string { return r.mode }
+
+func (r readOnlySealer) Seal([]byte) ([]byte, error) {
+	return nil, errors.New("archive: opened for reading only; writing needs recipients (COMEBYE_ARCHIVE_RECIPIENT or --recipient)")
 }
 
 type ageOpener struct{ ids []age.Identity }
@@ -182,7 +217,9 @@ func (o *ageOpener) Open(sealed []byte) ([]byte, error) {
 }
 
 // RecipientsOf returns the public recipients of the native identities in
-// text (for a config that has only the identity).
+// text (for a config that has only the identity), post-quantum and classic.
+// A file holding both kinds gives a mixed list, which ParseRecipients
+// refuses: such a configuration must name its recipient explicitly.
 func RecipientsOf(identityText string) (string, error) {
 	ids, err := ParseIdentities(identityText)
 	if err != nil {
@@ -190,7 +227,10 @@ func RecipientsOf(identityText string) (string, error) {
 	}
 	var out []string
 	for _, id := range ids {
-		if x, ok := id.(*age.X25519Identity); ok {
+		switch x := id.(type) {
+		case *age.HybridIdentity:
+			out = append(out, x.Recipient().String())
+		case *age.X25519Identity:
 			out = append(out, x.Recipient().String())
 		}
 	}

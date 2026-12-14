@@ -30,8 +30,8 @@ is gone, so the server flushes a session to the archive just before removal.
 | `--s3-region`, `COMEBYE_ARCHIVE_S3_REGION` | Default `garage`. |
 | `COMEBYE_ARCHIVE_S3_PLAINTEXT` | Must be `homelab` to use `none` with a bucket: it states that the bucket meets [the rule](#where-the-archive-may-live). |
 | `--adopt-host` | Write under a host name that another machine claimed in the bucket. |
-| `--recipient`, `COMEBYE_ARCHIVE_RECIPIENT` | With `age`: who can read: `age1...` keys and/or `ssh-ed25519`/`ssh-rsa` public keys, comma or newline separated, or a file of them. |
-| `--identity`, `COMEBYE_ARCHIVE_IDENTITY` | With `age`: an age identity file (or an unencrypted OpenSSH key). Needed only to read: `verify`, `index`, `restore`, `rewrap`. |
+| `--recipient`, `COMEBYE_ARCHIVE_RECIPIENT` | With `age`: who can read. Either post-quantum `age1pq1...` keys, or classic `age1...` keys and/or `ssh-ed25519`/`ssh-rsa` public keys: comma or newline separated, or a file of them (prefer a file: a post-quantum key is about 2,000 characters). age cannot encrypt to both kinds at once, so a list mixing post-quantum with classic or SSH keys is refused at start. Needed only to write (`run`, `delete`, `summary`, the server's flush); without it, the recipients are derived from the identity. |
+| `--identity`, `COMEBYE_ARCHIVE_IDENTITY` | With `age`: an age identity file (`AGE-SECRET-KEY-PQ-1...` and/or `AGE-SECRET-KEY-1...` lines, or an unencrypted OpenSSH key). Needed only to read: `verify`, `index`, `restore`, `rewrap`. Those, and `status`, need no recipient. |
 | `--claude-dir`, `--pi-dir` | Session directories (default `~/.claude/projects`, `~/.pi/agent/sessions`). |
 | `--opencode-dir` (`COMEBYE_OPENCODE_MIRROR_DIR`) | Where OpenCode sessions are mirrored (default `~/.local/state/comebye/opencode-sessions`). OpenCode keeps sessions in SQLite; the server writes each live session there as a Pi-format file from `opencode export <id>` (whole messages only, append-only), and the archive, recall, usage and the chat view read it as kind `opencode`. |
 | `COMEBYE_GOOSE_MIRROR_DIR` | Where goose sessions are mirrored (default `~/.local/state/comebye/goose-sessions`, or `<state dir>/goose-sessions` for a server on its own state directory). goose too keeps sessions in SQLite; the server mirrors them the same way from `goose session export`, read as kind `goose`. |
@@ -140,7 +140,8 @@ bytes without the age layer. Inside the
 age file is a header line `cba2|host|kind|stream|offset|length` followed by
 the zstd bytes; a segment at the wrong key is refused. To read one without
 Comebye: drop the first 5 bytes, `age -d -i identity.key`, drop the first
-line, `zstd -d`.
+line, `zstd -d`. Segments sealed to a post-quantum key need age 1.3 or later
+(earlier `age` releases cannot read them).
 
 ## Where the archive may live
 
@@ -471,7 +472,23 @@ sessions over ssh and upload them from the machine running the tool:
 - **Never use the cluster's sops decryption key as the archive identity.**
   Whatever can reach that key could read every transcript. If sops later
   moves to age, add the user's personal age identity as a recipient instead.
-- SSH public keys work as extra recipients. Passphrase-protected SSH
+- **Post-quantum keys** (`age1pq1...`, ML-KEM-768 + X25519) are accepted
+  as recipients and identities. `archive keygen` still makes a classic key.
+  To move a store to a post-quantum key: make one (`age-keygen` from age
+  1.4 makes one by default; `age-keygen -pq` on 1.3), **append** its `AGE-SECRET-KEY-PQ-1...` line to the existing
+  identity file (do not replace the old line: older segments need it), make
+  sure every host that reads or writes the store runs a Comebye that knows
+  post-quantum keys, then set `COMEBYE_ARCHIVE_RECIPIENT` to the new
+  `age1pq1...` key alone (it cannot be listed next to the classic one). New
+  segments are post-quantum from then on and the store holds both kinds;
+  the combined identity file reads all of them. A host still on an older
+  Comebye refuses the `age1pq1...` recipient at start and archives nothing
+  until upgraded; nothing is lost, since the session files stay on disk.
+  With a combined identity file and no recipient set, a writer is refused:
+  name the recipient to write to. Each post-quantum recipient adds about
+  1.5 KB to every segment.
+- SSH public keys work as extra recipients (classic ones only: not next to a
+  post-quantum key). Passphrase-protected SSH
   identities, and plugin identities (for example a YubiKey), are not
   supported yet; a plugin key needs a touch per segment, so it only suits a
   recovery recipient.

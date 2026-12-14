@@ -36,8 +36,8 @@ type Config struct {
 	// AdoptHost lets this machine write under a host name another machine
 	// claimed in the bucket.
 	AdoptHost bool
-	Recipient string // age1... and/or ssh-... public keys (comma or newline separated), or a file of them
-	Identity  string // AGE-SECRET-KEY-1... (or an unencrypted OpenSSH key), or a file holding it
+	Recipient string // age1pq1..., or age1... and/or ssh-... public keys (comma or newline separated), or a file of them
+	Identity  string // AGE-SECRET-KEY-PQ-1... or AGE-SECRET-KEY-1... (or an unencrypted OpenSSH key), or a file holding them
 	ClaudeDir string // default $CLAUDE_CONFIG_DIR/projects, else ~/.claude/projects
 	PiDir     string // default ~/.pi/agent/sessions
 	// OpencodeDir is where OpenCode sessions are mirrored as files (see
@@ -117,7 +117,15 @@ func (c Config) IndexPath() string {
 // recipients (or an identity, from which the native recipients are derived);
 // in ModeNone it refuses recipients so a typo cannot leave an archive
 // believed to be encrypted in plaintext.
-func (c Config) Open() (*Archiver, error) { return c.open(false) }
+func (c Config) Open() (*Archiver, error) { return c.open(false, false) }
+
+// OpenRead is Open for commands that only read the store (verify, status,
+// index, restore, and rewrap's source). In ModeAge it needs no recipients:
+// reading takes the identity (OpenIdentity), and the archiver it returns
+// refuses to seal. A configured recipient is not parsed at all, so a reader
+// is not stopped by a recipient it would never use. Everything else (the
+// location, the mode and its marker) is checked as Open checks it.
+func (c Config) OpenRead() (*Archiver, error) { return c.open(false, true) }
 
 // OpenDeferred is Open for a long-running server: with an S3 backend, the
 // checks that need the network wait for the first write. An unreachable
@@ -125,9 +133,9 @@ func (c Config) Open() (*Archiver, error) { return c.open(false) }
 // costs a retry, because the session files are still on disk. Mistakes in the
 // configuration itself still fail here, and a filesystem backend is checked
 // at once as usual.
-func (c Config) OpenDeferred() (*Archiver, error) { return c.open(true) }
+func (c Config) OpenDeferred() (*Archiver, error) { return c.open(true, false) }
 
-func (c Config) open(deferred bool) (*Archiver, error) {
+func (c Config) open(deferred, readOnly bool) (*Archiver, error) {
 	if !c.Configured() {
 		return nil, ErrNotConfigured
 	}
@@ -142,18 +150,27 @@ func (c Config) open(deferred bool) (*Archiver, error) {
 		}
 		s = NoneSealer{}
 	case ModeAge:
+		if readOnly {
+			s = readOnlySealer{ModeAge}
+			break
+		}
 		spec := strings.TrimSpace(c.Recipient)
+		derived := false
 		if spec == "" {
 			it, err := identityText(c.Identity)
 			if err != nil || it == "" {
-				return nil, errors.New("archive: no recipients (COMEBYE_ARCHIVE_RECIPIENT or --recipient: age1... keys, ssh public keys, or a file of them)")
+				return nil, errors.New("archive: no recipients (COMEBYE_ARCHIVE_RECIPIENT or --recipient: age1pq1... or age1... keys, ssh public keys, or a file of them)")
 			}
 			if spec, err = RecipientsOf(it); err != nil {
 				return nil, err
 			}
+			derived = true
 		}
 		var err error
 		if s, err = NewSealer(spec); err != nil {
+			if derived {
+				return nil, fmt.Errorf("%w (the recipients were derived from the identity file; set COMEBYE_ARCHIVE_RECIPIENT to the one to write to)", err)
+			}
 			return nil, err
 		}
 	case "":
