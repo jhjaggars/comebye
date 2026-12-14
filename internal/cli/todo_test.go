@@ -403,3 +403,63 @@ func TestTodoSetReplaces(t *testing.T) {
 		t.Fatalf("list request = %+v", r)
 	}
 }
+
+// A context that is a JSON object is refused before it reaches the hub (exit
+// status 2, with the right form on a hint line); Markdown that merely
+// contains braces, a code block holding JSON included, goes through as is.
+func TestTodoContextJSONObjectRefused(t *testing.T) {
+	const obj = `{"kind": "action", "text": "Run the migration", "detail": "Run:\n\n` + "```sh\\nmake migrate\\n```" + `\n"}`
+	const md = "## why\n\nThe config:\n\n```json\n{\"a\": 1}\n```\n\nand `func f() {}`."
+	f, e, _, errb := newFake(t)
+	f.answers["POST /api/todos"] = answer{code: 201, body: `{"todo":` + todoJSON + `}`}
+	f.answers["POST /api/todos/t1/decisions"] = answer{code: 201, body: `{"todo":` + todoJSON + `}`}
+	f.answers["POST /api/pages/pg_1/note"] = answer{code: 201, body: `{"todo":` + todoJSON + `}`}
+	for name, args := range map[string][]string{
+		"add":        {"todo", "add", "Run the migration?", "--kind", "action", "--context", "-"},
+		"set add":    {"todo", "set", "add", "t1", "Ship it?", "--context", "-"},
+		"pages note": {"pages", "note", "pg_1", "the figure is wrong", "--context", "-"},
+	} {
+		errb.Reset()
+		e.Stdin = strings.NewReader(obj)
+		if code := run(e, args...); code != 2 {
+			t.Errorf("%s json: exit %d %s", name, code, errb)
+		}
+		if s := errb.String(); !strings.Contains(s, "must be plain Markdown") || !strings.Contains(s, "\nhint: comebye "+args[0]) {
+			t.Errorf("%s json: stderr %q", name, s)
+		}
+		e.Stdin = strings.NewReader(md)
+		if code := run(e, args...); code != 0 {
+			t.Errorf("%s markdown: exit %d %s", name, code, errb)
+		}
+	}
+	n := 0
+	for _, r := range f.reqs {
+		if r.method == "POST" {
+			n++
+		}
+	}
+	if n != 3 {
+		t.Fatalf("posts = %d, want only the 3 markdown ones", n)
+	}
+	var body map[string]any
+	json.Unmarshal([]byte(f.find("POST", "/api/todos").body), &body)
+	if body["context"] != md {
+		t.Fatalf("context = %q", body["context"])
+	}
+	// A set's context: a string holding a JSON object, or an object itself.
+	for name, in := range map[string]string{
+		"string": `{"question":"Which path?","context":` + strconvQuote(obj) + `,"decisions":[{"id":"D1","title":"t"}]}`,
+		"object": `{"question":"Which path?","context":{"detail":"x"},"decisions":[{"id":"D1","title":"t"}]}`,
+	} {
+		e.Stdin = strings.NewReader(in)
+		if code := run(e, "todo", "set", "create", "--from", "-"); code != 2 {
+			t.Errorf("set create %s: exit %d", name, code)
+		}
+	}
+	e.Stdin = strings.NewReader(`{"question":"Which path?","context":` + strconvQuote(md) + `,"decisions":[{"id":"D1","title":"t"}]}`)
+	if code := run(e, "todo", "set", "create", "--from", "-"); code != 0 {
+		t.Errorf("set create markdown: exit %d %s", code, errb)
+	}
+}
+
+func strconvQuote(s string) string { b, _ := json.Marshal(s); return string(b) }

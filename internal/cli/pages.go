@@ -532,6 +532,9 @@ func cmdPages(e *Env, args []string) error {
 			if len(text) > 4<<10 {
 				return fmt.Errorf("the details are larger than 4096 bytes")
 			}
+			if err := checkMarkdownContext(text, "comebye pages note ID \"FINDING\" --context - < details.md (details.md holds plain Markdown)"); err != nil {
+				return err
+			}
 			body["details"] = text
 		}
 		data, err := c.raw("POST", "/api/pages/"+url.PathEscape(pos[0])+"/note", nil, body)

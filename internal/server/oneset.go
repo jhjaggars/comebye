@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/jhjaggars/comebye/internal/vocab"
 )
 
 // One rule for an agent's questions to the user: two or more related
@@ -157,6 +159,10 @@ func (s *Server) handleSetAddDecision(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(strings.ReplaceAll(oneLine(b.Question, 300), "**", ""))
 	if q == "" {
 		bad("bad_question", "a question is required")
+		return
+	}
+	if vocab.IsJSONObject(b.Context) {
+		bad("context_json", vocab.JSONContextMessage)
 		return
 	}
 	opts, recs, err := cleanOptions(b.Options, b.Recommend)

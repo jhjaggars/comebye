@@ -267,7 +267,7 @@ func (o *todoOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.kind, "kind", "", "add: decision (default), action (the user has to do something), followup, review (the user gives a verdict on --page), or release (coordinators: ask the user to approve a release in the app; needs --version and --commit)")
 	fs.StringVar(&o.version, "version", "", "add --kind release: the tag to create, vMAJOR.MINOR.PATCH")
 	fs.StringVar(&o.commit, "commit", "", "add --kind release: the commit to tag (resolved here with git rev-parse, so run it in the checkout)")
-	fs.StringVar(&o.ctxFile, "context", "", "add: the context as markdown: a file, or - for stdin")
+	fs.StringVar(&o.ctxFile, "context", "", "add, set add: the context as plain Markdown (not JSON): a file, or - for stdin")
 	fs.StringVar(&o.waiting, "waiting", "", "add, set create: the agent waiting on this item (default: you, unless you are a coordinator)")
 	fs.BoolVar(&o.noWait, "no-wait", false, "add, set create: nobody is waiting on this item")
 	fs.Var(&o.options, "option", `add: one choice of the question, as "label" or "label|detail" (repeatable; 2 to 9)`)
@@ -433,6 +433,9 @@ func cmdTodo(e *Env, args []string) error {
 			if err != nil {
 				return err
 			}
+			if err := checkMarkdownContext(text, "comebye todo add \"QUESTION\" --context - <<'EOF' then the Markdown lines, then EOF"); err != nil {
+				return err
+			}
 			body["context"] = text
 		}
 		if len(o.options) > 0 || len(o.recommends) > 0 {
@@ -522,6 +525,13 @@ func cmdTodo(e *Env, args []string) error {
 		if q, _ := body["question"].(string); strings.TrimSpace(q) == "" {
 			return usageErr("the set needs a \"question\"")
 		}
+		if ctx, ok := body["context"].(string); ok {
+			if err := checkMarkdownContext(ctx, `in the --from file, "context": "plain Markdown, as one JSON string"`); err != nil {
+				return err
+			}
+		} else if _, ok := body["context"]; ok {
+			return usageErr("the set's \"context\" must be a string of plain Markdown, not a JSON object or list")
+		}
 		body["set"] = set
 		if o.replaces != "" {
 			body["replaces"] = o.replaces
@@ -589,6 +599,9 @@ func cmdTodo(e *Env, args []string) error {
 		if o.ctxFile != "" {
 			text, err := readInput(e, o.ctxFile, 16<<10)
 			if err != nil {
+				return err
+			}
+			if err := checkMarkdownContext(text, "comebye todo set add ID \"QUESTION\" --context - <<'EOF' then the Markdown lines, then EOF"); err != nil {
 				return err
 			}
 			body["context"] = text
@@ -944,5 +957,17 @@ func addPageRef(body map[string]any, ref string) error {
 		pg["version"] = n
 	}
 	body["page"] = pg
+	return nil
+}
+
+// checkMarkdownContext refuses a context that is a JSON object (exit status
+// 2, with the hub's own hint): the app shows a context as Markdown, so an
+// object such as {"kind": …, "text": …, "detail": …} reaches the user as raw
+// JSON with literal \n. Markdown that merely contains braces passes.
+// hint is the right form for the command at hand, shown on its own line.
+func checkMarkdownContext(text, hint string) error {
+	if vocab.IsJSONObject(text) {
+		return usageErr("%s\nhint: %s", vocab.JSONContextMessage, hint)
+	}
 	return nil
 }

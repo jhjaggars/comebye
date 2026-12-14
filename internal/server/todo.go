@@ -810,6 +810,10 @@ func (s *Server) handleTodoAdd(w http.ResponseWriter, r *http.Request) {
 		bad("context_too_large", fmt.Sprintf("the context is limited to %d bytes", todoMaxContext))
 		return
 	}
+	if vocab.IsJSONObject(b.Context) {
+		bad("context_json", vocab.JSONContextMessage)
+		return
+	}
 	links, err := cleanLinks(b.Links)
 	if err != nil {
 		bad("bad_link", err.Error())

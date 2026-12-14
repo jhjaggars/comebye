@@ -3,6 +3,8 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/jhjaggars/comebye/internal/vocab"
 )
 
 // A Page's chat helper hands findings back with one narrow route:
@@ -42,6 +44,10 @@ func (s *Server) handlePageNote(w http.ResponseWriter, r *http.Request) {
 	q := oneLine(b.Finding, todoMaxQuestion)
 	if q == "" {
 		bad("bad_question", "a finding is required")
+		return
+	}
+	if vocab.IsJSONObject(b.Details) {
+		bad("context_json", vocab.JSONContextMessage)
 		return
 	}
 	if len(b.Details) > pageNoteDetailMax {
