@@ -329,7 +329,9 @@ await check("4. the user taps \"Chat about this\"; the hub starts a read-only cl
   must(a.agent === "claude" || a.kind === "claude", "the helper is not a claude: " + JSON.stringify(a));
   await helper.gotPrompt(new RegExp(pageId), "the page it is to read", 15000);
   const argv = (await helper.argv()).join(" ");
-  must(/--permission-mode plan/.test(argv) && /--disallowedTools ExitPlanMode/.test(argv), "the helper is not read-only: " + argv);
+  // Held to its allow-list (#164 slice 4): dontAsk refuses what is not on it, --restricted keeps its file tools in its
+  // scratch directory, and --tools gives it no Edit or Write.
+  must(/--permission-mode dontAsk/.test(argv) && /--restricted/.test(argv) && /--tools Bash,Read,Grep,Glob,WebSearch,WebFetch /.test(argv) && !/comebye read:/.test(argv), "the helper is not held to its allow-list: " + argv);
   const hash = "#/agent/" + encodeURIComponent(await helper.pane());
   await until(async () => (await page.evaluate(() => location.hash)) === hash, `the app to open the helper's conversation (${hash})`, 8000);
   await shot("4-chat-390");
