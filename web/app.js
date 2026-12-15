@@ -1544,13 +1544,18 @@ function listQ() {
   if (state.listQ === null) state.listQ = (lsGet(LIST_Q_KEY) || "").slice(0, 200);
   return state.listQ;
 }
-// textMatch: every word of the box is a part of the agent's name, repo or branch (case does not matter).
-function textMatch(a, q) {
+// wordsMatch: every word of the box is a part of one of the fields (case does not matter). The running list and
+// Recently closed both filter with it, each giving the fields it has.
+function wordsMatch(fields, q) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const r = repoLabel(a);
-  const hay = [a.name, a.terminal_title_stripped, a.display_agent, a.agent, a.pane_id, r.repo, r.branch, a.worktree && a.worktree.branch].filter(Boolean).join("\n").toLowerCase();
+  const hay = fields.filter(Boolean).join("\n").toLowerCase();
   return words.every((w) => hay.includes(w));
+}
+// textMatch: the box against a running agent's name, kind, repo or branch.
+function textMatch(a, q) {
+  const r = repoLabel(a);
+  return wordsMatch([a.name, a.terminal_title_stripped, a.display_agent, a.agent, a.pane_id, r.repo, r.branch, a.worktree && a.worktree.branch], q);
 }
 const filtersOn = () => listTab() !== "all" || !!listQ().trim() || hostSel().length > 0;
 
@@ -2804,8 +2809,10 @@ function renderListRows() {
     const here = !f.length || state.hosts.some((h) => h.local && f.includes(h.name));
     const tabLabel = LIST_TABS.find((t) => t.key === listTab()).label, qq = listQ().trim();
     const why = [listTab() !== "all" ? `status ${esc(tabLabel)}` : "", qq ? `“${esc(qq)}”` : "", f.length ? `on ${esc(f.join(" or "))}` : ""].filter(Boolean).join(", ");
+    const nClosed = qq && parkedShown() ? parkedEntries().length : 0; // closed agents the box finds, listed below
     patchHTML(wrap, (state.unauthorized ? `<div class="empty"><b>${esc(UNAUTHORIZED_MSG)}</b></div>`
       : hubOnly && here && !qq && listTab() === "all" ? emptyHtml("No agents here", "This hub hosts none. Agents on its peers appear as they connect.")
+      : state.agents.length && filtersOn() && nClosed ? emptyHtml("No running agents match", `Nothing running for ${why}. ${nClosed} closed one${nClosed === 1 ? " does" : "s do"}, below.`, ["Clear filters", "clear-filters"])
       : state.agents.length && filtersOn() ? emptyHtml("No agents match", `Nothing for ${why}.`, ["Clear filters", "clear-filters"])
       : emptyHtml("No agents running", "Start one with the + button, and it shows up here.")) + parkedSectionHTML() + downRows);
     wrap.querySelectorAll(".proj-head").forEach((el) => { el.onclick = () => toggleProject(el.dataset.proj); });
@@ -3290,6 +3297,12 @@ function collapsed() {
 }
 function toggleProject(name) { // name is a group's collapse key (groupKey), or "Recently closed"
   if (!name) return;
+  if (name === "Recently closed" && listQ().trim()) { // while the box is set: for this search only, the saved state kept
+    const q = listQ().trim();
+    parked.qClosed = parked.qClosed === q ? "" : q;
+    renderList();
+    return;
+  }
   const c = collapsed();
   if (c.has(name)) c.delete(name); else c.add(name);
   try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...c].slice(-200))); } catch {}
@@ -6591,7 +6604,8 @@ function rowMenuMark() {
 // Parking closes an idle agent's pane and keeps its worktree, branch and session; the host
 // writes the record and the hub lists every host's (GET /api/parked/all), with a host that
 // is down shown greyed from the hub's last copy. A row opens a sheet with Resume and Keep.
-const parked = { hosts: [], loaded: false, sig: "[]", sheet: false, id: "", host: "", busy: false };
+// qClosed is the search under which the user closed the section (not saved: clearing the box brings back their own).
+const parked = { hosts: [], loaded: false, sig: "[]", sheet: false, id: "", host: "", busy: false, qClosed: "" };
 const PARK_KINDS = ["claude", "pi", "opencode", "goose"];
 
 async function loadParked() {
@@ -6609,16 +6623,27 @@ async function loadParked() {
   } catch { /* the list keeps what it had */ }
 }
 
-// parkedEntries are the records the host filter shows, newest first. An archived session's record
+// parkedEntries are the records the host filter and the filter box show, newest first. An archived session's record
 // is left out: the Archived screen lists it (the Parked list folds into it).
 function parkedEntries() {
-  const out = [], inArchive = archParkIds();
+  const out = [], inArchive = archParkIds(), q = listQ();
   for (const h of parked.hosts) {
     if (!hostIn(h.host)) continue;
-    for (const r of h.parked || []) if (!inArchive.has(r.id)) out.push({ host: h.host, online: h.online, rec: r });
+    for (const r of h.parked || []) if (!inArchive.has(r.id) && parkMatch(h.host, r, q)) out.push({ host: h.host, online: h.online, rec: r });
   }
   return out.sort((a, b) => Date.parse(b.rec.parked_at) - Date.parse(a.rec.parked_at));
 }
+
+// parkMatch: the filter box against a park record's name, host, kind, branch and worktree, and its handoff's repo,
+// branch and purpose.
+function parkMatch(host, rec, q) {
+  if (!q.trim()) return true;
+  const e = parkLedgerEntry(host, rec) || {};
+  return wordsMatch([rec.name, host, rec.kind, rec.branch, rec.worktree && baseName(rec.worktree), e.repo_name, e.branch, e.purpose], q);
+}
+// parkedShown: a status tab (Needs you, Working, Done) is about live status, which a closed agent has none of, so
+// Recently closed is shown under All only.
+const parkedShown = () => listTab() === "all";
 
 // parkLedgerEntry is the ledger entry of a park record: the newest handoff of that name on that host.
 function parkLedgerEntry(host, rec) {
@@ -6666,14 +6691,17 @@ function parkedRowHTML(e) {
 }
 
 function parkedSectionHTML() {
-  const list = parkedEntries(), nArch = archCount();
+  if (!parkedShown()) return "";
+  const list = parkedEntries(), nArch = archCount(), q = listQ().trim();
   if (!list.length && !nArch) return "";
   const toArch = nArch ? `<a class="pk-arch" href="${ARCHIVED_HASH}">${nArch} archived: finished work put away<span class="ln-chev" aria-hidden="true">›</span></a>` : "";
-  const open = !collapsed().has("Recently closed");
+  // A search opens it (the matches are what you looked for); a click then closes it for that search only, and the
+  // saved state is back once the box is cleared.
+  const open = q ? parked.qClosed !== q : !collapsed().has("Recently closed");
   return `<section class="proj parked-sec" data-key="parked" aria-label="Recently closed">
     <button type="button" class="proj-head" data-proj="Recently closed" aria-expanded="${open}">
       <span class="proj-chev" aria-hidden="true"></span><span class="proj-name">Recently closed</span>
-      <span class="proj-counts"><span>${list.length}</span></span>
+      <span class="proj-counts"><span>${q ? `${list.length} match${list.length === 1 ? "" : "es"}` : list.length}</span></span>
     </button>
     <div class="proj-body"${open ? "" : " hidden"}>${parkCostHTML(list)}${list.map(parkedRowHTML).join("")}${toArch}</div></section>`;
 }

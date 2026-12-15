@@ -192,6 +192,8 @@ if want chatswitch; then node chatswitch.mjs "http://127.0.0.1:$port" "$out" || 
 # Agent chat on a phone in landscape (with the notch insets) uses the width; portrait and desktop unchanged.
 if want landscape; then node landscape.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 if want parked; then node parked.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
+# The Agents filter box also searches Recently closed: matches, the empty state, the collapse kept, a status tab hides it.
+if want parkfilter; then node parkfilter.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 # The Archived screen (#/archived): list, filter, Unarchive/Resume/Propose removal, the board footer and the links.
 if want archived; then node archived.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 # Honest loading and empty states on a held or dead link (issue #136, slice 1): /api/ routed in the browser, the shared hub untouched.
