@@ -10008,7 +10008,8 @@ window.addEventListener("blur", () => { if (!lk.open && document.activeElement &
 
 window.addEventListener("message", (e) => {
   if (!e.data || typeof e.data !== "object" || e.data.type !== "comebye-open") return;
-  const fr = [...pageFrames()].find((f) => f.contentWindow && e.source === f.contentWindow);
+  // Any frame pageFrameHtml made (the Pages screen, the review split, the side panel, a plan's Page tab), nothing else.
+  const fr = [...document.querySelectorAll("iframe.pgs-frame")].find((f) => f.contentWindow && e.source === f.contentWindow);
   if (!fr) return; // not a frame this app loaded
   if (e.origin !== "null" && !(pgs.pagesUrl && e.origin === pgs.pagesUrl)) return;
   if (!navigator.userActivation || !navigator.userActivation.isActive) return; // no click behind it
