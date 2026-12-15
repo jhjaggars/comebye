@@ -322,16 +322,50 @@ var (
 	refRE    = regexp.MustCompile(`\b(refs/[A-Za-z0-9._/@+-]+?)(?::|\s+does not point| |$)`)
 )
 
-// IsDamage reports whether git's output says the repository has missing or
-// damaged objects, as against a network or credentials failure.
-func IsDamage(out string) bool { return damageRE.MatchString(out) }
+// staleGraphRE is git's line for a commit that the commit-graph index lists but
+// the object store no longer has; git prints "error: Could not read <sha>" just
+// before it. A stale index, not damage: the commit was unreachable and has been
+// pruned (by `git maintenance`'s cruft repack, say), and a split commit-graph
+// keeps listing it in its older layers. Rebuilding the index fixes it.
+var (
+	staleGraphRE   = regexp.MustCompile(`failed to parse commit ([0-9a-f]{40,64}) from object database for commit-graph`)
+	couldNotReadRE = regexp.MustCompile(`(?i)^(?:error: )?could not read ([0-9a-f]{40,64})\s*$`)
+)
 
-// BrokenRef is the first ref named next to a damage message, if any.
-func BrokenRef(out string) string {
+// damageLines is the lines of git's output that say objects are missing or
+// damaged, leaving out those that only say the commit-graph index is stale.
+func damageLines(out string) []string {
+	stale := map[string]bool{}
+	for _, m := range staleGraphRE.FindAllStringSubmatch(out, -1) {
+		stale[m[1]] = true
+	}
+	var ls []string
 	for _, l := range strings.Split(out, "\n") {
 		if !damageRE.MatchString(l) {
 			continue
 		}
+		if m := couldNotReadRE.FindStringSubmatch(strings.TrimSpace(l)); m != nil && stale[m[1]] {
+			continue
+		}
+		ls = append(ls, l)
+	}
+	return ls
+}
+
+// StaleGraphCommits counts the commits git says its commit-graph index lists
+// but the object store does not have.
+func StaleGraphCommits(out string) int {
+	return len(staleGraphRE.FindAllStringSubmatch(out, -1))
+}
+
+// IsDamage reports whether git's output says the repository has missing or
+// damaged objects, as against a network or credentials failure, or a stale
+// commit-graph index.
+func IsDamage(out string) bool { return len(damageLines(out)) > 0 }
+
+// BrokenRef is the first ref named next to a damage message, if any.
+func BrokenRef(out string) string {
+	for _, l := range damageLines(out) {
 		if m := refRE.FindStringSubmatch(l); m != nil {
 			return m[1]
 		}

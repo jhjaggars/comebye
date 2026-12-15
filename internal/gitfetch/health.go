@@ -304,15 +304,11 @@ func (h *Health) Fsck(ctx context.Context, common string) error {
 	defer unlock()
 	fctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := Command(fctx, common, "fsck", "--connectivity-only", "--no-dangling", "--no-progress")
-	var out strings.Builder
-	cmd.Stdout, cmd.Stderr = &out, &out
+	// The commit-graph index is left out: it is a cache, and when it lists a
+	// commit that has since been pruned fsck reports "Could not read <sha>" for
+	// it though nothing is missing. checkCommitGraph sees to the index.
 	t0 := time.Now()
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	_ = syscall.Setpriority(syscall.PRIO_PROCESS, cmd.Process.Pid, 19)
-	err = cmd.Wait()
+	out, err := runLow(fctx, common, "-c", "core.commitGraph=false", "fsck", "--connectivity-only", "--no-dangling", "--no-progress")
 	took := time.Since(t0)
 	h.mu.Lock()
 	r := h.repo(common)
@@ -324,19 +320,68 @@ func (h *Health) Fsck(ctx context.Context, common string) error {
 		return fmt.Errorf("fsck %s: timed out after %s", RepoPath(common), timeout)
 	case err == nil:
 		h.clear(common, "fsck", "git", "fetch")
+		h.checkCommitGraph(fctx, common)
 		return nil
-	case IsDamage(out.String()):
-		n := 0
-		for _, l := range strings.Split(out.String(), "\n") {
-			if damageRE.MatchString(l) {
-				n++
-			}
-		}
-		h.report(common, "fsck", fmt.Sprintf("git fsck found %d problems with missing or damaged objects", n), BrokenRef(out.String()))
+	case IsDamage(out):
+		n := len(damageLines(out))
+		h.report(common, "fsck", fmt.Sprintf("git fsck found %d problems with missing or damaged objects", n), BrokenRef(out))
 		return nil
 	default:
 		return fmt.Errorf("fsck %s: %v", RepoPath(common), err)
 	}
+}
+
+// runLow runs git in common at the lowest CPU priority and returns what it
+// printed, stdout and stderr together.
+func runLow(ctx context.Context, common string, args ...string) (string, error) {
+	cmd := Command(ctx, common, args...)
+	var out strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	_ = syscall.Setpriority(syscall.PRIO_PROCESS, cmd.Process.Pid, 19)
+	err := cmd.Wait()
+	return out.String(), err
+}
+
+// hasCommitGraph reports whether the repository keeps a commit-graph index.
+func hasCommitGraph(common string) bool {
+	for _, p := range []string{"objects/info/commit-graph", "objects/info/commit-graphs/commit-graph-chain"} {
+		if _, err := os.Stat(filepath.Join(common, p)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// checkCommitGraph verifies the repository's commit-graph index, once fsck has
+// found the object store whole, and rebuilds it if it is stale. An index that
+// lists commits the store no longer has is the usual case: `git maintenance`
+// prunes unreachable commits with its cruft repack, and a split commit-graph
+// keeps them in its older layers. The index is only a cache of what is in the
+// store, so rebuilding it from the reachable commits loses nothing; it is not
+// gc, repack or prune, and it touches no object. Called under the fetch lock.
+func (h *Health) checkCommitGraph(ctx context.Context, common string) {
+	if !hasCommitGraph(common) {
+		return
+	}
+	out, err := runLow(ctx, common, "commit-graph", "verify", "--no-progress")
+	if err == nil || ctx.Err() != nil {
+		return
+	}
+	repo := RepoPath(common)
+	n := StaleGraphCommits(out)
+	_, err = runLow(ctx, common, "-c", "gc.auto=0", "-c", "maintenance.auto=false",
+		"commit-graph", "write", "--reachable", "--split=replace", "--no-progress")
+	if err == nil {
+		_, err = runLow(ctx, common, "commit-graph", "verify", "--no-progress")
+	}
+	if err != nil {
+		h.logf("repository %s: its commit-graph index is stale (%d commits it lists are gone; no objects are missing) and rebuilding it failed: %v. Rebuild it by hand: git -C %s commit-graph write --reachable", repo, n, err, repo)
+		return
+	}
+	h.logf("repository %s: rebuilt its stale commit-graph index (%d commits it listed had been pruned; no objects were missing)", repo, n)
 }
 
 // Run checks the repositories that are due, one at a time, every interval, until

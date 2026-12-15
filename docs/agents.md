@@ -476,6 +476,19 @@ largest store measured (290,000 objects). The list survives a restart
 next fsck, finds the store sound again. A peer's list reaches the hub with its
 agents.
 
+A stale commit-graph index is not damage. `git maintenance` prunes unreachable
+commits after two weeks (its cruft repack), and a split commit-graph
+(`objects/info/commit-graphs/`) keeps listing them in its older layers, so plain
+`git fsck` prints `error: Could not read <sha>` and `failed to parse commit <sha>
+from object database for commit-graph` though nothing is missing. The fsck runs
+with `-c core.commitGraph=false`, and git output whose only complaints are those
+lines is not counted as damage. When fsck finds the store sound, the host runs
+`git commit-graph verify`, and if the index is stale it rebuilds it (`git
+commit-graph write --reachable --split=replace`, under the same lock) and says so
+in the journal. The index is only a cache of the store, so this repair is safe:
+it is not gc, repack or prune, and it touches no object. If the rebuild fails, the
+journal line gives the command to run by hand.
+
 ## Coordinators
 
 **Coordinator is a role, not a process.** Any agent, of any kind, on any
