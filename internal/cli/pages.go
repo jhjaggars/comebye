@@ -291,7 +291,7 @@ func fileReview(e *Env, c *client, id string, version int, slice, tryText string
 // pagesOpts are pages' flags (pagesSpec.flags binds them).
 type pagesOpts struct {
 	json, mine, body, text, backfill, all, dryRun bool
-	handoff, typ, title, ctxFile, login           string
+	handoff, typ, title, ctxFile, login, noteKind string
 	version, ifVersion                            int
 	out                                           outOpts
 }
@@ -310,6 +310,7 @@ func (o *pagesOpts) bind(fs *flag.FlagSet) {
 	fs.BoolVar(&o.all, "all", false, "thumbs --backfill: every page")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "thumbs --backfill: list what would be done, render nothing")
 	fs.StringVar(&o.ctxFile, "context", "", "note: the finding's details: - for stdin, else the text itself (never a file path)")
+	fs.StringVar(&o.noteKind, "kind", "", "note: followup (default, waits on nobody), action or decision (both wait on you: the user's answer comes back to you)")
 	fs.StringVar(&o.login, "login", "", "list, show, link: "+readLoginUsage)
 	o.out.bindOut(fs)
 }
@@ -329,7 +330,7 @@ var pagesSpec = &cmdSpec{
 	name:         "pages",
 	summary:      "the published pages: list them, show one (with its source, or --body --text as plain text), print its link, or delete one of yours; thumbs --backfill makes the gallery thumbnails of pages that have none (run by the user or a coordinator for any page; another agent only for its own); guide prints how to make a good page (the comebye-pages skill), new prints a starter page built on the Comebye page template",
 	flags:        func(fs *flag.FlagSet) { new(pagesOpts).bind(fs) },
-	enums:        map[string]enum{"type": oneOf(pageskit.Types...)},
+	enums:        map[string]enum{"type": oneOf(pageskit.Types...), "kind": oneOf("followup", "action", "decision")},
 	placeholders: map[string]string{"context": "TEXT|-", "handoff": "ID", "version": "N", "if-version": "N", "fields": "a,b|all", "limit": "N", "login": "LOGIN"},
 	examples: []string{
 		`comebye pages list --mine`,
@@ -343,8 +344,8 @@ var pagesSpec = &cmdSpec{
 			examples: []string{`comebye pages show pg_0123456789`, `comebye pages show pg_0123456789 --body --text --version 2`}},
 		{name: "link", args: "ID", summary: "print a page's link, nothing else", flags: []string{"json", "login"},
 			examples: []string{`comebye pages link pg_0123456789`}},
-		{name: "note", args: "ID FINDING", summary: "hand back one finding about a page as a follow-up to-do that waits on nobody", flags: []string{"context", "json"},
-			examples: []string{`comebye pages note pg_0123456789 "the legend hides the last bar"`, `comebye pages note pg_0123456789 "numbers disagree" --context - < details.md`}},
+		{name: "note", args: "ID TEXT", summary: "hand back one finding or question about a page as a to-do linking it (a chat helper's one way to file)", flags: []string{"kind", "context", "json"},
+			examples: []string{`comebye pages note pg_0123456789 "the legend hides the last bar"`, `comebye pages note pg_0123456789 "numbers disagree" --context - < details.md`, `comebye pages note pg_0123456789 "Keep option 2?" --kind decision --context - < options.md`}},
 		{name: "edit", args: "ID [-]", summary: `publish a new version of a page by replacing text in its newest version: the edits are JSON on standard input, [{"old": "...", "new": "..."}], each old found exactly once, applied in order, all or nothing; --body - sends a whole new page on standard input instead. No file path: everything comes on standard input. A page's chat helper may run it only while the user has let it edit`, flags: []string{"if-version", "body", "json"},
 			examples: []string{`comebye pages edit pg_0123456789 --if-version 2 <<'EOF'
 [{"old": "<td>8 GB</td>", "new": "<td>16 GB</td>"}]
@@ -522,12 +523,16 @@ func cmdPages(e *Env, args []string) error {
 		}
 		return nil
 	case "note":
-		// The chat helper's one way to hand a finding back: a follow-up to-do
-		// linking the Page, waiting on nobody. The details come on stdin.
+		// The chat helper's one way to hand something back: a to-do linking
+		// the Page. A followup waits on nobody; an action or a decision waits
+		// on the caller. The details come on stdin.
 		if len(pos) != 2 {
-			return usageErr(`want pages note ID "ONE FINDING" [--context -]`)
+			return usageErr(`want pages note ID "ONE FINDING" [--kind followup|action|decision] [--context -]`)
 		}
 		body := map[string]any{"finding": pos[1]}
+		if o.noteKind != "" {
+			body["kind"] = o.noteKind
+		}
 		if o.ctxFile != "" {
 			// Only stdin or the text itself: a file path is never opened, so
 			// a chat helper cannot attach a local file to a to-do.
@@ -556,16 +561,20 @@ func cmdPages(e *Env, args []string) error {
 		}
 		var r struct {
 			Todo struct {
-				ID string `json:"id"`
+				ID   string `json:"id"`
+				Kind string `json:"kind"`
 			} `json:"todo"`
 			Duplicate bool `json:"duplicate"`
 		}
 		if err := json.Unmarshal(data, &r); err != nil {
 			return err
 		}
-		if r.Duplicate {
+		switch {
+		case r.Duplicate:
 			fmt.Fprintf(e.Stdout, "Already on the list as %s.\n", r.Todo.ID)
-		} else {
+		case r.Todo.Kind == "decision" || r.Todo.Kind == "action":
+			fmt.Fprintf(e.Stdout, "Added %s %s about %s to the user's To do; the answer comes back to this chat.\n", r.Todo.Kind, r.Todo.ID, pos[0])
+		default:
 			fmt.Fprintf(e.Stdout, "Added follow-up %s about %s; the coordinator relays it.\n", r.Todo.ID, pos[0])
 		}
 		return nil

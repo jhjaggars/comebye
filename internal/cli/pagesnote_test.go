@@ -44,3 +44,30 @@ func TestPagesNoteContextIsNeverAFile(t *testing.T) {
 		t.Fatal("5000 bytes of details should be refused")
 	}
 }
+
+// pages note --kind is followup, action or decision, sent as given; anything
+// else is refused before the hub is called. There is no flag that names a
+// file or a waiter.
+func TestPagesNoteKind(t *testing.T) {
+	f, e, out, errb := newFake(t)
+	f.answers["POST /api/pages/pg_1/note"] = answer{code: 201, body: `{"todo":{"id":"t1","kind":"decision"}}`}
+	if code := run(e, "pages", "note", "pg_1", "Keep option 2?", "--kind", "decision"); code != 0 {
+		t.Fatalf("decision: %d %s", code, errb)
+	}
+	var body map[string]any
+	json.Unmarshal([]byte(f.find("POST", "/api/pages/pg_1/note").body), &body)
+	if body["kind"] != "decision" || body["waiting"] != nil {
+		t.Fatalf("body = %v", body)
+	}
+	if !strings.Contains(out.String(), "comes back to this chat") {
+		t.Errorf("out = %q", out)
+	}
+	if code := run(e, "pages", "note", "pg_1", "x", "--kind", "review"); code == 0 {
+		t.Fatal("--kind review should be refused")
+	}
+	for _, flag := range []string{"--waiting", "--file", "--context-file"} {
+		if code := run(e, "pages", "note", "pg_1", "x", flag, "desk/w1:p1"); code == 0 {
+			t.Errorf("%s should not exist", flag)
+		}
+	}
+}
