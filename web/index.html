@@ -1336,7 +1336,7 @@
     .agent.marked { box-shadow: inset 3px 0 0 var(--orange); }
     #row-menu { position: fixed; bottom: auto; right: auto; z-index: var(--z-popup); min-width: 220px; max-width: 80vw; }
     #row-menu[hidden] { display: none; }
-    /* Over a chat helper's conversation: what it is about, and the way back to the Page. */
+    /* Over a chat helper's conversation: what it is about, and a toggle for its Page in the side panel. */
     .chatstrip { display: flex; align-items: center; gap: var(--sp-8); min-height: var(--hit-40); padding: var(--sp-6) var(--sp-12); margin-bottom: var(--sp-10); border-radius: var(--r-10);
       background: var(--chip-purple); color: var(--text); border: 1px solid color-mix(in srgb, var(--purple) 35%, transparent); font-size: var(--fs-14); }
     .chatstrip[hidden] { display: none; }
@@ -1344,7 +1344,8 @@
     .chatstrip .cs-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .chatstrip .cs-t b { font-weight: 650; }
     .chatstrip .cs-sep { flex: none; color: var(--muted); }
-    .chatstrip .cs-open { flex: none; font-weight: 600; color: var(--purple); min-height: var(--hit-32); display: inline-flex; align-items: center; }
+    .chatstrip .cs-open { flex: none; font: inherit; font-weight: 600; color: var(--purple); min-height: var(--hit-32); display: inline-flex; align-items: center; background: none; border: 0; padding: 0 var(--sp-4); margin: 0 calc(-1 * var(--sp-4)); border-radius: var(--r-6); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+    @media (hover: hover) { .chatstrip .cs-open:hover { text-decoration-thickness: 2px; } }
     /* The plan chip (issue 151) hangs under the phone chat's left capsule: "The agent's chat on floating chrome". */
     .planstrip[hidden] { display: none; }
     .markbar { display: flex; align-items: center; gap: var(--sp-8); flex-wrap: wrap; margin-bottom: var(--sp-10); font-size: var(--fs-13); }
@@ -3261,7 +3262,7 @@
     #sp .hljs-built_in, #sp .hljs-type, #sp .hljs-params, #sp .hljs-meta, #sp .hljs-tag { color: var(--yellow); }
     #sp .hljs-deletion { color: var(--red); }
     #sp .hljs-emphasis { font-style: italic; } #sp .hljs-strong { font-weight: 700; }
-    #sp .sp-bar #sp-split[aria-pressed="true"] { background: var(--chip-blue); border-color: var(--blue); color: var(--blue); }
+    #sp .sp-bar :is(#sp-split, #sp-pgchg)[aria-pressed="true"] { background: var(--chip-blue); border-color: var(--blue); color: var(--blue); }
     #sp .code.split { overflow-x: hidden; }
     #sp .sr { display: grid; grid-template-columns: 38px minmax(0, 1fr) 38px minmax(0, 1fr); font-family: ui-monospace, Menlo, monospace; font-size: var(--fs-12); line-height: 1.5; }
     #sp .sr i { font-style: normal; color: var(--muted); text-align: right; padding-right: var(--sp-6); user-select: none; }
@@ -3363,10 +3364,16 @@
       #detail.sp-drag { user-select: none; }
     }
     @media (max-width: 1099px) {
-      #detail.sp-open > #sp { position: fixed; left: 0; right: 0; bottom: 0; height: 72vh; height: 72dvh; z-index: var(--z-view); border-left: 0; border-top: 1px solid var(--border); border-radius: var(--r-16) var(--r-16) 0 0; box-shadow: 0 -6px 24px var(--sh-lg); }
+      #detail.sp-open > #sp { position: fixed; left: 0; right: 0; bottom: 0; height: 72vh; height: min(calc(var(--sp-sh, 72) * 1dvh), calc(100dvh - env(safe-area-inset-top, 0px))); z-index: var(--z-view); border-left: 0; border-top: 1px solid var(--border); border-radius: var(--r-16) var(--r-16) 0 0; box-shadow: 0 -6px 24px var(--sh-lg); }
       #sp .sp-tabs { padding-top: var(--sp-14); }
-      #sp .sp-tabs::before { content: ""; position: absolute; top: 5px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: var(--r-2); background: var(--border); }
+      #sp .sp-tabs::before { content: ""; position: absolute; top: 5px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: var(--r-2); background: var(--border); pointer-events: none; }
+      /* The handle: drag the sheet from half height to full (sidepanel.js); a tap switches between the two. */
+      #sp-handle { position: absolute; top: 0; left: 50%; width: 120px; height: 22px; margin-left: -48px; cursor: ns-resize; touch-action: none; z-index: var(--z-raised); border-radius: var(--r-6); }
+      #sp-handle:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+      #detail.sp-drag > #sp { transition: none; user-select: none; }
     }
+    #sp-handle { display: none; }
+    @media (max-width: 1099px) { #sp-handle { display: block; } }
     /* ---- Phone landscape: every screen (the agent chat's rules are after its header's) ----
        A phone on its side is 844-932px wide and only 390-430px tall. Each screen gets the chat's treatment: one 44px
        bar, the notch's inset instead of our side padding (never both), and a centred column. Screens of text and rows

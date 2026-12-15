@@ -9927,10 +9927,19 @@ function pageRevisionsMessage(d) {
 
 // The Page menu offers to outline what the agent marked as changed in this version.
 function pgcChgItem() {
+  if (window.SP) window.SP.pagesBar(); // the side panel's Changes button
   const b = $("pgs-chg");
   if (!b) return;
   b.hidden = !(pgc.revs > 0 && pgc.ver > 1);
   b.textContent = pgc.chg ? "Hide change highlights" : "Highlight what changed in v" + pgc.ver;
+}
+
+// pgcKeepChanges: the frame of a new version keeps "Changes" on (the side panel follows a chat helper's Page).
+function pgcKeepChanges(fr) {
+  if (!fr) return;
+  pgc.chg = true;
+  fr.addEventListener("load", () => { if (fr.contentWindow && pgc.chg) fr.contentWindow.postMessage({ type: "comebye-changes", v: 1, on: true, since: Math.max(0, pgc.ver - 1) }, "*"); }, { once: true });
+  pgcChgItem();
 }
 
 function pgcToggleChanges() {
@@ -14298,14 +14307,19 @@ function closeDetail() {
   maybeReload(); // a deploy noticed while on the detail view
 }
 
-// A chat helper's conversation starts with a strip: what it is about, and the way back to the Page.
+// A chat helper's conversation starts with a strip: what it is about, and a toggle for its Page in the side panel
+// beside the chat (sidepanel.js; on a phone, the sheet over it). The toggle never leaves the chat.
 function renderChatStrip(a) {
   const el = $("d-chatstrip");
   if (!el) return;
+  if (!el.dataset.bound) {
+    el.dataset.bound = "1";
+    el.addEventListener("click", (ev) => { if (ev.target.closest(".cs-open") && window.SP) window.SP.pageToggle(); });
+  }
   const c = a && a.chat && /^pg_[0-9a-f]{10}$/.test(a.chat.page || "") ? a.chat : null;
   if (!c) { el.hidden = true; el.innerHTML = ""; return; }
   const title = c.title || "this Page";
-  const html = `<span class="cs-ico" aria-hidden="true"></span><span class="cs-t">Chat about <b>${esc(title)}</b></span>${c.writable ? '<span class="chip cp-rwchip" title="Started with the read-only check overridden: this helper can change files and run commands.">not read-only</span>' : ""}<span class="cs-sep" aria-hidden="true">·</span><a class="cs-open" href="#/pages/${escAttr(c.page)}">Open page</a>`;
+  const html = `<span class="cs-ico" aria-hidden="true"></span><span class="cs-t">Chat about <b>${esc(title)}</b></span>${c.writable ? '<span class="chip cp-rwchip" title="Started with the read-only check overridden: this helper can change files and run commands.">not read-only</span>' : ""}<span class="cs-sep" aria-hidden="true">·</span><button type="button" class="cs-open" aria-controls="sp" aria-expanded="${!!(window.SP && window.SP.pageShown())}">${window.SP && window.SP.pageShown() ? "Hide page" : "Show page"}</button>`;
   if (el.innerHTML !== html) el.innerHTML = html;
   el.hidden = false;
 }
@@ -16972,7 +16986,7 @@ function changed(kind) {
   switch (kind) {
     case "ledger": loadLedger(); loadArchived(); boardSoon(); return; // Archived is the ledger's
     case "todos": loadTodos(); boardSoon(); return;
-    case "pages": if (pgs.route) pagesLoad(); return;
+    case "pages": if (pgs.route || (window.SP && window.SP.pagesShown())) pagesLoad(); return; // the side panel's Pages tab follows new versions
     case "parked": loadParked(); return;
     case "releases": if (relWanted()) loadReleases(false); return;
     case "usage":
@@ -18173,7 +18187,7 @@ async function pagesChat(fresh, pageId, pick) {
     if (r.writable) done = (done ? done + " " : "") + `${label} is not read-only.`;
     if (r.prompt_error) note = "The chat started, but its first message did not go in: " + r.prompt_error;
     else if (r.prompt_note) note = "The chat started but is waiting at a prompt. Open it and answer the prompt, and it will read the page.";
-    if (pane) openLaunched(r.host, pane, label, note || "", done);
+    if (pane) openLaunched(r.host, pane, label, note || "", done, pid);
     else toast("The chat started, but its conversation could not be opened. Look for " + label + " in Agents.", true);
   } catch (e) {
     toast(PAGE_CHAT_SAYS[e.code] || (e.status === 429 ? PAGE_CHAT_SAYS.chat_rate : "Could not start a chat: " + (e.message || "the host did not answer") + "."), true);
@@ -18186,13 +18200,17 @@ async function pagesChat(fresh, pageId, pick) {
 
 // openLaunched opens the new agent's chat as soon as the agent list (SSE)
 // has it; herdr reports it within a second or two. A note replaces "Started".
-function openLaunched(host, pane, label, note, said) {
+// page: a chat about that Page, which opens beside the chat (the side panel's Pages tab).
+function openLaunched(host, pane, label, note, said, page) {
   const r = { host: host && host !== state.localHost ? host : null, pane };
   const until = Date.now() + 15000;
   const tick = () => {
     const a = routedAgent(r);
     if (a) {
-      if (!state.selected && !launch.open) openDetail(agentId(a));
+      if (!state.selected && !launch.open) {
+        if (page && window.SP) window.SP.besideNext(agentId(a), "pages", null, page);
+        openDetail(agentId(a));
+      }
       return;
     }
     if (Date.now() > until) { toast(`${label} started, but has not appeared in the list yet`, true); return; }

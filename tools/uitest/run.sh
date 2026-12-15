@@ -295,6 +295,8 @@ if want passkeys; then COMEBYE_STATE_DIR="$tmp/state" node passkeys.mjs "http://
 if want gpgunlock; then COMEBYE_BIN="$tmp/comebye" COMEBYE_STATE_DIR="$tmp/state" node gpgunlock.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 # A chat helper in the app: the `chat` chip in Agents, the strip over its conversation, the review card's "Chat about this".
 if want chatstrip; then COMEBYE_BIN="$tmp/comebye" COMEBYE_STATE_DIR="$tmp/state" node chatstrip.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
+# Page chat v2 (#164 slice 1): "Chat about this" opens the helper's chat with its Page beside it (half sheet on a phone); a new version reloads the frame.
+if want pagechat; then COMEBYE_BIN="$tmp/comebye" COMEBYE_STATE_DIR="$tmp/state" node pagechat.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 # A release item closes itself once the fleet runs its version: a second build with a version stamped in, its own state.
 if want releaseauto; then
   (cd "$app" && go build -ldflags "-X main.version=v100.0.0" -o "$tmp/comebye-stamped" .)

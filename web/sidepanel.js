@@ -79,7 +79,14 @@
     pgVer: 0,          // the version its frame shows (the newest when it was opened)
     pgKey: "",         // id/version of the frame now in the body ("" when there is none)
     pgLoading: false,  // a read of the Pages list is in flight
+    pgFollow: false,   // the frame shows the newest version and moves to the next one when it is published (a chat helper's own Page)
+    sheet: 0,          // phone: the sheet's height in % of the screen (0: the stylesheet's)
   };
+
+  // A chat helper ("Chat about this", issue #22) carries chat {page, title, version}: its Pages tab is about that Page.
+  const chatOf = (a) => (a && a.chat && /^pg_[0-9a-f]{10}$/.test(a.chat.page || "") ? a.chat : null);
+  const chatPage = () => { const c = st.id && chatOf(agentById(st.id)); return c ? c.page : ""; };
+  const phone = () => matchMedia("(max-width:1099px)").matches;
 
   // ---- per-agent memory of the panel (open, tab, width) ----
   const memKey = () => "cb.sp." + st.id;
@@ -103,6 +110,7 @@
     sp.id = "sp"; sp.setAttribute("aria-label", "Side panel");
     sp.innerHTML = `<div id="sp-grip" role="separator" aria-orientation="vertical" aria-label="Resize the panel" aria-valuemin="25" aria-valuemax="70" tabindex="0"></div>
       <div class="sp-tabs">
+        <div id="sp-handle" role="separator" aria-orientation="horizontal" aria-label="Resize the sheet" aria-valuemin="25" aria-valuemax="100" tabindex="0"></div>
         <div class="sp-tl" role="tablist" aria-label="Side panel">
         <button type="button" class="sp-tab" role="tab" id="sp-tab-doc" data-tab="doc">Doc</button>
         <button type="button" class="sp-tab" role="tab" id="sp-tab-diff" data-tab="diff">Diff<span class="sp-badge" id="sp-n" hidden></span></button>
@@ -143,6 +151,7 @@
       openPg(c.dataset.id);
     });
     bindGrip($("sp-grip"), det);
+    bindHandle($("sp-handle"), det);
     if (typeof ResizeObserver !== "undefined") { // two columns only when the body is wide enough
       new ResizeObserver(() => {
         const w = $("sp-body").clientWidth >= SPLIT_MIN;
@@ -185,6 +194,42 @@
     });
   }
 
+  // ---- the sheet's handle (phone): drag it up to read, down to type; down past a quarter closes the sheet ----
+  const SHEET_HALF = 50, SHEET_FULL = 100;
+  function setSheet(det, pct) {
+    st.sheet = pct;
+    if (pct) det.style.setProperty("--sp-sh", pct); else det.style.removeProperty("--sp-sh");
+    $("sp-handle").setAttribute("aria-valuenow", String(Math.round(pct || 72)));
+  }
+  function bindHandle(h, det) {
+    h.addEventListener("pointerdown", (e) => {
+      if (!phone()) return;
+      e.preventDefault();
+      h.setPointerCapture(e.pointerId);
+      det.classList.add("sp-drag");
+      const vh = innerHeight, y0 = e.clientY, h0 = $("sp").getBoundingClientRect().height / vh * 100;
+      let cur = h0;
+      const move = (m) => { cur = Math.min(SHEET_FULL, Math.max(10, h0 + ((y0 - m.clientY) / vh) * 100)); setSheet(det, cur); };
+      const up = () => {
+        h.removeEventListener("pointermove", move);
+        h.removeEventListener("pointerup", up);
+        h.removeEventListener("pointercancel", up);
+        det.classList.remove("sp-drag");
+        if (Math.abs(cur - h0) < 2) { setSheet(det, cur > (SHEET_HALF + SHEET_FULL) / 2 - 1 ? SHEET_HALF : SHEET_FULL); return; } // a tap: half <-> full
+        if (cur < 25) { setSheet(det, h0); toggle(false); return; }
+        setSheet(det, cur > (SHEET_HALF + SHEET_FULL) / 2 ? SHEET_FULL : SHEET_HALF);
+      };
+      h.addEventListener("pointermove", move);
+      h.addEventListener("pointerup", up);
+      h.addEventListener("pointercancel", up);
+    });
+    h.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+      e.preventDefault();
+      setSheet(det, e.key === "ArrowUp" ? SHEET_FULL : SHEET_HALF);
+    });
+  }
+
   // ---- open / close / tabs ----
   function toggle(on) {
     st.open = on === undefined ? !st.open : !!on;
@@ -203,9 +248,21 @@
   // besideNext: the next time agent id is shown, open the panel on tab t and focus that tab. The Settings screen's
   // "Beside <agent>'s chat" calls it just before it goes to the agent's route (the agent opens when route() runs, which a
   // view transition may defer). Showing any other agent first drops it.
-  function besideNext(id, t, plan) {
-    st.want = id && TABS.includes(t) ? { id, tab: t, plan: plan || null } : null;
+  function besideNext(id, t, plan, pg) {
+    st.want = id && TABS.includes(t) ? { id, tab: t, plan: plan || null, pg: pg || "" } : null;
   }
+  // pageToggle: the chat strip's Page button: the panel on the helper's own Page, or closed.
+  function pageToggle() {
+    const pg = chatPage();
+    if (!st.id || !pg) return;
+    if (st.open && st.tab === "pages" && st.pg === pg) { toggle(false); return; }
+    st.tab = "pages";
+    if (st.pg !== pg) { st.pg = pg; st.pgVer = 0; st.pgFollow = true; }
+    remember({ tab: "pages", pg });
+    if (!st.open && phone()) setSheet($("detail"), SHEET_HALF);
+    toggle(true);
+  }
+  const pageShown = () => st.open && !!st.id && st.tab === "pages" && !!st.pg && st.pg === chatPage();
   function setTab(t) {
     if (t === st.tab) return;
     st.tab = t;
@@ -247,6 +304,7 @@
     if (!(st.open && st.tab === "settings")) dropSettings();
     if (st.open) { renderBar(); renderBody(); reveal(); }
     if (st.open) start();
+    if (window.renderChatStrip && st.id) window.renderChatStrip(agentById(st.id)); // its Page button says what a tap does
   }
   // The Settings markup leaves the panel when its tab does not show (closed, another tab, no agent): its ids are the
   // full-screen #/settings' as well, and only one of the two may hold them.
@@ -270,6 +328,7 @@
     // Status and Settings are not about one agent: open beside one agent's chat, they stay open on the next agent's (an
     // "open" link in Status, j and k), and that agent remembers it. Doc, Diff and Pages are each agent's own and follow
     // that agent's memory.
+    const wantPg = id && st.want && st.want.id === id ? st.want.pg : "";
     const want = id && st.want && st.want.id === id ? st.want.tab : "";
     const wantPlan = want && st.want.plan;
     if (id) st.want = null;
@@ -279,12 +338,19 @@
     Object.assign(st, { pick: null, doc: null, pin: null, pinSeen: "", list: null, docErr: "", diff: null, diffErr: "", closed: new Set(), opened: new Set(), known: new Set(), loaded: new Map(), loading: new Set(), loadErr: new Map() });
     newSources();
     const det = $("detail");
+    setSheet(det, 0);
     if (!id) { st.open = false; det.classList.remove("sp-open"); $("sp-btn").hidden = true; dropSettings(); return; }
-    const m = carry ? { ...recall(), open: true, tab: carry } : recall();
-    if (carry) remember({ open: true, tab: carry });
+    // A chat helper's conversation opens with its Page beside it (on a phone, a half-height sheet over the chat): whether it
+    // was just started or is opened again, from the Pages viewer, a review card or the Agents list.
+    const cpg = wantPg || (chatOf(agentById(id)) || {}).page || "";
+    const page = cpg && (!want || want === "pages") ? cpg : "";
+    let m = carry ? { ...recall(), open: true, tab: carry } : recall();
+    if (page) m = { ...recall(), open: true, tab: "pages", pg: page };
+    if (carry || page) remember(page ? { open: true, tab: "pages", pg: page } : { open: true, tab: carry });
     st.open = !!m.open;
     st.tab = TABS.includes(m.tab) ? m.tab : "doc";
-    st.pg = typeof m.pg === "string" && m.pg ? m.pg : null; st.pgVer = 0; st.pgKey = "";
+    st.pg = typeof m.pg === "string" && m.pg ? m.pg : null; st.pgVer = 0; st.pgKey = ""; st.pgFollow = !!page;
+    if (page && phone()) setSheet(det, SHEET_HALF);
     st.split = !!m.split;
     det.style.setProperty("--sp-w", (m.w || 44) + "%");
     $("sp-grip").setAttribute("aria-valuenow", String(Math.round(m.w || 44)));
@@ -385,7 +451,13 @@
     renderBar();
     renderBody({ keepScroll: true });
   }
-  const mine = () => (st.id && window.agentPages ? window.agentPages(agentById(st.id)) : []);
+  // The Pages this agent published; a chat helper's own Page comes first (a helper publishes none of its own).
+  function mine() {
+    if (!st.id || !window.agentPages) return [];
+    const list = window.agentPages(agentById(st.id)), pg = chatPage();
+    const own = pg && !list.some((x) => x.id === pg) && pgs.items.find((x) => x.id === pg);
+    return own ? [own, ...list] : list;
+  }
   function badge() {
     const n = $("sp-pgn");
     if (!n) return;
@@ -396,13 +468,13 @@
     if (st.open) reveal(); // the badge widens the strip: the selected tab (Plan, the last) stays in view
   }
   function openPg(id) {
-    st.pg = id; st.pgVer = 0;
+    st.pg = id; st.pgVer = 0; st.pgFollow = id === chatPage();
     remember({ pg: id });
     renderBar(); renderBody();
   }
   function closePg() {
     const id = st.pg;
-    st.pg = null; st.pgVer = 0;
+    st.pg = null; st.pgVer = 0; st.pgFollow = false;
     remember({ pg: null });
     renderBar(); renderBody();
     const c = [...document.querySelectorAll("#sp-pgl a.pgs-card")].find((x) => x.dataset.id === id);
@@ -545,6 +617,7 @@
         const ver = st.pgVer || p.version;
         html = `<button type="button" id="sp-pgback" aria-label="Back to this agent's Pages">‹ Pages</button><span class="sp-tot sp-pgt" title="${escAttr(p.title)}">${esc(p.title)}</span>` +
           (ver < p.version ? `<button type="button" id="sp-pgnew" title="Show the newest version">v${p.version} is out · reload</button>` : `<span class="pgs-pill cur" id="sp-pgv">v${ver}</span>`) +
+          (ver > 1 && pgc.id === p.id && pgc.ver === ver && pgc.revs > 0 ? `<button type="button" id="sp-pgchg" aria-pressed="${pgc.chg}" title="Outline what the agent marked as changed in v${ver}">Changes</button>` : "") +
           `<button type="button" id="sp-pgfull" title="Open this Page on the Pages screen">Full screen</button>`;
       } else {
         const n = pgs.loaded ? mine().length : 0;
@@ -633,7 +706,8 @@
       if (e.target.closest("#sp-full")) { if (window.openPage) window.openPage("status"); return; }
       if (e.target.closest("#sp-sxfull")) { location.hash = "#/settings"; return; } // covers the agent view; the panel gives its host up
       if (e.target.closest("#sp-pgback")) { closePg(); return; }
-      if (e.target.closest("#sp-pgnew")) { st.pgVer = 0; renderBar(); renderBody(); return; }
+      if (e.target.closest("#sp-pgnew")) { st.pgVer = 0; st.pgFollow = st.pg === chatPage(); renderBar(); renderBody(); return; }
+      if (e.target.closest("#sp-pgchg")) { if (window.pgcToggleChanges) window.pgcToggleChanges(); renderBar(); return; }
       if (e.target.closest("#sp-pgfull") && st.pg) { const p = pgs.items.find((x) => x.id === st.pg); location.hash = window.pageHash(st.pg, p && st.pgVer && st.pgVer < p.version ? st.pgVer : 0); return; }
       if (e.target.id === "sp-split") {
         st.split = !st.split;
@@ -710,13 +784,17 @@
     const p = st.pg && pgs.items.find((x) => x.id === st.pg);
     if (st.pg && !p && pgs.loaded && !pgs.err) { st.pg = null; remember({ pg: null }); } // deleted since
     if (p) {
+      // A chat helper's own Page follows its new versions: the frame loads the newest when it is published.
+      if (st.pgFollow && st.pgVer && st.pgVer < p.version) st.pgVer = 0;
       const ver = st.pgVer || p.version, key = p.id + "/" + ver;
       if (st.pgKey === key && body.querySelector("iframe.pgs-frame")) return; // the same frame: the page keeps its state
       st.pgVer = ver; st.pgKey = key;
       body._pgl = "";
       body.innerHTML = `<div class="sp-pgv"><div class="pgs-sel" id="pgs-sel" hidden></div><div class="pgs-body">${window.pageFrameHtml(p, ver)}<aside class="pgs-tray" id="pgs-tray" aria-label="Comments" hidden></aside></div></div>`;
+      const chg = pgc.chg && pgc.id === p.id; // "Changes" stays on across a new version
       window.pageFrameWire(body);
       window.pgcOpen(p, ver);
+      if (chg && window.pgcKeepChanges) window.pgcKeepChanges(body.querySelector("iframe.pgs-frame"));
       if (ver === p.version) window.pgsMarkOpened(p);
       return;
     }
@@ -1062,7 +1140,9 @@
   // hubChanged: the live connection came or went (app.js's strip): the bar's "live" follows it.
   const hubChanged = () => { if (st.open && st.id) renderBar(); };
   window.SP = { toggle, show, besideNext, onAgent, isOpen: () => st.open, statusShown: () => st.open && !!st.id && st.tab === "status" && !!$("sp-st"),
-    settingsShown: () => st.open && !!st.id && st.tab === "settings" && !!$("sp-sx"), pagesChanged, pageRefocus, hubChanged, planChanged,
+    settingsShown: () => st.open && !!st.id && st.tab === "settings" && !!$("sp-sx"), pagesShown: () => st.open && !!st.id && st.tab === "pages",
+    pagesChanged, pageRefocus, hubChanged, planChanged, pageToggle, pageShown,
+    pagesBar: () => { if (st.open && st.tab === "pages" && st.id) renderBar(); },
     planShown: () => (st.open && !!st.id && st.tab === "plan" ? planId() : null) };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", inject); else inject();
 })();

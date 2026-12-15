@@ -43,7 +43,7 @@ expect "one script" "$o" go_shards 1
 
 # The side panel's journey and four scripts (offline and saved alone are nearly 4 minutes): the parallel jobs.
 o="$(sel web/sidepanel.js)"
-expect "side panel" "$o" scripts "paneljourney offline saved shell planfocus"
+expect "side panel" "$o" scripts "paneljourney pagechat chatstrip offline saved shell planfocus"
 expect "side panel" "$o" browser_parallel true
 expect "side panel" "$o" visual false
 

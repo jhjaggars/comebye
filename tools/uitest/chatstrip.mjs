@@ -1,5 +1,6 @@
 // A chat helper in the app (issue #22, slice 4): the Agents list marks it with a `chat` chip, its conversation
-// starts with a purple strip "Chat about <Page title> · Open page" that links back to the Page, and a review
+// starts with a purple strip "Chat about <Page title> · Hide page" whose toggle shows and hides the Page in the side
+// panel beside the chat (issue #164, slice 1), and a review
 // to-do about a Page has a "Chat about this" button that starts the same chat the viewer's button does. The hub
 // marks the agent from its roles (the test hub takes the role through POST /api/roles); the chat route itself is
 // answered by the script (its tests are in internal/server/chat_test.go).
@@ -71,24 +72,41 @@ try {
         await page.screenshot({ path: `${out}/chatstrip-list-${width}-${dark ? "dark" : "light"}.png` });
       });
 
-      await check(`chat strip at ${tag}: the conversation starts with "Chat about <title> · Open page" and the link goes to the Page`, async () => {
+      await check(`chat strip at ${tag}: the conversation starts with "Chat about <title> · Hide page", and the toggle closes and opens the Page beside the chat`, async () => {
         await row(chatAgent.id).click();
         await page.waitForSelector("#d-chatstrip:not([hidden])", { timeout: 8000 });
+        await page.waitForSelector("#detail.sp-open", { timeout: 8000 }); // a helper's chat opens with its Page beside it
         const g = await page.evaluate(() => {
           const s = document.getElementById("d-chatstrip"), r = s.getBoundingClientRect(), c = document.getElementById("chat").getBoundingClientRect();
           const a = s.querySelector(".cs-open"), ab = a.getBoundingClientRect(), bg = getComputedStyle(s).backgroundColor;
-          return { text: s.innerText.replace(/\s+/g, " ").trim(), href: a.getAttribute("href"), top: r.top, chatTop: c.top, w: r.width, vw: innerWidth, linkH: ab.height, linkRight: ab.right, right: r.right, bg,
+          return { text: s.innerText.replace(/\s+/g, " ").trim(), tag: a.tagName, exp: a.getAttribute("aria-expanded"), top: r.top, chatTop: c.top, w: r.width, vw: innerWidth, linkH: ab.height, linkRight: ab.right, right: r.right, bg,
             scroll: document.documentElement.scrollWidth > innerWidth };
         });
-        if (!/^Chat about .+ · Open page$/.test(g.text)) throw new Error("strip text: " + g.text);
+        if (!/^Chat about .+ · Hide page$/.test(g.text)) throw new Error("strip text: " + g.text);
         if (!g.text.includes("Garage failover drill")) throw new Error("the Page title is not in the strip: " + g.text);
-        if (g.href !== "#/pages/" + pageId) throw new Error("link: " + g.href);
+        if (g.tag !== "BUTTON" || g.exp !== "true") throw new Error("the toggle: " + JSON.stringify(g));
         if (!(g.top < g.chatTop)) throw new Error(`the strip is not above the conversation: ${g.top} vs ${g.chatTop}`);
         if (g.linkH < 32 || g.linkRight > g.right + 0.5 || g.scroll) throw new Error("link box or overflow: " + JSON.stringify(g));
         if (g.bg === "rgba(0, 0, 0, 0)") throw new Error("the strip has no background");
+        const hash = await page.evaluate(() => location.hash);
+        const shown = () => page.evaluate(() => ({ open: document.getElementById("detail").classList.contains("sp-open"), t: document.querySelector("#d-chatstrip .cs-open").textContent.trim(),
+          exp: document.querySelector("#d-chatstrip .cs-open").getAttribute("aria-expanded"), tab: document.querySelector("#sp .sp-tab[aria-selected=true]")?.dataset.tab,
+          src: document.querySelector("#sp-body iframe.pgs-frame")?.getAttribute("src") || "" }));
+        await page.locator("#d-chatstrip .cs-open").click();
+        let s = await shown();
+        if (s.open || s.t !== "Show page" || s.exp !== "false") throw new Error("after one tap: " + JSON.stringify(s));
         await page.screenshot({ path: `${out}/chatstrip-strip-${width}-${dark ? "dark" : "light"}.png` });
         await page.locator("#d-chatstrip .cs-open").click();
-        await page.waitForFunction((id) => location.hash === "#/pages/" + id, pageId, { timeout: 8000 });
+        await page.waitForSelector("#sp-body iframe.pgs-frame", { timeout: 8000 });
+        s = await shown();
+        if (!s.open || s.t !== "Hide page" || s.tab !== "pages" || !s.src.includes("/p/" + pageId + "/")) throw new Error("after two taps: " + JSON.stringify(s));
+        if ((await page.evaluate(() => location.hash)) !== hash) throw new Error("the toggle left the chat");
+        // Another tab, then the toggle: back on the Page, not closed.
+        await page.locator("#sp-tab-doc").click();
+        await page.locator("#d-chatstrip .cs-open").click();
+        s = await shown();
+        if (!s.open || s.tab !== "pages") throw new Error("from Doc, the toggle: " + JSON.stringify(s));
+        await page.locator("#d-chatstrip .cs-open").click();
       });
 
       await check(`chat strip at ${tag}: a worker's conversation has no strip`, async () => {

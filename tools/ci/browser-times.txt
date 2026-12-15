@@ -70,3 +70,4 @@ starters 13
 shapes 11
 gradients 9
 passkeygate 32
+pagechat 25
