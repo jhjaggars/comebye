@@ -782,7 +782,9 @@
   // The Pages tab: the list (the Pages screen's cards, in its rows layout), or one Page in the Pages screen's frame.
   function pagesBody(body, opts, top) {
     const p = st.pg && pgs.items.find((x) => x.id === st.pg);
-    if (st.pg && !p && pgs.loaded && !pgs.err) { st.pg = null; remember({ pg: null }); } // deleted since
+    // Deleted since: only the hub's own answer says so, never the list saved on this device from an earlier visit (app.js's
+    // cache), which may be older than the Page.
+    if (st.pg && !p && pgs.loaded && !pgs.err && !pagesSrc.saved) { st.pg = null; remember({ pg: null }); }
     if (p) {
       // A chat helper's own Page follows its new versions: the frame loads the newest when it is published.
       if (st.pgFollow && st.pgVer && st.pgVer < p.version) st.pgVer = 0;
