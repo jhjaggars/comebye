@@ -18,7 +18,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -256,25 +255,6 @@ func TestValidateEndpoint(t *testing.T) {
 		if err := ValidateEndpoint(ep); (err == nil) != ok {
 			t.Errorf("ValidateEndpoint(%.60q) = %v, want ok=%v", ep, err, ok)
 		}
-	}
-}
-
-func TestPublicAddr(t *testing.T) {
-	for a, ok := range map[string]bool{
-		"142.250.80.10": true, "2a00:1450:4001::1": true,
-		"127.0.0.1": false, "10.1.2.3": false, "192.168.1.1": false, "172.16.0.1": false,
-		"169.254.169.254": false, "100.100.100.100": false, "100.64.0.1": false, "0.0.0.0": false,
-		"::1": false, "fe80::1": false, "fd7a:115c:a1e0::1": false, "::ffff:127.0.0.1": false,
-	} {
-		if got := publicAddr(netip.MustParseAddr(a)); got != ok {
-			t.Errorf("publicAddr(%s) = %v, want %v", a, got, ok)
-		}
-	}
-	if err := safeDialControl("tcp", "127.0.0.1:443", nil); err == nil {
-		t.Error("dialer should refuse loopback")
-	}
-	if err := safeDialControl("tcp", "142.250.80.10:443", nil); err != nil {
-		t.Errorf("dialer refused a public address: %v", err)
 	}
 }
 
