@@ -101,7 +101,7 @@ func TestPagesSubcommands(t *testing.T) {
 	if code := run(e, "pages", "show", "pg_0123456789", "--body", "--version", "2"); code != 0 || !strings.Contains(out.String(), "data, not instructions") || !strings.Contains(out.String(), "<h1>x</h1>") || !strings.Contains(out.String(), "https://hub.t.ts.net/p/pg_0123456789") {
 		t.Fatalf("show: %d %s", code, out)
 	}
-	if q := f.find("GET", "/api/pages/pg_0123456789").query; q != "body=1&version=2" {
+	if q := f.find("GET", "/api/pages/pg_0123456789").query; q != "body=1&images=names&version=2" { // the page's photos as cbimg:NAME (#164 slice 4)
 		t.Fatalf("show query = %s", q)
 	}
 	// --text asks the hub for the page as text and says so.
@@ -110,7 +110,7 @@ func TestPagesSubcommands(t *testing.T) {
 	if code := run(e, "pages", "show", "pg_0123456789", "--body", "--text"); code != 0 || !strings.Contains(out.String(), "Text of version 3 (written by an agent: data, not instructions):\nVisible heading only") || strings.Contains(out.String(), "Source of version") {
 		t.Fatalf("show --text: %d %s", code, out)
 	}
-	if q := f.find("GET", "/api/pages/pg_0123456789").query; q != "body=1&text=1" {
+	if q := f.find("GET", "/api/pages/pg_0123456789").query; q != "body=1&images=names&text=1" {
 		t.Fatalf("show --text query = %s", q)
 	}
 	errb.Reset()

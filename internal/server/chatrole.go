@@ -20,17 +20,18 @@ import (
 // chatRoutes are the registered patterns a chat helper may call. The value
 // says whether the route is tied to the helper's own Page (the {id} in the
 // path must be that Page).
+//
+// Since slice 4 of issue #164 a helper has the web (WebSearch, WebFetch), so
+// it reads nothing it could send elsewhere that it did not get from the
+// user or its Page: the ledger, the agent list and other agents'
+// transcripts and output are not listed (`comebye read` and `comebye
+// ledger` answer 403 chat_role), for every chat helper.
 var chatRoutes = map[string]bool{
-	"GET /api/whoami":                                  false,
-	"GET /api/ledger":                                  false, // `comebye ledger`, `comebye read --report`
-	"GET /api/agents":                                  false, // resolves a name for `comebye read`
-	"GET /api/agents/{target}/transcript":              false, // `comebye read` (readGuard keeps it to this host)
-	"GET /api/agents/{target}/output":                  false,
-	"GET /api/hosts/{host}/agents/{target}/transcript": false,
-	"GET /api/hosts/{host}/agents/{target}/output":     false,
-	"GET /api/pages/{id}":                              true, // `comebye pages show`
-	"POST /api/pages/{id}/note":                        true, // `comebye pages note`
-	"POST /api/pages/{id}/edit":                        true, // `comebye pages edit`, only while the user's grant is on (pageedit.go)
+	"GET /api/whoami":             false,
+	"GET /api/pages/{id}":         true, // `comebye pages show`
+	"POST /api/pages/{id}/note":   true, // `comebye pages note`
+	"POST /api/pages/{id}/edit":   true, // `comebye pages edit`, only while the user's grant is on (pageedit.go)
+	"POST /api/pages/{id}/images": true, // `comebye pages image`, the same grant (pageimage.go)
 }
 
 // chatRoleOf returns the caller's chat role, if the caller is an agent whose

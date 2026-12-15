@@ -290,10 +290,10 @@ func fileReview(e *Env, c *client, id string, version int, slice, tryText string
 
 // pagesOpts are pages' flags (pagesSpec.flags binds them).
 type pagesOpts struct {
-	json, mine, body, text, backfill, all, dryRun bool
-	handoff, typ, title, ctxFile, login, noteKind string
-	version, ifVersion                            int
-	out                                           outOpts
+	json, mine, body, text, backfill, all, dryRun      bool
+	handoff, typ, title, ctxFile, login, noteKind, alt string
+	version, ifVersion                                 int
+	out                                                outOpts
 }
 
 func (o *pagesOpts) bind(fs *flag.FlagSet) {
@@ -311,6 +311,7 @@ func (o *pagesOpts) bind(fs *flag.FlagSet) {
 	fs.BoolVar(&o.dryRun, "dry-run", false, "thumbs --backfill: list what would be done, render nothing")
 	fs.StringVar(&o.ctxFile, "context", "", "note: the finding's details: - for stdin, else the text itself (never a file path)")
 	fs.StringVar(&o.noteKind, "kind", "", "note: followup (default, waits on nobody), action or decision (both wait on you: the user's answer comes back to you)")
+	fs.StringVar(&o.alt, "alt", "", "image: what the photo shows, for the <img> it suggests (alt text is required in a Page)")
 	fs.StringVar(&o.login, "login", "", "list, show, link: "+readLoginUsage)
 	o.out.bindOut(fs)
 }
@@ -350,6 +351,8 @@ var pagesSpec = &cmdSpec{
 			examples: []string{`comebye pages edit pg_0123456789 --if-version 2 <<'EOF'
 [{"old": "<td>8 GB</td>", "new": "<td>16 GB</td>"}]
 EOF`, `comebye pages edit pg_0123456789 --if-version 2 --body - < page.html`}},
+		{name: "image", args: "ID URL", summary: "fetch a photo from a public URL on this host (image/* only, 8 MB at most; JPEG, PNG or GIF), shrink it to a JPEG at most 640 px wide, store it with the page, and print its name, cbimg:NAME: an edit then writes <img src=\"cbimg:NAME\" alt=\"...\">, and the hub puts the image in. A page's chat helper may run it only while the user has let it edit", flags: []string{"alt", "json"},
+			examples: []string{`comebye pages image pg_0123456789 https://example.com/board.jpg --alt "The ASRock B760M-ITX/D4 board"`}},
 		{name: "rm", aliases: []string{"delete"}, args: "ID", summary: "delete one of your pages", flags: []string{"json"},
 			examples: []string{`comebye pages rm pg_0123456789`}},
 		{name: "thumbs", args: "--backfill (--all | ID...)", summary: "make the gallery thumbnails of pages that have none", flags: []string{"backfill", "all", "dry-run"},
@@ -482,6 +485,8 @@ func cmdPages(e *Env, args []string) error {
 		}
 		if sub == "show" && o.body {
 			q.Set("body", "1")
+			// The page's own photos as cbimg:NAME, the form edits use.
+			q.Set("images", "names")
 			if o.text {
 				q.Set("text", "1")
 			}
@@ -580,6 +585,8 @@ func cmdPages(e *Env, args []string) error {
 		return nil
 	case "edit":
 		return pagesEdit(e, c, pos, o)
+	case "image":
+		return pagesImage(e, c, pos, o)
 	case "rm":
 		id, err := one()
 		if err != nil {

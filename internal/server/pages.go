@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
@@ -587,6 +588,7 @@ func (st *pageStore) remove(id string, who pageWho) error {
 		if st.dir != "" {
 			_ = os.RemoveAll(filepath.Join(st.dir, p.ID))
 		}
+		st.dropImages(p.ID)
 		return nil
 	}
 	return errPageNotFound
@@ -641,6 +643,7 @@ func (s *Server) pageRoutes() {
 	s.mux.HandleFunc("GET /api/pages/{id}/chat-options", s.auth(s.handlePageChatOptions))
 	s.mux.HandleFunc("POST /api/pages/{id}/note", s.authWorker(s.handlePageNote))
 	s.mux.HandleFunc("POST /api/pages/{id}/edit", s.authWorker(s.handlePageEdit))
+	s.mux.HandleFunc("POST /api/pages/{id}/images", s.authWorker(s.handlePageImage))
 	s.mux.HandleFunc("POST /api/pages/{id}/grant", s.auth(s.handlePageGrant))
 	s.mux.HandleFunc("POST /api/pages/{id}/restore", s.auth(s.handlePageRestore))
 	s.mux.HandleFunc("POST /api/pages/{id}/comments", s.auth(s.handlePageComments))
@@ -825,6 +828,22 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 		bad("bad_body", "the page is empty")
 		return
 	}
+	if bytes.Contains(in.Body, []byte("cbimg:")) {
+		// A new version of a Page with stored photos may name them
+		// (pageimage.go); a new Page has none.
+		var target string
+		for _, p := range s.pages.list() {
+			if (in.ID != "" && p.ID == in.ID) || (in.ID == "" && in.Key != "" && p.Key == in.Key) {
+				target = p.ID
+			}
+		}
+		body, err := s.pages.inlineImages(target, in.Body)
+		if err != nil {
+			writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{"code": "unknown_image", "message": err.Error() + ". Nothing was published."})
+			return
+		}
+		in.Body = body
+	}
 	if len(in.Body) > pageMaxBytes {
 		writeJSONStatus(w, http.StatusRequestEntityTooLarge, map[string]string{"code": "page_too_large", "message": fmt.Sprintf("a page is at most %d MiB", pageMaxBytes>>20)})
 		return
@@ -993,6 +1012,10 @@ func (s *Server) handlePageGet(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			pageErr(w, err)
 			return
+		}
+		if r.URL.Query().Get("images") == "names" {
+			// The Page's own photos as cbimg:NAME, not base64 (pageimage.go).
+			b = s.pages.collapseImages(p.ID, b)
 		}
 		body := string(b)
 		m.Body, m.BodyVersion, m.BodyKind = &body, v.N, v.Kind

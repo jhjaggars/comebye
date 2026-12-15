@@ -387,6 +387,7 @@ type Server struct {
 	pages          *pageStore
 	chats          *chatStore // Page -> its chat helper (chat.go)
 	chatRate       chatLimiter
+	imageRate      imageLimiter // POST /api/pages/{id}/images (pageimage.go)
 	commentLim     commentLimiter
 	cmtOnce        sync.Once
 	pageCmts       *commentStore

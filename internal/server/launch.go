@@ -675,6 +675,14 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if body.Chat != "" {
+		// A fresh directory for each chat: nothing in it to damage, no
+		// branch, no worktree, and outside the launch roots like the
+		// coordinator directory. The helper's file tools are kept to it.
+		var derr error
+		if dir, derr = s.makeChatDir(body.Chat); derr != nil {
+			writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"code": "chat_dir", "message": "could not make the chat's scratch directory: " + derr.Error()})
+			return
+		}
 		args = append(args, chatArgs(kind)...)
 	}
 
@@ -682,17 +690,6 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 	// one; otherwise it is sent once the agent is up (below).
 	promptArgs := firstPromptArgs(kind, body.Prompt)
 	args = append(args, promptArgs...)
-
-	if body.Chat != "" {
-		// A fresh directory for each chat: nothing in it to damage, no
-		// branch, no worktree, and outside the launch roots like the
-		// coordinator directory.
-		var derr error
-		if dir, derr = s.makeChatDir(body.Chat); derr != nil {
-			writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"code": "chat_dir", "message": "could not make the chat's scratch directory: " + derr.Error()})
-			return
-		}
-	}
 	label := filepath.Base(dir)
 	if named || body.Coordinator || body.Chat != "" {
 		label = name

@@ -148,6 +148,9 @@ func (s *Server) handlePageEdit(w http.ResponseWriter, r *http.Request) {
 		pageErr(w, err)
 		return
 	}
+	// Edits apply to the page with its photos named (cbimg:NAME), as
+	// `comebye pages show --body` gives it; the names are inlined again below.
+	old = s.pages.collapseImages(p.ID, old)
 	var doc string
 	if b.Body != nil {
 		doc = *b.Body
@@ -157,6 +160,16 @@ func (s *Server) handlePageEdit(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]any{"code": "edit_failed", "edit": ef.n, "message": err.Error() + ". Nothing was published."})
 		return
 	}
+	if doc == string(old) {
+		bad("no_change", "the edits leave the page as it is: nothing was published")
+		return
+	}
+	inl, err := s.pages.inlineImages(p.ID, []byte(doc))
+	if err != nil {
+		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{"code": "unknown_image", "message": err.Error() + ". Nothing was published."})
+		return
+	}
+	doc = string(inl)
 	switch {
 	case doc == "":
 		bad("bad_body", "the page would be empty")
@@ -166,9 +179,6 @@ func (s *Server) handlePageEdit(w http.ResponseWriter, r *http.Request) {
 		return
 	case !utf8.ValidString(doc):
 		bad("bad_body", "a page is UTF-8 text (HTML or Markdown)")
-		return
-	case doc == string(old):
-		bad("no_change", "the edits leave the page as it is: nothing was published")
 		return
 	}
 	in := pageIn{ID: p.ID, Kind: cur.Kind, Body: []byte(doc), IfVersion: &b.IfVersion, Session: s.pageSession(r)}
