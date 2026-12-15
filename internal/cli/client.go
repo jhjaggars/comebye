@@ -216,17 +216,14 @@ func (c *client) raw1(method, path string, query url.Values, body any) ([]byte, 
 		u += "?" + query.Encode()
 	}
 	var payload []byte
-	ctype := "application/json"
-	if rb, ok := body.(rawBody); ok {
-		payload, ctype = rb.data, rb.ctype
-	} else if body != nil {
+	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
 			return nil, err
 		}
 		payload = b
 	}
-	resp, err := c.doType(method, u, payload, ctype)
+	resp, err := c.do(method, u, payload)
 	if err != nil {
 		var ne net.Error
 		if errors.As(err, &ne) && ne.Timeout() {
@@ -318,26 +315,11 @@ const (
 // Any answer from the server, an error status included, is final; so is a
 // timeout, since a slow server is not a restarting one.
 func (c *client) do(method, u string, payload []byte) (*http.Response, error) {
-	return c.doType(method, u, payload, "application/json")
-}
-
-// rawBody is a request body sent as it is, with its content type, not as
-// JSON (raw, call).
-type rawBody struct {
-	ctype string
-	data  []byte
-}
-
-// doType is do with the payload's content type.
-func (c *client) doType(method, u string, payload []byte, ctype string) (*http.Response, error) {
 	waited, gap := time.Duration(0), retryFirstGap
 	for {
 		req, err := c.newRequest(method, u, payload)
 		if err != nil {
 			return nil, err
-		}
-		if payload != nil {
-			req.Header.Set("Content-Type", ctype)
 		}
 		resp, err := c.http.Do(req)
 		if err == nil || !retryable(method, err) || waited+gap > retryFor {

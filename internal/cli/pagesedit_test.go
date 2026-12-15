@@ -32,6 +32,16 @@ func TestPagesEdit(t *testing.T) {
 		t.Fatalf("out = %q", out)
 	}
 
+	// --edits: the same, in an argument (a chat helper's harness refuses a
+	// heredoc), and standard input is not read.
+	e.Stdin = strings.NewReader("IGNORED")
+	if code := run(e, "pages", "edit", "pg_0123456789", "--if-version", "2", "--edits", `[{"old":"<td>maker&#39;s</td>","new":"<img src=\"cbimg:0123456789ab\" alt=\"x\">"}]`); code != 0 {
+		t.Fatalf("--edits: %d %s", code, errb)
+	}
+	if es, _ := sent()["edits"].([]any); len(es) != 1 || es[0].(map[string]any)["new"] != `<img src="cbimg:0123456789ab" alt="x">` {
+		t.Fatalf("sent %v", sent())
+	}
+
 	e.Stdin = strings.NewReader("<h1>whole</h1>")
 	if code := run(e, "pages", "edit", "pg_0123456789", "--if-version", "2", "--body", "-"); code != 0 {
 		t.Fatalf("body: %d %s", code, errb)
@@ -58,6 +68,8 @@ func TestPagesEdit(t *testing.T) {
 		{[]string{"pages", "edit", "pg_0123456789", "--if-version", "2"}, `[{"old":"","new":"b"}]`, "edit 1"},
 		{[]string{"pages", "edit", "pg_0123456789", "--if-version", "2"}, `[{"old":"a","new":"b","path":"/etc"}]`, "not a JSON list"},
 		{[]string{"pages", "edit", "pg_0123456789", "--if-version", "2", "--body", "-"}, "", "empty"},
+		{[]string{"pages", "edit", "pg_0123456789", "--if-version", "2", "--edits", `[{"old":"a","new":"b"}]`, "--body", "-"}, "x", "not both"},
+		{[]string{"pages", "edit", "pg_0123456789", "--if-version", "2", "--edits", `nope`}, "", "not a JSON list"},
 	} {
 		errb.Reset()
 		e.Stdin = strings.NewReader(c.stdin)

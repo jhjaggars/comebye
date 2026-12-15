@@ -5,11 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -24,7 +24,10 @@ import (
 
 // Page chat v2, slice 4 (issue #164): photos in a Page.
 //
-//	POST /api/pages/{id}/images   body: a JPEG (Content-Type image/jpeg)
+//	POST /api/pages/{id}/images   {"jpeg": "<base64 of a JPEG>"}
+//
+// (JSON, as every POST to the hub is: the JSON-only rule is part of its
+// cross-site defence.)
 //
 // A Page cannot load a remote image (its CSP allows img-src data: and blob:
 // only), so a photo is stored with the Page. `comebye pages image ID URL`
@@ -277,20 +280,27 @@ func (s *Server) handlePageImage(w http.ResponseWriter, r *http.Request) {
 		pageErr(w, errPageForbidden)
 		return
 	}
-	if ct := strings.ToLower(strings.TrimSpace(strings.Split(r.Header.Get("Content-Type"), ";")[0])); ct != "image/jpeg" {
-		writeJSONStatus(w, http.StatusUnsupportedMediaType, map[string]string{"code": "bad_type", "message": "send the image as image/jpeg: comebye pages image does"})
-		return
-	}
 	if !s.pages.noRate && !s.imageRate.allow(who.rateKey(), time.Now()) {
 		writeJSONStatus(w, http.StatusTooManyRequests, map[string]string{"code": "image_rate", "message": "adding images too fast: wait a minute"})
 		return
 	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, pageImageMaxBytes+1))
-	if err != nil {
+	var body struct {
+		JPEG []byte `json:"jpeg"` // base64 in the JSON
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, pageImageMaxBytes*4/3+1<<10)).Decode(&body); err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			writeJSONStatus(w, http.StatusRequestEntityTooLarge, map[string]string{"code": "image_too_large", "message": fmt.Sprintf("an image is at most %d KiB", pageImageMaxBytes>>10)})
+			return
+		}
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_body", "message": `send {"jpeg": "<base64 of a JPEG>"}: comebye pages image does`})
+		return
+	}
+	if len(body.JPEG) > pageImageMaxBytes {
 		writeJSONStatus(w, http.StatusRequestEntityTooLarge, map[string]string{"code": "image_too_large", "message": fmt.Sprintf("an image is at most %d KiB", pageImageMaxBytes>>10)})
 		return
 	}
-	b, size, err := normalizeJPEG(raw)
+	b, size, err := normalizeJPEG(body.JPEG)
 	if err != nil {
 		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_image", "message": err.Error()})
 		return

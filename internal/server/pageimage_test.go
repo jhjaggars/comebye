@@ -29,15 +29,19 @@ func testJPEG(t *testing.T, w, h int, c color.RGBA) []byte {
 	return b.Bytes()
 }
 
-func imagePost(s *Server, page string, hdr map[string]string, ctype string, body []byte) *httpRec {
-	r := httptest.NewRequest("POST", "/api/pages/"+page+"/images", bytes.NewReader(body))
+// imagePost sends a JPEG the way the CLI does, through the whole handler
+// (the JSON-only rule included).
+func imagePost(s *Server, page string, hdr map[string]string, jpg []byte) *httpRec {
+	b, _ := json.Marshal(map[string]any{"jpeg": jpg})
+	r := httptest.NewRequest("POST", "/api/pages/"+page+"/images", bytes.NewReader(b))
+	r.Host = "localhost:8741"
 	r.RemoteAddr = "100.64.0.1:1234"
 	for k, v := range hdr {
 		r.Header.Set(k, v)
 	}
-	r.Header.Set("Content-Type", ctype)
+	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
-	s.mux.ServeHTTP(w, r)
+	s.Handler().ServeHTTP(w, r)
 	return rec(w)
 }
 
@@ -56,14 +60,14 @@ func imageName(t *testing.T, w *httpRec) string {
 func TestPageImageNeedsTheGrant(t *testing.T) {
 	s, page, userPage, helper := chatWithPage(t)
 	jpg := testJPEG(t, 32, 16, color.RGBA{200, 10, 10, 255})
-	if w := imagePost(s, page, helper, "image/jpeg", jpg); w.Code != http.StatusForbidden || !strings.Contains(w.Body, "edit_not_granted") {
+	if w := imagePost(s, page, helper, jpg); w.Code != http.StatusForbidden || !strings.Contains(w.Body, "edit_not_granted") {
 		t.Fatalf("no grant: %d %s", w.Code, w.Body)
 	}
 	if n := s.pages.imageNames(page); len(n) != 0 {
 		t.Fatalf("a refused image was kept: %v", n)
 	}
 	grantPost(s, page, true)
-	w := imagePost(s, page, helper, "image/jpeg", jpg)
+	w := imagePost(s, page, helper, jpg)
 	if w.Code != 200 {
 		t.Fatalf("granted: %d %s", w.Code, w.Body)
 	}
@@ -72,19 +76,19 @@ func TestPageImageNeedsTheGrant(t *testing.T) {
 		t.Fatalf("kept %v, answered %s", n, name)
 	}
 	// Another Page, and another agent: refused.
-	if w := imagePost(s, userPage, helper, "image/jpeg", jpg); w.Code != http.StatusForbidden || !strings.Contains(w.Body, "chat_role") {
+	if w := imagePost(s, userPage, helper, jpg); w.Code != http.StatusForbidden || !strings.Contains(w.Body, "chat_role") {
 		t.Errorf("another page: %d %s", w.Code, w.Body)
 	}
-	if w := imagePost(s, page, agentHdr("w5:p1"), "image/jpeg", jpg); w.Code != http.StatusForbidden || !strings.Contains(w.Body, "page_forbidden") {
+	if w := imagePost(s, page, agentHdr("w5:p1"), jpg); w.Code != http.StatusForbidden || !strings.Contains(w.Body, "page_forbidden") {
 		t.Errorf("another agent: %d %s", w.Code, w.Body)
 	}
 	// Turned off again: refused at once.
 	grantPost(s, page, false)
-	if w := imagePost(s, page, helper, "image/jpeg", jpg); w.Code != http.StatusForbidden {
+	if w := imagePost(s, page, helper, jpg); w.Code != http.StatusForbidden {
 		t.Errorf("grant off: %d %s", w.Code, w.Body)
 	}
 	// The publisher may add one without any grant.
-	if w := imagePost(s, page, agentHdr("w2:p1"), "image/jpeg", jpg); w.Code != 200 {
+	if w := imagePost(s, page, agentHdr("w2:p1"), jpg); w.Code != 200 {
 		t.Errorf("the publisher: %d %s", w.Code, w.Body)
 	}
 }
@@ -92,22 +96,22 @@ func TestPageImageNeedsTheGrant(t *testing.T) {
 func TestPageImageChecksWhatItKeeps(t *testing.T) {
 	s, page, _, helper := chatWithPage(t)
 	grantPost(s, page, true)
-	if w := imagePost(s, page, helper, "image/png", testJPEG(t, 8, 8, color.RGBA{A: 255})); w.Code != http.StatusUnsupportedMediaType {
-		t.Errorf("not image/jpeg: %d %s", w.Code, w.Body)
+	if w := rec(do(s, "POST", "/api/pages/"+page+"/images", helper, `{"jpeg": 7}`)); w.Code != http.StatusBadRequest || !strings.Contains(w.Body, "bad_body") {
+		t.Errorf("not base64: %d %s", w.Code, w.Body)
 	}
-	if w := imagePost(s, page, helper, "image/jpeg", []byte("<svg onload=alert(1)>")); w.Code != http.StatusBadRequest || !strings.Contains(w.Body, "bad_image") {
+	if w := imagePost(s, page, helper, []byte("<svg onload=alert(1)>")); w.Code != http.StatusBadRequest || !strings.Contains(w.Body, "bad_image") {
 		t.Errorf("not a JPEG: %d %s", w.Code, w.Body)
 	}
-	if w := imagePost(s, page, helper, "image/jpeg", testJPEG(t, 641, 10, color.RGBA{A: 255})); w.Code != http.StatusBadRequest {
+	if w := imagePost(s, page, helper, testJPEG(t, 641, 10, color.RGBA{A: 255})); w.Code != http.StatusBadRequest {
 		t.Errorf("641 px wide: %d %s", w.Code, w.Body)
 	}
-	if w := imagePost(s, page, helper, "image/jpeg", bytes.Repeat([]byte{0xff}, pageImageMaxBytes+10)); w.Code != http.StatusRequestEntityTooLarge {
+	if w := imagePost(s, page, helper, bytes.Repeat([]byte{0xff}, pageImageMaxBytes+10)); w.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("over the size: %d %s", w.Code, w.Body)
 	}
 	// What is kept is encoded again by the hub: a JPEG, with no extra bytes.
 	jpg := testJPEG(t, 40, 20, color.RGBA{10, 200, 10, 255})
 	tail := append(append([]byte(nil), jpg...), []byte("TRAILING-PAYLOAD")...)
-	w := imagePost(s, page, helper, "image/jpeg", tail)
+	w := imagePost(s, page, helper, tail)
 	if w.Code != 200 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
@@ -124,7 +128,7 @@ func TestPageImageChecksWhatItKeeps(t *testing.T) {
 func TestPageEditInlinesImagesAndFailsAnUnknownOne(t *testing.T) {
 	s, page, _, helper := chatWithPage(t)
 	grantPost(s, page, true)
-	name := imageName(t, imagePost(s, page, helper, "image/jpeg", testJPEG(t, 64, 32, color.RGBA{0, 0, 255, 255})))
+	name := imageName(t, imagePost(s, page, helper, testJPEG(t, 64, 32, color.RGBA{0, 0, 255, 255})))
 
 	// An unknown name fails the edit, and nothing is published.
 	w := editPost(s, page, helper, editJSON(1, "<h1>Visible heading</h1>", `<h1>Visible heading</h1><img src="cbimg:0123456789ab" alt="x">`))
@@ -177,7 +181,7 @@ func TestPageEditInlinesImagesAndFailsAnUnknownOne(t *testing.T) {
 func TestPageImageCapAppliesAfterInlining(t *testing.T) {
 	s, page, _, helper := chatWithPage(t)
 	grantPost(s, page, true)
-	name := imageName(t, imagePost(s, page, helper, "image/jpeg", testJPEG(t, 8, 8, color.RGBA{1, 2, 3, 255})))
+	name := imageName(t, imagePost(s, page, helper, testJPEG(t, 8, 8, color.RGBA{1, 2, 3, 255})))
 	b, _ := s.pages.image(page, strings.TrimPrefix(name, "cbimg:"))
 	uri := len(base64.StdEncoding.EncodeToString(b))
 	// Enough references that the names fit the cap and the inlined page does not.
@@ -196,7 +200,7 @@ func TestPageImageCapAppliesAfterInlining(t *testing.T) {
 func TestPublishInlinesTheirOwnPagesImages(t *testing.T) {
 	s, page, _, _ := chatWithPage(t)
 	author := agentHdr("w2:p1")
-	name := imageName(t, imagePost(s, page, author, "image/jpeg", testJPEG(t, 8, 8, color.RGBA{9, 9, 9, 255})))
+	name := imageName(t, imagePost(s, page, author, testJPEG(t, 8, 8, color.RGBA{9, 9, 9, 255})))
 	w := do(s, "POST", "/api/pages", author, pubJSON(map[string]any{"id": page, "body": `<title>Garage failover</title><img src="` + name + `" alt="x">`}))
 	if w.Code != 200 && w.Code != 201 {
 		t.Fatalf("publish: %d %s", w.Code, w.Body)

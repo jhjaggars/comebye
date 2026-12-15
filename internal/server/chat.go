@@ -411,16 +411,17 @@ Rules
 - File a to-do only when the user asks you to: "file that", "pass that on",
   "tell the author", "ask me later". First show it in the chat in one or two plain
   sentences, then run:
-  comebye pages note %[2]s "<one plain sentence>" --kind KIND --context -
-  with the details on standard input (a heredoc). KIND is one of:
+  comebye pages note %[2]s "<one plain sentence>" --kind KIND --context "<the details>"
+  with the details as the text of --context (no heredoc: your tools refuse one).
+  KIND is one of:
     followup  (the default) a finding the author can act on cold: what is wrong,
               where in the Page, and what it should say instead. It waits on nobody.
     action    something the user must do. The user's reply comes back to this chat.
     decision  one plain question for the user to answer later. The details list the
               options as a numbered list (1., 2., ...) and end with a line
               "My recommendation: N". The answer comes back to this chat.
-  No jargon, no ids except the Page's. Give the details as text on standard input;
-  --context takes no file path. Run it once per request, not again for the same
+  No jargon, no ids except the Page's. --context takes the text itself, never a
+  file path. Run it once per request, not again for the same
   thing, and tell the user the to-do id it prints. A chat keeps at most 3 to-dos
   open: if it is refused for that, say so and keep asking in the chat.
   It is the only way to hand anything back.
@@ -435,16 +436,12 @@ Editing the Page
   comebye pages show %[2]s --body
 - You make the edit yourself, now, with the command below: it is on your
   allow-list. Do not write a plan for it first.
-- Send the edits as JSON on standard input (a heredoc), with that version:
-  comebye pages edit %[2]s --if-version N <<'EDITS'
-  [{"old": "<exact text in the page>", "new": "<what replaces it>"}]
-  EDITS
+- Send the edits as JSON in one argument, in single quotes, with that version:
+  comebye pages edit %[2]s --if-version N --edits '[{"old": "<exact text in the page>", "new": "<what replaces it>"}]'
   Each "old" must occur exactly once in the page; the edits apply in order, and if
-  one fails nothing changes. To replace the whole page instead:
-  comebye pages edit %[2]s --if-version N --body - <<'PAGE'
-  <the full page>
-  PAGE
-  Both take no file path. If the version changed, read the page again first.
+  one fails nothing changes. Inside the quotes write an apostrophe as &#39; (or ’),
+  and a double quote in the JSON as \". Your tools refuse a heredoc, a pipe and a
+  file path, so do not try one. If the version changed, read the page again first.
 - Then say what changed in two lines, and the new version it printed. The user
   can restore the earlier version in the app.
 

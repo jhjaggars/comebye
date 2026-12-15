@@ -170,7 +170,7 @@ func pagesImage(e *Env, c *client, pos []string, o pagesOpts) error {
 	if err != nil {
 		return err
 	}
-	data, err := c.raw("POST", "/api/pages/"+url.PathEscape(pos[0])+"/images", nil, rawBody{ctype: "image/jpeg", data: jpg})
+	data, err := c.raw("POST", "/api/pages/"+url.PathEscape(pos[0])+"/images", nil, map[string]any{"jpeg": jpg})
 	if err != nil {
 		return err
 	}
