@@ -297,6 +297,25 @@ comebye pages show <id> --body > page.html     # then edit, and publish with the
 `_` and `-`. Every revision lands on the same link and keeps its version
 history. Put the printed link in your report.
 
+## When the page's chat has edited it
+
+The user can open "Chat about this" on your page and turn on "Let it edit".
+That chat may then publish new versions of your page itself (`comebye pages
+edit ... --edits`) and add photos (`comebye pages image`). Its versions are
+marked as made by the chat, and the user can restore an older one.
+
+So the newest version may not be yours. Before you republish:
+
+- Fetch the newest version (`comebye pages show <id> --body`), make your
+  changes to that, and keep the chat's changes. Its photos come back as
+  `<img src="cbimg:NAME">`: leave those as they are, and the hub puts the
+  image back in when you publish.
+- Or publish with `--if-version N`, where N is the version you started from,
+  so the hub refuses the publish if anything has changed since.
+- If `comebye publish` prints "vN was made by <chat> for the user: read it
+  before replacing it", you just replaced the chat's version. Fetch vN, put
+  its changes back, and publish again.
+
 ## Ask for a review of what you built
 
 When the page is a demo of something you built (a screenshot or GIF of a

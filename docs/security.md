@@ -842,6 +842,113 @@ what it holds by other means a browser permits, such as navigating away or a
 link the viewer opens, so treat anything a page can read as readable by whoever
 wrote the page. Its text is also agent text: do not paste commands from it.
 
+### Chat about a page (issues #22 and #164)
+
+"Chat about this" starts a helper agent to discuss one page. The first thing
+the helper does is read agent-written text, so a page can carry instructions
+meant for it (security review F3). The helper is treated as untrusted. Two
+layers hold it, and the hub is the one that counts.
+
+**What it may do.**
+
+- Read its own page (`comebye pages show`, any version, on any host) and talk
+  with the user.
+- Search and read the web (`WebSearch`, `WebFetch`). Fetches to private
+  addresses are refused (see below).
+- Edit its own page, only while the user has turned on "Let it edit" for that
+  chat (`POST /api/pages/{id}/grant`, user only). An edit must name the
+  version it starts from (`if_version`). The grant is checked on every edit
+  and dies with the chat. Each version the helper makes is stamped
+  `via: chat` and audited (`page.chat_edit`).
+- Add photos to its own page under the same grant (`comebye pages image`).
+  The CLI fetches the URL through the public-only dialer (`internal/netguard`:
+  loopback, private, link-local, CGNAT and tailnet addresses are refused at
+  dial time, redirects included). The hub decodes and re-encodes the image as
+  a JPEG and stores it with the page, and audits it (`page.chat_image`). The
+  page then embeds it as a `data:` URI, so the page still loads nothing from
+  the network.
+- File a to-do about its page (`comebye pages note`), only when the user asks:
+  a `followup`, or an `action` or `decision` that waits on the helper itself.
+  At most 3 open items per chat, 4 KiB of details each.
+
+**What holds it.**
+
+- **The hub's `chat_role` allow-list** (`internal/server/chatrole.go`). An
+  agent with the chat role gets only the routes in `chatRoutes`. Every other
+  route answers 403 `chat_role`, and so does a new route until it is listed.
+  The page routes are scoped to the helper's own page: the `{id}` in the path
+  must be its page. `POST /api/pages` (publish) stays refused, so the edit
+  route, with its grant check, is its only way to change the page. This holds
+  whatever the helper's harness settings say.
+- **Nothing to leak.** Because the helper has the web, it gets nothing it
+  could send out that didn't come from the user or its own page. The ledger,
+  the agent list, and other agents' transcripts and output are not on the
+  list, so `comebye read` and `comebye ledger` answer 403. This finishes F3's
+  removal of read and ledger access.
+- **The harness** (`chatArgs` in `internal/server/chat.go`). A claude helper
+  starts in a fresh, empty scratch directory, `<state>/chats/<page>-<n>`,
+  outside the launch roots, with:
+  - `--permission-mode dontAsk`: only what `--allowedTools` names runs.
+    Anything else is refused without a prompt, so the user can't approve a
+    widening by tapping through a dialog. The allow-list is `comebye pages show`,
+    `pages note`, `pages edit`, `pages image` and `whoami`, plus the tools below.
+  - `--tools Bash,Read,Grep,Glob,WebSearch,WebFetch`: these are the only
+    tools it has. There is no Edit, Write or NotebookEdit, so it can't write
+    a file.
+  - `--restricted`: the file tools can read only the scratch directory, and
+    the user's, project's and local settings files (allow rules, hooks) are
+    not loaded, so they can't widen the list either.
+  - `--settings` with `WebFetch` deny rules for `localhost`, `*.local`,
+    `*.lan`, `*.internal`, `*.home.arpa`, `*.ts.net` and `*.tailscale.net`, and
+    for loopback, private, link-local, CGNAT (100.64/10, the tailnet) and
+    other reserved IPv4 ranges.
+
+  `tools/chatspike/spike.py` checks these flags against a real claude.
+  A kind with no enforced mode like this (pi, opencode) is refused
+  (409 `chat_no_readonly`).
+
+**Why not plan mode.** Before #164 the helper ran in claude's plan mode with
+`ExitPlanMode` refused, and it could only read. Once it had the web, the
+slice 4 spike showed that plan mode didn't hold it. Plan mode runs, without
+asking, any command claude judges read-only (`cat ~/.ssh/config`), and its
+file tools read anywhere. With the web added, that is a path from your files
+to any website. So the helper moved to `dontAsk`, where only the named
+commands run.
+
+**The risk that remains.**
+
+- **A page can rewrite itself.** If a page carries injected instructions and
+  the user turns on "Let it edit", the helper may follow them and rewrite that
+  page, but only that page. The damage is bounded:
+  - every chat version is marked as the chat's (`via: chat`, and the app shows
+    it);
+  - pruning never drops the publisher's own newest version;
+  - the user can Restore any kept version (`POST /api/pages/{id}/restore`,
+    user only);
+  - the author is warned before publishing over a chat's version.
+
+  Turn the grant on for a page whose source you trust, and only while you
+  want edits.
+- **A public name for a private address.** The deny rules match the host as
+  written, not the address it resolves to. A public DNS name that points at a
+  private address gets past them; the spike showed this with
+  `127.0.0.1.nip.io`. What stops it is that WebFetch upgrades `http` to
+  `https` and checks the certificate, and a private service has a certificate
+  only for its own name. A private HTTPS service with a valid certificate for
+  a public name that resolves to it would still be reachable. `comebye pages
+  image` doesn't have this gap, because its dialer checks the address it
+  connects to. The stronger answer is to run the helper in a sandbox host
+  (OpenShell, see [sandbox hosts](sandbox-hosts.md)), where the network policy
+  is enforced outside claude. That isn't built: today the helper runs on an
+  ordinary host.
+- **Chats parked before #164 slice 4** resume with the arguments they were
+  started with: plan mode and no web.
+- **The role is a label, not a credential.** The hub finds the chat role from
+  the caller's pane id, like the rest of the agent role (see `agentauth.go`).
+  It keeps a helper inside its job; it is not a boundary against a process
+  that can forge that header. Forging it takes a shell beyond the five
+  allowed `comebye` commands, which the harness doesn't give the helper.
+
 ## The in-cluster provisioner (issue #78)
 
 [`deploy/kubernetes/provisioner/`](../deploy/kubernetes/provisioner/) holds example manifests for a
