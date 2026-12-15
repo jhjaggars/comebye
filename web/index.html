@@ -1419,6 +1419,20 @@
     body:has(#settings:not([hidden])) #theme-panel { z-index: calc(var(--z-screen) + 2); }
     body:has(#settings:not([hidden])) #sheet-bk { z-index: calc(var(--z-screen) + 1); }
 
+    /* Leaving Comebye (issue 164, slice 2): a centred dialog; on a phone a bottom sheet. The host is what to read first. */
+    #lk { z-index: var(--z-toast); width: min(92vw, 440px); max-width: none; padding: var(--sp-16) var(--sp-16) var(--sp-14); border: 1px solid var(--border); border-radius: var(--r-16); background: var(--panel); color: var(--text); }
+    #lk::backdrop { background: var(--sh-lg); }
+    #lk h2 { margin: 0 0 var(--sp-10); font-size: var(--fs-16); font-weight: 650; }
+    #lk .lk-host { font-family: var(--ff-sysmono); font-size: var(--fs-22); font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
+    #lk .lk-url { margin-top: var(--sp-6); font-family: var(--ff-sysmono); font-size: var(--fs-12); color: var(--muted); overflow-wrap: anywhere; max-height: 7.5em; overflow: auto; }
+    #lk .lk-from { margin: var(--sp-10) 0 0; font-size: var(--fs-13); color: var(--muted); overflow-wrap: anywhere; }
+    #lk .lk-acts { display: flex; flex-direction: column; gap: var(--sp-8); margin-top: var(--sp-14); }
+    #lk .lk-acts .btn { flex: none; width: 100%; }
+    @media (max-width: 600px) {
+      #lk[open] { margin: auto 0 0; width: 100%; max-width: 100%; border-radius: var(--r-16) var(--r-16) 0 0; border-bottom: 0; padding-bottom: calc(var(--sp-14) + env(safe-area-inset-bottom, 0px)); animation: sheet-in 0.22s ease-out; }
+    }
+    @media (prefers-reduced-motion: reduce) { #lk { animation: none !important; } }
+
     /* Ready-to-remove review. */
     #review, #switch, #chatpick, #mk, #fs, #pk, #ps, #rt, #tl { position: fixed; inset: 0; z-index: var(--z-screen); background: var(--bg); display: flex; flex-direction: column; }
     #review[hidden], #switch[hidden], #chatpick[hidden], #mk[hidden], #fs[hidden], #pk[hidden], #ps[hidden], #rt[hidden], #tl[hidden] { display: none; }
@@ -4231,6 +4245,19 @@
       <button type="button" class="btn ln-go" id="pk-go">Resume</button>
     </footer>
   </section>
+
+  <!-- Leaving Comebye (issue 164, slice 2): a link in a Page opens only from a tap here (app.js pageOpenMessage) -->
+  <dialog id="lk" aria-labelledby="lk-title" aria-describedby="lk-from">
+    <h2 id="lk-title">Leaving Comebye</h2>
+    <div class="lk-host" id="lk-host"></div>
+    <div class="lk-url" id="lk-url"></div>
+    <p class="lk-from" id="lk-from"></p>
+    <div class="lk-acts">
+      <button type="button" class="btn primary" id="lk-go">Open in browser</button>
+      <button type="button" class="btn" id="lk-copy">Copy link</button>
+      <button type="button" class="btn" id="lk-cancel">Cancel</button>
+    </div>
+  </dialog>
 
   <!-- A finished test run's log (issue 138): the tail of its output, read from the test VM through the hub -->
   <section id="tl" hidden role="dialog" aria-modal="true" aria-labelledby="tl-title">

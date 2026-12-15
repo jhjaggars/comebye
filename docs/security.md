@@ -734,21 +734,27 @@ ambient, like a cookie: a script that could call `/api/*` from your browser
 would be you. So a page never runs as the app:
 
 - **Opaque origin.** Every response under `/p/` carries
-  `Content-Security-Policy: sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; connect-src 'none'; form-action 'none'; ...`
+  `Content-Security-Policy: sandbox allow-scripts; default-src 'none'; connect-src 'none'; form-action 'none'; ...`
   with no `allow-same-origin`, and the app shows a page only in
-  `<iframe sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox">`. The page's own scripts run, but with no
+  `<iframe sandbox="allow-scripts">`. The page's own scripts run, but with no
   access to the app's cookies or storage, no way to read a response from `/api`
   or from another page (CORS fails, and `connect-src` is `none` besides), no
-  fetch, form post, nested frame, or navigation of the top window.
-  **Links:** a link the reader clicks (`target="_blank"`) opens a new tab: `allow-popups`
-  lets it open and `allow-popups-to-escape-sandbox` makes the tab an ordinary page
-  (a sandboxed one could not work). The tab is not the app and cannot reach it: the
-  page is an opaque origin, the Markdown shell adds `rel="noopener noreferrer"`, and a plain
-  `target="_blank"` link gives the tab only the page's own window as opener. A script's
-  `window.open` with no click is left to the browser's popup blocker. Clicking a link to a
-  site is the same as clicking it anywhere: a page can show you a link to a lookalike,
-  and the link's address is its tooltip. There is still no `allow-top-navigation`,
-  `allow-forms`, `allow-modals` or `allow-same-origin`.
+  fetch, form post, nested frame, popup, or navigation of the top window.
+  **Links:** a page cannot open a tab or window itself (no `allow-popups`: security
+  review F7 found that `allow-popups-to-escape-sandbox` let one tap open an unsandboxed
+  tab that could keep a handle on the app). The script the hub adds to every page it
+  serves catches a click on a link to another site (`http:`, `https:` or `mailto:`),
+  stops it, and posts `{type:"comebye-open", v:1, url}` to the app. The app takes it only
+  from a page frame it loaded, only while the user's click is still live
+  (`navigator.userActivation.isActive`), once per activation, with exactly those keys and an
+  `http(s)` or `mailto` URL under 2 KB; all it does is show a sheet, "Leaving Comebye",
+  with the host in large monospace type, the full URL, and the page's title and publisher,
+  and the buttons Open in browser, Copy link and Cancel. Open calls
+  `window.open(url, "_blank", "noopener,noreferrer")` from the user's tap in the app, so
+  the tab has no opener and no referrer. A page's script can post the message itself,
+  but only during a click, and it still only gets the sheet: the user reads the real
+  address before anything opens. `#anchor` links stay inside the page. There is still no
+  `allow-top-navigation`, `allow-forms`, `allow-modals` or `allow-same-origin`.
   Images and fonts must be `data:` URIs; scripts are inline or from cdnjs.
   `comebye publish` turns an HTML page's relative image references into `data:`
   URIs, reading only beside the page (no `..`, no symlink out) and only images.
@@ -780,7 +786,8 @@ would be you. So a page never runs as the app:
 - **Comments (the page-to-app message).** The hub adds a small script to every
   page it serves (the stored page is not changed). When the user selects text,
   it posts `{type: "comebye-selection", v: 1, quote, before, after}` (strings)
-  to the app. A page is untrusted, so the app checks it rather than believing
+  to the app (the same script also sends a clicked link, `comebye-open`: see
+  **Links** above). A page is untrusted, so the app checks it rather than believing
   it (`web/app.js`, `pageSelectionMessage`):
   - **Source frame.** The message must come from the exact frame the app
     opened (`e.source === frame.contentWindow`). A nested frame or a popup of

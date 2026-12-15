@@ -140,9 +140,11 @@ type. Replace the example content, and keep the template's two pieces:
 
      Show "Copied" for a moment when it resolves true. Copy the text itself
      (`textContent` of the block), never a label or a line number.
-   - **Links to other sites** don't open from inside the app's frame yet.
-     Write the URL as visible text next to the link. `#anchor` links inside
-     the page work.
+   - **Links to other sites:** write normal links (`<a href="https://...">`,
+     no `target` needed). They open after one confirm tap: the app shows the
+     reader the address first ("Leaving Comebye"). `mailto:` links work the
+     same way; `#anchor` links inside the page just work. Don't open windows
+     from a script: a page cannot.
 6. **Size:** 5 MiB at most. Keep screenshots at WebP or JPEG quality 70 to
    80, 960 px wide or less, which is about 30 to 120 KB each.
 7. **Accessible:**

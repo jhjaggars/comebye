@@ -26,9 +26,12 @@ import (
 // read from the hub's record of the page, never from the request.
 //
 // The page side is a small reporter script the hub adds to every page it
-// serves (pageReporterJS). It sends one kind of message to the app:
-// {type:"comebye-selection", v:1, quote, before, after}. The app checks the
-// source frame and the schema (web/app.js, docs/security.md).
+// serves (pageReporterJS). It sends the app
+// {type:"comebye-selection", v:1, quote, before, after} and, when the reader
+// clicks a link to another site (http:, https: or mailto:), stops the click and
+// sends {type:"comebye-open", v:1, url}: the frame may not open tabs, so the app
+// asks the user first ("Leaving Comebye"). The app checks the source frame, the
+// user's activation and the schema (web/app.js, docs/security.md).
 
 const (
 	commentMaxBatch  = 20 // comments in one batch
@@ -40,7 +43,8 @@ const (
 )
 
 // pageReporterJS runs in the page (an opaque origin, no network). It reports
-// the text selection to the app and nothing else, and it answers nobody.
+// the text selection and clicked outside links to the app and nothing else,
+// and it answers nobody.
 const pageReporterJS = `(function(){var last="",t=0;function send(q,b,a){try{parent.postMessage({type:"comebye-selection",v:1,quote:q,before:b,after:a},"*")}catch(e){}}
 function report(){var s=window.getSelection(),q=s&&!s.isCollapsed?s.toString().replace(/\s+/g," ").trim().slice(0,500):"";if(q===last)return;last=q;if(!q){send("","","");return}
 var c="";try{c=(s.getRangeAt(0).commonAncestorContainer.textContent||"").replace(/\s+/g," ")}catch(e){}
@@ -60,6 +64,8 @@ function announce(){try{parent.postMessage({type:"comebye-revisions",v:1,count:M
 var cs;function changes(on,since){if(!cs){cs=document.createElement("style");cs.textContent="[data-comebye-changed]{outline:2px dashed var(--blue,#3b82f6);outline-offset:3px;border-radius:2px}";document.head.appendChild(cs)}
 Array.prototype.forEach.call(revs(),function(el){if(on&&revn(el)>since)el.setAttribute("data-comebye-changed","");else el.removeAttribute("data-comebye-changed")})}
 announce();window.addEventListener("load",announce);
+window.addEventListener("click",function(e){var t=e.target,a=t&&t.closest?t.closest("a[href]"):null;if(!a)return;var h=(a.getAttribute("href")||"").trim();if(!/^(https?:|mailto:)/i.test(h))return;
+e.preventDefault();var u;try{u=new URL(h,document.baseURI).href}catch(x){return}try{parent.postMessage({type:"comebye-open",v:1,url:u},"*")}catch(x){}},true);
 window.addEventListener("message",function(e){if(e.source!==parent)return;var d=e.data;if(!d||typeof d!=="object"||d.v!==1)return;
 if(d.type==="comebye-changes"){if(typeof d.on==="boolean"&&Number.isInteger(d.since)&&d.since>=0&&d.since<=100000)changes(d.on,d.since);return}
 if(d.type==="comebye-marks"&&Array.isArray(d.quotes))marks(d.quotes.slice(0,40).filter(function(q){return typeof q==="string"}).map(function(q){return q.slice(0,500)}));

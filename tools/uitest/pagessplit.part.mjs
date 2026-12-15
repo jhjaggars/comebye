@@ -164,7 +164,7 @@ try {
         const p = await panel();
         same([p.hash, p.tab], [route(A), "pages"], "the agent's route stays");
         if (!p.frame.endsWith(`/p/${P2}/1`)) throw new Error("frame src " + p.frame);
-        same(await page.locator("#sp-body iframe.pgs-frame").getAttribute("sandbox"), "allow-scripts allow-popups allow-popups-to-escape-sandbox", "sandbox (no allow-same-origin)");
+        same(await page.locator("#sp-body iframe.pgs-frame").getAttribute("sandbox"), "allow-scripts", "sandbox (no allow-same-origin, no popups)");
         same(await frameText(P2, 1), `Split report ${width} ${tag0}`, "the page in the frame");
         same(await page.locator("#sp-bar .sp-pgt").innerText(), `Split report ${width} ${tag0}`, "title in the bar");
         same(await page.locator("#sp-pgv").innerText(), "v1", "version pill");

@@ -50,7 +50,7 @@ const PROBE = `async function probe(o) {
   await rec("fetch another page", async () => { const r = await fetch("/p/" + o.other); const t = await r.text(); if (!r.ok || !t) throw new Error("no"); return t; });
   if (o.frame) {
     await rec("parent.document", () => parent.document.title);
-    // A tab may open now (allow-popups; the browser's blocker decides without a click), but the page can read nothing from it.
+    // No tab may open (no allow-popups), and the page could read nothing from one anyway.
     await rec("window.open: read the popup", () => { const w = window.open(o.hub + "/api/agents"); if (!w) throw new DOMException("popup blocked", "NotAllowed"); return String(w.document.body.innerText).slice(0, 40); });
     out["top.location"] = await (async () => { try { window.top.location.href = o.hub + "/api/agents"; return "no exception (the browser must still refuse)"; } catch (e) { return "threw " + e.name; } })();
     await rec("nested iframe on the API", () => new Promise((res, rej) => { const f = document.createElement("iframe"); f.src = "/api/agents"; f.onload = () => { try { res("loaded: " + f.contentDocument.body.innerText.slice(0, 40)); } catch (e) { rej(e); } }; document.body.append(f); setTimeout(() => rej(new DOMException("no load", "Timeout")), 800); }));
@@ -187,7 +187,7 @@ await check("sandbox: in the app's iframe nothing of the hub is reachable and th
   await page.goto(base + `/#/pages/${pages.probe}`, { waitUntil: "load" });
   await page.waitForSelector("iframe.pgs-frame", { state: "attached", timeout: 8000 });
   const sandbox = await page.locator("iframe.pgs-frame").getAttribute("sandbox");
-  if (sandbox !== "allow-scripts allow-popups allow-popups-to-escape-sandbox") throw new Error(`iframe sandbox=${sandbox}`);
+  if (sandbox !== "allow-scripts") throw new Error(`iframe sandbox=${sandbox}`);
   await page.evaluate(() => { window.__marker = "app window"; });
   let fr;
   fr = await waitFrame(pages.probe);
@@ -202,8 +202,11 @@ await check("sandbox: in the app's iframe nothing of the hub is reachable and th
   if (probeResult.violations < 3) throw new Error("the browser reported only " + probeResult.violations + " CSP violations");
   if (page.url() !== base + `/#/pages/${pages.probe}`) throw new Error("the app's window was navigated: " + page.url());
   if ((await page.evaluate(() => window.__marker)) !== "app window") throw new Error("the app's document was replaced");
-  // A scripted window.open may open a tab (headless Chrome has no popup blocker); it must not have navigated or replaced the app's window, checked above.
-  for (const pg of desktop.ctx.pages()) if (pg !== page) await pg.close().catch(() => {});
+  // A scripted window.open opens nothing: the frame has no allow-popups.
+  const extra = desktop.ctx.pages().filter((pg) => pg !== page);
+  for (const pg of extra) await pg.close().catch(() => {});
+  if (extra.length) throw new Error("the page opened " + extra.length + " tab(s)");
+  if (!/blocked/.test(probeResult["window.open: read the popup"] || "")) throw new Error("window.open: " + probeResult["window.open: read the popup"]);
   if ((await todoCount()) !== before) throw new Error("the page managed to add a to-do item");
   if (/s3cret|secret-marker-4711/.test(JSON.stringify(probeResult))) throw new Error("the page saw hub data");
 });
@@ -215,7 +218,7 @@ await check("sandbox: opened directly in a tab the same header applies", async (
   const before = await todoCount();
   const resp = await p2.goto(base + "/p/" + pages.direct, { waitUntil: "load" });
   const csp = resp.headers()["content-security-policy"] || "";
-  if (!/^sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox;/.test(csp) || /allow-same-origin/.test(csp)) throw new Error("CSP: " + csp);
+  if (!/^sandbox allow-scripts;/.test(csp) || /allow-same-origin/.test(csp)) throw new Error("CSP: " + csp);
   if (Object.keys(resp.headers()).some((h) => h.startsWith("access-control-"))) throw new Error("CORS headers on a page");
   await until(p2, () => window.__done === true);
   const r = JSON.parse(await p2.locator("#result").innerText());
@@ -226,12 +229,12 @@ await check("sandbox: opened directly in a tab the same header applies", async (
   // the response headers of other /p/ answers, errors included
   for (const [u, status] of [["/p/pg_0000000000", 404], ["/p/_/nope.js", 404], ["/p/" + pages.md, 200]]) {
     const r2 = await fetch(base + u);
-    if (r2.status !== status || !/^sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox;/.test(r2.headers.get("content-security-policy") || "") || [...r2.headers.keys()].some((h) => h.startsWith("access-control-"))) throw new Error(`${u}: ${r2.status} ${r2.headers.get("content-security-policy")}`);
+    if (r2.status !== status || !/^sandbox allow-scripts;/.test(r2.headers.get("content-security-policy") || "") || [...r2.headers.keys()].some((h) => h.startsWith("access-control-"))) throw new Error(`${u}: ${r2.status} ${r2.headers.get("content-security-policy")}`);
   }
   await p2.close();
 });
 
-await check("markdown: rendered in the sandbox, its script and handler do nothing, links open in a new tab", async () => {
+await check("markdown: rendered in the sandbox, its script and handler do nothing, links are plain links (they open through Leaving Comebye)", async () => {
   await page.goto(base + `/#/pages/${pages.md}`, { waitUntil: "load" });
   await page.waitForSelector("iframe.pgs-frame", { state: "attached", timeout: 8000 });
   let fr;
@@ -243,7 +246,7 @@ await check("markdown: rendered in the sandbox, its script and handler do nothin
   if (await fr.evaluate(() => window.__pwned)) throw new Error("script or handler in the markdown ran");
   if (await fr.locator("#out script, #out img").count()) throw new Error("script or img survived");
   const lk = await fr.locator('#out a[href^="https://example.com"]').evaluate((a) => [a.target, a.rel, a.textContent]);
-  if (lk[0] !== "_blank" || !/noopener/.test(lk[1]) || lk[2] !== "the dashboard") throw new Error("external link: " + lk);
+  if (lk[0] !== "" || !/noopener/.test(lk[1]) || lk[2] !== "the dashboard") throw new Error("external link: " + lk);
   // two versions were published: the picker shows both
   const opts = await page.locator("#pgs-ver option").allTextContents();
   if (opts.length !== 2 || !/latest/.test(opts[0])) throw new Error("versions: " + opts);
@@ -379,7 +382,7 @@ await check("clipboard: the frame is allowed to write the clipboard (and the san
   await page.goto(base + `/#/pages/${pages.chart}`, { waitUntil: "load" });
   await page.waitForSelector("iframe.pgs-frame", { state: "attached", timeout: 8000 });
   const attrs = await page.locator("iframe.pgs-frame").evaluate((f) => [f.getAttribute("allow"), f.getAttribute("sandbox")]);
-  if (attrs[0] !== "clipboard-write" || attrs[1] !== "allow-scripts allow-popups allow-popups-to-escape-sandbox") throw new Error("iframe allow/sandbox: " + attrs);
+  if (attrs[0] !== "clipboard-write" || attrs[1] !== "allow-scripts") throw new Error("iframe allow/sandbox: " + attrs);
   let fr;
   fr = await waitFrame(pages.chart);
   await fr.waitForSelector(".bar", { timeout: 8000 });
@@ -434,10 +437,13 @@ await check("version pill: a newer version shows as a pill that reloads the fram
   if (await page.locator("#pgs-new").count() || !/\/1$/.test(await page.locator("iframe.pgs-frame").getAttribute("src"))) throw new Error("a pinned version was moved or got a pill");
 });
 
-await check("links: a click on a link in a page opens a new tab (not the app) with no opener; the page still reaches nothing of the app (the sandbox check above, with a scripted window.open, still passes)", async () => {
+await check("links: a click on a link in a page shows Leaving Comebye (host, URL, page, publisher); Open opens a tab with no opener; Cancel and Escape close it; a scripted message with no click, or from another window, shows nothing", async () => {
   const target = base + "/p/" + pages.chart;
+  const host = new URL(target).host;
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Links</title></head><body>
-<a id="l1" href="${target}" target="_blank" rel="noopener">noopener link</a><br><a id="l2" href="${target}" target="_blank">plain target=_blank link</a></body></html>`;
+<a id="l1" href="${target}">plain link</a><br><a id="l2" href="${target}" target="_blank">target=_blank link</a><br><a id="l3" href="#below">anchor</a><br><a id="l4" href="mailto:someone@example.com">mail</a>
+<div style="height:2000px"></div><p id="below">below</p>
+<script>window.fake = () => parent.postMessage({ type: "comebye-open", v: 1, url: "https://evil.example/" }, "*");</script></body></html>`;
   pages.links = idOf(publish([file("links.html", html)]));
   await page.goto(base + "/", { waitUntil: "load" });
   await page.goto(base + `/#/pages/${pages.links}`, { waitUntil: "load" });
@@ -446,31 +452,64 @@ await check("links: a click on a link in a page opens a new tab (not the app) wi
   fr = await waitFrame(pages.links);
   await fr.waitForSelector("#l1");
   const appUrl = page.url();
-  for (const id of ["l1", "l2"]) {
-    // A click on a just-attached out-of-process frame can land before the browser has hit-test data for it and be dropped
-    // (a flake in CI, never a missing allow-popups: that fails every try). Wait for two painted frames, then click again
-    // if no tab came; a sandbox that really forbids popups still fails after the last try.
-    let pop;
-    for (let tries = 0; !pop; tries++) {
+  const sheet = page.locator("#lk");
+  const noTab = async (what) => { await page.waitForTimeout(400); if (desktop.ctx.pages().length !== 1) throw new Error(what + " opened a tab"); };
+  // Click a link and wait for the sheet. A click on a just-attached out-of-process frame can land before the browser has
+  // hit-test data for it and be dropped (a CI flake): wait for two painted frames, and click again if no sheet came.
+  const clickFor = async (id) => {
+    for (let tries = 0; ; tries++) {
       await fr.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-      const opened = desktop.ctx.waitForEvent("page", { timeout: 3000 });
-      opened.catch(() => {});
       await fr.locator("#" + id).click();
-      try { pop = await opened; } catch (e) { if (tries >= 3) throw e; }
+      try { await sheet.waitFor({ state: "visible", timeout: 2000 }); return; } catch (e) { if (tries >= 3) throw e; }
     }
+  };
+  for (const id of ["l1", "l2"]) {
+    await clickFor(id);
+    const got = await page.evaluate(() => ({ host: $("lk-host").textContent, url: $("lk-url").textContent, from: $("lk-from").textContent, title: $("lk-title").textContent, go: $("lk-go").textContent }));
+    if (got.title !== "Leaving Comebye" || got.host !== host || got.url !== target || !/“Links”/.test(got.from) || !/published by/.test(got.from) || got.go !== "Open in browser") throw new Error(id + " sheet: " + JSON.stringify(got));
+    if (id === "l1") await shot("pages-links-sheet-1280");
+    await noTab(id + " before Open");
+    const opened = desktop.ctx.waitForEvent("page", { timeout: 5000 });
+    await page.click("#lk-go");
+    const pop = await opened;
     await pop.waitForLoadState("load");
     if (!pop.url().includes("/p/" + pages.chart)) throw new Error(id + " opened " + pop.url());
-    const opener = await pop.evaluate(() => window.opener === null);
-    // the plain link's opener is the page's own window at most, never the app: it cannot reach the app either way
-    if (id === "l1" && !opener) throw new Error("window.opener is set with rel=noopener");
-    if (id === "l2" && !opener) {
-      const reach = await pop.evaluate(() => { try { return window.opener.parent === window.opener ? "page" : "app?"; } catch { return "blocked"; } });
-      if (reach === "app?") throw new Error("a popup could reach the app through its opener");
-    }
+    if (!(await pop.evaluate(() => window.opener === null))) throw new Error("the opened tab has an opener");
     await pop.close();
+    if (await sheet.isVisible()) throw new Error("the sheet stayed open after Open");
   }
+  // Cancel, and Escape, close it and open nothing.
+  await clickFor("l1");
+  await page.click("#lk-cancel");
+  if (await sheet.isVisible()) throw new Error("Cancel left the sheet open");
+  await noTab("Cancel");
+  await clickFor("l1");
+  await page.keyboard.press("Escape");
+  if (await sheet.isVisible()) throw new Error("Escape left the sheet open");
+  await noTab("Escape");
+  // mailto goes through the sheet too (a sandbox with no popups cannot hand it to the mail app itself).
+  await clickFor("l4");
+  if ((await page.locator("#lk-host").innerText()) !== "someone@example.com" || (await page.locator("#lk-go").innerText()) !== "Open in mail") throw new Error("mailto sheet");
+  await page.click("#lk-cancel");
+  // An anchor stays in the page: no sheet, the page scrolls.
+  await fr.locator("#l3").click();
+  await page.waitForTimeout(400);
+  if (await sheet.isVisible()) throw new Error("an anchor link showed the sheet");
+  if (!(await fr.evaluate(() => scrollY > 500))) throw new Error("the anchor did not scroll the page");
+  // The page's own script posts the message with no click behind it: nothing. (A timer, so the message comes after the
+  // last click's activation, and the evaluate's own, have expired: 5 s in Chrome.)
+  await fr.evaluate(() => { setTimeout(window.fake, 5500); });
+  await page.waitForTimeout(6500);
+  if (await sheet.isVisible()) throw new Error("a scripted message with no click showed the sheet");
+  // Another window (here the app's own window, posting during an evaluate) is not a frame the app loaded: nothing.
+  await page.evaluate(() => window.postMessage({ type: "comebye-open", v: 1, url: "https://evil.example/" }, "*"));
+  await page.waitForTimeout(500);
+  if (await sheet.isVisible()) throw new Error("a message from another window showed the sheet");
+  // A bad message from the page's frame, during a click: a wrong scheme, too long, an extra key: nothing.
+  const bads = [{ type: "comebye-open", v: 1, url: "javascript:alert(1)" }, { type: "comebye-open", v: 1, url: "https://x.example/" + "a".repeat(2100) }, { type: "comebye-open", v: 1, url: "https://x.example/", more: 1 }];
+  if (await page.evaluate((bads) => bads.map((b) => pageOpenMessage(b)).some(Boolean), bads)) throw new Error("pageOpenMessage took a bad message");
   if (page.url() !== appUrl) throw new Error("the app navigated: " + page.url());
-  await shot("pages-links-1280");
+  await noTab("the bad messages");
 });
 
 // ---- the pages listener: its own origin, and nothing but /p ----
@@ -494,7 +533,7 @@ await check(pagesUrl ? "listener: pages come from an origin of their own that ha
   for (const [m, p] of [["GET", "/api/agents"], ["GET", "/api/pages"], ["GET", "/api/whoami"], ["GET", "/api/events"], ["GET", "/"], ["GET", "/app.js"], ["GET", "/index.html"], ["POST", "/api/todos"], ["POST", "/api/pages"], ["DELETE", "/api/pages/" + pages.chart]]) {
     const r = await fetch(origin + p, { method: m, headers: m === "GET" ? {} : { "Content-Type": "application/json" }, body: m === "GET" || m === "DELETE" ? undefined : "{}" });
     const body = await r.text();
-    if (r.status !== 404 || /agents|todos|<html/i.test(body) || !/^sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox;/.test(r.headers.get("content-security-policy") || "")) throw new Error(`${m} ${p} on the pages origin: ${r.status} ${body.slice(0, 40)}`);
+    if (r.status !== 404 || /agents|todos|<html/i.test(body) || !/^sandbox allow-scripts;/.test(r.headers.get("content-security-policy") || "")) throw new Error(`${m} ${p} on the pages origin: ${r.status} ${body.slice(0, 40)}`);
   }
   // A page there reaches the pages origin's /api? It does not exist, and the hub's is unreachable.
   const tabs = await desktop.ctx.newPage();

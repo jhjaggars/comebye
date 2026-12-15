@@ -6130,7 +6130,7 @@ function syncStatusScreen() {
 
 function anotherLayerOpen() {
   if (openPopName()) return true;
-  return !!document.querySelector('[role="dialog"]:not([hidden])');
+  return !!document.querySelector('[role="dialog"]:not([hidden]), dialog[open]');
 }
 
 function initStatusScreen() {
@@ -9318,10 +9318,10 @@ function initRecall() {
 // #/pages                  the list
 // #/pages/<id>[/<n>]       one page (version n, default the newest)
 // A page is code an agent wrote, so it is only ever shown in an iframe with
-// sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" (no allow-same-origin): its scripts run, but in an
+// sandbox="allow-scripts" (no allow-same-origin): its scripts run, but in an
 // opaque origin that cannot read this app, its API, cookies or storage, and
-// the server's Content-Security-Policy on /p/ forbids fetches and forms, leaves popups to a
-// clicked link (a new tab, which is not this app), and forbids navigating this window. Everything about it that this screen
+// the server's Content-Security-Policy on /p/ forbids fetches, forms, popups and navigating this window. A link to another
+// site opens through the "Leaving Comebye" sheet (pageOpenMessage). Everything about it that this screen
 // prints (title, publisher) is agent text, escaped.
 const PAGE_ID_RE = /^pg_[0-9a-f]{10}$/;
 const pgs = { items: [], loaded: false, err: "", q: "", route: null, ctl: null, publicUrl: "", pagesUrl: "", frameKey: "", frameVer: 0, focus: false, frameFollow: false, reload: false, made: new Map(), body: null, bodyTimer: null, bodySeq: 0,
@@ -9770,7 +9770,7 @@ function pgsPlanSync() {
 // The frame a page is shown in, wherever it is shown: the Pages viewer, the review split (#rs) and the Pages tab of the side
 // panel (sidepanel.js). allow="clipboard-write": a page's Copy button may write the clipboard (on a click; it can never read it).
 function pageFrameHtml(p, ver) {
-  return `<iframe class="pgs-frame" style="color-scheme:${pgsScheme()}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" allow="clipboard-write" referrerpolicy="no-referrer" title="${escAttr(p.title || p.id)}" src="${escAttr((pgs.pagesUrl || "") + "/p/" + p.id + "/" + ver)}"></iframe>`;
+  return `<iframe class="pgs-frame" style="color-scheme:${pgsScheme()}" sandbox="allow-scripts" allow="clipboard-write" referrerpolicy="no-referrer" title="${escAttr(p.title || p.id)}" data-by="${escAttr(p.by || "")}" src="${escAttr((pgs.pagesUrl || "") + "/p/" + p.id + "/" + ver)}"></iframe>`;
 }
 // pageFrameWire: the frame in el gets the app's theme and the comment marks once it loads.
 function pageFrameWire(el) {
@@ -9972,6 +9972,100 @@ window.addEventListener("message", (e) => {
   pgc.sel = m.quote ? m : null;
   pgcRender();
 });
+
+// ---- Links in a page: "Leaving Comebye" ----
+// The frame may not open a tab (no allow-popups: security review F7). The hub's script in the page stops a click on a link
+// to another site and asks: {type:"comebye-open", v:1, url}. That is a request, not a command: it counts only from a frame
+// this app loaded, only while the user's click is still live (navigator.userActivation.isActive), once per activation,
+// with an http(s) or mailto URL under 2 KB, and all it does is show this sheet. The link opens from the user's tap on
+// Open in browser, noopener and noreferrer, so the new tab has no handle on the app.
+const LK_MAX = 2048;
+const lk = { open: false, url: "", armed: true, poll: 0 };
+
+function pageOpenMessage(d) {
+  if (!d || typeof d !== "object" || Array.isArray(d)) return null;
+  const keys = Object.keys(d);
+  if (keys.length !== 3 || !["type", "v", "url"].every((k) => keys.includes(k))) return null;
+  if (d.type !== "comebye-open" || d.v !== 1 || typeof d.url !== "string" || !d.url || d.url.length >= LK_MAX) return null;
+  let u;
+  try { u = new URL(d.url); } catch { return null; }
+  if (u.protocol === "mailto:") return { url: u.href, host: decodeURIComponent(u.pathname || "").slice(0, 200) || "an email", mail: true };
+  if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.host) return null;
+  return { url: u.href, host: u.host, mail: false };
+}
+
+// One sheet per activation: after one is accepted, the next waits until the activation it came on has ended, or the user
+// has gone back into the page (focus leaves this window for the frame). Otherwise a page could answer the tap on Cancel,
+// itself an activation of this window, with a new sheet.
+function lkRearm() {
+  clearInterval(lk.poll);
+  lk.poll = setInterval(() => {
+    if (lk.open) return;
+    if (!navigator.userActivation || !navigator.userActivation.isActive) { lk.armed = true; clearInterval(lk.poll); }
+  }, 250);
+}
+window.addEventListener("blur", () => { if (!lk.open && document.activeElement && document.activeElement.matches && document.activeElement.matches("iframe.pgs-frame")) { lk.armed = true; clearInterval(lk.poll); } });
+
+window.addEventListener("message", (e) => {
+  if (!e.data || typeof e.data !== "object" || e.data.type !== "comebye-open") return;
+  const fr = [...pageFrames()].find((f) => f.contentWindow && e.source === f.contentWindow);
+  if (!fr) return; // not a frame this app loaded
+  if (e.origin !== "null" && !(pgs.pagesUrl && e.origin === pgs.pagesUrl)) return;
+  if (!navigator.userActivation || !navigator.userActivation.isActive) return; // no click behind it
+  if (lk.open || !lk.armed) return;
+  const m = pageOpenMessage(e.data);
+  if (!m) return;
+  lk.armed = false;
+  lkShow(m, fr.getAttribute("title") || "", fr.dataset.by || "");
+});
+
+function lkShow(m, title, by) {
+  const d = $("lk");
+  if (!d) return;
+  lk.open = true; lk.url = m.url;
+  $("lk-host").textContent = m.host;
+  $("lk-url").textContent = m.url;
+  $("lk-from").textContent = (title ? "From the page “" + title + "”" : "From a page") + (by ? ", published by " + by : "") + ".";
+  $("lk-go").textContent = m.mail ? "Open in mail" : "Open in browser";
+  $("lk-copy").textContent = m.mail ? "Copy address" : "Copy link";
+  $("lk-copy").dataset.copy = m.mail ? m.host : m.url;
+  if (d.showModal) { if (!d.open) d.showModal(); } else d.setAttribute("open", "");
+  $("lk-cancel").focus();
+}
+
+function lkClose() {
+  const d = $("lk");
+  if (d && d.open) { if (d.close) d.close(); else d.removeAttribute("open"); }
+}
+function lkClosed() {
+  if (!lk.open) return;
+  lk.open = false; lk.url = "";
+  // Leave focus in this window, so the next tap in the page is seen (blur) and re-arms the sheet.
+  if (document.activeElement && document.activeElement.matches && document.activeElement.matches("iframe.pgs-frame")) document.activeElement.blur();
+  lkRearm();
+}
+
+function lkWire() {
+  const d = $("lk");
+  if (!d) return;
+  d.addEventListener("close", lkClosed);
+  d.addEventListener("keydown", (e) => { if (e.key === "Escape") e.stopPropagation(); }); // the dialog's own Escape, nobody else's
+  d.addEventListener("click", (e) => { if (e.target === d) lkClose(); }); // the backdrop
+  $("lk-cancel").addEventListener("click", lkClose);
+  $("lk-go").addEventListener("click", () => {
+    const url = lk.url;
+    lkClose();
+    if (!url) return;
+    if (/^mailto:/i.test(url)) { location.href = url; return; }
+    window.open(url, "_blank", "noopener,noreferrer");
+  });
+  $("lk-copy").addEventListener("click", () => {
+    const t = $("lk-copy").dataset.copy || lk.url;
+    lkClose();
+    if (t) copyText(t).then((ok) => toast(ok ? "Copied" : "Could not copy", !ok));
+  });
+}
+lkWire();
 
 function pgcKey() { return pgc.id + "/" + pgc.ver; }
 function pgcItems() { return pgc.drafts.get(pgcKey()) || []; }

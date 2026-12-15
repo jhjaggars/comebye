@@ -162,6 +162,27 @@ func TestPageServedWithReporter(t *testing.T) {
 	}
 }
 
+// The reporter catches a click on a link to another site and asks the app to
+// open it ("Leaving Comebye"): the frame has no allow-popups.
+func TestPageReporterCatchesLinks(t *testing.T) {
+	s, _, _ := todoServer(t)
+	quietQueue(t, s)
+	p := commentsPage(t, s)
+	md := pageOf(t, do(s, "POST", "/api/pages", agentHdr("w2:p1"), pubJSON(map[string]any{"body": "# notes\n[x](https://example.com)", "kind": "md"})).Body.Bytes())
+	for _, id := range []string{p.ID, md.ID} {
+		w := do(s, "GET", "/p/"+id, userHdr, "")
+		b := w.Body.String()
+		for _, want := range []string{`addEventListener("click"`, `closest("a[href]")`, `/^(https?:|mailto:)/i`, `e.preventDefault()`, `{type:"comebye-open",v:1,url:u}`} {
+			if !strings.Contains(b, want) {
+				t.Errorf("%s: the served page lacks %s", id, want)
+			}
+		}
+		if csp := w.Header().Get("Content-Security-Policy"); strings.Contains(csp, "allow-popups") {
+			t.Errorf("%s: CSP %q", id, csp)
+		}
+	}
+}
+
 func TestCommentsPromptFits(t *testing.T) {
 	var cs []pageComment
 	for i := 0; i < commentMaxBatch; i++ {
