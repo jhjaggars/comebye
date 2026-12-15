@@ -303,8 +303,14 @@ func (s *Server) probeOn(ctx context.Context, host string, q url.Values) (*probe
 	if host == s.fleet.LocalName() {
 		return probeLocal(ctx, q)
 	}
+	ctx, cancel, lerr := s.peerCall(ctx, host)
+	defer cancel()
+	if lerr != nil {
+		return nil, lerr
+	}
 	var res probeResult
 	if e := s.callHost(ctx, host, "probe", q, nil, &res); e != nil {
+		peerFailed(ctx, host, e)
 		return nil, e
 	}
 	return &res, nil
@@ -712,6 +718,13 @@ func (s *Server) probeCached(ctx context.Context, host string, q url.Values) (r 
 	type out struct {
 		r   *probeResult
 		why string
+	}
+	// A peer that is down is not probed, and the answer is not kept: the
+	// next review asks again once the peer is back.
+	if host != s.fleet.LocalName() {
+		if d := s.fleet.PeerDown(host); d != "" {
+			return nil, host + ": " + notChecked(d).message
+		}
 	}
 	v := s.cached("probe|"+host+"|"+q.Encode(), func() any {
 		res, lerr := s.probeOn(ctx, host, q)

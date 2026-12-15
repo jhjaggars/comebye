@@ -36,6 +36,9 @@ type inspection struct {
 	Checks   *worktreeChecks `json:"checks"`
 }
 
+// inspectPeerWait bounds the checks on a peer for one inspection.
+var inspectPeerWait = 25 * time.Second
+
 func (s *Server) handleInspect(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("agent")
 	if c := callerOf(r); c.tagged {
@@ -101,6 +104,9 @@ func (s *Server) handleInspect(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
+	// A peer that is down fails at once (checksOn); one that does not answer
+	// is given up on before a 30 s client timeout would.
+	ctx = withPeerGate(ctx, inspectPeerWait)
 	c, lerr := s.checksOn(ctx, in.Host, path, in.Branch, in.Base, opts)
 	if lerr != nil {
 		writeLaunchError(w, lerr)

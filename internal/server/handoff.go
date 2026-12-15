@@ -290,12 +290,18 @@ func (s *Server) checksOn(ctx context.Context, host, path, branch, base string, 
 	if host == s.fleet.LocalName() {
 		return s.localChecks(ctx, path, branch, base, opts)
 	}
+	ctx, cancel, lerr := s.peerCall(ctx, host)
+	defer cancel()
+	if lerr != nil {
+		return nil, lerr
+	}
 	var c worktreeChecks
 	q := opts.query()
 	q.Set("path", path)
 	q.Set("branch", branch)
 	q.Set("base", base)
 	if e := s.callHost(ctx, host, "checks", q, nil, &c); e != nil {
+		peerFailed(ctx, host, e)
 		return nil, e
 	}
 	return &c, nil
@@ -1264,47 +1270,97 @@ type autoVerdictView struct {
 	Reask bool `json:"reask,omitempty"`
 }
 
+// removalsPeerWait bounds each call to a peer while the removals review is
+// built, and removalsWait the whole review: the app gives up on it after 30 s,
+// so the hub answers before then with what it has.
+var (
+	removalsPeerWait = 10 * time.Second
+	removalsWait     = 25 * time.Second
+)
+
+// removalsNotChecked is the warning on a row whose checks did not finish.
+const removalsNotChecked = "not checked: the checks on its host did not finish in time"
+
 // handleRemovals lists the marked sessions with fresh checks from their
 // hosts. With dry=1 it only looks: no stale answer is asked again, and each
 // item carries the automatic removal's verdict (checked against origin).
+// A row whose host is down, or whose checks have not finished after
+// removalsWait, is answered "not checked", with a warning: never as safe.
 func (s *Server) handleRemovals(w http.ResponseWriter, r *http.Request) {
 	if s.ledgerOff(w, r) {
 		return
 	}
 	dry := r.URL.Query().Get("dry") == "1"
 	items := s.marked()
-	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), removalsWait)
 	defer cancel()
+	ctx = withPeerGate(ctx, removalsPeerWait)
+	// A row still being checked at the deadline is answered from a copy
+	// taken now, so the answer never reads what a late check is writing.
+	before := make([]removal, len(items))
+	for i, it := range items {
+		before[i] = *it
+		if a := it.Mark.Ask; a != nil {
+			cp := *a
+			before[i].Mark.Ask = &cp
+		}
+	}
+	var mu sync.Mutex
+	finished := make([]bool, len(items))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
-	for _, it := range items {
+	for i, it := range items {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			sem <- struct{}{}
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
 			defer func() { <-sem }()
 			if !dry {
 				s.review(ctx, it)
 				s.reaskStale(it, time.Now())
-				return
+			} else {
+				it.opts.Origin = true
+				s.review(ctx, it)
+				f := s.autoFactsOf(ctx, it)
+				v := &autoVerdictView{}
+				// The sweep's verdict is the automatic removal's for a live
+				// session, and the clean-up's for one whose agent is gone.
+				v.OK, v.Why = sweepCleanVerdict(it, f)
+				v.Reask = !v.OK && s.ttlReaskDue(it, f)
+				it.AutoVerdict = v
 			}
-			it.opts.Origin = true
-			s.review(ctx, it)
-			f := s.autoFactsOf(ctx, it)
-			v := &autoVerdictView{}
-			// The sweep's verdict is the automatic removal's for a live
-			// session, and the clean-up's for one whose agent is gone.
-			v.OK, v.Why = sweepCleanVerdict(it, f)
-			v.Reask = !v.OK && s.ttlReaskDue(it, f)
-			it.AutoVerdict = v
+			mu.Lock()
+			finished[i] = true
+			mu.Unlock()
 		}()
 	}
-	wg.Wait()
-	sort.SliceStable(items, func(i, j int) bool { return items[i].Mark.At.Before(items[j].Mark.At) })
-	if items == nil {
-		items = []*removal{}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-ctx.Done():
 	}
-	writeJSON(w, removalsView{Removals: items, AutoRemoved: s.recentAutoRemovals(time.Now()), AutoRemove: s.autoRemove, SweepBranches: s.sweepBranchesDeleted(time.Now())})
+	mu.Lock()
+	out := make([]*removal, len(items))
+	for i, it := range items {
+		if finished[i] {
+			out[i] = it
+			continue
+		}
+		b := &before[i]
+		b.Warnings, b.Notes, b.Safe = []string{removalsNotChecked}, []string{}, false
+		if dry {
+			b.AutoVerdict = &autoVerdictView{Why: removalsNotChecked}
+		}
+		out[i] = b
+	}
+	mu.Unlock()
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Mark.At.Before(out[j].Mark.At) })
+	writeJSON(w, removalsView{Removals: out, AutoRemoved: s.recentAutoRemovals(time.Now()), AutoRemove: s.autoRemove, SweepBranches: s.sweepBranchesDeleted(time.Now())})
 }
 
 // confirmBody is the JSON body of a removal confirmation.
