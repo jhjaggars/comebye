@@ -9662,6 +9662,12 @@ function pgsFillPops(p, ver, r, opts, many) {
   const v = $("pgs-vrow"), sel = $("pgs-ver");
   v.hidden = !many;
   if (sel._html !== opts) { sel._html = opts; sel.innerHTML = opts; }
+  // Restore: an older version, shown now, becomes the newest (a copy: nothing is deleted).
+  const rb = $("pgs-restore"), old = ver < p.version && (p.versions || []).some((x) => x.n === ver);
+  rb.hidden = !old;
+  if (old) { rb.textContent = `Restore v${ver}`; rb.dataset.n = String(ver); }
+  const made = pgsVerMaker((p.versions || []).find((x) => x.n === ver));
+  if (made) $("pgs-prov").textContent += ` · v${ver} ${made}`;
   $("pgs-open").href = pgs.pagesUrl + "/p/" + p.id + (r.ver ? "/" + r.ver : "");
 }
 
@@ -9709,7 +9715,7 @@ function renderPageView() {
   if (ver === p.version) pgsMarkOpened(p);
   const key = p.id + "/" + ver;
   const vers = (p.versions || []).slice().reverse();
-  const opts = vers.map((v) => `<option value="${v.n}"${v.n === ver ? " selected" : ""}>v${v.n}${v.n === p.version ? " (latest)" : ""} · ${esc(pageAgo(v.at))}</option>`).join("");
+  const opts = vers.map((v) => `<option value="${v.n}"${v.n === ver ? " selected" : ""}>v${v.n}${v.n === p.version ? " (latest)" : ""}${pgsVerMaker(v) ? " · " + esc(pgsVerMaker(v)) : ""} · ${esc(pageAgo(v.at))}</option>`).join("");
   // The slim bar: back, title, version, then (i) for who made it and the sandbox note, focus, and ⋯ for the actions. What the
   // two popovers hold is filled in below (they are static, so a refresh of the bar does not close one).
   const ICON = {
@@ -10323,6 +10329,20 @@ function initPages() {
     if (ev.target.closest("#pgs-chat, #pgs-chatmi")) { pgsPop("pgsmenu", false); pagesChat(); return; }
     if (ev.target.closest("#pgs-chg")) { pgsPop("pgsmenu", false); pgcToggleChanges(); return; }
     if (ev.target.closest("#pgs-del")) { pgsPop("pgsmenu", false); pagesDelete(); return; }
+    if (ev.target.closest("#pgs-restore")) {
+      pgsPop("pgsmenu", false);
+      const id = pgs.route && pgs.route.id, n = Number($("pgs-restore").dataset.n);
+      if (!id || !n) return;
+      try {
+        const r = await pageRestore(id, n);
+        toast(`Restored v${n} as v${r.page.version}`);
+        await pagesLoad();
+        history.replaceState(history.state, "", pageHash(id, 0));
+        pgs.reload = true;
+        route();
+      } catch (e) { toast(e.message, true); }
+      return;
+    }
     if (ev.target.closest("#pgs-new")) { pgs.reload = true; renderPageView(); return; }
     const pl = ev.target.closest("a.pgs-plan");
     if (pl && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && ev.button === 0) { ev.preventDefault(); openPlan(pl.dataset.plan); return; }
@@ -14402,8 +14422,10 @@ function closeDetail() {
   maybeReload(); // a deploy noticed while on the detail view
 }
 
-// A chat helper's conversation starts with a strip: what it is about, and a toggle for its Page in the side panel
-// beside the chat (sidepanel.js; on a phone, the sheet over it). The toggle never leaves the chat.
+// A chat helper's conversation starts with a strip: what it is about, a toggle for its Page in the side panel
+// beside the chat (sidepanel.js; on a phone, the sheet over it), and the user's "Let it edit" switch (issue #164,
+// slice 3): the hub keeps the grant on the chat's record and checks it on every edit. When the chat's edit is the
+// Page's newest version, a line under it says so and offers Restore of the version before. The toggle never leaves the chat.
 function renderChatStrip(a) {
   const el = $("d-chatstrip");
   if (!el) return;
@@ -14413,8 +14435,12 @@ function renderChatStrip(a) {
   }
   const c = a && a.chat && /^pg_[0-9a-f]{10}$/.test(a.chat.page || "") ? a.chat : null;
   if (!c) { el.hidden = true; el.innerHTML = ""; return; }
-  const title = c.title || "this Page";
-  const html = `<span class="cs-ico" aria-hidden="true"></span><span class="cs-t">Chat about <b>${esc(title)}</b></span>${c.writable ? '<span class="chip cp-rwchip" title="Started with the read-only check overridden: this helper can change files and run commands.">not read-only</span>' : ""}<span class="cs-sep" aria-hidden="true">·</span><button type="button" class="cs-open" aria-controls="sp" aria-expanded="${!!(window.SP && window.SP.pageShown())}">${window.SP && window.SP.pageShown() ? "Hide page" : "Show page"}</button>`;
+  if (!el.dataset.wired) { el.dataset.wired = "1"; el.addEventListener("click", chatStripClick); }
+  el.dataset.agent = a.id;
+  const title = c.title || "this Page", on = !!c.edit, ed = c.edited && c.edited.n ? c.edited : null;
+  const sw = `<button type="button" class="cs-edit" role="switch" aria-checked="${on}" title="${on ? "This chat may publish new versions of the Page. Tap to stop it." : "Let this chat publish new versions of the Page when you ask it to. Every version is kept, and Restore undoes one."}"><span class="cs-knob" aria-hidden="true"></span>Let it edit</button>`;
+  const edLine = ed ? `<div class="cs-ed" role="status">Page is now v${ed.n}, by ${esc(ed.by || "this chat")}${ed.prev ? ` <span class="cs-sep" aria-hidden="true">·</span> <button type="button" class="cs-restore" data-n="${ed.prev}">Restore v${ed.prev}</button>` : ""}</div>` : "";
+  const html = `<span class="cs-ico" aria-hidden="true"></span><span class="cs-t">Chat about <b>${esc(title)}</b></span>${c.writable ? '<span class="chip cp-rwchip" title="Started with the read-only check overridden: this helper can change files and run commands.">not read-only</span>' : ""}<span class="cs-sep" aria-hidden="true">·</span><button type="button" class="cs-open" aria-controls="sp" aria-expanded="${!!(window.SP && window.SP.pageShown())}">${window.SP && window.SP.pageShown() ? "Hide page" : "Show page"}</button>${sw}${edLine}`;
   if (el.innerHTML !== html) el.innerHTML = html;
   el.hidden = false;
 }
@@ -14438,6 +14464,50 @@ function renderPlanStrip() {
   const html = `<button type="button" class="pls-open" data-plan="${escAttr(p.id)}" aria-label="${escAttr(`Plan: ${p.title || p.id}, ${ph}, ${cnt}. Open the Plan tab`)}"><span class="pls-ico" aria-hidden="true"></span><span class="pls-k" aria-hidden="true">Plan</span><span class="pls-t" aria-hidden="true">${esc(p.title || p.id)}</span><span class="pls-m" aria-hidden="true">${esc(ph)} · ${esc(cnt)}</span><span class="pls-go" aria-hidden="true">›</span></button>`;
   if (el._html !== html) { el._html = html; el.innerHTML = html; }
   el.hidden = false;
+}
+
+async function chatStripClick(ev) {
+  const el = $("d-chatstrip"), a = agentById(el.dataset.agent), c = a && a.chat;
+  if (!c) return;
+  const sw = ev.target.closest(".cs-edit"), rb = ev.target.closest(".cs-restore");
+  if (sw) {
+    const want = !c.edit;
+    sw.disabled = true;
+    try {
+      await api("/api/pages/" + encodeURIComponent(c.page) + "/grant", { method: "POST", body: JSON.stringify({ edit: want }) });
+      c.edit = want;
+      toast(want ? "This chat may now edit the Page when you ask it to" : "This chat can no longer edit the Page");
+    } catch (e) { toast(e.message, true); }
+    sw.disabled = false;
+    renderChatStrip(a);
+    return;
+  }
+  if (rb) {
+    const n = Number(rb.dataset.n);
+    rb.disabled = true;
+    try {
+      const r = await pageRestore(c.page, n);
+      c.edited = null;
+      toast(`Restored v${n} as v${r.page.version}`);
+    } catch (e) { toast(e.message, true); rb.disabled = false; return; }
+    renderChatStrip(a);
+    refreshAgents().catch(() => {});
+  }
+}
+
+// pageRestore publishes a copy of version n of a page as its newest version (the user's alone; nothing is deleted).
+async function pageRestore(id, n) {
+  const r = await api("/api/pages/" + encodeURIComponent(id) + "/restore", { method: "POST", body: JSON.stringify({ n }) });
+  pagesLoad().catch(() => {});
+  return r;
+}
+
+// pgsVerMaker: how a version was made, as the version menu and the (i) popover say it ("" for a plain publish).
+function pgsVerMaker(v) {
+  if (!v) return "";
+  if (v.via === "chat") return `by ${(v.by || "a chat").replace(/ \(.*\)$/, "")} for you`;
+  if (v.via === "restore") return v.from ? `restored v${v.from}` : "restored";
+  return "";
 }
 
 function renderDetailNote() {

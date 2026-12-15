@@ -297,6 +297,9 @@ if want gpgunlock; then COMEBYE_BIN="$tmp/comebye" COMEBYE_STATE_DIR="$tmp/state
 if want chatstrip; then COMEBYE_BIN="$tmp/comebye" COMEBYE_STATE_DIR="$tmp/state" node chatstrip.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 # Page chat v2 (#164 slice 1): "Chat about this" opens the helper's chat with its Page beside it (half sheet on a phone); a new version reloads the frame.
 if want pagechat; then COMEBYE_BIN="$tmp/comebye" COMEBYE_STATE_DIR="$tmp/state" node pagechat.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
+# The chat may edit its Page (#164 slice 3): the "Let it edit" switch, a refused and a granted edit by the helper's CLI,
+# "Page is now vN · Restore", the version menu's "by <chat> for you" and Restore of an older version.
+if want chatedit; then COMEBYE_BIN="$tmp/comebye" COMEBYE_STATE_DIR="$tmp/state" node chatedit.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 # A release item closes itself once the fleet runs its version: a second build with a version stamped in, its own state.
 if want releaseauto; then
   (cd "$app" && go build -ldflags "-X main.version=v100.0.0" -o "$tmp/comebye-stamped" .)

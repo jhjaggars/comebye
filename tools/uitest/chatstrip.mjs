@@ -82,7 +82,7 @@ try {
           return { text: s.innerText.replace(/\s+/g, " ").trim(), tag: a.tagName, exp: a.getAttribute("aria-expanded"), top: r.top, chatTop: c.top, w: r.width, vw: innerWidth, linkH: ab.height, linkRight: ab.right, right: r.right, bg,
             scroll: document.documentElement.scrollWidth > innerWidth };
         });
-        if (!/^Chat about .+ · Hide page$/.test(g.text)) throw new Error("strip text: " + g.text);
+        if (!/^Chat about .+ · Hide page Let it edit$/.test(g.text)) throw new Error("strip text: " + g.text);
         if (!g.text.includes("Garage failover drill")) throw new Error("the Page title is not in the strip: " + g.text);
         if (g.tag !== "BUTTON" || g.exp !== "true") throw new Error("the toggle: " + JSON.stringify(g));
         if (!(g.top < g.chatTop)) throw new Error(`the strip is not above the conversation: ${g.top} vs ${g.chatTop}`);
