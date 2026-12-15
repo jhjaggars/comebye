@@ -62,6 +62,36 @@ type chatMark struct {
 	// Writable: started with the read-only check overridden (the kind has no
 	// read-only mode); the app marks it "not read-only".
 	Writable bool `json:"writable,omitempty"`
+	// Edit: the user lets this chat edit its Page ("Let it edit").
+	Edit bool `json:"edit,omitempty"`
+	// Edited: the Page's newest version is this chat's edit; the app says
+	// "Page is now vN, by <chat>" with Restore of the version before it.
+	Edited *chatEdited `json:"edited,omitempty"`
+}
+
+// chatEdited is the newest version of a chat's Page when the chat made it.
+type chatEdited struct {
+	N    int    `json:"n"`
+	Prev int    `json:"prev,omitempty"` // the kept version before it, 0 if none
+	By   string `json:"by"`
+}
+
+// chatEditedOf is p's newest version when the helper agent made it.
+func chatEditedOf(p Page, agent string) *chatEdited {
+	var cur *PageVersion
+	prev := 0
+	for i := range p.History {
+		v := &p.History[i]
+		if v.N == p.Version {
+			cur = v
+		} else if v.N < p.Version && v.N > prev {
+			prev = v.N
+		}
+	}
+	if cur == nil || cur.Via != viaChat || cur.Agent != agent {
+		return nil
+	}
+	return &chatEdited{N: cur.N, Prev: prev, By: versionMaker(*cur)}
 }
 
 // chatMarkOf is the chat marker of a, from the hub's roles (nil when a is no
@@ -72,15 +102,21 @@ func (s *Server) chatMarkOf(a herdr.AgentInfo, roles map[string]Role) *chatMark 
 		return nil
 	}
 	m := &chatMark{Page: r.Page}
+	var page *Page
 	if s.pages != nil {
 		if p, ok := s.pages.get(r.Page); ok {
 			m.Title = p.Title
+			page = &p
 		}
 	}
 	if s.chats != nil {
 		if rec, ok := s.chats.get(r.Page); ok && rec.Agent == a.ID {
 			m.Version = rec.Version
 			m.Writable = rec.Writable
+			m.Edit = rec.Edit
+			if page != nil {
+				m.Edited = chatEditedOf(*page, a.ID)
+			}
 		}
 	}
 	return m

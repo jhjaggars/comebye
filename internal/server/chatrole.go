@@ -30,6 +30,7 @@ var chatRoutes = map[string]bool{
 	"GET /api/hosts/{host}/agents/{target}/output":     false,
 	"GET /api/pages/{id}":                              true, // `comebye pages show`
 	"POST /api/pages/{id}/note":                        true, // `comebye pages note`
+	"POST /api/pages/{id}/edit":                        true, // `comebye pages edit`, only while the user's grant is on (pageedit.go)
 }
 
 // chatRoleOf returns the caller's chat role, if the caller is an agent whose
@@ -59,5 +60,5 @@ func chatAllowed(role Role, r *http.Request) bool {
 }
 
 func chatRoleForbidden(w http.ResponseWriter) {
-	writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "chat_role", "message": "a chat helper can only read and file a note about its Page"})
+	writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "chat_role", "message": "a chat helper can only read its Page, file a note about it, and edit it when the user allows"})
 }

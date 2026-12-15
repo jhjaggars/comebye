@@ -87,6 +87,57 @@ type PageVersion struct {
 	// Script is whether an HTML body holds a <script> element (inline or src).
 	// nil is a version kept before the flag existed: openPageStore fills it in.
 	Script *bool `json:"script,omitempty"`
+	// By and Agent are who made this version (as Page.By and Page.Agent are
+	// for the first), and Via how: "chat" for an edit by the Page's chat
+	// helper on the user's grant, "restore" for the user's restore of an
+	// older version (From names it). All empty on versions kept before they
+	// existed, which read as before: by the Page's publisher.
+	By    string `json:"by,omitempty"`
+	Agent string `json:"agent,omitempty"`
+	Via   string `json:"via,omitempty"`
+	From  int    `json:"from,omitempty"`
+}
+
+// Ways a version was made (PageVersion.Via). A plain publish leaves it empty.
+const (
+	viaChat    = "chat"
+	viaRestore = "restore"
+)
+
+// ownedBy reports whether v was made by the Page's own publisher: a plain
+// publish by p.Agent (the user, for a Page the user published). A version
+// kept before versions named their maker counts as the publisher's.
+func (v PageVersion) ownedBy(p Page) bool {
+	if v.By == "" && v.Agent == "" && v.Via == "" {
+		return true
+	}
+	return v.Via == "" && v.Agent == p.Agent
+}
+
+// pruneVersions keeps the last max of h, but never drops the newest version
+// by the Page's own publisher, so a long run of chat edits cannot push the
+// original out. It returns what is kept and what is dropped, oldest first.
+func pruneVersions(p Page, h []PageVersion, max int) (keep, drop []PageVersion) {
+	if len(h) <= max {
+		return h, nil
+	}
+	pin := -1
+	for i := len(h) - 1; i >= 0; i-- {
+		if h[i].ownedBy(p) {
+			pin = i
+			break
+		}
+	}
+	n := len(h) - max
+	for i, v := range h {
+		if n > 0 && i != pin {
+			drop = append(drop, v)
+			n--
+			continue
+		}
+		keep = append(keep, v)
+	}
+	return keep, drop
 }
 
 // PageSession names a session as the transcript index does.
@@ -150,6 +201,9 @@ type pageWho struct {
 	// planPages are the Pages of the plans this caller is the running
 	// shepherd of: it may add versions to them (#151), not delete them.
 	planPages map[string]bool
+	// chatEdit is the Page the caller edits as its chat helper, on the
+	// user's grant: set only by the edit route, after it checked the grant.
+	chatEdit string
 }
 
 func (w pageWho) rateKey() string {
@@ -163,10 +217,13 @@ func (w pageWho) rateKey() string {
 }
 
 // mayChange: the user, a coordinator, the page's publisher, or (for a tagged
-// node, whose pane is only claimed) any caller on the page's host.
+// node, whose pane is only claimed) any caller on the page's host; and on the
+// edit route, the Page's own chat helper while the user's grant is on.
 func (w pageWho) mayChange(p Page) bool {
 	switch {
 	case w.user || w.coord:
+		return true
+	case w.chatEdit != "" && w.chatEdit == p.ID:
 		return true
 	case w.tagged:
 		return sameHost(p.Host, w.host)
@@ -300,11 +357,27 @@ type pageIn struct {
 	Body      []byte
 	IfVersion *int
 	Session   *PageSession
+	// Via and From stamp the version (PageVersion): the edit and restore
+	// routes set them, never the body of a publish.
+	Via  string
+	From int
 }
 
 // publish stores a new page, or a new version of the page named by id or
 // key. created tells which.
 func (st *pageStore) publish(in pageIn, who pageWho) (out Page, created bool, err error) {
+	out, _, created, err = st.publishPrev(in, who)
+	return out, created, err
+}
+
+// publishPrev is publish, and also gives the version this one replaced as the
+// newest (zero for a new page).
+func (st *pageStore) publishPrev(in pageIn, who pageWho) (out Page, prev PageVersion, created bool, err error) {
+	out, created, err = st.publishLocked(in, who, &prev)
+	return out, prev, created, err
+}
+
+func (st *pageStore) publishLocked(in pageIn, who pageWho, prevOut *PageVersion) (out Page, created bool, err error) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	now := st.now()
@@ -349,12 +422,18 @@ func (st *pageStore) publish(in pageIn, who pageWho) (out Page, created bool, er
 			total += v.Size + v.ThumbSize
 		}
 	}
-	var drop []PageVersion
+	hasScript := in.Kind == "html" && pageHasScript(in.Body)
+	nv := PageVersion{Kind: in.Kind, Size: int64(len(in.Body)), At: now, Session: in.Session, Script: &hasScript, By: who.by, Agent: who.agent, Via: in.Via, From: in.From}
+	var drop, keep []PageVersion
 	if idx >= 0 {
-		h := st.data.Pages[idx].History
-		if n := len(h) + 1 - pageMaxVersions; n > 0 {
-			drop = h[:n]
+		old := st.data.Pages[idx]
+		nv.N = old.Version + 1
+		for _, v := range old.History {
+			if v.N == old.Version {
+				*prevOut = v
+			}
 		}
+		keep, drop = pruneVersions(old, append(append([]PageVersion(nil), old.History...), nv), pageMaxVersions)
 	}
 	for _, v := range drop {
 		total -= v.Size + v.ThumbSize
@@ -368,9 +447,12 @@ func (st *pageStore) publish(in pageIn, who pageWho) (out Page, created bool, er
 	if idx >= 0 {
 		p = st.data.Pages[idx]
 		p.History = append([]PageVersion(nil), p.History...)
+		p.History = keep
 	} else {
 		p = Page{ID: newPageID(), Key: in.Key, Created: now, By: who.by, Agent: who.agent, Host: who.host, Tagged: who.tagged}
 		created = true
+		nv.N = 1
+		p.History = []PageVersion{nv}
 	}
 	p.Version++
 	p.Kind = in.Kind
@@ -386,11 +468,6 @@ func (st *pageStore) publish(in pageIn, who pageWho) (out Page, created bool, er
 	}
 	if p.Project == "" {
 		p.Project, p.Origin = in.Project, in.Origin
-	}
-	hasScript := in.Kind == "html" && pageHasScript(in.Body)
-	p.History = append(p.History, PageVersion{N: p.Version, Kind: in.Kind, Size: p.Size, At: now, Session: in.Session, Script: &hasScript})
-	if n := len(p.History) - pageMaxVersions; n > 0 {
-		p.History = p.History[n:]
 	}
 
 	if st.dir != "" {
@@ -563,6 +640,9 @@ func (s *Server) pageRoutes() {
 	s.mux.HandleFunc("POST /api/pages/{id}/chat", s.auth(s.handlePageChat))
 	s.mux.HandleFunc("GET /api/pages/{id}/chat-options", s.auth(s.handlePageChatOptions))
 	s.mux.HandleFunc("POST /api/pages/{id}/note", s.authWorker(s.handlePageNote))
+	s.mux.HandleFunc("POST /api/pages/{id}/edit", s.authWorker(s.handlePageEdit))
+	s.mux.HandleFunc("POST /api/pages/{id}/grant", s.auth(s.handlePageGrant))
+	s.mux.HandleFunc("POST /api/pages/{id}/restore", s.auth(s.handlePageRestore))
 	s.mux.HandleFunc("POST /api/pages/{id}/comments", s.auth(s.handlePageComments))
 	s.mux.HandleFunc("GET /api/pages/{id}/comments", s.auth(s.handlePageCommentsList))
 	s.mux.HandleFunc("DELETE /api/pages/{id}/comments/{cid}", s.auth(s.handlePageCommentDrop))
@@ -777,7 +857,8 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	p, created, err := s.pages.publish(in, s.pageCaller(r))
+	who := s.pageCaller(r)
+	p, prev, created, err := s.pages.publishPrev(in, who)
 	if err != nil {
 		if errors.Is(err, errPageConflict) {
 			writeJSONStatus(w, http.StatusConflict, map[string]any{"code": "version_conflict", "message": "the page changed since that version: read it again", "page": p})
@@ -798,6 +879,10 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	m := s.pageJSON(p)
 	m.Created = &created
+	if !created && prev.Via == viaChat && who.mayOwn(p) {
+		// The Page's own publisher replaced what a chat made for the user.
+		m.Note = chatOverNote(prev)
+	}
 	status := http.StatusOK
 	if created {
 		status = http.StatusCreated

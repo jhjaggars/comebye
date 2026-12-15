@@ -69,6 +69,9 @@ type pageView struct {
 	BodyVersion int     `json:"body_version,omitempty"`
 	BodyKind    string  `json:"body_kind,omitempty"`
 	Created     *bool   `json:"created,omitempty"`
+	// Note is said to the publisher: its publish replaced a version a chat
+	// made for the user.
+	Note string `json:"note,omitempty"`
 }
 
 // logView answers GET /api/log.
