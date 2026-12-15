@@ -95,6 +95,7 @@ class PageView(Record):
         "body_version": ("body_version", "int"),
         "body_kind": ("body_kind", "str"),
         "created": ("created", "bool?"),
+        "note": ("note", "str"),
     }
 
 
@@ -374,6 +375,16 @@ class Callback(Record):
     }
 
 
+class ChatEdited(Record):
+    "The newest version of a chat's Page when the chat made it. (Go: server.chatEdited)"
+    _go = "server.chatEdited"
+    _fields = {
+        "n": ("n", "int"),
+        "prev": ("prev", "int"),
+        "by": ("by", "str"),
+    }
+
+
 class ChatMark(Record):
     "Says which Page a chat helper is about. (Go: server.chatMark)"
     _go = "server.chatMark"
@@ -382,6 +393,8 @@ class ChatMark(Record):
         "title": ("title", "str"),
         "version": ("version", "int"),
         "writable": ("writable", "bool"),
+        "edit": ("edit", "bool"),
+        "edited": ("edited", "ChatEdited?"),
     }
 
 
@@ -799,6 +812,10 @@ class PageVersion(Record):
         "thumbs": ("thumbs", "[str]"),
         "thumb_size": ("thumb_size", "int"),
         "script": ("script", "bool?"),
+        "by": ("by", "str"),
+        "agent": ("agent", "str"),
+        "via": ("via", "str"),
+        "from_": ("from", "int"),
     }
 
 
@@ -1605,6 +1622,7 @@ RECORDS = {
     "BlockedOn": BlockedOn,
     "CI": CI,
     "Callback": Callback,
+    "ChatEdited": ChatEdited,
     "ChatMark": ChatMark,
     "CommitFact": CommitFact,
     "CommitInfo": CommitInfo,

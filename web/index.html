@@ -1352,7 +1352,7 @@
     /* "Let it edit": the user's grant, kept by the hub. A switch, so its state reads at a glance. */
     .chatstrip .cs-edit { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: var(--sp-6); min-height: var(--hit-32); padding: 0 var(--sp-4); background: none; border: 0; color: var(--text); font: inherit; font-size: var(--fs-13); cursor: pointer; white-space: nowrap; }
     .chatstrip .cs-knob { position: relative; width: 30px; height: 18px; border-radius: 9px; background: color-mix(in srgb, var(--muted) 45%, transparent); transition: background .15s; }
-    .chatstrip .cs-knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--on-accent); box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: transform .15s; }
+    .chatstrip .cs-knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--on-accent); box-shadow: var(--lift-1); transition: transform .15s; }
     .chatstrip .cs-edit[aria-checked="true"] .cs-knob { background: var(--purple); }
     .chatstrip .cs-edit[aria-checked="true"] .cs-knob::after { transform: translateX(12px); }
     .chatstrip .cs-edit:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; border-radius: var(--r-6); }

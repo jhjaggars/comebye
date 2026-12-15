@@ -53,6 +53,7 @@ PageView  (server.pageView)  A page as the API shows it: GET /api/pages/{id} (wi
   body_version int
   body_kind str
   created bool?
+  note str          Said to the publisher: its publish replaced a version a chat made for the user.
 
 Log  (server.logView)  Answers GET /api/log.
   events [Event]
@@ -240,11 +241,18 @@ Callback  (ledger.Callback)  The hub's "your worker finished" message to ReplyTo
   to str              Who got it (the requester, or the coordinator standing in).
   delivered_at time?
 
+ChatEdited  (server.chatEdited)  The newest version of a chat's Page when the chat made it.
+  n int
+  prev int  The kept version before it, 0 if none
+  by str
+
 ChatMark  (server.chatMark)  Says which Page a chat helper is about.
   page str
   title str
   version int
-  writable bool  Started with the read-only check overridden (the kind has no read-only mode); the app marks it "not read-only".
+  writable bool       Started with the read-only check overridden (the kind has no read-only mode); the app marks it "not read-only".
+  edit bool           The user lets this chat edit its Page ("Let it edit").
+  edited ChatEdited?  The Page's newest version is this chat's edit; the app says "Page is now vN, by <chat>" with Restore of the version before it.
 
 CommitFact  (server.commitFact)  Where a commit named in a report is.
   sha str
@@ -542,6 +550,10 @@ PageVersion  (server.PageVersion)  One stored body.
   thumbs [str]          Names the gallery thumbnails kept for this version ("light", "dark"); none for a version published without a Chrome to render them.
   thumb_size int
   script bool?          Whether an HTML body holds a <script> element (inline or src).
+  by str                And Agent are who made this version (as Page.By and Page.Agent are for the first), and Via how: "chat" for an edit by the Page's chat helper on the user's...
+  agent str
+  via str
+  from_ int
 
 ParkEvent  (ledger.ParkEvent)  One park or resume of a worker.
   id str
