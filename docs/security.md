@@ -600,6 +600,15 @@ passphrase under K and posts that blob.
   whose blob is stored under it alone after the test signature passes. It
   does not need the old passkey at hand. A passkey can be dropped from one
   host with `comebye gpg remove-passkey` (its blob and its pin).
+- **Locking, resetting and removing a passkey are the user's alone.**
+  `comebye gpg lock`, `reset` and `remove-passkey` change the host's
+  unlock without a passkey, so each asks the host's server first
+  (`POST /api/gpg/permit`) and changes nothing when refused. The hub applies
+  the same rule as deploys (`userAlone`, deploygate.go): any agent, a
+  recorded coordinator included, gets 403 `gpg_user_only`, and the login
+  from an agent's pane `agent_origin`. As elsewhere this stops a
+  well-meaning agent, not one that deletes the files or reloads gpg-agent
+  itself.
 - **The hub relays and keeps nothing secret.** The passphrase, K and the PRF
   output never leave the page in the clear; the hub sees the assertion, the
   sealed K (it holds no key to open it) and, once at setup, the ciphertext blob,

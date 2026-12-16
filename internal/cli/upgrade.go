@@ -100,34 +100,42 @@ func cmdUpgrade(e *Env, args []string) error {
 
 // askUpgrade asks this host's Comebye whether it may be upgraded now, before
 // anything is downloaded or installed (POST /api/upgrade/permit). Upgrading
-// is the user's alone (server/deploygate.go): the request goes as the user
-// (--login, else COMEBYE_LOGIN outside a herdr pane), or with the one-time
-// permit of a run the app started (COMEBYE_UPGRADE_PERMIT); otherwise with
-// the agent token, which the hub refuses. A Comebye that predates the
-// check (404) has no rule to apply. One that cannot be reached is a refusal:
-// without a server to ask, the user puts the previous binary back by hand.
+// is the user's alone (server/deploygate.go). A run the app started sends
+// its one-time permit (COMEBYE_UPGRADE_PERMIT) instead of a login.
 func askUpgrade(e *Env, login string) error {
+	return askUserAlone(e, "/api/upgrade/permit", map[string]any{}, login, strings.TrimSpace(e.Getenv("COMEBYE_UPGRADE_PERMIT")), "upgrading comebye",
+		"If it cannot start, put the previous binary back by hand (cp ~/.local/bin/comebye.prev ~/.local/bin/comebye) and start it")
+}
+
+// askUserAlone asks this host's Comebye whether the user's-alone action
+// what may go ahead now (POST path with body), before the CLI changes
+// anything. The request goes as the user (--login, else COMEBYE_LOGIN
+// outside a herdr pane), or with permit when one is given; otherwise with
+// the agent token, which the hub refuses. A Comebye that predates the check
+// (404) has no rule to apply. One that cannot be reached is a refusal
+// (unreachable says what the user can do instead).
+func askUserAlone(e *Env, path string, body any, login, permit, what, unreachable string) error {
 	c, err := newClient(e)
 	if err != nil {
 		return err
 	}
-	if p := strings.TrimSpace(e.Getenv("COMEBYE_UPGRADE_PERMIT")); p != "" {
-		c.permit = p
+	if permit != "" {
+		c.permit = permit
 	} else {
 		c.readAs(e, login)
 	}
-	_, err = c.raw("POST", "/api/upgrade/permit", nil, map[string]any{})
+	_, err = c.raw("POST", path, nil, body)
 	var ae *apiError
 	switch {
 	case err == nil:
 		return nil
 	case errors.As(err, &ae) && ae.status == http.StatusNotFound:
-		fmt.Fprintf(e.Stderr, "note: the Comebye at %s predates the upgrade check; going ahead\n", c.base)
+		fmt.Fprintf(e.Stderr, "note: the Comebye at %s predates this check; going ahead\n", c.base)
 		return nil
-	case errors.As(err, &ae) && ae.code == "deploy_user_only":
+	case errors.As(err, &ae) && (ae.code == "deploy_user_only" || ae.code == "gpg_user_only"):
 		return fmt.Errorf("refused: %s", ae.message)
 	case errors.As(err, &ae) && (ae.status == http.StatusForbidden || ae.status == http.StatusUnauthorized):
-		return fmt.Errorf("refused: upgrading comebye is the user's alone (%s). Agents ask the user (comebye todo add); the user runs comebye upgrade from their own terminal with --login (or COMEBYE_LOGIN), or uses the app", ae.message)
+		return fmt.Errorf("refused: %s is the user's alone (%s). Agents ask the user (comebye todo add); the user runs it from their own terminal with --login (or COMEBYE_LOGIN), or uses the app", what, ae.message)
 	}
-	return fmt.Errorf("%v: comebye upgrade asks it first, since upgrading is the user's alone. If it cannot start, put the previous binary back by hand (cp ~/.local/bin/comebye.prev ~/.local/bin/comebye) and start it", err)
+	return fmt.Errorf("%v: %s is the user's alone, so the CLI asks it first. %s", err, what, unreachable)
 }

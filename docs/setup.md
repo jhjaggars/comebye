@@ -300,6 +300,10 @@ says `locked` or `unlocked until HH:MM` and, for each pinned passkey, whether
 it unlocks; `comebye gpg lock` forgets the key now; `comebye gpg reset`
 deletes every stored passphrase, the pinned passkeys and the host key (lost
 passkey recovery: you still know the passphrase; run setup again).
+`lock`, `reset` and `remove-passkey` are yours alone: each asks this host's
+Comebye first and changes nothing if it refuses. Run them from your own
+terminal with `--login you@example.com` (or `COMEBYE_LOGIN` set); from an
+agent's pane they are refused.
 
 ### Add or remove a passkey
 

@@ -30,8 +30,8 @@ func gpgHost(e *Env) *gpgunlock.Host {
 
 // gpgOpts are gpg's flags (gpgSpec.flags binds them).
 type gpgOpts struct {
-	key, host, answer, every, passkey string
-	yes, json, force, once            bool
+	key, host, answer, every, passkey, login string
+	yes, json, force, once                   bool
 }
 
 func (o *gpgOpts) bind(fs *flag.FlagSet) {
@@ -44,6 +44,7 @@ func (o *gpgOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.answer, "answer", "-", "complete: the answer's JSON: a file, or - for standard input")
 	fs.BoolVar(&o.once, "once", false, "watch: ignored (watch is retired; kept so an old unit still starts)")
 	fs.StringVar(&o.every, "every", "", "watch: ignored (watch is retired; kept so an old unit still starts)")
+	fs.StringVar(&o.login, "login", "", "lock, reset, remove-passkey: as the user, which only the user may (from your own terminal, not an agent's pane; default $COMEBYE_LOGIN outside a herdr pane)")
 }
 
 var gpgSpec = &cmdSpec{
@@ -63,11 +64,11 @@ var gpgSpec = &cmdSpec{
 			examples: []string{`comebye gpg status`, `comebye gpg status --json`}},
 		{name: "unlock", summary: "file one passkey request with the hub (one per host: a request still waiting is reused); approve it in the app, then retry the commit", flags: []string{"force", "json"},
 			examples: []string{`comebye gpg unlock`}},
-		{name: "lock", summary: "forget the passphrase now",
+		{name: "lock", summary: "forget the passphrase now (the user's alone: asks the local Comebye first)", flags: []string{"login"},
 			examples: []string{`comebye gpg lock`}},
-		{name: "remove-passkey", args: "NAME|ID", summary: "stop this host trusting one passkey: delete its stored passphrase blob and unpin it (the hub's list is not changed; the last passkey that unlocks is refused, use reset)", flags: []string{"yes"},
+		{name: "remove-passkey", args: "NAME|ID", summary: "stop this host trusting one passkey: delete its stored passphrase blob and unpin it (the hub's list is not changed; the last passkey that unlocks is refused, use reset)", flags: []string{"yes", "login"},
 			examples: []string{`comebye gpg remove-passkey "Security key" --yes`}},
-		{name: "reset", summary: "delete the stored passphrase blob, the pinned passkeys and the host key, and lock GPG", flags: []string{"yes"},
+		{name: "reset", summary: "delete the stored passphrase blob, the pinned passkeys and the host key, and lock GPG", flags: []string{"yes", "login"},
 			examples: []string{`comebye gpg reset --yes`}},
 		{name: "complete", args: "REQUEST_ID", summary: "hand the host the app's answer to a request (the hub's relay runs it) and unlock if it checks out", flags: []string{"answer"},
 			examples: []string{`comebye gpg complete r0123456789 --answer answer.json`}},
@@ -413,6 +414,9 @@ func gpgLock(e *Env, o *gpgOpts, pos []string) error {
 	if len(pos) > 0 {
 		return usageErr("unexpected argument %q", pos[0])
 	}
+	if err := askGPGChange(e, o, "lock"); err != nil {
+		return err
+	}
 	h := gpgHost(e)
 	if err := needGPG(h); err != nil {
 		return err
@@ -429,6 +433,9 @@ func gpgLock(e *Env, o *gpgOpts, pos []string) error {
 func gpgRemovePasskey(e *Env, o *gpgOpts, pos []string) error {
 	if len(pos) != 1 || strings.TrimSpace(pos[0]) == "" {
 		return usageErr("usage: comebye gpg remove-passkey NAME|ID [--yes]")
+	}
+	if err := askGPGChange(e, o, "remove-passkey"); err != nil {
+		return err
 	}
 	h := gpgHost(e)
 	if err := needGPG(h); err != nil {
@@ -458,6 +465,9 @@ func gpgReset(e *Env, o *gpgOpts, pos []string) error {
 	if len(pos) > 0 {
 		return usageErr("unexpected argument %q", pos[0])
 	}
+	if err := askGPGChange(e, o, "reset"); err != nil {
+		return err
+	}
 	h := gpgHost(e)
 	if err := needGPG(h); err != nil {
 		return err
@@ -474,6 +484,14 @@ func gpgReset(e *Env, o *gpgOpts, pos []string) error {
 	}
 	fmt.Fprintln(e.Stdout, "GPG unlock is reset on this host.")
 	return nil
+}
+
+// askGPGChange asks the local Comebye before gpg lock, reset or
+// remove-passkey changes this host's GPG unlock: that is the user's alone
+// (server/deploygate.go), refused from an agent's pane.
+func askGPGChange(e *Env, o *gpgOpts, verb string) error {
+	return askUserAlone(e, "/api/gpg/permit", map[string]string{"verb": verb}, o.login, "", "comebye gpg "+verb,
+		"Start it, or (as the user) make the change with gpg itself: gpgconf --reload gpg-agent forgets the passphrase")
 }
 
 // gpgWatch is retired: the comebye server runs the GPG watcher itself

@@ -827,6 +827,8 @@ func (s *Server) routes() {
 	// comebye upgrade asks first: the user's alone, or a run this server
 	// started (deploygate.go). Answered here, never forwarded.
 	s.mux.HandleFunc("POST /api/upgrade/permit", s.handleUpgradePermit)
+	// comebye gpg lock, reset and remove-passkey ask first: the user's alone.
+	s.mux.HandleFunc("POST /api/gpg/permit", s.authAgentLocal(s.handleGPGPermit))
 	s.mux.HandleFunc("GET /api/landings/queue", s.authAgent(s.handleLandQueue))
 	s.mux.HandleFunc("POST /api/landings/queue", s.authAgent(s.handleLandQueueEdit))
 	s.mux.HandleFunc("POST /api/plans", s.authAgent(s.handleCreatePlan))

@@ -122,7 +122,9 @@ base too: `landed` when every approved commit is there, else back to
 `finished` with the verdict. Deploying is a
 separate step, the user's alone: the hub refuses `--deploy` from an agent,
 a coordinator included (the user runs `comebye land --deploy` from their own
-terminal), and `comebye upgrade` from an agent's pane. Then the session is
+terminal), and `comebye upgrade` from an agent's pane. Likewise
+`comebye gpg lock`, `reset` and `remove-passkey`: a worker runs
+`gpg unlock` only. Then the session is
 marked for removal. Coordinators do not spawn separate landing agents.
 
 **The ledger.** There is one ledger, on the hub (or on a single instance):

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"sync"
 	"time"
@@ -34,9 +35,13 @@ import (
 // short while, and lives only in this server's memory and that run's
 // environment.
 //
+// The same rule, userAlone, covers the local changes to this host's GPG
+// unlock that need no passkey (comebye gpg lock, reset and remove-passkey):
+// they ask POST /api/gpg/permit first.
+//
 // As everywhere in the agent role, this stops a well-meaning agent, not a
-// hostile one: a process with a shell can download and install a binary
-// itself.
+// hostile one: a process with a shell can download and install a binary,
+// or delete the GPG unlock's files, itself.
 
 // HeaderUpgradePermit carries the one-time permit of an upgrade run the
 // server started itself.
@@ -48,6 +53,14 @@ const permitTTL = 15 * time.Minute
 // deployUserOnly reports whether the caller may deploy (what names the
 // deploy, for the refusal): only the user. It answers the refusal itself.
 func (s *Server) deployUserOnly(w http.ResponseWriter, r *http.Request, what string) bool {
+	return s.userAlone(w, r, "deploy_user_only", what)
+}
+
+// userAlone is the rule for what only the user may do, whoever asks: the
+// user role passes (originGate has refused the login from an agent's pane
+// already); any agent, a recorded coordinator included, gets 403 code, and
+// a tagged node worker_forbidden. It answers the refusal itself.
+func (s *Server) userAlone(w http.ResponseWriter, r *http.Request, code, what string) bool {
 	c := callerOf(r)
 	if !c.agent() {
 		return true
@@ -56,8 +69,32 @@ func (s *Server) deployUserOnly(w http.ResponseWriter, r *http.Request, what str
 		workerForbidden(w, "")
 		return false
 	}
-	writeJSONStatus(w, http.StatusForbidden, apiErr("deploy_user_only", what+" is the user's alone, a coordinator's request included: ask the user (comebye todo add). The user runs it from their own terminal (--login, or COMEBYE_LOGIN outside a herdr pane) or in the app."))
+	writeJSONStatus(w, http.StatusForbidden, apiErr(code, what+" is the user's alone, a coordinator's request included: ask the user (comebye todo add). The user runs it from their own terminal (--login, or COMEBYE_LOGIN outside a herdr pane) or in the app."))
 	return false
+}
+
+// gpgLocalVerbs are the comebye gpg verbs that change this host's GPG
+// unlock without a passkey: forgetting the passphrase, unpinning one
+// passkey, and deleting the setup. Each is the user's alone, so the CLI asks
+// handleGPGPermit before it acts.
+var gpgLocalVerbs = map[string]bool{"lock": true, "reset": true, "remove-passkey": true}
+
+// handleGPGPermit answers comebye gpg lock, reset and remove-passkey's
+// question, may this host's GPG unlock be changed now: only for the user.
+// Answered here, never forwarded.
+func (s *Server) handleGPGPermit(w http.ResponseWriter, r *http.Request) {
+	if !s.userAlone(w, r, "gpg_user_only", "changing this host's GPG unlock (comebye gpg lock, reset or remove-passkey)") {
+		return
+	}
+	var b struct {
+		Verb string `json:"verb"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&b); err != nil || !gpgLocalVerbs[b.Verb] {
+		writeJSONStatus(w, http.StatusBadRequest, apiErr("bad_verb", "verb is one of lock, reset, remove-passkey"))
+		return
+	}
+	s.auditBy(ledger.AuditEvent{By: s.by(r, ""), Action: "gpg.permit", Host: s.fleet.LocalName(), OK: true, Detail: "comebye gpg " + b.Verb})
+	writeJSON(w, map[string]any{"ok": true})
 }
 
 // handleUpgradePermit answers comebye upgrade's question, may this host be
