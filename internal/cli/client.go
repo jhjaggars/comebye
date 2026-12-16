@@ -371,10 +371,14 @@ func (c *client) newRequest(method, u string, payload []byte) (*http.Request, er
 	req.Header.Set("User-Agent", "comebye-cli/1")
 	if c.user != "" {
 		req.Header.Set("Tailscale-User-Login", c.user)
-		// Where it runs, so the hub can refuse a label or scope change made
-		// from an agent's pane (logingate.go); a plain shell's pane is fine.
+		// Where it runs, pane and host, so the hub can refuse a request as
+		// the user made from an agent's pane on any host (logingate.go); a
+		// plain shell's pane is fine.
 		if c.pane != "" {
 			req.Header.Set(headerAgent, c.pane)
+			if c.host != "" {
+				req.Header.Set(headerAgentHost, c.host)
+			}
 		}
 	} else {
 		req.Header.Set(headerToken, c.token)

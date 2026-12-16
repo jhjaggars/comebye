@@ -429,9 +429,9 @@ comebye peer remove vm
 A new peer is connected and health-checked at once and its agents show up
 in the app and in `comebye agents`; a removed one disappears the same way
 (requests in flight to it fail cleanly). Run these **on the hub host**, as
-the user: `comebye peer` acts with a Tailscale login (`--login`, or
-`COMEBYE_LOGIN`, or the first of `COMEBYE_TS_ALLOW_LOGIN` when your shell has
-it) rather than the agent token, because the registry is the user's alone -
+the user: `comebye peer` acts with a Tailscale login (`--login`, or, in a
+shell outside a herdr pane, `COMEBYE_LOGIN` or the first of
+`COMEBYE_TS_ALLOW_LOGIN` when your shell has it) rather than the agent token, because the registry is the user's alone -
 an agent's token gets 403. The same operations are `GET/POST /api/peers` and
 `DELETE /api/peers/{name}` ([API](api.md#peers)).
 

@@ -13,12 +13,17 @@ import (
 
 // ---- peer ----
 
-// peerLogin is who the user-only registry calls are made as: --login,
-// COMEBYE_LOGIN, else the first of the server's allowlist
-// (COMEBYE_TS_ALLOW_LOGIN) when this shell has it.
+// peerLogin is who the user-only calls are made as: --login, else, in the
+// user's own terminal (no herdr pane), COMEBYE_LOGIN or the first of the
+// server's allowlist (COMEBYE_TS_ALLOW_LOGIN) when this shell has it. Inside
+// a pane only --login counts: those defaults are the user's terminal's, and
+// an agent's pane inherits them.
 func peerLogin(e *Env, flagVal string) string {
 	if v := strings.TrimSpace(flagVal); v != "" {
 		return v
+	}
+	if e.Getenv("HERDR_PANE_ID") != "" {
+		return ""
 	}
 	if v := strings.TrimSpace(e.Getenv("COMEBYE_LOGIN")); v != "" {
 		return v
