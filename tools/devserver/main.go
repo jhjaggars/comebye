@@ -244,7 +244,41 @@ func (f *fake) answer(method string, p map[string]any) (any, *rpcErr) {
 		// No git workspaces here: the agents' own directories are what keeps a scratchpad.
 		return map[string]any{"type": "workspace_list", "workspaces": []any{}}, nil
 	case "worktree.list":
-		return map[string]any{"type": "worktree_list", "worktrees": []any{}}, nil
+		// The real git worktrees of a repository a handoff made (so a
+		// restart finds its worktree); none for the fixtures' made-up paths.
+		cwd, _ := p["cwd"].(string)
+		return map[string]any{"type": "worktree_list", "worktrees": gitWorktrees(cwd)}, nil
+	case "pane.list":
+		// A workspace the hub opened has one pane: free until an agent
+		// starts in it.
+		ws, _ := p["workspace_id"].(string)
+		panes := []any{}
+		for pane, cwd := range f.pending {
+			if ws == "" || strings.HasPrefix(pane, ws+":") {
+				agent := ""
+				if a := f.find(pane); a != nil {
+					agent = a.Agent
+				}
+				panes = append(panes, map[string]any{"pane_id": pane, "workspace_id": strings.SplitN(pane, ":", 2)[0], "agent": agent, "cwd": cwd})
+			}
+		}
+		return map[string]any{"type": "pane_list", "panes": panes}, nil
+	case "worktree.open":
+		// An existing worktree, opened as a new workspace (a restarted handoff).
+		path, _ := p["path"].(string)
+		f.wsN++
+		ws := fmt.Sprintf("fx%d", 40+f.wsN)
+		f.pending = map[string]string{ws + ":p1": path}
+		branch := ""
+		for _, wt := range gitWorktrees(path) {
+			if wt["path"] == path {
+				branch, _ = wt["branch"].(string)
+			}
+		}
+		return map[string]any{"type": "worktree_opened",
+			"workspace": map[string]any{"workspace_id": ws, "label": p["label"]},
+			"root_pane": map[string]any{"pane_id": ws + ":p1", "workspace_id": ws},
+			"worktree":  map[string]any{"path": path, "branch": branch}}, nil
 	case "agent.get":
 		if a := f.find(target); a != nil {
 			return map[string]any{"type": "agent_info", "agent": a}, nil
@@ -408,4 +442,37 @@ func (f *fake) record(a *agent, role, text string) {
 	}
 	defer fh.Close()
 	fh.Write(append(b, '\n'))
+}
+
+// gitWorktrees is `git worktree list` for the repository containing cwd,
+// in worktree.list's shape: nothing when cwd is not in a git repository.
+func gitWorktrees(cwd string) []map[string]any {
+	out := []map[string]any{}
+	if cwd == "" {
+		return out
+	}
+	raw, err := exec.Command("git", "-C", cwd, "worktree", "list", "--porcelain").Output()
+	if err != nil {
+		return out
+	}
+	for i, block := range strings.Split(strings.TrimSpace(string(raw)), "\n\n") {
+		wt := map[string]any{"is_linked_worktree": i > 0}
+		for _, line := range strings.Split(block, "\n") {
+			k, v, _ := strings.Cut(line, " ")
+			switch k {
+			case "worktree":
+				wt["path"] = v
+			case "branch":
+				wt["branch"] = strings.TrimPrefix(v, "refs/heads/")
+			case "detached":
+				wt["is_detached"] = true
+			case "bare":
+				wt["is_bare"] = true
+			}
+		}
+		if wt["path"] != nil {
+			out = append(out, wt)
+		}
+	}
+	return out
 }

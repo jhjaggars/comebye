@@ -65,7 +65,8 @@ start_servers() { # uses $d, $port, $peerport
   local hubenv=()
   if [ -f "$d/push-on" ]; then
     node "$here/pushfix.mjs" "$d/push" "$d/state/ledger.json" devbox >/dev/null
-    hubenv=(COMEBYE_PASSKEY_GATE=push "COMEBYE_LAUNCH_ROOTS=$d/push")
+    # Its handoffs' worktrees stay in the temp dir, not the real ~/.worktrees.
+    hubenv=(COMEBYE_PASSKEY_GATE=push "COMEBYE_LAUNCH_ROOTS=$d/push" "COMEBYE_WORKTREE_ROOT=$d/worktrees")
   fi
   # Never let a dev server prune the real /tmp: its fake herdr has no live agents.
   export COMEBYE_SCRATCH_DIR="$d/scratch"; mkdir -p "$COMEBYE_SCRATCH_DIR"
