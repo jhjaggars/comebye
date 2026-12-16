@@ -1193,16 +1193,36 @@ func (s *Server) deliverTodoNotices(agents []herdr.AgentInfo) {
 	}
 	s.deliverReviewRoutes(agents)
 	now := time.Now()
+	waiting := false
+	for _, it := range s.todos.pendingNotices() {
+		switch {
+		case now.Sub(it.Notice.At) > ledger.CallbackTTL:
+			s.todos.settleNotices([]string{it.ID}, todoNoticeExpired)
+		case s.relayable(it):
+			s.relayStart(it, agents) // the hub passes it on; the coordinator is not told
+		default:
+			waiting = true
+		}
+	}
+	if !waiting {
+		return
+	}
+	t := s.todos
+	t.mu.Lock()
+	if t.sending || now.Sub(t.last) < callbackRetry {
+		t.mu.Unlock()
+		return
+	}
+	t.sending = true
+	t.mu.Unlock()
+	// The notices are read again under the guard: a pass that held it
+	// settled what it sent before letting go, so a list read before taking
+	// it could name a notice already sent, and the coordinator got it twice.
 	groups := map[string]*todoGroup{}
 	var order []string
 	for _, it := range s.todos.pendingNotices() {
-		if now.Sub(it.Notice.At) > ledger.CallbackTTL {
-			s.todos.settleNotices([]string{it.ID}, todoNoticeExpired)
-			continue
-		}
-		if s.relayable(it) {
-			s.relayStart(it, agents) // the hub passes it on; the coordinator is not told
-			continue
+		if now.Sub(it.Notice.At) > ledger.CallbackTTL || s.relayable(it) {
+			continue // the next pass settles or relays it
 		}
 		var owner *ledger.Ref
 		project := ""
@@ -1231,6 +1251,9 @@ func (s *Server) deliverTodoNotices(agents []herdr.AgentInfo) {
 		g.parked += relayNote(it)
 	}
 	if len(order) == 0 {
+		t.mu.Lock()
+		t.sending = false
+		t.mu.Unlock()
 		return
 	}
 	for _, g := range groups {
@@ -1242,13 +1265,8 @@ func (s *Server) deliverTodoNotices(agents []herdr.AgentInfo) {
 			}
 		}
 	}
-	t := s.todos
 	t.mu.Lock()
-	if t.sending || now.Sub(t.last) < callbackRetry {
-		t.mu.Unlock()
-		return
-	}
-	t.sending, t.last = true, now
+	t.last = now
 	t.mu.Unlock()
 	s.bg.Add(1)
 	go func() {
