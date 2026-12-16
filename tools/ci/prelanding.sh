@@ -32,11 +32,20 @@ out="${1:-$(mktemp -d)}"; mkdir -p "$out"
 cd "$root"
 
 t() { local s=$SECONDS; "$@"; local rc=$?; echo $((SECONDS - s)) > "$out/last-secs"; return $rc; }
-rc=0; res=()
-step() { # step LABEL CMD...
-  local label="$1" f; f="${1//[^A-Za-z0-9._-]/_}"; shift
+rc=0; res=(); nstep=0
+# step LABEL CMD...: runs CMD with its output in OUT/NN-LABEL.log. The name is numbered and cut to 60 characters: a
+# label with a long package list once made a name over the 255-character limit, the redirect failed, the command never
+# ran, and the step said "FAILED after" the previous step's time, with a log that did not exist.
+step() {
+  local label="$1" f log s; shift
+  nstep=$((nstep + 1)); f="${label//[^A-Za-z0-9._-]/_}"; f="$(printf '%02d' "$nstep")-${f:0:60}"; log="$out/$f.log"
   echo "== $label" >&2
-  if t "$@" > "$out/$f.log" 2>&1; then res+=("$label: passed in $(cat "$out/last-secs") s"); else res+=("$label: FAILED after $(cat "$out/last-secs") s (log: $out/$f.log)"); rc=1; fi
+  if ! : > "$log"; then res+=("$label: FAILED: its log $log could not be written, so it did not run"); rc=1; return; fi
+  rm -f "$out/last-secs"
+  if t "$@" >> "$log" 2>&1; then res+=("$label: passed in $(cat "$out/last-secs") s"); return; fi
+  rc=1
+  if [ -f "$out/last-secs" ]; then s="$(cat "$out/last-secs")"; res+=("$label: FAILED after $s s (log: $log)")
+  else res+=("$label: FAILED: it did not run (log: $log)"); fi
 }
 gofmt_clean() { local u; u="$(gofmt -l .)"; [ -z "$u" ] || { echo "These files need gofmt:"; echo "$u"; return 1; }; }
 node_check() { local f; for f in web/*.js; do node --check "$f" || return 1; done; }
