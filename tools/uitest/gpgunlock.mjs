@@ -42,6 +42,13 @@ const cli = (args, input) => {
   const r = spawnSync(bin, args, { env, input, encoding: "utf8" });
   return { code: r.status, out: (r.stdout || "") + (r.stderr || ""), stdout: r.stdout || "" };
 };
+// lock, reset and remove-passkey are the user's alone (#165 A6): they run from the user's own terminal, outside a herdr
+// pane, as the login.
+const { HERDR_PANE_ID: _pane, ...userEnv } = { ...env, COMEBYE_LOGIN: "me@example.com" };
+const userCli = (args, input) => {
+  const r = spawnSync(bin, args, { env: userEnv, input, encoding: "utf8" });
+  return { code: r.status, out: (r.stdout || "") + (r.stderr || ""), stdout: r.stdout || "" };
+};
 const J = { "Content-Type": "application/json" };
 const listKeys = async () => (await fetch(base + "/api/passkeys").then((r) => r.json()));
 const todo = async (id) => (await fetch(base + "/api/todos/" + id).then((r) => r.json())).todo;
@@ -50,7 +57,7 @@ const todo = async (id) => (await fetch(base + "/api/todos/" + id).then((r) => r
 const FPR = throwawayKey(env);
 const status = () => JSON.parse(cli(["gpg", "status", "--json"]).stdout);
 const cleanHub = async () => {
-  cli(["gpg", "reset", "--yes"]);
+  userCli(["gpg", "reset", "--yes"]);
   const l = await listKeys();
   for (const k of l.passkeys) await fetch(base + "/api/passkeys/" + k.id, { method: "DELETE", headers: { "X-Comebye-Csrf": l.csrf } });
 };
@@ -276,7 +283,7 @@ for (const width of [390, 1280]) {
 
   let unlockItem;
   await check(`${width}px: locked again: the unlock card has the fixed 8 hours, no passphrase box, no picker`, async () => {
-    if (cli(["gpg", "lock"]).code !== 0) throw new Error("lock");
+    if (userCli(["gpg", "lock"]).code !== 0) throw new Error("lock");
     const r = cli(["gpg", "unlock"]);
     if (r.code !== 0) throw new Error("unlock: " + r.out);
     unlockItem = await itemOf(/^GPG is locked on uitest/);
@@ -372,7 +379,7 @@ for (const width of [390, 1280]) {
 
   // unlockWith: lock, file an unlock, answer it with only `a` at hand; want names the passkeys the card offers.
   const unlockWith = async (a, other, want) => {
-    if (cli(["gpg", "lock"]).code !== 0) throw new Error("lock");
+    if (userCli(["gpg", "lock"]).code !== 0) throw new Error("lock");
     const r = cli(["gpg", "unlock"]);
     if (r.code !== 0) throw new Error("unlock: " + r.out);
     const it = await itemOf(/^GPG is locked on uitest/);
@@ -400,7 +407,7 @@ for (const width of [390, 1280]) {
   });
 
   await check(`${width}px: comebye gpg remove-passkey: the removed passkey cannot unlock, the other still can`, async () => {
-    const r = cli(["gpg", "remove-passkey", "Second key", "--yes"]);
+    const r = userCli(["gpg", "remove-passkey", "Second key", "--yes"]);
     if (r.code !== 0 || !/"Second key" no longer unlocks GPG on uitest/.test(r.out)) throw new Error("remove-passkey: " + r.out);
     const st = status();
     if (st.passkeys !== 1 || (st.passkey_blobs || []).map((p) => p.id).join() !== ids["Test phone"]) throw new Error("status after remove: " + JSON.stringify(st));
@@ -414,13 +421,13 @@ for (const width of [390, 1280]) {
     await presence(auth, true);
     await page.locator(`${itemSel(it.id)} .ap-go`).click();
     await waitDone(it);
-    if (cli(["gpg", "remove-passkey", "Test phone", "--yes"]).code === 0) throw new Error("the last passkey was removed");
+    if (userCli(["gpg", "remove-passkey", "Test phone", "--yes"]).code === 0) throw new Error("the last passkey was removed");
   });
 
   // The old host timer is retired: the server runs the watcher itself (-gpg-watch; its rounds are internal/server/gpgwatch_test.go).
   // `comebye gpg watch`, as a unit still installed runs it, says so, exits 0 and files nothing.
   await check(`${width}px: the retired gpg watch says so and files nothing`, async () => {
-    cli(["gpg", "lock"]);
+    userCli(["gpg", "lock"]);
     const open = async () => (await (await fetch(`${base}/api/todos`)).json());
     const mine = async () => ((await open()).items || (await open()).todos || []).filter((i) => /^GPG is locked on uitest/.test(i.question) && i.state === "open");
     const before = (await mine()).length;
@@ -430,7 +437,7 @@ for (const width of [390, 1280]) {
   });
 
   await check(`${width}px: Not now denies an unlock request`, async () => {
-    cli(["gpg", "lock"]);
+    userCli(["gpg", "lock"]);
     const r = cli(["gpg", "unlock", "--json"]);
     if (r.code !== 0) throw new Error("unlock: " + r.out);
     const it = await itemOf(/^GPG is locked on uitest/);
