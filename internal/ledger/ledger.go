@@ -1649,7 +1649,7 @@ func (s *Store) Report(agentID, text string, now time.Time) (Entry, bool, error)
 	// A marked worker (or one that landed) that sends the very same text
 	// again has told the requester nothing new: the mark no longer holds,
 	// but the round and the notice do not repeat.
-	again := (e.Status == Finished || e.Status == ReadyToRemove || e.Status == Landed) && e.ReportSource == "explicit" && e.FinalReport == Truncate(text, MaxReport)
+	again := (e.Status == Finished || e.Status == ReadyToRemove || e.Status == Landed) && e.ReportSource == "explicit" && e.FinalReport == TruncateReport(text, MaxReport)
 	if !again && e.Kept != nil && now.After(e.Kept.At) {
 		// A new report ends the round the user kept it for.
 		endKeepLocked(e)
@@ -1664,7 +1664,7 @@ func (s *Store) Report(agentID, text string, now time.Time) (Entry, bool, error)
 		// The landing report: the hub checks the work before it counts
 		// as landed (SetLandCheck), and tells the requester then.
 		e.FinishedAt = &t
-		e.FinalReport, e.ReportSource, e.ReportTries = Truncate(text, MaxReport), "explicit", 0
+		e.FinalReport, e.ReportSource, e.ReportTries = TruncateReport(text, MaxReport), "explicit", 0
 		freshReport(e, t)
 		e.AwaitIdle, e.SawWorking = true, false
 		return copyEntry(e), true, s.save()
@@ -1674,7 +1674,7 @@ func (s *Store) Report(agentID, text string, now time.Time) (Entry, bool, error)
 		// base: it completes that turn, it does not start a new round.
 		e.AwaitLandReport, e.AwaitIdle, e.SawWorking = false, true, false
 		e.FinishedAt = &t
-		e.FinalReport, e.ReportSource, e.ReportTries = Truncate(text, MaxReport), "explicit", 0
+		e.FinalReport, e.ReportSource, e.ReportTries = TruncateReport(text, MaxReport), "explicit", 0
 		freshReport(e, t)
 		return copyEntry(e), true, s.save()
 	}
@@ -1691,7 +1691,7 @@ func (s *Store) Report(agentID, text string, now time.Time) (Entry, bool, error)
 	if e.Status == Landed {
 		if e.AwaitIdle {
 			// Still the landing turn (a corrected landing report).
-			e.FinalReport, e.ReportTries = Truncate(text, MaxReport), 0
+			e.FinalReport, e.ReportTries = TruncateReport(text, MaxReport), 0
 			freshReport(e, t)
 			return copyEntry(e), true, s.save()
 		}
@@ -1713,14 +1713,14 @@ func (s *Store) Report(agentID, text string, now time.Time) (Entry, bool, error)
 		if e.Noticed && e.NoticeSeq == e.ReportSeq-1 {
 			e.NoticeSeq = e.ReportSeq
 		}
-		e.FinalReport, e.ReportTries = Truncate(text, MaxReport), 0
+		e.FinalReport, e.ReportTries = TruncateReport(text, MaxReport), 0
 		freshReport(e, t)
 		return copyEntry(e), true, s.save()
 	}
 	e.ReportSeq++
 	e.Status, e.FinishedAt = Finished, &t
 	queueNotice(e, t)
-	e.FinalReport, e.ReportSource, e.ReportTries = Truncate(text, MaxReport), "explicit", 0
+	e.FinalReport, e.ReportSource, e.ReportTries = TruncateReport(text, MaxReport), "explicit", 0
 	freshReport(e, t)
 	e.AwaitIdle, e.SawWorking = true, false
 	return copyEntry(e), true, s.save()
@@ -1977,7 +1977,7 @@ func (s *Store) SetReport(id string, finishedAt *time.Time, report string) error
 			return nil // it went back to work meanwhile
 		}
 		e.ReportTries++
-		e.FinalReport = Truncate(report, MaxReport)
+		e.FinalReport = TruncateReport(report, MaxReport)
 		if report != "" {
 			freshReport(e, *finishedAt)
 		}
@@ -2002,7 +2002,7 @@ func (s *Store) SetPassReport(id string, at time.Time, reply string) error {
 		e.PassTries++
 		if strings.TrimSpace(reply) != "" {
 			t := at.UTC()
-			e.LastPassReport, e.LastPassReportAt = Truncate(reply, MaxReport), &t
+			e.LastPassReport, e.LastPassReportAt = TruncateReport(reply, MaxReport), &t
 			e.PassCaptureAt, e.PassTries = nil, 0
 		} else if e.PassTries >= maxReportTries {
 			e.PassCaptureAt, e.PassTries = nil, 0
@@ -2051,6 +2051,37 @@ func Truncate(s string, n int) string {
 		cut--
 	}
 	return s[:cut] + "\n\n[… truncated]"
+}
+
+// reportCut marks the text TruncateReport took out of a report.
+const reportCut = "\n\n[… cut]\n\n"
+
+// TruncateReport cuts a report to at most n bytes by taking text out of
+// its middle, so its last section (the decisions) survives along with its
+// first (the summary). Each kept part ends or starts on a line where one is
+// near, and always on a rune boundary.
+func TruncateReport(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	keep := n - len(reportCut)
+	if keep <= 0 {
+		return Truncate(s, n)
+	}
+	head, tail := keep/2, len(s)-(keep-keep/2)
+	if i := strings.LastIndexByte(s[:head], '\n'); i >= 0 && head-i < 512 {
+		head = i + 1
+	}
+	if i := strings.IndexByte(s[tail:], '\n'); i >= 0 && i < 512 {
+		tail += i + 1
+	}
+	for head > 0 && (s[head]&0xC0) == 0x80 {
+		head--
+	}
+	for tail < len(s) && (s[tail]&0xC0) == 0x80 {
+		tail++
+	}
+	return s[:head] + reportCut + s[tail:]
 }
 
 // DisposablePurposes are the handoff purposes whose branch is not meant to

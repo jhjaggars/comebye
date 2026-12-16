@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 )
@@ -158,6 +159,23 @@ func TestTruncate(t *testing.T) {
 	got := Truncate("aé", 2) // é is two bytes: cut before it
 	if !strings.HasPrefix(got, "a\n") {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// A report is cut in its middle: the first and last sections survive,
+// within the cap and on rune boundaries.
+func TestTruncateReport(t *testing.T) {
+	if TruncateReport("abc", 5) != "abc" {
+		t.Fatal("short")
+	}
+	text := "## Summary\nfirst\n" + strings.Repeat("é line of the middle\n", 2000) + "## Decisions for the user\n- Last?\n"
+	got := TruncateReport(text, 10000)
+	if len(got) > 10000 || !strings.HasPrefix(got, "## Summary\nfirst\n") || !strings.HasSuffix(got, "## Decisions for the user\n- Last?\n") ||
+		!strings.Contains(got, "\n\n[… cut]\n\né line") || !utf8.ValidString(got) {
+		t.Fatalf("got %d bytes: %q … %q", len(got), got[:60], got[len(got)-60:])
+	}
+	if got := TruncateReport(strings.Repeat("é", 3000), 999); len(got) > 999 || !utf8.ValidString(got) {
+		t.Fatalf("no newlines: %d bytes, valid %v", len(got), utf8.ValidString(got))
 	}
 }
 

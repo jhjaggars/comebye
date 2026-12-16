@@ -389,7 +389,7 @@ func (s *Server) settleSent(j cbJob, to string) {
 
 // maxReportBody bounds POST /api/report: the CLI sends up to 64 KiB of
 // text, which JSON escaping can grow several times. The report is cut to
-// ledger.MaxReport when stored.
+// ledger.MaxReport when stored; its decisions are filed from the full text.
 const maxReportBody = 1 << 20
 
 // handleReport is a worker declaring itself done: POST {text}. The
@@ -455,7 +455,7 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 	case !ok:
 		writeJSONStatus(w, http.StatusNotFound, map[string]string{"code": "no_handoff", "message": "this agent is not a handoff worker"})
 	default:
-		s.fileReportDecisions(e, e.FinalReport)
+		s.fileReportDecisions(e, b.Text)
 		s.afterReport(e)
 		writeJSON(w, map[string]any{"entry": e})
 	}

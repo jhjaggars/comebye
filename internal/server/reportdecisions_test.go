@@ -582,3 +582,26 @@ func TestReportFiledItemIsLinkedNotRefiled(t *testing.T) {
 		t.Fatalf("notice = %q", c)
 	}
 }
+
+// A report longer than the stored cap still files its decisions, and the
+// stored text keeps its last section: the cut is in the middle.
+func TestLongReportKeepsDecisions(t *testing.T) {
+	s, e := decisionsServer(t)
+	text := "## Summary\nlong\n## Changes\n" + strings.Repeat("- a change line that goes on and on\n", 22000/36) +
+		"## Decisions for the user\n- Ship the long change?\n  1. Ship\n  2. Hold\n  Recommend: 1\n"
+	if len(text) < 22000 || len(text) <= ledger.MaxReport {
+		t.Fatalf("fixture is %d bytes", len(text))
+	}
+	if c := report(t, s, text); c != http.StatusOK {
+		t.Fatalf("report = %d", c)
+	}
+	if items := activeItems(s); len(items) != 1 || items[0].Question != "Ship the long change?" {
+		t.Fatalf("items = %+v", items)
+	}
+	g, _ := s.ledger.Get(e.ID)
+	if len(g.FinalReport) > ledger.MaxReport || !strings.HasPrefix(g.FinalReport, "## Summary\nlong\n") ||
+		!strings.HasSuffix(g.FinalReport, "## Decisions for the user\n- Ship the long change?\n  1. Ship\n  2. Hold\n  Recommend: 1\n") ||
+		!strings.Contains(g.FinalReport, "[… cut]") {
+		t.Fatalf("stored report (%d bytes) ends %q", len(g.FinalReport), g.FinalReport[max(0, len(g.FinalReport)-200):])
+	}
+}
