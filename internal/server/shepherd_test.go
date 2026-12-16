@@ -261,7 +261,7 @@ func TestPlanNoticeRouting(t *testing.T) {
 		}
 	}
 	// The user is never refused; an agent with no pane owns no plan (the
-	// user's own terminal passes --login).
+	// user's own terminal sends COMEBYE_LOGIN).
 	p, _ := s.ledger.AddPlan(ledger.Plan{Title: "u", ReplyTo: coord})
 	if why := s.planOwnerRefusal(httptest.NewRequest("POST", "/", nil), p); why != "" {
 		t.Errorf("the user: %s", why)

@@ -182,6 +182,16 @@ func (c *client) readAs(e *Env, flagVal string) {
 	c.user, c.userImplicit = readLogin(e, flagVal)
 }
 
+// ownerAs makes c's plan and handoff actions (release, cancel, loop,
+// standing, plan size, link and cancel, publish --plan, handoff --plan,
+// archived restore --resume) the user's when COMEBYE_LOGIN names one outside a herdr pane:
+// the hub lets an agent take them only for its own plans and handoffs, and
+// an agent with no pane owns none. From an agent's pane the hub refuses the
+// login (agent_origin) and the request goes again with the agent token.
+func (c *client) ownerAs(e *Env) {
+	c.readAs(e, "")
+}
+
 // readLoginUsage is the read commands' --login help.
 const readLoginUsage = "read as the user, to see both sides (from your own terminal, not an agent's pane; default $COMEBYE_LOGIN outside a herdr pane)"
 

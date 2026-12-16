@@ -264,6 +264,9 @@ func cmdArchivedRestore(e *Env, o *archivedOpts, pos []string) error {
 	if err != nil {
 		return err
 	}
+	if *resume {
+		c.ownerAs(e)
+	}
 	data, err := c.raw("POST", "/api/archived/restore", nil, map[string]any{"ref": pos[0], "resume": *resume})
 	if err != nil {
 		return err

@@ -163,7 +163,10 @@ Treat access to it like SSH access to that machine.
   shepherd once building; its planner may also file the Page), and a
   handoff's release, cancel, loop and standing role are its requester's, its
   plan owner's or its own worker's; the user and a recorded coordinator may
-  do any of them, and a request with no pane header owns nothing. Once a plan
+  do any of them, and a request with no pane header owns nothing (from the
+  user's own terminal, outside a herdr pane, the CLI sends these as the user
+  when `COMEBYE_LOGIN` is set; the origin gate still refuses that login from
+  an agent's processes). Once a plan
   is building, an agent cannot file another Page as its Page. Resuming a
   parked agent, `archived restore --resume` included, is the user's alone.
   **Limitation:** the pane header is still

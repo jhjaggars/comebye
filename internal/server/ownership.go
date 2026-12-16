@@ -20,7 +20,8 @@ import (
 //     to, or the handoff's own worker.
 //
 // An agent-role caller with no pane is nobody's owner and no coordinator
-// (the user's own terminal passes --login), and a tagged worker never is
+// (the user's own terminal acts as the user with COMEBYE_LOGIN: see
+// ownerAs in internal/cli), and a tagged worker never is
 // either. ownerOrCoord is the one check; the handlers below ask it.
 
 // ownerOrCoord: the caller is the user, a recorded coordinator, or one of
@@ -64,8 +65,8 @@ func (s *Server) mayActOnPlan(w http.ResponseWriter, r *http.Request, p ledger.P
 		return true
 	}
 	why := s.planOwnerRefusalTo(r, p, what)
-	if why == "" { // no agent owns it: the user's plan
-		why = "plan " + safeText(p.ID) + " is the user's: " + what
+	if why == "" { // no agent owns it
+		why = "plan " + safeText(p.ID) + " has no owning agent: " + what
 	}
 	writeJSONStatus(w, http.StatusForbidden, apiErr("not_plan_owner", why))
 	return false

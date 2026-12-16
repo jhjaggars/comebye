@@ -834,7 +834,7 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 			if ph := s.planPhase(p); ph != phaseDrafting && ph != phaseDeciding {
 				// What the user approved stays the plan's Page; its own Page
 				// may still get new versions.
-				writeJSONStatus(w, http.StatusConflict, apiErr("plan_page_fixed", "plan "+safeText(p.ID)+" is "+ph+": its Page is "+p.Page+", and only the user files another (publish a new version of "+p.Page+" with --id)"))
+				writeJSONStatus(w, http.StatusConflict, apiErr("plan_page_fixed", "plan "+safeText(p.ID)+" is "+ph+": its Page is "+p.Page+", and only the user files another (publish a new version of "+p.Page+" with --update)"))
 				return
 			}
 		}

@@ -208,6 +208,9 @@ func cmdPublish(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	if o.plan != "" {
+		c.ownerAs(e)
+	}
 	data, err := c.raw("POST", "/api/pages", nil, req)
 	if err != nil {
 		return err

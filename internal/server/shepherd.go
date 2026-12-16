@@ -296,7 +296,7 @@ func (s *Server) noticeRef(e ledger.Entry) *ledger.Ref {
 // planOwnerRefusal says why the caller may not hand off into the plan ("" when
 // it may): an agent other than the plan's owner is refused, and so is an
 // agent-role caller with no pane, which owns nothing (the user passes
-// --login). The user may.
+// COMEBYE_LOGIN). The user may.
 func (s *Server) planOwnerRefusal(r *http.Request, p ledger.Plan) string {
 	return s.planOwnerRefusalTo(r, p, "only the owner hands off into it")
 }
@@ -308,7 +308,7 @@ func (s *Server) planOwnerRefusalTo(r *http.Request, p ledger.Plan, only string)
 		return ""
 	}
 	if c.pane == "" {
-		return "plan " + safeText(p.ID) + ": an agent with no pane (no HERDR_PANE_ID) owns no plan: " + only + " (the user passes --login)"
+		return "plan " + safeText(p.ID) + ": an agent with no pane (no HERDR_PANE_ID) owns no plan: " + only + " (from the user's own terminal, set COMEBYE_LOGIN)"
 	}
 	owner, shep := s.planOwner(p)
 	if owner == nil || owner.AgentID == s.replyID(c) {

@@ -1818,6 +1818,9 @@ func cmdHandoff(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	if *plan != "" {
+		c.ownerAs(e)
+	}
 	body := map[string]any{"host": *host, "repo": *repo, "branch": *branch, "brief": text}
 	if o.approved != "" {
 		body["approved"] = o.approved
@@ -3092,6 +3095,9 @@ func cmdPlan(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	if pos[0] == "size" || pos[0] == "link" || pos[0] == "cancel" {
+		c.ownerAs(e)
+	}
 	decode := func(data []byte) (apiPlan, error) {
 		var r struct {
 			Plan apiPlan `json:"plan"`
@@ -3334,6 +3340,7 @@ func queuedAction(e *Env, s *cmdSpec, args []string) error {
 	if err != nil {
 		return err
 	}
+	c.ownerAs(e)
 	data, err := c.raw("POST", "/api/handoffs/"+url.PathEscape(pos[0])+"/"+verb, nil, map[string]string{})
 	if err != nil {
 		return err
@@ -3392,6 +3399,7 @@ func cmdStanding(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	c.ownerAs(e)
 	data, err := c.raw("POST", "/api/handoffs/"+url.PathEscape(pos[0])+"/standing", nil, body)
 	if err != nil {
 		return err
@@ -3492,6 +3500,7 @@ func cmdLoop(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	c.ownerAs(e)
 	data, err := c.raw("POST", "/api/handoffs/"+url.PathEscape(pos[0])+"/loop", nil, body)
 	if err != nil {
 		return err
