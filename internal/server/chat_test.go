@@ -238,7 +238,7 @@ func TestChatKindRefusal(t *testing.T) {
 			t.Errorf("%q has no enforced read-only mode but is allowed", k)
 		}
 	}
-	if got := chatArgs("pi"); got != nil {
+	if got := chatArgs("pi", ""); got != nil {
 		t.Errorf("pi gets chat args %v", got)
 	}
 }
@@ -262,7 +262,7 @@ func TestChatAllowedToolsAreNarrow(t *testing.T) {
 
 // The helper's harness arguments: the spike's configuration (tools/chatspike).
 func TestChatArgsConfine(t *testing.T) {
-	a := chatArgs("claude")
+	a := chatArgs("claude", "")
 	flag := func(name string) string {
 		i := slices.Index(a, name)
 		if i < 0 || i+1 >= len(a) {

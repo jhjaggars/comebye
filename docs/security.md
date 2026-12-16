@@ -952,6 +952,17 @@ layers hold it, and the hub is the one that counts.
   must be its page. `POST /api/pages` (publish) stays refused, so the edit
   route, with its grant check, is its only way to change the page. This holds
   whatever the helper's harness settings say.
+- **Its own token** (`internal/server/chattoken.go`). A claude helper is
+  started with a token of its own (`COMEBYE_CHAT_TOKEN`, in the `env` of
+  its `--settings`), issued by the host that starts it and bound to its page
+  and pane. The CLI sends that token instead of the host's agent token, and
+  never sends the user's login alongside it. A request with it is the
+  helper's, held to its page's routes, whatever pane id it sends or leaves
+  out: the limits fail closed rather than lapsing when the pane is missing.
+  A peer that forwards such a request names the page
+  (`X-Comebye-Chat-Page`), and the hub holds it to that page too. The host
+  stores only each token's SHA-256 (`chat-tokens.json`, mode 0600) and drops
+  a helper's token when the helper is removed.
 - **Nothing to leak.** Because the helper has the web, it gets nothing it
   could send out that didn't come from the user or its own page. The ledger,
   the agent list, and other agents' transcripts and output are not on the
@@ -1015,11 +1026,14 @@ commands run.
   ordinary host.
 - **Chats parked before #164 slice 4** resume with the arguments they were
   started with: plan mode and no web.
-- **The role is a label, not a credential.** The hub finds the chat role from
-  the caller's pane id, like the rest of the agent role (see `agentauth.go`).
-  It keeps a helper inside its job; it is not a boundary against a process
-  that can forge that header. Forging it takes a shell beyond the five
-  allowed `comebye` commands, which the harness doesn't give the helper.
+- **A helper with no token.** A kind with no enforced read-only mode,
+  started anyway with the user's override, gets no chat token (its harness
+  has no settings to carry one): the hub finds its chat role from its pane
+  id, like the rest of the agent role, and nothing but the brief holds it.
+  So does a chat started before chat tokens existed. The host's agent token
+  is still a file any local process of the user's can read; a claude helper
+  cannot, because its file tools are kept to its scratch directory and its
+  shell runs only the five `comebye` commands.
 
 ## The in-cluster provisioner (issue #78)
 

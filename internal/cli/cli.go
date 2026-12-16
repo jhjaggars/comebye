@@ -3874,7 +3874,7 @@ func cmdWhoami(e *Env, args []string) error {
 		who = "an agent"
 	}
 	fmt.Fprintf(e.Stdout, "You are %s, with the %s role, on host %s.\n", who, w.Role, w.Host)
-	if c.pane == "" {
+	if c.pane == "" && !c.chat {
 		fmt.Fprintln(e.Stdout, "HERDR_PANE_ID is not set: you are not in a herdr pane, so your actions are not attributed to an agent.")
 	}
 	switch w.Hub {
@@ -3885,7 +3885,11 @@ func cmdWhoami(e *Env, args []string) error {
 	default:
 		fmt.Fprintf(e.Stdout, "The ledger is on the hub at %s; this Comebye forwards to it.\n", w.Hub)
 	}
-	fmt.Fprintf(e.Stdout, "Comebye: %s (token %s)\n", c.base, c.tokenPath)
+	if c.chat {
+		fmt.Fprintf(e.Stdout, "Comebye: %s (this chat's own token, $%s)\n", c.base, chatTokenEnv)
+	} else {
+		fmt.Fprintf(e.Stdout, "Comebye: %s (token %s)\n", c.base, c.tokenPath)
+	}
 	if w.Version != "" {
 		fmt.Fprintf(e.Stdout, "Version: %s\n", w.Version)
 	}

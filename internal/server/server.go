@@ -393,7 +393,8 @@ type Server struct {
 	pushless       pushlessState       // on a hub: fetches from push-less hosts under way
 	peerStatusHook func(string) string // tests: what a peer's status is
 	pages          *pageStore
-	chats          *chatStore // Page -> its chat helper (chat.go)
+	chats          *chatStore  // Page -> its chat helper (chat.go)
+	chatTokens     *chatTokens // the chat helpers started here (chattoken.go)
 	chatRate       chatLimiter
 	imageRate      imageLimiter // POST /api/pages/{id}/images (pageimage.go)
 	commentLim     commentLimiter
@@ -628,6 +629,14 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 		}
 	}
 	s.initUsage()
+	if cfg.StateDir != "" {
+		p := filepath.Join(cfg.StateDir, "chat-tokens.json")
+		var terr error
+		if s.chatTokens, terr = openChatTokens(p); terr != nil {
+			log.Printf("chat tokens: %v (starting empty: earlier chat helpers here lose their access)", terr)
+			s.chatTokens = &chatTokens{path: p, data: map[string]chatGrant{}}
+		}
+	}
 	if manager != nil {
 		manager.Dispatcher().Quiet = s.quietAgent
 		s.planPush = manager.Dispatcher().NotifyPlan

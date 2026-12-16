@@ -12,10 +12,11 @@ import (
 // hook, a mod) can widen what the helper may run in its shell, but not what
 // the hub does for it.
 //
-// The role is looked up by the calling agent's host-qualified pane id, which
-// the CLI sends from $HERDR_PANE_ID: like the rest of the agent role, it
-// keeps a well-behaved helper inside its job; it is not a boundary against a
-// process that withholds or forges that header (see agentauth.go).
+// A claude helper is started with a token of its own (chattoken.go) that
+// binds it to its Page, so these limits hold whatever pane id it sends or
+// leaves out. A helper with no such token (a kind with no read-only mode,
+// started anyway) is recognised by its recorded role, looked up by the
+// host-qualified pane id the CLI sends from $HERDR_PANE_ID.
 
 // chatRoutes are the registered patterns a chat helper may call. The value
 // says whether the route is tied to the helper's own Page (the {id} in the
@@ -32,6 +33,22 @@ var chatRoutes = map[string]bool{
 	"POST /api/pages/{id}/note":   true, // `comebye pages note`
 	"POST /api/pages/{id}/edit":   true, // `comebye pages edit`, only while the user's grant is on (pageedit.go)
 	"POST /api/pages/{id}/images": true, // `comebye pages image`, the same grant (pageimage.go)
+}
+
+// chatScope reports whether the caller is a chat helper, and the Page it
+// is bound to: by its chat token (on this host, or named by the peer that
+// forwarded it), else by its recorded role. The one check the guard asks.
+func (s *Server) chatScope(c caller) (string, bool) {
+	if !c.agent() || c.tagged {
+		return "", false
+	}
+	if c.chat != "" {
+		return c.chat, true
+	}
+	if r, ok := s.chatRoleOf(c); ok {
+		return r.Page, true
+	}
+	return "", false
 }
 
 // chatRoleOf returns the caller's chat role, if the caller is an agent whose
@@ -51,13 +68,14 @@ func (s *Server) chatRoleOf(c caller) (Role, bool) {
 	return r, true
 }
 
-// chatAllowed reports whether a chat helper with role may call the route.
-func chatAllowed(role Role, r *http.Request) bool {
+// chatAllowed reports whether a chat helper bound to page may call the
+// route.
+func chatAllowed(page string, r *http.Request) bool {
 	own, ok := chatRoutes[r.Pattern]
 	if !ok {
 		return false
 	}
-	return !own || (role.Page != "" && r.PathValue("id") == role.Page)
+	return !own || (page != "" && page != chatNoPage && r.PathValue("id") == page)
 }
 
 func chatRoleForbidden(w http.ResponseWriter) {

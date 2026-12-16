@@ -617,6 +617,7 @@ func (s *Server) resumeAgent(ctx context.Context, b resumeBody) (*resumeResult, 
 	if agent.PaneID == "" {
 		agent.PaneID = pane
 	}
+	s.chatTokens.movePane(rec.PaneID, agent.PaneID) // a resumed chat helper keeps its own token
 	now := time.Now().UTC()
 	upd, uerr := ps.Update(rec.ID, func(r *park.Record) { r.ResumedAt, r.ResumedPane = &now, agent.PaneID })
 	if uerr != nil {

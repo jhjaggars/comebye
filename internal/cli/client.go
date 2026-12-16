@@ -20,7 +20,10 @@ import (
 
 // Header names, as the server expects them (see server/agentauth.go).
 const (
-	headerToken     = "X-Comebye-Agent-Token"
+	headerToken = "X-Comebye-Agent-Token"
+	// chatTokenEnv holds a chat helper's own token (the server's
+	// ChatTokenEnv).
+	chatTokenEnv    = "COMEBYE_CHAT_TOKEN"
 	headerAgent     = "X-Comebye-Agent"
 	headerAgentHost = "X-Comebye-Agent-Host"
 	// headerWorkSideOnly: the hub answered a read for a caller it cannot
@@ -84,7 +87,10 @@ type client struct {
 	tokenErr  error
 	pane      string
 	host      string
-	http      *http.Client
+	// chat: the token is a chat helper's own (chatTokenEnv), which is all
+	// it sends: never the user's login.
+	chat bool
+	http *http.Client
 	// user, when set, makes requests as the user (the Tailscale login
 	// header, no agent token): for the registry's user-only routes.
 	user string
@@ -121,7 +127,13 @@ func newClient(e *Env) (*client, error) {
 	if c.sleep == nil {
 		c.sleep = time.Sleep
 	}
-	c.token, c.tokenErr = agenttoken.Read(dir)
+	if tok := strings.TrimSpace(e.Getenv(chatTokenEnv)); tok != "" {
+		// A chat helper sends the token it was started with, bound to its
+		// Page, and never reads the host's agent token.
+		c.token, c.chat = tok, true
+	} else {
+		c.token, c.tokenErr = agenttoken.Read(dir)
+	}
 	if h, err := e.Hostname(); err == nil {
 		c.host = h
 	}
@@ -269,6 +281,8 @@ func (c *client) raw1(method, path string, query url.Values, body any) ([]byte, 
 	}
 	if resp.StatusCode == http.StatusUnauthorized && c.user != "" {
 		e.message = "the local Comebye did not accept the login " + c.user + ": it must be one of its -ts-allow-login logins (pass --login)"
+	} else if resp.StatusCode == http.StatusUnauthorized && c.chat {
+		e.message = "the local Comebye did not accept this chat's token ($" + chatTokenEnv + "): it was not issued by the server that listens at " + c.base + ", or the chat was removed"
 	} else if resp.StatusCode == http.StatusUnauthorized {
 		e.message = "the local Comebye did not accept the agent token (" + c.tokenPath + "); was it created by the server that listens at " + c.base + "?"
 	}
@@ -369,7 +383,7 @@ func (c *client) newRequest(method, u string, payload []byte) (*http.Request, er
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "comebye-cli/1")
-	if c.user != "" {
+	if c.user != "" && !c.chat {
 		req.Header.Set("Tailscale-User-Login", c.user)
 		// Where it runs, pane and host, so the hub can refuse a request as
 		// the user made from an agent's pane on any host (logingate.go); a

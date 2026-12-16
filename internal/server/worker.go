@@ -690,6 +690,9 @@ func (s *Server) handleRemove(w http.ResponseWriter, r *http.Request) {
 		// is dropped by the hub when it confirms the removal).
 		s.chats.dropAgent(state.QualifiedID(s.fleet.LocalName(), body.Agent))
 	}
+	if body.Agent != "" {
+		s.chatTokens.dropPane(body.Agent) // a chat helper's token goes with it
+	}
 	writeJSON(w, res)
 }
 

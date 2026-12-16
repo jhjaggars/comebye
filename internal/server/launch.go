@@ -683,13 +683,12 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 			writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"code": "chat_dir", "message": "could not make the chat's scratch directory: " + derr.Error()})
 			return
 		}
-		args = append(args, chatArgs(kind)...)
 	}
 
 	// The first prompt goes on the command line where the harness takes
-	// one; otherwise it is sent once the agent is up (below).
+	// one; otherwise it is sent once the agent is up (below). It goes after
+	// the chat arguments, which need the pane.
 	promptArgs := firstPromptArgs(kind, body.Prompt)
-	args = append(args, promptArgs...)
 	label := filepath.Base(dir)
 	if named || body.Coordinator || body.Chat != "" {
 		label = name
@@ -710,8 +709,23 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var chatTok string
+	if body.Chat != "" {
+		// A helper whose tools are enforced gets a token of its own, bound
+		// to its Page (chattoken.go).
+		if chatReadOnly(kind) != "" {
+			var terr error
+			if chatTok, terr = s.chatTokens.mint(body.Chat, pane); terr != nil {
+				s.launchFailed(w, ws, "issue the chat helper's token", terr)
+				return
+			}
+		}
+		args = append(args, chatArgs(kind, chatTok)...)
+	}
+	args = append(args, promptArgs...)
 	agent, err := s.startAgent(ctx, name, kind, pane, args...)
 	if err != nil {
+		s.chatTokens.dropPane(pane)
 		s.launchFailed(w, ws, "start "+kind, err)
 		return
 	}
@@ -721,6 +735,7 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 	if agent.PaneID == "" {
 		agent.PaneID = pane
 	}
+	s.chatTokens.rebind(chatTok, agent.PaneID)
 	host := s.fleet.LocalName()
 	id := state.QualifiedID(host, agent.PaneID)
 	resp := map[string]any{

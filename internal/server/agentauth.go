@@ -82,6 +82,10 @@ type caller struct {
 	pane, host string
 	forwarded  bool
 	tagged     bool
+	// chat: the Page a chat helper's own token (chattoken.go) binds the
+	// caller to; such a caller has only the chat routes, whatever pane it
+	// names.
+	chat string
 }
 
 type callerKey struct{}
@@ -118,16 +122,21 @@ func (s *Server) identify(r *http.Request) (caller, bool) {
 		return caller{role: roleAgent, pane: cleanID(r.Header.Get(HeaderAgent)), host: t.peer, forwarded: true, tagged: true}, true
 	}
 	if tok := r.Header.Get(HeaderAgentToken); tok != "" {
-		if !agenttoken.Equal(tok, s.cfg.AgentToken) {
-			return caller{}, false
+		if agenttoken.Equal(tok, s.cfg.AgentToken) {
+			return caller{role: roleAgent, pane: cleanID(r.Header.Get(HeaderAgent)), host: s.fleet.LocalName()}, true
 		}
-		return caller{role: roleAgent, pane: cleanID(r.Header.Get(HeaderAgent)), host: s.fleet.LocalName()}, true
+		// A chat helper's own token: the helper it was issued to, whatever
+		// pane the request names.
+		if g, ok := s.chatTokens.lookup(tok); ok {
+			return caller{role: roleAgent, pane: g.Pane, host: s.fleet.LocalName(), chat: g.Page}, true
+		}
+		return caller{}, false
 	}
 	if !s.authorized(r) {
 		return caller{}, false
 	}
 	if r.Header.Get(HeaderForwarded) == "1" {
-		return caller{role: roleAgent, pane: cleanID(r.Header.Get(HeaderAgent)), host: s.forwardedHost(r), forwarded: true}, true
+		return caller{role: roleAgent, pane: cleanID(r.Header.Get(HeaderAgent)), host: s.forwardedHost(r), forwarded: true, chat: chatPageOf(r)}, true
 	}
 	return caller{role: roleUser}, true
 }
@@ -200,7 +209,7 @@ func (s *Server) guard(a access, next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if c.agent() {
-			if role, ok := s.chatRoleOf(c); ok && !chatAllowed(role, r) {
+			if page, ok := s.chatScope(c); ok && !chatAllowed(page, r) {
 				chatRoleForbidden(w)
 				return
 			}
@@ -288,11 +297,9 @@ func (s *Server) forwardToHub(w http.ResponseWriter, r *http.Request, c caller) 
 	}
 	req := fleet.UpstreamRequest{
 		Method: r.Method, Segments: segs, Query: q, MaxBody: maxBody, Timeout: timeout,
-		Header: http.Header{HeaderForwarded: {"1"}, HeaderAgentHost: {s.fleet.LocalName()}},
+		Header: forwardHeader(c),
 	}
-	if c.pane != "" {
-		req.Header.Set(HeaderAgent, c.pane)
-	}
+	req.Header.Set(HeaderAgentHost, s.fleet.LocalName())
 	if ap := r.Header.Get(HeaderApproval); ap != "" { // the retry of a gated call (gate.go)
 		req.Header.Set(HeaderApproval, ap)
 	}
@@ -305,6 +312,19 @@ func (s *Server) forwardToHub(w http.ResponseWriter, r *http.Request, c caller) 
 		req.Body = b
 	}
 	s.cfg.Upstream.Forward(r.Context(), w, req)
+}
+
+// forwardHeader is what a forwarded request says about its caller: that it
+// was forwarded, the agent's pane, and the Page a chat helper is bound to.
+func forwardHeader(c caller) http.Header {
+	h := http.Header{HeaderForwarded: {"1"}}
+	if c.pane != "" {
+		h.Set(HeaderAgent, c.pane)
+	}
+	if c.chat != "" {
+		h.Set(HeaderChatPage, c.chat)
+	}
+	return h
 }
 
 // agentRef is the calling agent's host-qualified id ("" when unknown).

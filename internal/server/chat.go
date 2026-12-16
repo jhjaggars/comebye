@@ -213,14 +213,16 @@ const chatTools = "Bash,Read,Grep,Glob,WebSearch,WebFetch"
 //     rules, hooks) are not read, so they cannot widen it either;
 //   - --tools: the tools it has at all (above);
 //   - --settings: deny rules for WebFetch to loopback, private, link-local,
-//     CGNAT and tailnet addresses (chatSettings).
-func chatArgs(kind string) []string {
+//     CGNAT and tailnet addresses, and the helper's own token (tok, in
+//     ChatTokenEnv), which binds what the comebye CLI does for it to its
+//     Page (chatSettings, chattoken.go).
+func chatArgs(kind, tok string) []string {
 	switch kind {
 	case "claude":
 		return []string{
 			"--permission-mode", "dontAsk", "--restricted",
 			"--tools", chatTools,
-			"--settings", chatSettings(),
+			"--settings", chatSettings(tok),
 			"--allowedTools", chatAllowedTools,
 		}
 	}
@@ -256,9 +258,14 @@ func chatWebDeny() []string {
 	return d
 }
 
-// chatSettings is the --settings JSON of a claude helper.
-func chatSettings() string {
-	b, _ := json.Marshal(map[string]any{"permissions": map[string]any{"deny": chatWebDeny()}})
+// chatSettings is the --settings JSON of a claude helper; tok, when set,
+// goes in its env as ChatTokenEnv.
+func chatSettings(tok string) string {
+	m := map[string]any{"permissions": map[string]any{"deny": chatWebDeny()}}
+	if tok != "" {
+		m["env"] = map[string]string{ChatTokenEnv: tok}
+	}
+	b, _ := json.Marshal(m)
 	return string(b)
 }
 
@@ -897,7 +904,7 @@ func (s *Server) handlePageChatOptions(w http.ResponseWriter, r *http.Request) {
 
 // ChatHelperArgs are the arguments a claude chat helper starts with, for
 // tools/chatspike, which checks them against a real claude.
-func ChatHelperArgs() []string { return chatArgs("claude") }
+func ChatHelperArgs() []string { return chatArgs("claude", "") }
 
 // ChatBriefText is the brief a helper gets for a Page with no handoff or
 // repo, for tools/chatspike's live run.
