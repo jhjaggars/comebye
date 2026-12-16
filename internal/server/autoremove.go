@@ -224,7 +224,7 @@ func autoRemoveCandidate(it *removal) bool {
 // ones; it returns the ids removed. Each worker is looked at at most once per
 // autoRemoveEvery.
 func (s *Server) autoRemoveStep(ctx context.Context, now time.Time) []string {
-	if !s.autoRemove || s.ledger == nil {
+	if s.ledger == nil || !s.autoRemoveOn() {
 		return nil
 	}
 	var removed []string
@@ -269,7 +269,7 @@ func autoRemoveGone(it *removal) bool {
 
 // autoRemoveGoneOne clears the record of one such worker, audited and logged.
 func (s *Server) autoRemoveGoneOne(ctx context.Context, it *removal) bool {
-	if !s.markCurrent(it.Mark) {
+	if !s.markCurrent(it.Mark) || !s.autoRemoveStillOn() {
 		return false
 	}
 	it.recordPark = ""
@@ -300,8 +300,9 @@ func (s *Server) autoRemoveOne(ctx context.Context, it *removal) bool {
 		}
 		return false
 	}
-	// The mark may have been withdrawn or replaced while the checks ran.
-	if !s.markCurrent(it.Mark) {
+	// The mark may have been withdrawn or replaced, or the switch turned off,
+	// while the checks ran.
+	if !s.markCurrent(it.Mark) || !s.autoRemoveStillOn() {
 		return false
 	}
 	how := inBaseHow(it.Checks)
@@ -528,4 +529,23 @@ func (s *Server) handleUndoAutoRemove(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r, ledger.AuditEvent{Action: "worker.auto_remove_undo", Host: e.Host, OK: true, Detail: e.AgentName + " (" + e.ID + "): " + note})
 	writeJSON(w, map[string]any{"ok": true, "note": note, "agent": agentOut, "worktree": worktree})
+}
+
+// autoRemoveBeforeConfirm, when set (tests), runs right before the switch is
+// read for the last time ahead of a removal.
+var autoRemoveBeforeConfirm func()
+
+// autoRemoveOn: automatic removal runs only when the host allows it
+// (-auto-remove, a host-level veto) and "Clean up automatically" is on.
+func (s *Server) autoRemoveOn() bool {
+	return s.autoRemove && s.sweepLoopConf().On
+}
+
+// autoRemoveStillOn reads the switch again just before one removal, so
+// turning the setting off mid-pass counts.
+func (s *Server) autoRemoveStillOn() bool {
+	if autoRemoveBeforeConfirm != nil {
+		autoRemoveBeforeConfirm()
+	}
+	return s.autoRemoveOn()
 }

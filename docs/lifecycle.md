@@ -273,7 +273,7 @@ minutes of a hand-run sweep, because nobody is watching this one.
   automatic removal and the leftovers pass skip a down peer's sessions until it
   is back.
 - A worker the sweep marks as "Gone" (its host left the fleet) is cleared with
-  `-auto-remove` on (nothing on any host is touched), audited and logged as an
+  `-auto-remove` and "Clean up automatically" both on (nothing on any host is touched), audited and logged as an
   `autoremove` event.
 - **Leftovers of a gone session** (`internal/server/leftovers.go`). A marked
   session whose agent has gone cannot answer "Let it clean up" or "Re-ask", so

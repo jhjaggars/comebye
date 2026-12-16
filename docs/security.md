@@ -226,8 +226,8 @@ Treat access to it like SSH access to that machine.
   stays in the workflow, not a determined one. With `remove` in
   [`-passkey-gate`](#passkey-gates-slice-5-of-issue-3), confirming one through
   the hub needs your passkey, but an agent with a shell can still close a pane
-  or delete a worktree itself. With `-auto-remove` (on by
-  default) the hub removes a marked worker whose every check is clean without
+  or delete a worktree itself. With `-auto-remove` and "Clean up
+  automatically" (both on by default) the hub removes a marked worker whose every check is clean without
   asking you at all, and the removals review lists it for a day with an Undo. A peer with `-hub` forwards only these
   requests to the hub (https, no redirects, bounded, marked as forwarded),
   and the hub applies the agent role to them again. See

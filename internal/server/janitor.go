@@ -116,7 +116,7 @@ func newJanitor(s *Server) *janitor {
 		{name: "autoclean", on: ledger, run: func(context.Context, time.Time) { s.autoCleanup(s.fleet.Agents()) }},
 		{
 			name: "autoremove",
-			on:   func() bool { return s.ledger != nil && s.autoRemove },
+			on:   func() bool { return s.ledger != nil && s.autoRemoveOn() },
 			run:  func(ctx context.Context, now time.Time) { s.autoRemoveStep(ctx, now) },
 		},
 		{
