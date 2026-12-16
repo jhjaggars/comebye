@@ -26,13 +26,23 @@ export const CHROME = process.env.CHROME || "/usr/bin/google-chrome";
 // still ends. A script that opens a context several times (widths, themes) no longer starts Chrome each time
 // (300 starts in the rest suite; a cold start on a CI runner took seconds).
 // UITEST_PROFILE=FILE appends one line per Chrome start ("launch SCRIPT MS") to FILE, for profiling a run.
+// A Page's frame stays in the app's process. The hub serves Pages from the app's site (another port of the same host,
+// or the same origin), so the frame is out of process only because desktop Chrome puts every sandboxed frame in a
+// process of its own (IsolateSandboxedIframes). Chrome then routes a click or touch over that frame by the last frames
+// it drew, and on a loaded CI runner it sometimes sent it nowhere: copytap's "a page's own copy button works in the
+// sandbox" failed in 3 of 14 runs of its shard, the frame loaded and wired, the iframe under the point in the app, and
+// not one pointer event in the frame (pages.part.mjs and reviewcard.mjs retry their presses for the same reason). With
+// the frame in process it passed 20 of 20. The emulated phones (an iPhone's Safari, Android's Chrome) do not isolate
+// sandboxed frames either. What isolates a Page is unchanged and still tested: the sandbox attribute, the CSP and the
+// pages origin.
+const FLAGS = ["--disable-features=IsolateSandboxedIframes"];
 let shared = null, users = 0, idleClose = null;
 async function acquire() {
   if (idleClose) { clearTimeout(idleClose); idleClose = null; }
   users++;
   if (!shared) {
     const t0 = Date.now();
-    shared = chromium.launch({ executablePath: CHROME, headless: true, args: ["--no-sandbox"] });
+    shared = chromium.launch({ executablePath: CHROME, headless: true, args: ["--no-sandbox", ...FLAGS] });
     shared.then(async () => { if (process.env.UITEST_PROFILE) (await import("node:fs")).appendFileSync(process.env.UITEST_PROFILE, `launch ${process.argv[1].split("/").pop()} ${Date.now() - t0}\n`); }, () => {});
   }
   try {
