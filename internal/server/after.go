@@ -261,7 +261,7 @@ func (s *Server) handleReleaseHandoff(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusNotFound, apiErr("not_waiting", "no waiting handoff with that id"))
 		return
 	}
-	if !s.checkEntry(w, r, e) {
+	if !s.checkEntry(w, r, e) || !s.mayActOnHandoff(w, r, e) {
 		return
 	}
 	key := "queued/" + e.ID
@@ -295,7 +295,7 @@ func (s *Server) handleCancelHandoff(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusNotFound, apiErr("not_waiting", "no waiting handoff with that id"))
 		return
 	}
-	if !s.checkEntry(w, r, e) {
+	if !s.checkEntry(w, r, e) || !s.mayActOnHandoff(w, r, e) {
 		return
 	}
 	s.coord.mu.Lock()

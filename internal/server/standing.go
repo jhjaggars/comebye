@@ -60,7 +60,7 @@ func (s *Server) handleSetStanding(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusNotFound, apiErr("no_handoff", msg))
 		return
 	}
-	if !s.checkEntry(w, r, e) {
+	if !s.checkEntry(w, r, e) || !s.mayActOnHandoff(w, r, e) {
 		return
 	}
 	got, err := s.ledger.SetStanding(e.ID, text)

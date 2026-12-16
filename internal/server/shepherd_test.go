@@ -260,13 +260,14 @@ func TestPlanNoticeRouting(t *testing.T) {
 			t.Errorf("%s: a stranger: %q", r.name, why)
 		}
 	}
-	// The user, and the user's own terminal (no pane), are never refused.
+	// The user is never refused; an agent with no pane owns no plan (the
+	// user's own terminal passes --login).
 	p, _ := s.ledger.AddPlan(ledger.Plan{Title: "u", ReplyTo: coord})
 	if why := s.planOwnerRefusal(httptest.NewRequest("POST", "/", nil), p); why != "" {
 		t.Errorf("the user: %s", why)
 	}
-	if why := s.planOwnerRefusal(asAgent("desk", ""), p); why != "" {
-		t.Errorf("no pane: %s", why)
+	if why := s.planOwnerRefusal(asAgent("desk", ""), p); why == "" || !strings.Contains(why, "no pane") {
+		t.Errorf("no pane: %q", why)
 	}
 	// A plan the user made has no owner to check.
 	q, _ := s.ledger.AddPlan(ledger.Plan{Title: "mine"})

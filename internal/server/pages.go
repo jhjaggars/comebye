@@ -822,9 +822,21 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 			bad("bad_plan", "not a plan id")
 			return
 		}
-		if p, ok := s.ledger.GetPlan(plan); !ok || !s.readScopeOf(r).plan(s.planViewOf(p)) {
+		p, ok := s.ledger.GetPlan(plan)
+		if !ok || !s.readScopeOf(r).plan(s.planViewOf(p)) {
 			writeJSONStatus(w, http.StatusNotFound, map[string]string{"code": "unknown_plan", "message": "no such plan"})
 			return
+		}
+		if !s.mayActOnPlan(w, r, p, true, "only its owner, its planner, a coordinator or the user files its Page") {
+			return
+		}
+		if c.agent() && p.Page != "" && s.pageTarget(in) != p.Page {
+			if ph := s.planPhase(p); ph != phaseDrafting && ph != phaseDeciding {
+				// What the user approved stays the plan's Page; its own Page
+				// may still get new versions.
+				writeJSONStatus(w, http.StatusConflict, apiErr("plan_page_fixed", "plan "+safeText(p.ID)+" is "+ph+": its Page is "+p.Page+", and only the user files another (publish a new version of "+p.Page+" with --id)"))
+				return
+			}
 		}
 	}
 	switch {
@@ -911,7 +923,7 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 		if c.agent() {
 			agent = c.agentRef()
 		}
-		s.planPagePublished(plan, in.Handoff, agent, p.ID)
+		s.planPagePublished(plan, in.Handoff, agent, !c.agent(), p.ID)
 	}
 	m := s.pageJSON(p)
 	m.Created = &created
@@ -1328,4 +1340,15 @@ func sessionStamp(a herdr.AgentInfo, host string) *PageSession {
 		return nil
 	}
 	return &PageSession{Host: host, Kind: kind, ID: id}
+}
+
+// pageTarget is the Page a publish adds a version to: the one its id or,
+// without an id, its key names ("" for a new Page).
+func (s *Server) pageTarget(in pageIn) string {
+	for _, p := range s.pages.list() {
+		if (in.ID != "" && p.ID == in.ID) || (in.ID == "" && in.Key != "" && p.Key == in.Key) {
+			return p.ID
+		}
+	}
+	return ""
 }

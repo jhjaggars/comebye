@@ -459,7 +459,10 @@ A standing worker is held (see *Holds* in [lifecycle.md](lifecycle.md)): the
 sweep does not mark it, the hub does not park or archive it, and nothing
 removes it by itself, however often it reports. A hub loop (`--loop`,
 `comebye loop set`) is standing too, and `comebye loop clear` clears both;
-`standing clear` on a loop worker leaves the loop, which still holds it. The
+`standing clear` on a loop worker leaves the loop, which still holds it.
+`loop` and `standing`, like `release` and `cancel`, act only for the user, a
+recorded coordinator, whoever asked for the handoff, its plan's owner or the
+worker itself (else 403 `not_handoff_owner`). The
 role is recorded on the ledger entry (`standing`); `comebye ledger` shows
 `standing: TEXT`, and the Agents list and the board show a *standing* chip
 (its tooltip is the role). A mark already set stays: declaring a role does not

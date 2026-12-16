@@ -881,6 +881,11 @@ func (s *Server) handleArchiveRestore(w http.ResponseWriter, r *http.Request) {
 	if !s.archiveAllowed(w, r, e) {
 		return
 	}
+	if b.Resume && callerOf(r).agent() {
+		// Resuming a parked agent is the user's alone, as POST /api/resume is.
+		writeJSONStatus(w, http.StatusForbidden, apiErr("resume_user_only", "resuming a parked agent is the user's alone: restore it without --resume, and ask the user to resume it"))
+		return
+	}
 	parkID := ""
 	if e.Archive != nil {
 		parkID = e.Archive.ParkID

@@ -323,7 +323,7 @@ func TestHardenM1LoopTextGuarded(t *testing.T) {
 	if !refusedFor(w.Code, w.Body.String(), "needs_approval") {
 		t.Errorf("handoff loop text = %d %s", w.Code, w.Body)
 	}
-	e, err := s.ledger.Add(ledger.Entry{Host: "desk", RepoName: "proj", Branch: "feat/w", AgentID: "desk/w2:p1", PaneID: "w2:p1", Status: ledger.Running})
+	e, err := s.ledger.Add(ledger.Entry{Host: "desk", RepoName: "proj", Branch: "feat/w", AgentID: "desk/w2:p1", PaneID: "w2:p1", Status: ledger.Running, ReplyTo: &ledger.Ref{AgentID: "desk/w1:p1"}})
 	if err != nil {
 		t.Fatal(err)
 	}

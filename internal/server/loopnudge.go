@@ -499,7 +499,7 @@ func (s *Server) handleSetLoop(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusNotFound, apiErr("no_handoff", msg))
 		return
 	}
-	if !s.checkEntry(w, r, e) {
+	if !s.checkEntry(w, r, e) || !s.mayActOnHandoff(w, r, e) {
 		return
 	}
 	// The hub types the loop text into the worker on a timer: it is a

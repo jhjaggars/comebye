@@ -157,7 +157,16 @@ Treat access to it like SSH access to that machine.
   agent or a coordinator only; the hub never relays an answer an agent
   recorded as "the user's own". Landing, cancelling a landing and the landing
   queue are the user's or a recorded coordinator's; a request with no pane
-  header is not a coordinator's. **Limitation:** the pane header is still
+  header is not a coordinator's. Plans and handoffs act only for their owner
+  or a coordinator (`ownerOrCoord`, ownership.go): a plan's Page (`publish
+  --plan`), size, issue and cancelling are its owner's (its creator, or its
+  shepherd once building; its planner may also file the Page), and a
+  handoff's release, cancel, loop and standing role are its requester's, its
+  plan owner's or its own worker's; the user and a recorded coordinator may
+  do any of them, and a request with no pane header owns nothing. Once a plan
+  is building, an agent cannot file another Page as its Page. Resuming a
+  parked agent, `archived restore --resume` included, is the user's alone.
+  **Limitation:** the pane header is still
   self-asserted (see above), so an agent that claims a coordinator's pane can
   still record an answer or a landing; the hub does not pass such an answer on
   as the user's. Per-agent identity is what closes the rest.

@@ -158,6 +158,12 @@ its brief, quoted as data (cut at 8 kB each; the rest is
 - A step that went idle without reporting does not start its successors.
   `comebye release NEXT` starts the next step anyway; `comebye cancel NEXT`
   gives up on it (the plan ends `partial`).
+- Release, cancel, `loop` and `standing` act only for whoever asked for the
+  handoff, its plan's owner, its own worker, a coordinator or the user; a
+  plan's `publish --plan`, `plan size`, `plan link` and `plan cancel` only
+  for its owner (its planner may publish its Page), a coordinator or the
+  user. Anyone else gets `not_handoff_owner` or `not_plan_owner`: send the
+  owner a message instead.
 - A failed step marks the steps behind it failed ("skipped").
 
 ## Monitoring

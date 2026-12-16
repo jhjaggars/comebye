@@ -275,7 +275,7 @@ func (s *Server) handlePlanSize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, ok := s.planFor(w, r)
-	if !ok {
+	if !ok || !s.mayActOnPlan(w, r, p, false, "only the owner, a coordinator or the user sizes it") {
 		return
 	}
 	if p.Outcome == ledger.PlanDone {
@@ -328,7 +328,7 @@ func (s *Server) handlePlanIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, ok := s.planFor(w, r)
-	if !ok {
+	if !ok || !s.mayActOnPlan(w, r, p, false, "only the owner, a coordinator or the user links its issue") {
 		return
 	}
 	p, _, err := s.ledger.UpdatePlan(p.ID, func(q *ledger.Plan) error { q.Issue = issue; return nil })
@@ -350,14 +350,8 @@ func (s *Server) handlePlanCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, ok := s.planFor(w, r)
-	if !ok {
+	if !ok || !s.mayActOnPlan(w, r, p, false, "only the owner, a coordinator or the user cancels it") {
 		return
-	}
-	if c := callerOf(r); c.agent() && !s.callerIsCoordinator(c) {
-		if why := s.planOwnerRefusalTo(r, p, "only the owner, a coordinator or the user cancels it"); why != "" {
-			writeJSONStatus(w, http.StatusForbidden, apiErr("not_plan_owner", why))
-			return
-		}
 	}
 	if p.Outcome == ledger.PlanDone || p.Cancelled != "" {
 		writeJSONStatus(w, http.StatusConflict, apiErr("plan_settled", "the plan is "+p.Outcome+" already"))
@@ -449,9 +443,11 @@ func (s *Server) planSetPlanner(plan string, payload any) {
 }
 
 // planPagePublished files a just-published Page on its plan: the plan it
-// names, else the plan whose planner published it (by --handoff, or as
-// the planner's own agent), when that plan has no Page yet.
-func (s *Server) planPagePublished(plan, handoff, agent, pageID string) {
+// names (the handler checked the caller may), else the plan whose planner
+// published it, when that plan has no Page yet. An agent publishes as the
+// planner only from the planner's own pane (agent); the user also by naming
+// the planner's handoff.
+func (s *Server) planPagePublished(plan, handoff, agent string, byUser bool, pageID string) {
 	if s.ledger == nil {
 		return
 	}
@@ -465,7 +461,7 @@ func (s *Server) planPagePublished(plan, handoff, agent, pageID string) {
 		if p.Planner == "" || p.Page != "" || p.Outcome != "" {
 			continue
 		}
-		by := handoff == p.Planner
+		by := byUser && handoff == p.Planner
 		if !by && agent != "" {
 			if e, ok := s.ledger.Get(p.Planner); ok && e.AgentID == agent {
 				by = true
