@@ -307,6 +307,9 @@ type Server struct {
 	// findExec reports whether an executable is installed (default
 	// installed; tests replace it).
 	findExec func(name string) bool
+	// kindReady, when set (tests), answers readyOf instead of probing the
+	// host's agents (readiness.go).
+	kindReady func(ctx context.Context, kind string) agentReady
 	// agentReadyPoll and agentReadyWait pace waitForNamedAgent, the wait
 	// for a launched agent to become an active named agent (tests shrink
 	// them).

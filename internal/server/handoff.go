@@ -107,6 +107,9 @@ type coord struct {
 	calling   map[string]time.Time // entry id -> last callback attempt
 	landSched map[string]landSched // entry id -> when its landing is checked next
 	bg        map[string]bgCache   // agent id -> its background tasks, as last read
+	// notReadyAt is when each host was last asked to start a handoff held
+	// because its kind is not ready there (signinhold.go).
+	notReadyAt map[string]time.Time
 }
 
 type cachedChecks struct {
@@ -198,7 +201,7 @@ func (s *Server) knownHost(host string) bool {
 
 // opFailure decodes a host's {code, message} error answer.
 func opFailure(status int, body []byte) *launchError {
-	var e struct{ Code, Message string }
+	var e struct{ Code, Message, Kind, Reason string }
 	_ = json.Unmarshal(body, &e)
 	if e.Code == "" {
 		e.Code = "host_error"
@@ -209,7 +212,7 @@ func opFailure(status int, body []byte) *launchError {
 			e.Message = e.Message[:300]
 		}
 	}
-	return &launchError{status: status, code: e.Code, message: e.Message}
+	return &launchError{status: status, code: e.Code, message: e.Message, kind: e.Kind, reason: e.Reason}
 }
 
 // callHost runs a worker op on a peer and decodes a 200 answer into out.
@@ -324,11 +327,14 @@ func (s *Server) removeOn(ctx context.Context, host string, b removeBody) (*remo
 
 // handoffBody is the JSON body of a handoff.
 type handoffBody struct {
-	Host   string `json:"host"`
-	Repo   string `json:"repo"`
-	Branch string `json:"branch"`
-	Base   string `json:"base"`
-	Kind   string `json:"kind"`
+	// ignoreReady starts the worker even when its kind is not ready on the
+	// host: the user released a handoff held for sign-in (signinhold.go).
+	ignoreReady bool
+	Host        string `json:"host"`
+	Repo        string `json:"repo"`
+	Branch      string `json:"branch"`
+	Base        string `json:"base"`
+	Kind        string `json:"kind"`
 	// Purpose: one of ledger.DisposablePurposes for a branch that is not
 	// meant to merge (see ledger.Entry.Purpose); empty for ordinary work, or
 	// to infer it from the branch prefix (ledger.InferPurpose).
@@ -373,15 +379,16 @@ var requestApplied = map[string]string{
 }
 
 var requestNotOnEntry = map[string]string{
-	"Host":     "the entry's identity: set where it is made",
-	"Repo":     "the entry's identity: set where it is made",
-	"Branch":   "the entry's identity: set where it is made",
-	"Base":     "set where it is made (the host answers with the base it used)",
-	"Kind":     "set where it is made (the host answers with the agent it started)",
-	"From":     "resolved by the hub (requester): doHandoff gets it as from",
-	"Role":     "a planner is recorded on the plan, not the entry",
-	"After":    "resolved to entry ids by queueHandoff",
-	"Approved": "read by the send guard only",
+	"ignoreReady": "how a held handoff is released, not part of it: set only by the user's release (signinhold.go)",
+	"Host":        "the entry's identity: set where it is made",
+	"Repo":        "the entry's identity: set where it is made",
+	"Branch":      "the entry's identity: set where it is made",
+	"Base":        "set where it is made (the host answers with the base it used)",
+	"Kind":        "set where it is made (the host answers with the agent it started)",
+	"From":        "resolved by the hub (requester): doHandoff gets it as from",
+	"Role":        "a planner is recorded on the plan, not the entry",
+	"After":       "resolved to entry ids by queueHandoff",
+	"Approved":    "read by the send guard only",
 }
 
 // applyRequest sets what a handoff asked for on its entry: a new or queued
@@ -681,7 +688,18 @@ func (s *Server) doHandoff(ctx context.Context, b handoffBody, from string, repl
 			return http.StatusConflict, map[string]any{"code": "path_taken", "message": hint + " belongs to another worker (" + other.Branch + ")", "entry": prev}
 		}
 	}
-	res, lerr := s.workerOn(ctx, b.Host, workerBody{Repo: b.Repo, Branch: branch, Base: b.Base, Kind: b.Kind, Name: b.Name, Model: b.Model, Thinking: b.Thinking, Purpose: purpose, Worktree: hint, Prompt: prompt})
+	res, lerr := s.workerOn(ctx, b.Host, workerBody{Repo: b.Repo, Branch: branch, Base: b.Base, Kind: b.Kind, Name: b.Name, Model: b.Model, Thinking: b.Thinking, Purpose: purpose, Worktree: hint, Prompt: prompt, IgnoreReady: b.ignoreReady})
+	if lerr != nil && lerr.code == codeNotReady {
+		// The host's kind is not signed in (or not set up): it started
+		// nothing. A new handoff waits for it, not fails (signinhold.go).
+		if !hasPrev {
+			return s.holdNotReady(b, from, reply, queued, lerr)
+		}
+		s.notReadyTodo(b.Host, orDefault(lerr.kind, b.Kind), lerr.reason, prev)
+	}
+	if res != nil && res.Brief != "" {
+		s.queueBrief(res)
+	}
 	if hasPrev && lerr != nil {
 		// Restarting the earlier worker failed: its entry stays as it was
 		// (no second, failed entry for the same branch).

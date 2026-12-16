@@ -316,3 +316,27 @@ func TestQueueStampIsSafe(t *testing.T) {
 		t.Fatalf("text = %q", queueText(p))
 	}
 }
+
+// A brief queued behind a login screen is not lost after 2 hours: while its
+// agent is on a setup screen the prompt waits (as a parked one does), and it
+// goes once the agent is signed in and idle.
+func TestQueueWaitsForSignIn(t *testing.T) {
+	r, _ := newPQRig(t)
+	r.setErr(errDialogOpen)
+	queueIt(t, r, userHdr, "the worker's brief")
+	waitFor(t, func() bool { return r.s.pq.list("", false)[0].Tries == 1 })
+	r.setErr(nil)
+	login := home(herdr.StatusBlocked)
+	login.Setup, login.StatusNote = "sign_in", "not signed in: Claude shows its login method screen"
+	r.advance(queueTTL + time.Hour)
+	r.s.deliverQueue([]herdr.AgentInfo{login})
+	time.Sleep(50 * time.Millisecond)
+	if l := r.s.pq.list("", true); len(l) != 1 || l[0].State != QueuePending || r.sentN() != 0 {
+		t.Fatalf("on the login screen after %s: %+v, sent %v", queueTTL+time.Hour, l, r.sent)
+	}
+	r.s.deliverQueue([]herdr.AgentInfo{home(herdr.StatusIdle)}) // signed in, at its prompt
+	waitFor(t, func() bool { return r.sentAndSettled(1) })
+	if !strings.HasSuffix(r.sent[0], "the worker's brief") {
+		t.Fatalf("sent = %v", r.sent)
+	}
+}

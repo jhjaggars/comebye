@@ -84,13 +84,20 @@ func capNote(running, limit int, repoName, host string) string {
 // keep waiting because its repository is at the host's cap, and records
 // the reason on the entry. coord.mu is held.
 func (s *Server) capHoldLocked(e ledger.Entry, limit int) bool {
+	// A handoff held for sign-in keeps that reason while it is tried again
+	// (signinhold.go): its host may refuse it once more.
+	free := func() {
+		if e.WaitKind != waitNotReady {
+			s.setWait(e, "", "")
+		}
+	}
 	if limit <= 0 {
-		s.setWait(e, "", "")
+		free()
 		return false
 	}
 	running := s.runningInLocked(e.Host, e.RepoName, e.ID)
 	if running < limit {
-		s.setWait(e, "", "")
+		free()
 		return false
 	}
 	s.setWait(e, waitCap, capNote(running, limit, e.RepoName, e.Host))

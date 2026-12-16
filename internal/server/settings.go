@@ -490,8 +490,15 @@ type settingsView struct {
 	InstalledKinds []string            `json:"installed_kinds"`
 	// AgentAuth is each installed agent's sign-in state and method (no account),
 	// probed on this host and kept for a minute.
-	AgentAuth  map[string]signin.AuthInfo `json:"agent_auth"`
-	ModelKinds []string                   `json:"model_kinds"`
+	AgentAuth map[string]signin.AuthInfo `json:"agent_auth"`
+	// AgentReady is each installed agent's readiness to take work here
+	// (readiness.go): signed in, past its first-run setup, models listed.
+	// A handoff to a kind that is not ready is held, not started.
+	AgentReady map[string]agentReady `json:"agent_ready"`
+	// Tools says which programs a worker needs are on this host (git, gh):
+	// reported, not enforced.
+	Tools      map[string]bool `json:"tools"`
+	ModelKinds []string        `json:"model_kinds"`
 	Launch     struct {
 		Enabled bool   `json:"enabled"`
 		Reason  string `json:"reason,omitempty"`
@@ -520,6 +527,7 @@ func (s *Server) settingsView() settingsView {
 		v.InstalledKinds = []string{}
 	}
 	v.AgentAuth = s.signin.AuthState(context.Background(), v.InstalledKinds)
+	v.AgentReady, v.Tools = s.readinessView(context.Background(), v.InstalledKinds)
 	if eff.DefaultKind != "" && !slices.Contains(v.InstalledKinds, eff.DefaultKind) {
 		v.Effective.Notice = "the default " + eff.DefaultKind + " is not available on this host"
 	}

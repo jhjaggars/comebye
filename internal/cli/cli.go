@@ -977,6 +977,8 @@ func printLedger(e *Env, o *outOpts, lg *ledgerResp, entries []apiEntry, total s
 		}
 		if en.Status == "waiting" && en.WaitKind == "cap" && len(en.After) == 0 {
 			notes = append(notes, en.WaitNote+" (`comebye release "+en.ID+"` starts it now)")
+		} else if en.Status == "waiting" && en.WaitKind == "not_ready" {
+			notes = append(notes, en.WaitNote+" (`comebye release "+en.ID+"` starts it anyway)")
 		} else if en.Status == "waiting" {
 			notes = append(notes, "waiting for "+strings.Join(en.After, ", ")+" to report (`comebye release "+en.ID+"` starts it now)")
 		}
@@ -1834,6 +1836,10 @@ func cmdHandoff(e *Env, args []string) error {
 	}
 	en := r.Entry
 	switch {
+	case r.Queued && en.WaitKind == "not_ready":
+		// Its host's agent is not signed in (or not set up): nothing was
+		// started, and the hub filed one To do with the steps.
+		fmt.Fprintf(e.Stdout, "Held %s on %s (%s), not started: %s `comebye release %s` starts it anyway if the check is wrong; `comebye cancel %s` gives up.\n", en.Branch, en.Host, en.ID, en.WaitNote, en.ID, en.ID)
 	case r.Queued && en.WaitKind == "cap":
 		fmt.Fprintf(e.Stdout, "Queued %s on %s (%s): %s `comebye release %s` starts it now; `comebye cancel %s` gives up.\n", en.Branch, en.Host, en.ID, en.WaitNote, en.ID, en.ID)
 	case r.Queued:

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -191,6 +192,9 @@ func TestCSRFProtection(t *testing.T) {
 func newServer(t testing.TB, cfg Config, client *herdr.Client, m *state.Manager) *Server {
 	t.Helper()
 	s := New(cfg, client, m)
+	// Every kind is ready unless a test says otherwise: a test never runs
+	// the machine's own `claude auth status` (readiness.go).
+	s.kindReady = func(context.Context, string) agentReady { return agentReady{Ready: true} }
 	t.Cleanup(s.waitBackground)
 	return s
 }

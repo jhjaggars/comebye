@@ -90,6 +90,7 @@ Agent  (server.browserAgent)
   instance str                      The host's incarnation (the hub's peer registry).
   blocked_on BlockedOn?             Says what a blocked agent is blocked on, once the hub has read its dialog.
   status_note str                   Herdr said blocked, the screen shows no dialog and a running spinner, so the agent is reported as working (state.verifyBlocked).
+  setup str                         The agent is blocked on a setup screen (sign_in, first_run or trust; state.surfaceDialogs), and StatusNote says which.
   background [HerdrBackgroundTask]  An idle or done agent's running background tasks (a test run, a CI watch, a Monitor), which will wake it when they end.
   quiet_since time?                 A working handoff worker has written nothing for a long time (quiet.go).
   park_hint ParkHint?               The hub suggests parking this agent (parksuggest.go).
@@ -649,6 +650,7 @@ QueuedPrompt  (server.QueuedPrompt)  One prompt waiting for (or settled after) d
   held_noticed bool
   parked bool          The target is a parked agent (its pane is closed); the prompt waits up to parkQueueTTL for it to resume, then goes to its new pane.
   resumed_at time?     When the prompt was handed to the pane its agent resumed in; the normal wait runs from then, not from when it was queued.
+  setup_seen_at time?  When its agent was last seen on a login or first-run screen (herdr.AgentInfo.Setup): the prompt is a brief waiting for the user to sign the agent in, and...
   scope_held str       Says why the prompt is held for scope (scopechange.go): its sender, a coordinator, was removed, or its target is outside the sender's scope now.
   scope_held_at time?
   scope_released bool

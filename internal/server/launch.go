@@ -162,6 +162,9 @@ type launchError struct {
 	code, message string
 	// workspace is a workspace the failed request left open, if any.
 	workspace string
+	// kind and reason say which agent kind is not ready, and why, for a
+	// refusal with code agent_not_ready (readiness.go).
+	kind, reason string
 }
 
 // resolveLaunchDir resolves p to a real directory inside one of roots.
@@ -195,6 +198,9 @@ func writeLaunchError(w http.ResponseWriter, e *launchError) {
 	body := map[string]string{"code": e.code, "message": e.message}
 	if e.workspace != "" {
 		body["workspace_id"] = e.workspace
+	}
+	if e.kind != "" {
+		body["kind"], body["reason"] = e.kind, e.reason
 	}
 	writeJSONStatus(w, e.status, body)
 }
@@ -601,6 +607,11 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 	running := s.localAgents()
 	choice, lerr := s.chooseAgent(r.Context(), body.Kind, body.Model, body.Thinking, "", running)
 	if lerr != nil {
+		writeLaunchError(w, lerr)
+		return
+	}
+	// Never start an agent into its login or first-run screen (readiness.go).
+	if lerr := s.notReadyError(r.Context(), choice.Kind); lerr != nil {
 		writeLaunchError(w, lerr)
 		return
 	}

@@ -182,14 +182,20 @@ func (s *Server) deliverOrQueue(ctx context.Context, agentID, name, text string)
 	if err == nil || s.pq == nil {
 		return false, err
 	}
-	var he *herdr.Error
-	if !errors.Is(err, errDialogOpen) && !(errors.As(err, &he) && (he.Code == "dialog_open" || he.Code == "agent_blocked")) {
+	if !dialogRefusal(err) {
 		return false, err
 	}
-	if _, _, qerr := s.pq.add(QueuedPrompt{Agent: agentID, Name: name, Text: text, From: "comebye"}); qerr != nil {
+	if _, _, qerr := s.pq.addBrief(QueuedPrompt{Agent: agentID, Name: name, Text: text, From: "comebye"}); qerr != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+// dialogRefusal reports a send refused because the agent sits at a dialog
+// (nothing was typed): the prompt can wait in a queue for it.
+func dialogRefusal(err error) bool {
+	var he *herdr.Error
+	return errors.Is(err, errDialogOpen) || (errors.As(err, &he) && (he.Code == "dialog_open" || he.Code == "agent_blocked"))
 }
 
 // briefArrived reports whether the agent has already taken its prompt: it

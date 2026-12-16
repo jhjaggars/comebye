@@ -115,6 +115,10 @@ type workerBody struct {
 	// {{push_remote}} are replaced with the worktree's path, the base branch
 	// and the remote that belongs to the user (see pushremote.go).
 	Prompt string `json:"prompt"`
+	// IgnoreReady starts the worker even when its kind is not ready here
+	// (readiness.go): the user released a handoff held for sign-in, and
+	// says the check is wrong.
+	IgnoreReady bool `json:"ignore_ready,omitempty"`
 }
 
 // workerResult is a started worker.
@@ -130,6 +134,12 @@ type workerResult struct {
 	PromptError string `json:"prompt_error,omitempty"`
 	// PromptNote says the brief was queued behind a dialog (not an error).
 	PromptNote string `json:"prompt_note,omitempty"`
+	// Brief is the brief as this host would have typed it (its {{worktree}},
+	// {{base}} and {{push_remote}} filled in), when the agent sat at a dialog
+	// (its login or first-run screen) and this host keeps no prompt queue of
+	// its own (a peer without a ledger): the hub queues it, so it is sent
+	// once the agent is signed in and idle instead of being lost.
+	Brief string `json:"brief,omitempty"`
 	// KindSource says where the kind came from: request, setting (this
 	// host's settings.json), flag (-default-kind) or auto (the old guess).
 	// Model and Thinking are what the agent was started with, a request's
@@ -186,6 +196,14 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 		return nil, lerr
 	}
 	kind, remembered, modelArgs := choice.Kind, choice.Remembered, choice.Args
+	// Never start a worker into its login or first-run screen: refused before
+	// any worktree or pane is made, so the hub can hold the handoff
+	// (readiness.go, signinhold.go). A release by the user may go anyway.
+	if !b.IgnoreReady {
+		if lerr := s.notReadyError(ctx, kind); lerr != nil {
+			return nil, lerr
+		}
+	}
 	name := strings.TrimSpace(b.Name)
 	named := name != ""
 	if named && !agentNameRe.MatchString(name) {
@@ -349,6 +367,9 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 	if strings.TrimSpace(prompt) != "" {
 		queued, err := s.deliverOrQueue(ctx, res.Agent.ID, name, prompt)
 		switch {
+		case err != nil && s.pq == nil && dialogRefusal(err):
+			res.Brief = prompt // the hub keeps it (doHandoff)
+			res.PromptNote = "the worker started at a dialog (its login or first-run screen): its brief was not sent, and goes back to the hub to be queued"
 		case err != nil:
 			res.PromptError = "the worker started, but its brief was not delivered: " + err.Error()
 		case queued:

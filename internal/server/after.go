@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 )
 
@@ -127,6 +128,9 @@ func (s *Server) releaseQueued() {
 	if s.ledger == nil {
 		return
 	}
+	defer s.settleNotReadyTodos()
+	var agents []herdr.AgentInfo
+	now := time.Now()
 	for _, e := range s.ledger.Queued() {
 		state, why := s.stepsState(e)
 		switch state {
@@ -136,6 +140,16 @@ func (s *Server) releaseQueued() {
 			if why := s.queuedHandoffHold(e); why != "" {
 				s.heldHandoffTodo(e, why) // held, not started (scopechange.go)
 				continue
+			}
+			if e.WaitKind == waitNotReady {
+				// Held until its host's kind is ready: ask the host again,
+				// one handoff per host at a time (signinhold.go).
+				if agents == nil {
+					agents = s.fleet.Agents()
+				}
+				if !s.notReadyDue(e, agents, now) {
+					continue
+				}
 			}
 			limit := s.capFor(e.Host)
 			s.coord.mu.Lock()
@@ -179,15 +193,25 @@ func (s *Server) failQueued(id, why string) {
 // startQueued starts a waiting handoff's worker now, with its steps'
 // reports after the brief.
 func (s *Server) startQueued(ctx context.Context, e ledger.Entry) (int, any) {
+	return s.startQueuedOpts(ctx, e, false)
+}
+
+// startQueuedOpts is startQueued; ignoreReady starts it even when its kind
+// is not ready on its host (the user released a handoff held for sign-in).
+func (s *Server) startQueuedOpts(ctx context.Context, e ledger.Entry, ignoreReady bool) (int, any) {
 	if cur, ok := s.ledger.Get(e.ID); !ok || cur.Status != ledger.Waiting {
 		return http.StatusConflict, apiErr("not_waiting", "it is not waiting any more")
 	}
 	// Only a declared purpose is passed on: an inferred one is inferred again.
 	b := handoffBody{Host: e.Host, Repo: e.Repo, Branch: e.Branch, Base: e.Base, Kind: e.Kind, Purpose: declaredPurpose(e), Model: e.Model, Thinking: e.Thinking, Name: e.AgentName, Brief: e.Brief, Plan: e.PlanID,
-		Loop: e.Loop, LoopEvery: e.LoopEveryMinutes, Standing: e.Standing}
+		Loop: e.Loop, LoopEvery: e.LoopEveryMinutes, Standing: e.Standing, ignoreReady: ignoreReady}
 	status, payload := s.doHandoff(ctx, b, e.From, e.ReplyTo, &e, s.stepContext(e))
-	if cur, ok := s.ledger.Get(e.ID); ok && status == http.StatusOK {
+	if cur, ok := s.ledger.Get(e.ID); ok && status == http.StatusOK && cur.Status != ledger.Waiting {
 		s.shepherdStarted(cur) // a plan's shepherd: tell its planner and coordinator
+	}
+	// Held again because its host's kind is still not ready: it waits.
+	if cur, ok := s.ledger.Get(e.ID); ok && cur.Status == ledger.Waiting && cur.WaitKind == waitNotReady && status == http.StatusOK {
+		return status, payload
 	}
 	// A worker already on that branch answers with it and leaves this
 	// entry waiting: fail it rather than wait for ever.
@@ -276,7 +300,9 @@ func (s *Server) handleReleaseHandoff(w http.ResponseWriter, r *http.Request) {
 	}()
 	ctx, cancel := context.WithTimeout(r.Context(), workerTimeout+15*time.Second)
 	defer cancel()
-	status, payload := s.startQueued(ctx, e)
+	// A handoff held because its host's kind is not ready: the user's
+	// release says the check is wrong, and the host starts it anyway.
+	status, payload := s.startQueuedOpts(ctx, e, e.WaitKind == waitNotReady)
 	writeJSONStatus(w, status, payload)
 }
 

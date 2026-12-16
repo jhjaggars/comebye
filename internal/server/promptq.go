@@ -87,6 +87,10 @@ type QueuedPrompt struct {
 	// Resumed is when the prompt was handed to the pane its agent resumed in; the
 	// normal wait runs from then, not from when it was queued.
 	Resumed *time.Time `json:"resumed_at,omitempty"`
+	// SetupSeen is when its agent was last seen on a login or first-run
+	// screen (herdr.AgentInfo.Setup): the prompt is a brief waiting for the
+	// user to sign the agent in, and the normal wait runs from then.
+	SetupSeen *time.Time `json:"setup_seen_at,omitempty"`
 	// ScopeHeld says why the prompt is held for scope (scopechange.go): its
 	// sender, a coordinator, was removed, or its target is outside the
 	// sender's scope now. It waits (up to parkQueueTTL) for the user to
@@ -163,7 +167,19 @@ var (
 // add queues p. An identical pending prompt (same target, text and
 // sender) is returned instead of a second copy (dup is true).
 func (q *promptQueue) add(p QueuedPrompt) (out QueuedPrompt, dup bool, err error) {
-	if len(p.Text) > queueMaxText {
+	return q.addMax(p, queueMaxText)
+}
+
+// addBrief queues a worker's first prompt that the hub itself rendered (a
+// handoff's brief, already held to maxLaunchPrompt), which the 4 KiB cap on
+// what agents queue would refuse: it waits behind the agent's login or
+// first-run screen instead of being lost. Never for text a caller sends.
+func (q *promptQueue) addBrief(p QueuedPrompt) (out QueuedPrompt, dup bool, err error) {
+	return q.addMax(p, maxLaunchPrompt)
+}
+
+func (q *promptQueue) addMax(p QueuedPrompt, maxText int) (out QueuedPrompt, dup bool, err error) {
+	if len(p.Text) > maxText {
 		return p, false, errQueueTooBig
 	}
 	q.mu.Lock()
@@ -246,6 +262,22 @@ func (q *promptQueue) markParked(id string, parked bool) {
 		it := &q.data.Items[i]
 		if it.ID == id && it.State == QueuePending && it.Parked != parked {
 			it.Parked = parked
+			_ = q.save()
+			return
+		}
+	}
+}
+
+// noteSetup records that pending id's agent is on a setup screen at now
+// (saved at most once a minute).
+func (q *promptQueue) noteSetup(id string, now time.Time) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for i := range q.data.Items {
+		it := &q.data.Items[i]
+		if it.ID == id && it.State == QueuePending && (it.SetupSeen == nil || now.Sub(*it.SetupSeen) > time.Minute) {
+			t := now
+			it.SetupSeen = &t
 			_ = q.save()
 			return
 		}
@@ -485,6 +517,16 @@ func (s *Server) deliverQueue(agents []herdr.AgentInfo) {
 		since := it.At
 		if it.Resumed != nil {
 			since = *it.Resumed
+		}
+		if a, _ := findAgent(agents, it.Agent, it.Name); a != nil && a.Setup != "" {
+			// Its agent is on a login or first-run screen: the prompt (a
+			// worker's brief) waits for the user to sign it in, and the
+			// normal wait starts once the screen is gone.
+			q.noteSetup(it.ID, now)
+			ttl = parkQueueTTL
+		}
+		if it.SetupSeen != nil && it.SetupSeen.After(since) {
+			since = *it.SetupSeen
 		}
 		if now.Sub(since) > ttl {
 			if p, err := q.settle(it.ID, QueueExpired, true); err != nil {

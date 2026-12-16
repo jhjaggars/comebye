@@ -132,6 +132,12 @@ type workerPeer struct {
 	settings string
 	numbered bool
 	started  int
+	// notReady, when set, is the reason the host refuses every worker start
+	// that does not ignore readiness (agent_not_ready, readiness.go).
+	notReady string
+	// brief, when set, is answered as the worker's undelivered brief (the
+	// agent sat at its login screen and the host keeps no queue).
+	brief string
 }
 
 func (p *workerPeer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -157,6 +163,14 @@ func (p *workerPeer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, st)
 	case "/api/worker":
 		p.mu.Lock()
+		nr := p.notReady
+		p.mu.Unlock()
+		if nr != "" && !strings.Contains(string(body), `"ignore_ready":true`) {
+			w.WriteHeader(http.StatusConflict)
+			fmt.Fprintf(w, `{"code":"agent_not_ready","kind":"claude","reason":%q,"message":"Claude is not signed in on kube: no agent was started"}`, nr)
+			return
+		}
+		p.mu.Lock()
 		p.worker = body
 		p.started++
 		n := p.started
@@ -165,7 +179,10 @@ func (p *workerPeer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if numbered {
 			var wb workerBody
 			json.Unmarshal(body, &wb)
-			fmt.Fprintf(w, `{"agent":{"id":"kube/wS:p%d","host":"kube","pane_id":"wS:p%d","name":"w%d","agent":"claude","agent_status":"idle"},"workspace_id":"wS","worktree":"/home/k/.worktrees/proj/%d","branch":%q,"base":"main","repo":"/home/k/code/proj","reused":false}`, n+10, n+10, n, n, wb.Branch)
+			p.mu.Lock()
+			br := p.brief
+			p.mu.Unlock()
+			fmt.Fprintf(w, `{"agent":{"id":"kube/wS:p%d","host":"kube","pane_id":"wS:p%d","name":"w%d","agent":"claude","agent_status":"idle"},"workspace_id":"wS","worktree":"/home/k/.worktrees/proj/%d","branch":%q,"base":"main","repo":"/home/k/code/proj","reused":false,"brief":%q}`, n+10, n+10, n, n, wb.Branch, br)
 			return
 		}
 		fmt.Fprint(w, `{"agent":{"id":"kube/wS:p9","host":"kube","pane_id":"wS:p9","name":"feat-x","agent":"claude","agent_status":"idle"},"workspace_id":"wS","worktree":"/home/k/.worktrees/proj/feat-x","branch":"feat/x","base":"main","repo":"/home/k/code/proj","reused":false}`)
