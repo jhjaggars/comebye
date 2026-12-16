@@ -965,7 +965,7 @@ func migrateStateDir(dir string) {
 type retiredFlag struct{ name, why string }
 
 var retiredFlags = []retiredFlag{
-	{"digest-every", "routine hub notices are events, read with `comebye log`"},
+	{"digest-every", "routine hub notices are events, read with comebye log"}, // no backquotes: flag would read them as the value's name
 	{"park-retention", "the hub does not remove parked agents by age; a worker's finished session is archived and kept until you remove it"},
 }
 
