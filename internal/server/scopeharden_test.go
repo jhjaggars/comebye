@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -247,6 +248,19 @@ func TestHardenM3NoProjectNotices(t *testing.T) {
 // M4: cancelling a queued prompt is checked like reading and sending it.
 func TestHardenM4QueueCancelScope(t *testing.T) {
 	s := scopeServer(t, "work", true)
+	// The target can take a prompt, so the queue starts delivering it at
+	// once: hold that delivery until the test ends, so the prompt is still
+	// pending when it is cancelled (on a loaded runner the delivery came
+	// first and the user's cancel found nothing to cancel).
+	held := make(chan struct{})
+	t.Cleanup(func() { close(held) })
+	s.pq.send = func(ctx context.Context, _ herdr.AgentInfo, _ string) error {
+		select {
+		case <-held:
+		case <-ctx.Done():
+		}
+		return nil
+	}
 	w := do(s, "POST", "/api/queue", userHdr, `{"agent":"desk/w2:p1","text":"personal note"}`)
 	var v struct {
 		Queued QueuedPrompt `json:"queued"`
