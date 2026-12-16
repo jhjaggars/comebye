@@ -361,22 +361,24 @@ func (g *Gateway) syncKey(key string) {
 }
 
 // visible says whether a session gets a card: each agent's main session,
-// sessions comebye started, any session that is running or waiting on
-// the user, and others active within Recent. Cron runs and sub-agents only
-// while they run or wait.
+// sessions comebye started, any session waiting on the user, and
+// conversations running or active within Recent. A background or scripted
+// run (cron, sub-agent, task flow) only while it waits on the user.
 func (g *Gateway) visible(r row) bool {
 	key := r.str("key")
 	if r.flag("archived") {
 		return false
 	}
-	if r.flag("hasActiveRun") || g.waiting[key] != "" || g.keep[key] {
+	if g.waiting[key] != "" || g.keep[key] || isMainKey(r) {
 		return true
 	}
-	if isMainKey(r) {
-		return true
-	}
-	if strings.Contains(key, ":cron:") || strings.Contains(key, ":subagent:") || r.str("spawnedBy") != "" {
+	// A run no one talks to (a cron job, a sub-agent, a task flow's step)
+	// shows only while it waits on you: a busy gateway starts dozens.
+	if !conversation(r) {
 		return false
+	}
+	if r.flag("hasActiveRun") {
+		return true
 	}
 	recent := g.Recent
 	if recent == 0 {
@@ -384,6 +386,22 @@ func (g *Gateway) visible(r row) bool {
 	}
 	last := lastActivity(r)
 	return !last.IsZero() && g.now().Sub(last) < recent
+}
+
+// conversation says whether a session is one people talk in: a main
+// session, a chat channel, thread or direct message, the Control UI's
+// (dashboard), the TUI or voice. The gateway's classification says so;
+// background runs and "custom" keys (task flows, scripts) are not.
+func conversation(r row) bool {
+	if r.flag("isBackground") || strings.Contains(r.str("key"), ":cron:") ||
+		strings.Contains(r.str("key"), ":subagent:") || r.str("spawnedBy") != "" {
+		return false
+	}
+	switch r.str("classification") {
+	case "custom", "explicit", "hook", "node", "system", "harness", "acp", "cron", "subagent", "dreaming", "heartbeat":
+		return false
+	}
+	return true
 }
 
 func isMainKey(r row) bool {

@@ -13,9 +13,13 @@ token and a device key of its own.
 
 - Every agent's main session.
 - Sessions comebye started.
-- Any session that is running, or waits on an approval or a question.
-- Other sessions active in the last 24 hours (`recent_hours` changes it).
-- Cron runs and sub-agents only while they run or wait.
+- Any session that waits on an approval or a question.
+- Conversations that are running or were active in the last 24 hours
+  (`recent_hours` changes it): chat channels, threads and direct messages,
+  the Control UI's sessions, the TUI and voice.
+- Runs no one talks to (cron jobs, sub-agents, task flows and other
+  scripted sessions) only while they wait on you. A busy gateway starts
+  dozens of them.
 
 A card is named `<gateway>-<agent>` for a main session, and
 `<gateway>-<agent>-<label>` for another. Its line shows the gateway and the
