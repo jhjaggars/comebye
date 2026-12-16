@@ -17,6 +17,8 @@
 // When a check is about a redraw under the user's finger, force the redraw (call the app's render function between
 // the press and the release, as reviewcard.mjs does) instead of hoping a poll lands there.
 import { chromium } from "playwright-core";
+import fs from "node:fs";
+import path from "node:path";
 
 export const CHROME = process.env.CHROME || "/usr/bin/google-chrome";
 
@@ -93,7 +95,38 @@ export async function launch({ width = 390, height = 844, dark, bypassCSP = true
       return typeof v === "function" ? v.bind(t) : v;
     },
   });
-  return { browser, ctx, page: await ctx.newPage() };
+  const page = await ctx.newPage();
+  plainScreenshots(page);
+  return { browser, ctx, page };
+}
+
+// A plain screenshot of the window leaves the page alone. Playwright's page.screenshot() always sends a clip, and Chrome
+// takes a clipped shot under device emulation (a phone's 2x) by swapping the emulation for the shot and back. That
+// re-sends every out-of-process frame (a Page's sandboxed frame) its size and scale, and until the frame draws again
+// Chrome routes input over it with the old data: a tap or click right after a shot went to the app behind the Page
+// (lost 5 to 22 of 40 touches in a scratch repro, none without the shot), and on CI a frame was left laid out at half
+// the window (starters.mjs: "scrolls sideways: 280 > 195" on every Page opened after the first shot). So a shot with
+// no clip, no full page and nothing hidden is taken as Chrome draws the window, unclipped, with no emulation swap:
+// the same picture at the device's scale. Any other shot (a clip, fullPage, a mask, CSS scale, jpeg) is Playwright's.
+// Patched once on the Page class, so pages of contexts a script makes itself are covered too.
+let shotsPatched = false;
+function plainScreenshots(page) {
+  if (shotsPatched) return;
+  shotsPatched = true;
+  const proto = Object.getPrototypeOf(page), pw = proto.screenshot, sessions = new WeakMap();
+  proto.screenshot = async function (opts = {}) {
+    const type = opts.type || (opts.path && /\.jpe?g$/i.test(opts.path) ? "jpeg" : "png");
+    if (opts.clip || opts.fullPage || opts.mask?.length || opts.omitBackground || opts.style || opts.scale === "css" || type !== "png") return pw.call(this, opts);
+    let s = sessions.get(this);
+    if (!s) { s = this.context().newCDPSession(this); sessions.set(this, s); }
+    const ms = opts.timeout ?? 30000;
+    let timer;
+    const shot = (await s).send("Page.captureScreenshot", { format: "png" });
+    const { data } = await (ms > 0 ? Promise.race([shot, new Promise((_, no) => { timer = setTimeout(() => no(new Error(`page.screenshot: Timeout ${ms}ms exceeded`)), ms); })]) : shot).finally(() => clearTimeout(timer));
+    const buf = Buffer.from(data, "base64");
+    if (opts.path) { fs.mkdirSync(path.dirname(opts.path), { recursive: true }); fs.writeFileSync(opts.path, buf); }
+    return buf;
+  };
 }
 
 // The flag that turns on the app's "settled" signal (web/app.js, settle): set in every page before its scripts run.
