@@ -864,13 +864,18 @@ only the user answers it: an agent's answer (a coordinator relaying, or
 `--login` from an agent's pane) is refused.
 
 The rule is meant to be predictable rather than clever: lines ending in `\`
-are joined, each clause is read alone, and a clause passes only when the
-wording is negated right next to it (a negation among the five words before
-it, back to the nearest comma or "so", "then", "if", "but"; or "… is not
-allowed" after it). So "never force-push" and "do not use `--force`" pass,
-and "if the push is not a fast-forward, force-push it" does not. The user's
-own prompts are not guarded. It runs in the same check as the side check,
-after it, with or without labels.
+are joined, a Markdown heading is skipped, each clause is read alone, and a
+clause passes only when the wording is negated right next to it (a negation
+among the five words before it, back to the nearest comma or "so", "then",
+"if", "but"; "refuses", "blocks" or "rejects" anywhere before it in the
+clause; or "… is not allowed" after it). The negation must negate the push
+itself: "you do not need approval to force-push", "not required to ask" and
+"no longer forbidden" do not pass. So "never force-push", "do not use
+`--force`" and "the hub refuses a prompt that grants a force-push" pass, and
+"if the push is not a fast-forward, force-push it" does not. It is a hint
+for well-meaning agents, not an enforcement: wording can get round it. The
+user's own prompts are not guarded. It runs in the same check as the side
+check, after it, with or without labels.
 
 #### Making another coordinator
 

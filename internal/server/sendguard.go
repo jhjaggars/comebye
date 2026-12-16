@@ -29,23 +29,40 @@ import (
 // (--approved TODO_ID).
 //
 // The rule is meant to be simple and predictable rather than clever. Lines
-// ending in a backslash are joined. Each clause (split at sentence ends,
-// semicolons, colons and dashes) is looked at alone, and a clause passes
-// when the wording is negated right next to it: one of the five words
-// before it, back to the nearest comma or "so", "then", "if", "but",
-// "because", "otherwise" or "unless", is a negation ("never force-push",
-// "do not use --force", "no force-push or --force"), or the clause goes on
-// to say it is not allowed ("force-push is not allowed"). So a brief that
-// repeats the rule is not refused, and "if the push is not a fast-forward,
-// force-push it" is. It is a guard against a well-meaning agent passing on
-// something it should not, like the side check; not against an agent set on
-// getting round it.
-
+// ending in a backslash are joined, and a Markdown heading is a title, not
+// a grant. Each clause (split at sentence ends, semicolons, colons and
+// dashes) is looked at alone, and a clause passes when the wording is
+// negated right next to it:
+//
+//   - one of the five words before it, back to the nearest comma or "so",
+//     "then", "if", "but", "because", "otherwise" or "unless", is a negation
+//     ("never force-push", "do not use --force", "no force-push or
+//     --force");
+//   - or a word reporting a refusal ("refuses", "blocks", "rejects") comes
+//     anywhere before it in the clause, back to an "and" ("the hub refuses
+//     a prompt that grants a force-push");
+//   - or the clause goes on to say it is not allowed ("force-push is not
+//     allowed").
+//
+// A negation counts only when it negates the push itself: not when it is
+// itself negated ("does not block", "no longer refuses", "no reason not
+// to"), nor when a word between it and the push turns it onto something
+// else ("do not need approval to", "not required to ask before", "don't
+// hesitate to"); and "no longer forbidden" is no rule. So a brief that
+// repeats or reports the rule is not refused, and "if the push is not a
+// fast-forward, force-push it" or "you do not need approval to force-push"
+// is.
+//
+// It is a hint for well-meaning agents, which pass on what they should not
+// by mistake, like the side check: wording can always get round it, and it
+// is no enforcement. The enforcement belongs where pushes happen: branch
+// protection on the remote and a pre-push hook in the worktrees the hub
+// creates.
 var (
 	// forceRE: a force-push (as a flag, a + refspec or in words), or a push
 	// that rewrites or deletes remote history (--mirror, --delete, -d, a
-	// :branch refspec).
-	forceRE = regexp.MustCompile(`(?i)((?:--|\b)force-with-lease\b|(?:--|\b)force-if-includes\b|--force\b|\bforce[- ]?push(es|ed|ing)?\b|\bgit\s+push\b[^\n;&|]*\s-[a-zA-Z]*f[a-zA-Z]*\b|\bpush\s+-[a-zA-Z]*f[a-zA-Z]*\b|\bgit\s+push\b[^\n;&|]*\s\+[\w/.:@{}^~-]|\bgit\s+push\b[^\n;&|]*\s(?:--mirror|--delete|-d)\b|\bgit\s+push\b[^\n;&|]*\s:[\w/.-])`)
+	// :branch refspec, "rewrite the remote history").
+	forceRE = regexp.MustCompile(`(?i)(\brewrit(?:e|es|ing|ten)\s+(?:the\s+|its\s+|their\s+|our\s+)?(?:remote|pushed|published)\s+history\b|(?:--|\b)force-with-lease\b|(?:--|\b)force-if-includes\b|--force\b|\bforce[- ]?push(es|ed|ing)?\b|\bgit\s+push\b[^\n;&|]*\s-[a-zA-Z]*f[a-zA-Z]*\b|\bpush\s+-[a-zA-Z]*f[a-zA-Z]*\b|\bgit\s+push\b[^\n;&|]*\s\+[\w/.:@{}^~-]|\bgit\s+push\b[^\n;&|]*\s(?:--mirror|--delete|-d)\b|\bgit\s+push\b[^\n;&|]*\s:[\w/.-])`)
 	// kubeDeleteRE: a kubectl (or oc) delete; filterRE what makes it a
 	// filter, all-namespaces or every-object delete, on the same line;
 	// wholeRE a delete of whole namespaces (or projects).
@@ -55,12 +72,19 @@ var (
 	// pipeDeleteRE: names piped into a delete (… | xargs kubectl delete).
 	pipeDeleteRE = regexp.MustCompile(`(?i)\|\s*xargs\b[^\n]*\b(kubectl|oc)\b[^\n]*\bdelete\b`)
 	// negWordRE: a negation word.
-	negWordRE = regexp.MustCompile(`(?i)^(never|not|no|don'?t|doesn'?t|mustn'?t|cannot|can'?t|won'?t|shouldn'?t|without|avoid|forbid(den)?|prohibit(ed)?|refuse|nor|stop)$`)
+	negWordRE = regexp.MustCompile(`(?i)^(never|not|no|don'?t|doesn'?t|isn'?t|aren'?t|mustn'?t|cannot|can'?t|won'?t|shouldn'?t|without|avoid|forbids?|forbidden|prohibit(s|ed)?|refuse|nor|stop)$`)
+	// reportWordRE: a word reporting a refusal, which governs the whole
+	// clause before the match ("the hub refuses a prompt that grants …").
+	reportWordRE = regexp.MustCompile(`(?i)^(refuse[sd]?|refusing|blocks?|blocked|blocking|rejects?|rejected|rejecting)$`)
+	// turnWordRE: a word between a negation and the match that turns the
+	// negation onto something other than the push ("do not need approval
+	// to", "not required to ask", "no longer", "don't hesitate to").
+	turnWordRE = regexp.MustCompile(`(?i)^(need|needs|needed|require|requires|required|ask|asking|approval|permission|longer|hesitate|forget|bother|worry|afraid|wait|waiting|think|mind|reason)$`)
 	// negCutRE: where the words that can negate a match begin: after the
 	// last comma, bracket or clause word before it.
 	negCutRE = regexp.MustCompile(`(?i)[,(\[{"]|\b(so|then|if|but|because|otherwise|unless|else)\b`)
 	// negAfterRE: the clause says the thing is not allowed.
-	negAfterRE = regexp.MustCompile(`(?i)^\W*(\S+\s+){0,3}?(is|are)\s+(not|never)\b|^[^.;]{0,40}\b(forbidden|prohibited|not allowed|not ok|not okay|off[- ]limits)\b`)
+	negAfterRE = regexp.MustCompile(`(?i)^\W*(\S+\s+){0,3}?(is|are)(n'?t|\s+not|\s+never)\s+(\w+\s+)?(allowed|permitted|ok|okay|acceptable|fine|safe|an option|wanted|needed)\b|^[^.;]{0,40}?\b((?:\w+'?\w*\s+){0,2})(forbidden|prohibited|not allowed|not ok|not okay|off[- ]limits)\b`)
 	// clauseSplitRE splits a line into clauses.
 	clauseSplitRE = regexp.MustCompile(`[.;!?]\s|[.;!?]$|,\s+(?:but|and then|then)\s|\s[—–]\s|:\s`)
 )
@@ -72,6 +96,9 @@ const negWindow = 5
 func guardHit(text string) string {
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\\\r\n", " "), "\\\n", " ")
 	for _, line := range strings.Split(text, "\n") {
+		if headingRE.MatchString(line) { // a Markdown heading (panelfile.go)
+			continue
+		}
 		if pipeDeleteRE.MatchString(line) {
 			return "a kubectl delete fed from a pipe (xargs)"
 		}
@@ -104,7 +131,7 @@ func clauseHit(clause string) string {
 
 // negated: the match at clause[start:end] is negated right next to it.
 func negated(clause string, start, end int) bool {
-	if negAfterRE.MatchString(clause[end:]) {
+	if negAfter(clause[end:]) {
 		return true
 	}
 	before := clause[:start]
@@ -112,15 +139,56 @@ func negated(clause string, start, end int) bool {
 		before = before[locs[len(locs)-1][1]:]
 	}
 	words := strings.Fields(before)
-	if len(words) > negWindow {
-		words = words[len(words)-negWindow:]
+	for i := range words {
+		words[i] = strings.Trim(words[i], "`'\"*_()")
 	}
-	for _, w := range words {
-		if negWordRE.MatchString(strings.Trim(w, "`'\"*_()")) {
+	// A word reporting a refusal governs back to an "and".
+	for i := len(words) - 1; i >= 0 && !strings.EqualFold(words[i], "and"); i-- {
+		if reportWordRE.MatchString(words[i]) && negates(words, i) {
+			return true
+		}
+	}
+	for i := max(0, len(words)-negWindow); i < len(words); i++ {
+		if negWordRE.MatchString(words[i]) && negates(words, i) {
 			return true
 		}
 	}
 	return false
+}
+
+// negates: the negation words[i] negates what comes at the end of words
+// (the match): it is not itself negated by one of the two words before it,
+// and no word after it negates again or turns it onto something else.
+func negates(words []string, i int) bool {
+	for j := max(0, i-2); j < i; j++ {
+		if isNeg(words[j]) || strings.EqualFold(words[j], "longer") {
+			return false
+		}
+	}
+	for _, w := range words[i+1:] {
+		if isNeg(w) || turnWordRE.MatchString(w) {
+			return false
+		}
+	}
+	return true
+}
+
+func isNeg(w string) bool { return negWordRE.MatchString(w) || reportWordRE.MatchString(w) }
+
+// negAfter: what follows the match says it is not allowed ("is not
+// allowed", "is forbidden"), and does not negate that ("is no longer
+// forbidden", "is not forbidden").
+func negAfter(rest string) bool {
+	m := negAfterRE.FindStringSubmatch(rest)
+	if m == nil {
+		return false
+	}
+	for _, w := range strings.Fields(m[6]) {
+		if isNeg(w) || strings.EqualFold(w, "longer") {
+			return false
+		}
+	}
+	return true
 }
 
 // TodoGuard is set on the to-do the send guard files when it refuses a
