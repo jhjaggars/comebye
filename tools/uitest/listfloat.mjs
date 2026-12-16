@@ -29,10 +29,14 @@ const GONE = ["count", "btn-cmds", "btn-collapse", "btn-theme-q", "btn-notify"];
 const TOP = "#list > main > :is(#host-filter, #list-filter):not([hidden])";
 const rect = (page, q) => page.evaluate((q) => { const e = document.querySelector(q); if (!e || !e.getClientRects().length) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; }, q);
 const overlap = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 0.5 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 0.5;
+// At rest means the hub strip is gone too: a second visit in a context first draws the list this device saved, with
+// "Updating…" and then "Updated" (1.2 s) as a chip under the left capsule, and the list starts under that chip. On a
+// slow runner the live answer comes late and the chip was still up when the checks below measured the list's top.
 async function openList(page) {
   await page.goto(base + "/", { waitUntil: "load" });
   await page.waitForSelector("#agents .agent[data-id]");
   await page.waitForSelector("#lf-tabs", { state: "visible" });
+  await page.waitForFunction(() => { const h = document.getElementById("hub-strip"); return !h || h.hidden; }, null, { timeout: 8000 });
   await page.evaluate(() => scrollTo(0, 0));
   await page.waitForTimeout(400);
 }
