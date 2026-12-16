@@ -1,8 +1,12 @@
 package cli
 
 import (
+	"errors"
 	"flag"
+	"fmt"
+	"net/http"
 	"path/filepath"
+	"strings"
 
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
@@ -13,8 +17,8 @@ import (
 // server (it is the thing that restarts it).
 // upgradeOpts are upgrade's flags (upgradeSpec.flags binds them).
 type upgradeOpts struct {
-	o           upgrade.Options
-	record, bin string
+	o                  upgrade.Options
+	record, bin, login string
 }
 
 // bind defines the flags; getenv gives --restart, --launchd-label and
@@ -38,6 +42,7 @@ func (u *upgradeOpts) bind(fs *flag.FlagSet, getenv func(string) string) {
 	fs.StringVar(&o.Releases, "releases", getenv("COMEBYE_RELEASES_URL"), "release base URL (COMEBYE_RELEASES_URL; default the GitHub releases)")
 	fs.StringVar(&u.record, "record", "", "write the verdict to this record file (the app's upgrade button uses it)")
 	fs.StringVar(&u.bin, "bin", "", "the installed binary (default ~/.local/bin/comebye)")
+	fs.StringVar(&u.login, "login", "", "upgrade as the user, which only the user may (from your own terminal, not an agent's pane; default $COMEBYE_LOGIN outside a herdr pane)")
 }
 
 var upgradeSpec = &cmdSpec{
@@ -47,7 +52,7 @@ var upgradeSpec = &cmdSpec{
 	enums:   map[string]enum{"restart": oneOf("auto", "systemd", "launchd", "exit")},
 	placeholders: map[string]string{
 		"version": "vX.Y.Z|latest", "ref": "REV", "repo": "DIR", "launchd-label": "LABEL", "pid": "N",
-		"releases": "URL", "record": "FILE", "bin": "PATH",
+		"releases": "URL", "record": "FILE", "bin": "PATH", "login": "LOGIN",
 	},
 	examples: []string{
 		`comebye upgrade --dry-run`,
@@ -82,8 +87,47 @@ func cmdUpgrade(e *Env, args []string) error {
 	o.HTTP = e.HTTP
 	o.Out, o.Err = e.Stdout, e.Stderr
 	o.Sleep = e.Sleep
+	if !o.DryRun {
+		if err := askUpgrade(e, u.login); err != nil {
+			return err
+		}
+	}
 	if *record != "" {
 		return upgrade.RunRecorded(o, *record)
 	}
 	return upgrade.Run(o)
+}
+
+// askUpgrade asks this host's Comebye whether it may be upgraded now, before
+// anything is downloaded or installed (POST /api/upgrade/permit). Upgrading
+// is the user's alone (server/deploygate.go): the request goes as the user
+// (--login, else COMEBYE_LOGIN outside a herdr pane), or with the one-time
+// permit of a run the app started (COMEBYE_UPGRADE_PERMIT); otherwise with
+// the agent token, which the hub refuses. A Comebye that predates the
+// check (404) has no rule to apply. One that cannot be reached is a refusal:
+// without a server to ask, the user puts the previous binary back by hand.
+func askUpgrade(e *Env, login string) error {
+	c, err := newClient(e)
+	if err != nil {
+		return err
+	}
+	if p := strings.TrimSpace(e.Getenv("COMEBYE_UPGRADE_PERMIT")); p != "" {
+		c.permit = p
+	} else {
+		c.readAs(e, login)
+	}
+	_, err = c.raw("POST", "/api/upgrade/permit", nil, map[string]any{})
+	var ae *apiError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &ae) && ae.status == http.StatusNotFound:
+		fmt.Fprintf(e.Stderr, "note: the Comebye at %s predates the upgrade check; going ahead\n", c.base)
+		return nil
+	case errors.As(err, &ae) && ae.code == "deploy_user_only":
+		return fmt.Errorf("refused: %s", ae.message)
+	case errors.As(err, &ae) && (ae.status == http.StatusForbidden || ae.status == http.StatusUnauthorized):
+		return fmt.Errorf("refused: upgrading comebye is the user's alone (%s). Agents ask the user (comebye todo add); the user runs comebye upgrade from their own terminal with --login (or COMEBYE_LOGIN), or uses the app", ae.message)
+	}
+	return fmt.Errorf("%v: comebye upgrade asks it first, since upgrading is the user's alone. If it cannot start, put the previous binary back by hand (cp ~/.local/bin/comebye.prev ~/.local/bin/comebye) and start it", err)
 }

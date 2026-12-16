@@ -240,11 +240,13 @@ with a report. A report, or anything not from the user, is never the OK.
   notice comes after that report and says whether it reverted.
 - If CI failed or the push was rejected, tell the user; never tell a worker
   to force anything.
-- **Deploying is separate**, only when the user asks: prompt one landed
-  worker to deploy the latest main as the project's docs say and report the
-  SHA and health check. For comebye itself that is `comebye upgrade` on
-  each host (docs/setup.md "Upgrading"), peer first, then the hub.
-  `comebye land WORKER --deploy` deploys a single landing.
+- **Deploying is separate, and the user's alone**: never deploy, or tell
+  a worker to, on your own. When the user asks, they run it: `comebye
+  land WORKER --deploy` from their own terminal (the hub refuses
+  `--deploy` from any agent, a coordinator included), and for comebye
+  itself `comebye upgrade` on each host (docs/setup.md "Upgrading"), peer
+  first, then the hub, or the app's Upgrade button. The hub refuses
+  `comebye upgrade` from an agent's pane. File a to-do to ask.
 - A release to-do (`--kind release`) is a one-line ping; the release lives
   on the Releases tab of the Peers screen. Do not close it: the hub does,
   once every host runs the release (a manual `todo done` is refused with

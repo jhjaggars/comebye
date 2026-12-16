@@ -29,6 +29,9 @@ const (
 	// headerWorkSideOnly: the hub answered a read for a caller it cannot
 	// match to an agent, with the work side only.
 	headerWorkSideOnly = "X-Comebye-Work-Side-Only"
+	// headerUpgradePermit: the one-time permit of an upgrade run the server
+	// started (server/deploygate.go).
+	headerUpgradePermit = "X-Comebye-Upgrade-Permit"
 )
 
 // DefaultURL is the local Comebye's address.
@@ -106,6 +109,9 @@ type client struct {
 	// approval, when set, rides on the request as the header Approval:
 	// the retry of a call the hub gated behind the passkey (gate.go).
 	approval string
+	// permit, when set, is the only credential sent: the one-time permit
+	// of an upgrade run the server started (comebye upgrade, upgrade.go).
+	permit string
 
 	// Cached per run.
 	agents  *agentsResp
@@ -227,7 +233,7 @@ func (c *client) raw(method, path string, query url.Values, body any) ([]byte, e
 }
 
 func (c *client) raw1(method, path string, query url.Values, body any) ([]byte, error) {
-	if c.user == "" && c.tokenErr != nil {
+	if c.user == "" && c.permit == "" && c.tokenErr != nil {
 		if errors.Is(c.tokenErr, os.ErrNotExist) {
 			return nil, fmt.Errorf("no agent token at %s: is Comebye running on this host? It creates the token at startup in its state directory (set COMEBYE_STATE_DIR if it uses another one)", c.tokenPath)
 		}
@@ -383,7 +389,9 @@ func (c *client) newRequest(method, u string, payload []byte) (*http.Request, er
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "comebye-cli/1")
-	if c.user != "" && !c.chat {
+	if c.permit != "" {
+		req.Header.Set(headerUpgradePermit, c.permit)
+	} else if c.user != "" && !c.chat {
 		req.Header.Set("Tailscale-User-Login", c.user)
 		// Where it runs, pane and host, so the hub can refuse a request as
 		// the user made from an agent's pane on any host (logingate.go); a

@@ -2183,15 +2183,28 @@ func cmdLand(e *Env, args []string) error {
 		fmt.Fprintf(e.Stderr, "comebye land: warning: %s is %s work (from %s): its report is the deliverable and its branch is not meant to merge. Landing it anyway, as the user OKed.\n", t.label(), p, how)
 	}
 	// Record the approval first (the entry becomes landing), then send the
-	// prompt; if it cannot be sent, the landing is undone.
-	data, err := c.raw("POST", "/api/landings", nil, map[string]string{"agent_id": t.ID, "note": *note, "base": *base, "branch": strings.TrimSpace(*branch)})
+	// prompt; if it cannot be sent, the landing is undone. A deploy is the
+	// user's alone (server/deploygate.go): from the user's own terminal it
+	// goes as the user, and the worker is told to deploy only when the hub
+	// recorded it on the approval.
+	lb := map[string]any{"agent_id": t.ID, "note": *note, "base": *base, "branch": strings.TrimSpace(*branch)}
+	if *deploy {
+		c.ownerAs(e)
+		lb["deploy"] = true
+	}
+	data, err := c.raw("POST", "/api/landings", nil, lb)
 	if err != nil {
+		var ae *apiError
+		if *deploy && errors.As(err, &ae) && ae.code == "deploy_user_only" {
+			return fmt.Errorf("refused: %s (land without --deploy, and ask the user to deploy)", ae.message)
+		}
 		return err
 	}
 	var lr struct {
 		Entry struct {
 			Approval *struct {
 				LandCmd string `json:"land_cmd"`
+				Deploy  bool   `json:"deploy"`
 			} `json:"approval"`
 		} `json:"entry"`
 		Queue *struct {
@@ -2207,6 +2220,12 @@ func cmdLand(e *Env, args []string) error {
 	landCmd := ""
 	if a := lr.Entry.Approval; a != nil {
 		landCmd = a.LandCmd
+	}
+	if *deploy && (lr.Entry.Approval == nil || !lr.Entry.Approval.Deploy) {
+		if _, cerr := c.raw("POST", "/api/landings", nil, map[string]any{"agent_id": t.ID, "cancel": true}); cerr != nil {
+			return fmt.Errorf("the hub did not record the deploy (is it older than this CLI?), and undoing the landing failed: %v; its entry still says landing", cerr)
+		}
+		return errors.New("the hub did not record the deploy (is it older than this CLI?): nothing was sent and the landing was undone")
 	}
 	if ahead > 0 && !*asJSON {
 		fmt.Fprintf(e.Stdout, "Queued: %d landing(s) ahead on %s. The hub tells %s when it is up.\n", ahead, *base, t.label())

@@ -790,6 +790,14 @@ service, on this host only. Run it on each host (the peer first, then the
 hub): it deliberately does not reach into other hosts, so it needs no extra
 trust.
 
+Upgrading is yours alone: `comebye upgrade` first asks this host's Comebye
+(`POST /api/upgrade/permit`) and installs nothing if it refuses. Run it from
+your own terminal with `--login you@example.com` (or `COMEBYE_LOGIN` set);
+from an agent's pane, or with the agent token, it is refused. `--dry-run`
+installs nothing and asks nothing. If the server cannot be reached to ask,
+put the previous binary back by hand (`cp ~/.local/bin/comebye.prev
+~/.local/bin/comebye`) and start it.
+
 ```sh
 comebye upgrade --dry-run          # download + verify the latest release, change nothing
 comebye upgrade                    # install the latest release

@@ -181,6 +181,18 @@ Treat access to it like SSH access to that machine.
   Page's publisher, the agent waiting on the set, a plan's shepherd), and a
   choice an agent made is not relayed by the hub itself (`giverOf`,
   attribution.go). A choice keeps whose it is until it changes.
+  Deploying is the user's alone too, checked by the hub with one rule
+  (`deployUserOnly`, deploygate.go): a landing that carries a deploy
+  (`comebye land --deploy`) is refused for every agent, a recorded
+  coordinator included (403 `deploy_user_only`), and the approval records
+  the deploy, so the CLI tells the worker to deploy only when the hub
+  recorded it. `comebye upgrade` asks this host's server first
+  (`POST /api/upgrade/permit`) and installs nothing when refused: the user
+  sends it with `--login` (or `COMEBYE_LOGIN` outside a herdr pane), and an
+  upgrade the app starts runs with a one-time permit (single use, 15 minutes,
+  held only in the server's memory and that run's environment). As
+  elsewhere, this stops a well-meaning agent, not one that downloads and
+  installs a binary itself.
   **Limitation:** the pane header is still
   self-asserted (see above), so an agent that claims a coordinator's pane can
   still record an answer or a landing; the hub does not pass such an answer on

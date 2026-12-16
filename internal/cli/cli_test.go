@@ -1057,8 +1057,9 @@ func TestLand(t *testing.T) {
 			t.Errorf("land prompt lacks %q: %s", want, body)
 		}
 	}
-	// --deploy and --queue.
+	// --deploy and --queue (the hub recorded the deploy: the user's call).
 	out.Reset()
+	f.answers["POST /api/landings"] = answer{body: `{"entry":{"status":"landing","approval":{"deploy":true}}}`}
 	if code := run(e, "land", "lab/w3:p1", "--deploy", "--queue", "--note", "ok"); code != 0 || !strings.Contains(out.String(), "Queued q1") {
 		t.Fatalf("land --queue: %d %s %s", code, out, errb)
 	}
