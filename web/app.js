@@ -11103,7 +11103,7 @@ const prs = {
   cfg: {},       // name -> { state: "loading"|"ok"|"old"|"err", data, err }
   cats: {},      // name -> { kind -> catalog } once loaded
   catsLoading: new Set(), // names whose catalogs are being read
-  draft: null,   // the form being edited: { host, rev, default_kind, allowed: [], kinds: { kind: { model, thinking } } }
+  draft: null,   // the form being edited: { host, rev, default_kind, allowed: [], kinds: { kind: { model, thinking, purposes: { purpose: { model, thinking } }, pin_model, pin_thinking, pin_until } } }
   saving: false,
 };
 const PEER_NAME_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -11184,7 +11184,7 @@ function peersLoadAll() {
 function draftFrom(name, data) {
   const s = (data && data.settings) || {};
   const kinds = {};
-  for (const [k, v] of Object.entries(s.kinds || {})) kinds[k] = { model: v.model || "", thinking: v.thinking || "" };
+  for (const [k, v] of Object.entries(s.kinds || {})) kinds[k] = kindDraft(v);
   return { host: name, rev: s.rev || 0, default_kind: s.default_kind || "", allowed: [...(s.allowed_kinds || [])], kinds, max_workers: s.max_workers_per_repo == null ? "" : String(s.max_workers_per_repo),
     // The scheduled sweep (sweep_loop): on unless switched off; "" minutes is the default hour. Hosts too old to have it send nothing.
     sweep_known: !!(data && data.sweep_loop && data.sweep_loop.hub), sweep_on: !(s.sweep_loop && s.sweep_loop.enabled === false), sweep_every: s.sweep_loop && s.sweep_loop.every_minutes ? String(s.sweep_loop.every_minutes) : "",
@@ -11202,9 +11202,43 @@ function canaryPlaceholder(r) {
   return "none";
 }
 
+// The purposes a handoff's model can be chosen by on a host (kindSettings.Purposes); "work" is work meant to land.
+const MODEL_PURPOSES = ["work", "research", "plan", "review", "test"];
+
+// kindDraft is one kind's settings as the form edits them: its model, and the
+// models a handoff gets by purpose or by a pin (until is the time it ends, as the host sent it).
+function kindDraft(v) {
+  v = v || {};
+  const purposes = {};
+  for (const [p, m] of Object.entries(v.purposes || {})) purposes[p] = { model: (m && m.model) || "", thinking: (m && m.thinking) || "" };
+  const pin = v.pin || {};
+  return { model: v.model || "", thinking: v.thinking || "", purposes, pin_model: pin.model || "", pin_thinking: pin.thinking || "", pin_until: pin.until || "" };
+}
+
+function kindBody(v) {
+  const out = {}, model = (v.model || "").trim(), thinking = (v.thinking || "").trim();
+  if (model) out.model = model;
+  if (thinking) out.thinking = thinking;
+  const purposes = {};
+  for (const [p, m] of Object.entries(v.purposes || {})) {
+    const pm = {}, mm = (m.model || "").trim(), mt = (m.thinking || "").trim();
+    if (mm) pm.model = mm;
+    if (mt) pm.thinking = mt;
+    if (mm || mt) purposes[p] = pm;
+  }
+  if (Object.keys(purposes).length) out.purposes = purposes;
+  const pm = (v.pin_model || "").trim();
+  if (pm) {
+    out.pin = { model: pm };
+    if ((v.pin_thinking || "").trim()) out.pin.thinking = v.pin_thinking.trim();
+    if (v.pin_until) out.pin.until = v.pin_until;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
 function draftBody(d) {
   const kinds = {};
-  for (const [k, v] of Object.entries(d.kinds)) if ((v.model || "").trim() || (v.thinking || "").trim()) kinds[k] = { model: (v.model || "").trim(), thinking: (v.thinking || "").trim() };
+  for (const [k, v] of Object.entries(d.kinds)) { const b = kindBody(v); if (b) kinds[k] = b; }
   const body = { default_kind: d.default_kind, allowed_kinds: d.allowed, kinds, rev: d.rev };
   const mw = String(d.max_workers == null ? "" : d.max_workers).trim();
   if (/^\d+$/.test(mw)) body.max_workers_per_repo = Number(mw);
@@ -11484,14 +11518,21 @@ function peerSettingsForm(h, c, d) {
   const sel = (k) => `<option value="${esc(k)}"${d.default_kind === k ? " selected" : ""}>${esc(k)}${installed.includes(k) ? "" : " (not installed)"}</option>`;
   const saved = Object.fromEntries(Object.entries((data.settings && data.settings.kinds) || {}).map(([k, v]) => [k, (v && v.model) || ""]));
   const lists = kindsAll.filter((k) => modelKinds.includes(k)).map((k) => {
-    const v = d.kinds[k] || { model: "", thinking: "" }, cat = cats[k] || {};
+    const v = d.kinds[k] || kindDraft(), cat = cats[k] || {};
+    const pinEnded = v.pin_until && new Date(v.pin_until) <= new Date();
+    const byPurpose = `<div class="pr-field"><span class="pr-lbl">For a handoff, by purpose</span><div class="pr-purposes">${MODEL_PURPOSES.map((p) =>
+      `<label class="pr-purpose" for="pr-pm-${esc(k)}-${p}">${esc(p)}<input type="text" id="pr-pm-${esc(k)}-${p}" data-pmodel="${esc(k)}" data-purpose="${p}" maxlength="120" value="${esc((v.purposes[p] || {}).model || "")}" placeholder="the model above" autocomplete="off" spellcheck="false"></label>`).join("")}</div></div>
+      <div class="pr-field"><span class="pr-lbl">Pin, for every handoff</span><div class="pr-purposes">
+        <label class="pr-purpose" for="pr-pin-${esc(k)}">model<input type="text" id="pr-pin-${esc(k)}" data-pin="${esc(k)}" maxlength="120" value="${esc(v.pin_model)}" placeholder="no pin" autocomplete="off" spellcheck="false"></label>
+        <label class="pr-purpose" for="pr-pinu-${esc(k)}">ends (UTC)<input type="date" id="pr-pinu-${esc(k)}" data-pinuntil="${esc(k)}" value="${esc((v.pin_until || "").slice(0, 10))}"></label></div>
+        ${pinEnded ? `<div class="pr-note warn">This pin ended ${esc(v.pin_until.slice(0, 10))}: handoffs use the purpose's model again.</div>` : ""}</div>`;
     const think = k === "pi" ? `<div class="pr-field"><label for="pr-th-${esc(k)}">Thinking</label><select id="pr-th-${esc(k)}" data-think="${esc(k)}">
         <option value="">Agent's own${cat.default_thinking ? " (" + esc(cat.default_thinking) + ")" : ""}</option>
         ${(cat.thinking_levels || THINKING_LEVELS).map((l) => `<option value="${esc(l)}"${v.thinking === l ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></div>` : "";
     return `<div class="pr-kind"><b>${esc(k)}</b><div class="pr-row">
       <div class="pr-field"><label for="pr-m-${esc(k)}">Model</label>${modelCombo({ id: "pr-m-" + k, value: v.model, cat: prs.catsLoading.has(h.name) ? {} : { models: [], ...cat }, saved: saved[k] || "", attrs: `data-model="${esc(k)}"`,
-        placeholder: cat.default ? "Agent's own (" + cat.default + ")" : "Agent's own default", onPick: (m) => { if (prs.draft) { (prs.draft.kinds[k] ||= { model: "", thinking: "" }).model = m; refreshDirty(); } } })}</div>
-      ${think}</div>${cat.error ? `<div class="pr-note warn">Could not list ${esc(k)} models here: ${esc(cat.error)}</div>` : ""}</div>`;
+        placeholder: cat.default ? "Agent's own (" + cat.default + ")" : "Agent's own default", onPick: (m) => { if (prs.draft) { (prs.draft.kinds[k] ||= kindDraft()).model = m; refreshDirty(); } } })}</div>
+      ${think}</div>${byPurpose}${cat.error ? `<div class="pr-note warn">Could not list ${esc(k)} models here: ${esc(cat.error)}</div>` : ""}</div>`;
   }).join("");
   const dirty = draftDirty();
   return `<form class="pr-form" id="pr-form" autocomplete="off">
@@ -11515,7 +11556,7 @@ function peerSettingsForm(h, c, d) {
       <input type="text" id="pr-canary" maxlength="64" value="${esc(d.canary)}" placeholder="${esc(canaryPlaceholder(data.rollout))}" autocomplete="off" spellcheck="false">
       <label class="pr-check" for="pr-soak">soak <input type="number" id="pr-soak" min="1" max="120" step="1" inputmode="numeric" value="${esc(d.soak_min)}" placeholder="10" autocomplete="off"> minutes</label>
       <div class="pr-note">Every rollout upgrades this host first, alone, and watches it before any other: a restart (a crash loop), a failed health check or a version that went back stops the rollout and files a To do. Empty is the default; <code>none</code> turns the canary off.</div></div>` : ""}
-    ${lists ? `<div class="pr-field"><span class="pr-lbl">Model and thinking by agent</span>${lists}<div class="pr-note">Empty passes no flag: the agent uses its own setting. A request's model wins.</div></div>` : ""}
+    ${lists ? `<div class="pr-field"><span class="pr-lbl">Model and thinking by agent</span>${lists}<div class="pr-note">Empty passes no flag: the agent uses its own setting. A handoff that names no model gets an unended pin first, then its purpose's model (work is a branch meant to land), then the model above; a model this host does not have is skipped, and the handoff says so. A request's model always wins, and the work and personal check runs on the model chosen.</div></div>` : ""}
     <div class="pr-acts"><button type="submit" class="btn primary" id="pr-save"${dirty && !prs.saving ? "" : " disabled"}>${prs.saving ? "Saving…" : "Save"}</button>
       <button type="button" class="btn" id="pr-revert"${dirty ? "" : " disabled"}>Revert</button>
       <span class="pr-note" id="pr-dirty">${dirty ? "Unsaved changes" : ""}</span></div>
@@ -11848,7 +11889,9 @@ function initPeers() {
     else if (t.id === "pr-sweep-every") { d.sweep_every = t.value.replace(/[^0-9]/g, ""); refreshDirty(); }
     else if (t.id === "pr-canary") { d.canary = t.value; refreshDirty(); }
     else if (t.id === "pr-soak") { d.soak_min = t.value.replace(/[^0-9]/g, ""); refreshDirty(); }
-    else if (t.dataset.model) { (d.kinds[t.dataset.model] ||= { model: "", thinking: "" }).model = t.value; refreshDirty(); }
+    else if (t.dataset.model) { (d.kinds[t.dataset.model] ||= kindDraft()).model = t.value; refreshDirty(); }
+    else if (t.dataset.pmodel) { const kd = (d.kinds[t.dataset.pmodel] ||= kindDraft()); (kd.purposes[t.dataset.purpose] ||= { model: "", thinking: "" }).model = t.value; refreshDirty(); }
+    else if (t.dataset.pin) { (d.kinds[t.dataset.pin] ||= kindDraft()).pin_model = t.value; refreshDirty(); }
   });
   v.addEventListener("change", (ev) => {
     const d = prs.draft, t = ev.target;
@@ -11857,7 +11900,8 @@ function initPeers() {
     else if (t.id === "pr-sweep-on") d.sweep_on = t.checked;
     else if (t.id === "pr-auto-on") d.auto_on = t.checked;
     else if (t.dataset.allow) d.allowed = t.checked ? [...new Set([...d.allowed, t.dataset.allow])] : d.allowed.filter((k) => k !== t.dataset.allow);
-    else if (t.dataset.think) (d.kinds[t.dataset.think] ||= { model: "", thinking: "" }).thinking = t.value;
+    else if (t.dataset.think) (d.kinds[t.dataset.think] ||= kindDraft()).thinking = t.value;
+    else if (t.dataset.pinuntil) (d.kinds[t.dataset.pinuntil] ||= kindDraft()).pin_until = t.value ? t.value + "T00:00:00Z" : "";
     else return;
     touch(); renderPeers();
   });

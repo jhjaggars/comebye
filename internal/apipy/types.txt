@@ -316,6 +316,8 @@ Entry  (server.entryView)  A ledger entry with live hints.
   kind_source str                 Says where Kind came from: request, setting, flag or auto (empty on entries from before host settings).
   model str                       And Thinking are what the worker was started with: the handoff's request, else its host's default (empty: the agent's own default).
   thinking str
+  model_source str                Says where Model came from: request (the handoff named it), pin, purpose (the host's model for the handoff's purpose), setting (the host's default for the...
+  model_why str
   agent_id str                    "<host>/<pane>"
   host_instance str               The incarnation of Host the worker started on (the hub's peer registry).
   pane_id str

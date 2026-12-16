@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/signin"
 )
 
@@ -35,6 +36,67 @@ import (
 type kindSettings struct {
 	Model    string `json:"model,omitempty"`
 	Thinking string `json:"thinking,omitempty"`
+	// Purposes maps a handoff's purpose (research, plan, review, test, …,
+	// and "work" for work meant to land) to the model and thinking level
+	// it starts with when the handoff names no model (handoffModel). Empty:
+	// every handoff starts on Model, as before.
+	Purposes map[string]purposeModel `json:"purposes,omitempty"`
+	// Pin, until its end date, is the model every handoff starts with when
+	// it names none, whatever its purpose.
+	Pin *purposeModel `json:"pin,omitempty"`
+}
+
+// purposeModel is a model and thinking level chosen for handoffs; Until
+// ends a pin (nil: no end).
+type purposeModel struct {
+	Model    string     `json:"model,omitempty"`
+	Thinking string     `json:"thinking,omitempty"`
+	Until    *time.Time `json:"until,omitempty"`
+}
+
+// workPurpose is the Purposes key of work meant to land (no purpose).
+const workPurpose = "work"
+
+// modelPurposes are the keys Purposes may have.
+var modelPurposes = append(slices.Clone(ledger.DisposablePurposes), workPurpose)
+
+// handoffPurpose is the Purposes key of a handoff: its purpose, or "work".
+func handoffPurpose(purpose string) string {
+	if p := ledger.NormalizePurpose(purpose); p != "" {
+		return p
+	}
+	return workPurpose
+}
+
+// modelCandidate is one model a start may use, and why.
+type modelCandidate struct {
+	purposeModel
+	source string // pin, purpose or setting
+	why    string
+}
+
+// handoffModels are the models a handoff that names none may start with on
+// this kind, best first: an unexpired pin, the purpose's model, the kind's
+// default. purpose "" is not a handoff (the launch dialog, a switch): only
+// the default. A start uses the first one the host has.
+func (ks kindSettings) handoffModels(purpose string, now time.Time) []modelCandidate {
+	var out []modelCandidate
+	if purpose != "" {
+		if p := ks.Pin; p != nil && (p.Model != "" || p.Thinking != "") && (p.Until == nil || now.Before(*p.Until)) {
+			why := "pinned"
+			if p.Until != nil {
+				why += " until " + p.Until.UTC().Format("2006-01-02 15:04 UTC")
+			}
+			out = append(out, modelCandidate{purposeModel: *p, source: "pin", why: why})
+		}
+		if m, ok := ks.Purposes[purpose]; ok && (m.Model != "" || m.Thinking != "") {
+			out = append(out, modelCandidate{purposeModel: m, source: "purpose", why: "the host's model for purpose " + purpose})
+		}
+	}
+	if ks.Model != "" || ks.Thinking != "" {
+		out = append(out, modelCandidate{purposeModel: purposeModel{Model: ks.Model, Thinking: ks.Thinking}, source: "setting", why: "the host's default"})
+	}
+	return out
 }
 
 // hostSettings is the document in settings.json.
@@ -98,7 +160,18 @@ func normalizeSettings(h hostSettings) hostSettings {
 	kinds := map[string]kindSettings{}
 	for k, v := range h.Kinds {
 		v.Model, v.Thinking = strings.TrimSpace(v.Model), strings.TrimSpace(v.Thinking)
-		if k = strings.ToLower(strings.TrimSpace(k)); k != "" && (v.Model != "" || v.Thinking != "") {
+		v.Pin = normalizePurposeModel(v.Pin)
+		var purposes map[string]purposeModel
+		for p, m := range v.Purposes {
+			if pm := normalizePurposeModel(&m); pm != nil {
+				if purposes == nil {
+					purposes = map[string]purposeModel{}
+				}
+				purposes[strings.ToLower(ledger.NormalizePurpose(p))] = *pm
+			}
+		}
+		v.Purposes = purposes
+		if k = strings.ToLower(strings.TrimSpace(k)); k != "" && (v.Model != "" || v.Thinking != "" || v.Pin != nil || len(v.Purposes) > 0) {
 			kinds[k] = v
 		}
 	}
@@ -114,6 +187,22 @@ func normalizeSettings(h hostSettings) hostSettings {
 		h.Kinds = kinds
 	}
 	return h
+}
+
+// normalizePurposeModel trims m; nil when it chooses nothing.
+func normalizePurposeModel(m *purposeModel) *purposeModel {
+	if m == nil {
+		return nil
+	}
+	n := purposeModel{Model: strings.TrimSpace(m.Model), Thinking: strings.TrimSpace(m.Thinking)}
+	if n.Model == "" && n.Thinking == "" {
+		return nil
+	}
+	if m.Until != nil {
+		u := m.Until.UTC()
+		n.Until = &u
+	}
+	return &n
 }
 
 func cleanKinds(in []string) []string {
@@ -152,6 +241,14 @@ func copySettings(h hostSettings) hostSettings {
 	if h.Kinds != nil {
 		m := make(map[string]kindSettings, len(h.Kinds))
 		for k, v := range h.Kinds {
+			v.Pin = normalizePurposeModel(v.Pin)
+			if v.Purposes != nil {
+				ps := make(map[string]purposeModel, len(v.Purposes))
+				for p, pm := range v.Purposes {
+					ps[p] = *normalizePurposeModel(&pm)
+				}
+				v.Purposes = ps
+			}
 			m[k] = v
 		}
 		h.Kinds = m
@@ -253,7 +350,8 @@ type agentChoice struct {
 	Remembered  bool
 	Model       string
 	Thinking    string
-	ModelSource string // request, setting or "" (the agent's own default)
+	ModelSource string // request, pin, purpose, setting or "" (the agent's own default)
+	ModelWhy    string // why, in words, with any model skipped
 	Args        []string
 	Warnings    []string
 }
@@ -261,8 +359,10 @@ type agentChoice struct {
 // chooseAgent resolves the kind, model and thinking level of a start on
 // this host: the request's values, else the host's settings, else the
 // agent's own defaults; the kind must be allowed and installed here, and
-// the model and thinking level are checked as a request's are.
-func (s *Server) chooseAgent(ctx context.Context, reqKind, reqModel, reqThinking string, running []herdr.AgentInfo) (*agentChoice, *launchError) {
+// the model and thinking level are checked as a request's are. purpose is
+// a handoff's (handoffPurpose; "" for any other start): a handoff that
+// names no model may get a pinned model or its purpose's (handoffModels).
+func (s *Server) chooseAgent(ctx context.Context, reqKind, reqModel, reqThinking, purpose string, running []herdr.AgentInfo) (*agentChoice, *launchError) {
 	reqKind = strings.TrimSpace(reqKind)
 	eff := s.effective()
 	if reqKind != "" && len(eff.AllowedKinds) > 0 && !slices.Contains(eff.AllowedKinds, reqKind) {
@@ -295,25 +395,56 @@ func (s *Server) chooseAgent(ctx context.Context, reqKind, reqModel, reqThinking
 	}
 
 	c.Model, c.Thinking = strings.TrimSpace(reqModel), strings.TrimSpace(reqThinking)
-	fromSettings := false
-	ks := s.settings.get().Kinds[c.Kind]
-	if c.Model == "" && ks.Model != "" {
-		c.Model, fromSettings = ks.Model, true
-		c.ModelSource = "setting"
-	} else if c.Model != "" {
-		c.ModelSource = "request"
-	}
-	if c.Thinking == "" && ks.Thinking != "" && c.Kind == "pi" {
-		c.Thinking, fromSettings = ks.Thinking, true
-	}
-	args, lerr := s.pickModel(ctx, c.Kind, c.Model, c.Thinking)
-	if lerr != nil {
-		if fromSettings {
-			lerr.message += " (the value comes from this host's settings)"
+	if c.Model != "" {
+		c.ModelSource, c.ModelWhy = "request", "named by the request"
+		if ks := s.settings.get().Kinds[c.Kind]; c.Thinking == "" && ks.Thinking != "" && c.Kind == "pi" {
+			c.Thinking = ks.Thinking
 		}
+		args, lerr := s.pickModel(ctx, c.Kind, c.Model, c.Thinking)
+		if lerr != nil {
+			return nil, lerr
+		}
+		c.Args = args
+		return c, nil
+	}
+	// No model named: the host's choice (a pin, the purpose's model, the
+	// kind's default), the first one the host has.
+	cands := s.settings.get().Kinds[c.Kind].handoffModels(purpose, time.Now())
+	var skipped []string
+	for i, m := range cands {
+		thinking := c.Thinking
+		if thinking == "" && c.Kind == "pi" {
+			thinking = m.Thinking
+		}
+		args, lerr := s.pickModel(ctx, c.Kind, m.Model, thinking)
+		if lerr != nil {
+			if m.Model == "" && thinking == c.Thinking {
+				return nil, lerr // nothing of the settings' in it: the request's own values
+			}
+			lerr.message += " (the value comes from this host's settings: " + m.why + ")"
+			if i == len(cands)-1 {
+				return nil, lerr
+			}
+			// A mapped model the host does not have: the next one, and say so.
+			skipped = append(skipped, m.Model)
+			c.Warnings = append(c.Warnings, "the model "+m.Model+" ("+m.why+") is not available on this host: "+lerr.message+"; using the next choice")
+			continue
+		}
+		c.Model, c.Thinking, c.Args = m.Model, thinking, args
+		c.ModelSource, c.ModelWhy = m.source, m.why+" for "+c.Kind
+		if len(skipped) > 0 {
+			c.ModelWhy += "; " + strings.Join(skipped, ", ") + " not available here"
+		}
+		return c, nil
+	}
+	args, lerr := s.pickModel(ctx, c.Kind, "", c.Thinking)
+	if lerr != nil {
 		return nil, lerr
 	}
 	c.Args = args
+	if purpose != "" {
+		c.ModelWhy = "the agent's own default"
+	}
 	return c, nil
 }
 
@@ -507,6 +638,22 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		if _, merr := modelArgs(k, v.Model, v.Thinking, nil); merr != nil {
 			badSettings(w, "kinds."+k+": "+merr.message)
 			return
+		}
+		for p, m := range v.Purposes {
+			if !slices.Contains(modelPurposes, p) {
+				badSettings(w, "kinds."+k+".purposes: unknown purpose "+plainText(p, 30)+" (one of "+strings.Join(modelPurposes, ", ")+")")
+				return
+			}
+			if _, merr := modelArgs(k, m.Model, m.Thinking, nil); merr != nil {
+				badSettings(w, "kinds."+k+".purposes."+p+": "+merr.message)
+				return
+			}
+		}
+		if v.Pin != nil {
+			if _, merr := modelArgs(k, v.Pin.Model, v.Pin.Thinking, nil); merr != nil {
+				badSettings(w, "kinds."+k+".pin: "+merr.message)
+				return
+			}
 		}
 	}
 	got, err := s.settings.put(n, b.Rev, requester(r, ""), time.Now().UTC())

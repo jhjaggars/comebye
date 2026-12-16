@@ -256,9 +256,9 @@ type labelStore struct {
 }
 
 type hostDefaults struct {
-	kind   string
-	models map[string]string
-	at     time.Time
+	kind  string
+	kinds map[string]kindSettings // each kind's model settings, with its purpose map
+	at    time.Time
 }
 
 func labelsPath(dir string) string   { return filepath.Join(dir, "labels.json") }
@@ -456,31 +456,43 @@ func cleanLabels(l *Labels) error {
 // startModel is the kind and model a start on host resolves to: the
 // request's, else the host's defaults (read from the host and kept a minute).
 func (s *Server) startModel(ctx context.Context, host, kind, model string) (string, string) {
+	kind, cands := s.startModels(ctx, host, kind, model, "")
+	return kind, cands[0].Model
+}
+
+// startModels is the kind a start on host resolves to and the models it may
+// start with: the one named, else the host's choices for a handoff's
+// purpose (handoffModels; "" for any other start), in order. The host
+// starts the first one it has, so the side check checks each. Never empty:
+// a model of "" is the agent's own default.
+func (s *Server) startModels(ctx context.Context, host, kind, model, purpose string) (string, []modelCandidate) {
 	kind, model = strings.TrimSpace(kind), strings.TrimSpace(model)
+	named := []modelCandidate{{purposeModel: purposeModel{Model: model}, source: "request"}}
 	if kind != "" && model != "" {
-		return kind, model
+		return kind, named
 	}
 	d, ok := s.hostDefaultsOf(ctx, host)
 	if !ok {
-		return kind, model
+		return kind, named
 	}
 	if kind == "" {
 		kind = d.kind
 	}
-	if model == "" {
-		model = d.models[kind]
+	if model != "" {
+		return kind, named
 	}
-	return kind, model
+	cands := d.kinds[kind].handoffModels(purpose, time.Now())
+	if len(cands) == 0 {
+		return kind, named
+	}
+	return kind, cands
 }
 
 func (s *Server) hostDefaultsOf(ctx context.Context, host string) (hostDefaults, bool) {
 	if host == "" || host == s.fleet.LocalName() {
-		d := hostDefaults{kind: s.effective().DefaultKind, models: map[string]string{}}
+		d := hostDefaults{kind: s.effective().DefaultKind, kinds: s.settings.get().Kinds}
 		if running := s.localAgents(); d.kind == "" || !slices.Contains(s.launchKinds(running), d.kind) {
 			d.kind = defaultKind(s.launchKinds(running), running) // as chooseAgent picks it
-		}
-		for k, v := range s.settings.get().Kinds {
-			d.models[k] = v.Model
 		}
 		return d, true
 	}
@@ -505,12 +517,9 @@ func (s *Server) hostDefaultsOf(ctx context.Context, host string) (hostDefaults,
 	if lerr := s.callHost(cctx, host, "settings", nil, nil, &v); lerr != nil {
 		return hostDefaults{}, false
 	}
-	d = hostDefaults{kind: v.Effective.DefaultKind, models: map[string]string{}, at: time.Now()}
+	d = hostDefaults{kind: v.Effective.DefaultKind, kinds: v.Settings.Kinds, at: time.Now()}
 	if d.kind == "" && len(v.InstalledKinds) == 1 {
 		d.kind = v.InstalledKinds[0] // the only one it can start; with several, the host's own guess is not known here
-	}
-	for k, ks := range v.Settings.Kinds {
-		d.models[k] = ks.Model
 	}
 	st.mu.Lock()
 	st.defaults[host] = d
@@ -664,18 +673,25 @@ func sideWords(side Side, why string) string {
 // checkStart is the check on an agent starting, or switching model, on
 // project: an agent of kind/model on host must be allowed there, whoever asks
 // (the user included). model "" is the host's default for the kind.
-func (s *Server) checkStart(ctx context.Context, host, kind, model, project string) *sideRefusal {
+func (s *Server) checkStart(ctx context.Context, host, kind, model, purpose, project string) *sideRefusal {
 	l := s.labels.get()
 	if l == nil || project == "" {
 		return nil
 	}
-	kind, model = s.startModel(ctx, host, kind, model)
-	side, why := l.sideOf(host, kind, model)
-	if l.allowed(side, project) {
-		return nil
+	kind, cands := s.startModels(ctx, host, kind, model, purpose)
+	for _, c := range cands {
+		side, why := l.sideOf(host, kind, c.Model)
+		if l.allowed(side, project) {
+			continue
+		}
+		chosen := ""
+		if c.source != "request" {
+			chosen = ", chosen as " + c.why
+		}
+		return &sideRefusal{message: "refused by the side check: an agent of " + modelName(kind, c.Model) + chosen + " on " + dashIf(host) + " is " + string(side) + "-side (" + why + "), and " +
+			l.projectWords(project) + "; under the " + l.rule() + " rule it may not work on it" + sideAsk}
 	}
-	return &sideRefusal{message: "refused by the side check: an agent of " + modelName(kind, model) + " on " + dashIf(host) + " is " + string(side) + "-side (" + why + "), and " +
-		l.projectWords(project) + "; under the " + l.rule() + " rule it may not work on it" + sideAsk}
+	return nil
 }
 
 // targetAgents are the live agents a per-agent route's target (a pane id or
@@ -891,5 +907,5 @@ func (s *Server) checkLaunch(ctx context.Context, host string, b launchBody) *si
 	if s.labels.get() == nil || b.Chat != "" || b.Dir == "" || (b.Coordinator && !b.NewCoordinator) {
 		return nil
 	}
-	return s.checkStart(ctx, host, b.Kind, b.Model, s.projectKey(projectOfDir(b.Dir), s.repoOrigin(ctx, host, b.Dir)))
+	return s.checkStart(ctx, host, b.Kind, b.Model, "", s.projectKey(projectOfDir(b.Dir), s.repoOrigin(ctx, host, b.Dir)))
 }

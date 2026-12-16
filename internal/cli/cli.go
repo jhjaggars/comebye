@@ -970,6 +970,9 @@ func printLedger(e *Env, o *outOpts, lg *ledgerResp, entries []apiEntry, total s
 		if en.PlanID != "" {
 			notes = append(notes, "plan "+en.PlanID)
 		}
+		if en.ModelWhy != "" && en.Model != "" {
+			notes = append(notes, "model: "+en.ModelWhy)
+		}
 		if en.Status == "waiting" && en.WaitKind == "cap" && len(en.After) == 0 {
 			notes = append(notes, en.WaitNote+" (`comebye release "+en.ID+"` starts it now)")
 		} else if en.Status == "waiting" {
@@ -1878,6 +1881,9 @@ func cmdHandoff(e *Env, args []string) error {
 		fmt.Fprintf(e.Stdout, "  agent:    %s (%s)\n", en.Kind, kindSourceLabel(en.KindSource))
 	}
 	if m := modelLabel(en.Model, en.Thinking); m != "" {
+		if en.ModelWhy != "" {
+			m += " (" + en.ModelWhy + ")"
+		}
 		fmt.Fprintf(e.Stdout, "  model:    %s\n", m)
 	}
 	if p := purposeLabel(en.Purpose, en.PurposeSrc); p != "" {

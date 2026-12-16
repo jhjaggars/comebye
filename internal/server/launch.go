@@ -599,7 +599,7 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	running := s.localAgents()
-	choice, lerr := s.chooseAgent(r.Context(), body.Kind, body.Model, body.Thinking, running)
+	choice, lerr := s.chooseAgent(r.Context(), body.Kind, body.Model, body.Thinking, "", running)
 	if lerr != nil {
 		writeLaunchError(w, lerr)
 		return

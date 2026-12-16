@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -65,6 +66,65 @@ func pushlessLabel(p *apiPushless) string {
 type apiKindConf struct {
 	Model    string `json:"model"`
 	Thinking string `json:"thinking"`
+	// Purposes and Pin choose a handoff's model when it names none: a pin
+	// until its end date, else the purpose's model (research, plan, review,
+	// test, …, and "work" for work meant to land), else Model.
+	Purposes map[string]apiPurposeModel `json:"purposes,omitempty"`
+	Pin      *apiPurposeModel           `json:"pin,omitempty"`
+}
+
+type apiPurposeModel struct {
+	Model    string     `json:"model,omitempty"`
+	Thinking string     `json:"thinking,omitempty"`
+	Until    *time.Time `json:"until,omitempty"`
+}
+
+// pinUntil parses --pin-until: a date (2006-01-02, the end of that day in
+// UTC), an RFC 3339 time, or a duration from now (72h); "none" is no end.
+func pinUntil(now time.Time, v string) (*time.Time, error) {
+	v = strings.TrimSpace(v)
+	if v == "" || v == "none" {
+		return nil, nil
+	}
+	if d, err := time.ParseDuration(v); err == nil && d > 0 {
+		t := now.Add(d).UTC()
+		return &t, nil
+	}
+	if t, err := time.Parse(time.RFC3339, v); err == nil {
+		t = t.UTC()
+		return &t, nil
+	}
+	if t, err := time.Parse("2006-01-02", v); err == nil {
+		t = t.Add(24 * time.Hour).UTC()
+		return &t, nil
+	}
+	return nil, fmt.Errorf("--pin-until wants a date (2026-12-31), an RFC 3339 time, a duration (72h) or none")
+}
+
+// purposeLines are a kind's purpose models and pin, in words.
+func purposeLines(k apiKindConf, now time.Time) []string {
+	var out []string
+	if p := k.Pin; p != nil {
+		l := "pinned to " + dash(modelLabel(p.Model, p.Thinking))
+		switch {
+		case p.Until == nil:
+			l += ", no end date"
+		case now.Before(*p.Until):
+			l += " until " + p.Until.UTC().Format("2006-01-02 15:04 UTC")
+		default:
+			l += ", ended " + p.Until.UTC().Format("2006-01-02 15:04 UTC")
+		}
+		out = append(out, l)
+	}
+	var ps []string
+	for p := range k.Purposes {
+		ps = append(ps, p)
+	}
+	sort.Strings(ps)
+	for _, p := range ps {
+		out = append(out, "for "+p+": "+dash(modelLabel(k.Purposes[p].Model, k.Purposes[p].Thinking)))
+	}
+	return out
 }
 
 func settingsPath(host string) string {
@@ -127,7 +187,10 @@ func printSettings(e *Env, s apiSettings) {
 	}
 	sort.Strings(kinds)
 	for _, k := range kinds {
-		fmt.Fprintf(w, "  %-14s %s\n", k+":", modelLabel(s.Settings.Kinds[k].Model, s.Settings.Kinds[k].Thinking))
+		fmt.Fprintf(w, "  %-14s %s\n", k+":", dash(modelLabel(s.Settings.Kinds[k].Model, s.Settings.Kinds[k].Thinking)))
+		for _, l := range purposeLines(s.Settings.Kinds[k], time.Now()) {
+			fmt.Fprintf(w, "  %-14s   %s\n", "", l)
+		}
 	}
 	if p := s.Settings.Pushless; p != nil {
 		fmt.Fprintf(w, "  push-less fetch: %s\n", pushlessLabel(p))
@@ -201,6 +264,9 @@ type settingsOpts struct {
 	asJSON                             bool
 	host, login, defKind, allow, field string
 	models, thinkings                  kvList
+	purposeModels, purposeThinkings    kvList
+	pins                               kvList
+	pinEnd                             string
 	maxWorkers                         int
 	plFetch, plHosts, plVia            string
 }
@@ -213,6 +279,10 @@ func (o *settingsOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.allow, "allow", "", "set: the only kinds this host starts (comma-separated; 'any' lifts the limit)")
 	fs.Var(&o.models, "model", "set: KIND=MODEL, the model that kind starts with (KIND= clears it; repeatable)")
 	fs.Var(&o.thinkings, "thinking", "set: KIND=LEVEL, pi's thinking level (KIND= clears it; repeatable)")
+	fs.Var(&o.purposeModels, "purpose-model", "set: KIND:PURPOSE=MODEL, the model a handoff for that purpose starts with when it names none (PURPOSE: research, plan, review, test, …, or work; KIND:PURPOSE= clears it; repeatable)")
+	fs.Var(&o.purposeThinkings, "purpose-thinking", "set: pi:PURPOSE=LEVEL, pi's thinking level for that purpose (repeatable)")
+	fs.Var(&o.pins, "pin", "set: KIND=MODEL, the model every handoff on that kind starts with when it names none, whatever its purpose (KIND= clears it)")
+	fs.StringVar(&o.pinEnd, "pin-until", "", "set: when the --pin ends: a date (2026-12-31), an RFC 3339 time or a duration (72h); none: no end")
 	fs.IntVar(&o.maxWorkers, "max-workers", -1, "set: the most workers running at once per repository on the host; more wait (0 = no cap)")
 	fs.StringVar(&o.plFetch, "pushless-fetch", "", "set: the hub fetches a push-less host's branch through its provisioner and pushes it (hub only)")
 	fs.StringVar(&o.plHosts, "pushless-hosts", "", "set: the push-less hosts (comma-separated; 'none' empties the list)")
@@ -230,10 +300,11 @@ var settingsSpec = &cmdSpec{
 		"default-kind":   oneOf(herdr.LaunchKinds...),
 		"allow":          listOf(append(append([]string{}, herdr.LaunchKinds...), "any")...),
 		"pushless-fetch": oneOf("on", "off"),
-		"field":          oneOf("default-kind", "allowed", "models", "max-workers", "pushless"),
+		"field":          oneOf("default-kind", "allowed", "models", "purposes", "pin", "max-workers", "pushless"),
 	},
 	placeholders: map[string]string{
 		"host": "HOST", "login": "LOGIN", "default-kind": "KIND", "allow": "KIND[,…]|any", "model": "KIND=MODEL", "thinking": "pi=LEVEL", "max-workers": "N",
+		"purpose-model": "KIND:PURPOSE=MODEL", "purpose-thinking": "pi:PURPOSE=LEVEL", "pin": "KIND=MODEL", "pin-until": "DATE|DURATION|none",
 		"pushless-hosts": "HOST[,…]|none", "pushless-via": "NODE|none",
 	},
 	examples: []string{
@@ -245,9 +316,11 @@ var settingsSpec = &cmdSpec{
 		{name: "show", summary: "the host's settings and where each comes from",
 			examples: []string{`comebye settings show --host myhost`, `comebye settings show --json`}},
 		{name: "set", summary: "change some of them (the user's alone)",
-			flags: []string{"default-kind", "allow", "model", "thinking", "max-workers", "pushless-fetch", "pushless-hosts", "pushless-via"},
+			flags: []string{"default-kind", "allow", "model", "thinking", "purpose-model", "purpose-thinking", "pin", "pin-until", "max-workers", "pushless-fetch", "pushless-hosts", "pushless-via"},
 			examples: []string{
 				`comebye settings set --allow claude,pi --max-workers 3 --login you@example.com`,
+				`comebye settings set --purpose-model claude:research=opus --purpose-model claude:work=sonnet --login you@example.com`,
+				`comebye settings set --pin claude=opus --pin-until 72h --login you@example.com`,
 				`comebye settings set --thinking pi=high --login you@example.com`,
 			}},
 		{name: "clear", summary: "go back to the defaults (the user's alone)", flags: []string{"field"},
@@ -271,17 +344,35 @@ func cmdSettings(e *Env, args []string) error {
 	models, thinkings, maxWorkers := o.models, o.thinkings, &o.maxWorkers
 	plFetch, plHosts, plVia := &o.plFetch, &o.plHosts, &o.plVia
 	plSet := *plFetch != "" || *plHosts != "" || *plVia != ""
+	purposeSet := len(o.purposeModels) > 0 || len(o.purposeThinkings) > 0 || len(o.pins) > 0 || o.pinEnd != ""
+	for k := range o.purposeModels {
+		if kind, p, ok := strings.Cut(k, ":"); !ok || kind == "" || p == "" {
+			return usageErr("--purpose-model wants KIND:PURPOSE=MODEL, e.g. claude:research=opus")
+		}
+	}
+	for k := range o.purposeThinkings {
+		if kind, p, ok := strings.Cut(k, ":"); !ok || kind == "" || p == "" {
+			return usageErr("--purpose-thinking wants pi:PURPOSE=LEVEL, e.g. pi:plan=high")
+		}
+	}
+	until, err := pinUntil(e.Now(), o.pinEnd)
 	switch {
-	case verb == "set" && *defKind == "" && *allow == "" && len(models) == 0 && len(thinkings) == 0 && *maxWorkers < 0 && !plSet:
-		return usageErr("settings set wants --default-kind, --allow, --model, --thinking, --max-workers or a --pushless-* flag")
+	case err != nil:
+		return usageErr("%v", err)
+	case o.pinEnd != "" && len(o.pins) == 0:
+		return usageErr("--pin-until goes with --pin KIND=MODEL")
+	case verb != "set" && purposeSet:
+		return usageErr("--purpose-model, --purpose-thinking, --pin and --pin-until go with settings set")
+	case verb == "set" && *defKind == "" && *allow == "" && len(models) == 0 && len(thinkings) == 0 && *maxWorkers < 0 && !plSet && !purposeSet:
+		return usageErr("settings set wants --default-kind, --allow, --model, --thinking, --purpose-model, --pin, --max-workers or a --pushless-* flag")
 	case *plFetch != "" && *plFetch != "on" && *plFetch != "off":
 		return usageErr("--pushless-fetch is on or off")
 	case verb != "set" && plSet:
 		return usageErr("the --pushless-* flags go with settings set")
 	case verb != "clear" && *field != "":
 		return usageErr("--field goes with settings clear")
-	case verb == "clear" && *field != "" && *field != "default-kind" && *field != "allowed" && *field != "models" && *field != "max-workers" && *field != "pushless":
-		return usageErr("--field is default-kind, allowed, models, max-workers or pushless")
+	case verb == "clear" && *field != "" && !slices.Contains([]string{"default-kind", "allowed", "models", "purposes", "pin", "max-workers", "pushless"}, *field):
+		return usageErr("--field is default-kind, allowed, models, purposes, pin, max-workers or pushless")
 	case verb != "set" && (*defKind != "" || *allow != "" || len(models) > 0 || len(thinkings) > 0 || *maxWorkers >= 0):
 		return usageErr("--default-kind, --allow, --model, --thinking and --max-workers go with settings set")
 	}
@@ -381,6 +472,37 @@ func cmdSettings(e *Env, args []string) error {
 			v.Thinking = t
 			kinds[k] = v
 		}
+		setPurpose := func(key, val string, model bool) {
+			kind, p, _ := strings.Cut(key, ":")
+			v := kinds[kind]
+			ps := map[string]apiPurposeModel{}
+			for pk, pv := range v.Purposes {
+				ps[pk] = pv
+			}
+			pm := ps[p]
+			if model {
+				pm.Model = val
+			} else {
+				pm.Thinking = val
+			}
+			ps[p] = pm
+			v.Purposes = ps
+			kinds[kind] = v
+		}
+		for k, m := range o.purposeModels {
+			setPurpose(k, m, true)
+		}
+		for k, t := range o.purposeThinkings {
+			setPurpose(k, t, false)
+		}
+		for k, m := range o.pins {
+			v := kinds[k]
+			v.Pin = nil
+			if m != "" {
+				v.Pin = &apiPurposeModel{Model: m, Until: until}
+			}
+			kinds[k] = v
+		}
 	case "clear":
 		switch *field {
 		case "":
@@ -391,6 +513,16 @@ func cmdSettings(e *Env, args []string) error {
 			allowed = nil
 		case "models":
 			kinds = map[string]apiKindConf{}
+		case "purposes":
+			for k, v := range kinds {
+				v.Purposes = nil
+				kinds[k] = v
+			}
+		case "pin":
+			for k, v := range kinds {
+				v.Pin = nil
+				kinds[k] = v
+			}
 		case "max-workers":
 			capSet = nil
 		case "pushless":

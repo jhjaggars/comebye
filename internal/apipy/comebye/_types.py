@@ -488,6 +488,8 @@ class Entry(Record):
         "kind_source": ("kind_source", "str"),
         "model": ("model", "str"),
         "thinking": ("thinking", "str"),
+        "model_source": ("model_source", "str"),
+        "model_why": ("model_why", "str"),
         "agent_id": ("agent_id", "str"),
         "host_instance": ("host_instance", "str"),
         "pane_id": ("pane_id", "str"),

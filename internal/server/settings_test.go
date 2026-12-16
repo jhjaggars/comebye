@@ -217,7 +217,7 @@ func TestSettingsAllowedKinds(t *testing.T) {
 		t.Fatalf("agent role starting a worker: %d", w.Code)
 	}
 	// ...and for the worker path, which the handoff uses.
-	if _, lerr := r.s.chooseAgent(context.Background(), "pi", "", "", nil); lerr == nil || lerr.code != "kind_not_allowed" {
+	if _, lerr := r.s.chooseAgent(context.Background(), "pi", "", "", "", nil); lerr == nil || lerr.code != "kind_not_allowed" {
 		t.Fatalf("chooseAgent: %v", lerr)
 	}
 }
@@ -243,11 +243,11 @@ func TestChooseAgentForWorkers(t *testing.T) {
 	if code, body := r.put(t, `{"default_kind":"codex","kinds":{"codex":{"model":"gpt-5"}}}`); code != 200 {
 		t.Fatalf("put: %d %s", code, body)
 	}
-	c, lerr := r.s.chooseAgent(context.Background(), "", "", "", nil)
+	c, lerr := r.s.chooseAgent(context.Background(), "", "", "", "", nil)
 	if lerr != nil || c.Kind != "codex" || c.KindSource != "setting" || strings.Join(c.Args, " ") != "-m gpt-5" || c.Model != "gpt-5" {
 		t.Fatalf("worker default: %+v %v", c, lerr)
 	}
-	c, lerr = r.s.chooseAgent(context.Background(), "pi", "", "", nil)
+	c, lerr = r.s.chooseAgent(context.Background(), "pi", "", "", "", nil)
 	if lerr != nil || c.Kind != "pi" || c.KindSource != "request" || !strings.Contains(strings.Join(c.Warnings, ";"), "pi was requested") {
 		t.Fatalf("worker override: %+v %v", c, lerr)
 	}

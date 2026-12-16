@@ -91,7 +91,11 @@ user's.
    (`comebye settings --host H`; models from `comebye models --host H
    --kind K`). Name one only when the user did. A kind outside the host's
    allowed list is refused (`kind_not_allowed`): ask the user. pi also
-   takes `--thinking off|minimal|low|medium|high|xhigh|max`.
+   takes `--thinking off|minimal|low|medium|high|xhigh|max`. The host
+   may map a purpose to a model (a `research/` branch or `--purpose
+   research` to a stronger one, ordinary work to another) or pin one
+   until a date; the ledger's model note says which applied. A mapped
+   model on the wrong side is refused like a named one: ask the user.
 5. Write a **strong brief** to a file and pass it with `--brief`. A worker
    starts with nothing but the brief. Head it with:
    - `## Intent`: the user's own ask, in their words: the acceptance

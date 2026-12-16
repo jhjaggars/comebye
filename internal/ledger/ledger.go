@@ -136,7 +136,14 @@ type Entry struct {
 	// request, else its host's default (empty: the agent's own default).
 	Model    string `json:"model,omitempty"`
 	Thinking string `json:"thinking,omitempty"`
-	AgentID  string `json:"agent_id,omitempty"` // "<host>/<pane>"
+	// ModelSource says where Model came from: request (the handoff named
+	// it), pin, purpose (the host's model for the handoff's purpose),
+	// setting (the host's default for the kind) or empty (the agent's own
+	// default, or an entry from before it was recorded). ModelWhy says it in
+	// words, with any fallback.
+	ModelSource string `json:"model_source,omitempty"`
+	ModelWhy    string `json:"model_why,omitempty"`
+	AgentID     string `json:"agent_id,omitempty"` // "<host>/<pane>"
 	// HostInstance is the incarnation of Host the worker started on (the
 	// hub's peer registry). A host name can be reused by another machine; the
 	// entry follows only agents of this instance. Empty: an entry from before

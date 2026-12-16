@@ -131,7 +131,7 @@ func (s *Server) handleSwitchModel(w http.ResponseWriter, r *http.Request) {
 	// allowed on its project, whoever asks.
 	if m := strings.TrimSpace(b.Model); m != "" && s.labels.get() != nil {
 		for _, a := range s.targetAgents(host, target) {
-			if f := s.checkStart(ctx, a.Host, a.Agent, m, s.agentProject(a)); f != nil {
+			if f := s.checkStart(ctx, a.Host, a.Agent, m, "", s.agentProject(a)); f != nil {
 				writeSideRefusal(w, f)
 				return
 			}

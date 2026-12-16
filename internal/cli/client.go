@@ -482,6 +482,8 @@ type apiEntry struct {
 	PurposeSrc   string     `json:"purpose_source"`
 	Model        string     `json:"model"`
 	Thinking     string     `json:"thinking"`
+	ModelSource  string     `json:"model_source"`
+	ModelWhy     string     `json:"model_why"`
 	AgentID      string     `json:"agent_id"`
 	HostInstance string     `json:"host_instance"`
 	PaneID       string     `json:"pane_id"`

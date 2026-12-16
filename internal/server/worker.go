@@ -101,6 +101,10 @@ type workerBody struct {
 	// Model and Thinking choose the worker's model (see launchBody).
 	Model    string `json:"model,omitempty"`
 	Thinking string `json:"thinking,omitempty"`
+	// Purpose is a handoff's purpose key (handoffPurpose: research, …, or
+	// "work"): with no model named, the host may start the model it maps
+	// that purpose to (kindSettings.Purposes). Empty: not a handoff.
+	Purpose string `json:"purpose,omitempty"`
 	// Worktree, set by a handoff restart, is the path of the worktree the
 	// worker already has: it is found by path whatever branch it is on now
 	// (the worker may have renamed it) and that branch is used. It must be a
@@ -133,6 +137,9 @@ type workerResult struct {
 	Model      string   `json:"model,omitempty"`
 	Thinking   string   `json:"thinking,omitempty"`
 	Warnings   []string `json:"warnings,omitempty"`
+	// ModelSource and ModelWhy say where Model came from (agentChoice).
+	ModelSource string `json:"model_source,omitempty"`
+	ModelWhy    string `json:"model_why,omitempty"`
 }
 
 // handleWorker starts a worker: POST {repo, branch, base?, kind?, name?,
@@ -173,7 +180,7 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 		return nil, &launchError{status: http.StatusBadRequest, code: "bad_branch", message: "branch names are letters, digits, '.', '_', '-' and '/' (no '..', no leading '-' or '.', at most 100)"}
 	}
 	running := s.localAgents()
-	choice, lerr := s.chooseAgent(ctx, b.Kind, b.Model, b.Thinking, running)
+	choice, lerr := s.chooseAgent(ctx, b.Kind, b.Model, b.Thinking, b.Purpose, running)
 	if lerr != nil {
 		return nil, lerr
 	}
@@ -328,6 +335,7 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 		},
 		WorkspaceID: opened.WorkspaceID, Worktree: opened.Path, Branch: branch, Base: base, Repo: repo, Reused: reused,
 		KindSource: choice.KindSource, Model: choice.Model, Thinking: choice.Thinking, Warnings: choice.Warnings,
+		ModelSource: choice.ModelSource, ModelWhy: choice.ModelWhy,
 	}
 	r := strings.NewReplacer("{{worktree}}", opened.Path, "{{base}}", base)
 	prompt := r.Replace(b.Prompt)

@@ -412,6 +412,20 @@ func applyRequest(e *ledger.Entry, b handoffBody, restart bool) {
 	}
 }
 
+// recordModel puts on e the model its worker was started with, and why. A
+// host too old to say (no KindSource) leaves what was asked for.
+func recordModel(e *ledger.Entry, res *workerResult) {
+	e.ModelSource, e.ModelWhy = "", ""
+	if res.KindSource == "" {
+		if e.Model != "" {
+			e.ModelSource = "request"
+		}
+		return
+	}
+	e.Model, e.Thinking = res.Model, res.Thinking
+	e.ModelSource, e.ModelWhy = res.ModelSource, res.ModelWhy
+}
+
 // ignoredOptions lists the options a handoff gave that a worker already
 // running did not take (nothing is started, so nothing is applied): the
 // ones that would change its entry.
@@ -495,7 +509,8 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 		writeSideRefusal(w, f)
 		return
 	}
-	if f := s.checkStart(r.Context(), b.Host, b.Kind, b.Model, project); f != nil {
+	purpose, _ := ledger.InferPurpose(b.Purpose, strings.TrimSpace(b.Branch))
+	if f := s.checkStart(r.Context(), b.Host, b.Kind, b.Model, handoffPurpose(purpose), project); f != nil {
 		writeSideRefusal(w, f)
 		return
 	}
@@ -633,9 +648,17 @@ func (s *Server) doHandoff(ctx context.Context, b handoffBody, from string, repl
 		}
 		return http.StatusOK, ans
 	}
+	// The purpose the worker starts for picks its model when the handoff
+	// names none (a host's purpose map): a restart keeps the earlier one
+	// unless --purpose is given, as applyRequest does.
+	purpose, src := ledger.InferPurpose(b.Purpose, branch)
+	if hasPrev && src != ledger.PurposeFromFlag {
+		purpose = ledger.EffectivePurpose(prev)
+	}
+	purpose = handoffPurpose(purpose)
 	// Checked again at the start itself: a queued step starts later, and the
 	// labels may have changed in between.
-	if f := s.checkStart(ctx, b.Host, b.Kind, b.Model, repoName); f != nil {
+	if f := s.checkStart(ctx, b.Host, b.Kind, b.Model, purpose, repoName); f != nil {
 		return http.StatusForbidden, map[string]string{"code": "side_crosses", "message": f.message}
 	}
 
@@ -656,7 +679,7 @@ func (s *Server) doHandoff(ctx context.Context, b handoffBody, from string, repl
 			return http.StatusConflict, map[string]any{"code": "path_taken", "message": hint + " belongs to another worker (" + other.Branch + ")", "entry": prev}
 		}
 	}
-	res, lerr := s.workerOn(ctx, b.Host, workerBody{Repo: b.Repo, Branch: branch, Base: b.Base, Kind: b.Kind, Name: b.Name, Model: b.Model, Thinking: b.Thinking, Worktree: hint, Prompt: prompt})
+	res, lerr := s.workerOn(ctx, b.Host, workerBody{Repo: b.Repo, Branch: branch, Base: b.Base, Kind: b.Kind, Name: b.Name, Model: b.Model, Thinking: b.Thinking, Purpose: purpose, Worktree: hint, Prompt: prompt})
 	if hasPrev && lerr != nil {
 		// Restarting the earlier worker failed: its entry stays as it was
 		// (no second, failed entry for the same branch).
@@ -675,6 +698,7 @@ func (s *Server) doHandoff(ctx context.Context, b handoffBody, from string, repl
 			e.AgentID, e.PaneID, e.AgentName, e.Kind = res.Agent.ID, res.Agent.PaneID, res.Agent.Name, res.Agent.Agent
 			e.WorkspaceID, e.Worktree, e.Reused = res.WorkspaceID, res.Worktree, true
 			applyRequest(e, b, true)
+			recordModel(e, res)
 			e.AgentName = res.Agent.Name
 			if res.Branch != "" && res.Branch != e.Branch {
 				// The worker renamed its branch; either name finds the entry.
@@ -728,9 +752,7 @@ func (s *Server) doHandoff(ctx context.Context, b handoffBody, from string, repl
 	// What the host started the agent with (a request's values or its own
 	// defaults); a host too old to say leaves what was asked for.
 	e.KindSource = res.KindSource
-	if res.KindSource != "" {
-		e.Model, e.Thinking = res.Model, res.Thinking
-	}
+	recordModel(&e, res)
 	if res.PromptError != "" {
 		e.Error = res.PromptError
 	}
