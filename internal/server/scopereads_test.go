@@ -56,7 +56,7 @@ func newScopeReadRig(t *testing.T, scope string, labels bool) *scopeReadRig {
 	rg.workLand = add(ledger.Entry{Host: "desk", Repo: "/x/work-proj", RepoName: "work-proj", Branch: "feat/work-land", AgentID: "desk/w8:p8", Status: ledger.Landing, Approval: appr})
 	// Archived sessions the Archived screen lists (they need an Archival).
 	for _, e := range []ledger.Entry{rg.homeArch, rg.workArch} {
-		if _, _, err := s.ledger.Update(e.ID, func(x *ledger.Entry) { x.Archive = &ledger.Archival{At: time.Now(), By: "hub", Why: "old"} }); err != nil {
+		if _, _, err := s.ledger.Fixture(e.ID, func(x *ledger.Entry) { x.Archive = &ledger.Archival{At: time.Now(), By: "hub", Why: "old"} }); err != nil {
 			t.Fatal(err)
 		}
 	}

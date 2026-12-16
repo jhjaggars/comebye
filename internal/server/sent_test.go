@@ -31,7 +31,7 @@ func TestFinishIsNotAnnouncedTwiceViaStandIn(t *testing.T) {
 
 	// The same finish is queued again (same report round), the requester is
 	// gone and the fallback wait is over: the coordinator is the target.
-	s.ledger.Update(e.ID, func(en *ledger.Entry) {
+	s.ledger.Fixture(e.ID, func(en *ledger.Entry) {
 		en.Callback = &ledger.Callback{State: ledger.CallbackPending, At: time.Now().Add(-callbackFallback - time.Minute), Seq: en.ReportSeq}
 	})
 	s.deliverCallbacks([]herdr.AgentInfo{coord})

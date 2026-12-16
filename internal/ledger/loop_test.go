@@ -104,7 +104,7 @@ func TestStandingRole(t *testing.T) {
 	if got, _ = s.SetLoop(e.ID, "", 0); got.Standing != "" || got.StandingRole() != "" {
 		t.Fatalf("loop clear left %+v", got)
 	}
-	s.Update(e.ID, func(x *Entry) { x.Status = Removed })
+	s.Fixture(e.ID, func(x *Entry) { x.Status = Removed })
 	if _, err := s.SetStanding(e.ID, "x"); err == nil {
 		t.Fatal("set on a removed entry")
 	}

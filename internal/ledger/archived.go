@@ -131,8 +131,11 @@ func (s *Store) Archive(id string, a Archival) (Entry, error) {
 				}
 			}
 		}
+		if !setStatus(e, EvArchive, Archived) {
+			return copyEntry(e), ErrIllegal
+		}
 		e.Archive = copyArchival(&a)
-		e.Status, e.Mark, e.MarkedFrom = Archived, nil, ""
+		e.Mark, e.MarkedFrom = nil, ""
 		e.Callback = nil
 		noteArchive(e, ArchiveEvent{Event: "archived", At: a.At, By: a.By, Why: a.Why})
 		return copyEntry(e), s.save()
@@ -167,27 +170,42 @@ func (s *Store) Unarchive(id, by, why string) (Entry, error) {
 			if e.Status != Archived {
 				return copyEntry(e), ErrNotArchived
 			}
-			unarchiveLocked(e, "", by, why, time.Now().UTC())
+			unarchiveLocked(e, EvUnarchive, "", by, why, time.Now().UTC())
 			return copyEntry(e), s.save()
 		}
 	}
 	return Entry{}, ErrNoEntry
 }
 
-// unarchiveLocked takes e out of the archive into to (empty: the status it was
-// archived from).
-func unarchiveLocked(e *Entry, to Status, by, why string, now time.Time) {
+// unarchiveLocked takes e out of the archive on ev into to (empty: the
+// status it was archived from).
+func unarchiveLocked(e *Entry, ev Event, to Status, by, why string, now time.Time) {
 	if to == "" {
-		to = Finished
-		if e.Archive != nil && (e.Archive.From == Landed || e.Archive.From == Finished) {
-			to = e.Archive.From
-		}
+		to = unarchiveTarget(e)
+	}
+	if !setStatus(e, ev, to) {
+		return
 	}
 	if to == Finished && e.FinishedAt == nil {
 		t := now
 		e.FinishedAt = &t
 	}
-	e.Status, e.Archive = to, nil
+	leaveArchiveLocked(e, by, why, now)
+}
+
+// unarchiveTarget is the status an archived entry goes back to: the one it
+// was archived from when that was finished or landed, else finished.
+func unarchiveTarget(e *Entry) Status {
+	if e.Archive != nil && (e.Archive.From == Landed || e.Archive.From == Finished) {
+		return e.Archive.From
+	}
+	return Finished
+}
+
+// leaveArchiveLocked drops e's archive record and notes why it left (its
+// status is the caller's).
+func leaveArchiveLocked(e *Entry, by, why string, now time.Time) {
+	e.Archive = nil
 	noteArchive(e, ArchiveEvent{Event: "unarchived", At: now, By: by, Why: why})
 }
 

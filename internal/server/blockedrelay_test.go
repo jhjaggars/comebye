@@ -369,7 +369,7 @@ func TestRelayPlanMemberTellsThePlansCreator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := r.s.ledger.Update(r.entry.ID, func(e *ledger.Entry) { e.PlanID = p.ID }); err != nil {
+	if _, _, err := r.s.ledger.Fixture(r.entry.ID, func(e *ledger.Entry) { e.PlanID = p.ID }); err != nil {
 		t.Fatal(err)
 	}
 	r.step(0, herdr.StatusBlocked, 0)

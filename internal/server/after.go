@@ -167,11 +167,7 @@ func (s *Server) releaseQueued() {
 }
 
 func (s *Server) failQueued(id, why string) {
-	if _, _, err := s.ledger.Update(id, func(e *ledger.Entry) {
-		if e.Status == ledger.Waiting {
-			e.Status, e.Error = ledger.Failed, why
-		}
-	}); err != nil {
+	if _, _, err := s.ledger.FailQueued(id, why); err != nil {
 		s.logLedger(err)
 	}
 	if cur, ok := s.ledger.Get(id); ok && cur.Status == ledger.Failed {

@@ -116,7 +116,7 @@ func TestShepherdStartsOnSubmit(t *testing.T) {
 		t.Fatalf("planner = %d %s", code, body)
 	}
 	// The planner reports before the user submits: it is finished, and still told.
-	planner, _, _ = s.ledger.Update(planner.ID, func(e *ledger.Entry) { e.Status = ledger.Finished })
+	planner, _, _ = s.ledger.Fixture(planner.ID, func(e *ledger.Entry) { e.Status = ledger.Finished })
 	// Drafting: the coordinator owns the plan; another agent is refused,
 	// by name, for a member and for a planner alike.
 	for _, extra := range []string{``, `,"role":"planner"`} {
@@ -193,7 +193,7 @@ func TestShepherdStartsOnSubmit(t *testing.T) {
 	}
 
 	// The shepherd gone: the plan, and its notices, are the coordinator's again.
-	s.ledger.Update(shep.ID, func(e *ledger.Entry) { e.Status = ledger.Removed })
+	s.ledger.Fixture(shep.ID, func(e *ledger.Entry) { e.Status = ledger.Removed })
 	if to := s.noticeRef(member); to == nil || to.AgentID != "desk/w1:p1" {
 		t.Fatalf("after the shepherd = %+v", to)
 	}
@@ -419,7 +419,7 @@ func TestPlanCancel(t *testing.T) {
 	}
 	// a finishes: the plan stays partial, and nobody is pushed again.
 	now := time.Now()
-	s.ledger.Update(a.ID, func(e *ledger.Entry) { e.Status, e.FinishedAt, e.FinalReport = ledger.Finished, &now, "done" })
+	s.ledger.Fixture(a.ID, func(e *ledger.Entry) { e.Status, e.FinishedAt, e.FinalReport = ledger.Finished, &now, "done" })
 	s.evalPlans()
 	if q := getPlan(t, s, p.ID); q.Outcome != ledger.PlanPartial || len(pu.get()) != 1 {
 		t.Fatalf("after a finished: %s, pushes %+v", q.Outcome, pu.get())
@@ -475,7 +475,7 @@ func TestShepherdPublishesPlanPage(t *testing.T) {
 			t.Errorf("%s = %d %s", name, w.Code, w.Body)
 		}
 	}
-	s.ledger.Update(sh.ID, func(e *ledger.Entry) { e.Status = ledger.Finished })
+	s.ledger.Fixture(sh.ID, func(e *ledger.Entry) { e.Status = ledger.Finished })
 	if w := publish(agentHdr("w5:p1"), `{"id":"`+pg.Page.ID+`","kind":"md","body":"# late"}`); w.Code != 403 {
 		t.Fatalf("an ended shepherd = %d %s", w.Code, w.Body)
 	}

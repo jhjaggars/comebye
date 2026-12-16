@@ -484,7 +484,7 @@ func (s *Server) applyHandover(h handover, by string) handover {
 		to := ledger.Ref{AgentID: it.ToID, Name: it.To}
 		switch it.Kind {
 		case "handoff":
-			if _, _, err := s.ledger.Update(it.ID, func(e *ledger.Entry) { e.ReplyTo = &to }); err != nil {
+			if _, err := s.ledger.MoveReply(it.ID, to); err != nil {
 				s.logLedger(err)
 			}
 		case "plan":

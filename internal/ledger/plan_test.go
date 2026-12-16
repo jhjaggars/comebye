@@ -195,7 +195,7 @@ func TestPlanMovedSlices(t *testing.T) {
 		t.Fatalf("plan = %+v", q)
 	}
 	// It finishes there: the new plan is done and tells; the first reads done quietly.
-	s.Update(re.ID, func(e *Entry) { e.Status, e.FinishedAt = Removed, &fin })
+	s.Fixture(re.ID, func(e *Entry) { e.Status, e.FinishedAt = Removed, &fin })
 	got := s.EvalPlans(t0, nil)
 	if len(got) != 1 || got[0].ID != b.ID || got[0].Outcome != PlanDone {
 		t.Fatalf("settled = %+v", got)
@@ -228,7 +228,7 @@ func TestPlanCancelledMovedDone(t *testing.T) {
 	if q, _ := s.GetPlan(a.ID); q.Outcome != PlanPartial {
 		t.Fatalf("cancelled plan = %+v", q)
 	}
-	s.Update(re.ID, func(e *Entry) { e.Status, e.FinishedAt = Finished, &fin })
+	s.Fixture(re.ID, func(e *Entry) { e.Status, e.FinishedAt = Finished, &fin })
 	s.EvalPlans(t0, nil)
 	if q, _ := s.GetPlan(a.ID); q.Outcome != PlanDone || q.Cancelled == "" {
 		t.Fatalf("cancelled plan = %+v", q)
@@ -242,7 +242,7 @@ func TestPlanCancelledStaysPartial(t *testing.T) {
 	a, _ := s.AddPlan(Plan{Title: "x", Size: 1})
 	e, _ := s.Add(Entry{RepoName: "r", Branch: "b", Status: Running, PlanID: a.ID, CreatedAt: t0})
 	s.CancelPlan(a.ID, "me", t0)
-	s.Update(e.ID, func(e *Entry) { e.Status, e.FinishedAt = Finished, &t0 })
+	s.Fixture(e.ID, func(e *Entry) { e.Status, e.FinishedAt = Finished, &t0 })
 	s.EvalPlans(t0, nil)
 	if q, _ := s.GetPlan(a.ID); q.Outcome != PlanPartial {
 		t.Fatalf("plan = %+v", q)

@@ -103,7 +103,7 @@ func markSafe(t *testing.T, s *Server, r landedRepo) {
 
 func setAsk(t *testing.T, s *Server, a *ledger.Ask) {
 	t.Helper()
-	if _, _, err := s.ledger.Update(entryOf(t, s).ID, func(e *ledger.Entry) { e.Mark.Ask = a }); err != nil {
+	if _, _, err := s.ledger.Fixture(entryOf(t, s).ID, func(e *ledger.Entry) { e.Mark.Ask = a }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -269,7 +269,7 @@ func TestAutoRemoveGuardsKeepTheWorkerInTheReview(t *testing.T) {
 	}
 	t.Run("discard proposal", func(t *testing.T) {
 		s, r, e := autoFix(t)
-		s.ledger.Update(e.ID, func(x *ledger.Entry) { x.Mark.Discard = true })
+		s.ledger.Fixture(e.ID, func(x *ledger.Entry) { x.Mark.Discard = true })
 		stays(t, s, r, "discard")
 	})
 	t.Run("open to-do waiting on it", func(t *testing.T) {
@@ -295,8 +295,8 @@ func TestAutoRemoveGuardsKeepTheWorkerInTheReview(t *testing.T) {
 	})
 	t.Run("no worktree of its own", func(t *testing.T) {
 		s, r, e := autoFix(t)
-		s.ledger.Update(e.ID, func(x *ledger.Entry) { x.Worktree = "" })
-		s.ledger.Update(e.ID, func(x *ledger.Entry) { x.Mark.Worktree = "" })
+		s.ledger.Fixture(e.ID, func(x *ledger.Entry) { x.Worktree = "" })
+		s.ledger.Fixture(e.ID, func(x *ledger.Entry) { x.Mark.Worktree = "" })
 		stays(t, s, r, "no worktree")
 	})
 	t.Run("a mark withdrawn during the checks", func(t *testing.T) {

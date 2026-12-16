@@ -122,7 +122,7 @@ func TestMarks(t *testing.T) {
 	}
 	// A finished one goes back to finished.
 	t0 := time.Now()
-	s.Update(e.ID, func(e *Entry) { e.Status, e.FinishedAt = Finished, &t0 })
+	s.Fixture(e.ID, func(e *Entry) { e.Status, e.FinishedAt = Finished, &t0 })
 	s.SetMark(Mark{AgentID: "desk/w9:p1"})
 	s.ClearMark("desk/w9:p1")
 	if g, _ := s.Get(e.ID); g.Status != Finished {

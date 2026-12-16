@@ -185,7 +185,7 @@ func TestPlanMovedSliceReadsDone(t *testing.T) {
 		m.MovedTo.PlanTitle != "Ladder on kv1" || m.MovedTo.Host != "kv1" || m.MovedTo.Outcome != "pending" || v.Moved != 1 || v.Done != 1 || v.State != "partial" {
 		t.Fatalf("plan = %+v, moved member = %+v %+v", v, m, m.MovedTo)
 	}
-	s.ledger.Update(re.ID, func(e *ledger.Entry) { e.Status, e.FinishedAt = ledger.Removed, &fin })
+	s.ledger.Fixture(re.ID, func(e *ledger.Entry) { e.Status, e.FinishedAt = ledger.Removed, &fin })
 	s.evalPlans()
 	if v := show(); v.State != "done" || v.Phase != "done" || v.Done != 2 || v.Members[1].MovedTo.Outcome != "ok" {
 		t.Fatalf("plan = %+v", v)

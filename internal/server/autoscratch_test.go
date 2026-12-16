@@ -221,7 +221,7 @@ func TestGoneSessionsOwnGoneScratchIsSettledAndRemoved(t *testing.T) {
 		{Type: "resource", Kind: "pid", Name: "1518096", Text: "a herdr --session cb5live client I started for the live check. It is still running, and I can stop it if told to go ahead."},
 		{Type: "cleanup", Text: "throwaway files from the live check under `" + folder + "` (state, code, bin, logs). They are scratch only, and I can delete them if told to go ahead."},
 	}
-	if _, _, err := f.s.ledger.Update(f.e.ID, func(e *ledger.Entry) {
+	if _, _, err := f.s.ledger.Fixture(f.e.ID, func(e *ledger.Entry) {
 		e.Mark.Ask = &ledger.Ask{State: ledger.AskUnsafe, Reason: "see items", Items: items, At: e.Mark.At, Reasks: 12}
 	}); err != nil {
 		t.Fatal(err)
@@ -252,7 +252,7 @@ func TestGoneSessionsOwnGoneScratchIsSettledAndRemoved(t *testing.T) {
 	// A pid still running keeps such a session.
 	g := newGoneFix(t, true, "")
 	pidRunning(t, true)
-	if _, _, err := g.s.ledger.Update(g.e.ID, func(e *ledger.Entry) {
+	if _, _, err := g.s.ledger.Fixture(g.e.ID, func(e *ledger.Entry) {
 		e.Mark.Ask = &ledger.Ask{State: ledger.AskUnsafe, Reason: "see items", At: e.Mark.At,
 			Items: []ledger.AskItem{{Type: "resource", Kind: "pid", Name: "4242", Text: "a client I started"}}}
 	}); err != nil {

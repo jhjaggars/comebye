@@ -71,36 +71,57 @@ review lists what the hub removed for a day, with an **Undo**. A discard
 
 ## States
 
+<!-- generated from internal/ledger.Transitions: go test ./internal/ledger -run TestLifecycleDiagram -update -->
+
 ```mermaid
 stateDiagram-v2
     [*] --> waiting: handoff --after (plan step)
     [*] --> running: handoff
     [*] --> failed: worker did not start
     waiting --> running: earlier steps reported / release
-    waiting --> failed: an earlier step failed / cancel
-    running --> finished: comebye report (or idle after working)
-    finished --> running: more work (follow-up)
+    waiting --> failed: its worker did not start / an earlier step failed / cancel
+    running --> finished: comebye report / idle after working
+    finished --> running: more work (follow-up) / made a loop worker / a new handoff
     finished --> landing: comebye land (user OKed)
     landing --> landed: hub check (polled, or after the landing report): every commit in origin/main
-    landing --> finished: the worker said it was done or stopped, nothing running, commits still not in origin/main
-    landed --> running: more work (follow-up round)
-    finished --> ready_to_remove: mark / sweep
-    landed --> ready_to_remove: mark / sweep
+    landing --> finished: the worker said it was done or stopped, nothing running, commits still not in origin/main / the land prompt could not be sent
+    landing --> running: a new handoff
+    landed --> running: more work (follow-up round) / a new handoff
+    landed --> finished: a report after landing (a new round)
     running --> ready_to_remove: mark
-    ready_to_remove --> finished: unmark
+    finished --> ready_to_remove: mark / sweep
+    landing --> ready_to_remove: mark
+    landed --> ready_to_remove: mark / sweep
+    ready_to_remove --> running: unmark (never finished) / a new handoff
+    ready_to_remove --> finished: unmark / it reported again
+    ready_to_remove --> landing: unmark (was landing)
     ready_to_remove --> landed: unmark (had landed)
-    ready_to_remove --> removed: user confirms in the app
     finished --> archived: no progress for 7 days (3 for delivered kinds) / archived add
-    ready_to_remove --> archived: what is left still unsettled, or marked as delivered; at once when the re-asks run out
-    archived --> finished: archived restore / new commit / resumed / reported
-    archived --> running: its agent works again (a new round)
+    landed --> archived: no progress for 7 days / archived add
+    ready_to_remove --> archived: what is left still unsettled, or delivered; at once when the re-asks run out
+    archived --> finished: archived restore / new commit / resumed / it reported
+    archived --> landed: archived restore (had landed)
+    archived --> running: its agent works again (a new round) / a progress note / a new handoff
     archived --> ready_to_remove: the daily proof finds its work landed
-    removed --> [*]
+    ready_to_remove --> removed: user confirms in the app
+    running --> removed: removed
+    finished --> removed: removed (automatic removal: landed, 24 h Undo)
+    landing --> removed: removed
+    landed --> removed: removed (automatic removal: landed, 24 h Undo)
+    archived --> removed: the user removes it
     running --> lost: its host was removed or taken over by another machine
     landing --> lost: same
+    removed --> [*]
     failed --> [*]
     lost --> [*]
 ```
+
+<!-- end of generated diagram -->
+
+The diagram is drawn from the ledger's table of legal changes
+(`internal/ledger/transitions.go`): every change of status names its event,
+and a change the table does not list is logged. For one release it is still
+made; after that it is refused.
 
 `finished` is the **reported** state: the worker stopped and its final
 report was captured. The interview's "approved" step does not have a state

@@ -102,11 +102,7 @@ func (s *Server) setWait(e ledger.Entry, kind, note string) {
 	if e.WaitKind == kind && e.WaitNote == note {
 		return
 	}
-	if _, _, err := s.ledger.Update(e.ID, func(x *ledger.Entry) {
-		if x.Status == ledger.Waiting {
-			x.WaitKind, x.WaitNote = kind, note
-		}
-	}); err != nil {
+	if _, err := s.ledger.SetWait(e.ID, kind, note); err != nil {
 		s.logLedger(err)
 	}
 }

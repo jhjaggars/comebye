@@ -159,13 +159,13 @@ func TestLoopNudgeBackgroundTaskResets(t *testing.T) {
 func TestLoopNudgeStopsWhenTheHandoffIsOver(t *testing.T) {
 	for name, stop := range map[string]func(*loopRig){
 		"finished with a report": func(r *loopRig) {
-			r.s.ledger.Update(r.id, func(e *ledger.Entry) { e.Status, e.ReportSource = ledger.Finished, "explicit" })
+			r.s.ledger.Fixture(r.id, func(e *ledger.Entry) { e.Status, e.ReportSource = ledger.Finished, "explicit" })
 		},
 		"removed": func(r *loopRig) {
-			r.s.ledger.Update(r.id, func(e *ledger.Entry) { e.Status = ledger.Removed })
+			r.s.ledger.Fixture(r.id, func(e *ledger.Entry) { e.Status = ledger.Removed })
 		},
 		"landed": func(r *loopRig) {
-			r.s.ledger.Update(r.id, func(e *ledger.Entry) { e.Status = ledger.Landed })
+			r.s.ledger.Fixture(r.id, func(e *ledger.Entry) { e.Status = ledger.Landed })
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -186,7 +186,7 @@ func TestLoopNudgeStopsWhenTheHandoffIsOver(t *testing.T) {
 // that is the dead loop, so the clock runs on.
 func TestLoopNudgeRunsOnForAnImplicitFinish(t *testing.T) {
 	r := newLoopRig(t, "watch PR 118")
-	r.s.ledger.Update(r.id, func(e *ledger.Entry) { e.Status = ledger.Finished })
+	r.s.ledger.Fixture(r.id, func(e *ledger.Entry) { e.Status = ledger.Finished })
 	r.at(0, herdr.StatusIdle)
 	r.at(10, herdr.StatusIdle)
 	r.want(1, 0, "nudged though the ledger says finished")
@@ -263,7 +263,7 @@ func TestCleanLoop(t *testing.T) {
 func TestLoopPassDueIsSentOnce(t *testing.T) {
 	r := newLoopRig(t, "run a steward pass")
 	pass := autoT0
-	r.s.ledger.Update(r.id, func(e *ledger.Entry) { e.LoopEveryMinutes, e.LastPassAt = 60, &pass })
+	r.s.ledger.Fixture(r.id, func(e *ledger.Entry) { e.LoopEveryMinutes, e.LastPassAt = 60, &pass })
 	r.at(1, herdr.StatusIdle)
 	r.at(30, herdr.StatusIdle)
 	r.at(59.9, herdr.StatusIdle)
@@ -290,7 +290,7 @@ func TestLoopPassDueIsSentOnce(t *testing.T) {
 func TestLoopPassNotStackedOnABusyAgent(t *testing.T) {
 	r := newLoopRig(t, "run a steward pass")
 	pass := autoT0
-	r.s.ledger.Update(r.id, func(e *ledger.Entry) { e.LoopEveryMinutes, e.LastPassAt = 60, &pass })
+	r.s.ledger.Fixture(r.id, func(e *ledger.Entry) { e.LoopEveryMinutes, e.LastPassAt = 60, &pass })
 	r.at(10, herdr.StatusIdle)
 	r.at(60, herdr.StatusWorking) // already in a pass (it was prompted by hand)
 	r.at(65, herdr.StatusWorking)
@@ -298,7 +298,7 @@ func TestLoopPassNotStackedOnABusyAgent(t *testing.T) {
 	r.at(67, herdr.StatusIdle, herdr.BackgroundTask{Kind: "bash", Label: "gh pr checks --watch"})
 	r.want(0, 0, "working, blocked or with a task running: no pass")
 	end := autoT0.Add(68 * time.Minute)
-	r.s.ledger.Update(r.id, func(e *ledger.Entry) { e.LastPassAt = &end })
+	r.s.ledger.Fixture(r.id, func(e *ledger.Entry) { e.LastPassAt = &end })
 	r.at(68, herdr.StatusIdle)
 	r.at(127.9, herdr.StatusIdle)
 	r.want(0, 0, "the clock counts from the new pass end")
@@ -318,7 +318,7 @@ func TestLoopPassNotStackedOnABusyAgent(t *testing.T) {
 func TestLoopPassHeldWhileTyping(t *testing.T) {
 	r := newLoopRig(t, "run a steward pass")
 	pass := autoT0
-	r.s.ledger.Update(r.id, func(e *ledger.Entry) { e.LoopEveryMinutes, e.LastPassAt = 60, &pass })
+	r.s.ledger.Fixture(r.id, func(e *ledger.Entry) { e.LoopEveryMinutes, e.LastPassAt = 60, &pass })
 	r.at(1, herdr.StatusIdle)
 	r.typing = true
 	r.at(60, herdr.StatusIdle)
@@ -342,7 +342,7 @@ func TestLoopPassHeldWhileTyping(t *testing.T) {
 func TestLoopPassReachesAPiWorker(t *testing.T) {
 	r := newLoopRig(t, "run a steward pass")
 	r.harness = "pi"
-	r.s.ledger.Update(r.id, func(e *ledger.Entry) { e.LoopEveryMinutes = 1 })
+	r.s.ledger.Fixture(r.id, func(e *ledger.Entry) { e.LoopEveryMinutes = 1 })
 	r.at(0, herdr.StatusIdle) // no pass yet: the first counts from now
 	r.at(0.9, herdr.StatusIdle)
 	r.want(0, 0, "not due")
@@ -351,7 +351,7 @@ func TestLoopPassReachesAPiWorker(t *testing.T) {
 	r.at(1.2, herdr.StatusWorking) // pi works inside its turn
 	r.at(1.5, herdr.StatusWorking)
 	end := autoT0.Add(2 * time.Minute)
-	r.s.ledger.Update(r.id, func(e *ledger.Entry) { e.LastPassAt = &end })
+	r.s.ledger.Fixture(r.id, func(e *ledger.Entry) { e.LastPassAt = &end })
 	r.at(2, herdr.StatusIdle)
 	r.at(2.9, herdr.StatusIdle)
 	r.want(1, 0, "between passes")
@@ -362,7 +362,7 @@ func TestLoopPassReachesAPiWorker(t *testing.T) {
 func TestLoopPassStopsOnLoopClear(t *testing.T) {
 	r := newLoopRig(t, "run a steward pass")
 	pass := autoT0
-	r.s.ledger.Update(r.id, func(e *ledger.Entry) { e.LoopEveryMinutes, e.LastPassAt = 60, &pass })
+	r.s.ledger.Fixture(r.id, func(e *ledger.Entry) { e.LoopEveryMinutes, e.LastPassAt = 60, &pass })
 	r.at(60, herdr.StatusIdle)
 	r.want(1, 0, "the first pass")
 	if w := do(r.s, "POST", "/api/handoffs/"+r.id+"/loop", agentHdr("w1:p1"), `{"clear":true}`); w.Code != 200 {
@@ -377,7 +377,7 @@ func TestLoopPassStopsOnLoopClear(t *testing.T) {
 func TestLoopSetRoute(t *testing.T) {
 	r := newLoopRig(t, "")
 	pass := autoT0
-	r.s.ledger.Update(r.id, func(e *ledger.Entry) {
+	r.s.ledger.Fixture(r.id, func(e *ledger.Entry) {
 		e.Loop, e.Status, e.FinishedAt = "", ledger.Finished, &pass
 		e.Callback = &ledger.Callback{State: ledger.CallbackPending, At: pass}
 	})

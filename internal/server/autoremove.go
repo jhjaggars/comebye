@@ -325,7 +325,7 @@ func (s *Server) autoRemoveOne(ctx context.Context, it *removal) bool {
 	if workGone(it) {
 		rec.Kept = "" // there was no worktree left to keep
 	}
-	if _, _, err := s.ledger.Update(it.EntryID, func(e *ledger.Entry) { e.AutoRemoved = &rec }); err != nil {
+	if _, err := s.ledger.RecordRemoval(it.EntryID, rec); err != nil {
 		log.Printf("ledger: %v", err)
 	}
 	label := orDefault(it.Name, it.EntryID)
@@ -519,12 +519,7 @@ func (s *Server) handleUndoAutoRemove(w http.ResponseWriter, r *http.Request) {
 		note = "a new worker started on branch " + res.Branch + " in " + res.Worktree + "; the old conversation is not restored"
 		worktree, agentOut = res.Worktree, res.Agent
 	}
-	now := time.Now().UTC()
-	if _, _, err := s.ledger.Update(e.ID, func(x *ledger.Entry) {
-		if x.AutoRemoved != nil {
-			x.AutoRemoved.UndoneAt, x.AutoRemoved.UndoNote = &now, note
-		}
-	}); err != nil {
+	if _, err := s.ledger.UndoRemoval(e.ID, time.Now(), note); err != nil {
 		log.Printf("ledger: %v", err)
 	}
 	s.audit(r, ledger.AuditEvent{Action: "worker.auto_remove_undo", Host: e.Host, OK: true, Detail: e.AgentName + " (" + e.ID + "): " + note})

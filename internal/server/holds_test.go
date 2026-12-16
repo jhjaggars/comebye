@@ -130,13 +130,13 @@ func TestSweepHoldSet(t *testing.T) {
 			// reported, which today makes it an ordinary finished entry.
 			e, _ := f.s.ledger.ByAgent(id)
 			at := time.Now().Add(-time.Hour)
-			if _, _, err := f.s.ledger.Update(e.ID, func(x *ledger.Entry) {
+			if _, _, err := f.s.ledger.Fixture(e.ID, func(x *ledger.Entry) {
 				x.Loop, x.LoopEveryMinutes = "watch PR 7", 60
 				x.ReportSource, x.FinalReport, x.ReportAt = "explicit", "pass done", &at
 			}); err != nil {
 				t.Fatal(err)
 			}
-			return func() { f.s.ledger.Update(e.ID, func(x *ledger.Entry) { x.Loop, x.LoopEveryMinutes = "", 0 }) }
+			return func() { f.s.ledger.Fixture(e.ID, func(x *ledger.Entry) { x.Loop, x.LoopEveryMinutes = "", 0 }) }
 		}, "held: a hub loop"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

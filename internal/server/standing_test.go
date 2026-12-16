@@ -17,7 +17,7 @@ func TestSweepHeldByStanding(t *testing.T) {
 	id := f.ids["merged"]
 	e, _ := f.s.ledger.ByAgent(id)
 	at := time.Now().Add(-time.Hour)
-	if _, _, err := f.s.ledger.Update(e.ID, func(x *ledger.Entry) {
+	if _, _, err := f.s.ledger.Fixture(e.ID, func(x *ledger.Entry) {
 		x.ReportSource, x.FinalReport, x.ReportAt = "explicit", "standing by", &at
 	}); err != nil {
 		t.Fatal(err)
@@ -126,11 +126,11 @@ func TestParkBlockStanding(t *testing.T) {
 	if why := s.parkBlock(context.Background(), a, 24*time.Hour, now, holdOpts{}); !strings.Contains(why, "held: standing (watches the PRs)") {
 		t.Fatalf("standing: %q", why)
 	}
-	s.ledger.Update(e.ID, func(x *ledger.Entry) { x.Standing, x.Loop = "", "watch PR 7" })
+	s.ledger.Fixture(e.ID, func(x *ledger.Entry) { x.Standing, x.Loop = "", "watch PR 7" })
 	if why := s.parkBlock(context.Background(), a, 24*time.Hour, now, holdOpts{}); !strings.Contains(why, "held: a hub loop") {
 		t.Fatalf("loop: %q", why)
 	}
-	s.ledger.Update(e.ID, func(x *ledger.Entry) { x.Loop = "" })
+	s.ledger.Fixture(e.ID, func(x *ledger.Entry) { x.Loop = "" })
 	if why := s.parkBlock(context.Background(), a, 24*time.Hour, now, holdOpts{}); why != "" {
 		t.Fatalf("cleared, still blocked: %s", why)
 	}

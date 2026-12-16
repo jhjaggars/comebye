@@ -111,7 +111,7 @@ func TestAfterFailedStepSkipsAndPlanIsPartial(t *testing.T) {
 	p := newPlanOn(t, s, `{"title":"Two","size":2}`)
 	first, _ := s.ledger.Add(ledger.Entry{Host: "kube", RepoName: "proj", Branch: "research/x", AgentID: "kube/wR:p1", Status: ledger.Running, PlanID: p.ID})
 	_, q := queue(t, s, p.ID, "feat/x", `"`+first.ID+`"`)
-	s.ledger.Update(first.ID, func(e *ledger.Entry) { e.Status = ledger.Removed }) // removed unfinished
+	s.ledger.Fixture(first.ID, func(e *ledger.Entry) { e.Status = ledger.Removed }) // removed unfinished
 	s.observeLedger(nil)
 	g, _ := s.ledger.Get(q.ID)
 	if g.Status != ledger.Failed || !strings.Contains(g.Error, "skipped") || len(peer.saw("POST /api/worker")) != 0 {

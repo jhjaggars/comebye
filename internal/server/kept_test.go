@@ -32,7 +32,7 @@ func TestSweepHonoursKeep(t *testing.T) {
 	id := f.ids["merged"]
 	e, _ := f.s.ledger.ByAgent(id)
 	fin := time.Now().Add(-time.Hour)
-	f.s.ledger.Update(e.ID, func(x *ledger.Entry) {
+	f.s.ledger.Fixture(e.ID, func(x *ledger.Entry) {
 		x.FinishedAt, x.FinalReport, x.ReportSource, x.ReportAt = &fin, "done", "explicit", &fin
 	})
 	if cl, why := classOf(sweepOf(t, f.s, `{}`), id); cl != SweepReady {
@@ -102,7 +102,7 @@ func TestSweepSkipsAKeptAdHocAgent(t *testing.T) {
 // The auto clean-up does not mark a kept landed entry.
 func TestAutoCleanupHonoursKeep(t *testing.T) {
 	s, _, e := landedGreen(t)
-	if _, _, err := s.ledger.Update(e.ID, func(x *ledger.Entry) { x.Kept = &ledger.Kept{By: "the user", At: time.Now()} }); err != nil {
+	if _, _, err := s.ledger.Fixture(e.ID, func(x *ledger.Entry) { x.Kept = &ledger.Kept{By: "the user", At: time.Now()} }); err != nil {
 		t.Fatal(err)
 	}
 	e, _ = s.ledger.Get(e.ID)
@@ -128,7 +128,7 @@ func TestArchiveHonoursKeep(t *testing.T) {
 	git(t, r.repo, "merge", "-q", "--no-edit", "feat/landed")
 	git(t, r.repo, "update-ref", "refs/remotes/origin/main", "main")
 	git(t, r.repo, "update-ref", "refs/remotes/origin/feat/landed", "feat/landed")
-	r.s.ledger.Update(e.ID, func(x *ledger.Entry) { x.Kept = &ledger.Kept{By: "the user", At: time.Now()} })
+	r.s.ledger.Fixture(e.ID, func(x *ledger.Entry) { x.Kept = &ledger.Kept{By: "the user", At: time.Now()} })
 	r.s.ledger.UpdateArchive(e.ID, func(a *ledger.Archival) { a.CheckedAt = nil })
 	r.s.archiveRecheckAll(context.Background(), time.Now())
 	if g, _ := r.s.ledger.Get(e.ID); g.Status != ledger.Archived || g.Mark != nil {

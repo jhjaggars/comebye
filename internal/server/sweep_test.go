@@ -246,7 +246,7 @@ func TestSweepNeverSweepsACoordinatorOrItself(t *testing.T) {
 func TestSweepIdleRunningWorker(t *testing.T) {
 	f := newSweepFix(t)
 	e, _ := f.s.ledger.ByAgent(f.ids["merged"])
-	f.s.ledger.Update(e.ID, func(e *ledger.Entry) { e.Status = ledger.Running })
+	f.s.ledger.Fixture(e.ID, func(e *ledger.Entry) { e.Status = ledger.Running })
 	agents := f.s.fleet.Agents()
 	// Just seen idle: not yet.
 	if cands, _ := f.s.sweepCandidates(agents, defaultSweepIdle, "", time.Now()); hasCand(cands, f.ids["merged"]) {
@@ -396,7 +396,7 @@ func TestSweepAdHocGoneAndMarkingGroups(t *testing.T) {
 	// A research worker that reported, with a local commit.
 	rw := f.ids["pushed"]
 	e, _ := f.s.ledger.ByAgent(rw)
-	f.s.ledger.Update(e.ID, func(e *ledger.Entry) { e.Branch = "pushed"; e.Purpose = "research"; e.FinalReport = "done" })
+	f.s.ledger.Fixture(e.ID, func(e *ledger.Entry) { e.Branch = "pushed"; e.Purpose = "research"; e.FinalReport = "done" })
 	// A worker on a host the hub does not know.
 	if _, err := f.s.ledger.Add(ledger.Entry{Host: "arch1", Repo: "/r", RepoName: "r", Branch: "smoke/x", AgentID: "arch1/w1:p1", AgentName: "smoke", Worktree: "/w/smoke", Status: ledger.Finished}); err != nil {
 		t.Fatal(err)
@@ -436,7 +436,7 @@ func TestSweepMarksDeliveredOnlyWhenAsked(t *testing.T) {
 	f := newSweepFix(t)
 	id := f.ids["pushed"]
 	e, _ := f.s.ledger.ByAgent(id)
-	f.s.ledger.Update(e.ID, func(e *ledger.Entry) { e.Purpose = "research"; e.FinalReport = "findings" })
+	f.s.ledger.Fixture(e.ID, func(e *ledger.Entry) { e.Purpose = "research"; e.FinalReport = "findings" })
 	r := sweepOf(t, f.s, `{"dry_run":true,"mark_delivered":true}`)
 	if len(r.Delivered) != 1 || r.Delivered[0].ID != id || r.Delivered[0].Marked || !strings.Contains(r.Delivered[0].Reason, "work delivered in the report") {
 		t.Fatalf("delivered = %+v", r.Delivered)
@@ -566,7 +566,7 @@ func TestSweepSkipsALoopWorkerBetweenPasses(t *testing.T) {
 	f := newSweepFix(t)
 	e, _ := f.s.ledger.ByAgent(f.ids["merged"])
 	pass := time.Now().Add(-3 * time.Hour)
-	f.s.ledger.Update(e.ID, func(e *ledger.Entry) {
+	f.s.ledger.Fixture(e.ID, func(e *ledger.Entry) {
 		e.Status, e.Loop, e.LoopEveryMinutes, e.LastPassAt, e.FinishedAt = ledger.Running, "steward pass", 60, &pass, nil
 	})
 	reasonOf := func(now time.Time) (bool, string) {
@@ -581,12 +581,12 @@ func TestSweepSkipsALoopWorkerBetweenPasses(t *testing.T) {
 	if cand, why := reasonOf(time.Now().Add(2 * defaultSweepIdle)); cand || !strings.Contains(why, "between passes (every 1h)") {
 		t.Fatalf("running between passes: candidate=%v reason=%q", cand, why)
 	}
-	f.s.ledger.Update(e.ID, func(e *ledger.Entry) { e.Status, e.FinishedAt = ledger.Finished, &pass })
+	f.s.ledger.Fixture(e.ID, func(e *ledger.Entry) { e.Status, e.FinishedAt = ledger.Finished, &pass })
 	if cand, why := reasonOf(time.Now()); cand || !strings.Contains(why, "between passes") {
 		t.Fatalf("finished by a pass end: candidate=%v reason=%q", cand, why)
 	}
 	// Its own report finishes it: swept as usual.
-	f.s.ledger.Update(e.ID, func(e *ledger.Entry) { e.ReportSource = "explicit" })
+	f.s.ledger.Fixture(e.ID, func(e *ledger.Entry) { e.ReportSource = "explicit" })
 	if cand, _ := reasonOf(time.Now()); !cand {
 		t.Fatal("a loop worker that reported was not a candidate")
 	}

@@ -69,15 +69,17 @@ func (s *Store) Unmarks() []Unmark {
 // clearEntryMarkLocked returns a marked entry to the status it had (see
 // ClearMark).
 func clearEntryMarkLocked(e *Entry) {
-	e.Mark = nil
-	e.Status = Running
+	to := Running
 	if e.FinishedAt != nil {
-		e.Status = Finished
+		to = Finished
 	}
 	if e.MarkedFrom == Landed || (e.MarkedFrom == Landing && e.Approval != nil) {
-		e.Status = e.MarkedFrom
+		to = e.MarkedFrom
 	}
-	e.MarkedFrom = ""
+	if !setStatus(e, EvUnmark, to) {
+		return
+	}
+	e.Mark, e.MarkedFrom = nil, ""
 }
 
 func (s *Store) dropMarksLocked(agentID string) {

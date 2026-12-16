@@ -14,7 +14,7 @@ import (
 // never answered (the hub's proof alone decides), with no leftover to settle.
 func (f *goneFix) answeredNothing(t *testing.T) {
 	t.Helper()
-	if _, _, err := f.s.ledger.Update(f.e.ID, func(e *ledger.Entry) {
+	if _, _, err := f.s.ledger.Fixture(f.e.ID, func(e *ledger.Entry) {
 		e.Mark.Ask = &ledger.Ask{State: ledger.AskNoAnswer, Reason: "the agent was gone"}
 	}); err != nil {
 		t.Fatal(err)

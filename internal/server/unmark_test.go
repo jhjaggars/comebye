@@ -236,7 +236,7 @@ func TestUnmarkWorkerEntry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.ledger.Update(e.ID, func(e *ledger.Entry) { e.FinishedAt = &now; e.Status = ledger.Finished }); err != nil {
+	if _, _, err := s.ledger.Fixture(e.ID, func(e *ledger.Entry) { e.FinishedAt = &now; e.Status = ledger.Finished }); err != nil {
 		t.Fatal(err)
 	}
 	markAt := now.Add(-time.Minute)

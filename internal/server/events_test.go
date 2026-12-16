@@ -33,7 +33,7 @@ func landedFor(t *testing.T, s *Server, coord herdr.AgentInfo, ci *ledger.CI, aw
 	// makes the entry landed. Without it the requester is not in the fleet, so
 	// nothing is sent until the test's own deliverAll.
 	e := cbFinished(t, s, &ledger.Ref{AgentID: "desk/w1:p1", Name: "coordinator"})
-	if _, _, err := s.ledger.Update(e.ID, func(x *ledger.Entry) {
+	if _, _, err := s.ledger.Fixture(e.ID, func(x *ledger.Entry) {
 		x.Status = ledger.Landed
 		x.AwaitLandReport = awaitReport
 		x.LandCheck = &ledger.LandCheck{OK: true, State: ledger.LandLanded, Base: "origin/main", CI: ci, At: time.Now()}
@@ -112,7 +112,7 @@ func TestJudgementNoticesStayMessages(t *testing.T) {
 	t.Run("landing failed", func(t *testing.T) {
 		s, fh, coord := eventsServer(t)
 		e := cbFinished(t, s, &ledger.Ref{AgentID: "desk/w1:p1", Name: "coordinator"})
-		if _, _, err := s.ledger.Update(e.ID, func(x *ledger.Entry) {
+		if _, _, err := s.ledger.Fixture(e.ID, func(x *ledger.Entry) {
 			x.LandCheck = &ledger.LandCheck{State: ledger.LandFailed, Reason: "conflict", At: time.Now().Add(time.Minute)}
 		}); err != nil {
 			t.Fatal(err)

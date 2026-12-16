@@ -161,7 +161,7 @@ func (s *Server) sweepCleanOne(ctx context.Context, it *removal, now time.Time) 
 	if workGone(it) {
 		rec.Kept = "" // there was no worktree left to keep
 	}
-	if _, _, err := s.ledger.Update(it.EntryID, func(e *ledger.Entry) { e.AutoRemoved = &rec }); err != nil {
+	if _, err := s.ledger.RecordRemoval(it.EntryID, rec); err != nil {
 		log.Printf("ledger: %v", err)
 	}
 	detail := fmt.Sprintf("%s (%s, branch %s at %s): %s; %s", label, it.EntryID, it.Branch, tip, sweepCleanReason, how)

@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
-	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/state"
 )
 
@@ -162,15 +161,7 @@ func (s *Server) handleSwitchModel(w http.ResponseWriter, r *http.Request) {
 		if json.Unmarshal(data, &res) == nil && res.Agent.PaneID != "" {
 			id := state.QualifiedID(host, res.Agent.PaneID)
 			if e, ok := s.ledger.ByAgent(id); ok {
-				_, _, uerr := s.ledger.Update(e.ID, func(e *ledger.Entry) {
-					if m := strings.TrimSpace(b.Model); m != "" {
-						e.Model = m
-					}
-					if t := strings.TrimSpace(b.Thinking); t != "" {
-						e.Thinking = t
-					}
-				})
-				if uerr != nil {
+				if _, uerr := s.ledger.SwitchModel(e.ID, b.Model, b.Thinking); uerr != nil {
 					log.Printf("ledger: %v", uerr)
 				}
 			}

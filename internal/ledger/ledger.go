@@ -20,7 +20,8 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 )
 
-// Status is a ledger entry's state (docs/lifecycle.md):
+// Status is a ledger entry's state (docs/lifecycle.md). The legal changes
+// are the table in transitions.go; every change goes through setStatus.
 //
 //	running -> finished (the worker reported, or went idle after
 //	working; its final report is captured) -> landing (the user OKed
@@ -701,8 +702,11 @@ func Open(path string) (*Store, error) {
 }
 
 // save writes the ledger atomically (temp file, fsync, rename), mode 0600.
-// Callers hold mu.
+// Callers hold mu. A store with no path (a test's) is kept in memory.
 func (s *Store) save() error {
+	if s.path == "" {
+		return nil
+	}
 	b, err := json.MarshalIndent(&s.data, "", "  ")
 	if err != nil {
 		return err
@@ -863,7 +867,7 @@ func (s *Store) NotePark(agentID string, ev ParkEvent, to *Where) (bool, error) 
 		}
 	}
 	if ev.Event == "resumed" && e.Status == Archived && e.Archive != nil && ev.At.After(e.Archive.At) {
-		unarchiveLocked(e, "", "", "its agent was resumed", ev.At.UTC())
+		unarchiveLocked(e, EvUnarchive, "", "", "its agent was resumed", ev.At.UTC())
 	}
 	return true, s.save()
 }
@@ -913,25 +917,16 @@ func (s *Store) Add(e Entry) (Entry, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e.ID = newID()
+	to := e.Status
+	e.Status = ""
+	if !setStatus(&e, EvCreate, to) {
+		return Entry{}, ErrIllegal
+	}
 	if e.CreatedAt.IsZero() {
 		e.CreatedAt = time.Now().UTC()
 	}
 	s.data.Entries = append(s.data.Entries, &e)
 	return copyEntry(&e), s.save()
-}
-
-// Update applies fn to the entry with id and saves. It reports false when
-// there is no such entry.
-func (s *Store) Update(id string, fn func(*Entry)) (Entry, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, e := range s.data.Entries {
-		if e.ID == id {
-			fn(e)
-			return copyEntry(e), true, s.save()
-		}
-	}
-	return Entry{}, false, nil
 }
 
 // active reports whether an entry still has a session to track.
@@ -1006,7 +1001,10 @@ func (s *Store) SetLoop(id, text string, every time.Duration) (Entry, error) {
 			e.LoopEveryMinutes = int(every / time.Minute)
 			if e.Status == Finished && e.ReportSource != "explicit" {
 				at := e.FinishedAt
-				e.Status, e.FinishedAt, e.SawWorking = Running, nil, false
+				if !setStatus(e, EvLoop, Running) {
+					return copyEntry(e), ErrIllegal
+				}
+				e.FinishedAt, e.SawWorking = nil, false
 				if e.LastPassAt == nil {
 					e.LastPassAt = at
 				}
@@ -1111,7 +1109,10 @@ func (s *Store) LoseInstance(host, instance, why string) ([]Entry, error) {
 		if e.Host != host || e.HostInstance != instance || (e.Status != Running && e.Status != Landing) {
 			continue
 		}
-		e.Status, e.Error, e.LostAt = Lost, why, &now
+		if !setStatus(e, EvLose, Lost) {
+			continue
+		}
+		e.Error, e.LostAt = why, &now
 		e.Callback = nil
 		out = append(out, copyEntry(e))
 	}
@@ -1166,16 +1167,24 @@ func (s *Store) SetMark(m Mark) (*Entry, error) {
 	}
 	m = *copyMark(&m)
 	if e := s.byAgent(m.AgentID); e != nil {
-		if e.Status == Archived {
+		from := e.Status
+		if !setStatus(e, EvMark, ReadyToRemove) {
+			return nil, ErrIllegal
+		}
+		if from == Archived {
 			// Proposing the removal of archived work: it leaves the archive
 			// for the review, and unmarking returns it to what it was before.
-			unarchiveLocked(e, "", m.By, "marked: "+Truncate(m.Reason, 200), m.At)
+			from = unarchiveTarget(e)
+			if from == Finished && e.FinishedAt == nil {
+				t := m.At
+				e.FinishedAt = &t
+			}
+			leaveArchiveLocked(e, m.By, "marked: "+Truncate(m.Reason, 200), m.At)
 		}
-		if e.Status != ReadyToRemove {
-			e.MarkedFrom = e.Status
+		if from != ReadyToRemove {
+			e.MarkedFrom = from
 		}
 		e.Mark, e.Unmarked, e.Kept = &m, nil, nil
-		e.Status = ReadyToRemove
 		c := copyEntry(e)
 		return &c, s.save()
 	}
@@ -1318,7 +1327,10 @@ func (s *Store) Removed(agentID string, removal json.RawMessage, now time.Time) 
 	var out *Entry
 	if e := s.byAgent(agentID); e != nil {
 		t := now.UTC()
-		e.Status, e.RemovedAt, e.Removal = Removed, &t, removal
+		if !setStatus(e, EvRemove, Removed) {
+			return nil, ErrIllegal
+		}
+		e.RemovedAt, e.Removal = &t, removal
 		c := copyEntry(e)
 		out = &c
 	}
@@ -1368,7 +1380,7 @@ func (s *Store) Observe(agents []herdr.AgentInfo, now time.Time) []Entry {
 			// its own agent counts (a pane id can be reused once it closed).
 			if a.Status == herdr.StatusWorking && (e.AgentName == "" || a.Name == e.AgentName) &&
 				(e.HostInstance == "" || a.Instance == "" || a.Instance == e.HostInstance) {
-				unarchiveLocked(e, Running, "", "its agent is working again", now.UTC())
+				unarchiveLocked(e, EvWork, Running, "", "its agent is working again", now.UTC())
 				e.FinishedAt, e.SawWorking, e.Callback = nil, true, nil
 				if e.ReportSource != "explicit" {
 					e.FinalReport, e.ReportTries, e.ReportAt = "", 0, nil
@@ -1385,7 +1397,8 @@ func (s *Store) Observe(agents []herdr.AgentInfo, now time.Time) []Entry {
 			// the entry's. An unfinished entry is lost; a reported one stays.
 			if e.Status == Running || e.Status == Landing {
 				t := now.UTC()
-				e.Status, e.LostAt, e.Callback = Lost, &t, nil
+				setStatus(e, EvLose, Lost)
+				e.LostAt, e.Callback = &t, nil
 				e.Error = "its host " + e.Host + " was replaced by another machine (instance " + a.Instance + ")"
 				changed = true
 			}
@@ -1440,8 +1453,8 @@ func (s *Store) Observe(agents []herdr.AgentInfo, now time.Time) []Entry {
 				if e.ReportSource != "explicit" {
 					e.FinalReport, e.ReportTries, e.ReportAt = "", 0, nil
 				}
-				e.Status, e.FinishedAt = Running, nil
-				e.Callback = nil
+				setStatus(e, EvWork, Running)
+				e.FinishedAt, e.Callback = nil, nil
 				changed = true
 			}
 		case herdr.StatusIdle, herdr.StatusDone:
@@ -1458,7 +1471,8 @@ func (s *Store) Observe(agents []herdr.AgentInfo, now time.Time) []Entry {
 				capture = append(capture, copyEntry(e))
 			} else if e.Status == Running && e.SawWorking {
 				t := now.UTC()
-				e.Status, e.FinishedAt, e.SawWorking, e.ReportTries = Finished, &t, false, 0
+				setStatus(e, EvIdle, Finished)
+				e.FinishedAt, e.SawWorking, e.ReportTries = &t, false, 0
 				if e.FinalReport != "" {
 					// Finished again without a new report: the report on file
 					// is an earlier round's, and this turn's last reply is
@@ -1651,7 +1665,7 @@ func (s *Store) Report(agentID, text string, now time.Time) (Entry, bool, error)
 	}
 	if e.Status == Archived {
 		// An archived worker that reports is at work again: a new round.
-		unarchiveLocked(e, Finished, "", "it reported", now.UTC())
+		unarchiveLocked(e, EvReport, Finished, "", "it reported", now.UTC())
 	}
 	// A marked worker (or one that landed) that sends the very same text
 	// again has told the requester nothing new: the mark no longer holds,
@@ -1664,7 +1678,14 @@ func (s *Store) Report(agentID, text string, now time.Time) (Entry, bool, error)
 	if e.Status == ReadyToRemove {
 		// A marked worker that reports again is at work again: the mark
 		// no longer holds, and this is a new round's report.
-		e.Mark, e.MarkedFrom, e.Status = nil, "", Finished
+		setStatus(e, EvReport, Finished)
+		e.Mark, e.MarkedFrom = nil, ""
+		if e.FinishedAt == nil {
+			// Marked while landing: the same report again still finishes
+			// it, as of now.
+			t := now.UTC()
+			e.FinishedAt = &t
+		}
 	}
 	t := now.UTC()
 	if e.Status == Landing {
@@ -1702,7 +1723,7 @@ func (s *Store) Report(agentID, text string, now time.Time) (Entry, bool, error)
 			freshReport(e, t)
 			return copyEntry(e), true, s.save()
 		}
-		e.Status = Finished // a report after landing is a new round's
+		setStatus(e, EvReport, Finished) // a report after landing is a new round's
 	}
 	if again {
 		// The same report again: nothing new to tell the requester.
@@ -1725,7 +1746,8 @@ func (s *Store) Report(agentID, text string, now time.Time) (Entry, bool, error)
 		return copyEntry(e), true, s.save()
 	}
 	e.ReportSeq++
-	e.Status, e.FinishedAt = Finished, &t
+	setStatus(e, EvReport, Finished)
+	e.FinishedAt = &t
 	queueNotice(e, t)
 	e.FinalReport, e.ReportSource, e.ReportTries = TruncateReport(text, MaxReport), "explicit", 0
 	freshReport(e, t)
@@ -1747,7 +1769,7 @@ func (s *Store) Note(agentID, text, phase string, now time.Time) (Entry, bool, e
 	}
 	if e.Status == Archived {
 		// A progress note is work: it comes back to the board.
-		unarchiveLocked(e, Running, "", "it sent a progress note", now.UTC())
+		unarchiveLocked(e, EvNote, Running, "", "it sent a progress note", now.UTC())
 		e.FinishedAt = nil
 	}
 	e.Progress = &Progress{Text: Truncate(strings.TrimSpace(text), MaxProgress), Phase: phase, At: now.UTC()}
@@ -1816,7 +1838,10 @@ func (s *Store) StartLanding(agentID string, a Approval) (Entry, bool, error) {
 	} else {
 		a.Queued, a.QueueSeq, a.TurnAt = true, s.nextSeq(), nil
 	}
-	e.Status, e.Approval, e.FinishedAt = Landing, &a, nil
+	if !setStatus(e, EvLand, Landing) {
+		return copyEntry(e), false, ErrIllegal
+	}
+	e.Approval, e.FinishedAt = &a, nil
 	s.grantLocked(a.Base, e, a.At)
 	e.SawWorking, e.AwaitIdle = false, false
 	e.LandCheck, e.Progress, e.AwaitLandReport = nil, nil, false
@@ -1832,7 +1857,10 @@ func (s *Store) CancelLanding(agentID string) (bool, error) {
 	if e == nil || e.Status != Landing || e.FinishedAt != nil || e.SawWorking || e.Approval == nil || e.Approval.ReportedAt == nil {
 		return false, nil
 	}
-	e.Status, e.FinishedAt = Finished, e.Approval.ReportedAt
+	if !setStatus(e, EvCancelLanding, Finished) {
+		return false, ErrIllegal
+	}
+	e.FinishedAt = e.Approval.ReportedAt
 	e.Approval = nil
 	return true, s.save()
 }
@@ -1885,11 +1913,12 @@ func (s *Store) SetLandCheck(id string, sig *time.Time, c LandCheck) (bool, erro
 		switch {
 		case c.OK:
 			c.State = LandLanded
-			e.Status, e.Progress = Landed, nil
+			setStatus(e, EvLandCheck, Landed)
+			e.Progress = nil
 			e.AwaitLandReport = e.FinishedAt == nil
 		case c.StateOf() == LandFailed:
 			c.State = LandFailed
-			e.Status = Finished
+			setStatus(e, EvLandCheck, Finished)
 			if e.FinishedAt == nil {
 				// stopped without ever reporting: the failure is as of now
 				t := c.At

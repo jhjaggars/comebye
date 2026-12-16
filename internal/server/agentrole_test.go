@@ -558,7 +558,7 @@ func TestIdempotentHandoff(t *testing.T) {
 		t.Fatalf("second = %d %s (starts %d)", w.Code, w.Body, starts())
 	}
 	// Finished counts as well.
-	s.ledger.Update(r1.Entry.ID, func(e *ledger.Entry) { e.Status = ledger.Finished })
+	s.ledger.Fixture(r1.Entry.ID, func(e *ledger.Entry) { e.Status = ledger.Finished })
 	if w := do(s, "POST", "/api/handoffs", agentHdr("w1:p1"), body); !strings.Contains(w.Body.String(), `"existing":true`) || starts() != 1 {
 		t.Fatalf("finished = %s", w.Body)
 	}
@@ -603,7 +603,7 @@ func TestIdempotentHandoff(t *testing.T) {
 	}
 
 	// Removed (or failed) entries do not count: a new handoff starts.
-	s.ledger.Update(r1.Entry.ID, func(e *ledger.Entry) { e.Status = ledger.Removed })
+	s.ledger.Fixture(r1.Entry.ID, func(e *ledger.Entry) { e.Status = ledger.Removed })
 	fh.set(func(f *fakeLaunchHerdr) { f.agents = f.agents[:1] })
 	waitAgents(t, m, 1)
 	w = do(s, "POST", "/api/handoffs", agentHdr("w1:p1"), body)

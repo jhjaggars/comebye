@@ -640,7 +640,9 @@ func (s *Server) doHandoff(ctx context.Context, b handoffBody, from string, repl
 	if hasPrev && s.agentPresent(ctx, prev) {
 		if b.Plan != "" && prev.PlanID != b.Plan {
 			// The worker already exists: it joins the plan.
-			prev, _, _ = s.ledger.Update(prev.ID, func(e *ledger.Entry) { e.PlanID = b.Plan })
+			if joined, err := s.ledger.JoinPlan(prev.ID, b.Plan); err == nil {
+				prev = joined
+			}
 		}
 		ans := map[string]any{"entry": prev, "existing": true}
 		if ig := ignoredOptions(prev, b); len(ig) > 0 {
@@ -688,13 +690,11 @@ func (s *Server) doHandoff(ctx context.Context, b handoffBody, from string, repl
 	if hasPrev {
 		// The earlier worker's agent is gone: the new one takes over its
 		// entry (and its worktree, which startWorker reopened).
-		entry, _, err := s.ledger.Update(prev.ID, func(e *ledger.Entry) {
-			if e.Status == ledger.Archived {
-				e.Archive = nil // new work on archived work: a new round
-				e.ArchiveHistory = append(e.ArchiveHistory, ledger.ArchiveEvent{Event: "unarchived", At: time.Now().UTC(), Why: "a new handoff took it over"})
-			}
-			e.Status, e.Error = ledger.Running, res.PromptError
-			e.HostInstance, e.LostAt = s.hostInstance(e.Host), nil
+		// The ledger starts the new round (out of the archive, no report,
+		// no mark); the new worker's own fields are set here.
+		entry, err := s.ledger.Restart(prev.ID, func(e *ledger.Entry) {
+			e.Error = res.PromptError
+			e.HostInstance = s.hostInstance(e.Host)
 			e.AgentID, e.PaneID, e.AgentName, e.Kind = res.Agent.ID, res.Agent.PaneID, res.Agent.Name, res.Agent.Agent
 			e.WorkspaceID, e.Worktree, e.Reused = res.WorkspaceID, res.Worktree, true
 			applyRequest(e, b, true)
@@ -705,10 +705,7 @@ func (s *Server) doHandoff(ctx context.Context, b handoffBody, from string, repl
 				e.PreviousBranches = append(e.PreviousBranches, e.Branch)
 				e.Branch = res.Branch
 			}
-			e.From, e.ReplyTo, e.Callback = from, reply, nil
-			e.SawWorking, e.FinishedAt, e.FinalReport, e.ReportTries, e.Mark = false, nil, "", 0, nil
-			e.ReportSource, e.AwaitIdle, e.ReportAt = "", false, nil
-			e.LastPassReport, e.LastPassReportAt, e.PassCaptureAt, e.PassTries = "", nil, nil, 0
+			e.From, e.ReplyTo = from, reply
 		})
 		if err != nil {
 			return http.StatusInternalServerError, map[string]any{"code": "ledger_error", "message": "the worker started, but the ledger could not be saved: " + err.Error(), "worker": res}
@@ -724,9 +721,7 @@ func (s *Server) doHandoff(ctx context.Context, b handoffBody, from string, repl
 		if queued == nil {
 			return s.ledger.Add(e)
 		}
-		e.ID, e.CreatedAt, e.After = queued.ID, queued.CreatedAt, queued.After
-		got, _, err := s.ledger.Update(queued.ID, func(x *ledger.Entry) { *x = e })
-		return got, err
+		return s.ledger.StartQueued(queued.ID, e)
 	}
 	e := ledger.Entry{
 		Host: b.Host, Repo: filepath.Clean(b.Repo), RepoName: repoName, Branch: branch, Base: strings.TrimSpace(b.Base),

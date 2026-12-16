@@ -116,7 +116,7 @@ func TestCallbackFallbackAndExpiry(t *testing.T) {
 	}
 
 	age := func(d time.Duration) {
-		s.ledger.Update(e.ID, func(en *ledger.Entry) { en.Callback.At = en.Callback.At.Add(-d) })
+		s.ledger.Fixture(e.ID, func(en *ledger.Entry) { en.Callback.At = en.Callback.At.Add(-d) })
 	}
 	age(callbackFallback + time.Minute)
 	s.deliverCallbacks([]herdr.AgentInfo{coord})
@@ -128,7 +128,7 @@ func TestCallbackFallbackAndExpiry(t *testing.T) {
 
 	// Past the TTL a waiting callback expires instead.
 	e2 := cbFinishedAgain(t, s, coord)
-	s.ledger.Update(e2.ID, func(en *ledger.Entry) { en.Callback.At = en.Callback.At.Add(-ledger.CallbackTTL - time.Minute) })
+	s.ledger.Fixture(e2.ID, func(en *ledger.Entry) { en.Callback.At = en.Callback.At.Add(-ledger.CallbackTTL - time.Minute) })
 	s.deliverCallbacks([]herdr.AgentInfo{coord})
 	if g, _ := s.ledger.Get(e2.ID); g.Callback.State != ledger.CallbackExpired {
 		t.Fatalf("callback = %+v", g.Callback)
@@ -255,7 +255,7 @@ func TestProgressGuessHeldThenSent(t *testing.T) {
 	s, _, _ := coordServer(t)
 	e, _ := s.ledger.Add(ledger.Entry{Host: "desk", RepoName: "p", Branch: "b", AgentID: "desk/w9:p1", PaneID: "w9:p1", Status: ledger.Running})
 	now := time.Now()
-	s.ledger.Update(e.ID, func(x *ledger.Entry) {
+	s.ledger.Fixture(e.ID, func(x *ledger.Entry) {
 		x.Status, x.FinishedAt, x.FinalReport = ledger.Finished, &now, "The uitest run is still going."
 	})
 	s.latest = func(context.Context, string, string) *transcript.Latest { return &transcript.Latest{} }

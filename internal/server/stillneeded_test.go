@@ -25,7 +25,7 @@ func newNeededRig(t *testing.T, standing string) *neededRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.ledger.Update(e.ID, func(x *ledger.Entry) { x.CreatedAt = autoT0 })
+	s.ledger.Fixture(e.ID, func(x *ledger.Entry) { x.CreatedAt = autoT0 })
 	return &neededRig{t: t, s: s, id: e.ID}
 }
 
@@ -115,18 +115,18 @@ func TestStillNeededOnlyStanding(t *testing.T) {
 		t.Fatal("asked a worker that is not standing")
 	}
 	// A loop implies standing.
-	r.s.ledger.Update(r.id, func(x *ledger.Entry) { x.Loop = "watches CI" })
+	r.s.ledger.Fixture(r.id, func(x *ledger.Entry) { x.Loop = "watches CI" })
 	if n := r.step(30*nday + time.Hour); n != 1 {
 		t.Fatalf("loop worker: filed %d, want 1", n)
 	}
-	r.s.ledger.Update(r.id, func(x *ledger.Entry) { x.Loop, x.Standing = "", "" })
+	r.s.ledger.Fixture(r.id, func(x *ledger.Entry) { x.Loop, x.Standing = "", "" })
 	r.step(31 * nday)
 	if dropped := r.items(string(TodoDropped)); len(dropped) != 1 || !strings.Contains(dropped[0].DropReason, "no longer standing") {
 		t.Fatalf("dropped = %+v", dropped)
 	}
 
 	m := newNeededRig(t, "stands by")
-	m.s.ledger.Update(m.id, func(x *ledger.Entry) { x.Mark = &ledger.Mark{AgentID: "desk/w9:p1", By: "the user"} })
+	m.s.ledger.Fixture(m.id, func(x *ledger.Entry) { x.Mark = &ledger.Mark{AgentID: "desk/w9:p1", By: "the user"} })
 	if n := m.step(30 * nday); n != 0 {
 		t.Fatal("asked about a marked worker")
 	}

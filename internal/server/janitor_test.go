@@ -31,7 +31,7 @@ func onlyStages(j *janitor, names ...string) {
 // removes it, since the hub's own proof decides for a gone agent.
 func TestJanitorReviewsEachCandidateOncePerPass(t *testing.T) {
 	f := newGoneFix(t, true, "")
-	if _, _, err := f.s.ledger.Update(f.e.ID, func(e *ledger.Entry) {
+	if _, _, err := f.s.ledger.Fixture(f.e.ID, func(e *ledger.Entry) {
 		e.Mark.Ask = &ledger.Ask{State: ledger.AskSafe, Reason: "nothing left", At: time.Now().UTC()}
 	}); err != nil {
 		t.Fatal(err)
