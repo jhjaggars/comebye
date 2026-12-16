@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/jhjaggars/comebye/internal/vocab"
 )
 
 // Produced is something a session made, tied to the message that made it:
@@ -53,7 +55,7 @@ var (
 	urlRelease = regexp.MustCompile(`(?m)^[ \t]*https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/releases/tag/([^\s/]+)[ \t]*$`)
 
 	// comebye publish: "Published pg_… (html, 29.7 KiB)." and "Updated pg_… to version 2".
-	pagePublished = regexp.MustCompile(`(?m)^(?:Published (pg_[0-9a-f]{10}) \(|Updated (pg_[0-9a-f]{10}) to version (\d+))`)
+	pagePublished = regexp.MustCompile(`(?m)^(?:Published (` + vocab.PageIDPattern + `) \(|Updated (` + vocab.PageIDPattern + `) to version (\d+))`)
 
 	// podman push ends with the manifest's digest alone on a line; docker push says
 	// "TAG: digest: sha256:… size: N". "Copying config sha256:…" is the config's, not the image's.

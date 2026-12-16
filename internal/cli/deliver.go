@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/jhjaggars/comebye/internal/vocab"
 )
 
-var pageArgRE = regexp.MustCompile(`^pg_[0-9a-f]{10}$`)
+var pageArgRE = regexp.MustCompile("^" + vocab.PageIDPattern + "$")
 
 // recordDelivery tells the hub that pages capture an agent's work.
 func recordDelivery(c *client, agentID string, pages, notCaptured []string) ([]byte, error) {

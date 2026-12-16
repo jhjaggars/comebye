@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/jhjaggars/comebye/internal/vocab"
 )
 
 // A report's "Decisions for the user" section lists what only the user can
@@ -87,7 +89,7 @@ var (
 	// noneLeadRE matches a line whose first sentence says there is nothing
 	// to decide, whatever follows ("None. All are decided (t8fa20f7215).").
 	noneLeadRE  = regexp.MustCompile(`(?i)^` + nonePhrase + `\s*(?:[.!]|[,;:\x{2013}\x{2014}-]\s|$)`)
-	itemIDRE    = regexp.MustCompile(`\bt[0-9a-f]{10}\b`)
+	itemIDRE    = regexp.MustCompile(`\b` + vocab.TodoIDPattern + `\b`)
 	boldLabelRE = regexp.MustCompile(`^\*\*([^*]+)\*\*\s*[-–—:]?\s*(.*)$`)
 	filedRE     = regexp.MustCompile(`(?i)\bfiled\b`)
 	leadRecRE   = regexp.MustCompile(`(?i)\b(?:my\s+)?recommend(?:ation|ed)?\s*[:=]\s*([^)\n;]+)`)

@@ -60,6 +60,28 @@ var ThinkingLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh"
 // they are shown (`comebye models --kind`).
 var ModelKinds = []string{"pi", "claude", "codex", "gemini", "opencode", "goose"}
 
+// Handoff statuses. The ledger (internal/ledger) owns the statuses
+// themselves; these are the two groups of them that the hub, the CLI, the
+// app (web/app.js) and the Python module (internal/apipy) all use. Each copy
+// sits in a marked block (vocab:begin NAME ... vocab:end NAME) that
+// blocks_test.go compares with these lists.
+//
+// ActiveStatuses have a session to track: running, finished, landing,
+// landed, marked (ready_to_remove) or archived.
+var ActiveStatuses = []string{"running", "finished", "landing", "landed", "ready_to_remove", "archived"}
+
+// BoardStatuses are the active ones that are on the board: every active
+// status but archived. The app's board and the CLI's lists leave archived
+// work out on purpose (`comebye archived` and the Archived view show it).
+var BoardStatuses = []string{"running", "finished", "landing", "landed", "ready_to_remove"}
+
+// Id patterns, unanchored: a Page id and a to-do id. Anchor them (^…$) to
+// check a whole argument, or use them bare to find one in text.
+const (
+	PageIDPattern = `pg_[0-9a-f]{10}`
+	TodoIDPattern = `t[0-9a-f]{10}`
+)
+
 // ModelName is what a model name may look like. The name is typed into an
 // agent's pane by a shell, so it stays within characters no shell treats
 // specially. The server checks launch requests with it, and the pi model

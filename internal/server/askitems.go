@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/vocab"
 )
 
 // The removal check asks "what is left to finish this work?". It is answered
@@ -115,7 +116,7 @@ func hasBullet(s string) bool { return bulletRe.MatchString(s) }
 var (
 	prRefRe  = regexp.MustCompile(`([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)(?:#|/pull/)(\d+)`)
 	prNumRe  = regexp.MustCompile(`^#?(\d+)$`)
-	todoIDRe = regexp.MustCompile(`\bt[0-9a-f]{10}\b`)
+	todoIDRe = regexp.MustCompile(`\b` + vocab.TodoIDPattern + `\b`)
 )
 
 // parseItem turns one reply line into an item; ok is false for a line with

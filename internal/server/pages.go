@@ -24,6 +24,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/vocab"
 	"github.com/jhjaggars/comebye/web"
 )
 
@@ -65,7 +66,7 @@ const (
 )
 
 var (
-	pageIDRE   = regexp.MustCompile(`^pg_[0-9a-f]{10}$`)
+	pageIDRE   = regexp.MustCompile("^" + vocab.PageIDPattern + "$")
 	pageKeyRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	pageTitleR = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 )

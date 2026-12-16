@@ -27,8 +27,10 @@ const SCOPE = new URL("./", self.location).pathname;
 // SHELL: what index.html loads at start. The lazy, large files (mermaid,
 // highlight.js, the speech-to-text runtime) are left out: offline they are
 // simply not there, as now.
+// vocab:begin shell (web.Shell in web/assets.go; web/assets_test.go compares)
 const SHELL = ["./", "themes.js", "vendor/marked.umd.js", "vendor/purify.min.js", "app.js", "unlockcrypto.js",
   "keys.js", "sidepanel.js", "stt.js", "manifest.webmanifest", "favicon.svg", "icon-192.png", "icon-512.png"];
+// vocab:end shell
 const SHELL_PATHS = new Set(SHELL.map((p) => new URL(p, self.location).pathname));
 
 // shellKey is the cache key for a request URL, or "" when it is not shell.

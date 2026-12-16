@@ -21,8 +21,10 @@ async function check(name, fn) {
   catch (e) { results.push({ name, ok: false }); console.log("FAIL " + name + "\n     " + String(e.message).split("\n").join("\n     ")); }
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// vocab:begin shell (web.Shell in web/assets.go; web/assets_test.go compares)
 const SHELL = ["/", "/themes.js", "/vendor/marked.umd.js", "/vendor/purify.min.js", "/app.js", "/unlockcrypto.js", "/keys.js",
   "/sidepanel.js", "/stt.js", "/manifest.webmanifest", "/favicon.svg", "/icon-192.png", "/icon-512.png"];
+// vocab:end shell
 const stripText = (page) => page.evaluate(() => { const e = document.querySelector("#hub-strip"); return e && !e.hidden ? e.innerText.replace(/\s+/g, " ").trim() : ""; });
 const hubVersion = async () => (await (await fetch(base + "/api/version")).json()).version;
 

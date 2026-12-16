@@ -231,7 +231,15 @@ def ledger(refresh=False):
     return _ledger_cache
 
 
+# ACTIVE: the statuses with a session to track, archived included
+# (vocab.ActiveStatuses); BOARD: the ones on the board, every active status
+# but archived (vocab.BoardStatuses).
+# vocab:begin active-statuses (internal/vocab; internal/vocab/blocks_test.go compares)
 ACTIVE = ("running", "finished", "landing", "landed", "ready_to_remove", "archived")
+# vocab:end active-statuses
+# vocab:begin board-statuses (internal/vocab; internal/vocab/blocks_test.go compares)
+BOARD = ("running", "finished", "landing", "landed", "ready_to_remove")
+# vocab:end board-statuses
 
 
 def entries(status=None, active=None, repo=None, name=None, loop=None):
@@ -239,7 +247,8 @@ def entries(status=None, active=None, repo=None, name=None, loop=None):
 
     status: one status or a list ("waiting", "running", "finished", "landing",
     "landed", "ready_to_remove", "removed", "failed", "lost", "archived");
-    active=True: the statuses with a live worktree (ACTIVE); repo: repo_name;
+    active=True: the statuses with a session to track, archived included
+    (ACTIVE; BOARD leaves archived out); repo: repo_name;
     name: agent_name; loop=True: standing loops only.
     """
     out = ledger().entries

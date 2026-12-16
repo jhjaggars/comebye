@@ -2,6 +2,13 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
+// Id patterns, unanchored: a Page id and a to-do id (vocab.PageIDPattern and vocab.TodoIDPattern).
+// vocab:begin id-patterns (internal/vocab; internal/vocab/blocks_test.go compares)
+const PAGE_ID_PAT = "pg_[0-9a-f]{10}", TODO_ID_PAT = "t[0-9a-f]{10}";
+// vocab:end id-patterns
+const PAGE_ID_RE = new RegExp(`^${PAGE_ID_PAT}$`), TODO_ID_RE = new RegExp(`^${TODO_ID_PAT}$`);
+// TODO_INAPP_RE: a link to a To do item on this same hub (/#/todo/<id> or #/todo/<id>).
+const TODO_INAPP_RE = new RegExp(`^/?#/todo/${TODO_ID_PAT}$`);
 const state = {
   agents: [],          // current agent list from the server (every host's, on a hub)
   listTab: null,       // the status tab: all | needs | working | done (loaded lazily)
@@ -1095,7 +1102,7 @@ const MD_PURIFY = {
   // relative paths that would land on this app) loses its href.
   // The one exception is a link to a To do item on this same hub
   // (/#/todo/<id> or #/todo/<id>): it stays, and opens in the app.
-  ALLOWED_URI_REGEXP: /^(?:(?:https?:|mailto:)|\/?#\/todo\/t[0-9a-f]{10}$)/i,
+  ALLOWED_URI_REGEXP: /^(?:(?:https?:|mailto:)|\/?#\/todo\/t[0-9a-f]{10}$)/i, // a literal: app_test.go pins the sanitizer
   // DOMPurify checks every attribute value not listed as URI-safe against
   // that regexp; these never hold URLs, so exempt them.
   ADD_URI_SAFE_ATTR: ["align", "start", "type", "checked", "disabled"],
@@ -1121,7 +1128,7 @@ function mdSetup() {
     }
     if (tag === "A") {
       const href = node.getAttribute("href");
-      const inApp = href != null && /^\/?#\/todo\/t[0-9a-f]{10}$/.test(href);
+      const inApp = href != null && TODO_INAPP_RE.test(href);
       if (href != null && !inApp && !/^(?:https?:|mailto:)/i.test(href)) {
         node.removeAttribute("href"); // belt and braces with ALLOWED_URI_REGEXP
       }
@@ -1198,7 +1205,7 @@ const COPY_SHELLS = /^(sh|bash|shell|console|zsh)$/;
 function copyWorthy(s) {
   if (!s || s.length > 300 || /\n/.test(s)) return false;
   if (/^[0-9a-f]{7,40}$/.test(s) && /\d/.test(s) && /[a-f]/.test(s)) return true;
-  if (/^t[0-9a-f]{10}$/.test(s)) return true;
+  if (TODO_ID_RE.test(s)) return true;
   if (/^(error|fatal|panic|warning)\b[: ]/i.test(s)) return true;
   if (/\s/.test(s)) return false;
   if (/^(\/|~\/|\.\/)[^/\s]/.test(s)) return true;
@@ -2983,7 +2990,11 @@ const ledger = {
   timer: null,
   inflight: false,
 };
-const ACTIVE_ENTRY = new Set(["running", "finished", "landing", "landed", "ready_to_remove"]);
+// BOARD_STATUS: a handoff in one of these has a session to track and is on the board (vocab.BoardStatuses). Archived work
+// is left out on purpose: the Archived view shows it.
+// vocab:begin board-statuses (internal/vocab; internal/vocab/blocks_test.go compares)
+const BOARD_STATUS = new Set(["running", "finished", "landing", "landed", "ready_to_remove"]);
+// vocab:end board-statuses
 // ~/.worktrees/<repo>/<branch>: a worker's checkout by convention.
 const WT_PATH_RE = /\/\.worktrees\/([^/]+)\/([^/]+)/;
 
@@ -2999,7 +3010,7 @@ function setLedger(d) {
   ledger.unmarked = new Map();
   ledger.kept = new Map();
   for (const e of ledger.entries) {
-    if (!e || !e.agent_id || !ACTIVE_ENTRY.has(e.status)) continue;
+    if (!e || !e.agent_id || !BOARD_STATUS.has(e.status)) continue;
     ledger.byAgent.set(e.agent_id, e);
     if (e.status === "ready_to_remove") ledger.marked.set(e.agent_id, e.mark || {});
     else if (e.unmarked) ledger.unmarked.set(e.agent_id, e.unmarked);
@@ -3553,10 +3564,10 @@ function plansOfAgent(id) {
 // shepherd that never started (no entry, or one that failed) leaves the plan the planner's.
 function planCurrent(p) {
   const ph = planPhase(p), se = planEntry(p.shepherd);
-  const role = se && ACTIVE_ENTRY.has(se.status) && (ph === "building" || ph === "done" || ph === "partial") ? "shepherd" : "planner";
+  const role = se && BOARD_STATUS.has(se.status) && (ph === "building" || ph === "done" || ph === "partial") ? "shepherd" : "planner";
   const handoff = role === "shepherd" ? p.shepherd : p.planner || "";
   const e = planEntry(handoff);
-  const a = e && e.agent_id && ACTIVE_ENTRY.has(e.status) ? agentById(e.agent_id) : null;
+  const a = e && e.agent_id && BOARD_STATUS.has(e.status) ? agentById(e.agent_id) : null;
   return { role, handoff, entry: e, agent: a || null, name: (e && (e.agent_name || e.branch)) || (a && a.name) || "" };
 }
 function planDefaultPart(p) {
@@ -3932,10 +3943,12 @@ const todos = { on: null, items: [], open: 0, answered: 0, loadedAt: 0, inflight
   drafts: loadTodoDrafts(), pend: new Overlay(),
   deep: null, deepId: null, deepHash: null, pin: null, notice: null };
 
+const TODO_SELF_RE = new RegExp(`^#/todo/${TODO_ID_PAT}$`);
+const TODO_LINK_RE = new RegExp(`^/#/(agent/[^\\s]+|pages/${PAGE_ID_PAT}|todo/${TODO_ID_PAT}|remove)$`);
 function todoLinkHref(u) {
   u = u || "";
-  if (/^#\/todo\/t[0-9a-f]{10}$/.test(u)) return "/" + u; // same hub: opens in the app
-  return /^https?:\/\//i.test(u) || /^\/#\/(agent\/[^\s]+|pages\/pg_[0-9a-f]{10}|todo\/t[0-9a-f]{10}|remove)$/.test(u) ? u : "";
+  if (TODO_SELF_RE.test(u)) return "/" + u; // same hub: opens in the app
+  return /^https?:\/\//i.test(u) || TODO_LINK_RE.test(u) ? u : "";
 }
 const todoRepOpen = new Set(); // items whose "Full report" is expanded: a redraw keeps it
 // The provenance chip: items the hub filed itself say so (and why).
@@ -3949,7 +3962,7 @@ function todoSrcChip(t) {
 // A revised decision set (todo set create --replaces) names the set it replaced: a chip on the row, a link in the open card.
 function todoReplChip(t, asLink) {
   const id = t.set && t.set.replaces;
-  if (!id || !/^t[0-9a-f]{10}$/.test(id)) return "";
+  if (!id || !TODO_ID_RE.test(id)) return "";
   const tip = `This set revises ${id}: answers to decisions that did not change carried over`;
   return asLink ? `<a class="td-chip td-repl" href="#/todo/${id}" title="${escAttr(tip)}">replaces ${esc(id.slice(0, 6))}…</a>`
     : `<span class="td-chip td-repl" title="${escAttr(tip)}">replaces ${esc(id.slice(0, 6))}…</span>`;
@@ -4578,7 +4591,7 @@ function todoItemHtml(t, pfx, asPanel) {
     panel = `<div class="td-panel" id="${escAttr(pid)}" role="region" aria-labelledby="${escAttr(rid)}">
         ${dhead}
         <div class="td-scroll">
-          ${ans && todos.deepId === t.id ? `<div class="td-deepnote" role="note">${esc(todoClosedNote(t))}${t.state === "superseded" && t.set && /^t[0-9a-f]{10}$/.test(t.set.superseded_by || "") ? ` <a href="#/todo/${t.set.superseded_by}">Open the revised set</a>` : ""}</div>` : ""}
+          ${ans && todos.deepId === t.id ? `<div class="td-deepnote" role="note">${esc(todoClosedNote(t))}${t.state === "superseded" && t.set && TODO_ID_RE.test(t.set.superseded_by || "") ? ` <a href="#/todo/${t.set.superseded_by}">Open the revised set</a>` : ""}</div>` : ""}
           ${meta ? `<div class="td-meta">${meta}</div>` : ""}
           ${isRel ? relPingHtml(t) : ""}
           ${asPanel ? rsNotesHtml(t) : ""}
@@ -9363,7 +9376,6 @@ function initRecall() {
 // the server's Content-Security-Policy on /p/ forbids fetches, forms, popups and navigating this window. A link to another
 // site opens through the "Leaving Comebye" sheet (pageOpenMessage). Everything about it that this screen
 // prints (title, publisher) is agent text, escaped.
-const PAGE_ID_RE = /^pg_[0-9a-f]{10}$/;
 const pgs = { items: [], loaded: false, err: "", q: "", route: null, ctl: null, publicUrl: "", pagesUrl: "", frameKey: "", frameVer: 0, focus: false, frameFollow: false, reload: false, made: new Map(), body: null, bodyTimer: null, bodySeq: 0,
   view: lsGet("comebye.pgs.view") === "list" || (lsGet("comebye.pgs.view") !== "grid" && matchMedia("(max-width: 699px)").matches) ? "list" : "grid", sort: ["updated", "opened", "title"].includes(lsGet("comebye.pgs.sort")) ? lsGet("comebye.pgs.sort") : "updated",
   chip: "all", opened: null, prev: new Map(), prevQ: [], prevBusy: 0, io: null, prevRaf: 0 };
@@ -9509,7 +9521,7 @@ function pageFromUrl(href) {
   let u;
   try { u = new URL(href, location.href); } catch { return null; }
   if (u.origin !== location.origin && !(pgs.publicUrl && u.origin === pgs.publicUrl) && !(pgs.pagesUrl && u.origin === pgs.pagesUrl)) return null;
-  const m = u.pathname.match(/^\/p\/(pg_[0-9a-f]{10})(?:\/v?(\d+))?$/);
+  const m = u.pathname.match(new RegExp(`^/p/(${PAGE_ID_PAT})(?:/v?(\\d+))?$`));
   return m ? { id: m[1], ver: m[2] ? Number(m[2]) : 0 } : null;
 }
 
@@ -10419,7 +10431,6 @@ function parseRoute() {
 
 // #/todo/<id> opens one To do item; the bare #/todo on a phone scrolls the To do card into view (on a desktop it is the page).
 // The route is held in todos.deep until the list has loaded (todoDeepResolve, from loadTodos and from route).
-const TODO_ID = /^t[0-9a-f]{10}$/;
 function parseTodoRoute() {
   const m = location.hash.match(/^#\/todo(?:\/([^/?]*))?$/);
   if (!m) return null;
@@ -10450,7 +10461,7 @@ function todoDeepResolve() {
     return;
   }
   const bad = () => todoDeepNotice(d.id, `No to-do ${d.id.length > 24 ? d.id.slice(0, 24) + "…" : d.id} here. It may have been cleared, or it is on another hub.`);
-  if (!TODO_ID.test(d.id)) { bad(); return; }
+  if (!TODO_ID_RE.test(d.id)) { bad(); return; }
   const t = todos.items.find((x) => x.id === d.id);
   if (!t) {
     if (d.fetching) return;
@@ -14551,7 +14562,7 @@ function renderChatStrip(a) {
     el.dataset.bound = "1";
     el.addEventListener("click", (ev) => { if (ev.target.closest(".cs-open") && window.SP) window.SP.pageToggle(); });
   }
-  const c = a && a.chat && /^pg_[0-9a-f]{10}$/.test(a.chat.page || "") ? a.chat : null;
+  const c = a && a.chat && PAGE_ID_RE.test(a.chat.page || "") ? a.chat : null;
   if (!c) { el.hidden = true; el.innerHTML = ""; return; }
   if (!el.dataset.wired) { el.dataset.wired = "1"; el.addEventListener("click", chatStripClick); }
   el.dataset.agent = a.id;

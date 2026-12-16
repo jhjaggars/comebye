@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/vocab"
 )
 
 // Status is a ledger entry's state (docs/lifecycle.md). The legal changes
@@ -937,13 +938,11 @@ func (s *Store) Add(e Entry) (Entry, error) {
 func active(e *Entry) bool { return e.Active() }
 
 // Active reports whether the entry still has a session to track: it is
-// running, finished, landing, landed, marked or archived.
+// running, finished, landing, landed, marked or archived
+// (vocab.ActiveStatuses, the list the CLI, the app and the Python module
+// share).
 func (e Entry) Active() bool {
-	switch e.Status {
-	case Running, Finished, Landing, Landed, ReadyToRemove, Archived:
-		return true
-	}
-	return false
+	return slices.Contains(vocab.ActiveStatuses, string(e.Status))
 }
 
 // BetweenPasses reports whether e is a loop worker that is not in a pass

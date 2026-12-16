@@ -9,6 +9,8 @@ import (
 	"os"
 	"path"
 	"strings"
+
+	"github.com/jhjaggars/comebye/web"
 )
 
 // contentSecurityPolicy is conservative: same-origin scripts only, inline
@@ -47,10 +49,12 @@ type staticHandler struct {
 
 // versionFiles are the assets whose content defines the app version: what
 // a long-lived page (an iOS Home Screen app survives deploys in memory)
-// must reload to pick up. Icons are left out; the vendored libraries are
-// in, so a library bump reloads open pages too.
-var versionFiles = []string{"index.html", "app.js", "keys.js", "sidepanel.js", "themes.js", "sw.js", "manifest.webmanifest",
-	"vendor/marked.umd.js", "vendor/purify.min.js", "stt.js", "stt-worker.js", "vendor/transformers.bundle.js"}
+// must reload to pick up. They come from the embedded files (web.VersionFiles:
+// every one but the named exceptions, icons and license texts), so the
+// vendored libraries and every script are in, and a new script needs no
+// listing here. The dev harness serves web/ from disk, and hashes the same
+// names there.
+var versionFiles = web.VersionFiles()
 
 // assetVersion combines the per-file ETags of versionFiles into a short
 // stable hash: identical assets always give the same version.

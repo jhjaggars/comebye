@@ -21,6 +21,7 @@ func assets(app string) fstest.MapFS {
 		"icon-192.png":         {Data: []byte("png")},
 		"vendor/marked.umd.js": {Data: []byte("// marked")},
 		"vendor/purify.min.js": {Data: []byte("// purify")},
+		"unlockcrypto.js":      {Data: []byte("// unlock")},
 	}
 }
 
@@ -51,6 +52,13 @@ func TestAssetVersionStable(t *testing.T) {
 	lib["vendor/purify.min.js"] = &fstest.MapFile{Data: []byte("// purify 2")}
 	if c := staticVersion(t, lib); c == a {
 		t.Fatalf("vendor change kept version %q", c)
+	}
+	// Every embedded script is part of the version: a change to the GPG
+	// unlock crypto alone must reload an open page too.
+	unlock := assets("v1")
+	unlock["unlockcrypto.js"] = &fstest.MapFile{Data: []byte("// unlock 2")}
+	if c := staticVersion(t, unlock); c == a {
+		t.Fatalf("unlockcrypto.js change kept version %q", c)
 	}
 	// The real embedded assets give the server's version, every time.
 	s1, s2 := newTest(), newTest()

@@ -580,7 +580,7 @@ var todoHandoffRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 // todoSelfLinkRE is a link to one To do item on this same hub (the app's
 // own route, /#/todo/<id>), which a link may be without being http(s).
-var todoSelfLinkRE = regexp.MustCompile(`^/?#/todo/t[0-9a-f]{10}$`)
+var todoSelfLinkRE = regexp.MustCompile(`^/?#/todo/` + vocab.TodoIDPattern + `$`)
 
 // cleanLinks keeps http(s) URLs and handoff ids; anything else is an error.
 func cleanLinks(in []TodoLink) ([]TodoLink, error) {

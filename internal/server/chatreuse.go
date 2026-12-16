@@ -14,6 +14,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/vocab"
 )
 
 // Finding a Page's chat again (slice 3 of #22). A tap on "Chat about this"
@@ -30,7 +31,7 @@ import (
 // the record's version moves on so a later tap does not repeat it.
 
 // chatDirRE is the name of a chat's scratch directory: <page id>-<digits>.
-var chatDirRE = regexp.MustCompile(`^pg_[0-9a-f]{10}-[0-9]+$`)
+var chatDirRE = regexp.MustCompile(`^` + vocab.PageIDPattern + `-[0-9]+$`)
 
 // chatBase is the directory chat scratch directories live in, resolved.
 func (s *Server) chatBase() string {

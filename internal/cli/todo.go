@@ -954,7 +954,7 @@ func resolveCommit(ref string) (string, error) {
 	return sha, nil
 }
 
-var cliPageRefRE = regexp.MustCompile(`^(pg_[0-9a-f]{10})(?:@v?(\d+))?$`)
+var cliPageRefRE = regexp.MustCompile(`^(` + vocab.PageIDPattern + `)(?:@v?(\d+))?$`)
 
 // addPageRef puts --page into an add body.
 func addPageRef(body map[string]any, ref string) error {

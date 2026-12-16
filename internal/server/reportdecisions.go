@@ -11,6 +11,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/ledger"
 	reportpkg "github.com/jhjaggars/comebye/internal/report"
+	"github.com/jhjaggars/comebye/internal/vocab"
 )
 
 // A worker's report may end with a "## Decisions for the user" section.
@@ -367,7 +368,7 @@ func linksHandoff(it Todo, id string) bool {
 }
 
 // reportPageRE finds a Page named in a report: its id, or a /p/pg_… URL.
-var reportPageRE = regexp.MustCompile(`pg_[0-9a-f]{10}`)
+var reportPageRE = regexp.MustCompile(vocab.PageIDPattern)
 
 // reportMaxPages caps the Page links of one item.
 const reportMaxPages = 4

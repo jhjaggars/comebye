@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -549,7 +550,7 @@ func cmdAgents(e *Env, args []string) error {
 	roles := map[string]apiRole{}
 	if lg != nil {
 		for _, en := range lg.Entries {
-			if en.AgentID != "" && activeStatus(en.Status) {
+			if en.AgentID != "" && onBoard(en.Status) {
 				entries[en.AgentID] = en
 			}
 		}
@@ -3718,13 +3719,11 @@ func cmdProgress(e *Env, src, phase string, asJSON bool) error {
 	return nil
 }
 
-// activeStatus says whether a ledger status still has a session to track.
-func activeStatus(s string) bool {
-	switch s {
-	case "running", "finished", "landing", "landed", "ready_to_remove":
-		return true
-	}
-	return false
+// onBoard says whether a ledger status has a session to track and is on
+// the board (vocab.BoardStatuses): archived work is left out on purpose,
+// as the app's board leaves it out (`comebye archived` lists it).
+func onBoard(s string) bool {
+	return slices.Contains(vocab.BoardStatuses, s)
 }
 
 func shortSHAs(shas []string) []string {
