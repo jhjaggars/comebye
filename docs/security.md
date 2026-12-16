@@ -539,8 +539,11 @@ What this slice fixes:
   only when it is exactly a key fingerprint line ("Unlock GPG key <hex>"),
   otherwise the server's own wording is used. A gpg approval is answered only
   when its request id is a host's own (`gu_...`); any other is refused and no
-  sealed key is stored for it. "Not now" quiets every agent's refiling of an
-  approval for ten minutes, the `auto` flag or not. A second
+  sealed key is stored for it. "Not now" (closing the item) denies the
+  request and is the user's alone: an agent's `todo done` or `todo drop` on
+  an approval item, a coordinator's included, is refused (403
+  `approval_user_only`) and the request stays pending. "Not now" quiets every
+  agent's refiling of an approval for ten minutes, the `auto` flag or not. A second
   passkey needs an approved `passkey-add` approval from an existing one.
 - **The hub's check is a first filter.** A host must check the assertion
   itself against the passkeys it pinned during setup; a hub that is compromised

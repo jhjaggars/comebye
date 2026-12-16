@@ -1079,6 +1079,14 @@ func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request, state string)
 	if s.todoOff(w, r) || !s.mayManage(w, r) {
 		return
 	}
+	// An approval item is the user's to approve or turn down: closing it
+	// ("Not now") denies the host's request, so an agent may not, and the
+	// request stays pending (attribution.go).
+	if it, ok := s.todos.get(r.PathValue("id")); ok && it.Approval != nil && s.giverOf(r).Agent {
+		writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "approval_user_only",
+			"message": "an approval is approved or turned down by the user in the app; an agent cannot close it, and the request stays pending until the user answers or it expires"})
+		return
+	}
 	if it, ok := s.todos.get(r.PathValue("id")); ok && it.Release != nil && it.Release.State == relTagging && s.tagInFlight(it.ID) {
 		writeJSONStatus(w, http.StatusConflict, map[string]string{"code": "release_busy", "message": "the tag is being pushed: wait for it to finish"})
 		return

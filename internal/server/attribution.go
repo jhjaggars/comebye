@@ -13,7 +13,9 @@ import "net/http"
 // whatever an agent records is labelled as that agent's, by name, wherever
 // it goes. giverOf is the one place that decides; what it decides is stored
 // with the answer (ReviewVerdict.Agent, SetChoice.Agent, ...), so a notice
-// written later says the same.
+// written later says the same. An approval item takes no agent's answer at
+// all: closing it denies the host's request, so only the user may
+// (closeTodo).
 
 // giver is who gave an answer.
 type giver struct {

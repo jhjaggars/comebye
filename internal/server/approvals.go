@@ -330,7 +330,8 @@ func (s *Server) settleApprovalTodo(a *approval, reason string) {
 }
 
 // approvalClosedByUser: the user closed the item without Face ID ("Not now"):
-// the request is denied.
+// the request is denied. Only the user gets here: closeTodo refuses an
+// agent's done or drop on an approval item.
 func (s *Server) approvalClosedByUser(it Todo) {
 	if it.Approval == nil || s.approvals == nil {
 		return
