@@ -224,9 +224,6 @@ type Config struct {
 	// queue before the slot is released and its coordinator told (0: the
 	// default, 45 minutes; negative: never). Hub only.
 	LandTurnTimeout time.Duration
-	// DigestEvery is retired: the digest message is gone, and routine hub
-	// notices are events (events.go). Kept so the flag still parses.
-	DigestEvery time.Duration
 	// AutoRemove lets the hub remove a worker marked ready to remove, without
 	// the user's tap, when every check is clean (see autoremove.go). Hub only.
 	AutoRemove bool

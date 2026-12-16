@@ -3,6 +3,9 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -272,5 +275,25 @@ func TestTestModeHelpNamesWhatItLoosens(t *testing.T) {
 		if !strings.Contains(testModeHelp, want) {
 			t.Errorf("-test-mode help does not mention %q: %q", want, testModeHelp)
 		}
+	}
+}
+
+// The retired flags still parse, so a host whose unit sets them starts, and
+// each logs one line however often it is given.
+func TestRetiredFlagsParseAndLogOnce(t *testing.T) {
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	addr := fs.String("addr", "", "")
+	var logged []string
+	defineRetiredFlags(fs, func(f string, a ...any) { logged = append(logged, fmt.Sprintf(f, a...)) })
+	err := fs.Parse([]string{"-digest-every", "15m", "-park-retention=336h", "-addr", "127.0.0.1:1", "-digest-every=1m"})
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if *addr != "127.0.0.1:1" || fs.NArg() != 0 {
+		t.Fatalf("the flags after a retired one were not read: addr=%q args=%q", *addr, fs.Args())
+	}
+	if len(logged) != 2 || !strings.HasPrefix(logged[0], "-digest-every is ignored") || !strings.HasPrefix(logged[1], "-park-retention is ignored") {
+		t.Fatalf("want one line per retired flag, got %q", logged)
 	}
 }
