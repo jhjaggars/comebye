@@ -39,6 +39,10 @@ type Record struct {
 	Finished time.Time `json:"finished,omitempty"`
 	Error    string    `json:"error,omitempty"`
 	Output   string    `json:"output,omitempty"` // the tail of the run's output
+	// Permit is the one-time permit the server hands the run it starts
+	// (COMEBYE_UPGRADE_PERMIT), so that run may go ahead though it carries
+	// no login. Never written to the record file.
+	Permit string `json:"-"`
 }
 
 // Live reports whether the record is a run still believed to be going.

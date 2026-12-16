@@ -260,6 +260,10 @@ type Config struct {
 
 // Server is the phone app HTTP server.
 type Server struct {
+	// upgradePermits are the one-time permits of the upgrade runs this
+	// server started (deploygate.go).
+	upgradePermits permitStore
+
 	// bg counts the queued-prompt senders that run in the background, so a test can wait for them before its
 	// state directory is removed (waitBackground).
 	bg     sync.WaitGroup
@@ -820,6 +824,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/handoffs/{id}/standing", s.authAgent(s.handleSetStanding))
 	s.mux.HandleFunc("POST /api/report", s.authWorker(s.handleReport))
 	s.mux.HandleFunc("POST /api/landings", s.authAgent(s.handleLanding))
+	// comebye upgrade asks first: the user's alone, or a run this server
+	// started (deploygate.go). Answered here, never forwarded.
+	s.mux.HandleFunc("POST /api/upgrade/permit", s.handleUpgradePermit)
 	s.mux.HandleFunc("GET /api/landings/queue", s.authAgent(s.handleLandQueue))
 	s.mux.HandleFunc("POST /api/landings/queue", s.authAgent(s.handleLandQueueEdit))
 	s.mux.HandleFunc("POST /api/plans", s.authAgent(s.handleCreatePlan))

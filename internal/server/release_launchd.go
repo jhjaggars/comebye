@@ -89,7 +89,7 @@ func upgradeJobLabel(id string) string { return "com.jhjaggars.comebye-upgrade."
 const upgradeJobScript = `bin="$1"; shift; "$bin" "$@"; rc=$?; rm -f "$COMEBYE_JOB_PLIST"; launchctl bootout "$COMEBYE_JOB_TARGET" >/dev/null 2>&1; exit $rc`
 
 // upgradeJobPlist renders the LaunchAgent plist for a run.
-func upgradeJobPlist(label, target, plistPath, logPath, url, bin string, args []string) []byte {
+func upgradeJobPlist(label, target, plistPath, logPath, url, bin string, args []string, permit string) []byte {
 	var b bytes.Buffer
 	esc := func(s string) string {
 		var e bytes.Buffer
@@ -108,8 +108,12 @@ func upgradeJobPlist(label, target, plistPath, logPath, url, bin string, args []
 		str(a)
 	}
 	b.WriteString("\t</array>\n\t<key>EnvironmentVariables</key>\n\t<dict>\n")
-	for _, kv := range [][2]string{{"COMEBYE_URL", url}, {"COMEBYE_JOB_TARGET", target}, {"COMEBYE_JOB_PLIST", plistPath},
-		{"PATH", "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"}} {
+	env := [][2]string{{"COMEBYE_URL", url}, {"COMEBYE_JOB_TARGET", target}, {"COMEBYE_JOB_PLIST", plistPath},
+		{"PATH", "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"}}
+	if permit != "" { // the run's one-time permit (deploygate.go)
+		env = append(env, [2]string{"COMEBYE_UPGRADE_PERMIT", permit})
+	}
+	for _, kv := range env {
 		fmt.Fprintf(&b, "\t\t<key>%s</key>\n", esc(kv[0]))
 		str(kv[1])
 	}
@@ -145,7 +149,7 @@ func (l *launchdRunner) Start(ctx context.Context, rec upgrade.Record, path stri
 	label := upgradeJobLabel(rec.ID)
 	domain := "gui/" + strconv.Itoa(uid)
 	plistPath := filepath.Join(dir, label+".plist")
-	body := upgradeJobPlist(label, domain+"/"+label, plistPath, filepath.Join(dir, label+".log"), l.URL, bin, args)
+	body := upgradeJobPlist(label, domain+"/"+label, plistPath, filepath.Join(dir, label+".log"), l.URL, bin, args, rec.Permit)
 	if err := os.WriteFile(plistPath, body, 0o600); err != nil {
 		return err
 	}

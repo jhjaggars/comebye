@@ -316,6 +316,10 @@ type Approval struct {
 	// prompt and the "You're up" message tell the worker to run before
 	// pushing. "" when the repository names none.
 	LandCmd string `json:"land_cmd,omitempty"`
+	// Deploy: the user also asked for a deploy once CI is green (comebye
+	// land --deploy). Only the user may set it: deploying is the user's
+	// alone (server/deploygate.go).
+	Deploy bool `json:"deploy,omitempty"`
 	// ReportedAt is when the worker had reported the work being landed
 	// (the entry's FinishedAt then), restored if the landing is cancelled.
 	ReportedAt *time.Time `json:"reported_at,omitempty"`

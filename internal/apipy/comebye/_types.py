@@ -176,6 +176,7 @@ class Approval(Record):
         "tip": ("tip", "str"),
         "branch": ("branch", "str"),
         "land_cmd": ("land_cmd", "str"),
+        "deploy": ("deploy", "bool"),
         "reported_at": ("reported_at", "time?"),
         "queued": ("queued", "bool"),
         "queue_seq": ("queue_seq", "int"),

@@ -14,7 +14,7 @@ import (
 func TestUpgradeJobPlistIsWellFormed(t *testing.T) {
 	args := upgradeArgs("/Users/me/.local/bin/comebye", "/state/release/upgrade.json", "v1.2.3", false, false)
 	body := upgradeJobPlist("com.jhjaggars.comebye-upgrade.ab12", "gui/501/com.jhjaggars.comebye-upgrade.ab12",
-		"/state/x.plist", "/state/x.log", "http://127.0.0.1:8741", "/Users/me/a&b/comebye", args)
+		"/state/x.plist", "/state/x.log", "http://127.0.0.1:8741", "/Users/me/a&b/comebye", args, "")
 	// Parses as XML; the & is escaped.
 	dec := xml.NewDecoder(strings.NewReader(string(body)))
 	dec.Strict = false

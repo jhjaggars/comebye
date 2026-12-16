@@ -34,6 +34,9 @@ type landBody struct {
 	Branch string `json:"branch"`
 	// Cancel undoes a landing whose prompt could not be sent.
 	Cancel bool `json:"cancel"`
+	// Deploy: also deploy once CI is green (land --deploy). The user's
+	// alone (deployUserOnly).
+	Deploy bool `json:"deploy"`
 }
 
 const maxLandNote = 500
@@ -73,6 +76,9 @@ func (s *Server) handleLanding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.scopeWriteEntry(w, r, e) {
+		return
+	}
+	if b.Deploy && !b.Cancel && !s.deployUserOnly(w, r, "deploying (land --deploy)") {
 		return
 	}
 	if b.Cancel {
@@ -136,7 +142,7 @@ func (s *Server) handleLanding(w http.ResponseWriter, r *http.Request) {
 	if retry && tip == "" && e.Approval != nil {
 		tip = e.Approval.Tip
 	}
-	got, ok, err := s.ledger.StartLanding(b.AgentID, ledger.Approval{By: s.by(r, ""), Note: note, Base: b.Base, Tip: tip, Branch: b.Branch, LandCmd: landCmd})
+	got, ok, err := s.ledger.StartLanding(b.AgentID, ledger.Approval{By: s.by(r, ""), Note: note, Base: b.Base, Tip: tip, Branch: b.Branch, LandCmd: landCmd, Deploy: b.Deploy})
 	switch {
 	case err != nil:
 		writeJSONStatus(w, http.StatusInternalServerError, apiErr("ledger_error", err.Error()))

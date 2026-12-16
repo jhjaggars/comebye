@@ -829,6 +829,9 @@ func (s *Server) startUpgrade(by, version string, rollback bool) (upgrade.Record
 	if runner == nil {
 		runner = defaultUpgradeRunner(cfg.Bin, "http://"+s.cfg.Addr)
 	}
+	if !cfg.DryRun { // a dry run installs nothing and asks for no permit
+		rec.Permit = s.upgradePermits.mint() // the run carries no login (deploygate.go)
+	}
 	if err := runner.Start(context.Background(), rec, path, rollback, cfg.DryRun); err != nil {
 		rec.State, rec.Error, rec.Finished = upgrade.RecFailed, "could not start: "+err.Error(), time.Now().UTC()
 		_ = upgrade.WriteRecord(path, rec)
@@ -967,7 +970,11 @@ func (s *systemdRunner) Start(ctx context.Context, rec upgrade.Record, path stri
 	if err != nil {
 		return errors.New("systemd-run is needed to upgrade from the app (run `comebye upgrade` on the host)")
 	}
-	full := append([]string{"--user", "--collect", "--quiet", "--unit", "comebye-upgrade-" + rec.ID, "--setenv=COMEBYE_URL=" + s.URL, "--", bin}, args...)
+	full := []string{"--user", "--collect", "--quiet", "--unit", "comebye-upgrade-" + rec.ID, "--setenv=COMEBYE_URL=" + s.URL}
+	if rec.Permit != "" {
+		full = append(full, "--setenv=COMEBYE_UPGRADE_PERMIT="+rec.Permit)
+	}
+	full = append(append(full, "--", bin), args...)
 	out, err := exec.CommandContext(ctx, sr, full...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("systemd-run: %w: %s", err, oneLine(string(out), 200))
