@@ -1440,8 +1440,12 @@ func (s *Server) handleRemovals(w http.ResponseWriter, r *http.Request) {
 				v.Reask = !v.OK && s.ttlReaskDue(it, f)
 				it.AutoVerdict = v
 			}
+			// A check the deadline cut short did not finish: its row is
+			// "not checked", from the copy, whichever of this goroutine and
+			// the answer below sees the deadline first (its peer call fails
+			// with "did not answer in time" at the same moment).
 			mu.Lock()
-			finished[i] = true
+			finished[i] = ctx.Err() == nil
 			mu.Unlock()
 		}()
 	}
