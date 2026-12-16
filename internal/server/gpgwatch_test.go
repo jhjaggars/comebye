@@ -107,10 +107,13 @@ func TestGPGWatchFilesAndWithdrawsOnAgentEvents(t *testing.T) {
 		}
 	}
 	r.agents(herdr.StatusIdle)
-	waitFor(t, func() bool { return len(r.lockedItems()) == 0 })
-	if _, ok := r.host.LastFiled(); ok {
-		t.Fatal("the record outlived the withdrawal")
-	}
+	// The watcher withdraws the item, then clears its record (a withdraw that
+	// fails keeps the record for the next round): the item goes first, so
+	// wait for both, as the filing above does. A record that stays times out.
+	waitFor(t, func() bool {
+		_, filed := r.host.LastFiled()
+		return len(r.lockedItems()) == 0 && !filed
+	})
 	ap := r.s.approvals.find(last.Approval)
 	if ap == nil || ap.State != apExpired || ap.Note != "withdrawn by the host" {
 		t.Fatalf("approval = %+v", ap)
