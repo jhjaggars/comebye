@@ -122,13 +122,15 @@ func TestTaggedHubCheckOnlyItsOwnHost(t *testing.T) {
 	if _, _, err := r.s.ledger.Report("kube/wS:p1", "pushed abc1234 and CI green", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	before := len(r.kube.hits)
 	code, body := r.asTagged("GET", "/api/ledger/"+e.ID+"/hubcheck", "")
 	if code != http.StatusForbidden || !strings.Contains(body, "read_forbidden") || strings.Contains(body, "abc1234") {
 		t.Errorf("another host's entry: %d %s", code, body)
 	}
-	if n := len(r.kube.hits); n != before {
-		t.Errorf("the hub called the other host: %v", r.kube.hits[before:])
+	// A hub check reaches a peer as its checks call. The hub also asks a new
+	// peer for its push key and who it is, on its own and at any time, so
+	// "no call since" is not the test: no checks call is.
+	if n := r.kube.count("/api/checks"); n != 0 {
+		t.Errorf("the hub ran its checks on the other host: %v", r.kube.calls())
 	}
 	own := r.ledgerEntry(ledger.Entry{Host: "w1", Repo: "/r", RepoName: "r", Branch: "own", AgentID: "w1/wS:p1", PaneID: "wS:p1", Status: ledger.Running})
 	if code, body := r.asTagged("GET", "/api/ledger/"+own.ID+"/hubcheck", ""); code != 200 {

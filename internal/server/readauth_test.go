@@ -52,6 +52,21 @@ func (p *readPeer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// calls is a copy of what the hub asked this peer for, taken under p.mu
+// (ServeHTTP appends from the server's goroutines), without the event
+// stream: the hub opens and reopens that on its own, at any time.
+func (p *readPeer) calls() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []string
+	for _, h := range p.hits {
+		if !strings.HasSuffix(h, " /api/events") {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
 func (p *readPeer) count(sub string) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -166,7 +181,7 @@ func TestTaggedWorkerCannotReadAnyAgent(t *testing.T) {
 		}
 	}
 	if r.kube.count("/agents/") != 0 || r.w1.count("/agents/") != 0 {
-		t.Errorf("a refused read reached a peer: kube %v, w1 %v", r.kube.hits, r.w1.hits)
+		t.Errorf("a refused read reached a peer: kube %v, w1 %v", r.kube.calls(), r.w1.calls())
 	}
 }
 
