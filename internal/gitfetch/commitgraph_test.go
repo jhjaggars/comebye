@@ -11,9 +11,8 @@ import (
 	"testing"
 )
 
-// What `git fsck --connectivity-only` printed on laharl's comebye and on
-// openclaw-enterprise: commits the split commit-graph still lists that the
-// store pruned. Nothing is missing.
+// What `git fsck --connectivity-only` printed on two real repositories: commits
+// the split commit-graph still lists that the store pruned. Nothing is missing.
 const staleGraphOut = `error: Could not read 01a4d69644990d813f4eef1cdc9fd5619799a05e
 failed to parse commit 01a4d69644990d813f4eef1cdc9fd5619799a05e from object database for commit-graph
 error: Could not read 046dcee7d6bee39e1c948e8984b8e902a87e17b8
