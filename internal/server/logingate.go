@@ -27,8 +27,12 @@ import (
 // (from a plain shell, a herdr pane that runs no agent, or the app):
 //
 //  1. The CLI says where it runs: with --login it still sends the pane it
-//     runs in (HERDR_PANE_ID). A pane that runs a live agent on this host is
-//     refused.
+//     runs in (HERDR_PANE_ID) and its host. A pane that runs a live agent
+//     is refused, looked up on every host the request may come from: this
+//     one, the node Tailscale Serve relayed it from (WhoIs, which the
+//     request cannot choose), and the host the CLI names (originHosts). A
+//     pane id is only a host's own, so the same id on another host is not
+//     the agent's.
 //  2. The hub looks for itself: for a loopback connection it finds the
 //     process at the other end (Linux: /proc/net/tcp and the processes'
 //     sockets) and walks up its parents. If any of them was started in a
@@ -107,8 +111,12 @@ func (s *Server) paneOrigin(r *http.Request) string {
 // not send it; an agent that forges a browser's headers sets out to escape
 // the check, which (as above) it is not built to stop.
 func (s *Server) paneOriginOf(r *http.Request, scanBrowser bool) string {
-	if p := cleanID(r.Header.Get(HeaderAgent)); p != "" && s.localAgentPane(p) {
-		return "was made from agent pane " + p + " on " + s.fleet.LocalName()
+	if p := cleanID(r.Header.Get(HeaderAgent)); p != "" {
+		for _, h := range s.originHosts(r) {
+			if s.agentPaneOn(p, h) {
+				return "was made from agent pane " + p + " on " + h
+			}
+		}
 	}
 	if !scanBrowser && r.Header.Get("Sec-Fetch-Mode") != "" {
 		return ""
@@ -119,7 +127,7 @@ func (s *Server) paneOriginOf(r *http.Request, scanBrowser bool) string {
 	}
 	panes, pid := find(r)
 	for _, p := range panes {
-		if s.localAgentPane(p) {
+		if s.agentPaneOn(p, s.fleet.LocalName()) {
 			return fmt.Sprintf("comes from a process (pid %d) started in agent pane %s on %s", pid, p, s.fleet.LocalName())
 		}
 	}
@@ -148,39 +156,88 @@ func (s *Server) originGate(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-// localAgentPane: pane runs a live agent on this host.
-func (s *Server) localAgentPane(pane string) bool {
+// agentPaneOn: pane runs a live agent on host (this host's agents carry no
+// host or this host's name).
+func (s *Server) agentPaneOn(pane, host string) bool {
 	local := s.fleet.LocalName()
 	for _, a := range s.fleet.Agents() {
-		if a.PaneID == pane && (a.Host == "" || sameHost(a.Host, local)) {
+		h := a.Host
+		if h == "" {
+			h = local
+		}
+		if a.PaneID == pane && sameHost(h, host) {
 			return true
 		}
 	}
 	return false
 }
 
-// serveSource is the host (the first label of the node's MagicDNS name) of a
-// request Tailscale Serve relayed from another node ("" when there is none,
-// or the hub has no WhoIs to tell), and why the request must be refused when
-// its source cannot be told: Serve replaces any X-Forwarded-For a client
-// sends with exactly one address, the real source (ipnlocal's reverse proxy
-// strips the client's copy), so anything else did not come from Serve, and
-// a source WhoIs cannot name is not trusted to change labels.
-func (s *Server) serveSource(r *http.Request) (host, bad string) {
+// originHosts are the hosts a request may come from, for the pane it names:
+// this host; the host of the node Tailscale Serve relayed it from, when it
+// did (relayedHost); and the host the CLI says it runs on
+// (X-Comebye-Agent-Host). Each only adds a refusal, so a claimed host
+// cannot take one away.
+func (s *Server) originHosts(r *http.Request) []string {
+	out := []string{s.fleet.LocalName()}
+	add := func(h string) {
+		if h != "" && !slices.ContainsFunc(out, func(o string) bool { return sameHost(o, h) }) {
+			out = append(out, h)
+		}
+	}
+	if node, addr, relayed, bad := s.relaySource(r); relayed && bad == "" {
+		add(s.hostOfNode(node, addr))
+	}
+	add(strings.ToLower(cleanID(r.Header.Get(HeaderAgentHost))))
+	return out
+}
+
+// relaySource is the node (its MagicDNS name, from WhoIs) and address
+// Tailscale Serve relayed r from. relayed is false when r carries no
+// X-Forwarded-For or the hub has no WhoIs to ask; bad says why the source
+// cannot be told: Serve replaces any X-Forwarded-For a client sends with
+// exactly one address, the real source (ipnlocal's reverse proxy strips the
+// client's copy), so anything else did not come from Serve.
+func (s *Server) relaySource(r *http.Request) (node, addr string, relayed bool, bad string) {
 	src := r.Header.Values("X-Forwarded-For")
 	if s.cfg.WhoIs == nil || len(src) == 0 {
-		return "", ""
+		return "", "", false, ""
 	}
 	if len(src) != 1 || !validAddr(src[0]) {
-		return "", "carries an X-Forwarded-For that Tailscale Serve did not write"
+		return "", "", true, "carries an X-Forwarded-For that Tailscale Serve did not write"
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	id, err := s.cfg.WhoIs.WhoIs(ctx, src[0])
 	if err != nil || id.Node == "" {
-		return "", "was relayed from a node the hub cannot identify (WhoIs " + src[0] + ")"
+		return "", src[0], true, "was relayed from a node the hub cannot identify (WhoIs " + src[0] + ")"
 	}
-	host, _, _ = strings.Cut(id.Node, ".")
+	return id.Node, src[0], true, ""
+}
+
+// hostOfNode is the fleet host of a node Serve relayed from: the peer
+// registered for it (by name or by address), else the node's own first
+// label, which then matches no agent.
+func (s *Server) hostOfNode(node, addr string) string {
+	for _, h := range []string{node, addr} {
+		if name, _, ok := s.fleet.FindByHost(h); ok {
+			return strings.ToLower(name)
+		}
+	}
+	first, _, _ := strings.Cut(node, ".")
+	return strings.ToLower(first)
+}
+
+// serveSource is the host (the first label of the node's MagicDNS name) of a
+// request Tailscale Serve relayed from another node ("" when there is none,
+// or the hub has no WhoIs to tell), and why the request must be refused when
+// its source cannot be told (relaySource): a source WhoIs cannot name is not
+// trusted to change labels.
+func (s *Server) serveSource(r *http.Request) (host, bad string) {
+	node, _, _, bad := s.relaySource(r)
+	if bad != "" {
+		return "", bad
+	}
+	host, _, _ = strings.Cut(node, ".")
 	return strings.ToLower(host), ""
 }
 

@@ -166,7 +166,12 @@ Treat access to it like SSH access to that machine.
   do any of them, and a request with no pane header owns nothing (from the
   user's own terminal, outside a herdr pane, the CLI sends these as the user
   when `COMEBYE_LOGIN` is set; the origin gate still refuses that login from
-  an agent's processes). Once a plan
+  an agent's processes, and inside a herdr pane only an explicit `--login`
+  acts as the user). A request as the user from an agent's pane is refused
+  on whichever host the pane runs: the CLI sends its pane and host with the
+  login, and the hub looks the pane up on its own host, on the host the CLI
+  names and on the node Tailscale Serve relayed the request from (WhoIs,
+  which the request cannot choose). Once a plan
   is building, an agent cannot file another Page as its Page. Resuming a
   parked agent, `archived restore --resume` included, is the user's alone.
   **Limitation:** the pane header is still

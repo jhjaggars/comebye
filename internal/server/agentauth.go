@@ -140,27 +140,14 @@ func (s *Server) identify(r *http.Request) (caller, bool) {
 // Otherwise (a loopback request, no WhoIs) it is the claimed
 // X-Comebye-Agent-Host, as the agent role's documented limit allows.
 func (s *Server) forwardedHost(r *http.Request) string {
-	claimed := strings.ToLower(cleanID(r.Header.Get(HeaderAgentHost)))
-	src := r.Header.Values("X-Forwarded-For")
-	if s.cfg.WhoIs == nil || len(src) == 0 {
-		return claimed
+	node, addr, relayed, bad := s.relaySource(r)
+	switch {
+	case !relayed:
+		return strings.ToLower(cleanID(r.Header.Get(HeaderAgentHost)))
+	case bad != "":
+		return "" // not from Serve, or no node: no host, so no agent and no side
 	}
-	if len(src) != 1 || !validAddr(src[0]) {
-		return "" // not from Serve: no host, so no agent and no side
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer cancel()
-	id, err := s.cfg.WhoIs.WhoIs(ctx, src[0])
-	if err != nil || id.Node == "" {
-		return ""
-	}
-	for _, h := range []string{id.Node, src[0]} { // a peer listed by name or by address
-		if name, _, ok := s.fleet.FindByHost(h); ok {
-			return strings.ToLower(name)
-		}
-	}
-	node, _, _ := strings.Cut(id.Node, ".")
-	return strings.ToLower(node)
+	return s.hostOfNode(node, addr)
 }
 
 // access is what a route admits.
