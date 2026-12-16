@@ -2289,7 +2289,7 @@ await check("host picker: a peer on another version shows a badge, a matching or
     const local = state.hosts.find((h) => h.local);
     state.hosts = [
       { ...local, version: "v1.2.0" },
-      { name: "behind", status: "ok", agents: 0, version: "v1.1.0", version_mismatch: true },
+      { name: "behind", status: "ok", agents: 0, version: "v1.1.0", version_mismatch: true, version_skew: "older" },
       { name: "same", status: "ok", agents: 0, version: "v1.2.0" },
       { name: "old", status: "ok", agents: 0 },
     ];
@@ -2302,7 +2302,7 @@ await check("host picker: a peer on another version shows a badge, a matching or
   });
   if (r.hidden) throw new Error("host filter hidden");
   if (r.badges.length !== 1 || r.badges[0].host !== "behind" || r.badges[0].text !== "v1.1.0") throw new Error("badges " + JSON.stringify(r.badges));
-  if (!/runs v1\.1\.0; this hub runs v1\.2\.0/.test(r.badges[0].title)) throw new Error("title " + r.badges[0].title);
+  if (!/runs v1\.1\.0, older than the hub's v1\.2\.0/.test(r.badges[0].title)) throw new Error("title " + r.badges[0].title);
   if (r.overflowX) throw new Error("the page scrolls sideways");
 });
 
