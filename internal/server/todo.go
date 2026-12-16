@@ -344,7 +344,7 @@ func (t *todoStore) addReplacing(it Todo, replaces string, prep func(old Todo, i
 			continue
 		}
 		active++
-		if e.Question == it.Question && e.CreatedBy == it.CreatedBy && sameWaiting(e.Waiting, it.Waiting) {
+		if e.Question == it.Question && sameAuthor(e, it) && sameWaiting(e.Waiting, it.Waiting) {
 			return e, true, nil
 		}
 	}
@@ -377,6 +377,17 @@ func (t *todoStore) addReplacing(it Todo, replaces string, prep func(old Todo, i
 		}
 	}
 	return it, false, t.save()
+}
+
+// sameAuthor reports whether two items were filed by the same caller. An
+// agent's CreatedBy carries its name once the fleet has learned it ("name
+// (host/pane)") and only the id before then, so the id decides when both have
+// one: an agent asking again after it was named still gets its duplicate.
+func sameAuthor(a, b Todo) bool {
+	if a.CreatedByID != "" && b.CreatedByID != "" {
+		return a.CreatedByID == b.CreatedByID
+	}
+	return a.CreatedBy == b.CreatedBy
 }
 
 func sameWaiting(a, b *TodoAgent) bool {
