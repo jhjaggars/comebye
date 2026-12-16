@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { splitArgs } from './argv'
 import { bandText } from './band-model'
-import { check } from './guard-rules'
+import { blocked, check } from './guard-rules'
 
 const BAND = {
   plugin: 'comebye-hub',
@@ -79,7 +79,7 @@ test('a command runs the comebye CLI and shows its output, no model turn', async
   expect(calls.filter(c => c[1] === 'todo').pop()).toEqual(['comebye', 'todo', 'from-last'])
 })
 
-test('the guard warns in the band and never blocks', async ($, on) => {
+test('the guard warns in the band and does not block intent rules', async ($, on) => {
   const toasts: string[] = []
   engine(on, '{}', [], toasts)
   on('tool.call', () => ({ result: {} }))
@@ -94,6 +94,31 @@ test('the guard warns in the band and never blocks', async ($, on) => {
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await ui.find({ type: 'Text', text: /gh pr merge/ }))?.text).toContain('needs the user')
   await ui.unmount()
+})
+
+test('the hook refuses the forbidden commands and names the alternative', async ($, on) => {
+  const toasts: string[] = []
+  engine(on, '{}', [], toasts)
+  const ran: string[] = []
+  on('tool.call', (_: any, e: any) => {
+    ran.push(e.command)
+    return { result: {} }
+  })
+  for (const [command, alt] of [
+    ['git gc --prune=now', 'plain git gc'],
+    ['cd /w && git prune --expire=now', 'git gc'],
+    ['git reflog expire --expire=now --all', 'default expiry'],
+    ['tmux new -s x', 'pty'],
+  ]) {
+    const out: any = await $.tool.call({ tool: 'Bash', command })
+    expect(out.deny).toContain('Blocked')
+    expect(out.deny).toContain(alt)
+  }
+  expect(ran).toEqual([])
+  // A commit message that mentions them runs.
+  const msg: any = await $.tool.call({ tool: 'Bash', command: 'git commit -m "never run git gc --prune=now or tmux"' })
+  expect(msg.deny).toBeUndefined()
+  expect(ran.length).toBe(1)
 })
 
 test('the Stop hook asks once for the questions to be filed', async ($, on) => {
@@ -148,4 +173,52 @@ test('guard rules', async () => {
   expect(await rules('gh pr comment 3 --body hi')).toEqual(['gh-pr-write'])
   expect(await rules('ls && gh pr merge 3 --squash')).toEqual(['gh-pr-write'])
   expect(await rules('gh pr view 3')).toEqual([])
+})
+
+const blocks = (c: string) => blocked(c).map(h => h.rule)
+
+test('blocked rules: each command, quoted mentions and near misses', () => {
+  // The forbidden commands, in the spellings an agent writes.
+  expect(blocks('git gc --prune=now')).toEqual(['git-gc-prune-now'])
+  expect(blocks('git gc --aggressive --prune=now')).toEqual(['git-gc-prune-now'])
+  expect(blocks('git -C /w gc --prune now')).toEqual(['git-gc-prune-now'])
+  expect(blocks('git gc --prune=all')).toEqual(['git-gc-prune-now'])
+  expect(blocks('git prune --expire=now')).toEqual(['git-prune-now'])
+  expect(blocks('git prune --expire now')).toEqual(['git-prune-now'])
+  expect(blocks('git prune')).toEqual(['git-prune-now'])
+  expect(blocks('git reflog expire --expire=now --all')).toEqual(['git-reflog-expire-now'])
+  expect(blocks('git reflog expire --expire-unreachable=now --all')).toEqual(['git-reflog-expire-now'])
+  expect(blocks('git reflog expire --expire=now --all && git gc --prune=now')).toEqual([
+    'git-reflog-expire-now',
+    'git-gc-prune-now',
+  ])
+  expect(blocks('tmux')).toEqual(['tmux'])
+  expect(blocks('tmux new-session -d -s w')).toEqual(['tmux'])
+  expect(blocks('/usr/bin/tmux ls')).toEqual(['tmux'])
+  expect(blocks('sudo env TERM=xterm tmux attach')).toEqual(['tmux'])
+  expect(blocks('make && tmux kill-server')).toEqual(['tmux'])
+  expect(blocks('echo $(tmux ls)')).toEqual(['tmux'])
+  expect(blocks('ls | tmux load-buffer -')).toEqual(['tmux'])
+  // Quoted mentions are quiet.
+  expect(blocks('git commit -m "do not run git gc --prune=now"')).toEqual([])
+  expect(blocks("git commit -m 'no tmux; use a pty'")).toEqual([])
+  expect(blocks('echo "tmux" && grep -rn "git prune" docs')).toEqual([])
+  // Near misses run.
+  expect(blocks('git gc')).toEqual([])
+  expect(blocks('git gc --prune')).toEqual([])
+  expect(blocks('git gc --prune=2.weeks.ago')).toEqual([])
+  expect(blocks('git prune --expire=2.weeks.ago')).toEqual([])
+  expect(blocks('git prune -n')).toEqual([])
+  expect(blocks('git prune --dry-run --expire=now')).toEqual([])
+  expect(blocks('git prune-packed')).toEqual([])
+  expect(blocks('git remote prune origin')).toEqual([])
+  expect(blocks('git fetch --prune')).toEqual([])
+  expect(blocks('git worktree prune')).toEqual([])
+  expect(blocks('git reflog expire --expire=90.days.ago --all')).toEqual([])
+  expect(blocks('git reflog show')).toEqual([])
+  expect(blocks('ls tmux-notes.txt')).toEqual([])
+  expect(blocks('which tmux')).toEqual([])
+  expect(blocks('grep tmux docs/agents.md')).toEqual([])
+  expect(blocks('apt-get install tmux')).toEqual([])
+  expect(blocks('cat ~/.tmux.conf')).toEqual([])
 })

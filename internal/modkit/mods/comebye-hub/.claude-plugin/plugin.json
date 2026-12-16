@@ -1,7 +1,7 @@
 {
   "name": "comebye-hub",
   "version": "0.1.0",
-  "description": "Comebye in Claude Code: a status band above the prompt, instant /todo /handoff /show commands (no model turn) and warn-only guard notices.",
+  "description": "Comebye in Claude Code: a status band above the prompt, instant /todo /handoff /show commands (no model turn) a guard that refuses the commands the worker brief forbids and warns about others.",
   "types": "./types/index.d.ts",
   "userConfig": {
     "own_owners": {

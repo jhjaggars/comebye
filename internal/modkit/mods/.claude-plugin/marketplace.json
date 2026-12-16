@@ -6,7 +6,7 @@
     {
       "name": "comebye-hub",
       "source": "./comebye-hub",
-      "description": "A quiet status band above the prompt, instant /todo /handoff /show commands, and warn-only guard notices."
+      "description": "A quiet status band above the prompt, instant /todo /handoff /show commands, and a guard that refuses the commands the worker brief forbids and warns about others."
     },
     {
       "name": "comebye-coord-window",

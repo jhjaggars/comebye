@@ -5,7 +5,7 @@ import type { Band, Warning } from '../types'
 import { splitArgs, COMMANDS } from './argv'
 import { bandText, toBand, warningText, WARNING_MS } from './band-model'
 import type { RawBand } from './band-model'
-import { check } from './guard-rules'
+import { blocked, check } from './guard-rules'
 
 const bandAtom = atom({ plugin: 'comebye-hub', key: 'band' } as const, null as Band | null, { shape: 'band-1' })
 const warnAtom = atom({ plugin: 'comebye-hub', key: 'warning' } as const, null as Warning | null, { shape: 'warning-1' })
@@ -115,8 +115,15 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // ---- warn-only guard: never denies, never rewrites ----
+  // ---- guard: refuses the few forbidden commands, warns about the rest ----
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    let refused: string[] = []
+    try {
+      refused = blocked(e.command).map(h => h.text)
+    } catch {
+      // A rule that cannot judge does not block.
+    }
+    if (refused.length) return { deny: 'comebye: ' + [...new Set(refused)].join(' ') }
     try {
       const hits = await check(e.command, {
         ownOwners,

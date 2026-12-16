@@ -31,7 +31,7 @@ func (o *modOpts) bind(fs *flag.FlagSet) {
 var modSpec = &cmdSpec{
 	name:         "mod",
 	flags:        func(fs *flag.FlagSet) { new(modOpts).bind(fs) },
-	summary:      "Claude Code mods for agents: a status band above the prompt, instant /todo /handoff /show commands and warn-only guard notices (coord-window is early access, for a coordinator, and only installed with --with). install writes the mods folder from this binary and adds it as the local marketplace comebye-mods (a newer comebye only rewrites the files); status says whether it is current; uninstall removes only what comebye wrote. Other plugins and marketplaces are never touched",
+	summary:      "Claude Code mods for agents: a status band above the prompt, instant /todo /handoff /show commands and a guard that refuses the commands the worker brief forbids (git gc --prune=now, git prune, git reflog expire --expire=now, tmux) and warns about others (coord-window is early access, for a coordinator, and only installed with --with). install writes the mods folder from this binary and adds it as the local marketplace comebye-mods (a newer comebye only rewrites the files); status says whether it is current; uninstall removes only what comebye wrote. Other plugins and marketplaces are never touched",
 	common:       []string{"json"},
 	placeholders: map[string]string{"dir": "DIR", "with": "MOD[,…]"},
 	examples: []string{
