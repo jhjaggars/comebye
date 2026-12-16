@@ -13,6 +13,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/release"
 	"github.com/jhjaggars/comebye/internal/upgrade"
+	"github.com/jhjaggars/comebye/internal/version"
 )
 
 // The Releases tab on the Peers screen.
@@ -56,15 +57,15 @@ type relRollout struct {
 // markRollout sets Offline and Current on each host for a release version.
 // A host is offline when its status is not ok or the hub could not ask it
 // for its release status. A host is current when its version parses and is
-// not older than the release's: an unknown or unparsable version never is,
+// not older than the release's (version.Compare: a build after the tag,
+// vX.Y.Z-N-gSHA, is newer): an unknown or unparsable version never is,
 // so a host that cannot say what it runs holds the release open.
-func markRollout(hosts []relHost, version string) {
-	want, wok := parseSemver(version)
+func markRollout(hosts []relHost, release string) {
 	for i := range hosts {
 		h := &hosts[i]
 		h.Offline = h.Status != "ok" || h.Unknown
-		have, ok := parseSemver(h.Version)
-		h.Current = wok && ok && !semverLess(have, want)
+		c, ok := version.Compare(h.Version, release)
+		h.Current = ok && c >= 0
 	}
 }
 

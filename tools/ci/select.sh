@@ -75,7 +75,7 @@ while IFS= read -r f; do
     web/themes.js) lint=true; smoke=true; visual=true; merge_browser=true; merge_go=true; add_pkg ./internal/pageskit ;;
     web/sidepanel.js) lint=true; smoke=true; add_script paneljourney; add_script pagechat; add_script chatstrip; add_script offline; add_script saved; add_script shell; add_script planfocus; merge_browser=true; merge_go=true; add_pkg ./web ;;
     web/test/*) lint=true; add_script markdown; merge_browser=true ;;
-    web/app.js) lint=true; smoke=true; visual=true; add_script offline; add_script saved; add_script shell; add_script pullrefresh; add_script planfocus; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit ;;
+    web/app.js) lint=true; smoke=true; visual=true; add_script offline; add_script saved; add_script shell; add_script pullrefresh; add_script planfocus; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit; add_pkg ./internal/vocab ;;
     web/sw.js|web/index.html|web/manifest.webmanifest) lint=true; smoke=true; visual=true; add_script shell; add_script offline; add_script saved; add_script pullrefresh; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit ;;
     # Every file in web/ has a rule of its own above web/* (select_test.sh checks): the generic rule is for a new file.
     # The keyboard layer: the palette and shortcut sheet (drive's keyboard group), the keys-only scripts, the shell cache,
@@ -87,7 +87,9 @@ while IFS= read -r f; do
     # The GPG unlock and passkey crypto: both scripts, the shell cache, and the Go interop test that runs it in Node.
     web/unlockcrypto.js) lint=true; smoke=true; add_script gpgunlock; add_script passkeys; add_script shell; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/gpgunlock ;;
     web/favicon.svg|web/icon-192.png|web/icon-512.png) lint=true; add_script shell; merge_browser=true; merge_go=true; add_pkg ./web ;;
-    web/app_test.go) lint=true; merge_go=true; add_pkg ./web ;;
+    web/app_test.go|web/assets_test.go) lint=true; merge_go=true; add_pkg ./web ;;
+    # The shell cache's list and the files that define the app version (web.Shell, web.VersionFiles).
+    web/assets.go) lint=true; smoke=true; add_script shell; merge_browser=true; merge_go=true; add_pkg ./web ;;
     # Markdown in every chat: the markdown test and the shell cache. Code highlighting is the side panel's; diagrams are Pages'.
     web/vendor/marked.umd.js|web/vendor/purify.min.js) lint=true; smoke=true; add_script markdown; add_script shell; merge_browser=true; merge_go=true; add_pkg ./web ;;
     web/vendor/hljs/*) lint=true; add_script paneljourney; add_script markdown; merge_browser=true; merge_go=true; add_pkg ./web ;;
@@ -112,7 +114,8 @@ while IFS= read -r f; do
       add_pkg ./internal/provision; add_pkg ./internal/server ;;
     internal/cli/*) lint=true; add_script pagesjourney; add_script starters; merge_browser=true; merge_go=true; add_pkg ./internal/cli ;;
     # `comebye api`'s module: the cli runs it, internal/server's golden test checks the generated records.
-    internal/apipy/*) lint=true; merge_go=true; add_pkg ./internal/apipy; add_pkg ./internal/cli; add_pkg ./internal/server ;;
+    # internal/vocab's blocks test reads the module's marked status blocks.
+    internal/apipy/*) lint=true; merge_go=true; add_pkg ./internal/apipy; add_pkg ./internal/cli; add_pkg ./internal/server; add_pkg ./internal/vocab ;;
     internal/usage/*) lint=true; add_script usage; merge_browser=true; merge_go=true; add_pkg ./internal/usage ;;
     internal/release/*|internal/upgrade/*) lint=true; add_script releaseauto; merge_browser=true; merge_go=true; add_pkg "$(pkg_of "$f")" ;;
     # The day-in-the-life smoke (tools/smoke) runs whenever the browser smoke set does (see ci.yml); its own files run it.
@@ -127,6 +130,8 @@ while IFS= read -r f; do
     tools/uitest/*.part.mjs)
       lint=true; smoke=true; merge_browser=true; b="$(basename "$f" .part.mjs)"
       j="$(grep -l "\"$b\"" tools/uitest/?*journey.mjs | head -1 || true)"; if [ -n "$j" ]; then add_script "$(basename "$j" .mjs)"; else everything=true; fi ;;
+    # The shell cache's script: web's assets test compares its SHELL block with web.Shell.
+    tools/uitest/shell.mjs) lint=true; smoke=true; merge_browser=true; add_script shell; merge_go=true; add_pkg ./web ;;
     tools/uitest/*.mjs)
       lint=true; smoke=true; merge_browser=true
       b="$(basename "$f" .mjs)"; add_script "$b"; case "$b" in shapes|appearance|starters|depth|gradients|landscape|empties|contrast|tokens|static) visual=true;; esac ;;

@@ -23,11 +23,11 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jhjaggars/comebye/internal/version"
 )
 
 // DefaultReleases is where release archives live.
@@ -312,8 +312,6 @@ func rollback(o *Options) error {
 
 // ---- version handling ----
 
-var verRe = regexp.MustCompile(`^v?(\d+)\.(\d+)\.(\d+)(?:-(\d+)-g[0-9a-f]+)?`)
-
 // compareVersions orders vX.Y.Z[-N-gSHA] strings. Anything else
 // (dev, a pseudo-version) is treated as older than a release, so
 // installing a release over it is an upgrade; two unparseable versions
@@ -342,17 +340,11 @@ func compareVersions(a, b string) int {
 	return 1
 }
 
-func parseVer(s string) ([4]int, bool) {
-	var v [4]int
-	m := verRe.FindStringSubmatch(s)
-	if m == nil {
-		return v, false
-	}
-	for i := 1; i <= 4; i++ {
-		v[i-1], _ = strconv.Atoi(m[i]) // empty (no -N- part) is 0
-	}
-	return v, true
-}
+// parseVer is version.Parse, the one reader of a version.
+func parseVer(s string) ([4]int, bool) { return version.Parse(s) }
+
+// isVersion: s starts like a version (vX.Y.Z), as version.Parse reads it.
+func isVersion(s string) bool { _, ok := version.Parse(s); return ok }
 
 // refreshMods asks the NEW binary (it carries the new embedded mods) to
 // bring the Claude Code mods up to date, but only where they are already
@@ -395,7 +387,7 @@ func stageRelease(o *Options, tmp, cur string) (target, staged string, err error
 			return "", "", err
 		}
 	}
-	if !verRe.MatchString(tag) {
+	if !isVersion(tag) {
 		return "", "", fmt.Errorf("%q is not a release tag like v0.2.0", tag)
 	}
 	// Already there: skip the download.
@@ -458,7 +450,7 @@ func latestTag(o *Options) (string, error) {
 		return "", fmt.Errorf("find the latest release: HTTP %d without a redirect", resp.StatusCode)
 	}
 	tag := path.Base(strings.TrimRight(loc, "/"))
-	if !verRe.MatchString(tag) {
+	if !isVersion(tag) {
 		return "", fmt.Errorf("latest release redirects to %q, not a tag", loc)
 	}
 	return tag, nil

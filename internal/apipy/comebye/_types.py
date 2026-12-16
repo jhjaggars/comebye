@@ -589,6 +589,7 @@ class Host(Record):
         "addr": ("addr", "str"),
         "version": ("version", "str"),
         "version_mismatch": ("version_mismatch", "bool"),
+        "version_skew": ("version_skew", "str"),
         "agents": ("agents", "int"),
         "no_agents": ("no_agents", "bool"),
         "role": ("role", "str"),

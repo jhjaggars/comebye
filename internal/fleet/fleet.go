@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/jhjaggars/comebye/internal/scratch"
 	"github.com/jhjaggars/comebye/internal/testruns"
+	"github.com/jhjaggars/comebye/internal/version"
 	"io"
 	"log"
 	"net/http"
@@ -293,7 +294,7 @@ func (f *Fleet) Hosts() []state.HostStatus {
 	}
 	for _, p := range f.peerList() {
 		hs := p.hostStatus()
-		hs.VersionMismatch = f.opts.Version != "" && hs.Version != "" && hs.Version != f.opts.Version
+		f.markVersion(&hs)
 		if partOfHub(hs) {
 			hs.PartOf = f.localName
 			if is := partIssue(hs, f.opts.Version); is != "" {
@@ -530,12 +531,22 @@ func partOfHub(hs state.HostStatus) bool {
 	return hs.Role == RoleProvisioner && hs.NoAgents
 }
 
+// markVersion sets how hs's version stands against this instance's
+// (version.SkewOf: ordered by number, so a newer host is newer, not merely
+// a mismatch). An unknown version on either side is no skew.
+func (f *Fleet) markVersion(hs *state.HostStatus) {
+	skew := version.SkewOf(hs.Version, f.opts.Version)
+	hs.VersionSkew, hs.VersionMismatch = string(skew), skew != version.Same
+}
+
 // partIssue is what the hub's entry says about a part of it that needs
 // attention, or "".
 func partIssue(hs state.HostStatus, hubVersion string) string {
 	switch {
 	case hs.Status == StatusDown:
 		return fmt.Sprintf("the %s %s is down", hs.Role, hs.Name)
+	case hs.VersionMismatch && (hs.VersionSkew == string(version.Newer) || hs.VersionSkew == string(version.Older)):
+		return fmt.Sprintf("the %s %s runs %s, %s than the hub's %s", hs.Role, hs.Name, hs.Version, hs.VersionSkew, hubVersion)
 	case hs.VersionMismatch:
 		return fmt.Sprintf("the %s %s runs %s, the hub %s", hs.Role, hs.Name, hs.Version, hubVersion)
 	}

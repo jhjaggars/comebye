@@ -1817,6 +1817,13 @@ function renderHostFilter() {
   if (hp.open) renderHostPicker();
 }
 
+// verSkewNote: how host h's version stands against the hub's, from the hub's version_skew: "newer than the hub's v1.2.0",
+// "older than …", or "differs from …" when the two cannot be ordered (or a hub too old to say). hubV may be unknown.
+function verSkewNote(h, hubV) {
+  const words = h.version_skew === "newer" || h.version_skew === "older" ? h.version_skew + " than" : "differs from";
+  return `${words} the hub's ${hubV || "version"}`;
+}
+
 // The picker's rows: an "All hosts" row, then a row per host with its need-you dot, version badge, down state and agent count.
 function renderHostPicker() {
   const list = $("hp-list"), sel = hostSel(), q = hp.q.trim().toLowerCase();
@@ -1825,7 +1832,7 @@ function renderHostPicker() {
   const rows = listedHosts().map((h) => {
     const f = hostFacts(h), on = sel.includes(h.name);
     const ver = h.version_mismatch && h.version
-      ? `<span class="ver" title="${esc(h.name)} runs ${esc(h.version)}${local && local.version ? `; this hub runs ${esc(local.version)}` : ""}">${esc(h.version)}</span>` : "";
+      ? `<span class="ver" title="${esc(h.name)} runs ${esc(h.version)}, ${esc(verSkewNote(h, local && local.version))}">${esc(h.version)}</span>` : "";
     const since = h.since ? Date.parse(h.since) : NaN;
     const right = f.down ? `down${Number.isNaN(since) ? "" : " " + fmtAgo(since)}` : h.no_agents ? "no agents here" : String(f.n);
     const hide = q && !h.name.toLowerCase().includes(q);
@@ -11321,7 +11328,7 @@ function partsSec(h) {
       ["Name", esc(p.name)],
       ["Does", esc(PART_DOES[p.role] || "a part of this hub")],
       ["Status", `${esc(peerStatusText(p))}${p.since && st !== "ok" ? " since " + esc(fmtWhen(p.since)) : ""}${p.error ? ' <span class="warn">' + esc(p.error) + "</span>" : ""}`],
-      ["Version", `${esc(p.version || "unknown")}${p.version_mismatch ? ` <span class="warn">(the hub runs ${esc(h.version || prs.hubVersion || "another version")})</span>` : ""}`],
+      ["Version", `${esc(p.version || "unknown")}${p.version_mismatch ? ` <span class="warn">(${esc(verSkewNote(p, h.version || prs.hubVersion))})</span>` : ""}`],
     ];
     if (seen) rows.push(["Last seen", esc(fmtWhen(seen))]);
     return `<div class="pr-sec pr-partsec" data-part="${esc(p.name)}"><h3>${esc(partLabel(p))}</h3><dl class="pr-kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl></div>`;
@@ -11335,7 +11342,7 @@ function renderPeersList() {
   if (!hosts.length) { $("pr-items").innerHTML = agentsSrc.at ? '<div class="pr-empty">No hosts.</div>' : srcWaitHtml(agentsSrc); return; }
   const html = hosts.map((h) => {
     const st = peerStatusOf(h) === "ok" && (h.part_issues || []).length ? "warn" : peerStatusOf(h); // a part of it needs attention
-    const mis = h.version_mismatch ? ` · <span class="warn">differs from the hub (${esc(prs.hubVersion || "?")})</span>` : "";
+    const mis = h.version_mismatch ? ` · <span class="warn">${esc(verSkewNote(h, prs.hubVersion))}</span>` : "";
     const def = peerDefaultText(h.name);
     const old = prs.cfg[h.name] && prs.cfg[h.name].state === "old" ? " · <span class=\"warn\">needs an upgrade for settings</span>" : "";
     return `<a class="pr-card${r.name === h.name ? " current" : ""}" href="${esc(peerHash(h.name))}" data-name="${esc(h.name)}">
@@ -11795,7 +11802,7 @@ function renderPeerView() {
     : `${esc(peerStatusText(h))}${h.since && st !== "ok" ? " since " + esc(fmtWhen(h.since)) : ""}${h.error ? ' <span class="warn">' + esc(h.error) + "</span>" : ""}`;
   const rows = [
     ["Status", statusRow],
-    ["Version", `${esc(h.version || "unknown")}${h.version_mismatch ? ` <span class="warn">(the hub runs ${esc(prs.hubVersion || "another version")})</span>` : ""}`],
+    ["Version", `${esc(h.version || "unknown")}${h.version_mismatch ? ` <span class="warn">(${esc(verSkewNote(h, prs.hubVersion))})</span>` : ""}`],
     ["Agents", h.no_agents ? "none by design (no herdr here)" : String(h.agents || 0)],
   ];
   if (h.last_seen && !h.local) rows.push(["Last seen", esc(fmtWhen(h.last_seen))]);
@@ -14888,11 +14895,14 @@ function renderQueued() {
   if (!items.length) { el.textContent = ""; return; }
   // The head of the queue is "held" when the agent is free but someone has
   // text in its input box: it goes out once that box has been empty for a
-  // few seconds, and the prompts behind it wait for it.
-  const held = items.some((q) => q.held);
-  el.innerHTML = `<div class="q-head">${items.length} queued — ` +
-    (held ? "held: someone is typing in this agent's input box; sent once it is empty" : "sent when the agent is free") + `</div>` +
-    items.map((q) => `<div class="q-item${held ? " q-held" : ""}"><span class="q-text" title="${escAttr(q.text)}">${esc(q.from)}: ${esc(q.text)}</span>` +
+  // few seconds, and the prompts behind it wait for it. A prompt held for
+  // scope (scope_held: its sender is no longer a coordinator of this agent)
+  // waits for the user to release it (its to-do), however long that takes;
+  // each such row says so, and the head says why the queue waits.
+  const typing = items.some((q) => q.held), scope = items.some((q) => q.scope_held);
+  const why = scope ? "held: outside its scope, waiting for your release" : typing ? "held: someone is typing in this agent's input box; sent once it is empty" : "sent when the agent is free";
+  el.innerHTML = `<div class="q-head">${items.length} queued — ${why}</div>` +
+    items.map((q) => `<div class="q-item${typing || q.scope_held ? " q-held" : ""}"${q.scope_held ? ` title="${escAttr("Held: " + q.scope_held)}"` : ""}><span class="q-text" title="${escAttr(q.text)}">${esc(q.from)}: ${esc(q.text)}</span>` +
       `<button type="button" class="btn q-cancel" data-qid="${escAttr(q.id)}">Cancel</button></div>`).join("");
 }
 

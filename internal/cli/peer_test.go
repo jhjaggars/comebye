@@ -48,7 +48,9 @@ func peerEnv(t *testing.T, env map[string]string, answers map[string]answer) (*E
 const peersJSON = `{"version":"v1.2.0","peers":[
  {"name":"kube","urls":["https://kube.t.ts.net"],"source":"static","status":"ok","agents":3,"version":"v1.2.0"},
  {"name":"w1","urls":["https://w1.t.ts.net","https://100.64.0.9"],"source":"dynamic","added_by":"me@example.com","added_at":"2026-11-02T10:00:00Z","tag":"tag:worker","status":"ok","agents":1,"version":"v1.1.0","version_mismatch":true},
- {"name":"w2","urls":["https://w2.t.ts.net"],"source":"dynamic","status":"down","error":"cannot resolve w2.t.ts.net","agents":0}
+ {"name":"w2","urls":["https://w2.t.ts.net"],"source":"dynamic","status":"down","error":"cannot resolve w2.t.ts.net","agents":0},
+ {"name":"w3","urls":["https://w3.t.ts.net"],"source":"dynamic","status":"ok","agents":0,"version":"v1.3.0","version_mismatch":true,"version_skew":"newer"},
+ {"name":"w4","urls":["https://w4.t.ts.net"],"source":"dynamic","status":"ok","agents":0,"version":"v1.0.0","version_mismatch":true,"version_skew":"older"}
 ]}`
 
 func TestPeerListShowsVersions(t *testing.T) {
@@ -57,7 +59,7 @@ func TestPeerListShowsVersions(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 	got := out.String()
-	for _, want := range []string{"kube", "static", "v1.2.0", "w1", "dynamic", "v1.1.0 (differs from the hub's v1.2.0)", "w2", "unknown", "peer w2 is down: cannot resolve"} {
+	for _, want := range []string{"kube", "static", "v1.2.0", "w1", "dynamic", "v1.1.0 (differs from the hub's v1.2.0)", "v1.3.0 (newer than the hub's v1.2.0)", "v1.0.0 (older than the hub's v1.2.0)", "w2", "unknown", "peer w2 is down: cannot resolve"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output lacks %q:\n%s", want, got)
 		}

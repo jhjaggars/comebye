@@ -400,8 +400,9 @@ Host  (server.browserHost)  Drops LastSeen, which changes with every peer ping a
   class_ str
   since time?
   addr str
-  version str               The host's binary version ("" = unknown); VersionMismatch marks a peer that differs from the hub, for the app's badge.
+  version str               The host's binary version ("" = unknown); VersionMismatch marks a peer that differs from the hub, for the app's badge, and VersionSkew says which way...
   version_mismatch bool
+  version_skew str
   agents int
   no_agents bool
   role str

@@ -197,13 +197,17 @@ func TestVersionVisibility(t *testing.T) {
 	other := newFakePeer(t)
 	other.version = "v1.9.0"
 	old := newFakePeer(t) // sends no header, like a peer from before it existed
-	for name, fp := range map[string]*fakePeer{"same": same, "other": other, "old": old} {
+	newer := newFakePeer(t)
+	newer.version = "v2.10.0" // newer by number; text order would not say which
+	odd := newFakePeer(t)
+	odd.version = "dev"
+	for name, fp := range map[string]*fakePeer{"same": same, "other": other, "old": old, "newer": newer, "odd": odd} {
 		if _, err := f.Add(name, []string{fp.srv.URL}, "me", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
 	waitFor(t, "all up", func() bool {
-		for _, n := range []string{"same", "other", "old"} {
+		for _, n := range []string{"same", "other", "old", "newer", "odd"} {
 			if hostByName(f, n).Status != StatusOK {
 				return false
 			}
@@ -216,15 +220,23 @@ func TestVersionVisibility(t *testing.T) {
 	if h := hostByName(f, "same"); h.Version != "v2.0.0" || h.VersionMismatch {
 		t.Fatalf("match = %+v", h)
 	}
-	if h := hostByName(f, "other"); h.Version != "v1.9.0" || !h.VersionMismatch {
-		t.Fatalf("mismatch = %+v", h)
+	if h := hostByName(f, "other"); h.Version != "v1.9.0" || !h.VersionMismatch || h.VersionSkew != "older" {
+		t.Fatalf("older = %+v", h)
+	}
+	// A newer host is newer, not merely a mismatch; one that cannot be
+	// ordered differs.
+	if h := hostByName(f, "newer"); !h.VersionMismatch || h.VersionSkew != "newer" {
+		t.Fatalf("newer = %+v", h)
+	}
+	if h := hostByName(f, "odd"); !h.VersionMismatch || h.VersionSkew != "differs" {
+		t.Fatalf("unparsable = %+v", h)
 	}
 	// Unknown is not a mismatch: it reads as absent, and callers say "unknown".
 	if h := hostByName(f, "old"); h.Version != "" || h.VersionMismatch {
 		t.Fatalf("unknown = %+v", h)
 	}
 	for _, i := range f.List() {
-		if i.Name == "other" && (i.Version != "v1.9.0" || !i.VersionMismatch) {
+		if i.Name == "other" && (i.Version != "v1.9.0" || !i.VersionMismatch || i.VersionSkew != "older") {
 			t.Fatalf("list = %+v", i)
 		}
 	}
@@ -233,7 +245,7 @@ func TestVersionVisibility(t *testing.T) {
 	other.version = "v2.0.0"
 	other.mu.Unlock()
 	f.lookup("other").probe(context.Background())
-	if h := hostByName(f, "other"); h.VersionMismatch || h.Version != "v2.0.0" {
+	if h := hostByName(f, "other"); h.VersionMismatch || h.VersionSkew != "" || h.Version != "v2.0.0" {
 		t.Fatalf("after upgrade = %+v", h)
 	}
 }

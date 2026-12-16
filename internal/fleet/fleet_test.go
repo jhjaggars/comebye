@@ -852,7 +852,7 @@ func TestHubEntrySaysTheProvisionerIsBehindOrDown(t *testing.T) {
 	opts.Version = "v1.2.0"
 	f := startFleet(t, opts, Peer{Name: "prov", URLs: []*url.URL{prov.url()}})
 	waitFor(t, "up", func() bool { return hostByName(f, "prov").Status == StatusOK })
-	if got := f.Hosts()[0].PartIssues; len(got) != 1 || got[0] != "the provisioner prov runs v1.1.0, the hub v1.2.0" {
+	if got := f.Hosts()[0].PartIssues; len(got) != 1 || got[0] != "the provisioner prov runs v1.1.0, older than the hub's v1.2.0" {
 		t.Errorf("behind: issues %q", got)
 	}
 	prov.srv.CloseClientConnections()

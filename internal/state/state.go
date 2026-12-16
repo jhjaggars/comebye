@@ -592,8 +592,11 @@ type HostStatus struct {
 	// send it, or not reached yet.
 	Version string `json:"version,omitempty"`
 	// VersionMismatch: a peer's known version differs from the hub's.
-	VersionMismatch bool `json:"version_mismatch,omitempty"`
-	Agents          int  `json:"agents"`
+	// VersionSkew says which way (version.SkewOf): "newer", "older", or
+	// "differs" when the two cannot be ordered; "" when they match.
+	VersionMismatch bool   `json:"version_mismatch,omitempty"`
+	VersionSkew     string `json:"version_skew,omitempty"`
+	Agents          int    `json:"agents"`
 	// NoAgents marks a host that runs no agents by design (a hub-only
 	// hub): the app says "no agents here" instead of an empty count.
 	NoAgents bool `json:"no_agents,omitempty"`

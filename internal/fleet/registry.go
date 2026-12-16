@@ -98,7 +98,7 @@ func (f *Fleet) List() []PeerInfo {
 				continue
 			}
 			hs := p.hostStatus()
-			hs.VersionMismatch = f.opts.Version != "" && hs.Version != "" && hs.Version != f.opts.Version
+			f.markVersion(&hs)
 			info := PeerInfo{Name: p.name, Source: p.meta.Source, AddedBy: p.meta.AddedBy, Tag: p.meta.Tag, Instance: p.instance(), HostStatus: hs}
 			for _, u := range p.addrs {
 				info.URLs = append(info.URLs, u.String())

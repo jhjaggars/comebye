@@ -45,7 +45,8 @@ type apiPeer struct {
 	Agents  int        `json:"agents"`
 	Version string     `json:"version"`
 
-	VersionMismatch bool `json:"version_mismatch"`
+	VersionMismatch bool   `json:"version_mismatch"`
+	VersionSkew     string `json:"version_skew"` // "newer", "older" or "differs" (version.SkewOf)
 }
 
 // peerOpts are peer's flags (peerSpec.flags binds them).
@@ -68,7 +69,7 @@ var peerList = &listSpec{
 	cmd:      "peer list",
 	noun:     "peers",
 	defaults: []string{"name", "status", "agents", "version", "version_mismatch", "source"},
-	fields:   []string{"name", "status", "agents", "version", "source", "urls", "added_by", "added_at", "tag", "error", "class", "version_mismatch"},
+	fields:   []string{"name", "status", "agents", "version", "source", "urls", "added_by", "added_at", "tag", "error", "class", "version_mismatch", "version_skew"},
 	extras:   []string{"version"},
 	next:     []string{"`comebye peer show NAME` prints one peer with its agent kinds, models and settings"},
 }
@@ -254,7 +255,7 @@ func peerShow(e *Env, c *client, name string, asJSON bool) error {
 	w := e.Stdout
 	ver := dash(p.Version)
 	if p.VersionMismatch {
-		ver += " (differs from the hub's " + r.Version + ")"
+		ver += " (" + skewText(p.VersionSkew, r.Version) + ")"
 	}
 	fmt.Fprintf(w, "Peer %s (%s)\n  status:   %s, %d agents\n  version:  %s\n  address:  %s\n", p.Name, p.Source, p.Status, p.Agents, ver, strings.Join(p.URLs, " | "))
 	if p.Error != "" {
@@ -278,6 +279,17 @@ func peerShow(e *Env, c *client, name string, asJSON bool) error {
 	return nil
 }
 
+// skewText says how a host's version stands against the hub's: newer or
+// older when the two can be ordered, else that it differs. A hub too old to
+// send the skew gives "", which reads as differs.
+func skewText(skew, hubVersion string) string {
+	switch skew {
+	case "newer", "older":
+		return skew + " than the hub's " + hubVersion
+	}
+	return "differs from the hub's " + hubVersion
+}
+
 // printPeers is peer list's table, then the peers that are down.
 func printPeers(e *Env, c *client, o *outOpts, hubVersion string, peers []apiPeer, total string) error {
 	if len(peers) == 0 {
@@ -293,7 +305,7 @@ func printPeers(e *Env, c *client, o *outOpts, hubVersion string, peers []apiPee
 		case ver == "":
 			ver = "unknown"
 		case p.VersionMismatch:
-			ver += " (differs from the hub's " + hubVersion + ")"
+			ver += " (" + skewText(p.VersionSkew, hubVersion) + ")"
 		}
 		added := "-"
 		if p.AddedBy != "" || p.AddedAt != nil {
