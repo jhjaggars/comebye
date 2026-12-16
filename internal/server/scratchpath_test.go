@@ -17,10 +17,10 @@ import (
 )
 
 // A session's scratch on a peer host: the hub's path probe goes through the
-// fleet proxy to the peer's own /api/probe. The proxy used to drop the path
-// query, so the peer saw no path and every such item stayed "can't check:
-// HOST: want an absolute path", and a session whose only leftover was its
-// deleted scratch was never removed.
+// fleet proxy to the peer's own /api/probe. The proxy passes the path query
+// on: without it the peer sees no path, every such item stays "can't check:
+// HOST: want an absolute path", and a session whose only leftover is its
+// deleted scratch is never removed.
 
 // probePeer is a peer host that answers /api/probe with a real server's
 // handler (its own validation and lookups) and remembers the queries it got.

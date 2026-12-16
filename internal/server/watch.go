@@ -11,11 +11,8 @@ import (
 
 // The agent-watch pass (#143, slice 2).
 //
-// The hub used to run seven loops that each looked at the same agent list
-// on their own clock: the ledger pump (fleet events and a 30 s tick), auto
-// to-do (events and 30 s), the blocked relay (events and 3 s), the quiet
-// mark (1 m), the loop nudge (10 s), park suggest (1 m) and the coordinator
-// reset (10 m). Now one pass runs their steps, in this order:
+// One pass looks at the agent list for everything that watches agents, and
+// runs these steps, in this order:
 //
 //  1. report: capture finished workers' reports, and the deliveries that
 //     hang off the ledger (callbacks, queued prompts, to-do answers);

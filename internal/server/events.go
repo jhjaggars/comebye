@@ -20,8 +20,8 @@ import (
 // The event store is the hub's log of what it handled itself: a worker
 // landed, an agent was parked or removed, a handoff was cleaned up, an
 // agent was blocked at a dialog and cleared, a queued prompt was held for
-// typing. These notices need no judgement, so they are no longer typed into
-// the coordinator's pane; they are events, read with `comebye log`, shown
+// typing. These notices need no judgement, so they are not typed into the
+// coordinator's pane; they are events, read with `comebye log`, shown
 // on the board in the "Hub did" lane and in the coordinator's fresh-start
 // digest. Events survive a hub restart and are kept for a fortnight.
 
@@ -210,9 +210,8 @@ func (s *Server) logEvent(kind, subject, who, key, text string) {
 	s.events.add(Event{Kind: kind, Subject: subject, Who: who, Key: key, Text: text})
 }
 
-// queueLine records a routine line. It used to queue a digest message for
-// the coordinator; it is an event now (kind, the entry it is about, a
-// once-only key, one safe-text line).
+// queueLine records a routine line as an event (kind, the entry it is
+// about, a once-only key, one safe-text line).
 func (s *Server) queueLine(kind, entry, key, text string) {
 	s.logEvent(kind, entry, "", key, text)
 }

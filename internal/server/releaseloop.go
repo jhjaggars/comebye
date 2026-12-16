@@ -9,12 +9,7 @@ import (
 
 // The release loop (#143, slice 6).
 //
-// Three loops used to drive a release, each on its own clock and each
-// asking every peer for its release status (relHosts) on its own: the
-// rollout engine (5 s, with a done job's catch-up every minute and the
-// hub's retry), the automatic rollout (a minute, with its own catch-up at
-// most every 5 minutes), and the release sweep (30 s). Now one loop runs
-// them as ordered steps, on one clock:
+// One loop drives a release, as ordered steps on one clock:
 //
 //  1. rollout: the engine's tick (rolloutEngine.tick): a running job
 //     advances (canary, verify, soak, the rest, the hub), a job stopped at

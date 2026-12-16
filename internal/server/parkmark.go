@@ -11,13 +11,10 @@ import (
 // Removing a parked agent: the sheet's Remove… sends one to the removal
 // review now (POST /api/park/mark).
 //
-// Until #154 the hub also proposed removal by age: after -park-retention
-// (14 days) without a resume it marked a parked agent itself. That is
-// retired. A worker's finished session is archived (archived.go) and kept
-// until the user removes it, and a parked session the ledger has no entry
-// for (a chat helper, an agent started by hand) stays parked until the
-// user removes it. Marks retention made before the change stay as they are,
-// and its record of them (parked-proposed.json) is no longer read.
+// The hub never proposes removal by age: a worker's finished session is
+// archived (archived.go) and kept until the user removes it, and a parked
+// session the ledger has no entry for (a chat helper, an agent started by
+// hand) stays parked until the user removes it.
 
 // proposeParkRemoval marks a parked agent ready to remove, so the removal review
 // lists it (the worktree and branch are checked there, and the user confirms).

@@ -105,7 +105,7 @@ func TestPasskeyRegistration(t *testing.T) {
 		t.Fatalf("no csrf = %d %s", w.Code, w.Body)
 	}
 	// No PRF: refused with no_prf and NoPRFMessage, which says "passkey" and
-	// PRF, keeps the Apple Passwords hint and no longer says Apple-only or Face ID.
+	// PRF, keeps the Apple Passwords hint and does not say Apple-only or Face ID.
 	a := passkeytest.New(testRPID)
 	w := register(t, s, h, a, "iPhone", "", false)
 	var e struct{ Code, Message string }

@@ -17,8 +17,8 @@ import (
 
 // The answer relay. When the user answers a to-do in the app, the hub
 // passes the answer to the agent that waits on it, labelled as the user's
-// own words, and closes the item. The coordinator used to do this by hand
-// (show, prompt, done) for every answer. It still does for the gates:
+// own words, and closes the item. The coordinator relays by hand (show,
+// prompt, done) only for the gates:
 //
 //   - the waiting agent is a coordinator (it has to act on the answer);
 //   - a release, approval or review item (they keep their own paths);

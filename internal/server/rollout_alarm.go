@@ -148,8 +148,8 @@ func (s *Server) alarmDeploy(rec DeployRecord, cmd string) {
 }
 
 // The way back from a hub bump that failed after its push (issue #141,
-// slice 6). The bump script (homelab's comebye-hub-bump.sh) pushes the new
-// pins to homelab main before it makes Flux apply them and waits for the
+// slice 6). The deployment repository's bump script pushes the new pins to
+// that repository's main before it makes Flux apply them and waits for the
 // hub; a failure after that leaves main pinning the new version, Flux
 // applies it anyway, and the hub runs one pod: there is no automatic undo.
 // The item then names the exact command that pins the previous version
@@ -249,7 +249,7 @@ func (s *Server) alarmUpgrade(host string, rec upgrade.Record) {
 // alarmHubStep files the hub's To do when the rollout's hub step stopped or
 // was skipped. A deploy that ran and failed is filed by alarmDeploy with its
 // output; this covers the rest (the deploy never started, the hub could not
-// be planned), which used to leave a quiet "skipped" and nothing else.
+// be planned), which would otherwise leave a quiet "skipped" and nothing else.
 func (s *Server) alarmHubStep(j Rollout, st RolloutStep) {
 	if s.todos == nil || j.Todo == "" {
 		return

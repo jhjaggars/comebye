@@ -50,8 +50,8 @@ import (
 // settings.json, edited in the app's Peers screen.
 
 const (
-	// SourceSweep marked the To do item the sweep loop used to file; the loop
-	// closes one it finds from an earlier version.
+	// SourceSweep marks a To do item an earlier version's sweep loop filed;
+	// the loop closes one it finds.
 	SourceSweep = "hub-sweep"
 
 	defaultSweepEvery = time.Hour

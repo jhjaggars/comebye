@@ -14,8 +14,8 @@ import (
 // The sequence the hub's log showed for v0.5.64: the peers are done, the
 // hub step deploys, a peer of an earlier wave powers off while the deploy
 // runs, the deploy restarts the hub on the version, the new hub resumes the
-// job. The hub is up on the version, so its step passes on the first tick:
-// it used to wait out the 5 minutes for the peer and stop with "not back
+// job. The hub is up on the version, so its step passes on the first tick,
+// without waiting out the 5 minutes for the peer and stopping with "not back
 // online on v0.6.4 within 5m0s (it runs v0.6.4)".
 func TestRolloutHubStepPassesAfterTheRestartWithAPeerAway(t *testing.T) {
 	r := newHubRig(t, "a", "b")

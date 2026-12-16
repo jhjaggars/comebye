@@ -18,7 +18,7 @@ import (
 
 // The Releases tab on the Peers screen.
 //
-// A release is no longer tied to a to-do item the user can close. The item
+// A release is not tied to a to-do item the user can close. The item
 // is a one-line ping with "Open in Peers"; the release itself (its card, the
 // fleet table with the Bump hub and Upgrade buttons, the history) lives in
 // the tab, which is fed by GET /api/releases:

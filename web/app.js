@@ -10537,7 +10537,7 @@ function vtDepth(k) {
   return Math.min(n.length, 2);
 }
 // vtRun runs update inside a view transition going dir ("fwd", "back"), or at once when there is none to run.
-// The update runs a frame later than it used to, after the browser has restored the scroll position for a history step
+// The update runs a frame later, after the browser has restored the scroll position for a history step
 // (on a page that did not yet show the list): so the window's scroll is kept per screen here, and put back on the way back.
 function vtRun(dir, update, kind = "", from = vt.hash) {
   if (vt.inUpdate) { update(); return; }

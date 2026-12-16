@@ -20,9 +20,9 @@ import (
 // Notices the hub sends to an agent (a worker finished, a to-do answered,
 // a blocked agent relayed, a sweep result) are sent once. herdr's
 // agent.prompt can fail after the text and Enter were already written (a
-// timeout, a dropped socket); the callers used to read any error as "not
-// sent" and send the notice again on the next pass, so the agent got it
-// twice. promptNotice tags each notice with a short id and, when the send
+// timeout, a dropped socket); read as "not sent", such an error would send
+// the notice again on the next pass, and the agent would get it twice.
+// promptNotice tags each notice with a short id and, when the send
 // errors, looks in the tail of the target's session transcript (Claude and
 // pi alike) for that id before the error is reported as a failure.
 

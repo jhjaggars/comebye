@@ -13,9 +13,9 @@ import (
 )
 
 // A poll that finds nothing new should not redo the work. The Diff panel asks
-// every 3 s; most polls come back "unchanged", and answering one used to cost
-// the full answer (three diffs, secret redaction, JSON) before the signatures
-// were compared. Now the host keeps the last answer per checkout with a cheap
+// every 3 s; most polls come back "unchanged", and the full answer (three
+// diffs, secret redaction, JSON) is costly to build only to find that. So the
+// host keeps the last answer per checkout with a cheap
 // fingerprint of the checkout and, when the fingerprint is the same, answers
 // from it without running the diffs.
 //

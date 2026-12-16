@@ -1214,7 +1214,7 @@ func (s *Server) handlePageMissing(w http.ResponseWriter, r *http.Request) {
 }
 
 // pageLibs are the vendored libraries a Markdown page loads.
-// mermaid.js is only requested by a page that has a mermaid block.
+// The mermaid library is only requested by a page that has a mermaid block.
 var pageLibs = map[string]string{"marked.js": "vendor/marked.umd.js", "purify.js": "vendor/purify.min.js", "mermaid.js": "vendor/mermaid.min.js"}
 
 // handlePageLib: GET /p/_/{name}. Public like the app's own assets.

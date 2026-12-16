@@ -699,9 +699,9 @@ func heldEventText(p QueuedPrompt) string {
 	return fmt.Sprintf("queued prompt %s to %s is still held: the user has had text in that agent's input box for over %d minutes, and nothing is typed over it. It stays queued and is sent when the box has been empty for a few seconds (it expires after 2 hours); withdraw it with `comebye queue --cancel %s`.", safeText(p.ID), safeText(p.Name), int(typingNotice/time.Minute), safeText(p.ID))
 }
 
-// sendHeldNotice logs, once, that a prompt is still held for typing. It
-// used to be a message to the sending agent; the sender can read the log
-// (`comebye log --kind held`) and the prompt stays queued either way.
+// sendHeldNotice logs, once, that a prompt is still held for typing: an
+// event, not a message to the sending agent, which can read the log
+// (`comebye log --kind held`). The prompt stays queued either way.
 func (s *Server) sendHeldNotice(agents []herdr.AgentInfo, it QueuedPrompt, now time.Time) {
 	s.logEvent(evHeld, it.ID, it.Name, it.ID, heldEventText(it))
 	s.pq.mu.Lock()

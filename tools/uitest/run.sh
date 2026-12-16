@@ -32,7 +32,7 @@ if [ -z "${SCHEME:-}" ]; then
 fi
 
 # SCRIPTS="drive sidepanel" runs only those scripts (a name per tools/uitest/<name>.mjs); unset runs all.
-# The suites (smoke, behaviour, visual) are SCRIPTS lists in tools/ci/suites.sh.
+# CI's suites (smoke, drive, rest, visual) set SCRIPTS in tools/ci/browser.sh.
 # Each script that runs prints a marker with how long the one before it took, so a log shows where the time goes
 # (the shards in tools/ci/browser.sh are balanced from these numbers).
 want() {

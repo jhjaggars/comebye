@@ -9,16 +9,9 @@ import (
 
 // The janitor (#143, slice 4).
 //
-// The hub used to tidy up on six clocks of its own: auto-clean and
-// auto-remove on the ledger pump's 30 s tick (and every fleet event), the
-// sweep loop (1 m, with the sweep hourly, sweep-clean every 20 m and the
-// archive of finished work after each sweep), park retention (1 h, retired
-// by #154: the stillneeded stage took its slot), the
-// re-ask of stale UNSAFE answers (2 m) and the scratch prune (1 h); and
-// outside the binary a desktop timer shipped session files to the archive
-// every 5 minutes while the hub pod's sidecar rebuilt the recall index
-// hourly. Now one loop runs them as stages, in this order, on one tick
-// (janitorTick, a minute):
+// One loop does the hub's tidying up, shipping session files to the archive
+// and building the recall index included. It runs these stages, in this
+// order, on one tick (janitorTick, a minute):
 //
 //  1. autoclean: mark landed, CI-green, clean handoffs ready to remove;
 //  2. autoremove: remove marked workers that answered SAFE;
@@ -28,9 +21,7 @@ import (
 //     work), after each sweep;
 //  5. autopark: park agents idle for a day with a clean worktree;
 //  6. stillneeded: ask once whether a standing worker quiet for 7 days is
-//     still needed (hourly; stillneeded.go). Park retention, which proposed
-//     removing parked agents after 14 days, ran here until #154 retired it
-//     (archiving covers it);
+//     still needed (hourly; stillneeded.go);
 //  7. reask: ask again where an UNSAFE answer went stale (every 2 m);
 //  8. scratch: prune the temporary directory (hourly);
 //  9. ship: copy idle session files to the archive and, on the hub, build

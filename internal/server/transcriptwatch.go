@@ -11,8 +11,7 @@ import (
 
 // The transcript's "changed" event (issue #143, slice 1).
 //
-// An open chat used to read the transcript every 4 s while the agent worked.
-// Now a read of the transcript marks it watched for a while, and this host
+// An open chat does not poll the transcript. A read of the transcript marks it watched for a while, and this host
 // (the one with the session file) looks at the file's size and time each
 // second while anything is watched. When the file grows it sends
 // transcript:<agent id>; the hub relays a peer's under its own name for the
