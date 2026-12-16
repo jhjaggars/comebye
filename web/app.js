@@ -11215,6 +11215,16 @@ function kindDraft(v) {
   return { model: v.model || "", thinking: v.thinking || "", purposes, pin_model: pin.model || "", pin_thinking: pin.thinking || "", pin_until: pin.until || "" };
 }
 
+// A pin's end as the last day it applies (UTC), as `comebye settings set --pin-until DATE` means a date.
+function pinLastDay(until) {
+  const t = until ? Date.parse(until) : NaN;
+  return isNaN(t) ? "" : new Date(t - 1).toISOString().slice(0, 10);
+}
+function pinEndOf(day) {
+  const t = day ? Date.parse(day + "T00:00:00Z") : NaN;
+  return isNaN(t) ? "" : new Date(t + 86400000).toISOString().replace(".000Z", "Z");
+}
+
 function kindBody(v) {
   const out = {}, model = (v.model || "").trim(), thinking = (v.thinking || "").trim();
   if (model) out.model = model;
@@ -11524,8 +11534,8 @@ function peerSettingsForm(h, c, d) {
       `<label class="pr-purpose" for="pr-pm-${esc(k)}-${p}">${esc(p)}<input type="text" id="pr-pm-${esc(k)}-${p}" data-pmodel="${esc(k)}" data-purpose="${p}" maxlength="120" value="${esc((v.purposes[p] || {}).model || "")}" placeholder="the model above" autocomplete="off" spellcheck="false"></label>`).join("")}</div></div>
       <div class="pr-field"><span class="pr-lbl">Pin, for every handoff</span><div class="pr-purposes">
         <label class="pr-purpose" for="pr-pin-${esc(k)}">model<input type="text" id="pr-pin-${esc(k)}" data-pin="${esc(k)}" maxlength="120" value="${esc(v.pin_model)}" placeholder="no pin" autocomplete="off" spellcheck="false"></label>
-        <label class="pr-purpose" for="pr-pinu-${esc(k)}">ends (UTC)<input type="date" id="pr-pinu-${esc(k)}" data-pinuntil="${esc(k)}" value="${esc((v.pin_until || "").slice(0, 10))}"></label></div>
-        ${pinEnded ? `<div class="pr-note warn">This pin ended ${esc(v.pin_until.slice(0, 10))}: handoffs use the purpose's model again.</div>` : ""}</div>`;
+        <label class="pr-purpose" for="pr-pinu-${esc(k)}">through (UTC)<input type="date" id="pr-pinu-${esc(k)}" data-pinuntil="${esc(k)}" value="${esc(pinLastDay(v.pin_until))}"></label></div>
+        ${pinEnded ? `<div class="pr-note warn">This pin ended after ${esc(pinLastDay(v.pin_until))}: handoffs use the purpose's model again.</div>` : ""}</div>`;
     const think = k === "pi" ? `<div class="pr-field"><label for="pr-th-${esc(k)}">Thinking</label><select id="pr-th-${esc(k)}" data-think="${esc(k)}">
         <option value="">Agent's own${cat.default_thinking ? " (" + esc(cat.default_thinking) + ")" : ""}</option>
         ${(cat.thinking_levels || THINKING_LEVELS).map((l) => `<option value="${esc(l)}"${v.thinking === l ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></div>` : "";
@@ -11901,7 +11911,7 @@ function initPeers() {
     else if (t.id === "pr-auto-on") d.auto_on = t.checked;
     else if (t.dataset.allow) d.allowed = t.checked ? [...new Set([...d.allowed, t.dataset.allow])] : d.allowed.filter((k) => k !== t.dataset.allow);
     else if (t.dataset.think) (d.kinds[t.dataset.think] ||= kindDraft()).thinking = t.value;
-    else if (t.dataset.pinuntil) (d.kinds[t.dataset.pinuntil] ||= kindDraft()).pin_until = t.value ? t.value + "T00:00:00Z" : "";
+    else if (t.dataset.pinuntil) (d.kinds[t.dataset.pinuntil] ||= kindDraft()).pin_until = pinEndOf(t.value);
     else return;
     touch(); renderPeers();
   });
