@@ -198,6 +198,9 @@ func callbackText(e ledger.Entry, standIn bool) string {
 	if _, found, _, unparsed, _, _ := parseReportDecisions(e.FinalReport); found && unparsed && e.Status == ledger.Finished {
 		t += " Its \"Decisions for the user\" section is prose with no numbered or bulleted decision, so the hub filed no to-do from it: read that section and file one yourself if it asks the user for something."
 	}
+	if ids := reportFiledIDs(e.FinalReport); len(ids) > 0 && e.Status == ledger.Finished {
+		t += " Its \"Decisions for the user\" section says the worker already filed " + strings.Join(ids, ", ") + ", so the hub filed nothing from it: point the user at that item."
+	}
 	if e.Status == ledger.Finished {
 		t += roundNote(e)
 	}

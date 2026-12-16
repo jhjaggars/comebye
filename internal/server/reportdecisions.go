@@ -37,7 +37,11 @@ import (
 //     choices is an open decision in it, answered in the user's own words.
 //   - A single decision is one plain item.
 //
-// A bullet that carries the id of an item the worker already filed is
+// A question asked in prose and followed by a plain numbered list of its
+// choices is one decision, not one per choice (mergeQuestionOptions). A
+// section whose prose says the worker filed a loose item ("Filed as
+// decision to-do t….") files nothing either: the item gets the report's
+// links. A bullet that carries the id of an item the worker already filed is
 // skipped. Prose with no bullet files nothing (the finished notice says so).
 
 const (
@@ -85,6 +89,10 @@ type reportDecision struct {
 	Options  []TodoOption
 	Rec      []int
 	RawNest  []string
+
+	num      int    // the number of a numbered item ("2." is 2); 0 for a bullet
+	lead     string // the prose just before the item, since the last item
+	afterRec []int  // a "Recommend: N" line at the margin after the item
 }
 
 // parseReportDecisions finds the section in a report. found is false when
@@ -92,7 +100,120 @@ type reportDecision struct {
 // section has content but no readable bullet. Skipped counts bullets that
 // carry an item id.
 func parseReportDecisions(text string) (ds []reportDecision, found, none, unparsed bool, skipped int, raw string) {
-	var sec []string
+	sec, found := reportSection(text)
+	if !found {
+		return nil, false, false, false, 0, ""
+	}
+	raw = strings.TrimSpace(strings.Join(sec, "\n"))
+	if raw == "" {
+		return nil, true, false, true, 0, raw
+	}
+	for _, l := range sec {
+		if t := noneText(l); t != "" {
+			if !strings.HasPrefix(strings.TrimSpace(l), "```") && repNoneLeadRE.MatchString(t) {
+				return nil, true, true, false, 0, raw
+			}
+			break
+		}
+	}
+	// "Filed as decision to-do t…" (or set): the worker filed its questions
+	// itself, and the list under that line repeats them. Nothing to file.
+	if ids := sectionFiledIDs(sec); len(ids) > 0 {
+		return nil, true, false, false, len(ids), raw
+	}
+	var cur *reportDecision
+	var prose []string // unindented lines that are not bullets, since the last bullet
+	flush := func() {
+		if cur == nil {
+			return
+		}
+		ds = append(ds, *cur)
+		cur = nil
+	}
+	fence := false
+	other := 0 // lines outside any bullet, besides "None."
+	for _, l := range sec {
+		if strings.HasPrefix(strings.TrimSpace(l), "```") {
+			fence = !fence
+			if cur != nil {
+				cur.Notes = append(cur.Notes, l)
+				cur.RawNest = append(cur.RawNest, l)
+			}
+			continue
+		}
+		if fence {
+			if cur != nil {
+				cur.Notes = append(cur.Notes, l)
+				cur.RawNest = append(cur.RawNest, l)
+			}
+			continue
+		}
+		if strings.TrimSpace(l) == "" {
+			continue
+		}
+		top := !strings.HasPrefix(l, " ") && !strings.HasPrefix(l, "\t")
+		if m := repBulletRE.FindStringSubmatch(l); m != nil && repNoneRE.MatchString(noneText(l)) && top {
+			flush() // "- None." is no decision
+			continue
+		}
+		if m := repBulletRE.FindStringSubmatch(l); m != nil && top {
+			flush()
+			cur = &reportDecision{Question: strings.TrimSpace(m[1]), lead: strings.Join(prose, " ")}
+			if o := repOptionRE.FindStringSubmatch(strings.TrimSpace(l)); o != nil {
+				cur.num, _ = strconv.Atoi(o[1])
+			}
+			prose = nil
+			continue
+		}
+		if cur != nil {
+			if m := repNestedRE.FindStringSubmatch(l); m != nil {
+				cur.RawNest = append(cur.RawNest, strings.TrimSpace(m[1]))
+				t := strings.TrimSpace(m[1])
+				if o := repOptionRE.FindStringSubmatch(t); o != nil {
+					cur.Options = append(cur.Options, splitReportOption(o[2]))
+				} else if r := repRecRE.FindStringSubmatch(strings.Trim(t, "*_ ")); r != nil {
+					cur.Rec = parseRecNumbers(r[1])
+				} else {
+					cur.Notes = append(cur.Notes, t)
+				}
+				continue
+			}
+			if r := repRecRE.FindStringSubmatch(strings.Trim(strings.TrimSpace(l), "*_ ")); r != nil {
+				// "Recommend: 2" at the margin, after a list of choices.
+				cur.afterRec = parseRecNumbers(r[1])
+				continue
+			}
+		}
+		if top {
+			prose = append(prose, strings.TrimSpace(l))
+		}
+		if !repNoneRE.MatchString(noneText(l)) {
+			other++
+		}
+	}
+	flush()
+	ds = mergeQuestionOptions(ds)
+	var keep []reportDecision
+	for _, d := range ds {
+		if repItemIDRE.MatchString(d.Question + " " + strings.Join(d.RawNest, " ")) {
+			skipped++
+		} else {
+			keep = append(keep, d)
+		}
+	}
+	ds = keep
+	switch {
+	case len(ds) == 0 && skipped == 0 && other == 0:
+		return nil, true, true, false, 0, raw
+	case len(ds) == 0 && skipped == 0:
+		return nil, true, false, true, 0, raw
+	}
+	return ds, true, false, false, skipped, raw
+}
+
+// reportSection is the lines of the report's "## Decisions for the user"
+// section; found is false when it has none.
+func reportSection(text string) (sec []string, found bool) {
 	in, fence := false, false
 	for _, l := range strings.Split(strings.ReplaceAll(text, "\r", ""), "\n") {
 		if strings.HasPrefix(strings.TrimSpace(l), "```") {
@@ -119,89 +240,7 @@ func parseReportDecisions(text string) (ds []reportDecision, found, none, unpars
 			sec = append(sec, l)
 		}
 	}
-	if !found {
-		return nil, false, false, false, 0, ""
-	}
-	raw = strings.TrimSpace(strings.Join(sec, "\n"))
-	if raw == "" {
-		return nil, true, false, true, 0, raw
-	}
-	for _, l := range sec {
-		if t := noneText(l); t != "" {
-			if !strings.HasPrefix(strings.TrimSpace(l), "```") && repNoneLeadRE.MatchString(t) {
-				return nil, true, true, false, 0, raw
-			}
-			break
-		}
-	}
-	var cur *reportDecision
-	flush := func() {
-		if cur == nil {
-			return
-		}
-		if repItemIDRE.MatchString(cur.Question + " " + strings.Join(cur.RawNest, " ")) {
-			skipped++
-		} else {
-			ds = append(ds, *cur)
-		}
-		cur = nil
-	}
-	fence = false
-	other := 0 // lines outside any bullet, besides "None."
-	for _, l := range sec {
-		if strings.HasPrefix(strings.TrimSpace(l), "```") {
-			fence = !fence
-			if cur != nil {
-				cur.Notes = append(cur.Notes, l)
-				cur.RawNest = append(cur.RawNest, l)
-			}
-			continue
-		}
-		if fence {
-			if cur != nil {
-				cur.Notes = append(cur.Notes, l)
-				cur.RawNest = append(cur.RawNest, l)
-			}
-			continue
-		}
-		if strings.TrimSpace(l) == "" {
-			continue
-		}
-		if m := repBulletRE.FindStringSubmatch(l); m != nil && repNoneRE.MatchString(noneText(l)) && !strings.HasPrefix(l, " ") && !strings.HasPrefix(l, "\t") {
-			flush() // "- None." is no decision
-			continue
-		}
-		if m := repBulletRE.FindStringSubmatch(l); m != nil && !strings.HasPrefix(l, " ") && !strings.HasPrefix(l, "\t") {
-			flush()
-			cur = &reportDecision{Question: strings.TrimSpace(m[1])}
-			continue
-		}
-		if cur != nil {
-			if m := repNestedRE.FindStringSubmatch(l); m != nil {
-				cur.RawNest = append(cur.RawNest, strings.TrimSpace(m[1]))
-				t := strings.TrimSpace(m[1])
-				if o := repOptionRE.FindStringSubmatch(t); o != nil {
-					cur.Options = append(cur.Options, splitReportOption(o[2]))
-				} else if r := repRecRE.FindStringSubmatch(strings.Trim(t, "*_ ")); r != nil {
-					cur.Rec = parseRecNumbers(r[1])
-				} else {
-					cur.Notes = append(cur.Notes, t)
-				}
-				continue
-			}
-		}
-		if !repNoneRE.MatchString(noneText(l)) {
-			other++
-		}
-	}
-	flush()
-	switch {
-	case len(ds) == 0 && skipped == 0 && other == 0:
-		return nil, true, true, false, 0, raw
-	case len(ds) == 0 && skipped == 0:
-		return nil, true, false, true, 0, raw
-	}
-	return ds, true, false, false, skipped, raw
+	return sec, found
 }
 
 func parseRecNumbers(s string) []int {
@@ -424,6 +463,16 @@ func (s *Server) fileReportDecisions(e ledger.Entry, text string) {
 		// the set's decisions as numbered lines.
 		if _, err := s.todos.linkReport(set.ID, reportLinks(e.ID, nil)); err != nil {
 			log.Printf("todo: link the report of %s to set %s: %v", e.ID, set.ID, err)
+		}
+		return
+	}
+	if ids := reportFiledIDs(text); len(ids) > 0 {
+		// The worker filed its question itself as a loose item: file
+		// nothing, and link the items it names to this report.
+		for _, id := range ids {
+			if _, err := s.todos.linkReport(id, reportLinks(e.ID, nil)); err != nil && err != errTodoNotFound {
+				log.Printf("todo: link the report of %s to %s: %v", e.ID, id, err)
+			}
 		}
 		return
 	}
@@ -712,4 +761,167 @@ func (t *todoStore) linkReport(id string, links []TodoLink) (Todo, error) {
 		}
 		return nil
 	})
+}
+
+// repFiledRE: prose that says the worker filed something ("Filed as
+// decision to-do t…", "I already filed t…").
+var repFiledRE = regexp.MustCompile(`(?i)\bfiled\b`)
+
+// sectionFiledIDs are the item ids a paragraph of the section's prose (at
+// the margin, outside bullets and code) says the worker already filed: the
+// documented "Filed as decision set ID." and its kin. A paragraph that names
+// an id without saying it filed it (an answered item, say) does not count.
+func sectionFiledIDs(sec []string) []string {
+	var ids []string
+	seen := map[string]bool{}
+	var para []string
+	end := func() {
+		p := strings.Join(para, " ")
+		para = nil
+		if !repFiledRE.MatchString(p) {
+			return
+		}
+		for _, id := range repItemIDRE.FindAllString(p, -1) {
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	fence := false
+	for _, l := range sec {
+		tl := strings.TrimSpace(l)
+		if strings.HasPrefix(tl, "```") {
+			fence = !fence
+			end()
+			continue
+		}
+		top := !strings.HasPrefix(l, " ") && !strings.HasPrefix(l, "\t")
+		if fence || tl == "" || !top || repBulletRE.MatchString(tl) {
+			end()
+			continue
+		}
+		para = append(para, tl)
+	}
+	end()
+	return ids
+}
+
+// reportFiledIDs are the ids of the items a report's decisions section says
+// the worker already filed (sectionFiledIDs); nil when it says none.
+func reportFiledIDs(text string) []string {
+	sec, found := reportSection(text)
+	if !found {
+		return nil
+	}
+	return sectionFiledIDs(sec)
+}
+
+// mergeQuestionOptions makes one decision of a question asked in prose
+// followed by a plain numbered list of its choices:
+//
+//	Push the fixture fix to the PR?
+//
+//	1. Push it - re-runs the checks
+//	2. Hold
+//	Recommend: 1
+//
+// The list's items are the choices, not decisions: they start at 1, count
+// up, carry no choices of their own and are not questions.
+func mergeQuestionOptions(ds []reportDecision) []reportDecision {
+	var out []reportDecision
+	for i := 0; i < len(ds); {
+		q := questionFromLead(ds[i].lead)
+		j := i
+		for q != "" && j < len(ds) && ds[j].num == j-i+1 && len(ds[j].Options) == 0 && !strings.HasSuffix(strings.TrimSpace(ds[j].Question), "?") && (j == i || ds[j].lead == "") {
+			j++
+		}
+		if j-i < 2 {
+			out = append(out, ds[i])
+			i++
+			continue
+		}
+		d := reportDecision{Question: q}
+		for _, o := range ds[i:j] {
+			text := strings.Join(append([]string{o.Question}, o.Notes...), " ")
+			d.Options = append(d.Options, splitReportOption(text))
+			d.RawNest = append(d.RawNest, fmt.Sprintf("%d. %s", o.num, text))
+			if len(o.Rec) > 0 {
+				d.Rec = o.Rec
+			}
+			if len(o.afterRec) > 0 {
+				d.Rec = o.afterRec
+			}
+		}
+		if len(d.Rec) == 0 {
+			d.Rec = recFromLead(ds[i].lead, d.Options)
+		}
+		out = append(out, d)
+		i = j
+	}
+	return out
+}
+
+// questionFromLead is the last question in a paragraph: the sentence that
+// ends at its last "?", without quotes. "" when it asks nothing.
+func questionFromLead(lead string) string {
+	end := strings.LastIndex(lead, "?")
+	if end < 0 {
+		return ""
+	}
+	head := lead[:end]
+	start := 0
+	for _, sep := range []string{". ", "! ", "? ", ": ", "— ", "– ", " - "} {
+		if k := strings.LastIndex(head, sep); k >= 0 && k+len(sep) > start {
+			start = k + len(sep)
+		}
+	}
+	q := strings.TrimSpace(lead[start : end+1])
+	q = strings.TrimLeft(q, "\"'“‘*_ ")
+	if strings.TrimSpace(strings.TrimSuffix(q, "?")) == "" {
+		return ""
+	}
+	return q
+}
+
+// repLeadRecRE finds "recommendation: push it" or "Recommend: 2" inside a
+// sentence or a parenthesis.
+var repLeadRecRE = regexp.MustCompile(`(?i)\b(?:my\s+)?recommend(?:ation|ed)?\s*[:=]\s*([^)\n;]+)`)
+
+// recFromLead is the pick the question's paragraph recommends: a number,
+// or words that start exactly one choice's label ("push it" for "Push
+// `af4cdecd`").
+func recFromLead(lead string, opts []TodoOption) []int {
+	m := repLeadRecRE.FindStringSubmatch(lead)
+	if m == nil {
+		return nil
+	}
+	r := strings.TrimSpace(strings.TrimRight(strings.TrimSpace(m[1]), ".!"))
+	if n := repRecRE.FindStringSubmatch("Recommend: " + r); n != nil {
+		return parseRecNumbers(n[1])
+	}
+	word := func(s string) string {
+		f := strings.Fields(strings.ToLower(s))
+		if len(f) == 0 {
+			return ""
+		}
+		return strings.Trim(f[0], "`*_\"'.,:;!?")
+	}
+	w := word(r)
+	if w == "" {
+		return nil
+	}
+	pick := 0
+	for i, o := range opts {
+		if word(o.Label) == w {
+			if pick != 0 {
+				return nil
+			}
+			pick = i + 1
+		}
+	}
+	if pick == 0 {
+		return nil
+	}
+	return []int{pick}
 }

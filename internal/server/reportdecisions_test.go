@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -463,5 +464,121 @@ func TestSelfFileAfterReportIsDuplicate(t *testing.T) {
 	r := do(s, "POST", "/api/todos", agentHdr("w9:p1"), string(b))
 	if !strings.Contains(r.Body.String(), `"duplicate":true`) || len(activeItems(s)) != 1 {
 		t.Fatalf("%d %s items=%+v", r.Code, r.Body.String(), activeItems(s))
+	}
+}
+
+// The decisions section of a real report, word for word (its host made generic):
+// the worker filed its question itself and listed the choices under it.
+// The hub read the two choices as two decisions.
+const filedSection = "## Summary\nx\n## Decisions for the user\n\n" +
+	"Filed as decision to-do td4619aa56e:\n" +
+	"https://hub.example.ts.net/#/todo/td4619aa56e — \"Push the\n" +
+	"web-console fixture fix (af4cdecd) to PR #1480?\" (recommendation: push it).\n\n" +
+	"1. Push `af4cdecd` — fixes the web console gate and the CI Gate, re-runs all\n" +
+	"   checks including E2E/OpenShift\n" +
+	"2. Hold — leave the PR as-is for now\n"
+
+// The same choices under a question the worker did not file.
+const askedSection = "## Summary\nx\n## Decisions for the user\n\n" +
+	"Push the\nweb-console fixture fix (af4cdecd) to PR #1480? (recommendation: push it).\n\n" +
+	"1. Push `af4cdecd` — fixes the web console gate and the CI Gate, re-runs all\n" +
+	"   checks including E2E/OpenShift\n" +
+	"2. Hold — leave the PR as-is for now\n"
+
+func TestParseQuestionThenChoices(t *testing.T) {
+	ds, found, none, unparsed, skipped, _ := parseReportDecisions(filedSection)
+	if !found || none || unparsed || len(ds) != 0 || skipped != 1 {
+		t.Fatalf("filed: found=%v none=%v unparsed=%v skipped=%d ds=%+v", found, none, unparsed, skipped, ds)
+	}
+	if ids := reportFiledIDs(filedSection); len(ids) != 1 || ids[0] != "td4619aa56e" {
+		t.Fatalf("filed ids = %v", ids)
+	}
+
+	cases := []struct {
+		name, text string
+		rec        []int
+	}{
+		{"recommendation in the question", askedSection, []int{1}},
+		{"nested Recommend", askedSection + "   Recommend: 1\n", []int{1}},
+		{"Recommend at the margin", askedSection + "Recommend: 2\n", []int{2}},
+		{"no recommendation", strings.Replace(askedSection, " (recommendation: push it).", "", 1), nil},
+	}
+	for _, c := range cases {
+		ds, found, none, unparsed, skipped, _ := parseReportDecisions(c.text)
+		if !found || none || unparsed || skipped != 0 || len(ds) != 1 {
+			t.Errorf("%s: found=%v none=%v unparsed=%v skipped=%d ds=%+v", c.name, found, none, unparsed, skipped, ds)
+			continue
+		}
+		d := ds[0]
+		if d.Question != "Push the web-console fixture fix (af4cdecd) to PR #1480?" || len(d.Options) != 2 ||
+			d.Options[0].Label != "Push `af4cdecd`" || d.Options[0].Detail != "fixes the web console gate and the CI Gate, re-runs all checks including E2E/OpenShift" ||
+			d.Options[1].Label != "Hold" || d.Options[1].Detail != "leave the PR as-is for now" || fmt.Sprint(d.Rec) != fmt.Sprint(c.rec) {
+			t.Errorf("%s: %+v", c.name, d)
+		}
+	}
+
+	// Numbered lines that are not the choices of a question stay decisions.
+	keep := []struct {
+		name, text string
+		n          int
+	}{
+		{"no question before the list", "## Decisions for the user\nTwo things:\n1. Delete the old branch\n2. Push the fix\n", 2},
+		{"numbered questions", "## Decisions for the user\nPlease answer these?\n1. Delete the old branch?\n2. Push the fix?\n", 2},
+		{"questions with nested choices", "## Decisions for the user\nWhat now?\n1. Which key?\n   1. Mint\n   2. Reuse\n   Recommend: 2\n2. Which region?\n   1. east\n   2. west\n", 2},
+		{"a list that does not start at 1", "## Decisions for the user\nWhich?\n2. a\n3. b\n", 2},
+		{"a paragraph naming an id it did not file", "## Decisions for the user\nThe earlier t0123456789 is answered.\n\n- Ship it?\n", 1},
+	}
+	for _, c := range keep {
+		if ds, _, _, _, _, _ := parseReportDecisions(c.text); len(ds) != c.n {
+			t.Errorf("%s: %d decisions: %+v", c.name, len(ds), ds)
+		}
+	}
+}
+
+// A question followed by its choices files one item with those choices.
+func TestReportQuestionThenChoicesFilesOneItem(t *testing.T) {
+	s, _ := decisionsServer(t)
+	report(t, s, askedSection)
+	items := activeItems(s)
+	if len(items) != 1 || items[0].Set != nil {
+		t.Fatalf("items = %+v", items)
+	}
+	it := items[0]
+	if it.Question != "Push the web-console fixture fix (af4cdecd) to PR #1480?" || len(it.Options) != 2 || it.Options[1].Label != "Hold" || fmt.Sprint(it.Recommend) != "[1]" {
+		t.Fatalf("item = %+v", it)
+	}
+}
+
+// A section that says the worker filed its question files nothing, keeps
+// the worker's item open, and links that item to the report.
+func TestReportFiledItemIsLinkedNotRefiled(t *testing.T) {
+	s, e := decisionsServer(t)
+	b, _ := json.Marshal(map[string]any{"question": "Push the web-console fixture fix (af4cdecd) to PR #1480?", "kind": "decision",
+		"options": []map[string]string{{"label": "Push"}, {"label": "Hold"}}, "recommend": []int{1}})
+	w := do(s, "POST", "/api/todos", agentHdr("w9:p1"), string(b))
+	if w.Code != http.StatusCreated {
+		t.Fatalf("add = %d %s", w.Code, w.Body)
+	}
+	var resp struct{ Todo Todo }
+	json.Unmarshal(w.Body.Bytes(), &resp)
+	own := resp.Todo
+	if own.ID == "" {
+		t.Fatalf("add = %s", w.Body)
+	}
+	text := strings.ReplaceAll(filedSection, "td4619aa56e", own.ID)
+	report(t, s, text)
+	items := activeItems(s)
+	if len(items) != 1 || items[0].ID != own.ID || !items[0].active() || !linksHandoff(items[0], e.ID) {
+		t.Fatalf("items = %+v", items)
+	}
+	// Re-sent, the links are not added twice.
+	n := len(items[0].Links)
+	report(t, s, text+"\n")
+	if got, _ := s.todos.get(own.ID); len(got.Links) != n {
+		t.Fatalf("links %d then %d", n, len(got.Links))
+	}
+	e.FinalReport, e.Status = text, ledger.Finished
+	if c := callbackText(e, false); !strings.Contains(c, "already filed "+own.ID) {
+		t.Fatalf("notice = %q", c)
 	}
 }

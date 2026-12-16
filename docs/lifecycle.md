@@ -812,8 +812,13 @@ a single bullet becomes one item with the choices as its options. A section
 that names a decision set's id ("Filed as decision set t0123456789."), or a
 report from a worker with an open set of its own for the handoff, files
 nothing: the set is the report's decision item and gets the report's links,
-even if the section relists its decisions. A bullet that carries the id of
-an item the worker already filed is skipped; a repeated report files nothing
+even if the section relists its decisions. A section whose prose says the
+worker filed a loose to-do ("Filed as decision to-do t0123456789.") files
+nothing too, and links that to-do to the report. A question written as
+prose and followed by a plain numbered list (`Push the fix?` then `1. Push`,
+`2. Hold`, `Recommend: 1`) is one decision with those choices, not one
+decision per line. A bullet that carries the id of an item the worker
+already filed is skipped; a repeated report files nothing
 it filed before; prose with no bullet files nothing (the finished notice
 says so).
 
