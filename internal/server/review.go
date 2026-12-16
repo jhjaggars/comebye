@@ -313,7 +313,7 @@ func reviewNoticeText(it Todo) string {
 		if v.Verdict != VerdictGood {
 			verdict = "Needs changes (" + reviewKinds[v.Kind] + ")"
 		}
-		fmt.Fprintf(&sb, "Comebye (hub notice): %s recorded a verdict on the Page %s (%s v%d): %s. It is not the user's own verdict in the app.",
+		fmt.Fprintf(&sb, "Comebye (hub notice): %s, recorded a verdict on the Page %s (%s v%d): %s. It is not the user's own verdict in the app.",
 			agentGiver(v.By), title, it.Page.ID, it.Page.Version, verdict)
 		if v.Note != "" {
 			fmt.Fprintf(&sb, " Its note (that agent's words, not the user's): %s", oneLine(v.Note, 500))

@@ -77,7 +77,9 @@ type apiTodo struct {
 				Option    int  `json:"option"`
 				Confirmed bool `json:"confirmed"`
 				Carried   bool `json:"carried"`
+				Agent     bool `json:"agent"`
 			} `json:"choices"`
+			NoteAgent bool `json:"note_agent"`
 		} `json:"draft"`
 		Released     []string `json:"released"`
 		SubmittedAt  *string  `json:"submitted_at"`
@@ -833,6 +835,18 @@ func cmdTodo(e *Env, args []string) error {
 			fmt.Fprintf(e.Stdout, "\nDecision set: %d of %d confirmed in the draft.", n, len(st.Decisions))
 			if len(st.Released) > 0 {
 				fmt.Fprintf(e.Stdout, " Settled ahead of Submit: %s.", strings.Join(st.Released, ", "))
+			}
+			var byAgent []string // the hub marks what an agent recorded
+			for _, d := range st.Decisions {
+				if c, ok := st.Draft.Choices[d.ID]; ok && c.Agent {
+					byAgent = append(byAgent, d.ID)
+				}
+			}
+			if len(byAgent) > 0 {
+				fmt.Fprintf(e.Stdout, " Chosen by an agent, not the user: %s.", strings.Join(byAgent, ", "))
+			}
+			if st.Draft.NoteAgent {
+				fmt.Fprint(e.Stdout, " The note on the set is an agent's, not the user's.")
 			}
 			if st.SubmittedAt != nil {
 				fmt.Fprint(e.Stdout, " Submitted.")

@@ -32,7 +32,7 @@ func TestAVerdictACoordinatorRecordsReachesThePublisherAsTheCoordinators(t *test
 	defer mu.Unlock()
 	m := (*sent)[0]
 	if !strings.HasPrefix(m, "desk/w2:p1: ") || strings.Contains(m, "the user reviewed") || strings.Contains(m, "Their note") ||
-		!strings.Contains(m, "coordinator (desk/w1:p1), an agent, not the user") || !strings.Contains(m, "not the user's own verdict") ||
+		!strings.Contains(m, "coordinator (desk/w1:p1), an agent, not the user, recorded a verdict") || !strings.Contains(m, "not the user's own verdict") ||
 		!strings.Contains(m, "ship the other layout") {
 		t.Fatalf("notice = %s", m)
 	}

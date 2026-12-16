@@ -238,7 +238,19 @@ func TestTodoShowDecisionSet(t *testing.T) {
 	if code := run(e, "todo", "show", "t9"); code != 0 {
 		t.Fatal(code)
 	}
-	if !strings.Contains(out.String(), "Decision set: 1 of 2 confirmed in the draft. Settled ahead of Submit: D1.") {
+	if !strings.Contains(out.String(), "Decision set: 1 of 2 confirmed in the draft. Settled ahead of Submit: D1.") || strings.Contains(out.String(), "an agent") {
+		t.Fatalf("out = %q", out)
+	}
+}
+
+// A choice an agent recorded is named as the agent's, not the user's.
+func TestTodoShowNamesTheChoicesAnAgentMade(t *testing.T) {
+	f, e, out, _ := newFake(t)
+	f.answers["GET /api/todos/t9"] = answer{body: `{"todo":{"id":"t9","question":"q","kind":"decision","state":"open","created_by":"x","set":{"decisions":[{"id":"D1"},{"id":"D2","release_early":true}],"draft":{"choices":{"D1":{"option":1,"confirmed":true},"D2":{"option":2,"confirmed":true,"agent":true}},"note_agent":true},"released":["D2"]}}}`}
+	if code := run(e, "todo", "show", "t9"); code != 0 {
+		t.Fatal(code)
+	}
+	if !strings.Contains(out.String(), "Chosen by an agent, not the user: D2.") || !strings.Contains(out.String(), "The note on the set is an agent's, not the user's.") {
 		t.Fatalf("out = %q", out)
 	}
 }
