@@ -116,6 +116,10 @@ type hostSettings struct {
 	// approved release is tagged and its build is green (rollout_auto.go):
 	// nil is on.
 	AutoRollout *bool `json:"auto_rollout,omitempty"`
+	// PushHook puts comebye's pre-push hook into the worktrees this host
+	// starts workers in (internal/pushhook): nil is off. Off again, a
+	// worker start takes it out, and so does the hook at its next push.
+	PushHook *bool `json:"push_hook,omitempty"`
 	// Rollout is the rollout's canary and its soak (rollout_canary.go): nil
 	// is the defaults (the release host, 10 minutes).
 	Rollout   *rolloutSettings `json:"rollout,omitempty"`
@@ -235,6 +239,10 @@ func copySettings(h hostSettings) hostSettings {
 	if h.AutoRollout != nil {
 		v := *h.AutoRollout
 		h.AutoRollout = &v
+	}
+	if h.PushHook != nil {
+		v := *h.PushHook
+		h.PushHook = &v
 	}
 	h.Rollout = copyRolloutSettings(h.Rollout)
 	h.AllowedKinds = slices.Clone(h.AllowedKinds)
@@ -528,6 +536,16 @@ func (s *Server) settingsView() settingsView {
 	return v
 }
 
+// pushHookOn: this host puts the pre-push hook into its workers'
+// worktrees (off unless set).
+func (s *Server) pushHookOn() bool {
+	if s.settings == nil {
+		return false
+	}
+	v := s.settings.get().PushHook
+	return v != nil && *v
+}
+
 // handleGetSettings is GET /api/settings (and /api/hosts/{host}/settings).
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.settingsView())
@@ -557,6 +575,8 @@ type settingsBody struct {
 	PushlessFetch *pushlessFetchSettings `json:"pushless_fetch"`
 	// AutoRollout: absent keeps what is set; true or false sets it.
 	AutoRollout *bool `json:"auto_rollout"`
+	// PushHook: absent keeps what is set; true or false sets it.
+	PushHook *bool `json:"push_hook"`
 	// Rollout: absent keeps what is set; {} puts the defaults back.
 	Rollout *rolloutSettings `json:"rollout"`
 	// Rev, when given, must be the revision read; a later one is a 409.
@@ -596,6 +616,11 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		v := *b.AutoRollout
 		autoRollout = &v
 	}
+	pushHook := s.settings.get().PushHook
+	if b.PushHook != nil {
+		v := *b.PushHook
+		pushHook = &v
+	}
 	roll := s.settings.get().Rollout
 	if b.Rollout != nil {
 		if msg := checkRolloutSettings(b.Rollout); msg != "" {
@@ -604,7 +629,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		roll = b.Rollout
 	}
-	n := normalizeSettings(hostSettings{DefaultKind: b.DefaultKind, AllowedKinds: b.AllowedKinds, Kinds: b.Kinds, MaxWorkersPerRepo: b.MaxWorkersPerRepo, SweepLoop: sweepLoop, PushlessFetch: pushless, AutoRollout: autoRollout, Rollout: roll})
+	n := normalizeSettings(hostSettings{DefaultKind: b.DefaultKind, AllowedKinds: b.AllowedKinds, Kinds: b.Kinds, MaxWorkersPerRepo: b.MaxWorkersPerRepo, SweepLoop: sweepLoop, PushlessFetch: pushless, AutoRollout: autoRollout, PushHook: pushHook, Rollout: roll})
 	if b.SweepLoop != nil && b.SweepLoop.EveryMinutes != nil && (*b.SweepLoop.EveryMinutes < int(minSweepEvery/time.Minute) || *b.SweepLoop.EveryMinutes > int(maxSweepEvery/time.Minute)) {
 		badSettings(w, fmt.Sprintf("sweep_loop.every_minutes: want %d to %d", int(minSweepEvery/time.Minute), int(maxSweepEvery/time.Minute)))
 		return

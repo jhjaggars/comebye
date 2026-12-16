@@ -9,6 +9,10 @@ import (
 // this package reads or writes the user's real
 // ~/.local/state/comebye/opencode-sessions or goose-sessions.
 func TestMain(m *testing.M) {
+	// The push hook re-runs this binary as comebye (pushhook_test.go).
+	if os.Getenv("COMEBYE_TEST_AS_CLI") == "1" {
+		os.Exit(Run(os.Args[1:], OSEnv()))
+	}
 	dir, err := os.MkdirTemp("", "opencode-mirror-")
 	if err != nil {
 		panic(err)

@@ -25,6 +25,7 @@ type apiSettings struct {
 		Kinds        map[string]apiKindConf `json:"kinds"`
 		MaxWorkers   *int                   `json:"max_workers_per_repo"`
 		Pushless     *apiPushless           `json:"pushless_fetch"`
+		PushHook     *bool                  `json:"push_hook"`
 		Rev          int                    `json:"rev"`
 		UpdatedBy    string                 `json:"updated_by"`
 		UpdatedAt    *time.Time             `json:"updated_at"`
@@ -195,6 +196,7 @@ func printSettings(e *Env, s apiSettings) {
 	if p := s.Settings.Pushless; p != nil {
 		fmt.Fprintf(w, "  push-less fetch: %s\n", pushlessLabel(p))
 	}
+	fmt.Fprintf(w, "  push checks:   %s\n", pushHookLabel(s.Settings.PushHook))
 	if s.Launch.Enabled {
 		fmt.Fprintln(w, "  launching:     on")
 	} else {
@@ -269,6 +271,7 @@ type settingsOpts struct {
 	pinEnd                             string
 	maxWorkers                         int
 	plFetch, plHosts, plVia            string
+	pushHook                           string
 }
 
 func (o *settingsOpts) bind(fs *flag.FlagSet) {
@@ -287,6 +290,7 @@ func (o *settingsOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.plFetch, "pushless-fetch", "", "set: the hub fetches a push-less host's branch through its provisioner and pushes it (hub only)")
 	fs.StringVar(&o.plHosts, "pushless-hosts", "", "set: the push-less hosts (comma-separated; 'none' empties the list)")
 	fs.StringVar(&o.plVia, "pushless-via", "", "set: the provisioner node to ask ('none': the one that reports the host)")
+	fs.StringVar(&o.pushHook, "push-hook", "", "set: on puts a pre-push hook into the worktrees this host starts workers in, refusing a forced push, the delete of another branch and a push to the default branch unless landing; off takes it out (at the next start or push)")
 	fs.StringVar(&o.field, "field", "", "clear: only this one (default: everything but pushless)")
 }
 
@@ -300,6 +304,7 @@ var settingsSpec = &cmdSpec{
 		"default-kind":   oneOf(herdr.LaunchKinds...),
 		"allow":          listOf(append(append([]string{}, herdr.LaunchKinds...), "any")...),
 		"pushless-fetch": oneOf("on", "off"),
+		"push-hook":      oneOf("on", "off"),
 		"field":          oneOf("default-kind", "allowed", "models", "purposes", "pin", "max-workers", "pushless"),
 	},
 	placeholders: map[string]string{
@@ -316,12 +321,13 @@ var settingsSpec = &cmdSpec{
 		{name: "show", summary: "the host's settings and where each comes from",
 			examples: []string{`comebye settings show --host myhost`, `comebye settings show --json`}},
 		{name: "set", summary: "change some of them (the user's alone)",
-			flags: []string{"default-kind", "allow", "model", "thinking", "purpose-model", "purpose-thinking", "pin", "pin-until", "max-workers", "pushless-fetch", "pushless-hosts", "pushless-via"},
+			flags: []string{"default-kind", "allow", "model", "thinking", "purpose-model", "purpose-thinking", "pin", "pin-until", "max-workers", "pushless-fetch", "pushless-hosts", "pushless-via", "push-hook"},
 			examples: []string{
 				`comebye settings set --allow claude,pi --max-workers 3 --login you@example.com`,
 				`comebye settings set --purpose-model claude:research=opus --purpose-model claude:work=sonnet --login you@example.com`,
 				`comebye settings set --pin claude=opus --pin-until 72h --login you@example.com`,
 				`comebye settings set --thinking pi=high --login you@example.com`,
+				`comebye settings set --push-hook on --login you@example.com`,
 			}},
 		{name: "clear", summary: "go back to the defaults (the user's alone)", flags: []string{"field"},
 			examples: []string{`comebye settings clear --login you@example.com`, `comebye settings clear --field pushless --login you@example.com`}},
@@ -363,8 +369,12 @@ func cmdSettings(e *Env, args []string) error {
 		return usageErr("--pin-until goes with --pin KIND=MODEL")
 	case verb != "set" && purposeSet:
 		return usageErr("--purpose-model, --purpose-thinking, --pin and --pin-until go with settings set")
-	case verb == "set" && *defKind == "" && *allow == "" && len(models) == 0 && len(thinkings) == 0 && *maxWorkers < 0 && !plSet && !purposeSet:
-		return usageErr("settings set wants --default-kind, --allow, --model, --thinking, --purpose-model, --pin, --max-workers or a --pushless-* flag")
+	case verb == "set" && *defKind == "" && *allow == "" && len(models) == 0 && len(thinkings) == 0 && *maxWorkers < 0 && !plSet && !purposeSet && o.pushHook == "":
+		return usageErr("settings set wants --default-kind, --allow, --model, --thinking, --purpose-model, --pin, --max-workers, --push-hook or a --pushless-* flag")
+	case o.pushHook != "" && o.pushHook != "on" && o.pushHook != "off":
+		return usageErr("--push-hook is on or off")
+	case verb != "set" && o.pushHook != "":
+		return usageErr("--push-hook goes with settings set")
 	case *plFetch != "" && *plFetch != "on" && *plFetch != "off":
 		return usageErr("--pushless-fetch is on or off")
 	case verb != "set" && plSet:
@@ -435,6 +445,9 @@ func cmdSettings(e *Env, args []string) error {
 		}
 		if *maxWorkers >= 0 {
 			capSet = maxWorkers
+		}
+		if o.pushHook != "" {
+			body["push_hook"] = o.pushHook == "on"
 		}
 		if plSet {
 			p := apiPushless{}

@@ -91,6 +91,7 @@ func init() {
 		{"pages", "", "", cmdPages},             // args and summary: pagesSpec
 		{"coordinator", "", "", cmdCoordinator}, // coordinatorSpec
 		{"hook", "", "", cmdHook},               // hookSpec
+		{"pushhook", "", "", cmdPushhook},       // pushhookSpec
 		{"skill", "", "", cmdSkill},             // skillSpec
 		{"mod", "", "", cmdMod},                 // modSpec
 		{"mark", "", "", cmdMark},               // markSpec
@@ -190,6 +191,7 @@ var specs = map[string]*cmdSpec{
 	"upgrade":     upgradeSpec,
 	"signin":      signinSpec,
 	"whoami":      whoamiSpec,
+	"pushhook":    pushhookSpec,
 	"api":         apiSpec,
 	"steward":     stewardSpec,
 }

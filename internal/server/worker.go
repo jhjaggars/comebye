@@ -19,6 +19,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/park"
 	"github.com/jhjaggars/comebye/internal/playbook"
+	"github.com/jhjaggars/comebye/internal/pushhook"
 	"github.com/jhjaggars/comebye/internal/scratch"
 	"github.com/jhjaggars/comebye/internal/state"
 )
@@ -290,6 +291,9 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 		}
 	}
 
+	if w := s.applyPushHook(ctx, opened.Path); w != "" {
+		choice.Warnings = append(choice.Warnings, w)
+	}
 	pane, lerr := s.freePane(ctx, opened, reused)
 	if lerr != nil {
 		return nil, lerr
@@ -352,6 +356,31 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 		}
 	}
 	return res, nil
+}
+
+// pushHookExe is the comebye binary the push hook runs (tests replace it).
+var pushHookExe = os.Executable
+
+// applyPushHook puts the pre-push hook into a worker's worktree when the
+// host's push_hook setting is on, and takes it out when it is off. It
+// answers a warning for the start, "" when all went well.
+func (s *Server) applyPushHook(ctx context.Context, wt string) string {
+	if !s.pushHookOn() {
+		if pushhook.Installed(ctx, wt) {
+			if err := pushhook.Uninstall(ctx, wt); err != nil {
+				return "could not take the push hook out of the worktree (push_hook is off): " + err.Error()
+			}
+		}
+		return ""
+	}
+	exe, err := pushHookExe()
+	if err != nil {
+		exe = "comebye"
+	}
+	if err := pushhook.Install(ctx, wt, exe); err != nil {
+		return "the worktree has no push hook, so its pushes are not checked: " + err.Error()
+	}
+	return ""
 }
 
 // freePane picks the pane to start a worker in: a new worktree's root
