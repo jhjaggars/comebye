@@ -359,6 +359,73 @@ type handoffBody struct {
 	Approved string `json:"approved,omitempty"`
 }
 
+// requestApplied names the handoffBody fields applyRequest puts on the
+// entry; requestNotOnEntry the others, with why. A test checks that every
+// field is in one of them, so a new field is not missed by one of the
+// paths (a new handoff, a queued one, a restart).
+var requestApplied = map[string]string{
+	"Purpose": "Purpose and PurposeSource", "Loop": "Loop", "LoopEvery": "LoopEveryMinutes",
+	"Standing": "Standing", "Name": "AgentName (until the agent starts)", "Model": "Model",
+	"Thinking": "Thinking", "Brief": "Brief", "Plan": "PlanID",
+}
+
+var requestNotOnEntry = map[string]string{
+	"Host":     "the entry's identity: set where it is made",
+	"Repo":     "the entry's identity: set where it is made",
+	"Branch":   "the entry's identity: set where it is made",
+	"Base":     "set where it is made (the host answers with the base it used)",
+	"Kind":     "set where it is made (the host answers with the agent it started)",
+	"From":     "resolved by the hub (requester): doHandoff gets it as from",
+	"Role":     "a planner is recorded on the plan, not the entry",
+	"After":    "resolved to entry ids by queueHandoff",
+	"Approved": "read by the send guard only",
+}
+
+// applyRequest sets what a handoff asked for on its entry: a new or queued
+// entry, or (restart) the entry of a worker whose agent is gone and is
+// started again. On a restart, --purpose, --loop and --standing replace
+// the earlier values only when given; left out, the earlier ones stay.
+func applyRequest(e *ledger.Entry, b handoffBody, restart bool) {
+	purpose, src := ledger.InferPurpose(b.Purpose, strings.TrimSpace(b.Branch))
+	if !restart || src == ledger.PurposeFromFlag {
+		e.Purpose, e.PurposeSource = purpose, src
+	}
+	if l := cleanLoop(b.Loop); !restart || l != "" {
+		e.Loop = l
+	}
+	if !restart || b.LoopEvery > 0 {
+		e.LoopEveryMinutes = b.LoopEvery
+	}
+	if st := cleanStanding(b.Standing); !restart || st != "" {
+		e.Standing = st
+	}
+	if n := strings.TrimSpace(b.Name); !restart || n != "" {
+		e.AgentName = n // the started agent's own name replaces it
+	}
+	e.Model, e.Thinking = strings.TrimSpace(b.Model), strings.TrimSpace(b.Thinking)
+	e.Brief = strings.TrimSpace(b.Brief)
+	if !restart || b.Plan != "" {
+		e.PlanID = b.Plan
+	}
+}
+
+// ignoredOptions lists the options a handoff gave that a worker already
+// running did not take (nothing is started, so nothing is applied): the
+// ones that would change its entry.
+func ignoredOptions(e ledger.Entry, b handoffBody) []string {
+	var out []string
+	if st := cleanStanding(b.Standing); st != "" && st != e.Standing {
+		out = append(out, "--standing")
+	}
+	if l := cleanLoop(b.Loop); l != "" && l != e.Loop {
+		out = append(out, "--loop")
+	}
+	if p, src := ledger.InferPurpose(b.Purpose, strings.TrimSpace(b.Branch)); src == ledger.PurposeFromFlag && p != e.Purpose {
+		out = append(out, "--purpose")
+	}
+	return out
+}
+
 // requester names who asked: the body's from, else the Tailscale login.
 func requester(r *http.Request, from string) string {
 	from = strings.TrimSpace(from)
@@ -557,7 +624,11 @@ func (s *Server) doHandoff(ctx context.Context, b handoffBody, from string, repl
 			// The worker already exists: it joins the plan.
 			prev, _, _ = s.ledger.Update(prev.ID, func(e *ledger.Entry) { e.PlanID = b.Plan })
 		}
-		return http.StatusOK, map[string]any{"entry": prev, "existing": true}
+		ans := map[string]any{"entry": prev, "existing": true}
+		if ig := ignoredOptions(prev, b); len(ig) > 0 {
+			ans["ignored"] = ig
+		}
+		return http.StatusOK, ans
 	}
 	// Checked again at the start itself: a queued step starts later, and the
 	// labels may have changed in between.
@@ -600,16 +671,14 @@ func (s *Server) doHandoff(ctx context.Context, b handoffBody, from string, repl
 			e.HostInstance, e.LostAt = s.hostInstance(e.Host), nil
 			e.AgentID, e.PaneID, e.AgentName, e.Kind = res.Agent.ID, res.Agent.PaneID, res.Agent.Name, res.Agent.Agent
 			e.WorkspaceID, e.Worktree, e.Reused = res.WorkspaceID, res.Worktree, true
-			e.Model, e.Thinking = strings.TrimSpace(b.Model), strings.TrimSpace(b.Thinking)
+			applyRequest(e, b, true)
+			e.AgentName = res.Agent.Name
 			if res.Branch != "" && res.Branch != e.Branch {
 				// The worker renamed its branch; either name finds the entry.
 				e.PreviousBranches = append(e.PreviousBranches, e.Branch)
 				e.Branch = res.Branch
 			}
-			e.Brief, e.From, e.ReplyTo, e.Callback = strings.TrimSpace(b.Brief), from, reply, nil
-			if b.Plan != "" {
-				e.PlanID = b.Plan
-			}
+			e.From, e.ReplyTo, e.Callback = from, reply, nil
 			e.SawWorking, e.FinishedAt, e.FinalReport, e.ReportTries, e.Mark = false, nil, "", 0, nil
 			e.ReportSource, e.AwaitIdle, e.ReportAt = "", false, nil
 			e.LastPassReport, e.LastPassReportAt, e.PassCaptureAt, e.PassTries = "", nil, nil, 0
@@ -632,12 +701,12 @@ func (s *Server) doHandoff(ctx context.Context, b handoffBody, from string, repl
 		got, _, err := s.ledger.Update(queued.ID, func(x *ledger.Entry) { *x = e })
 		return got, err
 	}
-	purpose, purposeSrc := ledger.InferPurpose(b.Purpose, branch)
 	e := ledger.Entry{
 		Host: b.Host, Repo: filepath.Clean(b.Repo), RepoName: repoName, Branch: branch, Base: strings.TrimSpace(b.Base),
-		Kind: b.Kind, Purpose: purpose, PurposeSource: purposeSrc, Loop: cleanLoop(b.Loop), LoopEveryMinutes: b.LoopEvery, Standing: cleanStanding(b.Standing), Model: strings.TrimSpace(b.Model), Thinking: strings.TrimSpace(b.Thinking),
-		Brief: strings.TrimSpace(b.Brief), From: from, ReplyTo: reply, PlanID: b.Plan,
+		Kind: b.Kind, From: from, ReplyTo: reply,
 	}
+	applyRequest(&e, b, false)
+	e.AgentName = "" // a failed start has no agent; a started one names its own
 	if lerr != nil {
 		e.Status, e.Error = ledger.Failed, lerr.code+": "+lerr.message
 		e.WorkspaceID = lerr.workspace

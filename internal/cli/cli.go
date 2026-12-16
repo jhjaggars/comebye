@@ -1839,6 +1839,7 @@ func cmdHandoff(e *Env, args []string) error {
 		Existing  bool     `json:"existing"`
 		Restarted bool     `json:"restarted"`
 		Queued    bool     `json:"queued"`
+		Ignored   []string `json:"ignored"`
 		Worker    struct {
 			Warnings []string `json:"warnings"`
 		} `json:"worker"`
@@ -1850,6 +1851,13 @@ func cmdHandoff(e *Env, args []string) error {
 	// that parses stdout still sees it.
 	for _, w := range r.Worker.Warnings {
 		fmt.Fprintf(e.Stderr, "comebye handoff: warning: %s\n", w)
+	}
+	if len(r.Ignored) > 0 {
+		verb := "was"
+		if len(r.Ignored) > 1 {
+			verb = "were"
+		}
+		fmt.Fprintf(e.Stderr, "comebye handoff: warning: the worker is already running: %s %s not applied\n", joinAnd(r.Ignored), verb)
 	}
 	en := r.Entry
 	switch {
@@ -1879,6 +1887,14 @@ func cmdHandoff(e *Env, args []string) error {
 		fmt.Fprintf(e.Stdout, "  warning:  %s\n", en.Error)
 	}
 	return nil
+}
+
+// joinAnd joins words as "a", "a and b" or "a, b and c".
+func joinAnd(words []string) string {
+	if len(words) < 2 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
 }
 
 // purposeLabel says what purpose a handoff recorded and where it came from.

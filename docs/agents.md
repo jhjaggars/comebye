@@ -407,10 +407,14 @@ peers need launching on and the same version.
 
 **One worker per branch.** A handoff for a host, repository and branch
 that already has a `running`, `finished` or `ready_to_remove` entry starts
-nothing: it answers with that entry (`"existing": true`). If that
-worker's agent is gone, a new agent is started in the same worktree and
-the entry is updated (`"restarted": true`). Removed and failed entries do
-not count.
+nothing: it answers with that entry (`"existing": true`), and with
+`"ignored"`, the `--standing`, `--loop` or `--purpose` it was given that
+would have changed the entry (`comebye handoff` warns "the worker is
+already running: --standing was not applied"). If that worker's agent is
+gone, a new agent is started in the same worktree and the entry is
+updated (`"restarted": true`): the new brief, and the `--standing`,
+`--loop` and `--purpose` given; one left out keeps its earlier value.
+Removed and failed entries do not count.
 
 ### Loop nudge
 

@@ -374,9 +374,24 @@ func TestHandoffCommand(t *testing.T) {
 	if code := run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "feat/x", "--brief", "-"); code != 0 || !strings.Contains(out.String(), "Already handed off") {
 		t.Fatalf("existing: %d %s", code, out)
 	}
+	if strings.Contains(errb.String(), "not applied") {
+		t.Fatalf("no options ignored, but: %s", errb)
+	}
 	json.Unmarshal([]byte(f.find("POST", "/api/handoffs").body), &body)
 	if body["brief"] != "brief from stdin" {
 		t.Fatalf("stdin brief = %q", body["brief"])
+	}
+	// A running worker does not take new options: the command says which.
+	f.answers["POST /api/handoffs"] = answer{body: `{"entry":{"id":"h9","host":"kube","branch":"feat/x","status":"running"},"existing":true,"ignored":["--standing"]}`}
+	errb.Reset()
+	if code := run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "feat/x", "--standing", "watches PR 7", "--brief", brief); code != 0 ||
+		!strings.Contains(errb.String(), "comebye handoff: warning: the worker is already running: --standing was not applied") {
+		t.Fatalf("ignored: %d %s", code, errb)
+	}
+	f.answers["POST /api/handoffs"] = answer{body: `{"entry":{"id":"h9","host":"kube","branch":"feat/x","status":"running"},"existing":true,"ignored":["--standing","--loop","--purpose"]}`}
+	errb.Reset()
+	if run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "feat/x", "--brief", brief); !strings.Contains(errb.String(), "--standing, --loop and --purpose were not applied") {
+		t.Fatalf("ignored, three: %s", errb)
 	}
 	// A refused handoff: exit 1 with the server's message.
 	f.answers["POST /api/handoffs"] = answer{code: 400, body: `{"code":"bad_base","message":"no such base branch: nope","entry":{}}`}
