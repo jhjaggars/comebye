@@ -184,6 +184,21 @@ Pick the strongest kind that fits:
 Number the changes on the mockup with small callouts, and explain each
 number in a list below it.
 
+**A question about how something looks or feels gets a clickable
+prototype.** When a plan or report asks the user to choose between layouts,
+flows or controls, do not describe them in words only:
+
+- Put a small clickable prototype of each option on the Page, built from
+  the `mockup` starter (kind 1 above): real buttons, tabs and panels that
+  respond, at phone width, with example data. One screen per option is
+  enough; it is a sketch, not the feature.
+- Give each prototype a heading named after its decision ("D2: where the
+  filter goes"), and name that heading in the decision's question or
+  option detail, so the user can find it from the To do card.
+- File the decision with the Page attached (`todo add --page pg_ID` or
+  `todo set create --page pg_ID`), so its card opens it.
+- Check that it works by tapping through it at 390 px before you publish.
+
 ## Diagrams
 
 - **Architecture, data flow and trust boundaries:** hand-written inline SVG.

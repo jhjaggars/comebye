@@ -23,6 +23,7 @@ func TestGuideIsASkill(t *testing.T) {
 		"comebye pages new", "comebye-theme", "--key <your-name>-", // starters, the theme contract, keys prefixed with the agent's name
 		"390", "cdnjs.cloudflare.com", "5 MiB", "execCommand", // a page's copy button
 		"Leaving Comebye", "comebye pages show <id> --body", "--if-version", "cbimg:", // links; republishing over a chat's version (#164)
+		"looks or feels", "clickable prototype", "--page pg_ID", // a decision about a screen links to something to tap (K1)
 	} {
 		if !strings.Contains(g, want) {
 			t.Errorf("guide lacks %q", want)
