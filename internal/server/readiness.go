@@ -40,7 +40,7 @@ type agentReady struct {
 	Ready bool `json:"ready"`
 	// Reason is notReadySignIn, notReadyFirstRun or notReadyNoModels.
 	Reason string `json:"reason,omitempty"`
-	// Message says what is wrong, for a person ("Claude is not signed in on kv-etna").
+	// Message says what is wrong, for a person ("Claude is not signed in on wk1").
 	Message string `json:"message,omitempty"`
 }
 
