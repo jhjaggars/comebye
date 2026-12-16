@@ -68,6 +68,10 @@ type fake struct {
 	noStatus   bool
 	wsN        int
 	pending    map[string]string // pane -> cwd of a workspace.create
+	// claudeLogin is a file: while it exists, a claude agent that
+	// agent.start starts shows its text (Claude's login screen) and is
+	// reported idle, as herdr reported the real one (-claude-login).
+	claudeLogin string
 }
 
 func main() {
@@ -88,6 +92,7 @@ func main() {
 	recallFixture := flag.String("recall-fixture", "", "write a synthetic transcript index to this file and exit")
 	openclawAddr := flag.String("openclaw-fake", "", "serve a fake OpenClaw gateway on this address instead (ws://ADDR/; POST /control/approval or /control/ask raises a command approval or a question in its main session) and nothing else")
 	openclawToken := flag.String("openclaw-token", "devtoken", "with -openclaw-fake: the gateway token it accepts")
+	claudeLogin := flag.String("claude-login", "", "a file: while it exists, every claude agent agent.start starts shows its text as its screen (put Claude's login screen in it) and is reported idle; fake.set_screen {target, text} replaces a pane's screen (the user signed it in)")
 	tsFake := flag.String("tailscaled-fake", "", "serve a fake tailscaled LocalAPI on this unix socket instead, whose WhoIs makes every tailnet address the tagged node -tagged-node (dev.sh --tagged), and nothing else")
 	taggedNode := flag.String("tagged-node", "127.0.0.1", "with -tailscaled-fake: the node WhoIs names (a peer's address host makes the caller that peer)")
 	flag.Parse()
@@ -113,7 +118,7 @@ func main() {
 	if err := os.MkdirAll(*dir, 0o755); err != nil {
 		log.Fatal(err)
 	}
-	f := &fake{statusLag: *lag, replyDelay: *reply, noStatus: *noStatus}
+	f := &fake{statusLag: *lag, replyDelay: *reply, noStatus: *noStatus, claudeLogin: *claudeLogin}
 	alphaFile := filepath.Join(*dir, "alpha.jsonl")
 	if err := os.WriteFile(alphaFile, nil, 0o644); err != nil {
 		log.Fatal(err)
@@ -356,8 +361,22 @@ func (f *fake) answer(method string, p map[string]any) (any, *rpcErr) {
 		ws := strings.SplitN(pane, ":", 2)[0]
 		a := &agent{Name: name, PaneID: pane, Workspace: ws, TabID: ws + ":t1", Agent: kind, Display: kind, Status: "idle",
 			Title: name, CWD: f.pending[pane], Ready: true, screen: []string{name + " ready"}}
+		if b, err := os.ReadFile(f.claudeLogin); kind == "claude" && f.claudeLogin != "" && err == nil {
+			a.screen = strings.Split(strings.TrimRight(string(b), "\n"), "\n") // Claude was never signed in here
+		}
 		f.agents = append(f.agents, a)
 		return map[string]any{"type": "agent_started", "agent": a, "argv": []string{kind}}, nil
+	case "fake.set_screen":
+		// Not herdr's: a test replaces a pane's screen (the user answered
+		// Claude's login screen in it, and it is at its prompt now).
+		a := f.find(target)
+		if a == nil {
+			return nil, &rpcErr{"agent_not_found", target}
+		}
+		text, _ := p["text"].(string)
+		a.screen = strings.Split(text, "\n")
+		a.Revision++
+		return map[string]any{"type": "ok"}, nil
 	case "agent.prompt":
 		a := f.find(target)
 		if a == nil {

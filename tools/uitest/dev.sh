@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A long-running dev server for looking at the web app while you change it.
 #
-#   tools/uitest/dev.sh start [--port P] [--push] [--openclaw] [--tagged]   build, start, seed, print the URL, return
+#   tools/uitest/dev.sh start [--port P] [--push] [--openclaw] [--tagged] [--signed-out]   build, start, seed, print the URL, return
 #                                          (--push: the hub gates pushes, -passkey-gate push, and has a pushable
 #                                          worktree, pushfix.mjs; `dev.sh push` files its approval in To do)
 #                                          (--openclaw: a fake OpenClaw gateway, "lab", whose sessions show as
@@ -12,6 +12,13 @@
 #                                          peerbox's tagged worker, and the hub admits it by -ts-allow-cap: send
 #                                          Tailscale-App-Capabilities: {"<cap>":[]} with X-Forwarded-For: 100.64.0.9
 #                                          and X-Comebye-Agent: <pane>; the capability is in $d/tagged-cap)
+#                                          (--signed-out: peerbox's Claude is installed but never signed in: the fake
+#                                          claude (internal/signin/testdata/claude) first on its PATH with a throw-away
+#                                          HOME, $d/so-home; a handoff to peerbox (repo $d/so-code/proj) is held and
+#                                          files one To do; signing in from its Peers page, or
+#                                          `touch $d/so-home/.claude/fake-ok`, releases it. While $d/claude-login
+#                                          exists, a claude that peerbox's fake herdr starts shows that file as its
+#                                          screen; signinhold.mjs runs the whole check)
 #   tools/uitest/dev.sh restart            rebuild the Go side and restart (same port)
 #   tools/uitest/dev.sh stop               kill everything it started, remove its temp dir
 #   tools/uitest/dev.sh status | url | logs
@@ -79,11 +86,26 @@ start_servers() { # uses $d, $port, $peerport
   mkdir -p "$d/ctxhome/.pi/agent"
   echo '{"providers":{"fixture":{"models":[{"id":"m1","contextWindow":128000}]}}}' >"$d/ctxhome/.pi/agent/models.json"
   export COMEBYE_CTX_CONFIG_HOME="$d/ctxhome"
+  # --signed-out: peerbox's Claude is installed but never signed in (the fake claude, a throw-away HOME that has
+  # been through Claude's first-run screens), with a repository to hand off into.
+  local peerenv=() peerflags=() herdrflags=()
+  if [ -f "$d/signedout-on" ]; then
+    mkdir -p "$d/so-bin" "$d/so-home/.claude" "$d/so-wt" "$d/so-code/proj"
+    cp "$root/internal/signin/testdata/claude" "$d/so-bin/claude" && chmod 755 "$d/so-bin/claude"
+    [ -f "$d/so-home/.claude.json" ] || echo '{"hasCompletedOnboarding":true}' >"$d/so-home/.claude.json"
+    if [ ! -d "$d/so-code/proj/.git" ]; then
+      git -C "$d/so-code/proj" init -q -b main && echo "# proj" >"$d/so-code/proj/README.md" &&
+        git -C "$d/so-code/proj" add README.md && git -C "$d/so-code/proj" -c user.name=dev -c user.email=dev@example.com commit -q -m first
+    fi
+    peerenv=(-u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u CLAUDE_CONFIG_DIR "HOME=$d/so-home" "PATH=$d/so-bin:$PATH" "COMEBYE_WORKTREE_ROOT=$d/so-wt")
+    peerflags=(-launch-root "$d/so-code")
+    herdrflags=(-claude-login "$d/claude-login")
+  fi
   # The peer host first, so the hub can reach it.
-  spawn peer-herdr "$d/peer-herdr.log" "$d/fake-herdr" -sock "$d/peer.sock" -dir "$d/peer" -fixtures -fixture-host peerbox
+  spawn peer-herdr "$d/peer-herdr.log" "$d/fake-herdr" -sock "$d/peer.sock" -dir "$d/peer" -fixtures -fixture-host peerbox ${herdrflags[@]+"${herdrflags[@]}"}
   wait_for "the peer's fake herdr" test -S "$d/peer.sock"
-  COMEBYE_ARCHIVE_CLAUDE_DIR="$d/usage/peer/claude" COMEBYE_ARCHIVE_PI_DIR="$d/usage/peer/pi" COMEBYE_USAGE_INTERVAL=5s COMEBYE_DEV_WEB_DIR="$web" spawn peer "$d/peer.log" "$d/comebye" serve -sock "$d/peer.sock" -addr "127.0.0.1:$peerport" \
-    -insecure-no-auth -test-mode -push=false -state-dir "$d/peer-state" -host-name peerbox -ledger=false
+  COMEBYE_ARCHIVE_CLAUDE_DIR="$d/usage/peer/claude" COMEBYE_ARCHIVE_PI_DIR="$d/usage/peer/pi" COMEBYE_USAGE_INTERVAL=5s COMEBYE_DEV_WEB_DIR="$web" spawn peer "$d/peer.log" env ${peerenv[@]+"${peerenv[@]}"} "$d/comebye" serve -sock "$d/peer.sock" -addr "127.0.0.1:$peerport" \
+    -insecure-no-auth -test-mode -push=false -state-dir "$d/peer-state" -host-name peerbox -ledger=false ${peerflags[@]+"${peerflags[@]}"}
   wait_for "the peer" curl -sf "$peer_url/api/agents"
   # A synthetic transcript index, for the Transcripts screen. Needs sqlite3.
   [ -f "$d/recall.db" ] || "$d/fake-herdr" -recall-fixture "$d/recall.db" || echo "dev: no transcript fixture (is sqlite3 installed?)" >&2
@@ -141,13 +163,14 @@ do_stop() {
 cmd="${1:-start}"; shift || true
 case "$cmd" in
 start|restart)
-  port=""; push=0; openclaw=0; tagged=0
+  port=""; push=0; openclaw=0; tagged=0; signedout=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --port) port="$2"; shift 2 ;;
       --push) push=1; shift ;;
       --openclaw) openclaw=1; shift ;;
       --tagged) tagged=1; shift ;;
+      --signed-out) signedout=1; shift ;;
       *) echo "dev: unknown option $1" >&2; exit 2 ;;
     esac
   done
@@ -157,6 +180,7 @@ start|restart)
     if [ -n "$d" ] && [ -f "$d/push-on" ]; then push=1; fi
     if [ -n "$d" ] && [ -f "$d/openclaw-on" ]; then openclaw=1; fi
     if [ -n "$d" ] && [ -f "$d/tagged-on" ]; then tagged=1; fi
+    if [ -n "$d" ] && [ -f "$d/signedout-on" ]; then signedout=1; fi
     do_stop
   elif running; then
     echo "already running: $(cat "$(run_dir)/url") (dev.sh stop first, or restart)"; exit 0
@@ -170,6 +194,7 @@ start|restart)
   if [ "$push" = 1 ]; then : >"$d/push-on"; fi
   if [ "$openclaw" = 1 ]; then : >"$d/openclaw-on"; fi
   if [ "$tagged" = 1 ]; then : >"$d/tagged-on"; fi
+  if [ "$signedout" = 1 ]; then : >"$d/signedout-on"; fi
   start_servers
   trap - ERR
   echo "http://127.0.0.1:$port" >"$d/url"
@@ -183,5 +208,5 @@ push) # the fixture worker's `comebye push request`: files the approval in To do
 status) if running; then echo "running: $(cat "$(run_dir)/url") ($(run_dir))"; else echo "not running"; exit 1; fi ;;
 url) running && cat "$(run_dir)/url" || { echo "dev: not running" >&2; exit 1; } ;;
 logs) d="$(run_dir)"; [ -n "$d" ] && tail -n 40 "$d"/*.log || { echo "dev: not running" >&2; exit 1; } ;;
-*) echo "usage: dev.sh start [--port P] [--push] [--openclaw] [--tagged] | restart | stop | status | url | logs | push" >&2; exit 2 ;;
+*) echo "usage: dev.sh start [--port P] [--push] [--openclaw] [--tagged] [--signed-out] | restart | stop | status | url | logs | push" >&2; exit 2 ;;
 esac

@@ -722,6 +722,8 @@ function repoLabel(a) {
 function whyBlocked(a) {
   const b = a && a.agent_status === "blocked" && a.blocked_on;
   if (!(b && b.label) && a && a.agent_status === "blocked" && a.agent === "openclaw" && a.status_note) return a.status_note;
+  // A login, first-run or trust screen (the host read it off the pane): say which, ahead of any dialog label.
+  if (a && a.agent_status === "blocked" && a.setup && a.status_note) return "blocked: " + a.status_note;
   return b && b.label ? "blocked: " + b.label : "";
 }
 // noteOf: herdr said blocked but the screen shows no dialog and a running step.
@@ -11328,7 +11330,7 @@ function renderPeersList() {
     return `<a class="pr-card${r.name === h.name ? " current" : ""}" href="${esc(peerHash(h.name))}" data-name="${esc(h.name)}">
       <span class="pr-name"><span class="pr-st ${esc(st)}" aria-hidden="true"></span>${esc(h.name)}${h.local ? ' <span class="pr-meta">(this host)</span>' : ""}${hostNeedsSignin(h.name) ? '<span class="pr-need" role="img" aria-label="an agent here is signed out" title="An agent on this host is signed out"></span>' : ""}</span>
       <span class="pr-meta">${esc(peerStatusText(h))} · ${esc(h.version || "version unknown")}${mis} · ${h.no_agents ? "no agents here" : (h.agents || 0) + " agent" + (h.agents === 1 ? "" : "s")}</span>
-      ${partsLine(h)}${wakeOf(h) ? `<span class="pr-meta">${esc(wakeWhat(wakeOf(h)))}</span>` : ""}${def || old ? `<span class="pr-meta">${esc(def)}${old}</span>` : ""}${phHost(h.name) && !phHost(h.name).adopted ? `<span class="pr-meta pr-spend">built from the app · ${esc(phSpendText(phHost(h.name)))}</span>` : ""}</a>${wakeOf(h) ? `<div class="wk-line" data-wk-for="${esc(h.name)}">${wakeAction(h, wakeOf(h))}</div>` : ""}${runsHtml(h)}${histHtml(h)}`;
+      ${partsLine(h)}${readyIssues(h.name).length ? `<span class="pr-meta warn" data-ready>${esc(readyIssues(h.name).join(" · "))}</span>` : ""}${wakeOf(h) ? `<span class="pr-meta">${esc(wakeWhat(wakeOf(h)))}</span>` : ""}${def || old ? `<span class="pr-meta">${esc(def)}${old}</span>` : ""}${phHost(h.name) && !phHost(h.name).adopted ? `<span class="pr-meta pr-spend">built from the app · ${esc(phSpendText(phHost(h.name)))}</span>` : ""}</a>${wakeOf(h) ? `<div class="wk-line" data-wk-for="${esc(h.name)}">${wakeAction(h, wakeOf(h))}</div>` : ""}${runsHtml(h)}${histHtml(h)}`;
   }).join("");
   const nudge = rls.data && rls.data.needs_you && rls.data.todo
     ? `<a class="pr-nudge" href="${RELEASES_HASH}">${esc(rls.data.todo.release.version)} needs you: ${esc(rls.data.needs_text || "see the Releases tab")} →</a>` : "";
@@ -11683,7 +11685,9 @@ function sinReattach(host) {
 
 // What an installed agent's row says about its sign-in: a chip tone and text, and whether to offer the button.
 function agentAuthOf(d, k) {
-  const a = (d.agent_auth || {})[k];
+  const a = (d.agent_auth || {})[k], r = (d.agent_ready || {})[k];
+  // Signed in (or nothing to sign in to) but not ready: its first-run setup, or no models. Done on the host itself.
+  if (r && !r.ready && r.reason !== "sign_in") return { tone: "orange", text: READY_REASON[r.reason] || "Not ready", can: false, title: r.message || "" };
   if (!a) return null;
   if (a.method === "api_key") return { tone: "green", text: "Key set", can: false };
   if (a.state === "signed_in") return { tone: "green", text: "Signed in" + (a.method ? " · " + a.method : ""), can: false };
@@ -11729,13 +11733,35 @@ function agentRows(h, d, cats) {
     let tone = au ? au.tone : "", text = au ? au.text : "";
     if (mine && v.state !== "signed_in") [tone, text] = SIGNIN_CHIP[v.state] || [tone, text];
     const btn = au && au.can && !mine && !(v && sinActive(v)) ? `<button type="button" class="btn si-btn" data-signin="${esc(k)}">Sign in</button>` : "";
-    return `<div class="pr-agent" data-agent="${esc(k)}"><div class="pa-name"><b>${esc(k)}</b>${meta ? `<span class="pr-note">${esc(meta)}</span>` : ""}</div>${text ? `<span class="chip ${tone}" data-chip="${esc(k)}">${esc(text)}</span>` : ""}${btn}</div>`;
+    const tip = au && au.title ? ` title="${escAttr(au.title)}"` : "";
+    return `<div class="pr-agent" data-agent="${esc(k)}"><div class="pa-name"><b>${esc(k)}</b>${meta ? `<span class="pr-note">${esc(meta)}</span>` : ""}</div>${text ? `<span class="chip ${tone}" data-chip="${esc(k)}"${tip}>${esc(text)}</span>` : ""}${btn}</div>`;
   }).join("") + `</div>` + (v ? signinDialog(h, v) : "");
 }
-// A host with an agent signed out needs the user: the orange dot on its row in the list.
+// A host with an agent signed out, or whose first-run setup is not done, needs the user: the orange dot on its row in the
+// list. A kind with no models only says so in the card's line (an unused pi on a host is not a reason to call the user).
 function hostNeedsSignin(name) {
   const c = prs.cfg[name];
-  return !!(c && c.state === "ok" && Object.values(c.data.agent_auth || {}).some((a) => a && a.state === "signed_out" && a.method !== "api_key"));
+  return !!(c && c.state === "ok" && (Object.values(c.data.agent_auth || {}).some((a) => a && a.state === "signed_out" && a.method !== "api_key") ||
+    Object.values(c.data.agent_ready || {}).some((r) => r && !r.ready && (r.reason === "sign_in" || r.reason === "first_run"))));
+}
+// What stops a host's agents taking work (readiness.go): "Claude: not signed in". Handoffs to that kind are held until it passes.
+const READY_REASON = { sign_in: "Not signed in", first_run: "First-run setup not done", no_models: "No models" };
+const KIND_NAME = { claude: "Claude", pi: "pi", codex: "Codex" };
+function readyIssues(name) {
+  const c = prs.cfg[name];
+  if (!c || c.state !== "ok") return [];
+  const out = Object.entries(c.data.agent_ready || {}).filter(([, r]) => r && !r.ready)
+    .map(([k, r]) => `${KIND_NAME[k] || k}: ${(READY_REASON[r.reason] || "not ready").toLowerCase()}`);
+  const miss = Object.entries(c.data.tools || {}).filter(([, ok]) => !ok).map(([t]) => t);
+  if (miss.length) out.push("missing " + miss.join(", "));
+  return out;
+}
+// The host page's line on the tools a worker needs there (git, gh).
+function toolsLine(d) {
+  const t = Object.entries(d.tools || {});
+  if (!t.length) return "";
+  const miss = t.filter(([, ok]) => !ok).map(([k]) => k), have = t.filter(([, ok]) => ok).map(([k]) => k);
+  return `<div class="pr-sec"><h3>Worker tools</h3><div class="pr-note${miss.length ? " warn" : ""}" data-tools>${miss.length ? `Missing: ${esc(miss.join(", "))}. Workers here cannot use ${miss.length === 1 ? "it" : "them"}.` : ""}${have.length ? `${miss.length ? " " : ""}Present: ${esc(have.join(", "))}.` : ""}</div></div>`;
 }
 
 function renderPeerView() {
@@ -11773,7 +11799,7 @@ function renderPeerView() {
     rows.push(["Starting agents", l.enabled ? "On" : `<span class="warn">Off: ${esc(l.reason || "not available")}</span>`]);
     const cats = prs.cats[h.name] || {};
     sinReattach(h.name);
-    reach = `<div class="pr-sec"><h3>Installed agents</h3>${agentRows(h, d, cats)}</div>`;
+    reach = `<div class="pr-sec"><h3>Installed agents</h3>${agentRows(h, d, cats)}</div>` + toolsLine(d);
     if (d.effective && d.effective.notice) reach += `<div class="pr-sec"><div class="pr-note warn">${esc(d.effective.notice)}</div></div>`;
     const s = d.settings || {};
     body = `<div class="pr-sec"><h3>Defaults for this host</h3>${peerSettingsForm(h, c, prs.draft)}

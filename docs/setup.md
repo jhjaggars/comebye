@@ -573,6 +573,18 @@ Each host decides which agent a start uses when nothing is asked for: the launch
 
 Order for one start: what the request names, then `settings.json`, then those flags, then the old guess (the kind most running agents use). A request that names another kind than the host's default still starts, with a warning, and the ledger records `kind_source: request`; a kind outside the allowed list is refused with `kind_not_allowed`, whoever asks. Only you change settings (the app, or the CLI with your login); coordinators read them (`comebye settings --host H`) and cannot write, and a tagged worker node reads only its own host's. The settings live on the host that starts the agent, so they follow it when the hub moves, work for peers set with `-peers`, and apply to a peer used without a hub. A peer on an older version has none: the Peers screen says to upgrade it, and its starts keep the old guess. A peer that is down cannot be edited until it is back.
 
+### A host's agents must be signed in
+
+A host refuses to start an agent kind that is not ready there: Claude not
+signed in or its first-run screens never answered, pi without models. A
+handoff to it is held, not failed, and the hub files one To do, *Sign in to
+Claude on HOST*, with the steps; the held work starts by itself once the check
+passes. The Peers card shows what is missing ("Claude: not signed in · missing
+gh"). Sign in from the host's page in Peers (**Sign in**) or with `claude auth
+login` on the host. Details: "Sign-in and first-run check" in
+[agents.md](agents.md#claude-code-support); the new-host checklist is in
+[workers.md](workers.md#new-host-checklist).
+
 ### Re-pointing a peer after a Tailscale rename
 
 When a host re-registers in the tailnet it gets a new name (`lab` ->

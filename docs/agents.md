@@ -1273,6 +1273,47 @@ the repository, not a plain launch's directory. If the config cannot be
 written the worker starts anyway with a warning, and the brief is queued
 behind the dialog as before.
 
+**Sign-in and first-run check.** A host checks an agent kind before it starts
+one (a handoff's worker or a launch): Claude must be signed in (`claude auth
+status --json` says `loggedIn`) and past its first-run screens
+(`hasCompletedOnboarding` in its config, which Claude writes after the
+security notes), and pi must list models. A kind that is not ready is refused
+with `agent_not_ready` **before any worktree or pane is made**, so a new or
+restarted host never gets several panes stuck on a login screen. Only a
+definite answer refuses: no `claude` on PATH, a version without `auth
+status`, an unreadable config or a pi whose listing fails count as ready. The
+answer is kept for a minute and dropped when you sign in from the app.
+
+- **A handoff is held, not failed.** The hub records it as `waiting` with
+  `wait_kind: not_ready` ("held: Claude: not signed in on HOST"), and files
+  **one** action to-do per host, *Sign in to Claude on HOST* (or *Finish
+  Claude's first-run setup on HOST*, *Set up pi's models on HOST*), with the
+  steps. It asks the host again every 20 s, one held handoff at a time, and
+  never while an agent on that host sits on a login or first-run screen; once
+  one starts the rest follow, and the to-do closes when nothing is held there.
+  `comebye release ID` starts one anyway (if the check is wrong for that host);
+  `comebye cancel ID` drops it. A launch from the app (or the launch API) is
+  refused with the same message.
+- **A login or first-run screen is "blocked", never "finished".** The host
+  reads an idle (or unknown) Claude pane's screen and recognises Claude's
+  login screens (login method, "Paste code here"), first-run screens (text
+  style, API key found, security notes) and the trust prompt. The agent is
+  reported `blocked`, with `setup` (`sign_in`, `first_run`, `trust`) and a
+  note the card shows ("blocked: not signed in: Claude shows its login method
+  screen"). A blocked agent's turn never ends, so the ledger sends no
+  "finished" notice for it.
+- **The brief is kept.** Nothing is typed into those screens: the send guard
+  treats them as a dialog, even for "Send anyway". A worker's brief that could
+  not be sent waits on the prompt queue (on the hub when the host keeps no
+  queue of its own, as a peer without a ledger does), for as long as the
+  agent shows the setup screen, and goes once the agent is signed in and idle.
+
+The host's settings (`GET /api/hosts/HOST/settings`) carry `agent_ready` (each
+installed kind: `ready`, `reason`, `message`) and `tools` (`git`, `gh`: present
+or missing, reported, not enforced). The **Peers** card shows them ("Claude:
+not signed in · missing gh") with the orange dot, and the host's page shows a
+chip per agent and a Worker tools line.
+
 The transcripts live in `~/.claude/projects/<project>/<session-id>.jsonl`
 (or under `$CLAUDE_CONFIG_DIR`). To find the right one, install herdr's
 Claude Code integration (recommended):

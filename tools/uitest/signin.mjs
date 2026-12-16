@@ -34,6 +34,8 @@ fs.mkdirSync(path.join(work, "code/proj/.git"), { recursive: true });
 async function serve(tag, name, port, extra = []) {
   const home = path.join(work, `home-${tag}-${name}`);
   fs.mkdirSync(home, { recursive: true });
+  // Claude has run on this host before (its first-run screens answered): only the sign-in is missing.
+  fs.writeFileSync(path.join(home, ".claude.json"), '{"hasCompletedOnboarding":true}');
   const o = fs.openSync(path.join(out, `signin-${tag}-${name}.log`), "w");
   const p = spawn(bin, ["serve", "-sock", sock, "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", path.join(work, `state-${tag}-${name}`), "-host-name", name,
     "-launch-root", path.join(work, "code"), ...extra], {

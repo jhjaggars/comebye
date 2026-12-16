@@ -467,6 +467,25 @@ Sign in with `worker login NAME claude` (and `codex`), then use comebye as
 usual. Git push credentials are yours to arrange (a per-repo deploy key, or a
 temporary `gh auth login --web` on the VM).
 
+### New host checklist
+
+Before handing work to a new or rebuilt host, open it in **Peers**. Its card
+says what is missing: "Claude: not signed in", "Claude: first-run setup not
+done", "pi: no models", "missing gh".
+
+1. **Sign Claude in**: Peers → HOST → claude → **Sign in** (or `worker login
+   HOST claude`, or `claude auth login` in a terminal on the host).
+2. **Claude's first-run screens**: if Claude never ran on the host, start
+   `claude` there once, answer the text style and security notes, and quit.
+3. **pi**: `pi --list-models` lists models (the gateway key, below).
+4. **Tools**: `git` and `gh` on the worker's PATH (`gh auth login` if workers
+   open pull requests).
+
+You do not have to finish this first: a handoff to a host whose agent is not
+ready is held (nothing starts), the hub files one To do with these steps, and
+the held handoffs start by themselves once the check passes. See "Sign-in and
+first-run check" in [agents.md](agents.md#claude-code-support).
+
 ## The test runner
 
 A worker can run comebye's heavy suites (`go test ./internal/...`, `tools/ci/browser.sh`)
