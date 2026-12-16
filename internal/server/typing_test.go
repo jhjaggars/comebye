@@ -208,21 +208,33 @@ func TestPromptHeldGivesUpWhenContextEnds(t *testing.T) {
 	// No wall-clock timeout: a fixed deadline could expire during the very
 	// first dial (on a loaded CI box), before promptHeld has seen the pane be
 	// busy, and then a dial error is the right answer. Instead end the
-	// context only once a second attempt has started (a third pane.read: each
-	// attempt reads the pane twice), which proves the first one came back busy; that second attempt is then in
-	// flight or polling when the context ends, and either way must report
-	// "held".
+	// context only once promptHeld has noted the hold (the first attempt came
+	// back busy) and a later pane.read has started (the second attempt is in
+	// flight): either way it must report "held". Counting reads alone is not
+	// enough: the state manager's first refresh reads the panes too, and
+	// under load those reads land during the first attempt.
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
-	go func() {
-		for ctx.Err() == nil {
-			n := 0
-			for _, m := range fh.methods() {
-				if m == "pane.read" {
-					n++
-				}
+	reads := func() int {
+		n := 0
+		for _, m := range fh.methods() {
+			if m == "pane.read" {
+				n++
 			}
-			if n >= 3 {
+		}
+		return n
+	}
+	go func() {
+		after := -1
+		for ctx.Err() == nil {
+			if after < 0 {
+				s.typing.mu.Lock()
+				_, held := s.typing.held["desk/w2:p1"]
+				s.typing.mu.Unlock()
+				if held {
+					after = reads()
+				}
+			} else if reads() > after {
 				stop()
 				return
 			}
