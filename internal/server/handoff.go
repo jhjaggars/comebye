@@ -28,8 +28,11 @@ import (
 // owning host (locally or through fleet.CallHost), follows the worker until
 // it finishes and keeps its final report. Sessions can be marked ready to
 // remove; the review list shows each with fresh safety checks from its
-// host, and a confirmed removal runs there too. Comebye never marks or
-// removes anything on its own.
+// host, and a removal runs there too. The hub also marks and removes by
+// itself: it marks landed, clean work (autoclean.go) and what a sweep finds
+// finished, and removes the clean marked ones (autoremove.go, sweepclean.go)
+// unless "Clean up automatically" is off (-auto-remove=false stops
+// autoremove.go only).
 
 // defaultHandoffTemplate wraps a handoff's brief. Its rules follow
 // docs/lifecycle.md; the land prompt (internal/cli) repeats the push rules,
@@ -840,7 +843,7 @@ type entryView struct {
 	Live liveInfo `json:"live"`
 	// Candidate hints that the entry could be marked ready to remove: it
 	// finished with a report, and its worktree is clean and merged (per
-	// checks at most checksTTL old), with commits of its own (#154). Comebye never marks on its own.
+	// checks at most checksTTL old), with commits of its own (#154). The hint itself marks nothing.
 	Candidate bool            `json:"candidate"`
 	Checks    *worktreeChecks `json:"checks,omitempty"`
 	// Queue is the entry's place in its landing queue (landqueue.go).

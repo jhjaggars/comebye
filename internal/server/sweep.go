@@ -17,8 +17,10 @@ import (
 
 // The sweep: find the ledger workers that look finished, check each on
 // its own host, mark the ones with nothing to lose as ready to remove
-// (the normal mark, so the session is asked and the user confirms in the
-// removals review) and list the rest with why. It never removes anything.
+// (the normal mark, so the session is asked) and list the rest with why. The
+// sweep itself removes nothing: the hub's automatic removal (autoremove.go)
+// takes the clean marked ones unless "Clean up automatically" is off, and the
+// rest wait in the removals review for the user.
 
 // Sweep classes.
 const (
@@ -49,7 +51,8 @@ type sweepBody struct {
 	// Notify tells a coordinator the outcome (never on a dry run).
 	Notify bool `json:"notify"`
 	// MarkDelivered also marks the "delivered" group for discarding (the
-	// user still confirms each in the removals review). Off by default: it
+	// user still confirms each in the removals review: a discard mark is
+	// never removed automatically). Off by default: it
 	// holds unpushed commits, so it is the user's call.
 	MarkDelivered bool `json:"mark_delivered"`
 	// keep, when set, is the caller's scope (scopewrites.go): the workers
@@ -631,7 +634,7 @@ func (g *hostGate) failed(host string, lerr *launchError) string {
 // sweepSummary is the text a coordinator gets.
 func sweepSummary(res sweepResult) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "A sweep for finished agents marked %d ready to remove (the user confirms them in the app's removals review).", len(res.Ready))
+	fmt.Fprintf(&sb, "A sweep for finished agents marked %d; the hub removes the clean ones itself unless Clean up automatically is off (the rest wait in the app's removals review for the user).", len(res.Ready))
 	for _, it := range res.Ready {
 		fmt.Fprintf(&sb, "\n- ready: %s %s: %s", it.ID, it.Branch, it.Reason)
 	}

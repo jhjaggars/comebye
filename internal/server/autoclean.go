@@ -14,8 +14,9 @@ import (
 // commit is green, whose branch is gone from origin and whose worktree is
 // clean has nothing left for a person to judge. The hub marks it ready to
 // remove itself, with the usual ask to the session, and tells the
-// coordinator in one short line. The user still confirms the removal in
-// the app. Anything uncertain (a host that cannot say whether the branch
+// coordinator in one short line. The automatic removal (autoremove.go) then
+// takes it unless "Clean up automatically" is off; otherwise the user
+// confirms it in the app. Anything uncertain (a host that cannot say whether the branch
 // is on origin, a dirty or detached-in-progress worktree, a session that
 // answers UNSAFE) leaves the entry as it was, to be handled as before. So
 // does anything in the hold set (holds.go).
@@ -118,6 +119,6 @@ func (s *Server) autoCleanOne(e ledger.Entry) {
 
 // autoCleanLine is the one line the coordinator gets.
 func autoCleanLine(e ledger.Entry) string {
-	return fmt.Sprintf("handoff %s (branch %s in %s on %s) is landed with CI green, its remote branch deleted and its worktree clean; the hub marked it ready to remove and the user confirms in the app. Nothing to do unless they want follow-ups from it.",
+	return fmt.Sprintf("handoff %s (branch %s in %s on %s) is landed with CI green, its remote branch deleted and its worktree clean; the hub marked it ready to remove and removes it itself unless Clean up automatically is off. Nothing to do unless they want follow-ups from it.",
 		safeText(e.ID), safeText(e.Branch), safeText(e.RepoName), safeText(e.Host))
 }

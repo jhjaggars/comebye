@@ -25,11 +25,15 @@ import (
 // the launch roots or the worktree root, plus `git fetch`, which writes no
 // working tree and no local branch, only remote-tracking refs, so a merge
 // check sees origin as it is rather than as it was at this host's last
-// fetch. Comebye writes elsewhere only on a confirmed removal:
-// `git worktree remove` without --force, which git itself refuses
-// for a dirty worktree. Only a removal the user confirmed as a discard
-// aborts an in-progress rebase or merge, removes the worktree with --force
-// and deletes its branch.
+// fetch. Comebye writes elsewhere only on a removal (the user's, or the
+// hub's own: autoremove.go, sweepclean.go): `git worktree remove` without
+// --force, which git itself refuses for a dirty worktree, and then
+// `git branch -D` of its local branch, which Removable has proven is in the
+// base (worker.go). A stale remote branch whose every commit is in
+// origin's default branch is deleted with a lease, after keeping its tip
+// under refs/comebye/backup/ (stalebranch.go). Only a removal the user
+// confirmed as a discard aborts an in-progress rebase or merge, removes the
+// worktree with --force and deletes an unmerged branch.
 
 // gitTimeout bounds one git command.
 const gitTimeout = 20 * time.Second

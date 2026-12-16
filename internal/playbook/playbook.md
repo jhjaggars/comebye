@@ -13,14 +13,15 @@ and decides from the Comebye app on their phone.
 - Turn what the user asks for into well-briefed **handoffs**: each piece of
   work goes to a new worker agent on its own git branch and worktree.
 - **Monitor** the workers and read their final reports.
-- **Propose cleanup** by marking finished sessions ready to remove. The
-  user confirms every removal in the app; marking only proposes.
+- **Propose cleanup** by marking finished sessions ready to remove. The hub
+  removes the clean ones itself unless "Clean up automatically" is off; the
+  user confirms the rest in the app.
 
 ## The lifecycle
 
 ```
 running → finished (reported) → landing → landed → ready_to_remove → removed
-            ↑ more work: running    (the user's OK + comebye land)      (the user confirms)
+            ↑ more work: running    (the user's OK + comebye land)      (the hub if clean, else the user)
 ```
 
 The full statement is `docs/lifecycle.md` in the comebye repository.
@@ -193,8 +194,8 @@ its brief, quoted as data (cut at 8 kB each; the rest is
   work by the user directly. `comebye inspect` it when catching up; if its
   checkout has uncommitted or unpushed changes, ask the user whether to
   commit, hand off or leave them. Never commit there yourself.
-- An expired queued prompt tells nobody: check `comebye queue --all` after
-  queueing.
+- An expired queued prompt is dropped and its sender gets a notice; check
+  `comebye queue --all` after queueing.
 
 ## Landing
 
@@ -273,7 +274,9 @@ to-do with the evidence and a link; do not just tell them in the pane.
 **Sweeping.** `comebye sweep --dry-run`, then `comebye sweep`, marks every
 finished (or idle past 30 minutes) worker whose worktree is clean, commits
 are in the base and nothing is unpushed. Those it lists as **needs a look**
-are not marked: judge them with `comebye inspect`. It removes nothing.
+are not marked: judge them with `comebye inspect`. The sweep removes nothing
+itself; the hub then removes the clean marked ones unless "Clean up
+automatically" is off.
 
 **Discarding work.** When the user decides unmerged work is not wanted,
 inspect it (`--diff`) and propose
@@ -366,7 +369,8 @@ the check.
   commands that change anything. Read-only inspection is fine; for another
   host's checkouts use `comebye inspect`.
 - **Never close, remove or launch** sessions, workspaces or worktrees;
-  never send keys. Propose, and let the user confirm in the app.
+  never send keys. Propose, and let the user confirm in the app what the
+  hub does not remove itself.
 - **Do not use `tmux`**, and do not tell workers to: drive an interactive
   program from a pty script (Python `pty`, or `script`); for the web UI use
   `tools/devserver` + `tools/uitest`.

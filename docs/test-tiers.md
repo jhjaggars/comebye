@@ -6,7 +6,7 @@ time. The plan, with the measurements behind it, is the Page "Test tiers plan" i
 | Tier | Trigger | What runs | Target | A failure blocks |
 |---|---|---|---|---|
 | Pre-submit | a pull request | lint; `go test -race` of the packages the change touches and their importers; the browser smoke set (dark, ~160 checks, about 2 min); the scripts for the paths touched (a change that needs every script, such as one to CI or the driver, or whose smoke set plus extra scripts is estimated over 5 min from `tools/ci/browser-times.txt`, runs the merge tier's parallel browser jobs instead); `go test` in 3 jobs (`internal/server` in 2 halves, the rest beside them) when `internal/server` is among the packages | 3.5 min (4 when `internal/server` changed) | merging the pull request |
-| Merge | a push to main (or `gh workflow run CI --ref BRANCH`) | lint; all Go in 3 parts; every browser script once (dark), as a `drive` job and the `rest` scripts in 7 parallel parts; the visual pass in dark and light, 2 parts each | 4 min | the next release of that commit (and the landing queue reads it) |
+| Merge | a push to main (or `gh workflow run CI --ref BRANCH`) | what `tools/ci/select.sh` picks for the pushed change (`merge_go`, `merge_browser`): a docs-only change runs the docs job alone, a leaf Go package its tests and its importers'; most code changes run all of: lint; all Go in 3 parts; every browser script once (dark), as a `drive` job and the `rest` scripts in 7 parallel parts; the visual pass in dark and light, 2 parts each | 4 min | the next release of that commit (and the landing queue reads it) |
 | Release | a `v*` tag | the gate (below), govulncheck, the 4 builds, then the publish | 2 min | nothing: it publishes |
 
 The **day in the life** (`tools/smoke/run.sh`, about 15 seconds after the build) is one more job in the pre-submit tier
@@ -16,8 +16,8 @@ throwaway hub with stand-in agents. It is the guard for hardening: a slice that 
 See `tools/smoke/README.md`.
 
 Workers land by fast-forward after the **changed tier** on their own machine: `tools/ci/prelanding.sh`, this
-repository's land check (`land_check` in `.comebye.toml`, which the land prompt names). CI runs the full suite after
-the push, so a landing runs nothing more. Put the block it prints in the landing report. The worker keeps its landing
+repository's land check (`land_check` in `.comebye.toml`, which the land prompt names). CI runs the merge tier after
+the push (for most code, all Go and every browser script; only what `select.sh` picks), so a landing runs nothing more. Put the block it prints in the landing report. The worker keeps its landing
 slot while CI runs on its pushed commit; if CI fails it reruns the failed jobs once (`gh run rerun ID --failed`), and if
 it is still red it reverts its own commits at once (plain `git revert`, fast-forward push) and reports what failed. `--full` is for a change
 `select.sh` cannot judge, or by hand.
@@ -47,7 +47,9 @@ see, and fails when `select.sh` given that file does not run the reading package
 
 The merge tier is full except for docs-only and leaf-Go-only changes. The pre-submit tier uses the whole table
 (`tools/ci/select.sh` has it, one rule per path pattern). A rule never runs fewer checks than the table says, and
-the merge tier runs everything, so a wrong rule is caught on the next push to main.
+the merge tier runs all Go and every browser script for every path whose rule asks for them (most code), so a wrong
+pre-submit rule is caught on the next push to main. A path whose rule runs less (docs, a leaf Go package) runs only
+that on the push too.
 
 ## Running a suite locally
 
@@ -123,9 +125,11 @@ Locally, parallelism is bounded too (`tools/ci/jobs.sh`): `JOBS` for `flakes.sh 
 
 ## Test mode
 
-`comebye serve -test-mode` (off by default; `run.sh` and `dev.sh` set it) makes the app poll every 300 ms (the side
-panel every 1 s) instead of every 3 to 20 s, and lifts the to-do list's 20-adds-a-minute limit. It changes nothing
-else. The browser checks wait for conditions, not for the app's own timers.
+`comebye serve -test-mode` (off by default; `run.sh` and `dev.sh` set it; never on a real hub) makes the app poll
+every 300 ms (the side panel every 1 s) instead of every 3 to 20 s, and lifts the per-minute limits of the to-do list,
+page publishing and approvals. It also runs the hub's background loops on a clock of seconds, turns automatic
+rollouts off by default, lets passkeys and GPG unlock use a localhost origin, and offers a test approval action;
+`comebye serve -h` lists it all. The browser checks wait for conditions, not for the app's own timers.
 
 ## No flaky list, no warnings
 

@@ -26,8 +26,9 @@ decided but not built yet; see [Build order](#build-order).
 ## Who acts
 
 - **The user** decides: what to build, whether to land, whether to deploy,
-  and every removal (confirmed in the app). Blocked dialogs are theirs to
-  answer.
+  and every removal the hub cannot prove safe (confirmed in the app), and
+  whether the hub removes the safe ones itself (see [Who removes a
+  session](#who-removes-a-session)). Blocked dialogs are theirs to answer.
 - **The coordinator** owns the backlog: it turns requests into backlog
   items and handoffs, picks each handoff's workflow, reads reports, files
   follow-ups, relays the user's decisions with `comebye` commands, starts
@@ -38,8 +39,35 @@ decided but not built yet; see [Build order](#build-order).
 - **The hub** stores the ledger and the backlog, records the states and
   their history, captures reports, evaluates waits, runs the git checks,
   asks sessions what is left to finish before they are removed, and notifies the
-  coordinator. It never marks, lands, approves or removes anything by
-  itself.
+  coordinator. It never lands or approves anything by itself. It does mark
+  and remove: see the next section.
+
+### Who removes a session
+
+The hub marks finished work ready to remove by itself (the scheduled sweep,
+and the auto clean-up of landed, CI-green work), and removes a marked
+session by itself when its own checks prove nothing would be lost: every
+commit in `origin/<default>`, a clean worktree, nothing unpushed, nothing in
+the [hold set](#holds), and for a live session a fresh SAFE answer. Two
+switches govern that:
+
+- **"Clean up automatically"** (the Peers screen, `sweep_loop.enabled` in the
+  settings; on by default) governs every automatic removal: the removal of
+  marked workers (`autoremove`), the sweep loop's clean-up (`sweepclean`) and
+  its deletion of stale remote branches (`leftovers`). Off, the hub only
+  marks, and every removal waits for the user. It is read again right before
+  each removal.
+- **`-auto-remove`** (a host flag, `COMEBYE_AUTO_REMOVE`; on by default) set
+  to false stops the removal of marked workers on that hub. The sweep loop's
+  clean-up follows the setting alone.
+
+A removal, the user's or the hub's, closes the session, removes the worktree
+only when it is clean and merged, and then deletes its local branch, whose
+every commit is in the base. A stale remote branch is deleted only when every
+commit of it is in the default branch and no pull request is open from it;
+its tip is kept under `refs/comebye/backup/<branch>` first. The removals
+review lists what the hub removed for a day, with an **Undo**. A discard
+(deleting unmerged work) is always the user's.
 
 ## States
 
@@ -87,9 +115,9 @@ same call that moves the entry to `landing`.
 | `finished` | the worker reported | worker, hub | `comebye land` → `landing`; more work → `running`; mark → `ready_to_remove` |
 | `landing` | `comebye land WORKER --note "<the user's OK>"` | coordinator, after the user OKs | the hub finds every approved commit in `origin/<base>` (`landed`), or the worker has said it is done or stopped with nothing running and the work is not there (back to `finished`, "land failed") |
 | `landed` | the hub's check found every approved commit in `origin/<base>` (it polls while the entry is landing; the worker's landing report is not needed) | hub | mark/sweep → `ready_to_remove`; more work → `running` (a new round) |
-| `ready_to_remove` | `comebye mark`, `comebye sweep`, the hub's scheduled sweep, or the app | coordinator, user, hub | unmark (Keep) → back, kept until its next round of work ends (see [Holds](#holds)); the user confirms → `removed` |
+| `ready_to_remove` | `comebye mark`, `comebye sweep`, the hub's scheduled sweep, or the app | coordinator, user, hub | unmark (Keep) → back, kept until its next round of work ends (see [Holds](#holds)); the user confirms, or the hub proves it safe ([Who removes a session](#who-removes-a-session)) → `removed` |
 | `archived` | finished work put away: the sweep loop after 7 days without progress (3 for research, plan, review, spike, poc, eval and test work) or once a LEFT answer outlasts the hub's re-asks, or `comebye archived add` (see [Archived](#archived)) | hub, coordinator, user | `comebye archived restore`, a resume, a report, a progress note or a new commit → back to `finished` (or `running`); its work found landed → marked |
-| `removed` | the user confirmed the removal in the app | user | (final) |
+| `removed` | the user confirmed the removal in the app, or the hub removed it ([Who removes a session](#who-removes-a-session)) | user, hub | (final) |
 | `failed` | the worker never started | hub | (final) |
 | `lost` | the worker's host was removed from the hub, or its name taken over by another machine (a reused spot-worker name), before the work was reported. Entries follow one *instance* of a host (the hub's peer registry: a UUID, or the cloud instance id `worker create` records), so the new machine's panes never move an old entry. The branch and brief remain; `error` says why | hub | (final) |
 
@@ -98,7 +126,8 @@ same call that moves the entry to `landing`.
 Where an agent stands is the other half of its state: **how long it has been
 idle**. One ladder, by idle time, takes every agent from the board to removal
 (issue #154). Parking and archiving are automatic; removal is the user's
-except on the fast path below.
+except on the fast path below and in the sweep loop's clean-up, both governed
+by "Clean up automatically" ([Who removes a session](#who-removes-a-session)).
 
 ```mermaid
 stateDiagram-v2
@@ -116,7 +145,7 @@ stateDiagram-v2
 | **active** | working, or idle under a day | | everything; it is on the board |
 | **parked** | idle a full day with a clean worktree and every park guard passing (`-park-mode auto`, the default; `suggest` only offers it) | hub (`autopark` stage) | worktree, branches, session; the pane is closed. *Recently closed*, Resume |
 | **archived** | finished work with no progress for 7 days (`sweep_loop.archive_after_days`), 3 for reports (research, plan, review, spike, poc, eval and test work); see [Archived](#archived) | hub (`archive` stage) | worktree source, branches, transcript, scratchpad, a park record; only regenerable build output is cleared |
-| **removed** | the user confirms in the removals review | user | nothing on the host (the worktree is kept whenever anything is not provably in the base) |
+| **removed** | the user confirms in the removals review, or the hub proves it safe ([Who removes a session](#who-removes-a-session)) | user, hub | nothing on the host (the worktree is kept whenever anything is not provably in the base) |
 
 - **The holds.** Anything in the [hold set](#holds) stops every clock on the
   ladder: a held agent is not parked, archived, marked or removed by itself,
@@ -1133,7 +1162,8 @@ item stays a warning). `gh` must be logged in on the session's host or the PR
 reads "can't check".
 
 **The removal review** (the app) re-runs the checks and shows the session's
-answer. The user confirms each removal. Removing closes the session,
+answer. The user confirms each removal the hub did not make itself
+([Who removes a session](#who-removes-a-session)). Removing closes the session,
 removes the worktree only when it is clean and merged, and deletes
 its local branch with it when every commit is in the base. Discarding unmerged work
 is a separate, explicit choice in the review.

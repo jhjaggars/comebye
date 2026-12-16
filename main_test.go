@@ -261,3 +261,16 @@ func TestHubOnlyFlagRules(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// -test-mode does more than poll faster (passkeys.go, approvals.go, the
+// loops' clocks): its help must not claim nothing else changes.
+func TestTestModeHelpNamesWhatItLoosens(t *testing.T) {
+	if strings.Contains(testModeHelp, "nothing else changes") {
+		t.Errorf("-test-mode help still says nothing else changes: %q", testModeHelp)
+	}
+	for _, want := range []string{"localhost", "passkey", "test approval", "never on a real hub"} {
+		if !strings.Contains(testModeHelp, want) {
+			t.Errorf("-test-mode help does not mention %q: %q", want, testModeHelp)
+		}
+	}
+}

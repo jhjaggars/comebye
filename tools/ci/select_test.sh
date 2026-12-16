@@ -25,7 +25,7 @@ expect "docs only" "$o" go_shards 1
 expect "docs only" "$o" browser_parallel false
 
 # Docs a Go test reads (internal/cli's docrefs_test.go holds their `comebye …` lines to the spec): the docs job.
-for f in docs/agents.md README.md tools/steward/README.md; do
+for f in docs/agents.md README.md tools/steward/README.md SECURITY.md; do
   o="$(sel "$f")"
   expect "$f" "$o" docs true
   expect "$f" "$o" go none

@@ -143,7 +143,7 @@ func serverMain(args []string, bare bool) {
 		testArchive    = flag.Duration("test-archive-after", 0, "with -test-mode only (the dev harness): the sweep loop archives finished work after this idle time instead of days, and re-runs the archived proof every 2 s; 0 keeps the settings")
 		testPark       = flag.Duration("test-park-after", 0, "with -test-mode only (live checks): suggest parking, and park automatically, an agent idle this long instead of a day; 0 keeps the settings")
 		testNeeded     = flag.Duration("test-still-needed-after", 0, "with -test-mode only (the dev harness and live checks): ask \"Is NAME still needed?\" of a standing worker after this time without a progress note or a report instead of 7 days, and look every 2 s; 0 keeps the settings")
-		testMode       = flag.Bool("test-mode", false, "browser tests and the dev server: the app polls every 300 ms instead of every 3 to 20 s, a down peer is retried every 2 s at most instead of 30 s, and the to-do list and page publishing have no per-minute limit; nothing else changes")
+		testMode       = flag.Bool("test-mode", false, testModeHelp)
 		releaseSim     = flag.Bool("release-simulate", false, "demo and browser tests: the release button runs nothing at all and answers with canned results")
 		landTurn       = flag.Duration("land-turn-timeout", envDuration("COMEBYE_LAND_TURN_TIMEOUT", server.DefaultLandTurnTimeout), "how long a worker may hold its turn in a landing queue before the slot is released and its coordinator told; negative never. Hub only")
 		parkMode       = flag.String("park-mode", envOr("COMEBYE_PARK_MODE", server.ParkModeAuto), "auto: the hub parks an agent idle for a day whose worktree is clean (no edits, no untracked files) and that nothing holds (a Keep, a standing role or loop, a background task, wakeup or cron, an open question or a to-do waiting on it, a queued prompt); it shows under Recently closed as parked automatically. suggest: only the \"can park\" chip and review. off: neither")
@@ -891,6 +891,9 @@ func envBool(key string, def bool) bool {
 
 // testRunsEvery is how often the host looks for test runs starting or ending (internal/testruns.Watch): a run shows
 // within this. Test mode (the browser tests) looks every 500 ms.
+// testModeHelp is -test-mode's help (main_test.go checks it names what the mode loosens).
+const testModeHelp = "browser tests and the dev server only, never on a real hub: the app polls every 300 ms instead of every 3 to 20 s, a down peer is retried every 2 s at most instead of 30 s, the hub's background loops (sweep, janitor, archive, release, origin checks) tick in seconds, the to-do list, page publishing and approvals have no per-minute limit, automatic rollouts default to off, passkeys and GPG unlock accept a localhost origin, and a test approval action is offered"
+
 func testRunsEvery(testMode bool) time.Duration {
 	if testMode {
 		return 500 * time.Millisecond

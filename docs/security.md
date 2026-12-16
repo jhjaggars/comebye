@@ -226,9 +226,14 @@ Treat access to it like SSH access to that machine.
   stays in the workflow, not a determined one. With `remove` in
   [`-passkey-gate`](#passkey-gates-slice-5-of-issue-3), confirming one through
   the hub needs your passkey, but an agent with a shell can still close a pane
-  or delete a worktree itself. With `-auto-remove` and "Clean up
-  automatically" (both on by default) the hub removes a marked worker whose every check is clean without
-  asking you at all, and the removals review lists it for a day with an Undo. A peer with `-hub` forwards only these
+  or delete a worktree itself. With "Clean up automatically" on (the
+  default) the hub removes a marked worker whose every check is clean, with
+  its local branch, and deletes stale remote branches whose every commit is
+  in the default branch, without asking you at all; the removals review
+  lists them for a day with an Undo (a branch with the push that restores
+  it). `-auto-remove=false` on the hub stops only the removal of marked
+  workers that answered SAFE ([Who removes a
+  session](lifecycle.md#who-removes-a-session)). A peer with `-hub` forwards only these
   requests to the hub (https, no redirects, bounded, marked as forwarded),
   and the hub applies the agent role to them again. See
   [Coordinators](agents.md#coordinators).
@@ -673,8 +678,9 @@ What the gates do not cover:
   call still goes through.
 - **What stays ungated:** keys, dialog answers, launches, marks, model
   switches, to-do answers, releases and upgrades, and the automatic paths:
-  `-auto-remove` (on by default: the hub removes a marked worker whose every
-  check is clean) and `-peer-self-register` (opt-in).
+  "Clean up automatically" and `-auto-remove` (on by default: the hub
+  removes a marked worker whose every check is clean, and deletes provably
+  stale remote branches) and `-peer-self-register` (opt-in).
 
 ## OpenClaw gateways
 

@@ -60,12 +60,22 @@ In scope:
 - Getting the worker API to run git outside the launch roots and the
   worktree root (`-worktree-root`), to pass options to git through branch,
   base or path values, to remove a worktree that is dirty, unmerged or a
-  repository's primary checkout, or to delete a branch, without the user
-  confirming a discard of that session in the app. A plain removal runs
-  only `git worktree remove` without `--force`, after the checks; a
-  confirmed discard (refused if the branch moved since the review) aborts
-  an unfinished rebase or merge, removes the worktree with `--force` and
-  deletes its branch, never a primary checkout or the default branch.
+  repository's primary checkout, or to delete a branch with commits that
+  are not in the base, without the user confirming a discard of that
+  session in the app. Removal is not only the user's: with "Clean up
+  automatically" (a hub setting, on by default) the hub removes a marked
+  session by itself once its own checks prove nothing would be lost, and
+  deletes a stale remote branch every commit of which is in the default
+  branch (its tip kept under `refs/comebye/backup/`). Turning it off stops
+  all of that. The host flag `-auto-remove`, set to false, stops only the
+  removal of marked workers that answered SAFE; the sweep loop's own clean-up follows
+  the setting alone. A plain removal,
+  the user's or the hub's, runs `git worktree remove` without `--force`
+  after the checks and then deletes its local branch, whose every commit
+  is in the base; a confirmed discard (refused if the branch moved since
+  the review) aborts an unfinished rebase or merge, removes the worktree
+  with `--force` and deletes its branch, never a primary checkout or the
+  default branch.
 - Making a hub forward a browser's request to a peer's `/api/worker` or
   `/api/remove` (only the hub itself calls those, for handoffs and
   confirmed removals).

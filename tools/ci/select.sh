@@ -56,6 +56,8 @@ while IFS= read -r f; do
     deploy/kubernetes/provisioner/*|deploy/kubernetes/statefulset.yaml) lint=true; merge_go=true; add_pkg ./deploy/kubernetes/provisioner ;;
     # The docs internal/cli's docrefs test reads (lifecycle.md, a design, it leaves out: its rule is above).
     docs/*.md|README.md|tools/steward/README.md) docs=true ;;
+    # internal/cli's docsfacts test reads it beside docs/lifecycle.md.
+    SECURITY.md) docs=true ;;
     # The pages skill: docrefs reads it, and internal/pageskit embeds it in the binary.
     internal/pageskit/SKILL.md) docs=true; lint=true; merge_go=true; add_pkg ./internal/pageskit ;;
     # The vendored files' list: web/app_test.go checks it against web/vendor.

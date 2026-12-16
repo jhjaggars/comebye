@@ -174,14 +174,18 @@ pi's thinking level, when the handoff chose them), worktree, brief, who asked, a
   `finished` (`land_check.state` `failed`, with the reason). More work
   makes it `running` again, as a new round (see lifecycle.md, "Landing:
   what the card says");
-- `ready_to_remove`: you marked it (who, when, why);
-- `removed`: you confirmed its removal (what was closed and removed is
-  recorded);
+- `ready_to_remove`: you, a coordinator or the hub marked it (who, when, why);
+- `removed`: you confirmed its removal, or the hub removed it (what was
+  closed and removed is recorded);
 - `failed`: the worker never started (the error is recorded).
 
 The list shows a worker's status as a chip; "finished · merged" is a hint
-that its worktree is clean and merged, but comebye never marks or removes
-anything on its own.
+that its worktree is clean and merged; the hint itself marks nothing. The hub
+does mark and remove by itself: it marks finished work in its scheduled
+sweep and landed, CI-green work in its auto clean-up, and removes a marked
+session once its own checks prove nothing would be lost, unless "Clean up
+automatically" is off (see [Who removes a
+session](lifecycle.md#who-removes-a-session)).
 
 **Pruning.** Any session can be marked ready to remove from the ⋮ menu of
 its chat or its row's menu in the list (with an optional reason), not only
@@ -254,8 +258,8 @@ first words of its reply and shows it in the review:
   the report ends the mark. Comebye's own asks and go-aheads wait while the
   session has a background task running or a wakeup scheduled. The
   review says how old the answer is and has a **Re-ask** on every item;
-  Comebye also asks again by itself when an item changes or a day-old
-  answer still holds (see `docs/lifecycle.md`, "Evidence, not memory");
+  Comebye also asks again by itself when an item changes or an unresolved
+  answer older than 1 hour still holds (see `docs/lifecycle.md`, "Evidence, not memory");
 - no reply within two minutes, a reply that is neither, or a restart while
   asking: a note ("did not answer", never counted as safe);
 - a working or blocked session is not asked (nor one marked with
@@ -333,9 +337,10 @@ An idle agent in a worktree of its own that has no live handoff (started by
 hand, or after its handoffs failed) is swept too, with the same checks and the
 same idle time; it is marked "(no handoff)".
 
-`--dry-run` shows the same without marking. A sweep removes nothing: the
-marked sessions appear in the removals review, where you confirm each as
-usual. `--notify` (not with `--dry-run`) also prompts an idle coordinator
+`--dry-run` shows the same without marking. A sweep itself removes nothing:
+the hub's automatic removal then takes the clean marked ones unless "Clean
+up automatically" is off, and the rest appear in the removals review, where
+you confirm each as usual. `--notify` (not with `--dry-run`) also prompts an idle coordinator
 with the summary, so it can judge the "needs a look" ones.
 
 **Automatic removal.** A marked worker that passes every check is removed by
@@ -406,8 +411,9 @@ peers through their own `/api/worker`, `/api/checks` and `/api/remove`, so
 peers need launching on and the same version.
 
 **One worker per branch.** A handoff for a host, repository and branch
-that already has a `running`, `finished` or `ready_to_remove` entry starts
-nothing: it answers with that entry (`"existing": true`), and with
+that already has a `running`, `finished`, `landing`, `landed`,
+`ready_to_remove` or `archived` entry starts nothing (one `waiting` on it
+is refused with 409 `branch_waiting`): it answers with that entry (`"existing": true`), and with
 `"ignored"`, the `--standing`, `--loop` or `--purpose` it was given that
 would have changed the entry (`comebye handoff` warns "the worker is
 already running: --standing was not applied"). If that worker's agent is
