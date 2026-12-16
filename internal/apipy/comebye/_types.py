@@ -1551,6 +1551,7 @@ class WorktreeChecks(Record):
         "repo": ("repo", "str"),
         "landed": ("landed", "[LandedCommit]"),
         "equivalent": ("equivalent", "str"),
+        "landed_how": ("landed_how", "str"),
         "own_commits": ("own_commits", "int?"),
         "gone": ("gone", "bool"),
         "records": ("records", "[str]"),

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/jhjaggars/comebye/internal/landed"
 	"net/http"
 	"os"
 	"os/exec"
@@ -24,12 +25,13 @@ import (
 //     session itself listed as its own in its answer (a "branch" item: the
 //     feat/x-land or feat/x-rebased copy it pushed to land from) that no other
 //     session on the ledger works on; never the default branch;
-//   - after a fetch, `git cherry origin/<default> <tip>` shows no "+" line and
-//     the branch has no merge commit (or its tree is identical to a commit on
-//     origin/<default>);
-//     origin/<default>), or it is superseded by its own rebase (supersededOn:
-//     each commit git cherry cannot match was rebased as exactly one commit on
-//     origin/<default>, which git range-diff pairs with it);
+//   - after a fetch, internal/landed says it is in origin/<default> on a proof
+//     landed.ForBranch accepts: `git cherry origin/<default> <tip>` shows no
+//     "+" line and the branch has no merge commit, or its tree is identical
+//     to a commit on origin/<default>, or (no merge commit) it is superseded
+//     by its own rebase (each commit git cherry cannot match was rebased as
+//     exactly one commit on origin/<default>, which git range-diff pairs with
+//     it);
 //   - gh finds no open pull request from it (gh failing is "unknown": no proof).
 //
 // Before deleting, the host keeps the tip under refs/comebye/backup/<branch>
@@ -160,30 +162,22 @@ func checkBranch(ctx context.Context, dir, branch, own string, listed, del bool)
 	if _, err := runGit(ctx, dir, "cat-file", "-e", tip+"^{commit}"); err != nil {
 		return unknown("its tip " + short(tip) + " is not in the local copy of the repository")
 	}
-	cherry, err := runGit(ctx, dir, "cherry", "--end-of-options", base, tip)
-	if err != nil {
-		return unknown("could not compare with " + r.Ref)
-	}
-	for _, l := range strings.Split(cherry, "\n") {
-		if strings.HasPrefix(l, "+ ") {
-			r.Ahead++
-		}
-	}
-	merges, err := runGit(ctx, dir, "rev-list", "--merges", "--count", base+".."+tip)
-	if err != nil {
-		return unknown("could not compare with " + r.Ref)
-	}
+	v := landedGit.Check(ctx, landed.Ask{Dir: dir, Base: base, BaseName: r.Ref, Tip: tip, Branch: branch, Accept: landed.ForBranch})
+	r.Ahead = len(v.Missing)
 	switch {
-	case r.Ahead == 0 && strings.TrimSpace(merges) == "0":
-		r.Proof = "every commit has an equal in " + r.Ref + " (git cherry)"
-	case treeOnBase(ctx, dir, base, tip):
-		r.Proof = "its tree is identical to a commit on " + r.Ref
-	case strings.TrimSpace(merges) == "0" && supersededOn(ctx, dir, base, tip, &r):
-		// r.Proof and r.Superseded say which commits replaced it.
-	default:
+	case v.Answer == landed.Unknown:
+		return unknown("could not compare with " + r.Ref)
+	case !landed.ForBranch.Accepts(v):
 		r.State = staleNotInMain
 		r.Why = fmt.Sprintf("%d %s not in %s", max(r.Ahead, 1), plural(max(r.Ahead, 1), "commit is", "commits are"), r.Ref)
 		return r
+	case v.How == landed.SameCommits:
+		r.Proof = "every commit has an equal in " + r.Ref + " (git cherry)"
+	case v.How == landed.SameTree:
+		r.Proof = "its tree is identical to a commit on " + r.Ref
+	case v.How == landed.Rebased:
+		r.Superseded = landedPairs(v.Pairs)
+		r.Proof = supersededText(r.Superseded, r.Ref)
 	}
 	prs, err := ghOpenPRs(ctx, dir, branch)
 	switch {
@@ -236,24 +230,6 @@ func short(sha string) string {
 		return sha[:7]
 	}
 	return sha
-}
-
-// treeOnBase: the tip's tree is the tree of one of the last commits of base.
-func treeOnBase(ctx context.Context, dir, base, tip string) bool {
-	tree, err := runGit(ctx, dir, "rev-parse", tip+"^{tree}")
-	if err != nil || tree == "" {
-		return false
-	}
-	trees, err := runGit(ctx, dir, "log", "--format=%T", "-n", "2000", base)
-	if err != nil {
-		return false
-	}
-	for _, t := range strings.Fields(trees) {
-		if t == tree {
-			return true
-		}
-	}
-	return false
 }
 
 // staleBranchLocal runs the check on this host.

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"github.com/jhjaggars/comebye/internal/landed"
 	"net/http"
 	"strings"
 
@@ -329,7 +330,7 @@ func lostOf(it *removal) *lostWork {
 	v := it.Delivered
 	if !it.DeliveredDiscard || v == nil {
 		v = &deliveredView{}
-		v.recordLost(c, c.Unmerged > 0 && c.Equivalent == "")
+		v.recordLost(c, c.Unmerged > 0 && !landed.ForMarking.Accepts(c.work()))
 	}
 	return &lostWork{Captured: it.DeliveredDiscard, Pages: v.Pages, Files: v.Files, FileList: v.FileList,
 		Commits: v.Commits, CommitList: v.CommitList, Branch: c.Branch, Tip: c.Tip}

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jhjaggars/comebye/internal/gitfetch"
+	"github.com/jhjaggars/comebye/internal/landed"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/repoconf"
 	"log"
@@ -236,6 +237,10 @@ type worktreeChecks struct {
 	// identical in the base, or a merged PR's head is its tip). Unmerged
 	// still counts the commits; "" when not shown (see equivalence).
 	Equivalent string `json:"equivalent,omitempty"`
+	// How is the proof (from internal/landed) that nothing of the branch is
+	// missing from the base: same_commits when Unmerged is 0, else the proof
+	// Equivalent words. "" when there is none, or from a host before it.
+	How landed.How `json:"landed_how,omitempty"`
 	// OwnCommits counts the branch's own commits that are still on it:
 	// commits the worker made (its branch's and its worktree's reflogs
 	// say so: a commit, a cherry-pick, a rebase's picks) and commits that
@@ -364,6 +369,15 @@ type landedCommit struct {
 	As  string `json:"as,omitempty"`
 }
 
+// landedPairs are internal/landed's pairs as landedCommits.
+func landedPairs(ps []landed.Pair) []landedCommit {
+	var out []landedCommit
+	for _, p := range ps {
+		out = append(out, landedCommit{SHA: p.SHA, As: p.As})
+	}
+	return out
+}
+
 // landedText says where landed commits went: "landed on main as 64c1774".
 func landedText(base string, l []landedCommit) string {
 	var as []string
@@ -435,23 +449,17 @@ func checkOrigin(ctx context.Context, c *worktreeChecks) {
 		return
 	}
 	ref := "refs/remotes/origin/" + def
-	out, err := runGit(ctx, c.Path, "cherry", "--end-of-options", ref, c.Tip)
-	if err != nil {
+	v := landedGit.Check(ctx, landed.Ask{Dir: c.Path, Base: ref, BaseName: "origin/" + def, Tip: c.Tip, Branch: c.Branch, Accept: landed.ForRemoval})
+	if v.Answer == landed.Unknown {
 		o.Why = "could not compare with origin/" + def
 		return
 	}
-	o.Ref, o.Unmerged = "origin/"+def, 0
-	for _, l := range strings.Split(out, "\n") {
-		if strings.HasPrefix(l, "+ ") {
-			o.Unmerged++
-		}
-	}
-	if o.Unmerged > 0 {
-		if pr := mergedPRAtTip(ctx, c.Path, c.Branch, c.Tip); pr != nil {
-			o.MergedPR = pr.Number
-		} else {
-			o.Rebased = rebasedProof(ctx, c.Path, ref, o.Ref, c.Tip)
-		}
+	o.Ref, o.Unmerged = "origin/"+def, len(v.Missing)
+	switch v.How {
+	case landed.MergedPR:
+		o.MergedPR = v.PR
+	case landed.Rebased:
+		o.Rebased = rebasedSentence(landedPairs(v.Pairs), o.Ref)
 	}
 }
 
@@ -473,7 +481,7 @@ func (c worktreeChecks) Removable() (bool, string) {
 		return false, "a " + c.InProgress + " is in progress in it"
 	case c.Dirty:
 		return false, fmt.Sprintf("it has uncommitted changes (%d files)", c.DirtyFiles)
-	case c.Unmerged > 0 && c.Equivalent != "":
+	case landed.ForMarking.Accepts(c.work()):
 		return true, ""
 	case c.Unmerged != 0:
 		if c.Unmerged < 0 {
@@ -482,6 +490,26 @@ func (c worktreeChecks) Removable() (bool, string) {
 		return false, fmt.Sprintf("its branch has %d commits not in %s", c.Unmerged, c.BaseUsed)
 	}
 	return true, ""
+}
+
+// work is the checks' answer to whether the branch's work is in the base,
+// from the fields a peer sends: a host from before How says only that
+// Equivalent holds, which is taken as the weakest proof (the same content),
+// so it counts for no caller that trusts less than a mark.
+func (c worktreeChecks) work() landed.Verdict {
+	switch {
+	case c.Unmerged < 0:
+		return landed.Verdict{Answer: landed.Unknown, Merges: -1, Why: c.Error}
+	case c.Unmerged == 0:
+		return landed.Verdict{Answer: landed.Yes, How: landed.SameCommits, Merges: -1}
+	case c.Equivalent == "":
+		return landed.Verdict{Answer: landed.No, Merges: -1}
+	}
+	how := c.How
+	if how == "" || how == landed.SameCommits {
+		how = landed.SameContent
+	}
+	return landed.Verdict{Answer: landed.Yes, How: how, Merges: -1}
 }
 
 // fetchOrigin refreshes the repository's remote-tracking refs before a
@@ -608,8 +636,10 @@ func checkWorktree(ctx context.Context, path, branch, base string) worktreeCheck
 	if best.n >= 0 {
 		c.Unmerged, c.BaseUsed, c.baseRef = best.n, best.name, best.ref
 		c.Landed = best.landed
-		if best.n > 0 {
-			c.Equivalent = equivalence(ctx, path, branch, c.Tip, best.ref, best.name)
+		if best.n == 0 {
+			c.How = landed.SameCommits
+		} else if v := markingVerdict(ctx, path, branch, c.Tip, best.ref, best.name, best.plus); landed.ForMarking.Accepts(v) {
+			c.Equivalent, c.How = proofText(v, best.name), v.How
 		}
 	}
 	logs := []string{"HEAD"} // the worktree's own HEAD reflog
@@ -723,19 +753,11 @@ func compareToBase(ctx context.Context, dir, tip, base string) baseCmp {
 		if b != base && !refExists(ctx, dir, b) {
 			continue
 		}
-		out, err := runGit(ctx, dir, "cherry", "--end-of-options", b, tip)
+		ch, err := landedGit.Cherry(ctx, dir, b, tip)
 		if err != nil {
 			continue
 		}
-		var plus, minus []string
-		for _, l := range strings.Split(out, "\n") {
-			switch {
-			case strings.HasPrefix(l, "+ "):
-				plus = append(plus, l[2:])
-			case strings.HasPrefix(l, "- "):
-				minus = append(minus, l[2:])
-			}
-		}
+		plus, minus := ch.Missing, ch.Equal
 		if b != base {
 			originN = len(plus)
 		}
@@ -909,7 +931,7 @@ func checkGone(ctx context.Context, path, repo, branch string, prev, hints []str
 		}
 	}
 	unmerged := map[string]bool{}
-	landed := map[string]landedCommit{}
+	landedBy := map[string]landedCommit{}
 	inOrigin := len(recs) > 0
 	for _, r := range recs {
 		cmp := compareToBase(ctx, top, r.tip, base)
@@ -922,7 +944,7 @@ func checkGone(ctx context.Context, path, repo, branch string, prev, hints []str
 		}
 		inOrigin = inOrigin && cmp.origin == 0
 		for _, l := range cmp.landed {
-			landed[l.SHA] = l
+			landedBy[l.SHA] = l
 		}
 		c.BaseUsed, c.baseRef = cmp.name, cmp.ref
 		c.Records = append(c.Records, r.name)
@@ -931,12 +953,15 @@ func checkGone(ctx context.Context, path, repo, branch string, prev, hints []str
 		}
 	}
 	if len(recs) > 0 {
-		for _, l := range landed {
+		for _, l := range landedBy {
 			c.Landed = append(c.Landed, l)
 		}
 		sort.Slice(c.Landed, func(i, j int) bool { return c.Landed[i].SHA < c.Landed[j].SHA })
 	}
 	c.Unmerged = len(unmerged)
+	if c.Unmerged == 0 {
+		c.How = landed.SameCommits
+	}
 	if inOrigin {
 		c.GoneInOrigin = "origin/" + base
 	}

@@ -44,7 +44,7 @@ func TestStaleBranchSupersededByItsRebaseIsDeletedWithABackup(t *testing.T) {
 	if c := git(t, r.repo, "cherry", "origin/main", old); !strings.HasPrefix(c, "+") {
 		t.Fatalf("git cherry matched the pre-rebase commit: %q", c)
 	}
-	if treeOnBase(ctx(), r.repo, "refs/remotes/origin/main", old) {
+	if landedGit.TreeOnBase(ctx(), r.repo, "refs/remotes/origin/main", old) {
 		t.Fatal("the tree is on main")
 	}
 	got := checkStaleBranch(ctx(), r.repo, "w", "w", false)

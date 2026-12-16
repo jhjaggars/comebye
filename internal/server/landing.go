@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"github.com/jhjaggars/comebye/internal/landed"
 	"log"
 	"net/http"
 	"strings"
@@ -485,7 +486,8 @@ func (s *Server) landingChecks(ctx context.Context, e ledger.Entry) *removal {
 
 // landingVerdict reads a landing's checks: OK only when they ran, found
 // the work (in its worktree, or recorded in the repository), and nothing
-// is outside the base.
+// is outside the base: every commit is in it (landed.ForLanding, which
+// takes no other proof).
 func landingVerdict(it *removal) ledger.LandCheck {
 	lc := ledger.LandCheck{At: time.Now().UTC(), Verdict: checkVerdict(it), Unmerged: -1, Unpushed: -1}
 	c := it.Checks
@@ -497,7 +499,7 @@ func landingVerdict(it *removal) ledger.LandCheck {
 	if c.Detail != nil {
 		lc.Unpushed = c.Detail.Unpushed
 	}
-	lc.OK = it.ChecksError == "" && len(it.Warnings) == 0 && c.Error == "" && c.Unmerged == 0 && !c.Primary && (c.Exists || c.Gone)
+	lc.OK = it.ChecksError == "" && len(it.Warnings) == 0 && c.Error == "" && landed.ForLanding.Accepts(c.work()) && !c.Primary && (c.Exists || c.Gone)
 	for _, l := range c.Landed {
 		if l.As != "" {
 			lc.Landed = append(lc.Landed, l.As)
