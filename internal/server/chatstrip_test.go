@@ -89,22 +89,22 @@ func TestParkGuardLetsOnlyChatHelpersWithoutAWorktree(t *testing.T) {
 	s.initParkMode(24*time.Hour, ParkModeAuto)
 	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
 	a := chatAgent(t, s, page, 30*time.Hour, now)
-	if why := s.parkBlock(a, 24*time.Hour, now, nil); why != "" {
+	if why := s.parkBlock(context.Background(), a, 24*time.Hour, now, holdOpts{}); why != "" {
 		t.Fatalf("chat helper blocked: %s", why)
 	}
 	elsewhere := a
 	elsewhere.CWD = "/home/u/code/chats/" + page + "-1"
-	if why := s.parkBlock(elsewhere, 24*time.Hour, now, nil); why == "" {
+	if why := s.parkBlock(context.Background(), elsewhere, 24*time.Hour, now, holdOpts{}); why == "" {
 		t.Error("a directory that is not <state>/chats-like let an agent through")
 	}
 	renamed := a
 	renamed.Name = "someone-else"
-	if why := s.parkBlock(renamed, 24*time.Hour, now, nil); why == "" {
+	if why := s.parkBlock(context.Background(), renamed, 24*time.Hour, now, holdOpts{}); why == "" {
 		t.Error("a pane that now runs another agent kept the chat exemption")
 	}
 	plain := a
 	plain.ID, plain.PaneID = "desk/w31:p1", "w31:p1"
-	if why := s.parkBlock(plain, 24*time.Hour, now, nil); why == "" {
+	if why := s.parkBlock(context.Background(), plain, 24*time.Hour, now, holdOpts{}); why == "" {
 		t.Error("an agent without the chat role was exempted")
 	}
 }

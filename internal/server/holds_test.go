@@ -235,3 +235,94 @@ func TestAutoCleanupHeld(t *testing.T) {
 		t.Fatalf("held, it was marked: %s", g.Status)
 	}
 }
+
+// One row per hold, for parking (slice U5): each alone keeps an agent idle
+// for 30 hours in a clean worktree from being suggested or parked
+// automatically, and parkBlock names the hold. Rows that need a handoff add
+// one; the rest hold an agent with none.
+var parkHoldRows = []struct {
+	name string
+	hold func(t *testing.T, s *Server, a *herdr.AgentInfo)
+	want string
+}{
+	{"kept by the user (a handoff)", func(t *testing.T, s *Server, a *herdr.AgentInfo) {
+		parkHoldEntry(t, s, *a, ledger.Entry{})
+		keepAgent(t, s, a.ID)
+	}, "held: kept by the user"},
+	{"kept by the user (no handoff)", func(t *testing.T, s *Server, a *herdr.AgentInfo) {
+		keepAgent(t, s, a.ID)
+	}, "held: kept by the user"},
+	{"a standing role", func(t *testing.T, s *Server, a *herdr.AgentInfo) {
+		parkHoldEntry(t, s, *a, ledger.Entry{Standing: "watches the PRs"})
+	}, "held: standing (watches the PRs)"},
+	{"a hub loop", func(t *testing.T, s *Server, a *herdr.AgentInfo) {
+		parkHoldEntry(t, s, *a, ledger.Entry{Loop: "watch PR 7", LoopEveryMinutes: 60})
+	}, "held: a hub loop"},
+	{"a background task", func(t *testing.T, s *Server, a *herdr.AgentInfo) {
+		a.Background = []herdr.BackgroundTask{{Kind: "bash", Label: "tests"}}
+	}, "held: waiting on"},
+	{"an in-session cron", func(t *testing.T, s *Server, a *herdr.AgentInfo) {
+		s.cronRead = func(x herdr.AgentInfo) bool { return x.ID == a.ID }
+		s.cronStamp(*a) // the agent list's read, in the background
+		s.waitBackground()
+	}, "held: an in-session cron"},
+	{"a to-do waiting on it", func(t *testing.T, s *Server, a *herdr.AgentInfo) {
+		if _, _, err := s.todos.add(Todo{Question: "which way?", Kind: "decision", State: TodoOpen, CreatedBy: "coord", Waiting: &TodoAgent{ID: a.ID, Name: a.Name}}); err != nil {
+			t.Fatal(err)
+		}
+	}, "held: to-do t"},
+	{"its own open question", func(t *testing.T, s *Server, a *herdr.AgentInfo) {
+		if _, _, err := s.todos.add(Todo{Question: "Which one?", Kind: "decision", CreatedBy: a.Name, CreatedByID: a.ID, Source: "agent"}); err != nil {
+			t.Fatal(err)
+		}
+	}, "is its open question"},
+	{"a queued prompt", func(t *testing.T, s *Server, a *herdr.AgentInfo) {
+		if _, _, err := s.pq.add(QueuedPrompt{Agent: a.ID, Text: "later"}); err != nil {
+			t.Fatal(err)
+		}
+	}, "held: 1 prompt queued for it"},
+}
+
+// parkHoldEntry gives a a handoff, finished, with x's holds.
+func parkHoldEntry(t *testing.T, s *Server, a herdr.AgentInfo, x ledger.Entry) {
+	t.Helper()
+	x.Host, x.Branch, x.AgentID, x.PaneID, x.AgentName, x.Status = "desk", "feat/"+a.Name, a.ID, a.PaneID, a.Name, ledger.Finished
+	if _, err := s.ledger.Add(x); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// keepAgent marks a and then unmarks it: the user's Keep.
+func keepAgent(t *testing.T, s *Server, id string) {
+	t.Helper()
+	if _, err := s.ledger.SetMark(ledger.Mark{AgentID: id, By: "hub", Reason: "idle"}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.ledger.KeepMark(id, ledger.Kept{By: "the user"}); err != nil || !ok {
+		t.Fatalf("keep: %v %v", ok, err)
+	}
+}
+
+func TestParkObeysHolds(t *testing.T) {
+	for _, c := range parkHoldRows {
+		t.Run(c.name, func(t *testing.T) {
+			r := newSugRig(t)
+			r.s.parkSug.auto = true
+			var parked []string
+			r.s.parkSug.parkOne = func(_ context.Context, a herdr.AgentInfo) (string, error) {
+				parked = append(parked, a.Name)
+				return "pk_" + a.Name, nil
+			}
+			a := r.idleFor("w8:p1", "held", 30*time.Hour)
+			free := r.idleFor("w9:p1", "free", 30*time.Hour)
+			c.hold(t, r.s, &a)
+			if why := r.s.parkBlock(context.Background(), a, r.s.parkSug.after, r.now, holdOpts{}); !strings.Contains(why, c.want) {
+				t.Fatalf("parkBlock = %q, want %q", why, c.want)
+			}
+			got := r.hinted(a, free)
+			if got["held"] || len(parked) != 1 || parked[0] != "free" {
+				t.Fatalf("suggested=%v parked=%v, want only free parked", got, parked)
+			}
+		})
+	}
+}

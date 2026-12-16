@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -115,22 +116,22 @@ func TestParkBlockStanding(t *testing.T) {
 	s.initParkMode(24*time.Hour, ParkModeAuto)
 	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
 	a := chatAgent(t, s, page, 30*time.Hour, now)
-	if why := s.parkBlock(a, 24*time.Hour, now, nil); why != "" {
+	if why := s.parkBlock(context.Background(), a, 24*time.Hour, now, holdOpts{}); why != "" {
 		t.Fatalf("blocked before: %s", why)
 	}
 	e, err := s.ledger.Add(ledger.Entry{Host: "desk", Branch: "ops/shepherd", AgentID: a.ID, PaneID: a.PaneID, AgentName: a.Name, Status: ledger.Finished, Standing: "watches the PRs"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if why := s.parkBlock(a, 24*time.Hour, now, nil); !strings.Contains(why, "standing (watches the PRs)") {
+	if why := s.parkBlock(context.Background(), a, 24*time.Hour, now, holdOpts{}); !strings.Contains(why, "held: standing (watches the PRs)") {
 		t.Fatalf("standing: %q", why)
 	}
 	s.ledger.Update(e.ID, func(x *ledger.Entry) { x.Standing, x.Loop = "", "watch PR 7" })
-	if why := s.parkBlock(a, 24*time.Hour, now, nil); !strings.Contains(why, "standing (watch PR 7)") {
+	if why := s.parkBlock(context.Background(), a, 24*time.Hour, now, holdOpts{}); !strings.Contains(why, "held: a hub loop") {
 		t.Fatalf("loop: %q", why)
 	}
 	s.ledger.Update(e.ID, func(x *ledger.Entry) { x.Loop = "" })
-	if why := s.parkBlock(a, 24*time.Hour, now, nil); why != "" {
+	if why := s.parkBlock(context.Background(), a, 24*time.Hour, now, holdOpts{}); why != "" {
 		t.Fatalf("cleared, still blocked: %s", why)
 	}
 }

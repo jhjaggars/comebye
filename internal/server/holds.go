@@ -18,8 +18,9 @@ import (
 // something, so no clock moves it down by itself: the sweep does not mark it,
 // the auto clean-up does not mark it, the archive clock does not archive it,
 // the archive's daily proof does not take it out to mark it, and the
-// automatic removal (and the sweep loop's clean-up) does not remove it. Every
-// one of those paths asks holdOf, so they all see the same holds:
+// automatic removal (and the sweep loop's clean-up) does not remove it,
+// and the hub does not suggest parking it or park it (parkBlock). Every one
+// of those paths asks holdOf, so they all see the same holds:
 //
 //   - a declared standing role (`comebye handoff --standing`, `comebye
 //     standing set`): it stands by for work that comes later;
@@ -34,7 +35,8 @@ import (
 //     user (the park guard's rule);
 //   - a prompt queued for it;
 //   - kept by the user: an unmark (ledger.Kept), until the agent's next round
-//     of work ends.
+//     of work ends (for an agent with no handoff, the standalone keep:
+//     holdEntry).
 //
 // Background tasks and cron need the agent's session, so they hold only a
 // live agent; the rest hold whether the agent is live or not.
@@ -189,6 +191,19 @@ func (s *Server) holdFactsOf(ctx context.Context, e ledger.Entry, a *herdr.Agent
 // holdOf says what holds e, whose agent is a (nil: gone); "" when nothing does.
 func (s *Server) holdOf(ctx context.Context, e ledger.Entry, a *herdr.AgentInfo, o holdOpts) string {
 	return holdReason(e, s.holdFactsOf(ctx, e, a, o))
+}
+
+// holdEntry is the entry the holds read for the live agent a: its handoff's,
+// else one made from the agent with its standalone keep (an agent started by
+// hand, or after its handoffs failed, kept by the user's unmark).
+func (s *Server) holdEntry(a herdr.AgentInfo) ledger.Entry {
+	if s.ledger == nil || a.ID == "" {
+		return ledger.Entry{AgentID: a.ID, PaneID: a.PaneID, Host: a.Host, AgentName: a.Name}
+	}
+	if e, ok := s.ledger.ByAgent(a.ID); ok {
+		return e
+	}
+	return ledger.Entry{AgentID: a.ID, PaneID: a.PaneID, Host: a.Host, AgentName: a.Name, Kept: s.ledger.KeptOf(a.ID)}
 }
 
 // ---- in-session cron ----

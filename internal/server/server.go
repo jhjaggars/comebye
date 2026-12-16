@@ -175,6 +175,10 @@ type Config struct {
 	// how long a standing worker may go without a note before the hub asks
 	// "Is NAME still needed?", in place of 7 days (stillneeded.go).
 	TestStillNeededAfter time.Duration
+	// TestParkAfter (with TestMode, live checks): how long an agent is idle
+	// before parking is suggested and the hub parks it, in place of a day
+	// (parksuggest.go).
+	TestParkAfter time.Duration
 	// PasskeyGate lists the actions that need the user's passkey each time
 	// (gate.go: push, peer-add, peer-remove, remove); empty gates nothing.
 	PasskeyGate []string

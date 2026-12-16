@@ -19,9 +19,9 @@ import (
 // passes every guard gets AgentInfo.ParkHint: the app shows a "can park" chip and a
 // one-tap review. Nothing is parked by itself. The guards are live checks, none a
 // memory: the agent is idle or done, a worker or an ad-hoc session in its own
-// worktree (never a coordinator or a repository's home session), has an open to-do
-// of its own that waits on the user nowhere, has no background task, nobody typing
-// in its box, and a clean worktree (uncommitted edits block a suggestion; a manual
+// worktree (never a coordinator or a repository's home session), nothing holds it
+// (holdOf, holds.go: a Keep, standing, a loop, a background task, a cron, a to-do,
+// a queued prompt), nobody is typing in its box, and it has a clean worktree (uncommitted edits block a suggestion; a manual
 // park of a dirty tree is still allowed, after a confirm).
 //
 // A "Chat about this" helper (chat.go) has no checkout, so it needs no worktree
@@ -71,8 +71,11 @@ type parkSuggest struct {
 	m     map[string]*parkSugState
 	now   func() time.Time
 	// auto parks by itself (mode auto); otherwise it only suggests.
-	auto   bool
-	parked []time.Time // when the hub parked, within the last hour
+	auto bool
+	// autoIdle is how long a candidate is idle before the hub parks it
+	// (autoParkIdle; -test-park-after shortens it).
+	autoIdle time.Duration
+	parked   []time.Time // when the hub parked, within the last hour
 	// parkOne parks a candidate (tests replace it); it returns the park's
 	// record id, or the reason it did not.
 	parkOne func(ctx context.Context, a herdr.AgentInfo) (string, error)
@@ -94,7 +97,10 @@ func (s *Server) initParkMode(after time.Duration, mode string) {
 	if after < minParkSuggestAfter {
 		after = minParkSuggestAfter
 	}
-	s.parkSug = &parkSuggest{after: after, m: map[string]*parkSugState{}, now: time.Now}
+	s.parkSug = &parkSuggest{after: after, autoIdle: autoParkIdle, m: map[string]*parkSugState{}, now: time.Now}
+	if s.cfg.TestMode && s.cfg.TestParkAfter > 0 { // live checks: minutes, not a day
+		s.parkSug.after, s.parkSug.autoIdle = s.cfg.TestParkAfter, s.cfg.TestParkAfter
+	}
 	s.parkSug.checkClean = s.worktreeClean
 	s.parkSug.auto = (mode == "" || mode == ParkModeAuto) && s.fleet != nil && s.fleet.IsHub() // the hub parks, a peer only answers
 	s.parkSug.parkOne = s.autoParkOne
@@ -146,8 +152,13 @@ func (s *Server) stampPark(agents []herdr.AgentInfo) {
 // parkSuggestStep runs every parkSugTick.
 
 // parkBlock says why a is not a candidate right now ("" when it is). The
-// worktree check comes after, since it asks the host.
-func (s *Server) parkBlock(a herdr.AgentInfo, after time.Duration, now time.Time, openTodos map[string]bool) string {
+// worktree check comes after, since it asks the host. What is only about
+// parking is checked here (its kind, a name to resume it under, idle time, a
+// coordinator or a home session, someone typing); what waits on the agent, or
+// what it waits on, is the hold set every other automatic path asks (holdOf,
+// holds.go): a Keep, standing, a loop, a background task or wakeup, a cron, a
+// to-do, a queued prompt. Parking by hand does not ask it.
+func (s *Server) parkBlock(ctx context.Context, a herdr.AgentInfo, after time.Duration, now time.Time, o holdOpts) string {
 	switch {
 	case !park.Supported(a.Agent):
 		return "its kind cannot be parked"
@@ -159,32 +170,10 @@ func (s *Server) parkBlock(a herdr.AgentInfo, after time.Duration, now time.Time
 		return "a coordinator"
 	case !s.isChatHelper(a) && (a.Worktree == nil || !a.Worktree.IsLinked):
 		return "not in its own worktree (a home session)"
-	case len(a.Background) > 0 || s.bgRunning(a):
-		return "a background task is running"
-	case s.standingOf(a.ID) != "":
-		return "it is standing (" + clip(s.standingOf(a.ID), 80) + ")"
-	case openTodos[a.ID]:
-		return "it has an open question for the user"
-	case s.pq != nil && len(s.pq.list(a.ID, false)) > 0:
-		return "a prompt is queued for it"
 	case s.typing != nil && s.typing.recentlyBusy(a.PaneID, 10*time.Minute):
 		return "someone is typing in its input box"
 	}
-	return ""
-}
-
-// standingOf is the standing role of the agent's handoff ("" when it has none):
-// a standing worker (or a loop, which implies standing) is held, and is not
-// parked by the hub (issue #154).
-func (s *Server) standingOf(agentID string) string {
-	if s.ledger == nil || agentID == "" {
-		return ""
-	}
-	e, ok := s.ledger.ByAgent(agentID)
-	if !ok {
-		return ""
-	}
-	return e.StandingRole()
+	return s.holdOf(ctx, s.holdEntry(a), &a, o)
 }
 
 // isChatHelper: a is a "Chat about this" helper: the hub's role says so and it
@@ -209,13 +198,6 @@ func (s *Server) isChatHelper(a herdr.AgentInfo) bool {
 	return filepath.Base(filepath.Dir(a.CWD)) == "chats" && chatDirRE.MatchString(filepath.Base(a.CWD))
 }
 
-func (s *Server) bgRunning(a herdr.AgentInfo) bool {
-	if s.isLocalHost(a.Host) {
-		return len(s.backgroundOfAgent(a)) > 0
-	}
-	return false
-}
-
 // parkSuggestStep applies one fleet snapshot: it checks the worktree of each
 // candidate that passes the cheap guards and sets or clears its suggestion.
 func (s *Server) parkSuggestStep(ctx context.Context, agents []herdr.AgentInfo, now time.Time) {
@@ -223,14 +205,7 @@ func (s *Server) parkSuggestStep(ctx context.Context, agents []herdr.AgentInfo, 
 	if p == nil {
 		return
 	}
-	openTodos := map[string]bool{}
-	if s.todos != nil {
-		for _, t := range s.todos.list("") {
-			if t.State == TodoOpen && t.CreatedByID != "" && t.Source != SourceBlocked {
-				openTodos[t.CreatedByID] = true
-			}
-		}
-	}
+	todos := s.todoHoldMap() // read once for the whole fleet
 	live := map[string]bool{}
 	reads := 0
 	for _, a := range agents {
@@ -242,7 +217,7 @@ func (s *Server) parkSuggestStep(ctx context.Context, agents []herdr.AgentInfo, 
 		p.mu.Lock()
 		st := p.m[key]
 		p.mu.Unlock()
-		if why := s.parkBlock(a, p.after, now, openTodos); why != "" {
+		if why := s.parkBlock(ctx, a, p.after, now, holdOpts{todos: todos}); why != "" {
 			if st != nil {
 				p.mu.Lock()
 				delete(p.m, key)
@@ -301,14 +276,7 @@ func (s *Server) autoParkStep(ctx context.Context, agents []herdr.AgentInfo, now
 	if p == nil || !p.auto {
 		return
 	}
-	openTodos := map[string]bool{}
-	if s.todos != nil {
-		for _, t := range s.todos.list("") {
-			if t.State == TodoOpen && t.CreatedByID != "" && t.Source != SourceBlocked {
-				openTodos[t.CreatedByID] = true
-			}
-		}
-	}
+	todos := s.todoHoldMap() // read once for the whole fleet
 	p.mu.Lock()
 	cut := now.Add(-time.Hour)
 	kept := p.parked[:0]
@@ -328,7 +296,7 @@ func (s *Server) autoParkStep(ctx context.Context, agents []herdr.AgentInfo, now
 		p.mu.Lock()
 		st := p.m[key]
 		p.mu.Unlock()
-		if st == nil || s.parkBlock(a, p.after, now, openTodos) != "" {
+		if st == nil || s.parkBlock(ctx, a, p.after, now, holdOpts{wait: true, todos: todos}) != "" { // a park rests on it: the session is read now
 			continue
 		}
 		since := a.StatusSince
@@ -336,7 +304,7 @@ func (s *Server) autoParkStep(ctx context.Context, agents []herdr.AgentInfo, now
 			since = a.LastActive
 		}
 		p.mu.Lock()
-		tryAuto := st.ok && since != nil && now.Sub(*since) >= autoParkIdle && now.Sub(st.tried) >= autoParkRetry &&
+		tryAuto := st.ok && since != nil && now.Sub(*since) >= p.autoIdle && now.Sub(st.tried) >= autoParkRetry &&
 			auto < autoParkPerStep && len(p.parked) < autoParkPerHour
 		if tryAuto {
 			st.tried = now
