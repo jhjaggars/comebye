@@ -8,8 +8,8 @@ enforces and its parsers read: every user gets them. **The user's own
 preferences** are how this project's user likes their agents to work: sound
 choices, but another user could choose differently, and they belong in that
 user's own instructions (their CLAUDE.md, memory, or a state-directory
-`handoff-template.md`), not in what comebye ships. This page sorts them
-(the Kun review's #5). Moving the second kind out is a later slice (K5).
+`handoff-template.md`), not in what comebye ships. This page sorts them.
+Moving the second kind out is a later slice (K5).
 
 ## Product rules (they stay)
 
