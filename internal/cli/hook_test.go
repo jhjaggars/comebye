@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jhjaggars/comebye/internal/report/reporttest"
 )
 
 const hookAsk = "Built it.\n\n## Decisions for the user\n\n1. Keep the CSV format?\n2. Which compression, gzip or zstd?\n   1. gzip\n   2. zstd\n   Recommend: 2"
@@ -118,5 +120,29 @@ func TestStopHookSilentAfterReportWithDecisions(t *testing.T) {
 	tr = writeTranscript(t, withDecisions, rowPrompt, rowOther, rowResult)
 	if out := runStop(t, map[string]any{"last_assistant_message": hookAsk, "transcript_path": tr}); out == "" {
 		t.Error("earlier turn's report silenced the reminder")
+	}
+}
+
+// The shared table (internal/report/reporttest): after a turn that ran
+// `comebye report` with the case's text, the hook stays silent exactly when
+// the section asks the user something, as the hub reads it.
+func TestStopHookSharedTable(t *testing.T) {
+	for _, c := range reporttest.Cases {
+		tr := writeTranscript(t, rowPrompt, rowReport("comebye report - <<'EOF'\n"+c.Text+"\nEOF"), rowResult)
+		out := runStop(t, map[string]any{"last_assistant_message": hookAsk, "transcript_path": tr})
+		if (out == "") != c.Asks {
+			t.Errorf("%s: asks=%v but hook said %q", c.Name, c.Asks, out)
+		}
+	}
+}
+
+// The shared table, read by `comebye read --summary`: the decisions are
+// shown exactly when the section asks the user something.
+func TestReadSummarySharedTable(t *testing.T) {
+	for _, c := range reporttest.Cases {
+		got := summarizeReport(c.Text, "h1")
+		if shown := strings.Contains(got, "## Decisions for the user"); shown != c.Asks {
+			t.Errorf("%s: shown=%v asks=%v:\n%s", c.Name, shown, c.Asks, got)
+		}
 	}
 }

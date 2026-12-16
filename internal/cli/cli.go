@@ -17,7 +17,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,6 +26,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/buildout"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/park"
+	"github.com/jhjaggars/comebye/internal/report"
 	"github.com/jhjaggars/comebye/internal/vocab"
 	"github.com/jhjaggars/comebye/internal/wtpath"
 
@@ -1363,79 +1363,44 @@ func printHubCheck(w io.Writer, h *apiHubCheck) {
 // other section. Reports follow the worker format (## Summary, ## Changes,
 // ## Verification, ## Follow-ups, ## Decisions for the user); one without
 // those headings is cut to its first lines.
-func summarizeReport(report, id string) string {
-	type section struct {
-		name   string
-		body   []string
-		closed bool
-	}
-	var secs []*section
-	var cur *section
-	for _, l := range strings.Split(report, "\n") {
-		if name, ok := strings.CutPrefix(l, "## "); ok {
-			cur = &section{name: strings.TrimSpace(name)}
-			secs = append(secs, cur)
-			continue
-		}
-		if cur != nil {
-			// Decisions end at the next heading of any level, and a section
-			// whose first sentence says "None" has nothing to show.
-			if strings.HasPrefix(strings.ToLower(cur.name), "decisions") && (cur.closed || sumHeadingRE.MatchString(strings.TrimSpace(l))) {
-				cur.closed = true
-				continue
-			}
-			cur.body = append(cur.body, l)
-		}
-	}
+func summarizeReport(text, id string) string {
+	secs := report.Parse(text).Top()
 	more := "\n\n(the full report: `comebye read " + id + " --report`)"
 	if len(secs) == 0 {
-		lines := strings.Split(report, "\n")
+		lines := strings.Split(text, "\n")
 		if len(lines) > 12 {
 			return strings.Join(lines[:12], "\n") + "\n…" + more
 		}
-		return report
+		return text
 	}
-	trim := func(s *section) string { return strings.TrimSpace(strings.Join(s.body, "\n")) }
+	dec := report.Decisions(text)
 	var out, rest []string
 	for _, s := range secs {
-		low := strings.ToLower(s.name)
+		body, name := s.Body(), s.Name
+		if s.Canon != "" {
+			name = s.Canon
+		}
+		if s.Canon == report.DecisionsFor {
+			body = dec.Raw
+		}
 		switch {
-		case low == "summary", strings.HasPrefix(low, "decisions") && !saysNone(trim(s)):
-			out = append(out, "## "+s.name+"\n"+trim(s))
+		case s.Canon == report.Summary, s.Canon == report.DecisionsFor && dec.Asks():
+			out = append(out, "## "+name+"\n"+body)
+		case report.SaysNone(body):
+			rest = append(rest, name+": none")
 		default:
-			t := trim(s)
 			n := 0
-			if t != "" {
-				n = len(strings.Split(t, "\n"))
+			if body != "" {
+				n = len(strings.Split(body, "\n"))
 			}
-			if saysNone(t) {
-				rest = append(rest, s.name+": none")
-			} else {
-				rest = append(rest, fmt.Sprintf("%s: %d lines", s.name, n))
-			}
+			rest = append(rest, fmt.Sprintf("%s: %d lines", name, n))
 		}
 	}
-	text := strings.Join(out, "\n\n")
+	res := strings.Join(out, "\n\n")
 	if len(rest) > 0 {
-		text += "\n\n(not shown: " + strings.Join(rest, "; ") + ")"
+		res += "\n\n(not shown: " + strings.Join(rest, "; ") + ")"
 	}
-	return text + more
-}
-
-var (
-	sumHeadingRE = regexp.MustCompile(`^#{1,6}(?:\s|$)`)
-	sumNoneRE    = regexp.MustCompile(`(?i)^(none|nothing|no decisions?|n/a)\s*(?:[.!]|[,;:\x{2013}\x{2014}-]\s|$)`)
-)
-
-// saysNone reports whether a section's first line opens with "None" as its
-// first sentence, whatever follows.
-func saysNone(body string) bool {
-	for _, l := range strings.Split(body, "\n") {
-		if t := strings.Trim(strings.TrimSpace(l), "*_ "); t != "" {
-			return sumNoneRE.MatchString(t)
-		}
-	}
-	return false
+	return res + more
 }
 
 // lastReply stands in for the final report of an agent that is not a
@@ -3687,7 +3652,7 @@ func cmdReport(e *Env, args []string) error {
 		Entry apiEntry `json:"entry"`
 	}
 	_ = json.Unmarshal(data, &r)
-	if probs := reportProblems(text); len(probs) > 0 {
+	if probs := report.Problems(text); len(probs) > 0 {
 		fmt.Fprintf(e.Stderr, "warning: the report is not in the handoff's format: %s. It was recorded anyway; unless you were told to use another format, send a corrected one with `comebye report -` now, in this turn: within %d minutes it replaces this one and the requester is not told twice.\n", strings.Join(probs, "; "), int(ledger.ReportRefileWindow/time.Minute))
 		fmt.Fprintf(e.Stdout, "Report recorded for %s (%s).\n", r.Entry.Branch, r.Entry.ID)
 		return nil
@@ -3726,56 +3691,6 @@ func cmdProgress(e *Env, src, phase string, asJSON bool) error {
 	}
 	fmt.Fprintln(e.Stdout, "Progress noted. It is not a report: nothing is finished or landed by it. Keep going, and send your report with `comebye report -` when you are done.")
 	return nil
-}
-
-// reportSections are the final report's sections, and verifyGroups the
-// Verification section's groups (docs/lifecycle.md).
-var (
-	reportSections = []string{"Summary", "Changes", "Verification", "Follow-ups", "Decisions for the user"}
-	verifyGroups   = []string{"Verified live", "Unit tests only", "Not verified"}
-)
-
-// reportProblems lists what a report lacks of the fixed format: a
-// "## <section>" heading for each section, and each Verification group
-// named inside the Verification section.
-func reportProblems(text string) []string {
-	headings := map[string]int{} // lower-cased "## " heading -> line index
-	lines := strings.Split(text, "\n")
-	for i, l := range lines {
-		if h, ok := strings.CutPrefix(strings.TrimSpace(l), "## "); ok {
-			headings[strings.ToLower(strings.TrimSpace(h))] = i
-		}
-	}
-	var missing []string
-	for _, s := range reportSections {
-		if _, ok := headings[strings.ToLower(s)]; !ok {
-			missing = append(missing, s)
-		}
-	}
-	var probs []string
-	if len(missing) > 0 {
-		probs = append(probs, "missing ## "+strings.Join(missing, ", ## "))
-	}
-	if at, ok := headings["verification"]; ok {
-		var sec []string
-		for _, l := range lines[at+1:] {
-			if strings.HasPrefix(strings.TrimSpace(l), "## ") {
-				break
-			}
-			sec = append(sec, l)
-		}
-		body := strings.ToLower(strings.Join(sec, "\n"))
-		var gone []string
-		for _, g := range verifyGroups {
-			if !strings.Contains(body, strings.ToLower(g)) {
-				gone = append(gone, g)
-			}
-		}
-		if len(gone) > 0 {
-			probs = append(probs, "Verification does not name the group(s) "+strings.Join(gone, ", ")+" (group it as Verified live / Unit tests only / Not verified; say \"none\" for an empty group)")
-		}
-	}
-	return probs
 }
 
 // activeStatus says whether a ledger status still has a session to track.

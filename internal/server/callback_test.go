@@ -251,21 +251,6 @@ func TestFinishedNoticeHeldWhileBackgroundRuns(t *testing.T) {
 	waitFor(t, func() bool { g, _ := s.ledger.Get(e.ID); return g.Callback.State == ledger.CallbackDelivered })
 }
 
-func TestLooksLikeProgress(t *testing.T) {
-	for text, want := range map[string]bool{
-		"The uitest run is still going; I'll report when it finishes.": true,
-		"Waiting for the background monitor to finish.":                true,
-		"## Summary\nstill running things\n## Verification\nok":        false,
-		"Done. The fix is pushed.":                                     false,
-		"":                                                             false,
-		"a\nb\nc\nd\ne is still running":                               false,
-	} {
-		if got := looksLikeProgress(text); got != want {
-			t.Errorf("looksLikeProgress(%q) = %v", text, got)
-		}
-	}
-}
-
 func TestProgressGuessHeldThenSent(t *testing.T) {
 	s, _, _ := coordServer(t)
 	e, _ := s.ledger.Add(ledger.Entry{Host: "desk", RepoName: "p", Branch: "b", AgentID: "desk/w9:p1", PaneID: "w9:p1", Status: ledger.Running})

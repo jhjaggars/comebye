@@ -759,16 +759,6 @@ func TestReportMissingFileIsLoud(t *testing.T) {
 	}
 }
 
-func TestReportProblems(t *testing.T) {
-	if p := reportProblems("## Summary\n## Changes\n## Verification\nVerified live: x\n## Follow-ups\nVerified live, Unit tests only, Not verified\n## Decisions for the user\nNone.\n"); len(p) != 1 ||
-		!strings.Contains(p[0], "Unit tests only, Not verified") {
-		t.Fatalf("groups outside Verification count: %v", p)
-	}
-	if p := reportProblems("## summary\n## changes\n##  Verification\n**Verified live** a\n**Unit tests only** b\n**Not verified** c\n## Follow-ups\n## Decisions for the user\n"); len(p) != 0 {
-		t.Fatalf("problems = %v", p)
-	}
-}
-
 func TestPlan(t *testing.T) {
 	f, e, out, errb := newFake(t)
 	if code := run(e, "plan", "create", "--size", "2"); code != 2 {

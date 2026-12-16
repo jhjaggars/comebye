@@ -830,8 +830,11 @@ a force-push, never `main`, never a PR: it is only a backup), and ends with
 
 `## Decisions for the user` holds one top-level numbered item (`1. Question?`) or bullet per decision only the
 user can make, with the choices nested as a numbered list and a `Recommend: N`
-line, or `None.`. The section ends at the next heading of any level
-(`###` too), and one whose first sentence is "None" (`None. All are decided.`)
+line, or `None.`. One parser reads it (`internal/report`) for the hub,
+`comebye report`, `comebye read --summary` and the Stop hook. It finds the
+section under a heading of any level (`### Decisions for the user` is read
+too, though `comebye report` warns that the format wants `##`). The
+section ends at the next heading of any level (`###` too), and one whose first sentence is "None" (`None. All are decided.`)
 files nothing, whatever follows. One rule holds whichever way the decisions
 come: two or more reach the user as one decision set, never as loose items.
 When the hub records the report, two or more bullets become one set (source
@@ -846,8 +849,10 @@ worker filed a loose to-do ("Filed as decision to-do t0123456789.") files
 nothing too, and links that to-do to the report. A question written as
 prose and followed by a plain numbered list (`Push the fix?` then `1. Push`,
 `2. Hold`, `Recommend: 1`) is one decision with those choices, not one
-decision per line. A bullet that carries the id of an item the worker
-already filed is skipped; a repeated report files nothing
+decision per line. A bullet that names an item id is skipped only when that
+item is the worker's own open question for this handoff (one it filed, or
+one the hub filed from its earlier report); a bullet about another item
+("Should we reopen t0123456789?") is filed. A repeated report files nothing
 it filed before; prose with no bullet files nothing (the finished notice
 says so).
 

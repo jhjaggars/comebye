@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/jhjaggars/comebye/internal/report"
 )
 
 // Extract finds every question or decision an agent's last message leaves
@@ -83,11 +85,28 @@ type line struct {
 // Extract reads text; see Item.
 func Extract(text string) Extraction {
 	text = strings.ReplaceAll(strings.ToValidUTF8(text, " "), "\r", "")
+	whole := text
 	text = stripFinalFence(strings.TrimSpace(text))
 	if text == "" {
 		return Extraction{}
 	}
 	lines := splitLines(text)
+	// 0. A report's "Decisions for the user" section, read as the hub reads
+	// it (internal/report): "None." or questions the worker filed itself
+	// leave nothing; its decisions are the items. A section with no
+	// readable decision falls through to the readers below.
+	if d := report.Decisions(whole); d.Found {
+		switch {
+		case d.None || len(d.FiledIDs) > 0:
+			return Extraction{}
+		case len(d.Items) > 0:
+			ex := fromReport(d)
+			if len(ex.Items) > 0 {
+				ex.Lead = leadOf(splitLines(whole)[:d.At])
+				return ex
+			}
+		}
+	}
 	// 1. A named section.
 	if h := lastHeading(lines); h >= 0 {
 		end := len(lines)
@@ -299,6 +318,52 @@ func fromRegion(lines []line, from, to int, headed bool) (Extraction, bool) {
 	}
 	capItems(&ex)
 	return ex, true
+}
+
+// fromReport makes items of a report's decisions: one each, its choices
+// and recommendation as the report gives them.
+func fromReport(d report.DecisionSection) Extraction {
+	var ex Extraction
+	seen := map[string]bool{}
+	for _, rd := range d.Items {
+		body := make([]string, 0, len(rd.RawNest))
+		for _, l := range rd.RawNest {
+			body = append(body, "   "+l)
+		}
+		it := buildItem(&rawItem{head: rd.Question, body: body})
+		if len(it.Options) >= 2 && len(it.Recommend) == 0 {
+			it.Recommend = dedupInts(filterRange(rd.Rec, len(it.Options)))
+		}
+		k := Key(it.Question)
+		if k == "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		ex.Items = append(ex.Items, it)
+	}
+	// Questions asked in the paragraphs after the decisions ("Or should I
+	// change the mockups first?"): chat, not decisions, but still asked.
+	ls := splitLines(d.Raw)
+	last := -1
+	for i, l := range ls {
+		if !l.fence && (markerRE.MatchString(l.text) || nestedRE.MatchString(l.text)) {
+			last = i
+		}
+	}
+	for _, p := range paragraphs(ls[last+1:]) {
+		if isRecLine(p) || quoted(p) {
+			continue
+		}
+		for _, q := range questionsIn(p, true) {
+			it := Item{Question: upperFirst(oneLine(leadOrRE.ReplaceAllString(q, ""), questionMax)), Detail: p}
+			if k := Key(it.Question); k != "" && !seen[k] {
+				seen[k] = true
+				ex.Items = append(ex.Items, it)
+			}
+		}
+	}
+	capItems(&ex)
+	return ex
 }
 
 func capItems(ex *Extraction) {

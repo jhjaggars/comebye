@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/jhjaggars/comebye/internal/gitfetch"
+	"github.com/jhjaggars/comebye/internal/report"
 	"math"
 	"os"
 	"os/exec"
@@ -624,13 +625,10 @@ func shortPath(p string) string {
 }
 
 // reportSummary is the "Summary" paragraph of a worker's report.
+// It is the whole report when it has no Summary section.
 func reportSummary(rep string) string {
-	rep = strings.TrimSpace(rep)
-	if i := strings.Index(rep, "## Summary"); i >= 0 {
-		rep = rep[i+len("## Summary"):]
-	}
-	if i := strings.Index(rep, "\n## "); i >= 0 {
-		rep = rep[:i]
+	if s, ok := report.Parse(rep).Find(report.Summary); ok {
+		rep = strings.Join(s.Own(), "\n")
 	}
 	return clip(strings.Join(strings.Fields(rep), " "), 420)
 }

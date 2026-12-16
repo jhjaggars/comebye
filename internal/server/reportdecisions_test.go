@@ -9,58 +9,31 @@ import (
 	"testing"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/report/reporttest"
 )
 
-func TestParseReportDecisions(t *testing.T) {
-	const head = "## Summary\nx\n## Decisions for the user\n"
-	cases := []struct {
-		name                  string
-		text                  string
-		found, none, unparsed bool
-		n, skipped            int
-		q0                    string
-		opts, rec             int
-	}{
-		{"no section", "## Summary\nx\n## Follow-ups\nNone.\n", false, false, false, 0, 0, "", 0, 0},
-		{"None.", head + "None.\n", true, true, false, 0, 0, "", 0, 0},
-		{"bold none", head + "**None.**\n## Follow-ups\n", true, true, false, 0, 0, "", 0, 0},
-		{"one bullet", head + "- May I delete the old key?\n", true, false, false, 1, 0, "May I delete the old key?", 0, 0},
-		{"nested options", head + "- Which key?\n  1. Mint a key - fresh\n  2. **Reuse** the old one\n  Recommend: 2\n- Second?\n", true, false, false, 2, 0, "Which key?", 2, 1},
-		{"recommend multi", head + "- Which?\n  1. a\n  2. b\n  3. c\n  My recommendation: ok 1+3\n", true, false, false, 1, 0, "Which?", 3, 2},
-		{"carries an id", head + "- Already filed t0123456789\n- New one?\n", true, false, false, 1, 1, "New one?", 0, 0},
-		{"only ids", head + "- t0123456789 is filed\n", true, false, false, 0, 1, "", 0, 0},
-		{"prose", head + "I think you should look at the key and decide.\n", true, false, true, 0, 0, "", 0, 0},
-		{"empty", head, true, false, true, 0, 0, "", 0, 0},
-		{"ends at next heading", head + "- A?\n## Follow-ups\n- not a decision\n", true, false, false, 1, 0, "A?", 0, 0},
-		{"fenced heading ignored", "```\n## Decisions for the user\n- fake?\n```\n## Summary\nx\n", false, false, false, 0, 0, "", 0, 0},
-		{"numbered top level", head + "1. Which key?\n   1. Mint a key\n   2. Reuse it\n   My recommendation: ok 2\n2. Second?\n   1. a\n   2. b\n   My recommendation: ok 1\n", true, false, false, 2, 0, "Which key?", 2, 1},
-		// Real reports: research-rolling-rollout, and the tracking probe.
-		{"None. then prose", head + "None. All are decided (t8fa20f7215 and the earlier answers).\n", true, true, false, 0, 0, "", 0, 0},
-		{"None then sub-heading list", head + "None.\n\n### Answers\n\n1. The probe is read-only.\n2. It files nothing.\n3. Third.\n4. Fourth.\n5. Fifth.\n", true, true, false, 0, 0, "", 0, 0},
-		{"sub-heading ends section", head + "- A?\n### Notes\n- not a decision\n", true, false, false, 1, 0, "A?", 0, 0},
-		// Real endings that filed false items (t932694fcf5, t81bc3749c5, t3954eae0d0).
-		{"bulleted None.", head + "- None.\n", true, true, false, 0, 0, "", 0, 0},
-		{"bold bulleted none", head + "- **None.**\n", true, true, false, 0, 0, "", 0, 0},
-		{"numbered none", head + "1. None.\n", true, true, false, 0, 0, "", 0, 0},
-		{"None needed + prose", head + "None needed. The PR's remaining blocker is the maintainer decision on the RFC's four open questions (callback routing owner, storage ownership) - that is theirs, not the user's. One GPG unlock was needed mid-rebase.\n", true, true, false, 0, 0, "", 0, 0},
-		{"No decisions needed", head + "No decisions needed.\n", true, true, false, 0, 0, "", 0, 0},
-		{"bold No decisions needed", head + "**No decisions needed**\n", true, true, false, 0, 0, "", 0, 0},
-		{"Nothing to decide", head + "Nothing to decide.\n", true, true, false, 0, 0, "", 0, 0},
-		{"bullet Nothing to decide", head + "* Nothing to decide\n", true, true, false, 0, 0, "", 0, 0},
-		{"none, bullet then real", head + "- None needed: all decided.\n", true, true, false, 0, 0, "", 0, 0},
-		{"prose about tests", head + "The old .mjs test files were deleted on main and replaced with TypeScript case files. The PR's OIDC tests need porting after the rebase completes. This is significant work.\n", true, false, true, 0, 0, "", 0, 0},
-		{"None of these is not none", head + "None of the options is clearly better, pick one.\n", true, false, true, 0, 0, "", 0, 0},
-		{"real bullets after prose-free", head + "- Port the tests?\n- None.\n- Drop them?\n", true, false, false, 2, 0, "Port the tests?", 0, 0},
-		{"case and colon", "## decisions for the user:\n- A?\n", true, false, false, 1, 0, "A?", 0, 0},
-	}
-	for _, c := range cases {
-		ds, found, none, unparsed, skipped, _ := parseReportDecisions(c.text)
-		if found != c.found || none != c.none || unparsed != c.unparsed || len(ds) != c.n || skipped != c.skipped {
-			t.Errorf("%s: found=%v none=%v unparsed=%v n=%d skipped=%d", c.name, found, none, unparsed, len(ds), skipped)
-			continue
+// The shared table (internal/report/reporttest), read by the hub: one
+// decision files one item, two or more one set, the rest nothing.
+func TestHubSharedTable(t *testing.T) {
+	e := ledger.Entry{ID: "h1", AgentID: "desk/w9:p1", AgentName: "w", Branch: "b"}
+	for _, c := range reporttest.Cases {
+		items := reportItemsSkip(e, c.Text, &TodoAgent{ID: e.AgentID}, nil, nil)
+		switch {
+		case c.N == 0 || c.Filed > 0:
+			if len(items) != 0 {
+				t.Errorf("%s: filed %+v", c.Name, items)
+			}
+		case c.N == 1:
+			if len(items) != 1 || items[0].Set != nil || items[0].Question != c.Q0 || len(items[0].Options) != c.Opts {
+				t.Errorf("%s: items %+v", c.Name, items)
+			}
+		default:
+			if len(items) != 1 || items[0].Set == nil || len(items[0].Set.Decisions) != c.N || items[0].Set.Decisions[0].Title != c.Q0 {
+				t.Errorf("%s: items %+v", c.Name, items)
+			}
 		}
-		if c.n > 0 && (ds[0].Question != c.q0 || len(ds[0].Options) != c.opts || len(ds[0].Rec) != c.rec) {
-			t.Errorf("%s: first = %+v", c.name, ds[0])
+		if got := callbackText(ledger.Entry{ID: "h1", Branch: "b", Status: ledger.Finished, FinalReport: c.Text}, false); strings.Contains(got, "filed no to-do") != (c.Found && c.Unparsed) {
+			t.Errorf("%s: notice %q", c.Name, got)
 		}
 	}
 }
@@ -87,7 +60,7 @@ func activeItems(s *Server) []Todo { return s.todos.list("all") }
 func TestReportFilesDecisions(t *testing.T) {
 	s, e := decisionsServer(t)
 	const tail = "## Summary\nx\n## Decisions for the user\n"
-	text := tail + "- Which key should the service use?\n  1. Mint a key - fresh, rotates\n  2. Reuse the old key\n  Recommend: 2\n- Delete the old branch?\n- Already asked (t0123456789)\n"
+	text := tail + "- Which key should the service use?\n  1. Mint a key - fresh, rotates\n  2. Reuse the old key\n  Recommend: 2\n- Delete the old branch?\n"
 	if c := report(t, s, text); c != http.StatusOK {
 		t.Fatalf("report = %d", c)
 	}
@@ -126,6 +99,46 @@ func TestReportFilesDecisions(t *testing.T) {
 	report(t, s, text)
 	if n := len(activeItems(s)); n != 2 {
 		t.Fatalf("after drop and repeat: %d items", n)
+	}
+}
+
+// A decision that names an item id is filed unless that item is the
+// worker's own open question for this handoff. "Should we reopen
+// t0123456789?" was dropped as if it were the worker's own item.
+func TestReportDecisionNamingAnItem(t *testing.T) {
+	s, e := decisionsServer(t)
+	report(t, s, "## Summary\nx\n## Decisions for the user\n- Should we reopen t0123456789?\n")
+	items := activeItems(s)
+	if len(items) != 1 || items[0].Question != "Should we reopen t0123456789?" {
+		t.Fatalf("reopen question: %+v", items)
+	}
+
+	// The worker's own open question, named in the report: not filed again,
+	// and not absorbed (dropped) either.
+	s, e = decisionsServer(t)
+	b, _ := json.Marshal(map[string]any{"question": "Keep the CSV format?", "kind": "decision", "links": []map[string]string{{"handoff": e.ID}}})
+	rec := do(s, "POST", "/api/todos", agentHdr("w9:p1"), string(b))
+	var got struct{ Todo Todo }
+	if json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.Todo.ID == "" {
+		t.Fatalf("add = %d %s", rec.Code, rec.Body)
+	}
+	own := got.Todo
+	report(t, s, "## Summary\nx\n## Decisions for the user\n- Keep the CSV format? (asked in "+own.ID+")\n")
+	items = activeItems(s)
+	if len(items) != 1 || items[0].ID != own.ID || !items[0].active() {
+		t.Fatalf("own item: %+v", items)
+	}
+
+	// Someone else's item (here: one for a coordinator) is not the worker's
+	// own question: the decision about it is filed.
+	s, _ = decisionsServer(t)
+	other, _, err := s.todos.add(Todo{Question: "Release this?", Kind: "decision", Source: SourceAgent, CreatedByID: "desk/w9:p1", Waiting: &TodoAgent{ID: "desk/w1:p1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report(t, s, "## Summary\nx\n## Decisions for the user\n- Should "+other.ID+" be released today?\n")
+	if n := len(activeItems(s)); n != 2 {
+		t.Fatalf("other's item: %d items: %+v", n, activeItems(s))
 	}
 }
 
@@ -484,56 +497,6 @@ const askedSection = "## Summary\nx\n## Decisions for the user\n\n" +
 	"1. Push `af4cdecd` — fixes the web console gate and the CI Gate, re-runs all\n" +
 	"   checks including E2E/OpenShift\n" +
 	"2. Hold — leave the PR as-is for now\n"
-
-func TestParseQuestionThenChoices(t *testing.T) {
-	ds, found, none, unparsed, skipped, _ := parseReportDecisions(filedSection)
-	if !found || none || unparsed || len(ds) != 0 || skipped != 1 {
-		t.Fatalf("filed: found=%v none=%v unparsed=%v skipped=%d ds=%+v", found, none, unparsed, skipped, ds)
-	}
-	if ids := reportFiledIDs(filedSection); len(ids) != 1 || ids[0] != "td4619aa56e" {
-		t.Fatalf("filed ids = %v", ids)
-	}
-
-	cases := []struct {
-		name, text string
-		rec        []int
-	}{
-		{"recommendation in the question", askedSection, []int{1}},
-		{"nested Recommend", askedSection + "   Recommend: 1\n", []int{1}},
-		{"Recommend at the margin", askedSection + "Recommend: 2\n", []int{2}},
-		{"no recommendation", strings.Replace(askedSection, " (recommendation: push it).", "", 1), nil},
-	}
-	for _, c := range cases {
-		ds, found, none, unparsed, skipped, _ := parseReportDecisions(c.text)
-		if !found || none || unparsed || skipped != 0 || len(ds) != 1 {
-			t.Errorf("%s: found=%v none=%v unparsed=%v skipped=%d ds=%+v", c.name, found, none, unparsed, skipped, ds)
-			continue
-		}
-		d := ds[0]
-		if d.Question != "Push the web-console fixture fix (af4cdecd) to PR #1480?" || len(d.Options) != 2 ||
-			d.Options[0].Label != "Push `af4cdecd`" || d.Options[0].Detail != "fixes the web console gate and the CI Gate, re-runs all checks including E2E/OpenShift" ||
-			d.Options[1].Label != "Hold" || d.Options[1].Detail != "leave the PR as-is for now" || fmt.Sprint(d.Rec) != fmt.Sprint(c.rec) {
-			t.Errorf("%s: %+v", c.name, d)
-		}
-	}
-
-	// Numbered lines that are not the choices of a question stay decisions.
-	keep := []struct {
-		name, text string
-		n          int
-	}{
-		{"no question before the list", "## Decisions for the user\nTwo things:\n1. Delete the old branch\n2. Push the fix\n", 2},
-		{"numbered questions", "## Decisions for the user\nPlease answer these?\n1. Delete the old branch?\n2. Push the fix?\n", 2},
-		{"questions with nested choices", "## Decisions for the user\nWhat now?\n1. Which key?\n   1. Mint\n   2. Reuse\n   Recommend: 2\n2. Which region?\n   1. east\n   2. west\n", 2},
-		{"a list that does not start at 1", "## Decisions for the user\nWhich?\n2. a\n3. b\n", 2},
-		{"a paragraph naming an id it did not file", "## Decisions for the user\nThe earlier t0123456789 is answered.\n\n- Ship it?\n", 1},
-	}
-	for _, c := range keep {
-		if ds, _, _, _, _, _ := parseReportDecisions(c.text); len(ds) != c.n {
-			t.Errorf("%s: %d decisions: %+v", c.name, len(ds), ds)
-		}
-	}
-}
 
 // A question followed by its choices files one item with those choices.
 func TestReportQuestionThenChoicesFilesOneItem(t *testing.T) {

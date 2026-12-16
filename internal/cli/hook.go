@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/jhjaggars/comebye/internal/question"
+	"github.com/jhjaggars/comebye/internal/report"
 )
 
 // `comebye hook stop` is the body of a Claude Code Stop hook (the
@@ -113,31 +113,36 @@ func filedInTurn(path string) bool {
 // into to-do items, so the worker files nothing.
 func reportedDecisions(path string) bool {
 	return turnRan(path, func(cmd string) bool {
-		return strings.Contains(cmd, "comebye report") && !strings.Contains(cmd, "--progress") && reportHasDecisions(cmd)
+		return strings.Contains(cmd, "comebye report") && !strings.Contains(cmd, "--progress") && reportHasDecisions(heredocBody(cmd))
 	})
 }
 
-var decisionsHeadRE = regexp.MustCompile(`(?im)^#{1,6}\s*\**decisions for the user\**:?\s*$`)
-var decisionsNoneRE = regexp.MustCompile(`(?i)^(?:[-*+]\s+)?\**(none|nothing|no decisions?|n/a)\b`)
+// reportHasDecisions: text has a "Decisions for the user" section that asks
+// the user something (internal/report, as the hub reads it).
+func reportHasDecisions(text string) bool { return report.Decisions(text).Asks() }
 
-// reportHasDecisions: text has a "Decisions for the user" heading followed by
-// something other than "None.".
-func reportHasDecisions(text string) bool {
-	loc := decisionsHeadRE.FindStringIndex(text)
-	if loc == nil {
-		return false
+// heredocBody is the text of the command's here-document (`<<'EOF'` up to
+// the line "EOF"), so the terminator is not read as part of the report; the
+// whole command when it has none.
+func heredocBody(cmd string) string {
+	first, rest, ok := strings.Cut(cmd, "\n")
+	_, op, found := strings.Cut(first, "<<")
+	if !ok || !found {
+		return cmd
 	}
-	for _, l := range strings.Split(text[loc[1]:], "\n") {
-		t := strings.TrimSpace(l)
-		if t == "" {
-			continue
-		}
-		if strings.HasPrefix(t, "#") {
-			return false // the next section: this one was empty
-		}
-		return !decisionsNoneRE.MatchString(t)
+	f := strings.Fields(strings.TrimPrefix(op, "-"))
+	if len(f) == 0 {
+		return cmd
 	}
-	return false
+	delim := strings.Trim(f[0], `'"`)
+	var body []string
+	for _, l := range strings.Split(rest, "\n") {
+		if strings.TrimSpace(l) == delim {
+			break
+		}
+		body = append(body, l)
+	}
+	return strings.Join(body, "\n")
 }
 
 // turnRan reports that a Bash call of the transcript's current turn (after
