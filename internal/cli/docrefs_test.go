@@ -21,15 +21,7 @@ func docRefFiles(t *testing.T) []string {
 	if err != nil || len(md) == 0 {
 		t.Fatalf("no docs: %v", err)
 	}
-	var out []string
-	for _, p := range md {
-		// lifecycle.md is a design: it names commands decided but not
-		// built yet (its "What is not built yet").
-		if filepath.Base(p) != "lifecycle.md" {
-			out = append(out, p)
-		}
-	}
-	return append(out, "../../README.md", "../../tools/steward/README.md", "../playbook/playbook.md", "../pageskit/SKILL.md")
+	return append(md, "../../README.md", "../../tools/steward/README.md", "../playbook/playbook.md", "../pageskit/SKILL.md")
 }
 
 var (
@@ -131,6 +123,25 @@ func TestDocCommandRefs(t *testing.T) {
 	for name := range specs {
 		if !named[name] {
 			t.Errorf("command %s is in no doc: describe it in docs/agents.md's command table (or the doc of its feature)", name)
+		}
+	}
+}
+
+// The docs describe what runs. A design not built yet lives in
+// docs/proposals/, so the word "planned" outside it is a mark of unbuilt
+// work left behind. A code span (a state named `planned`) is not a mark.
+func TestDocsSayNothingPlanned(t *testing.T) {
+	plannedRE := regexp.MustCompile(`(?i)\bplanned\b`)
+	for _, p := range docRefFiles(t) {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			prose := regexp.MustCompile("`[^`]*`").ReplaceAllString(line, "")
+			if plannedRE.MatchString(prose) {
+				t.Errorf("%s:%d says \"planned\": describe what runs, and move unbuilt design to docs/proposals/: %s", p, i+1, strings.TrimSpace(line))
+			}
 		}
 	}
 }

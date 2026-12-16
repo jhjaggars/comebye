@@ -166,14 +166,14 @@ restarting the hub loses nothing. The confirm names the version, the commit, the
   the middle carries on with the time that is left. The Releases tab shows the soak and the time left. A tapped
   rollout can skip the soak, for an urgent fix: **Skip the soak** at the confirm, or on the band while it soaks
   (audited `rollout.soak-skip`); an automatic rollout always soaks. A lone host is no canary. A rollout saved
-  before the soak was kept in the job still resumes and finishes as it was planned.
+  before the soak was kept in the job still resumes and finishes with the steps it was saved with.
 - **Peers upgraded with the hub:** a `-hub-only` peer with no ledger (the in-cluster provisioner) runs from the hub's
   image and is rolled by the hub's deploy, never in place. It says so itself: its `GET /api/release/upgrade` answers
   `with_hub: true` (unless it is started with `-release-upgrade`). The rollout lists it after the hub as "upgraded
   with the hub", never starts it, and after the deploy waits up to 5 minutes for it to be back on the version; one
   that is not is skipped with the reason, not a stop. A hub already on the version is deployed again when such a
   peer is behind. Without a deploy command the hub and these peers are listed as skipped, with why. A deploy
-  status is not decided at plan time when the release host is a peer (`-release-host`): the hub is planned as the
+  status is not decided at plan time when the release host is a peer (`-release-host`): the hub is listed as the
   deploy, and its turn decides. A release host that cannot be asked is retried for 5 minutes, then the rollout stops
   at the hub with the real error; one that has no command (`deploy_disabled`) stops it too. Every hub stop or skip
   files the hub's To do, and while the job is stopped there the loop asks the release host again once a minute (for

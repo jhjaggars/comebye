@@ -15,13 +15,14 @@ and the backlog, and the findings of the beads comparison,
 each section ends with what was decided.
 
 The shape: **one shared lifecycle** (states, report format, evidence
-grading, marking and removal), **workflows** that say which parts of it a
-handoff uses, **typed waits** that say when something may start, and a
-**backlog** on the hub that holds the work before it starts. Once work stops,
-**one ladder by idle time** (active → parked after a day → archived after 7
-days, 3 for reports → removed by the user) puts it away, and **one hold set**
-stops that ladder for anything still in use ([The ladder](#the-ladder)). Items marked **(planned)** are
-decided but not built yet; see [Build order](#build-order).
+grading, marking and removal) for every handoff, whatever its purpose. Once
+work stops, **one ladder by idle time** (active → parked after a day →
+archived after 7 days, 3 for reports → removed by the user) puts it away, and
+**one hold set** stops that ladder for anything still in use ([The
+ladder](#the-ladder)). This page describes only what runs. What was decided
+and is not built yet (workflows, report outcomes, typed waits, the backlog,
+notes and re-priming, land modes, batched deploys) is in
+[docs/proposals/lifecycle-next.md](proposals/lifecycle-next.md).
 
 ## Who acts
 
@@ -29,18 +30,18 @@ decided but not built yet; see [Build order](#build-order).
   and every removal the hub cannot prove safe (confirmed in the app), and
   whether the hub removes the safe ones itself (see [Who removes a
   session](#who-removes-a-session)). Blocked dialogs are theirs to answer.
-- **The coordinator** owns the backlog: it turns requests into backlog
-  items and handoffs, picks each handoff's workflow, reads reports, files
-  follow-ups, relays the user's decisions with `comebye` commands, starts
-  approved items when their waits are met, and proposes cleanup. It never
-  edits code, lands, approves or removes on its own.
+- **The coordinator** turns requests into handoffs, picks each handoff's
+  purpose, reads reports, files follow-ups and decisions as to-dos, relays
+  the user's decisions with `comebye` commands, and proposes cleanup. It
+  never edits code, lands, approves or removes on its own.
 - **The worker** (a task worker: one handoff, one branch, one worktree)
   does the work, reports, and after the user's OK lands its own work.
-- **The hub** stores the ledger and the backlog, records the states and
-  their history, captures reports, evaluates waits, runs the git checks,
-  asks sessions what is left to finish before they are removed, and notifies the
-  coordinator. It never lands or approves anything by itself. It does mark
-  and remove: see the next section.
+- **The hub** stores the ledger, records the states and their history,
+  captures reports, starts a plan's queued steps when the steps they wait
+  for have reported, runs the git checks, asks sessions what is left to
+  finish before they are removed, and notifies the coordinator. It never
+  lands or approves anything by itself. It does mark and remove: see the
+  next section.
 
 ### Who removes a session
 
@@ -176,7 +177,7 @@ stateDiagram-v2
   one in `origin/<default>`), CI green, a clean worktree and a SAFE answer is
   still marked and removed automatically (`autoclean`, `autoremove`), listed in
   the review for a day with an **Undo**. A branch with no commits of its own is
-  not landed work: it follows the clock **(planned: #154, slice 4)**.
+  not landed work: it follows the idle clock like any other.
 - **Archived work that never lands is kept** until the user removes it. Git
   still decides: the archive's daily proof sends work that landed since down
   the normal path (mark, proof, removal). Nothing removes archived work by age.
@@ -468,207 +469,29 @@ build output inside the worktree is cleared, and the bytes freed are recorded.
   "archived N sessions (…), freed X of build output", and the log has an
   `archive` event for each.
 
-## Workflows
+## Purpose
 
-The workflow is a property of the handoff (`comebye handoff --workflow
-TYPE`, recorded on the ledger entry and on its backlog item). Built today:
-`--workflow` is an alias of `--purpose`, which takes the report-only kinds
+A handoff's purpose says whether its report is the deliverable. `comebye
+handoff --purpose` (or its alias `--workflow`) takes the report-only kinds
 (research, plan, review, spike, poc, eval, test; `smoke` is `test`) and is
 recorded as the entry's `purpose`. Left out, the hub infers it from the
 branch prefix and records `purpose_source: branch` (or `none`: work meant to
 land); `ledger.EffectivePurpose` reads it, with the prefix as the fallback
-for older entries. Every
-workflow uses the shared parts: the report format and evidence grading,
-the report outcome, waits, history and notes, marking and removal. A
-workflow says which of the rest applies:
+for older entries. Report-only work is archived after 3 days without
+progress instead of 7 ([The ladder](#the-ladder)).
 
-| Workflow | Branch / worktree | Done means | Report adds | Lands | Lifetime | Default waits | Cleanup |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `feature` | worktree on a new branch | landed (or reported, for land `none`) | the usual sections | `main` (`pr`, `none` per repository) | task | none | mark once landed |
-| `test` | worktree, detached at the base | reported with an outcome | what ran, the command, the result | none, unless it committed (then as feature) | ephemeral | none | sweep-ready once the coordinator has read the report |
-| `research` | worktree, detached at the base; a branch only if it commits | reported, with the results published as an artifact | findings, sources, recommendation, the artifact's link | only if it committed code or a spec | task | none | mark once read (or landed) |
-| `review` | worktree on the reviewed branch, or none for a PR ref | the reviewed work landed with the review approved | `approve` or `changes-requested`, findings | none | standing, linked to the reviewed entry or PR | `step` on the reviewed entry, per round | mark when the reviewed work has landed |
-| `watch` | none: the hub watches | the watched thing settled (PR merged or closed, CI finished, timer) | only what changed | none | standing on the hub; an agent only to act on a change | `pr_merged`, `ci_green` or `timer` | ends by itself when the wait settles |
-| `deploy` | worktree detached at the deployed SHA | the new SHA is running and healthy | deployed and previous SHAs, the health check | none | task | `human` (the user's OK) and `ci_green` on the base | mark after the report |
-
-**Defining a workflow.** A workflow is a markdown template, like the
-handoff template: built in, and replaceable or added to with a
-`workflows/<name>.md` in the state directory. Its frontmatter holds the
-fields the hub's shared state machine reads (`lands: main|pr|none`,
-`worktree: branch|detached|none`, `lifetime: task|standing|ephemeral`,
-`report_sections`, `default_waits`); its body is the brief scaffold that
-the handoff template wraps around the coordinator's brief. Adding a
-workflow means adding a file; only a new kind of wait or state needs code.
-
-**Choosing one.** The coordinator picks the workflow from the user's call
-to action ("spin up an agent to…", "start looking into…", "keep an eye
-on…", "deploy…") and passes `--workflow`. When it is left out, the hub
-uses `feature` (today's behaviour) and the handoff's answer says so. The
-ledger and the app show each handoff's workflow.
-
-**Worktrees.** Every handoff that runs an agent gets its own worktree, so
-nothing touches the primary checkout. `test` and `research` start detached
-at the base; a worker that commits creates its branch, and its work then
-lands as a feature's would.
-
-**Research results go in an artifact, not the repository.** A `research`
+**Research results go in an artifact, not the repository.** A research
 worker publishes its write-up (findings, comparisons, recommendations) as
-a private Claude artifact and links it in its report. A worker without an
-Artifact tool writes the write-up as an HTML file and gives the
-coordinator its path to publish. Only two kinds of document go in the
+a page and links it in its report. Only two kinds of document go in the
 repository: specs that the code follows (like this one) and usage docs
 for code that ships. *Decided by the user (2026-11-02), after the beads
 comparison was first committed to `docs/investigations/` and then
 removed.*
 
-**Review rounds.** A review is a standing entry linked to the reviewed
-entry (or a PR, by `--ref`). Each round: the reviewer reports with outcome
-`done` and a verdict of approve or changes-requested; the coordinator
-forwards the findings to the worker; the worker's next report starts the
-next review round. The rounds are recorded in both entries' history. The
-review ends when it approved and the reviewed work has landed. Agents do
-not prompt each other directly.
+Workflows (templates per kind of work), report outcomes, typed waits, the
+backlog, notes and re-priming, land modes and batched deploys were decided
+too and are not built: see [docs/proposals/lifecycle-next.md](proposals/lifecycle-next.md).
 
-**Watches.** The hub evaluates the watch's waits itself (`gh` on the
-entry's host). No session sits idle polling. When a wait settles, the hub
-tells the coordinator, or starts the successor that waits on it (for
-example a `test` handoff that reads the failed CI logs and reports).
-
-**Deploys.** Deploys are batched: one deploy item covers everything
-landed since the last one. It waits for the user's OK (a `human` wait,
-their words recorded) and for CI green on the base, deploys the latest
-base, verifies health and reports the deployed SHA and the previous one.
-A rollback is a new deploy item for the previous SHA, which needs the
-user's OK too.
-
-*Decided:* workflows are templates plus a small table in code; build
-order `test`, `research`, `review`, then `watch` and `deploy`; the
-coordinator infers the workflow from the user's request (the hub falls
-back to `feature`); a worktree always, with a branch only if the work
-commits; reviews go through the coordinator, with rounds recorded;
-watches are hub waits, with an agent only to act on a change; deploys
-wait for the user's OK and green CI, one approval per batch.
-
-## Report outcome
-
-Every report carries an outcome: `comebye report --outcome
-done|needs-input|blocked|failed` (default `done`). It is recorded on the
-entry and shown in the ledger, the app and the callback.
-
-- `done`: the work is finished as briefed. Only `done` meets a `step`
-  wait, so only it releases successors.
-- `needs-input`: the worker stopped for a question. The coordinator asks
-  the user before anything else.
-- `blocked`: something outside the worker stops it (access, a broken
-  dependency). The coordinator tells the user what is needed.
-- `failed`: it tried and could not. This meets `step_failed` waits, so a
-  fixer step can start.
-
-*Decided:* an explicit `--outcome` flag. It replaces guessing whether a
-finished worker "may have stopped to ask".
-
-## Typed waits
-
-A wait says when a handoff, or a backlog item, may start. `Entry.Waits`
-replaces `--after` (`After` is migrated to `step` waits, and `--after X`
-stays as an alias for `--wait step:X`):
-
-| Kind | Met when | Fails when |
-| --- | --- | --- |
-| `step:ID` | that plan member reported with outcome `done` | it failed or was removed unfinished |
-| `step_failed:ID` | that member reported `failed` or `blocked` | it reported `done` (the waiter is skipped, not failed) |
-| `human:"what"` | the user's OK: Approve in the app, or `comebye approve ID --note "<their words>"` relayed by the coordinator | never: it waits |
-| `pr_merged:owner/repo#N` | the PR merged | it was closed without merging |
-| `ci_green:BRANCH` | the latest CI run on the branch succeeded | it failed (unless the wait says `retry`) |
-| `timer:2h` or an RFC 3339 time | the time has passed | never |
-
-A met wait records when, and for `human` who relayed it and the user's
-words. The hub evaluates waits on every ledger update; external kinds run
-`gh` on the entry's host at most every two minutes, and an error (gh
-missing, not logged in) shows on the wait and never counts as met. The
-ledger, the app and `comebye plan show` say why something waits ("waits
-for PR #42 to merge, checked 1 min ago"; "waits for your OK: deploy to
-prod"). When a `human` wait is the only one left, the user gets one push
-notification.
-
-**Landing approval is a `human` wait.** `comebye land --note` stays the
-coordinator's one verb: it records the user's OK as a met `human` wait on
-the landing (who, when, their words) and sends the land prompt. Approving
-in the app, or `comebye approve`, meets the same wait, and the coordinator
-then sends `land`.
-
-*Decided:* typed waits, with the kinds above; keep `land --note` and
-record it as a `human` wait.
-
-## The backlog
-
-The backlog is the work that has not started yet, and the record of what
-became of it. It lives **on the hub** (`backlog.json` in the state
-directory, beside the ledger), spans every host and repository, and
-outlives any one coordinator: a new coordinator reads it and carries on.
-
-```
-proposed → approved → started → done
-    ↓          ↓
- dropped    dropped (the user only)
-```
-
-An item has a title, a brief, a workflow, a priority (0 to 4), waits, an
-optional `--ref`, its origin (the user, the coordinator, or a follow-up of
-entry X), optional host, repo and branch until it starts, the handoffs it
-became (one per round), and its history.
-
-**Who does what.**
-
-- **The coordinator owns it.** It is the only agent that writes it. It
-  creates and edits items, sets priorities, links handoffs, reports and
-  follow-ups to them, starts approved items, and marks them done. Workers
-  never write it: they report, add notes and list follow-ups, and the
-  coordinator folds those in. (This is a playbook rule until the hub can
-  tell a coordinator from other agents reliably.)
-- **Only the user approves.** `proposed` becomes `approved` only on the
-  user's word: Approve in the app, or `comebye backlog approve ID --note
-  "<their words>"` relayed by the coordinator (the hub refuses an agent's
-  approve without a note). **A direct request is an approval**: when the
-  user asks for something, the coordinator records the item as `approved`
-  with the user's words.
-- **Approving is the OK to start.** The coordinator starts an approved
-  item as soon as its waits are met, in priority order, with no second
-  OK, and tells the user. `comebye backlog ready` lists them;
-  `comebye backlog start ID` fills in host, repo and branch and makes an
-  ordinary handoff with the item's workflow and waits. An item still
-  missing a host or repo when it becomes ready is not started: the
-  coordinator asks the user.
-- **Dropping.** The coordinator may drop its own items while they are
-  `proposed`. Dropping an approved item needs the user.
-- **In the app**, the user sees the whole backlog and can approve, drop
-  and reprioritise items. Creating and editing items stays with the
-  coordinator.
-- **Done.** The coordinator sets `done` when the handoff's work has landed,
-  or, for workflows that don't land, when its report is `done` and read.
-
-**Where items come from:** the user's requests (approved at once), the
-coordinator's own proposals, and the Follow-ups of each report, which the
-coordinator reads and files as `proposed`, linked to the entry. A report
-is the worker's data: nothing is started because a report says so.
-
-**Status comes from it.** The app renders the backlog live from
-`backlog.json`: what waits for the user's approval, what is ready, what is
-running, waiting (and on what), landed, deployed and done. When the user
-asks for status, the coordinator adds short commentary with links to
-items; it no longer restates every status.
-
-**Plans.** Items with `step` waits between them can start together as a
-plan (`backlog start --plan`), so a chain runs while the coordinator is
-idle.
-
-*Decided:* on the hub, owned by the coordinator, beads at most as an
-optional bridge later; only the user approves, and approving is the OK to
-start; a direct request counts as approval, with the user's words; the
-coordinator may drop its own unapproved items, not approved ones; a ready
-item without a host or repo is not started; the user approves, drops and
-reprioritises in the app; the hub renders the backlog, and the
-coordinator adds prose; the coordinator files follow-ups.
 
 ## Plans
 
@@ -789,37 +612,16 @@ A plan never settles before building, nor while its size is unknown.
 `plan show`, `--json` and `GET /api/plans` carry every field and the
 phase; `plan link P` prints the plan's address in the app.
 
-## History, notes and re-priming
-
-- **History.** Every entry and backlog item keeps an append-only event
-  list: state changes and who caused them, prompts sent, notes, reports
-  (every round's report is kept, not only the last), wait results and
-  landing checks. Rounds are counted from it.
-- **Notes.** Workers post progress with `comebye note "…"`. It is meant
-  for long work and review rounds; notes show in the ledger and the app.
-- **Stalled.** A running worker with no turn and no note for 30 minutes is
-  flagged `stalled`. The coordinator reads it and sends one nudge, then
-  tells the user.
-- **Re-priming.** `comebye task` prints the worker's own brief, workflow,
-  place in its plan, waits and notes. The handoff template tells a worker
-  to run it whenever it has lost context (after a compaction).
-- **`--ref`.** An optional opaque reference on a handoff or backlog item
-  (`owner/repo#42`, a bead id), shown in the ledger, app and
-  callback, and linked when it looks like a GitHub issue or PR.
-
-*Decided:* history, notes, a stalled flag based on notes and turns,
-`comebye task`, and an opaque `--ref`.
 
 ## 1. Handoff
 
-Sections 1 to 6 describe the `feature` workflow in full. The other
-workflows use the same steps, minus the ones the table above leaves out.
+Sections 1 to 6 describe work meant to land. Report-only work (a
+`--purpose`) stops at its report.
 
 The coordinator writes a brief with two headed fields, Intent (the user's
 own ask, the acceptance criteria) and Spec (goal, context, constraints, what
 is out of scope, definition of done); the worker's report says in its Summary
-which intent it met. The coordinator picks the workflow, and runs `comebye handoff --workflow TYPE`
-(usually as `comebye backlog start ID`). The hub creates the worktree
+which intent it met. The coordinator runs `comebye handoff`. The hub creates the worktree
 `~/.worktrees/<repo>/<branch>` (`<root>/<host>/<owner>/<repo>/<branch>` with
 `-worktree-layout=origin`), starts the agent and sends the brief
 wrapped in the handoff template. A handoff for a branch that already has an
@@ -1016,44 +818,21 @@ passkey, never a duplicate; see [security.md](security.md)), waits until
 stops and reports rather than pushing unsigned commits or adding merge commits
 to carry a signature.
 
-**Land modes (planned).** A repository can say how its work lands, in the
-same file (`.comebye.toml`, `land = "push" | "pr" | "none"`); with no file
-it is `push`:
-
-- `push`: the flow above;
-- `pr`: push the branch, open a PR, and watch it until it merges. The
-  worker stays alive as the PR's watcher, and the entry is `landed` once
-  the PR's commits are in the base;
-- `none`: workers stop at `finished`; the user lands.
-
 *Decided:* the original worker lands with plain commits, fast-forward only;
-a per-repository land mode in a versioned file; workers sign as git is
-configured to, and stop if signing fails; `landed` requires the hub's
-check, not just the worker's word.
+workers sign as git is configured to, and stop if signing fails; `landed`
+requires the hub's check, not just the worker's word.
 
 ## 5. Deploy
 
 Deploying is separate from landing and happens only when the user asks.
 
-**Batched deploys (planned).** Workers land without deploying. When the
-user says "deploy", the coordinator files (or starts) one `deploy`
-workflow item covering everything landed since the last one, with the
-recipe from the repository's `.comebye.toml`. It waits for the user's OK
-(a `human` wait) and green CI on the base (see [Workflows](#workflows)),
-so one approval covers the batch. The deploy report must show the new SHA running (a version or
-health check). The hub records the deployed SHA and the one before it, and
-a rollback redeploys the recorded previous SHA.
+Workers land without deploying. When the user asks to deploy, they run
+`comebye land WORKER --deploy` from their own terminal (the hub refuses
+`--deploy` from any agent): one landed worker deploys the latest main as
+the project's docs describe and reports the deployed SHA and its health
+check. That is one deploy, with its approvals, for the whole batch.
 
-Until that is built: land each worker without `--deploy`. When the user
-asks to deploy, the coordinator prompts one landed worker (or the home
-session) to deploy the latest main as the project's docs describe, and to
-report the deployed SHA and its health check. That is one deploy, with its
-approvals, for the whole batch. `comebye land WORKER --deploy` still adds a
-deploy step to a single landing.
-
-*Decided:* batched and triggered by the user, approved once; rollback to
-the recorded previous SHA. The second interview made it the `deploy`
-workflow, gated by `human` and `ci_green` waits.
+*Decided:* deploys are triggered by the user, approved once per batch.
 
 ## 6. Cleanup
 
@@ -1203,9 +982,7 @@ A `finished` or `landed` worker that gets more work (the user's request, a
 review fix) goes back to `running`. `comebye land` refuses until it reports
 again. Work that had already landed stays recorded as landed (the entry's
 `landed` record is kept), and the new round lands only its new commits.
-**(planned)** The history counts rounds and keeps every round's report.
-Follow-ups that the user wants handled later go into the backlog as
-`proposed` items instead.
+Follow-ups that the user wants handled later go on the to-do list.
 
 *Decided:* back to running as a new round, rather than a new handoff.
 
@@ -1216,19 +993,16 @@ Task workers have a branch, a report and a landing. Standing roles do not:
 - **coordinator**: never marked by agents, never swept, removed only by
   the user (with an extra confirmation);
 - **home session**: an agent in a repository's primary checkout. It is
-  never swept or removed by a sweep. **(planned)** The ledger and the app
-  flag a home session whose checkout has uncommitted or unpushed changes;
-  the coordinator asks the user whether to commit it, hand it off or leave
-  it. Comebye never commits there itself;
+  never swept or removed by a sweep. When its checkout has uncommitted or
+  unpushed changes (`comebye inspect`), the coordinator asks the user
+  whether to commit it, hand it off or leave it. Comebye never commits
+  there itself;
 - **standing workers**: a worker handed off with `--standing TEXT` (or
   given a role later with `comebye standing set`, or a loop) stands by: a PR
   shepherd, a planner waiting on decisions. It is held (see [Holds](#holds)):
   never parked, archived, swept or removed by itself. After 7 days without a
   progress note or a report the hub asks once whether it is still needed
-  ([Still needed?](#still-needed));
-- **reviewers and watchers** are now workflows (`review`, `watch`): a
-  review is a standing entry tied to the work it reviews, and a watch is a
-  hub wait, not an idle session. Neither is swept while it is open.
+  ([Still needed?](#still-needed)).
 
 *Decided:* a standing role that is never swept; the coordinator watches
 for dirty home checkouts.
@@ -1246,11 +1020,10 @@ approve.
 
 ## Failures
 
-- **Stalled (planned):** a running worker with no turn and no note for
-  30 minutes is flagged `stalled`. The coordinator reads what it is doing and
+- **Stalled:** `comebye sweep` lists a running worker with no turn for
+  30 minutes as "needs a look". The coordinator reads what it is doing and
   sends one nudge ("report, or say what you are waiting for"), then tells
-  the user. Today `comebye sweep` already lists such workers as "needs a
-  look".
+  the user.
 - **Blocked:** a permission prompt or a question waits for the user. The
   coordinator tells them and never answers it.
 - **Interrupted:** the agent is gone (a restart, a crash). A new handoff
@@ -1258,9 +1031,8 @@ approve.
   entry.
 - **Prompt refused:** a plain prompt to a session with a dialog open is
   refused (`dialog_open`); `--queue` holds it on the hub for up to two
-  hours. **(planned)** When a queued prompt expires undelivered, the hub
-  tells its sender; for a `land` prompt it says the worker is still
-  `finished`, so the coordinator asks the user again or retries.
+  hours. When a queued prompt expires undelivered, the hub
+  tells its sender, who sends it again if it still matters.
 - **Blocked on a dialog the app does not recognise:** the hub's notice says
   `Blocked on: dialog (not recognised; screen saved on HOST as FILE)` or
   `dialog (read failed)`, so the two causes can be told apart. The agent's
@@ -1274,57 +1046,22 @@ approve.
 - **Landing failed:** see [Landing](#4-landing): the entry goes back to
   `finished` with the check's verdict.
 
-*Decided:* the hub flags stalls and the coordinator nudges once; the
-sender is told when a queued prompt expires.
+*Decided:* the coordinator nudges a stalled worker once; the sender is told
+when a queued prompt expires.
 
 ## Commands by step
 
 | Step | Command | Who |
 | --- | --- | --- |
-| file work | `comebye backlog add …` (planned); the user's requests are approved at once | coordinator |
-| approve an item | Approve in the app; `comebye backlog approve ID --note "<user's words>"` (planned) | user (coordinator relays) |
-| start work | `comebye backlog start ID` (planned), or `comebye handoff --workflow TYPE [--wait …] [--ref R] --host H --repo R --branch B --brief FILE` | coordinator |
-| progress, re-prime | `comebye note "…"`, `comebye task` (planned) | worker |
-| report | `comebye report [--outcome done\|needs-input\|blocked\|failed] -` (`--outcome` planned) | worker |
-| meet a human wait | Approve in the app; `comebye approve ID --note "…"` (planned) | user (coordinator relays) |
+| start work | `comebye handoff --host H --repo R --branch B [--purpose P] [--plan ID] [--after STEP] --brief FILE` | coordinator |
+| progress | `comebye report --progress [--phase P] "…"` | worker |
+| report | `comebye report -` | worker |
 | review | `comebye read ID --report`, `comebye inspect ID` | coordinator |
 | approve and land | `comebye land WORKER --note "<user's OK>" [--queue]` | coordinator, after the user's OK |
-| deploy | a `deploy` workflow item (planned); `comebye land WORKER --deploy` today | coordinator, after the user asks |
+| deploy | `comebye land WORKER --deploy`, from the user's own terminal | the user |
 | propose removal | `comebye mark WORKER --reason R`, `comebye sweep` | coordinator |
 | remove | the removals review in the app | user |
 
-## Build order
-
-Built on the `design/agent-lifecycle` branch:
-
-- the removal ask carries the hub's check verdict;
-- the `landing` and `landed` states, `comebye land --note` recording the
-  approval, and the hub's landed check (including the approved tip);
-- `comebye report` warning on a malformed report; the evidence grades in
-  the handoff template; a test keeping the template and the land prompt
-  in step;
-- the app's landing, landed and land-failed chips.
-
-Next, each as its own handoff (*decided:* foundations first):
-
-1. the workflow field and the template mechanism, with `test` and
-   `research` (detached worktrees, branch on first commit, ephemeral
-   cleanup);
-2. `comebye report --outcome`;
-3. typed waits (`step`, `step_failed`, `human`, `timer`), migrating
-   `--after`, with landing approval stored as a `human` wait, and
-   `comebye approve`;
-4. history, `comebye note`, `comebye task`, `--ref`, the `stalled` flag;
-5. the backlog: the store, `comebye backlog …`, the app's backlog view
-   with approve, drop and reprioritise, and the board rendered from it;
-6. the `review` workflow with recorded rounds;
-7. `pr_merged` and `ci_green` waits (`gh` on the entry's host), then the
-   `watch` and batched `deploy` workflows, with rollback;
-8. land modes `pr` and `none` (`.comebye.toml`), expired-queue notices,
-   dirty-home flags.
-
-The beads bridge (an import, or `on_close` hooks into comebye) stays
-optional and later.
 
 ## Landing: what the card says
 
