@@ -111,7 +111,7 @@ func (s *Server) sendDialogAnswer(ctx context.Context, a herdr.AgentInfo, body a
 		if fresh := s.resolveAgent(a.PaneID); fresh != nil {
 			cur = *fresh
 		}
-		status, resp := answerDialog(ctx, s.client, cur, s.pendingAsk(cur), body, answers, time.Now())
+		status, resp := s.answerAgentDialog(ctx, cur, body)
 		if s.manager != nil && status == http.StatusOK {
 			s.manager.Refresh()
 		}

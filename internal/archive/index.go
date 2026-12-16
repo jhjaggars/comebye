@@ -657,7 +657,7 @@ func (a *Archiver) parseGroup(o Opener, g *group) (*Parsed, error) {
 				continue
 			}
 		}
-	case "pi", "opencode", "goose": // mirrored OpenCode and goose sessions are in Pi's format
+	case "pi", "opencode", "goose", "openclaw": // mirrored OpenCode, goose and OpenClaw sessions are in Pi's format
 		if err := p.ParsePi(&main); err != nil {
 			return nil, err
 		}

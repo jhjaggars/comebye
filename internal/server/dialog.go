@@ -11,6 +11,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/openclaw"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
@@ -208,7 +209,7 @@ func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown agent", http.StatusNotFound)
 		return
 	}
-	if agent.Status != herdr.StatusWorking {
+	if agent.Status != herdr.StatusWorking || agent.Agent == openclaw.Kind {
 		writeJSON(w, map[string]any{"activity": nil})
 		return
 	}
@@ -242,13 +243,22 @@ func (s *Server) handleAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	status, resp := answerDialog(ctx, s.client, *agent, s.pendingAsk(*agent), body, answers, time.Now())
+	status, resp := s.answerAgentDialog(ctx, *agent, body)
 	if s.manager != nil && status == http.StatusOK {
 		// The agent's status was read off the screen: re-read it now that the
 		// dialog was answered.
 		s.manager.Refresh()
 	}
 	writeJSONStatus(w, status, resp)
+}
+
+// answerAgentDialog answers agent's dialog: an OpenClaw session's through
+// its gateway, any other's with keys typed into its pane.
+func (s *Server) answerAgentDialog(ctx context.Context, agent herdr.AgentInfo, body answerBody) (int, any) {
+	if g := s.openclawGateway(agent); g != nil {
+		return answerOpenclaw(ctx, g, agent, body, answers, time.Now())
+	}
+	return answerDialog(ctx, s.client, agent, s.pendingAsk(agent), body, answers, time.Now())
 }
 
 // answerDialog is the answer endpoint's logic, separated for tests. It

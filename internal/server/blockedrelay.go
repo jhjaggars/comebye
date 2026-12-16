@@ -605,6 +605,16 @@ func describeBlocked(d *dialog.Dialog, err error) (blockedOn, string) {
 		if x := strings.Join(labels, " / "); x != "" {
 			info.Label += " (" + oneLine(x, 70) + ")"
 		}
+	case openclawExecDialog, openclawPluginDialog:
+		info = blockedOn{Kind: "permission", Label: "approval"}
+		if x := first(strings.SplitN(d.Detail, "\n", 2)[0], d.Title); x != "" {
+			info.Label += " (" + x + ")"
+		}
+	case openclawQuestionDialog:
+		info = blockedOn{Kind: "question", Label: "question"}
+		if x := first(d.Question, d.Title); x != "" {
+			info.Label += " (" + x + ")"
+		}
 	case dialog.KindConfirm:
 		info = blockedOn{Kind: "confirm", Label: "confirmation"}
 		if x := first(d.Question); x != "" {

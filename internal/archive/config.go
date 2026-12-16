@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/goose"
+	"github.com/jhjaggars/comebye/internal/openclaw"
 	"github.com/jhjaggars/comebye/internal/opencode"
 )
 
@@ -46,7 +47,10 @@ type Config struct {
 	// GooseDir is where goose sessions are mirrored as files (see
 	// internal/goose); default under comebye's state directory.
 	GooseDir string
-	Index    string // default ~/.local/state/comebye/recall/index.db
+	// OpenclawDir is where OpenClaw sessions are mirrored as files (see
+	// internal/openclaw); default openclaw.DefaultDir().
+	OpenclawDir string
+	Index       string // default ~/.local/state/comebye/recall/index.db
 }
 
 // ErrNotConfigured means no archive location was given.
@@ -102,7 +106,11 @@ func (c Config) Sources() []Source {
 	if gd == "" {
 		gd = goose.DefaultDir()
 	}
-	return []Source{{Kind: "claude", Root: expand(claude)}, {Kind: "pi", Root: expand(pi)}, {Kind: opencode.Kind, Root: expand(oc)}, {Kind: goose.Kind, Root: expand(gd)}}
+	ocl := c.OpenclawDir
+	if ocl == "" {
+		ocl = openclaw.DefaultDir()
+	}
+	return []Source{{Kind: "claude", Root: expand(claude)}, {Kind: "pi", Root: expand(pi)}, {Kind: opencode.Kind, Root: expand(oc)}, {Kind: goose.Kind, Root: expand(gd)}, {Kind: openclaw.Kind, Root: expand(ocl)}}
 }
 
 // IndexPath is where the (plaintext) index lives.

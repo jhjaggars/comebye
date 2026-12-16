@@ -86,7 +86,12 @@ func main() {
 	panelDir := flag.String("panel-dir", "", "add an agent \"panel\" (fx7:p1) working in this git worktree, for the side-panel checks")
 	piDirs := flag.String("pi-dir", "", "comma-separated git worktrees: add an idle pi agent (pi-a, pi-b, ...) working in each, with a session file, for park/resume checks (workspace.close, workspace.create and agent.start work)")
 	recallFixture := flag.String("recall-fixture", "", "write a synthetic transcript index to this file and exit")
+	openclawAddr := flag.String("openclaw-fake", "", "serve a fake OpenClaw gateway on this address instead (ws://ADDR/; POST /control/approval or /control/ask raises a command approval or a question in its main session) and nothing else")
+	openclawToken := flag.String("openclaw-token", "devtoken", "with -openclaw-fake: the gateway token it accepts")
 	flag.Parse()
+	if *openclawAddr != "" {
+		log.Fatal(serveOpenclaw(*openclawAddr, *openclawToken))
+	}
 	if *recallFixture != "" {
 		if err := writeRecallFixture(*recallFixture); err != nil {
 			log.Fatalf("recall fixture: %v", err)

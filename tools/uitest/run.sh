@@ -311,6 +311,20 @@ if [ -z "${SCRIPTS:-}" ] || [[ " $SCRIPTS " == *" chatedit "* ]]; then
   for _ in $(seq 300); do curl -sf "http://127.0.0.1:$ceport/api/agents" >/dev/null && break; sleep 0.1; done
 fi
 if want chatedit; then COMEBYE_BIN="$tmp/comebye" COMEBYE_STATE_DIR="$tmp/state-ce" node chatedit.mjs "http://127.0.0.1:$ceport" "$out" || rc=1 ; fi
+# OpenClaw sessions as agents (docs/openclaw.md): a fake gateway (tools/devserver -openclaw-fake) and a hub of its own
+# connected to it, so the shared fleet's agent count is untouched.
+if [ -z "${SCRIPTS:-}" ] || [[ " $SCRIPTS " == *" openclaw "* ]]; then
+  ocgw="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')"
+  "$tmp/fake-herdr" -openclaw-fake "127.0.0.1:$ocgw" -openclaw-token uitest-token >"$out/fake-openclaw.log" 2>&1 &
+  for _ in $(seq 300); do curl -sf "http://127.0.0.1:$ocgw/control/state" >/dev/null && break; sleep 0.1; done
+  mkdir -p "$tmp/state-oc" && (umask 077; printf uitest-token >"$tmp/state-oc/openclaw-token")
+  printf '{"gateways":[{"name":"lab","url":"ws://127.0.0.1:%s","token_file":"%s"}]}\n' "$ocgw" "$tmp/state-oc/openclaw-token" >"$tmp/state-oc/openclaw.json"
+  ocport=$((port + 420))
+  "$tmp/comebye" serve -sock "$tmp/h.sock" -addr "127.0.0.1:$ocport" -insecure-no-auth -test-mode -push=false \
+    -state-dir "$tmp/state-oc" -host-name uitest >"$out/comebye-oc.log" 2>&1 &
+  for _ in $(seq 300); do curl -sf "http://127.0.0.1:$ocport/api/agents" | grep -q '"lab-main"' && break; sleep 0.1; done
+fi
+if want openclaw; then node openclaw.mjs "http://127.0.0.1:$ocport" "$out" "http://127.0.0.1:$ocgw" || rc=1 ; fi
 # A release item closes itself once the fleet runs its version: a second build with a version stamped in, its own state.
 if want releaseauto; then
   (cd "$app" && go build -ldflags "-X main.version=v100.0.0" -o "$tmp/comebye-stamped" .)

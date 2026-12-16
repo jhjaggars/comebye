@@ -33,6 +33,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/hublock"
+	"github.com/jhjaggars/comebye/internal/openclaw"
 	"github.com/jhjaggars/comebye/internal/provision"
 	"github.com/jhjaggars/comebye/internal/push"
 	"github.com/jhjaggars/comebye/internal/release"
@@ -126,6 +127,7 @@ func serverMain(args []string, bare bool) {
 		usageEvery     = flag.Duration("usage-interval", envDuration("COMEBYE_USAGE_INTERVAL", 2*time.Minute), "how often to scan the session files for token counts (and, on a hub, to gather the peers')")
 		archiveWorkers = flag.Bool("archive-workers", envBool("COMEBYE_ARCHIVE_WORKERS", false), "with an archive set up: also pull the worker VMs' sessions into it hourly (comebye-worker archive --all; the machine that runs the workers, since a worker holds no archive key)")
 		recallIndex    = flag.String("recall-index", getenv("COMEBYE_RECALL_INDEX"), "the transcript index the app searches, read-only (default ~/.local/state/comebye/recall/index.db; see `comebye archive index`)")
+		openclawConf   = flag.String("openclaw-config", getenv("COMEBYE_OPENCLAW_CONFIG"), "a JSON file listing OpenClaw gateways whose sessions this host shows as agents (see docs/openclaw.md); default <state-dir>/openclaw.json when it exists")
 		releaseRepo    = flag.String("release-repo", getenv("COMEBYE_RELEASE_REPO"), "a dedicated comebye clone this host tags releases from, with its own git and gh credentials (see docs/security.md). On a hub it backs the app's \"Approve release\" button; on a peer (-hub) it lets the hub tag through this host (-release-host there); empty: off")
 		releaseHost    = flag.String("release-host", getenv("COMEBYE_RELEASE_HOST"), "on the hub: the peer whose -release-repo the \"Approve release\" button tags through (the hub asks it to check, tag and report the build; it keeps no clone or credentials of its own); not with -release-repo")
 		provisionBin   = flag.String("provision-worker", envOr("COMEBYE_PROVISION_WORKER", "comebye-worker"), "with -provision-config: the worker tool binary (a name looked up on PATH, or a path); the default for a config given without its own")
@@ -426,6 +428,16 @@ func serverMain(args []string, bare bool) {
 	go testruns.Watch(context.Background(), runsDir, testRunsEvery(*testMode), fl.Changed)
 	fl.AttachStore(peerStore, addrOpt)
 	go fl.Run(context.Background())
+	// OpenClaw sessions are mirrored under the state directory when it is not
+	// the default one (a throwaway hub, a test), as for OpenCode's.
+	openclawDir := getenv("COMEBYE_OPENCLAW_MIRROR_DIR")
+	if openclawDir == "" && *stateDir != defaultStateDir() {
+		openclawDir = filepath.Join(expandHome(*stateDir), "openclaw-sessions")
+	}
+	var openclawGateways []*openclaw.Gateway
+	if !*hubOnly {
+		openclawGateways = startOpenClaw(*openclawConf, expandHome(*stateDir), openclawDir, buildVersion(), manager)
+	}
 	if !*hubOnly {
 		go func() {
 			if err := manager.Run(context.Background()); err != nil {
@@ -448,6 +460,7 @@ func serverMain(args []string, bare bool) {
 	if acfg.GooseDir = getenv("COMEBYE_GOOSE_MIRROR_DIR"); acfg.GooseDir == "" && *stateDir != defaultStateDir() {
 		acfg.GooseDir = filepath.Join(expandHome(*stateDir), "goose-sessions") // as for OpenCode's
 	}
+	acfg.OpenclawDir = openclawDir
 	if acfg.Configured() {
 		var err error
 		if arch, err = acfg.OpenDeferred(); err != nil {
@@ -549,6 +562,7 @@ func serverMain(args []string, bare bool) {
 		ArchiveSources: acfg.Sources(),
 		OpencodeDir:    acfg.OpencodeDir,
 		GooseDir:       acfg.GooseDir,
+		OpenClaw:       openclawGateways,
 		Usage: server.UsageConfig{Off: !*usageOn, Interval: *usageEvery, Sources: usageSources(acfg.Sources()),
 			// Codex's plan limits, read only where codex is installed.
 			LimitReaders: []server.LimitReader{&codexlimits.Reader{}}},
@@ -1163,4 +1177,59 @@ func statusLineExe() string {
 		exe = p
 	}
 	return exe
+}
+
+// startOpenClaw connects to the OpenClaw gateways listed in conf (default
+// <stateDir>/openclaw.json, when it exists) and adds their sessions to the
+// agent list. A gateway that is down or not yet paired shows as one card
+// saying so; the server keeps trying.
+func startOpenClaw(conf, stateDir, mirrorDir, version string, manager *state.Manager) []*openclaw.Gateway {
+	if conf == "" {
+		conf = filepath.Join(stateDir, "openclaw.json")
+		if _, err := os.Stat(conf); err != nil {
+			return nil
+		}
+	}
+	cfg, err := openclaw.LoadConfig(expandHome(conf))
+	if err != nil {
+		log.Printf("openclaw: %v (no OpenClaw sessions will show)", err)
+		return nil
+	}
+	if len(cfg.Gateways) == 0 {
+		return nil
+	}
+	keyFile := expandHome(cfg.DeviceKey)
+	if keyFile == "" {
+		keyFile = filepath.Join(stateDir, "openclaw", "device.key")
+	}
+	id, err := openclaw.LoadIdentity(keyFile)
+	if err != nil {
+		log.Printf("openclaw: device key: %v (no OpenClaw sessions will show)", err)
+		return nil
+	}
+	if mirrorDir == "" {
+		mirrorDir = openclaw.DefaultDir()
+	}
+	mirror := &openclaw.Mirror{Dir: mirrorDir}
+	var out []*openclaw.Gateway
+	for _, gc := range cfg.Gateways {
+		token, err := openclaw.ReadToken(expandHome(gc.TokenFile))
+		if err != nil {
+			log.Printf("openclaw %s: token: %v (skipped)", gc.Name, err)
+			continue
+		}
+		g := &openclaw.Gateway{
+			Name:     gc.Name,
+			Client:   &openclaw.Client{URL: gc.URL, Token: token, Identity: id, Version: version},
+			Mirror:   mirror,
+			Recent:   time.Duration(gc.RecentHours) * time.Hour,
+			OnChange: manager.Refresh,
+			KeepFile: filepath.Join(stateDir, "openclaw", gc.Name+"-sessions.json"),
+		}
+		manager.AddSource(g)
+		go g.Start(context.Background())
+		log.Printf("openclaw %s: connecting to %s as device %s", gc.Name, gc.URL, id.DeviceID()[:12])
+		out = append(out, g)
+	}
+	return out
 }

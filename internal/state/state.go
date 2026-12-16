@@ -52,6 +52,24 @@ type Manager struct {
 	hub *Hub
 
 	annotate func([]herdr.AgentInfo)
+
+	// sources add agents that are not herdr panes (an OpenClaw gateway's
+	// sessions); see AddSource.
+	sources []Source
+}
+
+// Source is a set of agents herdr does not know, such as an OpenClaw
+// gateway's sessions. Every refresh appends its Agents after herdr's; a
+// source calls Refresh when they change.
+type Source interface {
+	Agents() []herdr.AgentInfo
+}
+
+// AddSource adds a source of agents. Call before Run.
+func (m *Manager) AddSource(src Source) {
+	m.mu.Lock()
+	m.sources = append(m.sources, src)
+	m.mu.Unlock()
 }
 
 // SetAnnotate sets a function every refresh passes the agents to before they
@@ -271,9 +289,15 @@ func (m *Manager) refresh(ctx context.Context) error {
 	m.verifyBlocked(ctx, agents)
 	m.mu.Lock()
 	annotate := m.annotate
+	sources := m.sources
 	m.mu.Unlock()
 	if annotate != nil {
 		annotate(agents)
+	}
+	// Agents from other sources are not panes: no screen to read, so they
+	// skip the dialog checks above and carry their own status.
+	for _, src := range sources {
+		agents = append(agents, src.Agents()...)
 	}
 
 	m.mu.Lock()
@@ -284,7 +308,9 @@ func (m *Manager) refresh(ctx context.Context) error {
 	transitions := m.tracker.Observe(agents, time.Now())
 	for i := range agents {
 		since := m.tracker.Since(AgentKey(&agents[i]))
-		agents[i].LastActive = lastActive(&agents[i], since)
+		if agents[i].LastActive == nil { // a source may know better (an OpenClaw session's last turn)
+			agents[i].LastActive = lastActive(&agents[i], since)
+		}
 		agents[i].StatusSince = timeOrNil(since)
 	}
 	m.agents = agents

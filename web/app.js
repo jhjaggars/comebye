@@ -697,6 +697,11 @@ function baseName(p) {
 // (repo + branch) when the workspace is a linked checkout, else the repo
 // name or cwd basename.
 function repoLabel(a) {
+  // An OpenClaw session has no checkout: its gateway and its title.
+  if (a.agent === "openclaw") {
+    const gw = (a.state_labels && a.state_labels.openclaw_gateway) || "OpenClaw";
+    return { repo: gw + (a.terminal_title_stripped ? ": " + a.terminal_title_stripped : "") };
+  }
   if (a.worktree && a.worktree.repo) {
     if (a.worktree.linked && a.worktree.branch) {
       return { repo: a.worktree.repo, branch: a.worktree.branch };
@@ -716,6 +721,7 @@ function repoLabel(a) {
 // screen ("blocked: permission prompt (git push origin x)"); "" until read.
 function whyBlocked(a) {
   const b = a && a.agent_status === "blocked" && a.blocked_on;
+  if (!(b && b.label) && a && a.agent_status === "blocked" && a.agent === "openclaw" && a.status_note) return a.status_note;
   return b && b.label ? "blocked: " + b.label : "";
 }
 // noteOf: herdr said blocked but the screen shows no dialog and a running step.
@@ -2950,7 +2956,7 @@ function agentRow(a, worker) {
           ? `<br><span class="ago">${old ? frozenAt(activeMs(a)) : fmtAgo(activeMs(a))}</span>`
           : a.agent_status === "working" && sinceMs(a)
             ? `<br><span class="ago">${old ? frozenAt(sinceMs(a)) : "for " + fmtAgo(sinceMs(a))}</span>` : ""}</span>${
-      ledger.on === true ? `<button type="button" class="row-more" data-menu="${esc(id)}" aria-haspopup="menu" aria-label="${esc((marked ? "Keep " : "Mark ready to remove: ") + nm)}">&#8942;</button>` : ""}
+      ledger.on === true && a.agent !== "openclaw" ? `<button type="button" class="row-more" data-menu="${esc(id)}" aria-haspopup="menu" aria-label="${esc((marked ? "Keep " : "Mark ready to remove: ") + nm)}">&#8942;</button>` : ""}
     </div>`;
 }
 
@@ -6164,7 +6170,9 @@ function renderDetailMenu() {
   const off = ledger.on === false;
   syncMenuExtras();
   $("d-model").hidden = !can;
-  for (const id of ["d-mark", "d-role"]) { $(id).hidden = off; $(id).disabled = !lon; }
+  // An OpenClaw session is not a pane: nothing to remove, and it cannot coordinate.
+  const oc = agentById(state.selected)?.agent === "openclaw";
+  for (const id of ["d-mark", "d-role"]) { $(id).hidden = off || oc; $(id).disabled = !lon; }
   $("d-transcript").hidden = !lon;
   const st = $("d-mark-state");
   if (!lon) {
@@ -16435,6 +16443,11 @@ function answerCardHTML(a, d) {
     const label = (a.state_labels && a.state_labels.blocked) || "";
     html += `<div class="ans-hint">${label ? esc(label) + " — " : ""}the agent is waiting on a dialog this app doesn't recognize. Use the keys below; the screen shows the current highlight.</div>`;
   }
+  // An OpenClaw session has no keys to press: its answers go to the gateway.
+  if (usable && d.source === "openclaw") {
+    if (!d.answerable) html += '<div class="ans-hint">Answer this one in OpenClaw.</div>';
+    return html;
+  }
   // The key pad and snapshot: primary when nothing usable was recognized,
   // otherwise tucked under "More keys…".
   const open = !usable ? answer.loaded : (answer.moreOpen || !d.answerable);
@@ -16469,6 +16482,10 @@ function dialogHints(d) {
     h.set = pi
       ? `One of ${d.questions} questions: answering moves to the next one, then a review to submit.`
       : `One of ${d.questions} questions: tap an option here; use More keys… for anything else.`;
+  }
+  if (d.source === "openclaw") {
+    h.cancel = d.cancel_label || "Cancel";
+    return h;
   }
   switch (kind) {
     case "pi_gate":

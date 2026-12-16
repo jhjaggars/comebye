@@ -90,6 +90,10 @@ func (r *recordingIO) ReadPaneStyled(ctx context.Context, paneID, source string,
 
 // currentDialogCaptured is currentDialog plus the capture above.
 func (s *Server) currentDialogCaptured(ctx context.Context, agent herdr.AgentInfo, ask *transcript.Ask) (*dialog.Dialog, error) {
+	if g := s.openclawGateway(agent); g != nil {
+		d, _, err := openclawDialog(ctx, g, agent)
+		return d, err
+	}
 	if s.unrec == nil {
 		return currentDialog(ctx, s.client, agent, ask)
 	}

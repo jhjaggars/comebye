@@ -112,6 +112,7 @@ connecting several machines, and every setting.
   Code support, limitations
 - [Claude Code mods](docs/mods.md): `comebye mod install` adds a status band, instant `/todo` `/handoff` `/show` commands and warn-only guard notices
 - [Voice input](docs/speech-to-text.md): the mic buttons; `comebye stt fetch` installs the speech model on a host
+- [OpenClaw sessions as agents](docs/openclaw.md): a host shows an OpenClaw gateway's sessions as cards to read, prompt and answer
 - [Security model](docs/security.md) and [SECURITY.md](SECURITY.md) (reporting
   vulnerabilities)
 - [API](docs/api.md): the JSON API behind the app

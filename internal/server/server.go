@@ -28,6 +28,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/gpgunlock"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/openclaw"
 	"github.com/jhjaggars/comebye/internal/park"
 	"github.com/jhjaggars/comebye/internal/passkey"
 	"github.com/jhjaggars/comebye/internal/push"
@@ -59,6 +60,9 @@ type Config struct {
 	// GooseDir is where goose sessions are mirrored as files (default under
 	// the state directory); see internal/goose.
 	GooseDir string
+	// OpenClaw lists the OpenClaw gateways whose sessions this host shows
+	// as agents (internal/openclaw); their mirrors are under each one's Mirror.
+	OpenClaw []*openclaw.Gateway
 
 	// Version is the binary's release version (comebye -version); every
 	// API response carries it in X-Comebye-Version, so `comebye upgrade`
@@ -1075,6 +1079,10 @@ func (s *Server) handleOutput(w http.ResponseWriter, r *http.Request) {
 			lines = n
 		}
 	}
+	if a := s.resolveAgent(target); a != nil && a.Agent == openclaw.Kind {
+		s.openclawOutput(r.Context(), w, *a)
+		return
+	}
 	// Resolve the target (agent name or pane id) to a pane id via the cache.
 	paneID := s.resolvePane(target)
 	if paneID == "" {
@@ -1105,6 +1113,7 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request) {
 	}
 	s.syncOpencode(r.Context(), *agent, false)
 	s.syncGoose(r.Context(), *agent, false)
+	s.syncOpenclaw(r.Context(), *agent)
 	path, err := transcript.SessionPath(*agent, s.manager.Agents())
 	if err != nil {
 		writeJSONStatus(w, http.StatusNotFound, map[string]string{"code": "no_session", "message": err.Error()})
@@ -1278,6 +1287,16 @@ func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// forwarded from another host arrives at this handler), and for any
 	// target herdr knows, cached or not.
 	a := s.resolveAgent(target)
+	if a != nil {
+		if g := s.openclawGateway(*a); g != nil {
+			// An OpenClaw session: no screen to guard, no pane to type into.
+			if callerOf(r).agent() {
+				s.typed.record(originAgent, oneLine(s.by(r, ""), 100), a.ID, body.Text)
+			}
+			s.openclawPrompt(ctx, w, g, *a, body)
+			return
+		}
+	}
 	if a == nil {
 		if got, err := s.client.GetAgent(ctx, target); err == nil {
 			a = &got
@@ -1328,6 +1347,12 @@ func (s *Server) handleKeys(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
+	if a := s.resolveAgent(target); a != nil {
+		if g := s.openclawGateway(*a); g != nil {
+			s.openclawKeys(ctx, w, g, *a, body.Keys)
+			return
+		}
+	}
 	if err := s.client.SendKeys(ctx, target, body.Keys); err != nil {
 		writeError(w, err)
 		return

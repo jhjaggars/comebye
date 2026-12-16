@@ -80,8 +80,8 @@ func listFiles(src Source) []fileJob {
 		for _, p := range a {
 			jobs = append(jobs, fileJob{p, "pi", PiSessionID(filepath.Base(p)), false})
 		}
-	case "opencode", "goose":
-		// Mirrored OpenCode and goose sessions: Pi's file format, named <session id>.jsonl.
+	case "opencode", "goose", "openclaw":
+		// Mirrored OpenCode, goose and OpenClaw sessions: Pi's file format, named <session id>.jsonl.
 		a, _ := filepath.Glob(filepath.Join(src.Root, "*", "*.jsonl"))
 		for _, p := range a {
 			jobs = append(jobs, fileJob{p, src.Kind, strings.TrimSuffix(filepath.Base(p), ".jsonl"), false})
@@ -157,7 +157,7 @@ func readFile(path string, fs FileState) (*fileResult, error) {
 			var s *Sample
 			var meta lineMeta
 			var ok bool
-			if fs.Kind == "pi" || fs.Kind == "opencode" || fs.Kind == "goose" {
+			if fs.Kind == "pi" || fs.Kind == "opencode" || fs.Kind == "goose" || fs.Kind == "openclaw" {
 				s, meta, ok = ParsePi(line)
 			} else {
 				s, meta, ok = ParseClaude(line, fs.Sub)

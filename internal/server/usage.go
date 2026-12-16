@@ -312,7 +312,7 @@ func (s *Server) usageLabeler() func(host, home string, sess *usage.Session) usa
 
 func usageKindOf(agent string) string {
 	switch agent {
-	case "pi", "opencode", "goose":
+	case "pi", "opencode", "goose", "openclaw":
 		return agent
 	}
 	return "claude"

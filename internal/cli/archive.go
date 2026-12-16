@@ -913,7 +913,7 @@ func oneLine(s string, n int) string {
 }
 
 func shortID(kind, id string) string {
-	if kind == "pi" || kind == "opencode" || kind == "goose" {
+	if kind == "pi" || kind == "opencode" || kind == "goose" || kind == "openclaw" {
 		if _, after, ok := strings.Cut(id, "_"); ok {
 			id = after
 		}

@@ -88,6 +88,9 @@ while IFS= read -r f; do
     web/*) lint=true; smoke=true; visual=true; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit ;;
     main.go|announce.go|main_test.go) lint=true; smoke=true; merge_browser=true; merge_go=true; add_pkg . ;;
     # Push approvals (#3 slice 5b/5c): the card's script too.
+    # OpenClaw sessions as agents: the package, the hub's routes for them, the fake gateway, and their browser check.
+    internal/openclaw/*|internal/openclaw/openclawtest/*|internal/server/openclaw.go|internal/server/openclaw_test.go|tools/devserver/openclaw.go)
+      lint=true; add_script openclaw; merge_browser=true; merge_go=true; add_pkg ./internal/openclaw/...; add_pkg ./internal/server ;;
     internal/server/pushgate.go|internal/server/pushgate_test.go) lint=true; smoke=true; add_script pushcard; merge_browser=true; merge_go=true; add_pkg ./internal/server ;;
     internal/server/*|internal/herdr/*|internal/state/*)
       lint=true; smoke=true; merge_browser=true; merge_go=true; add_pkg "$(pkg_of "$f")" ;;

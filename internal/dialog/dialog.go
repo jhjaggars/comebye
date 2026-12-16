@@ -125,6 +125,10 @@ type Dialog struct {
 	Fingerprint string `json:"fingerprint"`
 }
 
+// Finish sets the fingerprint of a dialog built outside this package (an
+// OpenClaw approval) and returns it.
+func (d *Dialog) Finish() *Dialog { return d.finish() }
+
 func (d *Dialog) finish() *Dialog {
 	h := sha256.New()
 	w := func(s string) { h.Write([]byte(s)); h.Write([]byte{0}) }

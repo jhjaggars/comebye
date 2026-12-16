@@ -676,6 +676,37 @@ What the gates do not cover:
   `-auto-remove` (on by default: the hub removes a marked worker whose every
   check is clean) and `-peer-self-register` (opt-in).
 
+## OpenClaw gateways
+
+A host with an `openclaw.json` ([docs/openclaw.md](openclaw.md)) holds two
+credentials for each gateway it shows:
+
+- **The gateway's shared token**, read from a file that must be mode 0600.
+  comebye refuses a token file that its group or others can read. The token
+  is sent only to that gateway, in its `connect` request, and never logged.
+- **A device key** (Ed25519, `<state>/openclaw/device.key`, mode 0600, made
+  on first start). It signs each connect. A gateway on another machine
+  accepts it only after `openclaw devices approve` on the gateway host, and
+  `openclaw devices revoke` takes it back.
+
+comebye asks for the operator `read`, `write`, `approvals` and `questions`
+scopes, not `admin`. It can read sessions and their history, send prompts,
+stop runs, and answer approvals and questions. It cannot change the gateway's
+config, its agents or its devices. The gateway lets comebye stop and answer
+only runs it started and runs from chat channels, not runs started from
+another operator device.
+
+The app's routes for an OpenClaw card are the agent routes it already has
+(prompt, keys, dialog, answer, transcript), with the same roles. An agent can
+prompt an OpenClaw session the way it prompts another agent. Stopping a run
+(keys) and answering an approval or a question are for the user only, as for
+a pane.
+
+A session's conversation is mirrored into a file under the state directory,
+mode 0600, in Pi's format. The transcript archive encrypts it as it does
+other agents' sessions. The mirror only reads the gateway: comebye writes
+nothing into OpenClaw's own transcripts.
+
 ## Token usage
 
 Each host counts the tokens its agents spend by reading their session files
