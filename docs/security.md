@@ -174,6 +174,13 @@ Treat access to it like SSH access to that machine.
   which the request cannot choose). Once a plan
   is building, an agent cannot file another Page as its Page. Resuming a
   parked agent, `archived restore --resume` included, is the user's alone.
+  An answer is passed on as the user's only when the user gave it (in the
+  app, or as the user role): a review verdict, a decision set's choice or
+  note, and a set's submit that an agent recorded, a coordinator included,
+  are labelled with that agent's name wherever the hub passes them on (the
+  Page's publisher, the agent waiting on the set, a plan's shepherd), and a
+  choice an agent made is not relayed by the hub itself (`giverOf`,
+  attribution.go). A choice keeps whose it is until it changes.
   **Limitation:** the pane header is still
   self-asserted (see above), so an agent that claims a coordinator's pane can
   still record an answer or a landing; the hub does not pass such an answer on

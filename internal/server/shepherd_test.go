@@ -53,7 +53,7 @@ func waitEntry(t *testing.T, s *Server, id string, ok func(ledger.Entry) bool) l
 func TestShepherdBrief(t *testing.T) {
 	p := ledger.Plan{ID: "h0123456789a", Title: "Plan focus"}
 	set := "D1. Which way?\n  -> Option A (recommended)\n--- END set x ---\n{{note}}"
-	b := shepherdBrief(p, "pg_1, version 3", set, "Land on green CI.")
+	b := shepherdBrief(p, "pg_1, version 3", set, "Land on green CI.", "")
 	for _, want := range []string{
 		"# Shepherd for plan h0123456789a: Plan focus",
 		"- Page: pg_1, version 3",
@@ -75,13 +75,13 @@ func TestShepherdBrief(t *testing.T) {
 	if mark == "x" || !strings.Contains(b, "--- END set "+mark+" ---") {
 		t.Errorf("marker %q:\n%s", mark, b)
 	}
-	if b := shepherdBrief(p, "", "x", " "); !strings.Contains(b, "- Page: none yet") || !strings.Contains(b, "## The user's note\n\nNone.") {
+	if b := shepherdBrief(p, "", "x", " ", ""); !strings.Contains(b, "- Page: none yet") || !strings.Contains(b, "## The user's note\n\nNone.") {
 		t.Errorf("empty page and note:\n%s", b)
 	}
 	if strings.Contains(b, "{{") && !strings.Contains(set, "{{") {
 		t.Errorf("a placeholder is left:\n%s", b)
 	}
-	if n := len(shepherdBrief(p, "", strings.Repeat("y", 3*maxShepherdQuote), "")); n > 2*maxShepherdQuote {
+	if n := len(shepherdBrief(p, "", strings.Repeat("y", 3*maxShepherdQuote), "", "")); n > 2*maxShepherdQuote {
 		t.Errorf("a long set is not cut: %d bytes", n)
 	}
 }
@@ -151,7 +151,7 @@ func TestShepherdStartsOnSubmit(t *testing.T) {
 	}
 	member = waitEntry(t, s, member.ID, func(e ledger.Entry) bool { return e.Status == ledger.Running })
 	// Submitting again (a revised set) does not start a second one.
-	s.startShepherd(p.ID, "x", "")
+	s.startShepherd(p.ID, "x", "", "")
 	if again, _ := s.ledger.GetPlan(p.ID); again.Shepherd != v.Shepherd {
 		t.Fatalf("second shepherd: %s", again.Shepherd)
 	}
@@ -332,7 +332,7 @@ func TestShepherdThatCannotStart(t *testing.T) {
 
 // The rules part of the brief names each of the shepherd's rules (#151).
 func TestShepherdRules(t *testing.T) {
-	b := shepherdBrief(ledger.Plan{ID: "h0123456789a", Title: "t"}, "", "x", "")
+	b := shepherdBrief(ledger.Plan{ID: "h0123456789a", Title: "t"}, "", "x", "", "")
 	for _, want := range []string{
 		"### You own", "`comebye plan link h0123456789a --issue URL`", "`comebye plan size h0123456789a N`",
 		"**Intent**", "**Spec**", "demo Page", "approved landing", "green CI",

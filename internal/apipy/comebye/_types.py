@@ -1046,6 +1046,7 @@ class ReviewVerdict(Record):
         "note": ("note", "str"),
         "kind": ("kind", "str"),
         "by": ("by", "str"),
+        "agent": ("agent", "bool"),
         "at": ("at", "time"),
         "undo_until": ("undo_until", "time?"),
     }
@@ -1082,6 +1083,7 @@ class SetChoice(Record):
         "text": ("text", "str"),
         "confirmed": ("confirmed", "bool"),
         "carried": ("carried", "bool"),
+        "agent": ("agent", "bool"),
     }
 
 
@@ -1120,6 +1122,7 @@ class SetDraft(Record):
         "choices": ("choices", "{SetChoice}"),
         "facts": ("facts", "{bool}"),
         "note": ("note", "str"),
+        "note_agent": ("note_agent", "bool"),
         "updated_at": ("updated_at", "time"),
         "by": ("by", "str"),
     }
@@ -1162,6 +1165,7 @@ class SetResult(Record):
         "decisions": ("decisions", "{SetResultChoice}"),
         "facts": ("facts", "{str}"),
         "note": ("note", "str"),
+        "note_agent": ("note_agent", "bool"),
         "warnings": ("warnings", "[SetConflict]"),
     }
 
@@ -1175,6 +1179,7 @@ class SetResultChoice(Record):
         "text": ("text", "str"),
         "suggested": ("suggested", "bool"),
         "early": ("early", "bool"),
+        "agent": ("agent", "bool"),
     }
 
 

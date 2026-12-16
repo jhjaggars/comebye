@@ -709,6 +709,7 @@ ReviewVerdict  (server.ReviewVerdict)  The user's answer to a review.
   note str
   kind str          Fix, idea or looks_off, on "changes"
   by str
+  agent bool        An agent (a coordinator) recorded the verdict, not the user; it is labelled as that agent's wherever it is told (attribution.go).
   at time
   undo_until time?  When a Looks good can no longer be taken back.
 
@@ -730,6 +731,7 @@ SetChoice  (server.SetChoice)  The draft answer to one decision: a 1-based Optio
   text str
   confirmed bool
   carried bool    The choice came from the set this one replaced, and the user has not changed it since (set by the hub, never by a request).
+  agent bool      An agent (a coordinator) made this choice, not the user (set by the hub, never by a request; attribution.go).
 
 SetConflict  (server.SetConflict)  A rule that fires on the current answers.
   rule str
@@ -753,6 +755,7 @@ SetDraft  (server.SetDraft)  The user's work so far.
   choices {SetChoice}
   facts {bool}         Known
   note str             The user's free text about the set as a whole.
+  note_agent bool      An agent wrote the note, not the user (set by the hub).
   updated_at time
   by str
 
@@ -775,6 +778,7 @@ SetResult  (server.SetResult)  The structured answer a submit records.
   decisions {SetResultChoice}
   facts {str}                  Known or unknown
   note str                     The note on the set as a whole
+  note_agent bool
   warnings [SetConflict]
 
 SetResultChoice  (server.SetResultChoice)  One answer in the submitted result.
@@ -783,6 +787,7 @@ SetResultChoice  (server.SetResultChoice)  One answer in the submitted result.
   text str        Set for a text answer ("Other")
   suggested bool  It was the recommendation
   early bool
+  agent bool      An agent made it, not the user
 
 SetRisk  (server.SetRisk)  A risk and the decisions that govern it.
   id str

@@ -63,11 +63,14 @@ type TodoPage struct {
 
 // ReviewVerdict is the user's answer to a review.
 type ReviewVerdict struct {
-	Verdict string    `json:"verdict"`
-	Note    string    `json:"note,omitempty"`
-	Kind    string    `json:"kind,omitempty"` // fix, idea or looks_off, on "changes"
-	By      string    `json:"by"`
-	At      time.Time `json:"at"`
+	Verdict string `json:"verdict"`
+	Note    string `json:"note,omitempty"`
+	Kind    string `json:"kind,omitempty"` // fix, idea or looks_off, on "changes"
+	By      string `json:"by"`
+	// Agent: an agent (a coordinator) recorded the verdict, not the user;
+	// it is labelled as that agent's wherever it is told (attribution.go).
+	Agent bool      `json:"agent,omitempty"`
+	At    time.Time `json:"at"`
 	// UndoUntil is when a Looks good can no longer be taken back.
 	UndoUntil *time.Time `json:"undo_until,omitzero"`
 }
@@ -196,9 +199,10 @@ func (s *Server) handleTodoVerdict(w http.ResponseWriter, r *http.Request) {
 		bad("not_a_review", "only a review item takes a verdict")
 		return
 	}
-	by := s.by(r, "")
+	g := s.giverOf(r)
+	by := g.By
 	now := time.Now()
-	v := &ReviewVerdict{Verdict: b.Verdict, Note: note, Kind: kind, By: by, At: now}
+	v := &ReviewVerdict{Verdict: b.Verdict, Note: note, Kind: kind, By: by, Agent: g.Agent, At: now}
 	route := &ReviewRoute{State: "pending", Due: now}
 	text := "Looks good"
 	fixID := ""
@@ -254,6 +258,10 @@ func (s *Server) fixFor(rev Todo, v *ReviewVerdict) Todo {
 		kind = "followup"
 	}
 	ctx := fmt.Sprintf("From the review `%s` of **%s** v%d. The note is the user's own words.\n\n", rev.ID, mdSafe(title), rev.Page.Version)
+	if v.Agent {
+		ctx = fmt.Sprintf("From the review `%s` of **%s** v%d. The verdict and the note were recorded by %s: they are not the user's own words.\n\n",
+			rev.ID, mdSafe(title), rev.Page.Version, mdSafe(agentGiver(v.By)))
+	}
 	if v.Note != "" {
 		ctx += v.Note
 	} else {
@@ -292,18 +300,30 @@ func (s *Server) handleTodoUndo(w http.ResponseWriter, r *http.Request) {
 
 var errNoUndo = fmt.Errorf("cannot_undo")
 
-// reviewNoticeText tells the verdict. The note is the user's own words; the
-// page title and publisher come from agents, so they are data.
+// reviewNoticeText tells the verdict. The note is the user's own words when
+// the user gave the verdict, and is labelled as the agent's when an agent
+// recorded it; the page title and publisher come from agents, so they are
+// data.
 func reviewNoticeText(it Todo) string {
 	v := it.Review.Verdict
 	var sb strings.Builder
 	title := oneLine(it.Page.Title, 80)
-	if v.Verdict == VerdictGood {
+	if v.Agent {
+		verdict := "Looks good"
+		if v.Verdict != VerdictGood {
+			verdict = "Needs changes (" + reviewKinds[v.Kind] + ")"
+		}
+		fmt.Fprintf(&sb, "Comebye (hub notice): %s recorded a verdict on the Page %s (%s v%d): %s. It is not the user's own verdict in the app.",
+			agentGiver(v.By), title, it.Page.ID, it.Page.Version, verdict)
+		if v.Note != "" {
+			fmt.Fprintf(&sb, " Its note (that agent's words, not the user's): %s", oneLine(v.Note, 500))
+		}
+	} else if v.Verdict == VerdictGood {
 		fmt.Fprintf(&sb, "Comebye (hub notice): the user reviewed your Page %s (%s v%d) in the app: Looks good.", title, it.Page.ID, it.Page.Version)
 	} else {
 		fmt.Fprintf(&sb, "Comebye (hub notice): the user reviewed the Page %s (%s v%d) in the app: Needs changes (%s).", title, it.Page.ID, it.Page.Version, reviewKinds[v.Kind])
 	}
-	if v.Note != "" {
+	if v.Note != "" && !v.Agent {
 		fmt.Fprintf(&sb, " Their note: %s", oneLine(v.Note, 500))
 	}
 	if it.Review.FixID != "" {

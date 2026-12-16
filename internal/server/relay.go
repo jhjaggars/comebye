@@ -189,6 +189,11 @@ func (s *Server) relayGate(it Todo) string {
 		// An agent's word that it is a coordinator relaying the user is not
 		// the user's answer: it is the coordinator's to pass on by hand.
 		return "an agent recorded the answer, not the user"
+	case it.earlyPending() && agentChose(it.Set, it.Set.EarlyPending),
+		it.Answer != nil && it.Set != nil && (agentChose(it.Set, nil) || it.Set.Draft.NoteAgent):
+		// The relay says the choices are the user's own: one an agent made
+		// is the coordinator's to pass on, saying whose it is.
+		return "an agent recorded a choice, not the user"
 	}
 	for _, l := range it.Links {
 		if l.Handoff == "" || s.ledger == nil {
