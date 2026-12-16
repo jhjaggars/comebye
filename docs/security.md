@@ -51,25 +51,43 @@ Treat access to it like SSH access to that machine.
   A worker VM may run code you would not trust with the rest of your fleet, and
   its identity comes from WhoIs, so these limits hold even against a malicious
   worker. Agent routes refuse a tagged node unless they are opened to it
-  (403 `worker_forbidden`), so a new route starts closed. What is open:
+  (403 `worker_forbidden`), so a new route starts closed. The rule for the
+  routes that are open: **a tagged worker may reach only its own host's
+  entries.** One check (`reaches` in `taggedscope.go`) answers it for every
+  handler, and a test (`TestEveryRouteOpenToATaggedWorkerIsListed`) fails when
+  a route opens to a tagged node without being listed with its rule. What is
+  open:
   - **Its own bookkeeping:** `POST /api/report`, adding a to-do, `whoami`,
     `version`, the playbook, the agent and host lists (the slim view, never
-    `?full=1`) and the roles.
+    `?full=1`), the roles, a GPG or push approval for its own host (and
+    withdrawing its own), the passkey list (names, no secrets), and sending its
+    own last message to the To do list.
   - **Prompts,** direct or queued, only to a recorded coordinator on any host
     and to agents on its own host (403 `prompt_forbidden`). This is how a worker
     reaches its coordinator. Coordinators should treat these prompts as data.
   - **Reads limited to its own host.** `GET /api/ledger` gives other hosts'
-    entries in outline (no brief, report, mark or checks), plus the report of
-    any entry one of its host's entries waits on, and no plans. `GET /api/queue`
-    lists prompts to or from its host, and it can withdraw only those it queued.
-    `GET /api/todos` and `/api/todos/{id}` show items created on its host or
-    waiting on an agent there (others: 404). `GET /api/inspect` answers only for
-    its host's agents (403 `read_forbidden`).
+    entries in outline (no brief, report, mark, checks or plan), plus the report
+    of any entry one of its host's entries waits on, and no plans.
+    `GET /api/archived` lists only its host's archived sessions.
+    `GET /api/ledger/{id}/hubcheck` and `GET /api/inspect` answer only for its
+    host's entries and agents (403 `read_forbidden`), so the hub never runs
+    checks on another host for it. `GET /api/queue` lists prompts to or from its
+    host, and it can withdraw only those it queued. `GET /api/todos` and
+    `/api/todos/{id}` show items created on its host or waiting on an agent
+    there (others: 404). Settings: its own host's only.
+  - **Pages:** it publishes Pages, and sees and changes only its own host's. It
+    files a Page only on its own host's handoffs, and a to-do or review it adds
+    may name only a Page it sees.
   - **Everything else is refused:** other agents' output and transcripts on any
-    host, its own panes included; plans; handoffs, on any host
-    (they could start an agent elsewhere, and `--after` pastes other workers'
-    reports into the new prompt); landings; marks and sweeps; model switches;
-    closing to-dos. Keys, answers, images and removals remain the user's alone.
+    host, its own panes included; plans, in any form: it cannot attach a
+    decision set to a plan or file a Page on one (403 `worker_forbidden`), since
+    a plan's set holds it and its Page is what its workers build from; handoffs,
+    on any host (they could start an agent elsewhere, and `--after` pastes other
+    workers' reports into the new prompt); landings; marks and sweeps; model
+    switches; closing to-dos; the host's scratch cleanup. A coordinator role
+    recorded for a pane on a tagged node counts for nothing, since any process
+    there can name that pane. Keys, answers, images and removals remain the
+    user's alone.
 
   What this leaves open: a worker can still put text in front of a coordinator
   by prompt, in a to-do or in its report. Its brief and any report it waits on

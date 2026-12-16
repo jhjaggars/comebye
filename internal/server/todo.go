@@ -614,10 +614,11 @@ func (s *Server) todoOff(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-// callerIsCoordinator: the agent-role caller is a recorded coordinator.
+// callerIsCoordinator: the agent-role caller is a recorded coordinator. A
+// tagged worker never is: any process on that node could name the pane.
 func (s *Server) callerIsCoordinator(c caller) bool {
 	ref := c.agentRef()
-	if ref == "" {
+	if ref == "" || c.tagged {
 		return false
 	}
 	name := ""
@@ -826,6 +827,11 @@ func (s *Server) handleTodoAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	var page *TodoPage
 	if b.Page != nil {
+		if p, ok := s.pageOf(b.Page.ID); ok && !s.pageCaller(r).sees(p) {
+			// As if there were none: the answer would echo its title.
+			bad("bad_page", "no such Page "+b.Page.ID)
+			return
+		}
 		if page, err = s.pageFor(b.Page.ID, b.Page.Version); err != nil {
 			bad("bad_page", err.Error())
 			return
@@ -848,6 +854,10 @@ func (s *Server) handleTodoAdd(w http.ResponseWriter, r *http.Request) {
 		}
 		if set, err = cleanSet(b.Set); err != nil {
 			bad("bad_set", err.Error())
+			return
+		}
+		if set.Plan != "" && callerOf(r).tagged {
+			workerForbidden(w, "a tagged worker cannot attach a set to a plan; ask the coordinator")
 			return
 		}
 		if set.Plan != "" && s.ledger != nil {

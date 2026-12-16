@@ -161,6 +161,10 @@ func (s *Server) scratchStep(ctx context.Context) {
 
 // handleScratch prunes now: POST {dry_run}.
 func (s *Server) handleScratch(w http.ResponseWriter, r *http.Request) {
+	if callerOf(r).tagged {
+		workerForbidden(w, "") // this host's housekeeping, not a tagged worker's
+		return
+	}
 	var body struct {
 		DryRun bool `json:"dry_run"`
 	}

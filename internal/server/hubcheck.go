@@ -277,6 +277,10 @@ func (s *Server) handleHubCheck(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusNotFound, map[string]string{"code": "no_handoff", "message": "no such handoff"})
 		return
 	}
+	if !callerOf(r).reaches(e.Host) {
+		readForbidden(w)
+		return
+	}
 	if rs := s.readScopeOf(r); !rs.entry(e) { // scope: read like the entry's transcript
 		s.scopeRead(w, r, nil, s.entryProject(e))
 		return

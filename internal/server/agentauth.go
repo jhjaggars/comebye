@@ -222,7 +222,7 @@ func (s *Server) guard(a access, next http.HandlerFunc) http.HandlerFunc {
 				writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "agent_forbidden", "message": "agents cannot do this through Comebye; it is left to the user in the app"})
 				return
 			case a == agentOK && c.tagged:
-				writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "worker_forbidden", "message": "a tagged worker cannot do this; ask the coordinator"})
+				workerForbidden(w, "")
 				return
 			case (a == agentOK || a == workerOK) && s.cfg.Upstream != nil && !c.forwarded:
 				s.forwardToHub(w, r, c)

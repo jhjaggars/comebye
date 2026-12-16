@@ -29,6 +29,21 @@ import (
 // sameHost compares host names; an unknown host is nobody's.
 func sameHost(a, b string) bool { return a != "" && strings.EqualFold(a, b) }
 
+// reaches is the one rule for a tagged worker: it may reach only its own
+// host's work. Every handler a tagged worker gets past the guard on
+// (authWorker, authAgentLocal) asks this of the host of whatever the request
+// names; any other caller reaches every host's. A tagged worker never reaches
+// plans, which span hosts, or the hub's own housekeeping.
+// TestEveryRouteOpenToATaggedWorkerIsListed keeps the list of those routes.
+func (c caller) reaches(host string) bool { return !c.tagged || sameHost(host, c.host) }
+
+func workerForbidden(w http.ResponseWriter, msg string) {
+	if msg == "" {
+		msg = "a tagged worker cannot do this; ask the coordinator"
+	}
+	writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "worker_forbidden", "message": msg})
+}
+
 // hostOf is the host a per-agent route names: bare routes mean this one.
 func (s *Server) hostOf(r *http.Request) string {
 	if h := r.PathValue("host"); h != "" {
@@ -111,7 +126,7 @@ func taggedEntries(views []entryView, host string) []entryView {
 		outline := ledger.Entry{
 			ID: e.ID, Host: e.Host, RepoName: e.RepoName, Branch: e.Branch, Base: e.Base, Kind: e.Kind,
 			AgentID: e.AgentID, PaneID: e.PaneID, AgentName: e.AgentName, Status: e.Status,
-			CreatedAt: e.CreatedAt, FinishedAt: e.FinishedAt, RemovedAt: e.RemovedAt, After: e.After, PlanID: e.PlanID,
+			CreatedAt: e.CreatedAt, FinishedAt: e.FinishedAt, RemovedAt: e.RemovedAt, After: e.After,
 		}
 		ov := entryView{Entry: outline, Live: v.Live}
 		if after[e.ID] {

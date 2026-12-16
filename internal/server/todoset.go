@@ -482,6 +482,9 @@ func (s *Server) replaceSet(c caller, old Todo, it *Todo, explicitWait, hasPage 
 	case old.Set.Plan != "" && ts.Plan != old.Set.Plan:
 		return reqErr(http.StatusConflict, "plan_mismatch", "the new set names another plan than the set it replaces ("+old.Set.Plan+")")
 	}
+	if ts.Plan != "" && c.tagged {
+		return reqErr(http.StatusForbidden, "worker_forbidden", "a tagged worker cannot replace a set on a plan; ask the coordinator")
+	}
 	ts.Replaces = old.ID
 	od := old.Set.Draft
 	for _, d := range ts.Decisions {

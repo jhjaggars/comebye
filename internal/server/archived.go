@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -752,6 +753,14 @@ func (s *Server) handleArchived(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := s.archivedRows()
+	if c := callerOf(r); c.tagged {
+		v.Archived = slices.DeleteFunc(v.Archived, func(a archivedRow) bool { return !c.reaches(a.Host) })
+		v.Count, v.BuildFreed, v.WorktreeBytes = len(v.Archived), 0, 0
+		for _, a := range v.Archived {
+			v.BuildFreed += a.Archive.BuildFreed
+			v.WorktreeBytes += a.Archive.WorktreeBytes
+		}
+	}
 	if rs := s.readScopeOf(r); rs != nil { // scope: only what the caller may read
 		v.Archived = filterOf(rs, v.Archived, func(a archivedRow) bool { return rs.mine(a.AgentID) || rs.project(a.Project) })
 		v.Count, v.BuildFreed, v.WorktreeBytes = len(v.Archived), 0, 0

@@ -23,6 +23,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/web"
 )
 
@@ -799,6 +800,22 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 		bad("bad_handoff", "not a handoff id")
 		return
 	}
+	c := callerOf(r)
+	if plan := strings.TrimSpace(b.Plan); plan != "" && c.tagged {
+		workerForbidden(w, "a tagged worker cannot file a Page on a plan; ask the coordinator")
+		return
+	}
+	if in.Handoff != "" && c.tagged {
+		var e ledger.Entry
+		ok := s.ledger != nil
+		if ok {
+			e, ok = s.ledger.Get(in.Handoff)
+		}
+		if !ok || !c.reaches(e.Host) {
+			workerForbidden(w, "a tagged worker files a Page only on its own host's handoffs")
+			return
+		}
+	}
 	plan := strings.TrimSpace(b.Plan)
 	if plan != "" {
 		if !todoHandoffRE.MatchString(plan) || s.ledger == nil {
@@ -889,7 +906,7 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 	if s.pages.dir != "" {
 		s.pages.preview(p.ID, p.Version) // keep this version's preview now, so the gallery never waits for it
 	}
-	if c := callerOf(r); plan != "" || in.Handoff != "" || c.agent() {
+	if !c.tagged && (plan != "" || in.Handoff != "" || c.agent()) { // a tagged worker never reaches plans
 		agent := ""
 		if c.agent() {
 			agent = c.agentRef()
@@ -907,6 +924,14 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusCreated
 	}
 	writeJSONStatus(w, status, m)
+}
+
+// pageOf is the stored Page with this id, if pages are on.
+func (s *Server) pageOf(id string) (Page, bool) {
+	if s.pages == nil {
+		return Page{}, false
+	}
+	return s.pages.get(id)
 }
 
 // sees: the user and ordinary agents see every page's metadata; a tagged
