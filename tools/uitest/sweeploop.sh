@@ -13,7 +13,9 @@
 #   process to stop carried onto its row, no To do).
 # The hub runs with -test-mode, so its loop ticks every second and a mark counts after 3 s. Then
 # sweeploop.mjs checks what was removed and deleted, that no To do is filed, the board line and the
-# removals review, and takes the screenshots at 390 and 1280 px.
+# removals review, and takes the screenshots at 390 and 1280 px. A second run (-auto-remove on,
+# "Clean up automatically" off) checks that one switch governs automatic removal: a live SAFE session
+# and a record whose host left stay for 30 ticks, and go once the setting is turned on.
 #
 #   tools/uitest/sweeploop.sh [OUT_DIR]      (needs go, node, git, google-chrome)
 set -Eeuo pipefail
@@ -119,5 +121,47 @@ COMEBYE_DEV_WEB_DIR="$root/web" setsid "$d/comebye" serve -sock "$d/h.sock" -add
 for _ in $(seq 100); do curl -sf "http://127.0.0.1:$port/api/agents" >/dev/null && break; sleep 0.1; done
 rc=0
 node "$here/sweeploop.mjs" "http://127.0.0.1:$port" "$out" "$d" "$(cat "$d/b1")" || rc=$?
-[ $rc = 0 ] || { echo "--- hub log"; tail -30 "$d/comebye.log"; }
-exit $rc
+[ $rc = 0 ] || { echo "--- hub log"; tail -30 "$d/comebye.log"; exit $rc; }
+
+# --- second run: one switch governs automatic removal ---
+# -auto-remove on and "Clean up automatically" off: a live SAFE session whose work is in main and a
+# record whose host left the fleet both stay for 30 ticks. Turned on through PUT /api/settings, both go.
+for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; pids=(); sleep 0.5
+git -C "$d/proj" worktree add -q -b safe-one "$wt/safe-one" main
+echo safe >"$wt/safe-one/safe.txt"; git -C "$wt/safe-one" add .; git -C "$wt/safe-one" commit -q -m safe; git -C "$wt/safe-one" push -q origin safe-one
+git -C "$d/proj" merge -q --no-edit safe-one; git -C "$d/proj" push -q origin main; git -C "$d/proj" fetch -q origin
+state2="$d/state2"; mkdir -p "$state2"
+node - "$state2" "$d/proj" "$wt/safe-one" <<'JS'
+const [state, repo, wt] = process.argv.slice(2);
+const fs = require("fs");
+const ago = (m) => new Date(Date.now() - m * 60e3).toISOString();
+const entry = (id, host, pane, name, worktree, mark) => ({ id, host, repo, repo_name: "proj", branch: name, base: "main", kind: "claude",
+  agent_name: name, agent_id: host + "/" + pane, pane_id: pane, workspace_id: pane.split(":")[0], worktree, brief: "fixture",
+  status: "ready_to_remove", saw_working: true, created_at: ago(300), finished_at: ago(200), final_report: "Done: " + name,
+  report_source: "explicit", mark: { agent_id: host + "/" + pane, host, name, at: ago(5), ...mark } });
+fs.writeFileSync(state + "/ledger.json", JSON.stringify({ version: 1, marks: [], entries: [
+  entry("h00000000101", "devbox", "fx7:p1", "safe-one", wt, { by: "coordinator", reason: "landed, CI green",
+    ask: { state: "safe", reason: "nothing left", at: ago(1), asked_at: ago(2) } }),
+  entry("h00000000102", "oldbox", "w9:p1", "ghost", "/gone/ghost", { by: "hub", reason: "Sweep: host oldbox is not in this hub's fleet any more" }),
+] }));
+fs.writeFileSync(state + "/settings.json", JSON.stringify({ rev: 1, sweep_loop: { enabled: false, every_minutes: 15 } }));
+JS
+port="$(free_port)"
+setsid "$d/fake-herdr" -sock "$d/h2.sock" -dir "$d/tx2" >"$d/herdr2.log" 2>&1 & pids+=("$!")
+for _ in $(seq 100); do [ -S "$d/h2.sock" ] && break; sleep 0.1; done
+setsid "$d/comebye" serve -sock "$d/h2.sock" -addr "127.0.0.1:$port" -insecure-no-auth -test-mode -push=false \
+  -state-dir "$state2" -host-name devbox -auto-remove=true -launch-root "$d" -worktree-root "$d/worktrees" >"$d/comebye2.log" 2>&1 & pids+=("$!")
+for _ in $(seq 100); do curl -sf "http://127.0.0.1:$port/api/agents" >/dev/null && break; sleep 0.1; done
+statuses() { node -e 'const l=require(process.argv[1]); console.log(["h00000000101","h00000000102"].map(i=>l.entries.find(e=>e.id===i).status).join(" "))' "$state2/ledger.json"; }
+fail2() { echo "FAIL (switch): $*"; tail -30 "$d/comebye2.log"; exit 1; }
+for i in $(seq 30); do
+  sleep 1
+  [ "$(statuses)" = "ready_to_remove ready_to_remove" ] || fail2 "removed with Clean up automatically off at tick $i: $(statuses)"
+done
+echo "ok: 30 ticks with Clean up automatically off, nothing removed"
+curl -sf -X PUT "http://127.0.0.1:$port/api/settings" -H 'Content-Type: application/json' \
+  -d '{"sweep_loop":{"enabled":true,"every_minutes":15}}' >/dev/null || fail2 "PUT /api/settings"
+for _ in $(seq 60); do [ "$(statuses)" = "removed removed" ] && break; sleep 1; done
+[ "$(statuses)" = "removed removed" ] || fail2 "not removed with the setting on: $(statuses)"
+grep -q 'worker.auto_remove .*ghost' "$d/comebye2.log" || fail2 "the gone-host record was not cleared by the automatic removal"
+echo "ok: turned on through PUT /api/settings, both removed"
