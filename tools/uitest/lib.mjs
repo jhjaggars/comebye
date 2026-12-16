@@ -100,15 +100,16 @@ export async function launch({ width = 390, height = 844, dark, bypassCSP = true
   return { browser, ctx, page };
 }
 
-// A plain screenshot of the window leaves the page alone. Playwright's page.screenshot() always sends a clip, and Chrome
-// takes a clipped shot under device emulation (a phone's 2x) by swapping the emulation for the shot and back. That
-// re-sends every out-of-process frame (a Page's sandboxed frame) its size and scale, and until the frame draws again
-// Chrome routes input over it with the old data: a tap or click right after a shot went to the app behind the Page
-// (lost 5 to 22 of 40 touches in a scratch repro, none without the shot), and on CI a frame was left laid out at half
-// the window (starters.mjs: "scrolls sideways: 280 > 195" on every Page opened after the first shot). So a shot with
-// no clip, no full page and nothing hidden is taken as Chrome draws the window, unclipped, with no emulation swap:
-// the same picture at the device's scale. Any other shot (a clip, fullPage, a mask, CSS scale, jpeg) is Playwright's.
-// Patched once on the Page class, so pages of contexts a script makes itself are covered too.
+// A plain screenshot of the window leaves the page alone. Playwright's page.screenshot() asks Chrome for the window at
+// the device's scale (a clip at scale 2 on a phone), and Chrome draws that by swapping the device emulation for the shot
+// and back. That re-sends every out-of-process frame (a Page's sandboxed frame) its size and scale, and until the frame
+// draws again Chrome routes input over it with the old data: a tap or click right after a shot went to the app behind
+// the Page (5 to 22 of 40 touches lost in a scratch repro; none with no shot, an unclipped shot or a clip at scale 1),
+// and on CI a frame was left laid out at half the window (starters.mjs: "scrolls sideways: 280 > 195" on every Page
+// opened after the first shot). So a shot with no clip, no full page, nothing hidden and animations left running is
+// Chrome's picture of the window as drawn, unclipped: 1x (390x844 on a phone), no swap. Any other shot (a clip,
+// fullPage, a mask, animations: "disabled", CSS scale, jpeg) is Playwright's, as before; the pixel checks use those.
+// Patched once on the Page class, so the pages of contexts a script makes itself are covered too.
 let shotsPatched = false;
 function plainScreenshots(page) {
   if (shotsPatched) return;
@@ -116,7 +117,7 @@ function plainScreenshots(page) {
   const proto = Object.getPrototypeOf(page), pw = proto.screenshot, sessions = new WeakMap();
   proto.screenshot = async function (opts = {}) {
     const type = opts.type || (opts.path && /\.jpe?g$/i.test(opts.path) ? "jpeg" : "png");
-    if (opts.clip || opts.fullPage || opts.mask?.length || opts.omitBackground || opts.style || opts.scale === "css" || type !== "png") return pw.call(this, opts);
+    if (opts.clip || opts.fullPage || opts.mask?.length || opts.omitBackground || opts.style || opts.animations === "disabled" || opts.scale === "css" || type !== "png") return pw.call(this, opts);
     let s = sessions.get(this);
     if (!s) { s = this.context().newCDPSession(this); sessions.set(this, s); }
     const ms = opts.timeout ?? 30000;
