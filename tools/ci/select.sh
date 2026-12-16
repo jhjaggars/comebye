@@ -45,7 +45,7 @@ while IFS= read -r f; do
     # Files that Go tests of OTHER packages read straight from disk (os.ReadFile("../../...")): they are not
     # imports, so the importer walk below cannot see them. tools/ci/reads_test.go finds every such read and fails
     # when the rule for the file does not run the reading package (or, for internal/cli, the docs job).
-    docs/lifecycle.md) lint=true; merge_go=true; add_pkg ./internal/cli; add_pkg ./internal/server ;;
+    docs/lifecycle.md) lint=true; merge_go=true; add_pkg ./internal/cli; add_pkg ./internal/server; add_pkg ./internal/ledger ;;
     internal/playbook/*) lint=true; merge_go=true; add_pkg ./internal/playbook; add_pkg ./internal/server ;;
     internal/dialog/*) lint=true; merge_go=true; add_pkg ./internal/dialog; add_pkg ./internal/state; add_pkg ./internal/server ;;
     web/test/unlockinterop.mjs) lint=true; merge_browser=true; merge_go=true; add_script markdown; add_pkg ./internal/gpgunlock ;;
