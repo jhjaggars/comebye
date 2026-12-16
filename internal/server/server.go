@@ -349,7 +349,12 @@ type Server struct {
 	// releasing counts the releaseQueued passes started by queueing a step,
 	// so tests can wait for them before asserting or cleaning up.
 	releasing sync.WaitGroup
-	latest    func(ctx context.Context, host, pane string) *transcript.Latest
+	// shepherdMu holds a plan's shepherd handoff from acting until the plan
+	// names it: startShepherd queues the handoff and records it on the plan
+	// under it, and shepherdStarted and shepherdFailed take it before they
+	// look the plan up (shepherd.go).
+	shepherdMu sync.Mutex
+	latest     func(ctx context.Context, host, pane string) *transcript.Latest
 	// input replaces inputOf in tests; unmark is the auto-unmark's state
 	// (unmark.go).
 	input  func(ctx context.Context, a herdr.AgentInfo) *transcript.Input

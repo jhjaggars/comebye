@@ -159,6 +159,14 @@ func (s *Server) startShepherd(planID, result, note, notUser string) {
 	if s.ledger == nil {
 		return
 	}
+	// The handoff can start (or fail) as soon as it is queued, from a release
+	// pass on another goroutine, before the plan names it here: then
+	// shepherdStarted and shepherdFailed would find no plan, the notices
+	// would never go and a failed shepherd would stay the plan's owner. They
+	// wait on this lock, so they act only once the plan names the entry. It
+	// also makes the check below and the record one step for two submits.
+	s.shepherdMu.Lock()
+	defer s.shepherdMu.Unlock()
 	p, ok := s.ledger.GetPlan(planID)
 	if !ok || p.Shepherd != "" || p.Outcome != "" || p.Planner == "" {
 		return
@@ -198,6 +206,8 @@ func (s *Server) shepherdStarted(e ledger.Entry) {
 	if e.Status != ledger.Running || e.AgentID == "" {
 		return
 	}
+	s.shepherdMu.Lock() // until startShepherd has named it on its plan
+	s.shepherdMu.Unlock()
 	var p ledger.Plan
 	found := false
 	for _, q := range s.ledger.Plans() {
@@ -229,6 +239,8 @@ func (s *Server) shepherdFailed(e ledger.Entry) {
 	if e.Status != ledger.Failed {
 		return
 	}
+	s.shepherdMu.Lock() // until startShepherd has named it on its plan
+	s.shepherdMu.Unlock()
 	for _, p := range s.ledger.Plans() {
 		if p.Shepherd != e.ID {
 			continue
