@@ -103,6 +103,14 @@ expect "the keyboard layer" "$o" scripts "toolkeys coordnav shell planfocus"
 o="$(sel web/unlockcrypto.js)"
 expect "the unlock crypto" "$o" scripts "gpgunlock passkeys shell"
 case " $(key "$o" go) " in *" ./internal/gpgunlock "*) ok "the unlock crypto: go names ./internal/gpgunlock" ;; *) bad "the unlock crypto: go is '$(key "$o" go)'" ;; esac
+# GPG unlock's hub and CLI sides run the browser check that drives them (main once broke gpgunlock from these with
+# only the generic rules selected, so pre-submit never ran it).
+for f in internal/server/gpg.go internal/server/gpgwatch.go internal/server/deploygate.go internal/server/passkeys.go internal/cli/gpg.go internal/cli/passkeys.go; do
+  o="$(sel "$f")"
+  case " $(key "$o" scripts) " in *" gpgunlock "*) ok "$f: scripts name gpgunlock" ;; *) bad "$f: scripts are '$(key "$o" scripts)', want gpgunlock among them" ;; esac
+done
+expect "the passkey routes" "$(sel internal/server/passkeys.go)" scripts "gpgunlock passkeys"
+expect "comebye gpg" "$(sel internal/cli/gpg.go)" scripts "pagesjourney starters gpgunlock"
 # Every file in web/ hits a rule of its own, not only the generic web/* one (smoke and the visual pass, nothing
 # aimed): a new web file fails here until select.sh maps it to the scripts that exercise it.
 generic="$(sel web/no-such-file.zz)"; before=$fails

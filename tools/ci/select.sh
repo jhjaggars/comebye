@@ -103,6 +103,16 @@ while IFS= read -r f; do
     # OpenClaw sessions as agents: the package, the hub's routes for them, the fake gateway, and their browser check.
     internal/openclaw/*|internal/openclaw/openclawtest/*|internal/server/openclaw.go|internal/server/openclaw_test.go|tools/devserver/openclaw.go)
       lint=true; add_script openclaw; merge_browser=true; merge_go=true; add_pkg ./internal/openclaw/...; add_pkg ./internal/server ;;
+    # GPG unlock: the hub's routes and watch, the user-only gate in front of lock, reset and remove-passkey
+    # (deploygate.go's permit), the passkeys they unlock with, and the CLI's comebye gpg and comebye passkeys. The
+    # browser check that drives them end to end is gpgunlock (passkeys for the passkey routes); the generic
+    # internal/server and internal/cli rules below would not run it.
+    internal/server/gpg.go|internal/server/gpgwatch.go|internal/server/deploygate.go)
+      lint=true; smoke=true; add_script gpgunlock; merge_browser=true; merge_go=true; add_pkg ./internal/server ;;
+    internal/server/passkeys.go)
+      lint=true; smoke=true; add_script gpgunlock; add_script passkeys; merge_browser=true; merge_go=true; add_pkg ./internal/server ;;
+    internal/cli/gpg.go|internal/cli/passkeys.go)
+      lint=true; add_script pagesjourney; add_script starters; add_script gpgunlock; merge_browser=true; merge_go=true; add_pkg ./internal/cli ;;
     internal/server/pushgate.go|internal/server/pushgate_test.go) lint=true; smoke=true; add_script pushcard; merge_browser=true; merge_go=true; add_pkg ./internal/server ;;
     internal/server/*|internal/herdr/*|internal/state/*)
       lint=true; smoke=true; merge_browser=true; merge_go=true; add_pkg "$(pkg_of "$f")" ;;
