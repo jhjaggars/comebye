@@ -3269,6 +3269,8 @@ function ledgerChip(a) {
 }
 
 function projectOf(a) {
+  // An OpenClaw gateway's sessions group under the gateway, not one group per session title.
+  if (a.agent === "openclaw") return (a.state_labels && a.state_labels.openclaw_gateway) || "OpenClaw";
   return repoLabel(a).repo || "";
 }
 
@@ -14953,9 +14955,10 @@ async function retryTranscript() {
   try {
     const t = await api(`${pathFor(pane)}/transcript?limit=100`);
     if (state.selected !== pane || state.chat !== chat || !chat.terminal || !chat.auto) return;
-    // A session exists now: back to the chat view.
+    // A session exists now: back to the chat view, without the key strip the raw screen may have shown.
     chat.terminal = false;
     chat.auto = false;
+    setAutoKeys(false);
     if (outputAbort) outputAbort.abort();
     outputAbort = null;
     outputBusy = false;
@@ -16217,6 +16220,7 @@ function resetTerminalView() {
   $("chat").style.display = "";
   $("btn-terminal").hidden = true;
   $("d-mx-term").hidden = true;
+  setAutoKeys(false); // the strip was for the previous agent's screen
 }
 
 async function refreshOutput(force) {
@@ -17115,6 +17119,8 @@ function screenWantsKeys(text) {
 }
 function setAutoKeys(on) {
   const pad = $("keypad");
+  // An OpenClaw session has no screen: its approvals and questions are the answer card.
+  if (agentById(state.selected)?.agent === "openclaw") on = false;
   if (pad.dataset.manual) return; // the user opened the full pad themselves
   if (on) toggleKeypad(true), delete pad.dataset.manual, pad.classList.add("auto");
   else if (pad.classList.contains("auto")) { pad.hidden = true; pad.classList.remove("auto"); }

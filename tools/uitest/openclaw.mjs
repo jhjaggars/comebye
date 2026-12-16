@@ -43,6 +43,10 @@ for (const width of [390, 1280]) {
     const sub = await row("lab-main").locator(".sub").innerText();
     if (!/lab: main/.test(sub) || !/openclaw/.test(sub)) throw new Error("card line: " + sub);
     if (await row("lab-main").locator(".row-more").count()) throw new Error("an OpenClaw card has the row menu (Mark ready to remove)");
+    // Grouped by project, a gateway's sessions are one group named for the gateway.
+    const groups = await page.evaluate(() => [...document.querySelectorAll(".agent")].filter((r) => /^lab-main/.test(r.querySelector(".name")?.textContent || ""))
+      .map((r) => r.closest("section.proj")?.dataset.key || ""));
+    if (groups.length !== 2 || groups.some((g) => g !== "g:lab")) throw new Error("the gateway's sessions are not one group g:lab: " + JSON.stringify(groups));
     await noScroll();
   });
 
@@ -76,6 +80,7 @@ for (const width of [390, 1280]) {
     if (!/Command approval/.test(t) || !/Allow once/.test(t) || !/Deny/.test(t)) throw new Error("card: " + t);
     if (/More keys/.test(t)) throw new Error("the card offers the key pad");
     if (await card.locator(".opt.cancel").count()) throw new Error("a separate cancel button next to Deny");
+    if (await page.locator("#keypad").isVisible()) throw new Error("a key strip shows under the card: a session has no keys");
     await until("the blocked line", async () => (await page.evaluate(() => document.body.innerText)).includes(`approval (${cmd})`));
     await settled(page);
     await page.screenshot({ path: `${out}/openclaw-approval-${width}-${scheme}.png` });
