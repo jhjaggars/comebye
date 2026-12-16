@@ -257,15 +257,21 @@ func TestChangedWritesEmitKind(t *testing.T) {
 }
 
 // TestChangedDebouncesBursts: twenty writes in a row are one event at once
-// and one at the end, not twenty.
+// and one at the end, not twenty. The debounce promises at most one event a
+// window, so a burst that outlasts the window (each write is a synced file,
+// slow on a loaded runner's disk) may add one trailing event per window it
+// spans: the bound follows the burst's real length, which is short in a
+// normal run and then is exactly "1 or 2".
 func TestChangedDebouncesBursts(t *testing.T) {
 	s := newServer(t, Config{ReadLines: 100, HostName: "kube", StateDir: t.TempDir()}, nil, nil)
 	rec := recordChanged(t, s)
+	start := time.Now()
 	for i := 0; i < 20; i++ {
 		if _, _, err := s.todos.add(Todo{Question: "q" + string(rune('a'+i)) + "?", Kind: "followup", CreatedBy: "kube/w1:p1"}); err != nil {
 			t.Fatal(err)
 		}
 	}
+	burst := time.Since(start)
 	n := 0
 	timeout := time.After(time.Second)
 loop:
@@ -279,8 +285,9 @@ loop:
 			break loop
 		}
 	}
-	if n < 1 || n > 2 {
-		t.Fatalf("20 to-do writes in a burst sent %d changed{todos}, want 1 or 2", n)
+	most := 2 + int(burst/state.ChangedDebounce)
+	if n < 1 || n > most {
+		t.Fatalf("20 to-do writes in a %v burst sent %d changed{todos}, want 1 to %d", burst.Round(time.Millisecond), n, most)
 	}
 }
 
