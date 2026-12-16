@@ -166,3 +166,54 @@ func TestBlockedEventWaitsForTheScreenCheck(t *testing.T) {
 		t.Fatalf("a blocked event flipped the cached status to %v before the check", st)
 	}
 }
+
+// A Claude on its login or first-run screens never took any work: herdr may
+// call it idle, done or unknown (2026-12-16: four workers on a VM that was
+// never signed in were marked finished). The screen makes it blocked, with
+// Setup saying on what and a note the card shows; once the screen is gone it
+// reads as herdr says.
+func TestAgentOnSetupScreenIsBlocked(t *testing.T) {
+	read := func(name string) string {
+		b, err := os.ReadFile("../dialog/testdata/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	fh, client := startFakeHerdr(t)
+	fh.screens = map[string]string{
+		"wS:p1": read("claude_setup_login.txt"),
+		"wS:p2": read("claude_setup_security.txt"),
+		"wS:p3": read("claude_setup_paste_code.txt"),
+		"wS:p4": read("claude_setup_theme.txt"),
+	}
+	fh.set(
+		herdr.AgentInfo{Name: "login", Agent: "claude", PaneID: "wS:p1", Status: herdr.StatusIdle},
+		herdr.AgentInfo{Name: "notes", Agent: "claude", PaneID: "wS:p2", Status: herdr.StatusDone},
+		herdr.AgentInfo{Name: "code", Agent: "claude", PaneID: "wS:p3", Status: herdr.StatusUnknown},
+		herdr.AgentInfo{Name: "theme", Agent: "claude", PaneID: "wS:p4", Status: herdr.StatusBlocked},
+	)
+	m := New(client, nil)
+	m.SetHost("h")
+	if err := m.refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"login": "sign_in", "notes": "first_run", "code": "sign_in", "theme": "first_run"}
+	for _, a := range m.Agents() {
+		if a.Status != herdr.StatusBlocked || a.Setup != want[a.Name] || !strings.Contains(a.StatusNote, "Claude shows its") {
+			t.Errorf("%s: %v setup=%q note=%q, want blocked on %s", a.Name, a.Status, a.Setup, a.StatusNote, want[a.Name])
+		}
+	}
+	fh.mu.Lock()
+	fh.screens = nil
+	fh.screen = claudeIdleAfterList
+	fh.mu.Unlock()
+	if err := m.refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range m.Agents() {
+		if a.Setup != "" || (a.Name != "theme" && a.Status == herdr.StatusBlocked) {
+			t.Errorf("signed in, at its prompt: %s is %v setup=%q", a.Name, a.Status, a.Setup)
+		}
+	}
+}

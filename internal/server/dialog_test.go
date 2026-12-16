@@ -493,3 +493,22 @@ func TestAnswerOpencodePermission(t *testing.T) {
 		t.Fatalf("changed: %d %v", status, body)
 	}
 }
+
+// Claude's login and first-run screens take no prompt, even "forced" (Send
+// anyway) and with herdr calling the agent idle: the brief would be lost in
+// them, or answer them.
+func TestPromptGuardRefusesSetupScreens(t *testing.T) {
+	for _, f := range []string{"claude_setup_login.txt", "claude_setup_paste_code.txt", "claude_setup_theme.txt", "claude_setup_api_key.txt", "claude_setup_security.txt"} {
+		b, err := os.ReadFile("../dialog/testdata/" + f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		agent := herdr.AgentInfo{PaneID: "w:p1", Agent: "claude", Status: herdr.StatusIdle}
+		for _, force := range []bool{false, true} {
+			io := &fakeIO{screens: []string{string(b)}}
+			if err := promptGuardOpts(context.Background(), io, agent, nil, force); err != errDialogOpen {
+				t.Errorf("%s (force %v): err = %v, want dialog_open", f, force, err)
+			}
+		}
+	}
+}

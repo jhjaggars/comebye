@@ -326,7 +326,8 @@ func (m *Manager) refresh(ctx context.Context) error {
 }
 
 // surfaceDialogs marks an idle agent as blocked when its screen shows a
-// dialog. herdr classifies agents by its own screen rules and reports a
+// dialog, or a setup screen (dialog.DetectSetup: a login, first-run or trust
+// screen, which marks it Setup and says which in StatusNote). herdr classifies agents by its own screen rules and reports a
 // dialog it does not know as idle: Pi's startup prompt ("Trust project
 // folder?"), Claude Code's safeguard stop ("Session paused", when its
 // footer or layout changes), any new prompt. The list, the notifications,
@@ -342,7 +343,9 @@ func (m *Manager) surfaceDialogs(ctx context.Context, agents []herdr.AgentInfo) 
 	sem := make(chan struct{}, 4)
 	for i := range agents {
 		a := &agents[i]
-		if (a.Status != herdr.StatusIdle && a.Status != herdr.StatusDone) || a.PaneID == "" || a.Agent == "" {
+		// An agent herdr does not know the state of yet ("unknown": a Claude
+		// that never reached its prompt) is read too, for its setup screens.
+		if (a.Status != herdr.StatusIdle && a.Status != herdr.StatusDone && a.Status != herdr.StatusUnknown) || a.PaneID == "" || a.Agent == "" {
 			continue
 		}
 		wg.Add(1)
@@ -354,6 +357,15 @@ func (m *Manager) surfaceDialogs(ctx context.Context, agents []herdr.AgentInfo) 
 			defer cancel()
 			read, err := m.client.ReadPane(rctx, a.PaneID, "visible", 0)
 			if err != nil {
+				return
+			}
+			// A login, first-run or trust screen first: the agent never took
+			// any work, and the note says what it waits for.
+			if su := dialog.DetectSetup(read.Text, a.Agent); su != nil {
+				a.Status, a.StatusNote, a.Setup = herdr.StatusBlocked, su.Note(), su.Kind
+				return
+			}
+			if a.Status == herdr.StatusUnknown {
 				return
 			}
 			if d := dialog.Detect(read.Text, a.Agent); d != nil && d.Kind != dialog.KindConfirm {
@@ -383,7 +395,7 @@ func (m *Manager) verifyBlocked(ctx context.Context, agents []herdr.AgentInfo) {
 	sem := make(chan struct{}, 4)
 	for i := range agents {
 		a := &agents[i]
-		if a.Status != herdr.StatusBlocked || a.PaneID == "" {
+		if a.Status != herdr.StatusBlocked || a.PaneID == "" || a.Setup != "" {
 			continue
 		}
 		wg.Add(1)
@@ -394,7 +406,14 @@ func (m *Manager) verifyBlocked(ctx context.Context, agents []herdr.AgentInfo) {
 			rctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 			defer cancel()
 			read, err := m.client.ReadPane(rctx, a.PaneID, "visible", 0)
-			if err != nil || dialog.Detect(read.Text, a.Agent) != nil {
+			if err != nil {
+				return
+			}
+			if su := dialog.DetectSetup(read.Text, a.Agent); su != nil {
+				a.StatusNote, a.Setup = su.Note(), su.Kind // blocked, and on what
+				return
+			}
+			if dialog.Detect(read.Text, a.Agent) != nil {
 				return
 			}
 			act := dialog.DetectActivity(read.Text, a.Agent)

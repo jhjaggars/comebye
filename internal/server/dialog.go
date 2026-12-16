@@ -169,6 +169,12 @@ func promptGuardOpts(ctx context.Context, io paneIO, agent herdr.AgentInfo, ask 
 	if err != nil {
 		return err
 	}
+	// A login, first-run or trust screen (an agent that is not signed in, or
+	// never ran on this host) takes no prompt: typed text is lost in it, or
+	// answers it. It is a dialog even when the parser sees no rows in it.
+	if dialog.DetectSetup(read.Text, agent.Agent) != nil {
+		return errDialogOpen
+	}
 	d := dialog.Resolve(read.Text, agent.Agent, ask)
 	if d != nil && d.Kind != dialog.KindAsk {
 		return errDialogOpen

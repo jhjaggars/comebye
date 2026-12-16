@@ -190,6 +190,12 @@ type AgentInfo struct {
 	// agent's spinner is running, so it is working ("running a long
 	// command"). Empty otherwise.
 	StatusNote string `json:"status_note,omitempty"`
+	// Setup is set when the agent is blocked on a setup screen: "sign_in"
+	// (its login screens), "first_run" (its first-run setup) or "trust" (it
+	// asks whether to trust the folder), from dialog.DetectSetup; StatusNote
+	// then says which screen. Not from herdr: the host that owns the agent
+	// stamps it, and the hub holds work for that host while it is set.
+	Setup string `json:"setup,omitempty"`
 	// Background lists the running background tasks of an idle or done
 	// agent (a test run, a CI watch, a Monitor), read from its session by the
 	// host that owns it. Not from herdr: comebye stamps it on the full
