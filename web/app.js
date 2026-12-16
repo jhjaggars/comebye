@@ -14896,7 +14896,7 @@ function renderQueued() {
   // The head of the queue is "held" when the agent is free but someone has
   // text in its input box: it goes out once that box has been empty for a
   // few seconds, and the prompts behind it wait for it. A prompt held for
-  // scope (scope_held: its sender is no longer a coordinator of this agent)
+  // scope (scope_held: its sender is not a coordinator of this agent)
   // waits for the user to release it (its to-do), however long that takes;
   // each such row says so, and the head says why the queue waits.
   const typing = items.some((q) => q.held), scope = items.some((q) => q.scope_held);
