@@ -9,6 +9,8 @@
 #     tools/ci/select_test.sh and remote_test.sh when anything under tools/ci changed
 #   - go test -race of select.sh's go= list (the touched packages and their importers; ./... when it says all;
 #     nothing for docs)
+#   - go test ./internal/cli when select.sh says docs=true and go= does not already hold it (the docs a test reads)
+#   - go test ./tools/ci (every file a test reads from another directory has a rule) when tools/ci or a test changed
 #   - tools/ci/browser.sh changed, dark: the smoke set plus the scripts mapped to the paths; nothing when no browser
 #     script covers them (docs, a leaf Go package); every script when select.sh says all (a change to CI or the driver)
 #   - the visual scripts in dark and light when select.sh says visual=true
@@ -51,10 +53,13 @@ else
   changed="$( { git diff --name-only "$base"; git ls-files --others --exclude-standard; } | sort -u)"
   sel="$(printf '%s\n' "$changed" | "$here/select.sh")"
   val() { sed -n "s/^$1=//p" <<< "$sel"; }
-  go_sel="$(val go)"; scripts="$(val scripts)"; smoke="$(val smoke)"; visual="$(val visual)"
+  go_sel="$(val go)"; docs_sel="$(val docs)"; scripts="$(val scripts)"; smoke="$(val smoke)"; visual="$(val visual)"
   n="$(grep -c . <<< "$changed" || true)"
   tier="changed ($n path(s) against ${BASE:-origin/main} at $(git rev-parse --short "$base"))"
   case "$go_sel" in none) go_line="none" ;; all) go_line="go test -race ./..." ;; *) go_line="go test -race $go_sel" ;; esac
+  # The docs a test reads: internal/cli's docrefs test, unless the go= list runs it already.
+  docs_run=""
+  if [ "$docs_sel" = true ]; then case " $go_sel " in *" all "*|*" ./internal/cli "*) ;; *) docs_run=1; go_line="$go_line; docs: go test ./internal/cli" ;; esac; fi
   # The browser estimate, at CI-runner speed: the smoke set is about 130 s (select.sh's SMOKE_BASE) plus each extra.
   if [ "$scripts" = all ]; then
     b_line="every script, dark (select.sh says all)"; est=$(grep -v '^#' "$here/browser-times.txt" | awk '{s += $2} END {print s + 0}')
@@ -90,6 +95,8 @@ else
     step "select.sh self-test" "${clean[@]}" tools/ci/select_test.sh
     step "remote.sh self-test" "${clean[@]}" tools/ci/remote_test.sh
   fi
+  if grep -qE '^tools/ci/|_test\.go$' <<< "$changed"; then step "select.sh covers the tests' file reads" go test ./tools/ci; fi
+  if [ -n "$docs_run" ]; then step "docs: go test ./internal/cli" go test ./internal/cli; fi
   case "$go_sel" in
     none) ;;
     all) step "go test -race ./..." tools/ci/gotest.sh ;;

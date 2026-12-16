@@ -24,6 +24,25 @@ expect "docs only" "$o" scripts ""
 expect "docs only" "$o" go_shards 1
 expect "docs only" "$o" browser_parallel false
 
+# Docs a Go test reads (internal/cli's docrefs_test.go holds their `comebye …` lines to the spec): the docs job.
+for f in docs/agents.md README.md tools/steward/README.md; do
+  o="$(sel "$f")"
+  expect "$f" "$o" docs true
+  expect "$f" "$o" go none
+done
+# The pages skill is also embedded in the binary: its own package's tests too.
+o="$(sel internal/pageskit/SKILL.md)"
+expect "the pages skill" "$o" docs true
+case " $(key "$o" go) " in *" ./internal/pageskit "*) ok "the pages skill: go names ./internal/pageskit" ;; *) bad "the pages skill: go is '$(key "$o" go)'" ;; esac
+expect "the pages skill" "$o" merge_go true
+# web/app_test.go checks the vendored files' list in web/vendor/README.md.
+o="$(sel web/vendor/README.md)"
+case " $(key "$o" go) " in *" ./web "*) ok "the vendor list: go names ./web" ;; *) bad "the vendor list: go is '$(key "$o" go)'" ;; esac
+# A markdown file no test reads: nothing at all.
+o="$(sel deploy/notes.md)"
+expect "an unread doc" "$o" docs false
+expect "an unread doc" "$o" go none
+
 o="$(sel .comebye.toml)"
 expect ".comebye.toml" "$o" go none
 expect ".comebye.toml" "$o" scripts ""
@@ -46,6 +65,7 @@ o="$(sel web/sidepanel.js)"
 expect "side panel" "$o" scripts "paneljourney pagechat chatstrip offline saved shell planfocus"
 expect "side panel" "$o" browser_parallel true
 expect "side panel" "$o" visual false
+expect "side panel" "$o" merge_go true      # the web package embeds it, and its tests check the embedded files
 
 # internal/server is among the packages: go-changed in 3 jobs.
 o="$(sel internal/server/x.go)"

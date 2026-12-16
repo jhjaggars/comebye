@@ -3,6 +3,8 @@
 # from `git diff --name-only REF...HEAD`, and prints key=value lines (CI appends them to $GITHUB_OUTPUT):
 #
 #   lint=true|false         gofmt, vet, build, node --check, static checks, contrast (cheap: false only for docs)
+#   docs=true|false         the docs job: go test ./internal/cli, whose docrefs test holds every `comebye …` line in
+#                           docs/*.md, README.md, tools/steward/README.md and the pages skill to the spec (both tiers)
 #   go=none|all|PKGS        pre-submit: Go packages to test (the ones touched and their importers)
 #   scripts=...|all         pre-submit: browser scripts for the touched paths, besides the smoke set
 #   smoke=true|false        pre-submit: the browser smoke set
@@ -27,7 +29,7 @@ else
   files="$(cat)"
 fi
 
-go_all=false; go_pkgs=""; smoke=false; visual=false; scripts=""; lint=false
+go_all=false; go_pkgs=""; smoke=false; visual=false; scripts=""; lint=false; docs=false
 merge_go=false; merge_browser=false; everything=false
 
 add_script() { case " $scripts " in *" $1 "*) ;; *) scripts="$scripts $1";; esac; }
@@ -41,11 +43,8 @@ while IFS= read -r f; do
   [ -n "$f" ] || continue
   case "$f" in
     # Files that Go tests of OTHER packages read straight from disk (os.ReadFile("../../...")): they are not
-    # imports, so the importer walk below cannot see them. Keep this list in step with those tests:
-    #   pageskit_test.go: web/themes.js, web/index.html   lifecycle_test.go, handoff_test.go: docs/lifecycle.md
-    #   handoff_test.go, playbook_test.go: internal/playbook/playbook.md   interop_test.go: web/test/unlockinterop.mjs
-    #   release_test.go: tools/release/tag   provision/server tests: tools/worker/testdata, internal/provision/testdata
-    #   dialog tests (state, server): internal/dialog/testdata
+    # imports, so the importer walk below cannot see them. tools/ci/reads_test.go finds every such read and fails
+    # when the rule for the file does not run the reading package (or, for internal/cli, the docs job).
     docs/lifecycle.md) lint=true; merge_go=true; add_pkg ./internal/cli; add_pkg ./internal/server ;;
     internal/playbook/*) lint=true; merge_go=true; add_pkg ./internal/playbook; add_pkg ./internal/server ;;
     internal/dialog/*) lint=true; merge_go=true; add_pkg ./internal/dialog; add_pkg ./internal/state; add_pkg ./internal/server ;;
@@ -53,17 +52,26 @@ while IFS= read -r f; do
     tools/release/tag) lint=true; merge_go=true; add_pkg .; add_pkg ./internal/release ;;   # main.go embeds it
     tools/worker/testdata/*) lint=true; add_script fleetjourney; merge_browser=true; merge_go=true; add_pkg ./tools/worker; add_pkg ./internal/provision; add_pkg ./internal/server ;;
     # The provisioner example manifests have a Go test (deploy/kubernetes/provisioner/manifests_test.go): the Role's allow-list, the Secret lint, kustomize.
-    deploy/kubernetes/provisioner/*) lint=true; merge_go=true; add_pkg ./deploy/kubernetes/provisioner ;;
+    # It reads the hub's statefulset.yaml too.
+    deploy/kubernetes/provisioner/*|deploy/kubernetes/statefulset.yaml) lint=true; merge_go=true; add_pkg ./deploy/kubernetes/provisioner ;;
+    # The docs internal/cli's docrefs test reads (lifecycle.md, a design, it leaves out: its rule is above).
+    docs/*.md|README.md|tools/steward/README.md) docs=true ;;
+    # The pages skill: docrefs reads it, and internal/pageskit embeds it in the binary.
+    internal/pageskit/SKILL.md) docs=true; lint=true; merge_go=true; add_pkg ./internal/pageskit ;;
+    # The vendored files' list: web/app_test.go checks it against web/vendor.
+    web/vendor/README.md) lint=true; merge_go=true; add_pkg ./web ;;
+    # The handoff ledger's source: internal/cli's lifecycle test reads it beside docs/lifecycle.md.
+    internal/server/handoff.go) lint=true; smoke=true; merge_browser=true; merge_go=true; add_pkg ./internal/server; add_pkg ./internal/cli ;;
     docs/*|*.md|LICENSE|.gitignore|.comebye.toml|deploy/*) ;;         # nothing to test (.comebye.toml: read from origin by the hub at land time)
     # CI scripts that no test job runs (the pre-landing run, the test-VM plumbing) or that only the lint job runs (the
     # selection itself, checked by select_test.sh there): lint. The rest of tools/ci (browser.sh, gotest.sh, the times,
     # the caps) shapes every test job, so it runs everything below.
-    tools/ci/prelanding.sh|tools/ci/select.sh|tools/ci/select_test.sh|tools/ci/remote.sh|tools/ci/remote_test.sh|tools/ci/prefer-vm.sh|tools/ci/temps.sh)
+    tools/ci/prelanding.sh|tools/ci/select.sh|tools/ci/select_test.sh|tools/ci/reads_test.go|tools/ci/remote.sh|tools/ci/remote_test.sh|tools/ci/prefer-vm.sh|tools/ci/temps.sh)
       lint=true ;;
     .github/*|go.mod|go.sum|tools/uitest/package.json|tools/uitest/package-lock.json|tools/uitest/run.sh|tools/uitest/lib.mjs|tools/ci/*)
       everything=true ;;
     web/themes.js) lint=true; smoke=true; visual=true; merge_browser=true; merge_go=true; add_pkg ./internal/pageskit ;;
-    web/sidepanel.js) lint=true; smoke=true; add_script paneljourney; add_script pagechat; add_script chatstrip; add_script offline; add_script saved; add_script shell; add_script planfocus; merge_browser=true; add_pkg ./web ;;
+    web/sidepanel.js) lint=true; smoke=true; add_script paneljourney; add_script pagechat; add_script chatstrip; add_script offline; add_script saved; add_script shell; add_script planfocus; merge_browser=true; merge_go=true; add_pkg ./web ;;
     web/test/*) lint=true; add_script markdown; merge_browser=true ;;
     web/app.js) lint=true; smoke=true; visual=true; add_script offline; add_script saved; add_script shell; add_script pullrefresh; add_script planfocus; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit ;;
     web/sw.js|web/index.html|web/manifest.webmanifest) lint=true; smoke=true; visual=true; add_script shell; add_script offline; add_script saved; add_script pullrefresh; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit ;;
@@ -132,7 +140,7 @@ while IFS= read -r f; do
 done <<< "$files"
 
 if $everything; then
-  echo "lint=true"; echo "go=all"; echo "scripts=all"; echo "smoke=true"; echo "visual=true"
+  echo "lint=true"; echo "docs=true"; echo "go=all"; echo "scripts=all"; echo "smoke=true"; echo "visual=true"
   echo "merge_go=true"; echo "merge_browser=true"; echo "go_shards=3"; echo "browser_parallel=true"; exit 0
 fi
 
@@ -171,6 +179,7 @@ if [ -n "$go_pkgs" ]; then
 fi
 
 echo "lint=$lint"
+echo "docs=$docs"
 echo "go=$go_out"
 echo "scripts=$(echo $scripts)"
 echo "smoke=$smoke"

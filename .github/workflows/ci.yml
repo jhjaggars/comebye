@@ -38,6 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       lint: ${{ steps.sel.outputs.lint }}
+      docs: ${{ steps.sel.outputs.docs }}
       go: ${{ steps.sel.outputs.go }}
       scripts: ${{ steps.sel.outputs.scripts }}
       smoke: ${{ steps.sel.outputs.smoke }}
@@ -157,6 +158,32 @@ jobs:
       # tools/ci/select.sh's answers, and every browser script in exactly one part (a few seconds).
       - name: select.sh self-test
         run: tools/ci/select_test.sh
+
+      # Every file a Go test reads from another directory runs that test when it changes (tools/ci/reads_test.go).
+      - name: select.sh covers the tests' file reads
+        run: go test ./tools/ci
+
+  # The docs a Go test reads (docs/*.md, README.md, tools/steward/README.md, the pages skill): internal/cli's
+  # docrefs test holds every `comebye …` line in them to the spec. A docs-only change runs no other Go job, so on both
+  # tiers this one does (about a second of tests).
+  docs:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: |
+            go.sum
+            tools/ci/go-cache-epoch
+
+      - name: go test ./internal/cli
+        run: go test ./internal/cli
 
 
   # Merge tier: every Go test in 3 parts: internal/server's tests in 2 halves, every other package beside them
@@ -463,7 +490,7 @@ jobs:
   # One job to read. Green when every job this change needed passed; a skipped job is one it did not need.
   ci-status:
     if: always()
-    needs: [changes, private-names, lint, go-full, go-changed, browser-smoke, browser-drive, browser-rest, visual, day-in-the-life]
+    needs: [changes, private-names, lint, docs, go-full, go-changed, browser-smoke, browser-drive, browser-rest, visual, day-in-the-life]
     runs-on: ubuntu-latest
     steps:
       - name: every needed job passed

@@ -28,7 +28,11 @@ see "Private names" in `CONTRIBUTING.md`.
 
 ## Which checks does a change need?
 
-`tools/ci/select.sh` reads the changed paths and prints what to run. Docs-only changes run nothing; a leaf Go
+`tools/ci/select.sh` reads the changed paths and prints what to run. Docs-only changes run only the **docs** job
+(`go test ./internal/cli`, about a second of tests, on pull requests and pushes alike) when a Go test reads the doc:
+`docs/*.md`, `README.md`, `tools/steward/README.md` and `internal/pageskit/SKILL.md` (the pages skill also runs its
+own package's tests, since the binary embeds it), whose `comebye …` lines internal/cli's docrefs test holds to the
+spec; other docs run nothing. A leaf Go
 package runs its tests and its importers', no browser; anything under `internal/server`, `main.go` or `web/`
 runs the browser too; a path it does not know runs everything. Try it:
 
@@ -37,6 +41,9 @@ git diff --name-only origin/main... | tools/ci/select.sh
 ```
 
 `tools/ci/select_test.sh` (in the lint job) checks a few of its answers, and that the browser parts hold every script once.
+`tools/ci/reads_test.go` (`go test ./tools/ci`, in the lint job too) finds every file a Go test reads from outside its
+own directory (`os.ReadFile("../../docs/x.md")`, a glob, a `filepath.Join("..", …)`), which the importer walk cannot
+see, and fails when `select.sh` given that file does not run the reading package (or, for internal/cli, the docs job).
 
 The merge tier is full except for docs-only and leaf-Go-only changes. The pre-submit tier uses the whole table
 (`tools/ci/select.sh` has it, one rule per path pattern). A rule never runs fewer checks than the table says, and
@@ -64,7 +71,8 @@ Several suites on one machine need different bases: `PORT=24741 tools/uitest/run
 `tools/ci/prelanding.sh` runs the **changed tier** for the branch against `BASE` (default `origin/main`), from what
 `select.sh` says for its changed paths (committed or not): gofmt, `go vet ./...`, `node --check` and the static checks
 always (plus `select_test.sh` and `remote_test.sh` when `tools/ci` changed); `go test -race` of the `go=` packages (the
-touched ones and their importers; none for docs); `browser.sh changed` in dark (the smoke set plus the mapped scripts,
+touched ones and their importers; none for docs), and `go test ./internal/cli` when it says `docs=true` and the
+`go=` list does not hold it; `go test ./tools/ci` when `tools/ci` or a test changed; `browser.sh changed` in dark (the smoke set plus the mapped scripts,
 nothing for docs or a leaf Go package, every script when `select.sh` says all); and the visual scripts in both schemes
 when it says `visual=true`. It prints the tier, the scripts and an estimate from `browser-times.txt` first, and ends
 with a block for the landing report. `--full` runs the whole suite instead. On a 16-core machine with `go test -p 4`
