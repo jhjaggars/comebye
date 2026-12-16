@@ -1017,6 +1017,71 @@ export GIT_CONFIG_VALUE_0='https://github.com/'
 This only applies in a shell that runs direnv's hook, and an agent's own
 commands may not. The remote-scoped include above applies everywhere.
 
+## Pushes from workers: the push hook and branch protection
+
+Workers are told never to force-push, never to delete another branch and
+never to push the default branch unless they are landing. Two things make
+that hold beyond the wording of a brief.
+
+**The push hook (per host, off by default).** `comebye settings set
+--push-hook on --login you@example.com` (add `--host H` for a peer) makes
+that host put a pre-push hook into every worktree it starts a worker in.
+The hook refuses:
+
+- a forced update: any push that is not a fast-forward of what the remote
+  has (`--force`, `--force-with-lease`, a `+` refspec);
+- the delete of a branch or tag that is not the worker's own branch (the
+  worktree's branch, or its handoff's), and the delete of the default
+  branch always;
+- a push to the remote's default branch (`refs/remotes/<remote>/HEAD`, else
+  `main` and `master`), unless the worktree's handoff is landing, which
+  only `comebye land` does after you OK it. When the hub cannot be asked,
+  the push to the default branch is refused.
+
+It runs the repository's own pre-push hook first (`core.hooksPath`, else
+`.git/hooks/pre-push`), and a refusal there stands. A refused push fails
+with a `refused` line from `comebye pushhook pre-push` that names the ref and the reason.
+
+It is set per worktree: `core.hooksPath` in the worktree's own
+`config.worktree`, which needs `extensions.worktreeConfig` on in the
+repository. Your primary checkout and its other worktrees keep their hooks.
+`git rev-parse --git-path hooks` in a worktree shows which hooks it runs.
+
+To turn it off: `comebye settings set --push-hook off --login you@example.com`.
+The next worker start in a worktree takes the hook out, and so does the hook
+itself at the worktree's next push. By hand, in a worktree:
+`git config --worktree --unset core.hooksPath`.
+
+**Branch protection (at the remote, yours to turn on).** The hook guards
+against mistakes; `git push --no-verify` skips it. Only the remote can
+refuse a push whatever the client does. On GitHub, protect the default
+branch (Settings, then Branches or Rules) with:
+
+- **Allow force pushes** off;
+- **Allow deletions** off;
+- optionally, **Require status checks to pass** with your CI, and
+  **Require linear history** if you land with fast-forwards.
+
+Leave **Require a pull request before merging** off if your coordinators
+land by pushing a fast-forward to the default branch: with it on, those
+pushes are refused.
+
+Check that it is on (with the `gh` CLI, from the primary checkout):
+
+```sh
+gh api "repos/{owner}/{repo}/branches/$(git symbolic-ref --short refs/remotes/origin/HEAD | sed 's|^origin/||')/protection" \
+  --jq '{force_pushes: .allow_force_pushes.enabled, deletions: .allow_deletions.enabled}'
+```
+
+It should print `{"deletions":false,"force_pushes":false}`. A `404 Branch
+not protected` means classic protection is off. If you protect the branch
+with a ruleset instead (rules **Restrict deletions** and **Block force
+pushes**), check with
+`gh api "repos/{owner}/{repo}/rules/branches/main" --jq '[.[].type]'`, which
+should list `deletion` and `non_fast_forward`. On other forges the same settings
+are usually called protected branches (GitLab: **Allowed to force push**
+off).
+
 ## Configuration
 
 | Flag | Environment | Default | Description |
