@@ -278,7 +278,7 @@ func (s *Server) handleHubCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !callerOf(r).reaches(e.Host) {
-		readForbidden(w)
+		writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "read_forbidden", "message": "a tagged worker may check only its own host's entries"})
 		return
 	}
 	if rs := s.readScopeOf(r); !rs.entry(e) { // scope: read like the entry's transcript

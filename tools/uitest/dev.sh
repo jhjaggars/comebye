@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # A long-running dev server for looking at the web app while you change it.
 #
-#   tools/uitest/dev.sh start [--port P] [--push] [--openclaw]   build, start, seed, print the URL, return
+#   tools/uitest/dev.sh start [--port P] [--push] [--openclaw] [--tagged]   build, start, seed, print the URL, return
 #                                          (--push: the hub gates pushes, -passkey-gate push, and has a pushable
 #                                          worktree, pushfix.mjs; `dev.sh push` files its approval in To do)
 #                                          (--openclaw: a fake OpenClaw gateway, "lab", whose sessions show as
 #                                          agents; POST <openclaw-url>/control/approval or /control/ask raises a
 #                                          command approval or a question; the URL is in $d/openclaw-url.
 #                                          DEV_OPENCLAW_CONFIG=file uses a real gateway's config instead)
+#                                          (--tagged: a fake tailscaled whose WhoIs says any tailnet address is
+#                                          peerbox's tagged worker, and the hub admits it by -ts-allow-cap: send
+#                                          Tailscale-App-Capabilities: {"<cap>":[]} with X-Forwarded-For: 100.64.0.9
+#                                          and X-Comebye-Agent: <pane>; the capability is in $d/tagged-cap)
 #   tools/uitest/dev.sh restart            rebuild the Go side and restart (same port)
 #   tools/uitest/dev.sh stop               kill everything it started, remove its temp dir
 #   tools/uitest/dev.sh status | url | logs
@@ -85,6 +89,13 @@ start_servers() { # uses $d, $port, $peerport
   [ -f "$d/recall.db" ] || "$d/fake-herdr" -recall-fixture "$d/recall.db" || echo "dev: no transcript fixture (is sqlite3 installed?)" >&2
   spawn herdr "$d/herdr.log" "$d/fake-herdr" -sock "$d/h.sock" -dir "$d/tx" -fixtures -plan-agents
   wait_for "the fake herdr" test -S "$d/h.sock"
+  # --tagged: a fake tailscaled (tools/devserver -tailscaled-fake) that makes peerbox a tagged node.
+  if [ -f "$d/tagged-on" ]; then
+    spawn tailscaled "$d/tailscaled.log" "$d/fake-herdr" -tailscaled-fake "$d/tailscaled.sock" -tagged-node 127.0.0.1
+    wait_for "the fake tailscaled" test -S "$d/tailscaled.sock"
+    echo "example.com/cap/comebye-dev" >"$d/tagged-cap"
+    hubenv+=("COMEBYE_TS_SOCKET=$d/tailscaled.sock" "COMEBYE_TS_ALLOW_CAP=example.com/cap/comebye-dev")
+  fi
   # --openclaw: a fake OpenClaw gateway (tools/devserver -openclaw-fake) whose sessions the hub shows as agents.
   local occonf="${DEV_OPENCLAW_CONFIG:-}"
   if [ -z "$occonf" ] && [ -f "$d/openclaw-on" ]; then
@@ -130,12 +141,13 @@ do_stop() {
 cmd="${1:-start}"; shift || true
 case "$cmd" in
 start|restart)
-  port=""; push=0; openclaw=0
+  port=""; push=0; openclaw=0; tagged=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --port) port="$2"; shift 2 ;;
       --push) push=1; shift ;;
       --openclaw) openclaw=1; shift ;;
+      --tagged) tagged=1; shift ;;
       *) echo "dev: unknown option $1" >&2; exit 2 ;;
     esac
   done
@@ -144,6 +156,7 @@ start|restart)
     if [ -n "$d" ] && [ -f "$d/port" ]; then port="${port:-$(cat "$d/port")}"; fi
     if [ -n "$d" ] && [ -f "$d/push-on" ]; then push=1; fi
     if [ -n "$d" ] && [ -f "$d/openclaw-on" ]; then openclaw=1; fi
+    if [ -n "$d" ] && [ -f "$d/tagged-on" ]; then tagged=1; fi
     do_stop
   elif running; then
     echo "already running: $(cat "$(run_dir)/url") (dev.sh stop first, or restart)"; exit 0
@@ -156,6 +169,7 @@ start|restart)
   echo "$port" >"$d/port"
   if [ "$push" = 1 ]; then : >"$d/push-on"; fi
   if [ "$openclaw" = 1 ]; then : >"$d/openclaw-on"; fi
+  if [ "$tagged" = 1 ]; then : >"$d/tagged-on"; fi
   start_servers
   trap - ERR
   echo "http://127.0.0.1:$port" >"$d/url"
@@ -169,5 +183,5 @@ push) # the fixture worker's `comebye push request`: files the approval in To do
 status) if running; then echo "running: $(cat "$(run_dir)/url") ($(run_dir))"; else echo "not running"; exit 1; fi ;;
 url) running && cat "$(run_dir)/url" || { echo "dev: not running" >&2; exit 1; } ;;
 logs) d="$(run_dir)"; [ -n "$d" ] && tail -n 40 "$d"/*.log || { echo "dev: not running" >&2; exit 1; } ;;
-*) echo "usage: dev.sh start [--port P] [--push] | restart | stop | status | url | logs | push" >&2; exit 2 ;;
+*) echo "usage: dev.sh start [--port P] [--push] [--openclaw] [--tagged] | restart | stop | status | url | logs | push" >&2; exit 2 ;;
 esac

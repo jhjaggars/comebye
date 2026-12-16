@@ -88,7 +88,12 @@ func main() {
 	recallFixture := flag.String("recall-fixture", "", "write a synthetic transcript index to this file and exit")
 	openclawAddr := flag.String("openclaw-fake", "", "serve a fake OpenClaw gateway on this address instead (ws://ADDR/; POST /control/approval or /control/ask raises a command approval or a question in its main session) and nothing else")
 	openclawToken := flag.String("openclaw-token", "devtoken", "with -openclaw-fake: the gateway token it accepts")
+	tsFake := flag.String("tailscaled-fake", "", "serve a fake tailscaled LocalAPI on this unix socket instead, whose WhoIs makes every tailnet address the tagged node -tagged-node (dev.sh --tagged), and nothing else")
+	taggedNode := flag.String("tagged-node", "127.0.0.1", "with -tailscaled-fake: the node WhoIs names (a peer's address host makes the caller that peer)")
 	flag.Parse()
+	if *tsFake != "" {
+		log.Fatal(serveTailscaled(*tsFake, *taggedNode))
+	}
 	if *openclawAddr != "" {
 		log.Fatal(serveOpenclaw(*openclawAddr, *openclawToken))
 	}
