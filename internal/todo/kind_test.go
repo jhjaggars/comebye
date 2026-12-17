@@ -12,6 +12,7 @@ var kindItems = map[string]Todo{
 	"set":      {Question: "q", Kind: "decision", Set: &TodoSet{Plan: "p1"}},
 	"push":     {Question: "Approve: push", Kind: "approval", Approval: &TodoApproval{ID: "ap2", Action: "push", State: ApPending}, Push: &TodoPush{Branch: "w"}},
 	"release":  {Question: "Release v1.2.3?", Kind: "release", Release: &rollout.TodoRelease{Version: "v1.2.3", State: rollout.RelPending}},
+	"review":   {Question: "Review the plan", Kind: "review", Page: &TodoPage{ID: "pg_1", Version: 1}},
 	"approval": {Question: "Approve: x", Kind: "approval", Approval: &TodoApproval{ID: "ap1", Action: "gpg-unlock", State: ApPending}},
 }
 

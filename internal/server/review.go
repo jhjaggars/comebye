@@ -142,7 +142,7 @@ func (s *Server) handleTodoVerdict(w http.ResponseWriter, r *http.Request) {
 		todoErr(w, todo.ErrTodoNotFound)
 		return
 	}
-	if it.Kind != "review" || it.Page == nil {
+	if todo.KindOf(it) != todo.KindReview || it.Page == nil {
 		bad("not_a_review", "only a review item takes a verdict")
 		return
 	}

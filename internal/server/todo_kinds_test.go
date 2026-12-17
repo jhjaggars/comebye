@@ -43,6 +43,12 @@ var kindRows = []kindRow{
 		file: func(t *testing.T, s *Server) todo.Todo {
 			return addItem(t, s, todo.Todo{Question: "Release v0.5.9?", Kind: "release", Release: &rollout.TodoRelease{Version: "v0.5.9", Commit: relSHA, State: rollout.RelPending}})
 		}},
+	// A verdict closes it done and files a Fix on Needs changes:
+	// TestReviewNeedsChangesFilesLinkedFix, TestReviewLooksGoodClosesAndTellsPublisherAfterUndoWindow.
+	{kind: "review", coordinator: 200,
+		file: func(t *testing.T, s *Server) todo.Todo {
+			return addItem(t, s, todo.Todo{Question: "Review the plan", Kind: "review", Page: &todo.TodoPage{ID: "pg_1", Version: 1}})
+		}},
 	{kind: "approval", server: approvalServer, coordinator: 403, file: fileApprovalItem(`{"action":"gpg-unlock","subject":"k"}`),
 		closed: func(t *testing.T, s *Server, it todo.Todo) {
 			if st := approvalState(s, it.Approval.ID); st != todo.ApDenied {
