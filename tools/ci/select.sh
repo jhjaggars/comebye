@@ -34,6 +34,9 @@ merge_go=false; merge_browser=false; everything=false
 
 add_script() { case " $scripts " in *" $1 "*) ;; *) scripts="$scripts $1";; esac; }
 add_pkg() { case " $go_pkgs " in *" $1 "*) ;; *) go_pkgs="$go_pkgs $1";; esac; }
+# Repo-wide lints: packages whose tests read every Go file in the repository (internal/report's TestNoOtherReportParsers
+# reads every non-test Go file). Any such change runs them, without their importers (the files are read, not imported).
+lint_pkgs=""
 
 # The page's own scripts (web/X.js), read from web.Shell in web/assets.go (D3's one list; WEB_ASSETS names another copy, for
 # select_test.sh): internal/vocab's blocks test reads them all together (web.PageSource), and one with no rule of its own
@@ -51,6 +54,7 @@ pkg_of() { local a b rest; IFS=/ read -r a b rest <<< "$1"; echo "./$a/$b"; }
 while IFS= read -r f; do
   [ -n "$f" ] || continue
   if is_page_script "$f"; then add_pkg ./internal/vocab; fi
+  case "$f" in *_test.go) ;; *.go) lint_pkgs="./internal/report" ;; esac
   case "$f" in
     # Files that Go tests of OTHER packages read straight from disk (os.ReadFile("../../...")): they are not
     # imports, so the importer walk below cannot see them. tools/ci/reads_test.go finds every such read and fails
@@ -198,7 +202,7 @@ fi
 
 # Importers: a changed package's tests are not enough, so add every package that imports it.
 go_out="none"
-if [ -n "$go_pkgs" ]; then
+if [ -n "$go_pkgs" ] || [ -n "$lint_pkgs" ]; then
   affected="$go_pkgs"
   if command -v go >/dev/null 2>&1; then
     mod="$(go list -m)"
@@ -210,7 +214,7 @@ if [ -n "$go_pkgs" ]; then
       done <<< "$all"
     done
   fi
-  go_out="$(for p in $affected; do echo "$p"; done | sed 's|^\./\.$|.|;s|^\./'"${mod:-x}"'$|.|' | sort -u | tr '\n' ' ' | sed 's/ $//')"
+  go_out="$(for p in $affected $lint_pkgs; do echo "$p"; done | sed 's|^\./\.$|.|;s|^\./'"${mod:-x}"'$|.|' | sort -u | tr '\n' ' ' | sed 's/ $//')"
 fi
 
 echo "lint=$lint"

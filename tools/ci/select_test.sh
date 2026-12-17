@@ -140,12 +140,20 @@ done
 
 # The summariser: its own Go tests only, no browser; a change to internal/usage selects it too (it imports usage).
 o="$(sel internal/summary/openai.go internal/summary/testdata/prompt.txt)"
-expect "the summariser" "$o" go ./internal/summary
+expect "the summariser" "$o" go "./internal/report ./internal/summary"
 expect "the summariser" "$o" lint true
 expect "the summariser" "$o" merge_go true
 expect "the summariser" "$o" smoke false
 expect "the summariser" "$o" scripts ""
 case " $(key "$(sel internal/usage/store.go)" go) " in *" ./internal/summary "*) ok "the usage store: go names ./internal/summary" ;; *) bad "the usage store: go does not name ./internal/summary" ;; esac
+
+# internal/report's TestNoOtherReportParsers reads every non-test Go file in the repo: any such change runs it (and
+# only it, not its importers, for the lint's sake); a test file or a doc does not.
+for f in internal/summary/recent.go internal/fleet/x.go main.go tools/genicon/x.go; do
+  case " $(key "$(sel "$f")" go) " in *" ./internal/report "*) ok "$f: go names ./internal/report" ;; *) bad "$f: go does not name ./internal/report (its repo-wide lint)" ;; esac
+done
+expect "a summariser test" "$(sel internal/summary/recent_test.go)" go ./internal/summary
+expect "a doc" "$(sel docs/x.md)" go none
 
 # The CI scripts no test job runs, and the selection itself (select_test.sh, in lint): lint only, no browser.
 for f in tools/ci/prelanding.sh tools/ci/select.sh tools/ci/remote.sh; do
