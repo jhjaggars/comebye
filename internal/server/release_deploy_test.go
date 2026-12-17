@@ -420,6 +420,9 @@ func TestHubCleansAPeersDeployRecord(t *testing.T) {
 		Headline: "<b>forged</b>", Output: "\x1b[31mx\x1b[0m\npassword=hunter22\nbump: FAILED phase=a reason=b"}
 	p := newRelPeer(t)
 	p.peer.cfg.Release.DeployCmd = []string{"/bin/true"}
+	running := rec
+	running.State = rollout.DepRunning
+	p.peer.ro.WriteDeployRecord(running) // the run starts, then fails
 	p.peer.ro.WriteDeployRecord(rec)
 	s := relHub(t, p, nil)
 	st, err := s.ro.DeployStatusFor(t.Context())

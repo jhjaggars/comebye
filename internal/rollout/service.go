@@ -148,7 +148,33 @@ const (
 func (s *Service) cfg() ServiceConfig    { return s.Hub.Config() }
 func (s *Service) fleet() *fleet.Fleet   { return s.Hub.Fleet() }
 func (s *Service) ledger() *ledger.Store { return s.Hub.Ledger() }
-func (s *Service) todos() ItemStore      { return s.Hub.Items() }
+func (s *Service) todos() ItemStore {
+	st := s.Hub.Items()
+	if st == nil {
+		return nil
+	}
+	return checkedItems{st}
+}
+
+// checkedItems checks each change of a release item's state against its
+// table (transitions.go).
+type checkedItems struct{ ItemStore }
+
+func (c checkedItems) Mutate(id string, fn func(*Item) error) (Item, error) {
+	return c.ItemStore.Mutate(id, func(it *Item) error {
+		from := ""
+		if it.Release != nil {
+			from = it.Release.State
+		}
+		if err := fn(it); err != nil {
+			return err
+		}
+		if it.Release != nil {
+			CheckRelease(it.ID, from, it.Release.State)
+		}
+		return nil
+	})
+}
 func (s *Service) settings() RolloutPrefs {
 	return s.Hub.Settings()
 }

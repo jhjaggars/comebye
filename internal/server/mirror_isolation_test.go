@@ -3,8 +3,12 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"sync"
 	"testing"
+
+	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
 // TestMain points the OpenCode and goose mirrors at a scratch directory, so no test in
@@ -19,7 +23,11 @@ func TestMain(m *testing.M) {
 	os.Setenv("COMEBYE_OPENCODE_MIRROR_DIR", dir)
 	os.Setenv("COMEBYE_GOOSE_MIRROR_DIR", dir) // goose's mirror too (files are <slug>/<id>.jsonl in both; ids never collide)
 	noExternalTools()
+	illegal := strictRolloutTables()
 	code := m.Run()
+	if n := illegal(); n > 0 && code == 0 {
+		code = 1
+	}
 	os.RemoveAll(dir)
 	os.Exit(code)
 }
@@ -40,4 +48,29 @@ func noExternalTools() {
 	ghOpenPRs = func(context.Context, string, string) ([]ghPR, error) { return nil, errNoGH }
 	ghRuns = func(context.Context, string, string) ([]byte, error) { return nil, errNoGH }
 	userLogin = func(context.Context) string { return "" }
+}
+
+// strictRolloutTables makes a change of state that the release side's
+// tables (internal/rollout/transitions.go) do not list fail the run: every
+// release and rollout test then checks the tables against the code. It
+// returns how many there were, printing each.
+func strictRolloutTables() func() int {
+	var mu sync.Mutex
+	var seen []string
+	rollout.OnIllegal = func(m rollout.Machine, id, from, to string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if from == "" {
+			from = "(new)"
+		}
+		seen = append(seen, fmt.Sprintf("%s %s: %s -> %s", m, id, from, to))
+	}
+	return func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, s := range seen {
+			fmt.Fprintln(os.Stderr, "FAIL: a change the rollout tables do not list:", s)
+		}
+		return len(seen)
+	}
 }

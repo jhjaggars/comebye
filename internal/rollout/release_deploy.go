@@ -108,6 +108,14 @@ func (s *Service) WriteDeployRecord(rec DeployRecord) {
 	if p == "" {
 		return
 	}
+	from := ""
+	if old, err := os.ReadFile(p); err == nil {
+		var was DeployRecord
+		if json.Unmarshal(old, &was) == nil && was.Started.Equal(rec.Started) {
+			from = was.State
+		}
+	}
+	checkMove(MachineDeploy, rec.Version+" "+rec.Started.UTC().Format(time.RFC3339Nano), from, rec.State)
 	data, _ := json.Marshal(rec)
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		log.Printf("release: deploy record: %v", err)

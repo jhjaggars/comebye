@@ -321,6 +321,7 @@ func (s *Server) handleReleaseApprove(w http.ResponseWriter, r *http.Request) {
 		}
 		rel := *t.Release
 		rel.State, rel.ApprovedBy, rel.ApprovedAt, rel.Error, rel.Host = rollout.RelTagging, by, &now, "", s.ro.ReleaseHost()
+		rollout.CheckRelease(t.ID, t.Release.State, rel.State)
 		t.Release = &rel
 		return nil
 	}); err != nil {

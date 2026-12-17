@@ -464,7 +464,7 @@ func (s *Service) StartUpgrade(by, version string, rollback bool) (upgrade.Recor
 	_, _ = rand.Read(idb[:])
 	rec := upgrade.Record{ID: hex.EncodeToString(idb[:]), Version: version, Rollback: rollback, State: upgrade.RecRunning,
 		By: by, Started: time.Now().UTC(), From: s.cfg().Version}
-	if err := upgrade.WriteRecord(path, rec); err != nil {
+	if err := writeUpgrade(path, "", rec); err != nil {
 		return rec, http.StatusInternalServerError, [2]string{"upgrade_error", err.Error()}
 	}
 	// The host must not stop as idle mid-upgrade (R2): hold it for as long
@@ -480,7 +480,7 @@ func (s *Service) StartUpgrade(by, version string, rollback bool) (upgrade.Recor
 	}
 	if err := runner.Start(context.Background(), rec, path, rollback, cfg.DryRun); err != nil {
 		rec.State, rec.Error, rec.Finished = upgrade.RecFailed, "could not start: "+err.Error(), time.Now().UTC()
-		_ = upgrade.WriteRecord(path, rec)
+		_ = writeUpgrade(path, upgrade.RecRunning, rec)
 		s.clearIdleHold("upgrade")
 		s.auditBy(ledger.AuditEvent{By: by, Action: "upgrade.start", Detail: version + ": " + rec.Error})
 		return rec, http.StatusInternalServerError, [2]string{"upgrade_error", rec.Error}
@@ -553,6 +553,13 @@ func (SimulatedUpgrade) Start(_ context.Context, rec upgrade.Record, path string
 		rec.State, rec.To, rec.Error = upgrade.RecRolledBack, "", "simulated smoke check failed: journal has errors"
 		rec.Output = "simulated: install ok\nsimulated: smoke check failed: journal has errors\nsimulated: the old binary is back"
 	}
+	return writeUpgrade(path, upgrade.RecRunning, rec)
+}
+
+// writeUpgrade writes an upgrade record that was in state from (empty: a
+// new run), checking the change against its table (transitions.go).
+func writeUpgrade(path, from string, rec upgrade.Record) error {
+	checkMove(MachineUpgrade, rec.ID, from, rec.State)
 	return upgrade.WriteRecord(path, rec)
 }
 

@@ -325,6 +325,8 @@ func (e *RolloutEngine) Save(j *Rollout) error {
 	if e.Path == "" {
 		return errors.New("this host has no state directory")
 	}
+	was, _ := e.load()
+	checkJob(was, *j)
 	j.Updated = e.Now()
 	j.Rev++
 	b, err := json.MarshalIndent(*j, "", "  ")

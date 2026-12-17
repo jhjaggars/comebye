@@ -12,7 +12,6 @@ import (
 	"github.com/jhjaggars/comebye/internal/release"
 	"github.com/jhjaggars/comebye/internal/textclip"
 	"github.com/jhjaggars/comebye/internal/upgrade"
-	"github.com/jhjaggars/comebye/internal/version"
 	"github.com/jhjaggars/comebye/internal/vocab"
 )
 
@@ -56,16 +55,12 @@ type RelRollout struct {
 
 // markRollout sets Offline and Current on each host for a release version.
 // A host is offline when its status is not ok or the hub could not ask it
-// for its release status. A host is current when its version parses and is
-// not older than the release's (version.Compare: a build after the tag,
-// vX.Y.Z-N-gSHA, is newer): an unknown or unparsable version never is,
-// so a host that cannot say what it runs holds the release open.
+// for its release status; it is current as Current says.
 func MarkRollout(hosts []RelHost, release string) {
 	for i := range hosts {
 		h := &hosts[i]
 		h.Offline = h.Status != "ok" || h.Unknown
-		c, ok := version.Compare(h.Version, release)
-		h.Current = ok && c >= 0
+		h.Current = Current(h.Version, release)
 	}
 }
 
