@@ -219,7 +219,10 @@ type rolloutOps interface {
 const (
 	wakeNone    = "none"
 	wakeRefused = "refused"
-	// wakeStarting, wakeUp and wakeFailed are the wake book's own words (wake.go).
+	// The wake book's own words (wake.go keeps the book).
+	wakeStarting = "starting"
+	wakeUp       = "up"
+	wakeFailed   = "failed"
 )
 
 type wakeVerdict struct {

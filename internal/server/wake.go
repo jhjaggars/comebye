@@ -36,11 +36,9 @@ import (
 // starting, up or failed, with the step line, who asked and when. A restart of
 // the hub loses nothing: a wake that was following a job follows it again.
 
+// The book's states, starting, up and failed, are wakeStarting, wakeUp and
+// wakeFailed (rollout.go), the words the rollout reads.
 const (
-	wakeStarting = "starting"
-	wakeUp       = "up"
-	wakeFailed   = "failed"
-
 	wakeBusyWait = 2 * time.Minute // a busy provisioner: ask again for this long
 	wakeJoinWait = 3 * time.Minute // started, and then this long for the peer to be ok
 	wakeJobWait  = 12 * time.Minute
