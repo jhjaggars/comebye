@@ -143,6 +143,8 @@ while IFS= read -r f; do
     # internal/vocab's blocks test reads the module's marked status blocks.
     internal/apipy/*) lint=true; merge_go=true; add_pkg ./internal/apipy; add_pkg ./internal/cli; add_pkg ./internal/server; add_pkg ./internal/vocab ;;
     internal/usage/*) lint=true; add_script usage; merge_browser=true; merge_go=true; add_pkg ./internal/usage ;;
+    # The summariser: a library with no caller yet, Go tests only (its live tests are opt-in).
+    internal/summary/*) lint=true; merge_go=true; add_pkg ./internal/summary ;;
     internal/release/*|internal/upgrade/*) lint=true; add_script releaseauto; merge_browser=true; merge_go=true; add_pkg "$(pkg_of "$f")" ;;
     # The day-in-the-life smoke (tools/smoke) runs whenever the browser smoke set does (see ci.yml); its own files run it.
     tools/smoke/*) lint=true; smoke=true; merge_browser=true; merge_go=true; add_pkg ./tools/smoke/fakeherdr ;;

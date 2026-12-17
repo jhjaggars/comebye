@@ -492,3 +492,55 @@ func TestContextWindow(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordSurvivesReloadAndScans(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "proj", "sess1.jsonl"), cl("m1", "2026-11-05T10:30:00Z", "claude-opus-5-5", 10, 5, 0, 0, ""))
+	path := filepath.Join(t.TempDir(), "usage.json")
+	st, err := Open(path, "box")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SetClock(clock)
+	scan(t, st, Source{Kind: "claude", Root: dir})
+	call := Call{At: t0.Add(time.Hour), Model: "claude-haiku-5-5", Role: "hub", Purpose: "summaries", Project: "acme", T: Tokens{In: 1200, Out: 40}}
+	st.Record(call)
+	st.Record(call)
+	want := Tokens{In: 2400, Out: 80, Calls: 2}
+	if got := session(t, st, KindCall, "hub/summaries/acme").Total(); got != want {
+		t.Fatalf("recorded %+v want %+v", got, want)
+	}
+	if err := st.Save(); err != nil {
+		t.Fatal(err)
+	}
+	// Reloaded, scanned again (nothing new) and with a new transcript line: the calls count once.
+	st2, err := Open(path, "box")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st2.SetClock(clock)
+	scan(t, st2, Source{Kind: "claude", Root: dir})
+	appendTo(t, filepath.Join(dir, "proj", "sess1.jsonl"), cl("m2", "2026-11-05T11:30:00Z", "claude-opus-5-5", 1, 1, 0, 0, ""))
+	scan(t, st2, Source{Kind: "claude", Root: dir})
+	s := session(t, st2, KindCall, "hub/summaries/acme")
+	if got := s.Total(); got != want {
+		t.Fatalf("after reload and scans: %+v want %+v", got, want)
+	}
+	if s.L.Role != "hub" || s.L.Purpose != "summaries" || s.L.Project != "acme" || len(s.Rows) != 1 || s.Rows[0].M != "claude-haiku-5-5" {
+		t.Fatalf("session %+v", s)
+	}
+	if got := session(t, st2, "claude", "sess1").Total(); got != (Tokens{In: 11, Out: 6, Calls: 2}) {
+		t.Fatalf("transcript session %+v", got)
+	}
+	// A relabel by guess leaves the recorded labels alone.
+	st2.Relabel(func(host, home string, s *Session) Labels { return Labels{Project: "guess", Src: SrcLedger} })
+	if session(t, st2, KindCall, "hub/summaries/acme").L.Project != "acme" {
+		t.Fatal("relabelled a recorded call")
+	}
+	// Records, unlike scanned sessions, keep their labels in a snapshot.
+	for _, x := range st2.SnapshotSince(0, 0).Sessions {
+		if x.Kind == KindCall && x.L.Purpose != "summaries" {
+			t.Fatalf("snapshot dropped the labels: %+v", x)
+		}
+	}
+}
