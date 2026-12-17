@@ -1,5 +1,5 @@
 // Progress notes: a handoff worker's latest `comebye report --progress` note shows under its name
-// in the Agents list, the opened agent's header and the Status page, with its age; it is muted
+// in the Agents list, the opened agent's header and the Status page's board cards, with its age; it is muted
 // when over 2 h old while the agent works; it is hidden when there is none; a working worker
 // with no note for 90 min gets a "no update" hint.
 //
@@ -115,12 +115,22 @@ for (const width of [390, 1280]) {
   });
   await check(`notes at ${width}px: the Status page shows the note, its age, and the hint`, async () => {
     await page.evaluate(SETUP);
+    // Status draws the hub's board: put the three workers in its Running lane, and keep the live poll from replacing it.
+    await page.evaluate((ids) => {
+      window.loadBoard = async () => {};
+      const ago = (m) => new Date(Date.now() - m * 60000).toISOString();
+      const items = ["note-fresh", "note-old", "note-none"].map((name, i) => ({ id: "h-fx9" + (i + 1) + ":p1", type: "handoff", title: name, project: "comebye", state: "running", since: ago(300), agent: ids[i] }));
+      board.data = { at: ago(0), lanes: [{ key: "needs_you", name: "Needs you", rule: "", count: 0, items: [] }, { key: "running", name: "Running", rule: "", count: 3, items }], loose: {} };
+      board.at = Date.now();
+      board.open.add("running");
+    }, ids);
     const rows = await page.evaluate(() => {
-      const d = document.createElement("div"); d.innerHTML = statusHTML(true);
+      const d = document.createElement("div"); d.innerHTML = statusHTML();
       return [...d.querySelectorAll(".st-note")].map((n) => ({ text: n.textContent, old: n.classList.contains("old") }));
     });
     if (!rows.some((t) => /Writing the Go tests.*1[23]m ago/.test(t.text) && !t.old)) throw new Error("fresh: " + JSON.stringify(rows));
     if (!rows.some((t) => /Plan done.*ago/.test(t.text) && t.old)) throw new Error("old: " + JSON.stringify(rows));
+    if (!rows.some((t) => t.text === "no update")) throw new Error("hint: " + JSON.stringify(rows));
     // The real Status page, as a screenshot.
     if (width > 1100) {
       await page.evaluate(() => { closeDetail(); setView("status"); });

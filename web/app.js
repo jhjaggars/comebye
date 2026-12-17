@@ -10947,7 +10947,10 @@ function boardItemHtml(it, laneKey, showLane) {
     rep = laneKey === "reports" ? `<div class="bd-d">${esc(it.kind || "report")}${pages ? " · Page: " + pages : ""}</div>${rpt}` : rpt;
   }
   const usage = it.type === "handoff" || it.type === "dialog" ? usageChipHtml(it.id, true) : "";
-  return `<li><div class="bd-line"><b class="bd-n">${esc(it.title)}</b>${mark}${lane}${standingChipHtml(it.standing)}${paused}${usage}${when}${open}</div>${it.detail ? `<div class="bd-d">${esc(it.detail)}</div>` : ""}${rep}</li>`;
+  // The worker's latest progress note (comebye report --progress), as in the Agents list: running and landing work only.
+  const ag = it.agent && it.type !== "todo" ? state.agents.find((a) => agentId(a) === it.agent) : null;
+  const note = ag ? noteHtml(ag).replace("pnote", "pnote st-note") : "";
+  return `<li><div class="bd-line"><b class="bd-n">${esc(it.title)}</b>${mark}${lane}${standingChipHtml(it.standing)}${paused}${usage}${when}${open}</div>${it.detail ? `<div class="bd-d">${esc(it.detail)}</div>` : ""}${note}${rep}</li>`;
 }
 
 // boardLaneHtml is one lane, or one project card when inner (its items under their lane headings) is given.
