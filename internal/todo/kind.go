@@ -98,6 +98,8 @@ func (plainKind) Closed(_ Hub, it Todo, _ Close) Todo               { return it 
 // KindOf is the kind of it.
 func KindOf(it Todo) Kind {
 	switch {
+	case it.Approval != nil && it.Push != nil:
+		return KindPush
 	case it.Approval != nil:
 		return KindApproval
 	case it.Set != nil:
@@ -108,7 +110,7 @@ func KindOf(it Todo) Kind {
 
 // Kinds is the table: every kind, with who may close an item of it and
 // what closing it does.
-var Kinds = []Kind{KindPlain, KindSet, KindApproval}
+var Kinds = []Kind{KindPlain, KindSet, KindApproval, KindPush}
 
 // refuse is a refusal with status, code and message.
 func refuse(status int, code, msg string) *Refusal {

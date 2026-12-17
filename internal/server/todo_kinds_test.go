@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -41,6 +42,12 @@ var kindRows = []kindRow{
 				t.Fatalf("the user's Not now left the request %s", st)
 			}
 		}},
+	{kind: "push", server: pushServer, coordinator: 403, file: filePushItem,
+		closed: func(t *testing.T, s *Server, it todo.Todo) {
+			if st := approvalState(s, it.Approval.ID); st != todo.ApDenied {
+				t.Fatalf("the user's Not now left the push's approval %s", st)
+			}
+		}},
 }
 
 // approvalServer is a hub with passkeys, and a coordinator.
@@ -62,6 +69,31 @@ func fileApprovalItem(body string) func(t *testing.T, s *Server) todo.Todo {
 		it, _ := s.todos.Get(o.Todo.ID)
 		return it
 	}
+}
+
+// pushServer is a hub whose pushes wait for the passkey, a worker with a
+// branch to push, and a coordinator.
+func pushServer(t *testing.T) *Server {
+	s := newPushFix(t).s
+	if err := s.recordRole("desk/w1:p1", "coordinator", RoleCoordinator, "me"); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// filePushItem is the worker's `comebye push request`, which files the
+// push's approval item.
+func filePushItem(t *testing.T, s *Server) todo.Todo {
+	var out gateResp
+	w := do(s, "POST", "/api/push", agentHdr("w2:p1"), `{}`)
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Code != "approval_required" {
+		t.Fatalf("push request = %d %s", w.Code, w.Body)
+	}
+	s.approvals.Mu.Lock()
+	id := s.approvals.Find(out.Approval.ID).TodoID
+	s.approvals.Mu.Unlock()
+	it, _ := s.todos.Get(id)
+	return it
 }
 
 // approvalState is where approval id stands.

@@ -6,6 +6,7 @@ import "testing"
 var kindItems = map[string]Todo{
 	"plain":    {Question: "q", Kind: "decision"},
 	"set":      {Question: "q", Kind: "decision", Set: &TodoSet{Plan: "p1"}},
+	"push":     {Question: "Approve: push", Kind: "approval", Approval: &TodoApproval{ID: "ap2", Action: "push", State: ApPending}, Push: &TodoPush{Branch: "w"}},
 	"approval": {Question: "Approve: x", Kind: "approval", Approval: &TodoApproval{ID: "ap1", Action: "gpg-unlock", State: ApPending}},
 }
 
