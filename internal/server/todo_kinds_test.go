@@ -27,6 +27,12 @@ var kindRows = []kindRow{
 		file: func(t *testing.T, s *Server) todo.Todo {
 			return addItem(t, s, todo.Todo{Question: "q", Kind: "decision"})
 		}},
+	// What a dropped set of a plan does to the plan's waiting handoffs:
+	// TestSetPlanDropFailsHandoffs.
+	{kind: "set", coordinator: 200,
+		file: func(t *testing.T, s *Server) todo.Todo {
+			return addItem(t, s, todo.Todo{Question: "q", Kind: "decision", Set: &todo.TodoSet{Decisions: []todo.SetDecision{{ID: "a", Title: "a?"}}}})
+		}},
 }
 
 // addItem files it straight into the store.

@@ -71,6 +71,9 @@ type Close struct {
 // Hub is what the kinds ask of the server: the parts of the hub an item's
 // closing touches.
 type Hub interface {
+	// KickQueued runs the plans' queues again: a set's state holds or
+	// fails the handoffs of its plan that wait on it.
+	KickQueued()
 }
 
 // Plain is an item that is none of the kinds: a decision, action or
@@ -91,12 +94,16 @@ func (plainKind) Closed(_ Hub, it Todo, _ Close) Todo               { return it 
 
 // KindOf is the kind of it.
 func KindOf(it Todo) Kind {
+	switch {
+	case it.Set != nil:
+		return Set
+	}
 	return Plain
 }
 
 // Kinds is the table: every kind, with who may close an item of it and
 // what closing it does.
-var Kinds = []Kind{Plain}
+var Kinds = []Kind{Plain, Set}
 
 // refuse is a refusal with status, code and message.
 func refuse(status int, code, msg string) *Refusal {

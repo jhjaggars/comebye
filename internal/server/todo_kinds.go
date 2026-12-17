@@ -10,6 +10,8 @@ import (
 // an item of each kind does to the rest of the hub.
 type todoHub struct{ s *Server }
 
+func (h todoHub) KickQueued() { h.s.kickQueued() }
+
 // refused writes a kind's refusal as the API answers one.
 func refused(w http.ResponseWriter, ref *todo.Refusal) {
 	writeJSONStatus(w, ref.Status, map[string]string{"code": ref.Code, "message": ref.Message})

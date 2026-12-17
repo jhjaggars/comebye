@@ -548,9 +548,6 @@ func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request, state string)
 		}
 	}
 	s.approvalClosedByUser(it) // "Not now" denies a waiting approval
-	if it.Set != nil && it.Set.Plan != "" {
-		s.kickQueued() // a dropped set fails the plan's waiting handoffs
-	}
 	writeJSON(w, map[string]any{"todo": s.todoGone(it)})
 }
 
