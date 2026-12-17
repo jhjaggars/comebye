@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"path"
 	"slices"
+	"strings"
 	"sync"
 )
 
@@ -52,3 +53,34 @@ var versionFiles = sync.OnceValue(func() []string {
 // It comes from the embedded files themselves, so a script added to the
 // embed is part of the version without anyone listing it.
 func VersionFiles() []string { return slices.Clone(versionFiles()) }
+
+// PageScripts are the app's own scripts that index.html loads, in load order:
+// the .js names in Shell, the vendored libraries left out. index.html's
+// <script> tags are Shell's scripts in this order (assets_test.go checks), so
+// a script added to the page is added to Shell, and every list of scripts
+// (the page, sw.js, the embed, CI's selection, the tests that read the app's
+// source) follows from it.
+func PageScripts() []string {
+	var out []string
+	for _, s := range Shell {
+		if path.Ext(s) == ".js" && !strings.HasPrefix(s, "vendor/") {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// PageSource is every page script's text, joined in load order, so a test
+// that looks for a function or a pattern finds it in whichever script holds
+// it.
+func PageSource() ([]byte, error) {
+	var b []byte
+	for _, s := range PageScripts() {
+		src, err := FS.ReadFile(s)
+		if err != nil {
+			return nil, err
+		}
+		b = append(append(b, src...), '\n')
+	}
+	return b, nil
+}

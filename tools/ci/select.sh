@@ -35,12 +35,22 @@ merge_go=false; merge_browser=false; everything=false
 add_script() { case " $scripts " in *" $1 "*) ;; *) scripts="$scripts $1";; esac; }
 add_pkg() { case " $go_pkgs " in *" $1 "*) ;; *) go_pkgs="$go_pkgs $1";; esac; }
 
+# The page's own scripts (web/X.js), read from web.Shell in web/assets.go (D3's one list; WEB_ASSETS names another copy, for
+# select_test.sh): internal/vocab's blocks test reads them all together (web.PageSource), and one with no rule of its own
+# below (a script split out of app.js) is selected as app.js is.
+page_scripts="$(sed -n '/^var Shell = \[\]string{/,/}/p' "${WEB_ASSETS:-web/assets.go}" | grep -o '"[^"]*\.js"' | tr -d '"' | grep -v '^vendor/' | sed 's|^|web/|' | tr '\n' ' ')"
+[ -n "$page_scripts" ] || { echo "select.sh: no page scripts in web.Shell (${WEB_ASSETS:-web/assets.go})" >&2; exit 1; }
+is_page_script() { case " $page_scripts " in *" $1 "*) return 0 ;; esac; return 1; }
+# The app's script: smoke, the visual pass, the screens a whole-app change reaches, and the Go packages that read it.
+app_rule() { lint=true; smoke=true; visual=true; add_script offline; add_script saved; add_script shell; add_script pullrefresh; add_script planfocus; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit; add_pkg ./internal/vocab; }
+
 # The package a path belongs to: its first two components (internal/x, tools/x), so a testdata file or a
 # subdirectory names the package that owns it, not a directory with no Go files.
 pkg_of() { local a b rest; IFS=/ read -r a b rest <<< "$1"; echo "./$a/$b"; }
 
 while IFS= read -r f; do
   [ -n "$f" ] || continue
+  if is_page_script "$f"; then add_pkg ./internal/vocab; fi
   case "$f" in
     # Files that Go tests of OTHER packages read straight from disk (os.ReadFile("../../...")): they are not
     # imports, so the importer walk below cannot see them. tools/ci/reads_test.go finds every such read and fails
@@ -78,9 +88,10 @@ while IFS= read -r f; do
     web/themes.js) lint=true; smoke=true; visual=true; merge_browser=true; merge_go=true; add_pkg ./internal/pageskit ;;
     web/sidepanel.js) lint=true; smoke=true; add_script paneljourney; add_script pagechat; add_script chatstrip; add_script offline; add_script saved; add_script shell; add_script planfocus; merge_browser=true; merge_go=true; add_pkg ./web ;;
     web/test/*) lint=true; add_script markdown; merge_browser=true ;;
-    web/app.js) lint=true; smoke=true; visual=true; add_script offline; add_script saved; add_script shell; add_script pullrefresh; add_script planfocus; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit; add_pkg ./internal/vocab ;;
+    web/app.js) app_rule ;;
     web/sw.js|web/index.html|web/manifest.webmanifest) lint=true; smoke=true; visual=true; add_script shell; add_script offline; add_script saved; add_script pullrefresh; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit ;;
-    # Every file in web/ has a rule of its own above web/* (select_test.sh checks): the generic rule is for a new file.
+    # Every file in web/ has a rule of its own above web/* (select_test.sh checks): the generic rule is for a new file, and
+    # a new page script (in web.Shell) gets app.js's rule there.
     # The keyboard layer: the palette and shortcut sheet (drive's keyboard group), the keys-only scripts, the shell cache,
     # and planfocus (Ctrl K's Plans…).
     web/keys.js) lint=true; smoke=true; add_script toolkeys; add_script coordnav; add_script shell; add_script planfocus; merge_browser=true; merge_go=true; add_pkg ./web ;;
@@ -91,8 +102,9 @@ while IFS= read -r f; do
     web/unlockcrypto.js) lint=true; smoke=true; add_script gpgunlock; add_script passkeys; add_script shell; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/gpgunlock ;;
     web/favicon.svg|web/icon-192.png|web/icon-512.png) lint=true; add_script shell; merge_browser=true; merge_go=true; add_pkg ./web ;;
     web/app_test.go|web/assets_test.go) lint=true; merge_go=true; add_pkg ./web ;;
-    # The shell cache's list and the files that define the app version (web.Shell, web.VersionFiles).
-    web/assets.go) lint=true; smoke=true; add_script shell; merge_browser=true; merge_go=true; add_pkg ./web ;;
+    # The shell cache's list and the files that define the app version (web.Shell, web.VersionFiles); web.Shell is also
+    # the page's scripts, which internal/vocab's blocks test reads.
+    web/assets.go) lint=true; smoke=true; add_script shell; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/vocab ;;
     # Markdown in every chat: the markdown test and the shell cache. Code highlighting is the side panel's; diagrams are Pages'.
     web/vendor/marked.umd.js|web/vendor/purify.min.js) lint=true; smoke=true; add_script markdown; add_script shell; merge_browser=true; merge_go=true; add_pkg ./web ;;
     web/vendor/hljs/*) lint=true; add_script paneljourney; add_script markdown; merge_browser=true; merge_go=true; add_pkg ./web ;;
@@ -100,7 +112,8 @@ while IFS= read -r f; do
     web/vendor/LICENSE-*) ;;                                           # licence texts: nothing to test
     # What the binary embeds, and how: everything the generic rule runs, plus the shell cache.
     web/embed.go) lint=true; smoke=true; visual=true; add_script shell; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit ;;
-    web/*) lint=true; smoke=true; visual=true; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit ;;
+    web/*) if is_page_script "$f"; then app_rule
+           else lint=true; smoke=true; visual=true; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit; fi ;;
     # tools/docgen reads main.go's flags for docs/setup.md's flag table.
     main.go|announce.go|main_test.go) lint=true; smoke=true; merge_browser=true; merge_go=true; add_pkg .; add_pkg ./tools/docgen ;;
     # Push approvals (#3 slice 5b/5c): the card's script too.

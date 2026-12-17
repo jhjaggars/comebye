@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -83,6 +84,64 @@ func TestShellBlocks(t *testing.T) {
 		}
 		if _, err := FS.ReadFile(s); err != nil {
 			t.Errorf("Shell has %s, which is not embedded", s)
+		}
+	}
+}
+
+// workerScripts are the top-level scripts the page does not load with a
+// <script> tag, so they are not in Shell: each runs as a worker.
+var workerScripts = map[string]string{
+	"sw.js":         "the service worker, registered by the app",
+	"stt-worker.js": "the speech-to-text worker, started on the first recording",
+}
+
+// index.html loads exactly Shell's scripts, in Shell's order, so the page,
+// sw.js's cache and the tests that read the app's source (PageSource) all
+// name the same scripts.
+func TestPageLoadsShellScripts(t *testing.T) {
+	idx, err := FS.ReadFile("index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got, want []string
+	for _, m := range regexp.MustCompile(`<script\b[^>]*\bsrc="([^"]+)"`).FindAllSubmatch(idx, -1) {
+		got = append(got, string(m[1]))
+	}
+	for _, s := range Shell {
+		if path.Ext(s) == ".js" {
+			want = append(want, s)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("index.html loads %q; web.Shell's scripts, in order, are %q", got, want)
+	}
+	if len(PageScripts()) == 0 || !slices.Contains(PageScripts(), "app.js") {
+		t.Errorf("PageScripts() = %q", PageScripts())
+	}
+	for _, s := range PageScripts() {
+		if strings.HasPrefix(s, "vendor/") {
+			t.Errorf("PageScripts has the vendored %s", s)
+		}
+	}
+}
+
+// Every embedded top-level script is in Shell (the page loads it) or is a
+// worker the page starts: a script split out of app.js is in Shell, or no
+// list would carry it.
+func TestEveryScriptIsShellOrWorker(t *testing.T) {
+	top, err := fs.Glob(FS, "*.js")
+	if err != nil || len(top) == 0 {
+		t.Fatalf("no embedded scripts: %v", err)
+	}
+	for _, name := range top {
+		_, worker := workerScripts[name]
+		if in := slices.Contains(Shell, name); in == worker {
+			t.Errorf("%s: in web.Shell %v, a worker %v (exactly one must hold)", name, in, worker)
+		}
+	}
+	for name := range workerScripts {
+		if !slices.Contains(top, name) {
+			t.Errorf("workerScripts names %s, which is not embedded", name)
 		}
 	}
 }

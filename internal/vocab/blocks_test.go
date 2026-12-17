@@ -5,23 +5,32 @@ import (
 	"regexp"
 	"slices"
 	"testing"
+
+	"github.com/jhjaggars/comebye/web"
 )
 
 // Each shared list has one Go definition here; the copies in the app and the
 // Python module sit in marked blocks that must hold exactly the same values,
-// in the same order.
+// in the same order. The app's blocks may sit in any script the page loads
+// (web.PageSource joins them), so moving one between scripts changes nothing.
 func TestBlocksMatchGo(t *testing.T) {
 	cases := []struct {
 		file, block string
 		want        []string
 	}{
-		{"../../web/app.js", "board-statuses", BoardStatuses},
-		{"../../web/app.js", "id-patterns", []string{PageIDPattern, TodoIDPattern}},
+		{"web", "board-statuses", BoardStatuses},
+		{"web", "id-patterns", []string{PageIDPattern, TodoIDPattern}},
 		{"../apipy/comebye/__init__.py", "active-statuses", ActiveStatuses},
 		{"../apipy/comebye/__init__.py", "board-statuses", BoardStatuses},
 	}
 	for _, c := range cases {
-		b, err := os.ReadFile(c.file)
+		var b []byte
+		var err error
+		if c.file == "web" {
+			b, err = web.PageSource()
+		} else {
+			b, err = os.ReadFile(c.file)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

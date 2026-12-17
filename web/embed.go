@@ -3,7 +3,10 @@ package web
 
 import "embed"
 
-// FS holds the static files served at /.
+// FS holds the static files served at /. Every script at the top level is
+// embedded (*.js), so a script added to the page needs only its place in
+// Shell (assets.go); assets_test.go checks that each one is in Shell or is
+// one of the scripts loaded later (workerScripts).
 //
-//go:embed index.html app.js unlockcrypto.js keys.js sidepanel.js themes.js stt.js stt-worker.js manifest.webmanifest sw.js icon-192.png icon-512.png favicon.svg vendor/*.js vendor/hljs/*.js vendor/LICENSE-*.txt
+//go:embed index.html *.js manifest.webmanifest icon-192.png icon-512.png favicon.svg vendor/*.js vendor/hljs/*.js vendor/LICENSE-*.txt
 var FS embed.FS

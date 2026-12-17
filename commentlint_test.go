@@ -6,10 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/jhjaggars/comebye/web"
 )
 
 // The comment lint: a comment says what the code does now. A history
@@ -24,10 +27,25 @@ import (
 // fails too, so a fixed comment takes its entry with it. Do not add to it;
 // reword the comment instead.
 
-// commentLintRoots are the files and directories (not recursive) linted.
-var commentLintRoots = []string{"main.go", "internal/server", "internal/rollout", "internal/provhub", "internal/pages", "internal/textclip", "web/app.js", "tools/uitest/run.sh"}
+// commentLintRoots are the files and directories (not recursive) linted:
+// these, and every script the page loads (web.PageScripts), wherever the
+// app's code sits.
+var commentLintRoots = append([]string{"main.go", "internal/server", "internal/rollout", "internal/provhub", "internal/pages", "internal/textclip", "tools/uitest/run.sh"}, commentLintScripts...)
 
-// commentLintAllow: "path: the comment line, trimmed".
+// commentLintScripts are the page's scripts, repository-relative.
+var commentLintScripts = func() []string {
+	var out []string
+	for _, s := range web.PageScripts() {
+		out = append(out, "web/"+s)
+	}
+	return out
+}()
+
+const pageScriptsKey = "web/*.js"
+
+// commentLintAllow: "path: the comment line, trimmed". A comment in a page
+// script is keyed "web/*.js" (pageScriptsKey), not by its script, so moving
+// code between the page's scripts leaves the list as it is.
 var commentLintAllow = []string{
 	"internal/server/approvals.go: two renewals back: no longer answerable",
 	"internal/server/archived.go: it asked for before that no longer apply.",
@@ -92,13 +110,13 @@ var commentLintAllow = []string{
 	"internal/server/worker.go: once the pane is closed the session file can no longer be found from it.",
 	"internal/server/worker.go: worktree that no longer exists: the repository's primary checkout,",
 	"tools/uitest/run.sh: the host no longer lists (settings and catalog mocked, so any hub does).",
-	"web/app.js: A remembered value the index no longer has.",
-	"web/app.js: Forget ids the ledger no longer has, so the list cannot grow for ever.",
-	"web/app.js: addressed once a newer version no longer has the quoted text).",
-	"web/app.js: cacheForget: a 401 (this login is no longer allowed), or Settings › Forget saved data.",
-	"web/app.js: mcbWarn: a saved model the host no longer lists, with the catalog's default offered in its place.",
-	"web/app.js: pathForSend is pathFor for a message: a session on a worker that powered off is no longer listed",
-	"web/app.js: that is no longer on screen.",
+	"web/*.js: A remembered value the index no longer has.",
+	"web/*.js: Forget ids the ledger no longer has, so the list cannot grow for ever.",
+	"web/*.js: addressed once a newer version no longer has the quoted text).",
+	"web/*.js: cacheForget: a 401 (this login is no longer allowed), or Settings › Forget saved data.",
+	"web/*.js: mcbWarn: a saved model the host no longer lists, with the catalog's default offered in its place.",
+	"web/*.js: pathForSend is pathFor for a message: a session on a worker that powered off is no longer listed",
+	"web/*.js: that is no longer on screen.",
 }
 
 var (
@@ -128,6 +146,9 @@ func TestCommentLint(t *testing.T) {
 			continue
 		}
 		key := c.path + ": " + c.text
+		if slices.Contains(commentLintScripts, c.path) {
+			key = pageScriptsKey + ": " + c.text // wherever the app's code sits
+		}
 		if _, ok := allowed[key]; ok {
 			allowed[key] = true
 			continue

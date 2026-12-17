@@ -7,29 +7,25 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// A page in the back/forward cache keeps an open EventSource (Chrome does),
-// and each one pins one of the browser's six HTTP/1.1 connections to the
-// origin, so a few cached copies of the app starve every later request.
-// The app must close its stream on pagehide (pageshow -> resume() reopens
-// it). There is no JS test runner, so guard the wiring at the source level.
-func TestAppClosesEventSourceOnPagehide(t *testing.T) {
-	src, err := FS.ReadFile("app.js")
+// pageSrc is every script the page loads, joined (web.PageSource): a test finds a function in whichever script holds it.
+func pageSrc(t *testing.T) []byte {
+	t.Helper()
+	b, err := PageSource()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, re := range []string{
-		`addEventListener\("pagehide",[^\n]*suspendEvents\(\)`,
-		`(?s)function suspendEvents\(\) \{.*?state\.es\.close\(\).*?\n\}`,
-		`addEventListener\("pageshow",[^\n]*resume\(\)`,
-	} {
-		if !regexp.MustCompile(re).Match(src) {
-			t.Errorf("app.js does not match %s", re)
-		}
-	}
+	return b
+}
+
+// loadsBefore: a and b are both in web.Shell, a first.
+func loadsBefore(a, b string) bool {
+	i, j := slices.Index(Shell, a), slices.Index(Shell, b)
+	return i >= 0 && j >= 0 && i < j
 }
 
 // A running worker whose brief was never delivered must be visible as
@@ -37,31 +33,24 @@ func TestAppClosesEventSourceOnPagehide(t *testing.T) {
 // "no brief" with the recorded error as its tooltip (the handoff answer
 // already toasts it; this covers the later view).
 func TestAppShowsUndeliveredBriefChip(t *testing.T) {
-	src, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := pageSrc(t)
 	for _, re := range []string{
 		`e\.status === "running" && e\.error`,
 		`lg-chip failed" title="\$\{esc\(e\.error\)\}">no brief`,
 	} {
 		if !regexp.MustCompile(re).Match(src) {
-			t.Errorf("app.js does not match %s", re)
+			t.Errorf("the page scripts do not match %s", re)
 		}
 	}
 }
 
-// The vendored markdown libraries load before app.js, and each one matches
+// The vendored markdown libraries load before the app's scripts, and each one matches
 // the sha256 recorded in vendor/README.md (copied byte for byte from the
 // npm tarball; see that file).
 func TestVendoredLibraries(t *testing.T) {
-	idx, err := FS.ReadFile("index.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	re := regexp.MustCompile(`(?s)<script src="vendor/marked\.umd\.js"></script>\s*<script src="vendor/purify\.min\.js"></script>\s*<script src="app\.js"></script>`)
-	if !re.Match(idx) {
-		t.Error("index.html must load vendor/marked.umd.js and vendor/purify.min.js before app.js")
+	// index.html loads Shell's scripts in Shell's order (TestPageLoadsShellScripts).
+	if !loadsBefore("vendor/marked.umd.js", "app.js") || !loadsBefore("vendor/purify.min.js", "app.js") {
+		t.Error("web.Shell must load vendor/marked.umd.js and vendor/purify.min.js before app.js")
 	}
 	readme, err := os.ReadFile("vendor/README.md")
 	if err != nil {
@@ -99,21 +88,18 @@ func TestVendoredLibraries(t *testing.T) {
 // Agent text must only reach innerHTML through the sanitizing renderer.
 // (Rendering itself is tested in a real browser: web/test/markdown.test.mjs.)
 func TestAppMarkdownIsSanitized(t *testing.T) {
-	src, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := pageSrc(t)
 	for _, re := range []string{
 		`lib\.P\.sanitize\(lib\.m\.parse\(src\), MD_PURIFY\)`,
 		`ALLOWED_URI_REGEXP: /\^\(\?:\(\?:https\?:\|mailto:\)\|\\/\?#\\/todo\\/t\[0-9a-f\]\{10\}\$\)/i`,
 		`"bubble md">\$\{renderMarkdown\(m\.text`,
 	} {
 		if !regexp.MustCompile(re).Match(src) {
-			t.Errorf("app.js does not match %s", re)
+			t.Errorf("the page scripts do not match %s", re)
 		}
 	}
 	if regexp.MustCompile(`\bmd\(`).Match(src) {
-		t.Error("app.js still calls the old md() helper")
+		t.Error("the page scripts still call the old md() helper")
 	}
 }
 
@@ -122,17 +108,14 @@ func TestAppMarkdownIsSanitized(t *testing.T) {
 // and the send button (state.sending never clears). api() must time out,
 // and refreshOutput must not overlap itself.
 func TestAppRequestsTimeOutAndOutputReadsDoNotStack(t *testing.T) {
-	src, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := pageSrc(t)
 	for _, re := range []string{
 		`(?s)async function api\(.*?AbortSignal\.timeout\(timeout\)`,
 		`(?s)function resume\(\) \{.*?outputBusy = false;.*?refreshOutput\(\)`,
 		`(?s)async function refreshOutput\([a-z]*\) \{.*?if \(outputBusy\) return;.*?finally \{\s*if \(outputAbort === ctl\) \{ outputAbort = null; outputBusy = false;`,
 	} {
 		if !regexp.MustCompile(re).Match(src) {
-			t.Errorf("app.js does not match %s", re)
+			t.Errorf("the page scripts do not match %s", re)
 		}
 	}
 }
@@ -143,10 +126,7 @@ func TestAppRequestsTimeOutAndOutputReadsDoNotStack(t *testing.T) {
 // is no longer selected is dropped, and a switch aborts the read. The
 // header's refresh button re-fetches the view from scratch.
 func TestAppTerminalViewIsKeyedByAgent(t *testing.T) {
-	src, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := pageSrc(t)
 	for _, re := range []string{
 		`(?s)function openDetail\(id\) \{.*?resetTerminalView\(\);`,
 		`(?s)function closeDetail\(\) \{.*?resetTerminalView\(\);`,
@@ -157,7 +137,7 @@ func TestAppTerminalViewIsKeyedByAgent(t *testing.T) {
 		`echoInOutput\(text\)`,
 	} {
 		if !regexp.MustCompile(re).Match(src) {
-			t.Errorf("app.js does not match %s", re)
+			t.Errorf("the page scripts do not match %s", re)
 		}
 	}
 	html, err := FS.ReadFile("index.html")
@@ -174,10 +154,7 @@ func TestAppTerminalViewIsKeyedByAgent(t *testing.T) {
 // snapshot reports, and the post-send raw read is not skipped behind a
 // stuck one.
 func TestAppPollsAfterSend(t *testing.T) {
-	src, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := pageSrc(t)
 	for _, re := range []string{
 		`Date\.now\(\) < state\.pollUntil`,
 		`(?s)async function postPrompt\(job\) \{.*?state\.pollUntil = Date\.now\(\) \+ POLL_AFTER_SEND_MS;.*?refreshOutput\(true\)`,
@@ -185,7 +162,7 @@ func TestAppPollsAfterSend(t *testing.T) {
 		`(?s)async function refreshOutput\(force\) \{.*?force === true`,
 	} {
 		if !regexp.MustCompile(re).Match(src) {
-			t.Errorf("app.js does not match %s", re)
+			t.Errorf("the page scripts do not match %s", re)
 		}
 	}
 }
@@ -194,10 +171,7 @@ func TestAppPollsAfterSend(t *testing.T) {
 // http) and since when, not a bare error: the down row, and the toasts
 // that name a host, all carry the class.
 func TestAppShowsPeerFailureClass(t *testing.T) {
-	src, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := pageSrc(t)
 	for _, want := range []string{
 		`h.since ? Date.parse(h.since) : NaN`,
 		`what = "unreachable" + (h.class ? ` + "`: ${h.class}`" + ` : "")`,
@@ -206,7 +180,7 @@ func TestAppShowsPeerFailureClass(t *testing.T) {
 		"is unreachable${h.class ? `: ${h.class}` : \"\"}",
 	} {
 		if !strings.Contains(string(src), want) {
-			t.Errorf("app.js does not contain %q", want)
+			t.Errorf("the page scripts do not contain %q", want)
 		}
 	}
 }
@@ -216,10 +190,7 @@ func TestAppShowsPeerFailureClass(t *testing.T) {
 // (the question goes through renderInline, with no links), and links are
 // only ever http(s).
 func TestAppTodoPanelWiring(t *testing.T) {
-	src, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := pageSrc(t)
 	for _, re := range []string{
 		`(?s)\.td-drop"\)\) \{\s*if \(!confirm\(`,
 		`\.td-done"\)\) \{\s*todoAct\(id, "done"\)`,
@@ -228,7 +199,7 @@ func TestAppTodoPanelWiring(t *testing.T) {
 		`renderMarkdown\(t\.context,`,
 	} {
 		if !regexp.MustCompile(re).Match(src) {
-			t.Errorf("app.js does not match %s", re)
+			t.Errorf("the page scripts do not match %s", re)
 		}
 	}
 }
@@ -238,10 +209,7 @@ func TestAppTodoPanelWiring(t *testing.T) {
 // of browser storage. A helper must not take the name of a vendored library's
 // global, which would turn markdown off in the whole app.
 func TestAppRecallWiring(t *testing.T) {
-	src, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := pageSrc(t)
 	for _, re := range []string{
 		`m\.textContent = part`,
 		`out\.append\(document\.createTextNode\(part\)\)`,
@@ -250,12 +218,12 @@ func TestAppRecallWiring(t *testing.T) {
 		`localStorage\.setItem\(RC_FILTERS_KEY, JSON\.stringify\(rc\.filters\)\)`,
 	} {
 		if !regexp.MustCompile(re).Match(src) {
-			t.Errorf("app.js does not match %s", re)
+			t.Errorf("the page scripts do not match %s", re)
 		}
 	}
 	for _, re := range []string{`(?m)^function marked\(`, `(?m)^function DOMPurify\(`, `localStorage\.setItem\([^)]*rc\.q`} {
 		if regexp.MustCompile(re).Match(src) {
-			t.Errorf("app.js matches %s", re)
+			t.Errorf("the page scripts match %s", re)
 		}
 	}
 	// Filters are the only thing remembered, and a query is not among them.
@@ -304,9 +272,8 @@ func TestSpeechEngineFiles(t *testing.T) {
 	if _, err := FS.ReadFile("vendor/LICENSE-transformers-bundle.txt"); err != nil {
 		t.Errorf("missing licence file: %v", err)
 	}
-	idx, _ := FS.ReadFile("index.html")
-	if !strings.Contains(string(idx), `<script src="stt.js"></script>`) {
-		t.Error("index.html does not load stt.js")
+	if !slices.Contains(PageScripts(), "stt.js") {
+		t.Error("the page does not load stt.js (web.Shell)")
 	}
 	worker, err := FS.ReadFile("stt-worker.js")
 	if err != nil {
@@ -332,14 +299,8 @@ func TestSpeechEngineFiles(t *testing.T) {
 // The keyboard layer loads after app.js (it uses its globals), ships in the
 // embedded files and counts toward the app version.
 func TestKeysScriptLoadsAfterApp(t *testing.T) {
-	idx, err := FS.ReadFile("index.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := strings.Index(string(idx), `<script src="app.js"></script>`)
-	k := strings.Index(string(idx), `<script src="keys.js"></script>`)
-	if a < 0 || k < a {
-		t.Error("index.html must load keys.js after app.js")
+	if !loadsBefore("app.js", "keys.js") {
+		t.Error("web.Shell must load keys.js after app.js")
 	}
 	src, err := FS.ReadFile("keys.js")
 	if err != nil {
@@ -350,21 +311,18 @@ func TestKeysScriptLoadsAfterApp(t *testing.T) {
 	}
 }
 
-// canRestart decides whether the row menu offers "Restart…". The function is cut out of app.js and run in
+// canRestart decides whether the row menu offers "Restart…". The function is cut out of the page's scripts and run in
 // Node with the coordinator test stubbed, so the app's own code is what is checked.
 func TestCanRestart(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")
 	}
-	src, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := pageSrc(t)
 	kinds := regexp.MustCompile(`(?m)^const RESTART_KINDS = .*;$`).Find(src)
 	fn := regexp.MustCompile(`(?s)\nfunction canRestart\(a\) \{.*?\n\}\n`).Find(src)
 	if kinds == nil || fn == nil {
-		t.Fatal("RESTART_KINDS or canRestart not found in app.js")
+		t.Fatal("RESTART_KINDS or canRestart not found in the page scripts")
 	}
 	js := string(kinds) + "\nconst isCoordinator = (a) => !!a && a.coord === true;\n" + string(fn) + `
 const cases = [
@@ -396,16 +354,13 @@ console.log(JSON.stringify(bad));
 }
 
 // toolRunSummary is the grey line over a run of tool calls ("Ran 3 commands, edited 2 files"). The table and the
-// function are cut out of app.js and run in Node, so the app's own code is what is checked.
+// function are cut out of the page's scripts and run in Node, so the app's own code is what is checked.
 func TestToolRunSummary(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")
 	}
-	src, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := pageSrc(t)
 	var parts []string
 	for _, re := range []string{
 		`(?m)^function toolRunning\(m\) \{.*\}$`,
@@ -417,7 +372,7 @@ func TestToolRunSummary(t *testing.T) {
 	} {
 		b := regexp.MustCompile(re).Find(src)
 		if b == nil {
-			t.Fatalf("app.js has nothing matching %s", re)
+			t.Fatalf("the page scripts have nothing matching %s", re)
 		}
 		parts = append(parts, string(b))
 	}
@@ -467,10 +422,7 @@ console.log(JSON.stringify(bad));
 // reads the wake book, starts through the hub's route with the CSRF token,
 // asks first for a host stopped at its budget cap, and shows progress.
 func TestAppHasAStartButtonForStoppedWorkers(t *testing.T) {
-	src, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := pageSrc(t)
 	for _, re := range []string{
 		`function wakeOf\(h\)`,
 		"/api/provision/hosts/\\$\\{encodeURIComponent\\(name\\)\\}/start",
@@ -483,7 +435,7 @@ func TestAppHasAStartButtonForStoppedWorkers(t *testing.T) {
 		`!h\.adopted \? ` + "`" + `<button type="button" class="btn danger" data-ph-destroy`,
 	} {
 		if !regexp.MustCompile(re).Match(src) {
-			t.Errorf("app.js does not match %s", re)
+			t.Errorf("the page scripts do not match %s", re)
 		}
 	}
 }
@@ -493,10 +445,7 @@ func TestAppHasAStartButtonForStoppedWorkers(t *testing.T) {
 // CSRF token and follows the job. Start and Stop name a node only when one node
 // lists the host; with two, the hub chooses.
 func TestAppHasAStopButtonForRunningWorkers(t *testing.T) {
-	src, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := pageSrc(t)
 	for _, re := range []string{
 		"/api/provision/hosts/\\$\\{encodeURIComponent\\(name\\)\\}/stop",
 		`body: JSON\.stringify\(\{ via: phVia\(name\) \}\)`,
@@ -508,7 +457,7 @@ func TestAppHasAStopButtonForRunningWorkers(t *testing.T) {
 		`const html = head \+ partsSec\(h\) \+ wsec \+ ssec \+ reach \+ body;`,
 	} {
 		if !regexp.MustCompile(re).Match(src) {
-			t.Errorf("app.js does not match %s", re)
+			t.Errorf("the page scripts do not match %s", re)
 		}
 	}
 	node, err := exec.LookPath("node")
@@ -522,7 +471,7 @@ func TestAppHasAStopButtonForRunningWorkers(t *testing.T) {
 			b = regexp.MustCompile(`\nfunction ` + name + `\(.*\n`).Find(src)
 		}
 		if b == nil {
-			t.Fatalf("app.js has no %s", name)
+			t.Fatalf("the page scripts have no %s", name)
 		}
 		js.Write(b)
 	}
@@ -557,13 +506,10 @@ func TestShortModel(t *testing.T) {
 	if err != nil {
 		t.Skip("node is not installed")
 	}
-	src, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := pageSrc(t)
 	b := regexp.MustCompile(`(?s)\nfunction shortModel\(id\) \{.*?\n\}\n`).Find(src)
 	if b == nil {
-		t.Fatal("app.js has no shortModel")
+		t.Fatal("the page scripts have no shortModel")
 	}
 	js := string(b) + `
 const cases = [
@@ -590,10 +536,7 @@ console.log(JSON.stringify(cases.filter(([i, w]) => shortModel(i) !== w).map(([i
 // reason), a finished step says "woke it", the stopped session's chip does not
 // look live, and the phone gets full-width buttons under 420 px.
 func TestAppPolishesStoppedWorkers(t *testing.T) {
-	js, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	js := pageSrc(t)
 	html, err := FS.ReadFile("index.html")
 	if err != nil {
 		t.Fatal(err)
@@ -609,7 +552,7 @@ func TestAppPolishesStoppedWorkers(t *testing.T) {
 		`ds\.textContent = "stopped"`,
 	} {
 		if !regexp.MustCompile(re).Match(js) {
-			t.Errorf("app.js does not match %s", re)
+			t.Errorf("the page scripts do not match %s", re)
 		}
 	}
 	for _, re := range []string{
@@ -634,10 +577,7 @@ func TestAppRolloutToAllCoversTheHubAndItsPeers(t *testing.T) {
 	if err != nil {
 		t.Skip("node is not installed")
 	}
-	src, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := pageSrc(t)
 	var js strings.Builder
 	js.WriteString("const rls = { confirm: null, busy: false };\n")
 	for _, name := range []string{"esc", "escAttr", "cpOut", "relShort", "relRecordText", "relDeployText", "relDeployOut", "relWhen",
@@ -647,7 +587,7 @@ func TestAppRolloutToAllCoversTheHubAndItsPeers(t *testing.T) {
 			b = regexp.MustCompile(`(?s)\nfunction ` + name + `\(.*?\n\}\n`).Find(src)
 		}
 		if b == nil {
-			t.Fatalf("app.js has no %s", name)
+			t.Fatalf("the page scripts have no %s", name)
 		}
 		js.Write(b)
 	}
@@ -710,19 +650,16 @@ console.log(JSON.stringify(got));
 
 // A kept sign-in is dropped only on the host's own "no such sign-in" (#139):
 // the phone's re-attach after a reload lost the sign-in on another 404 on the
-// way. sinGone is cut out of app.js and run in Node.
+// way. sinGone is cut out of the page's scripts and run in Node.
 func TestSigninGoneOnlyOnTheHostsOwnAnswer(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")
 	}
-	src, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := pageSrc(t)
 	fn := regexp.MustCompile(`(?s)\nfunction sinGone\(r\) \{.*?\n\}\n`).Find(src)
 	if fn == nil {
-		t.Fatal("sinGone not found in app.js")
+		t.Fatal("sinGone not found in the page scripts")
 	}
 	js := string(fn) + `
 const cases = [
@@ -751,7 +688,7 @@ console.log(JSON.stringify(bad));
 }
 
 // patchHTML (#139 slice 4) redraws a panel by patching it: a child keeps its node when its key (or, with no key, its tag
-// and place) matches, and only what came, went or moved is added, removed or moved. The helper is cut out of app.js and
+// and place) matches, and only what came, went or moved is added, removed or moved. The helper is cut out of the page's scripts and
 // run in Node on a small stand-in DOM (no browser), so the app's own code is what is checked: reorder, insert, remove,
 // identity kept (also for a row that moved to another group), the press layer's classes kept, and a typed value kept.
 func TestPatchHTMLKeepsNodes(t *testing.T) {
@@ -759,10 +696,7 @@ func TestPatchHTMLKeepsNodes(t *testing.T) {
 	if err != nil {
 		t.Skip("node is not installed")
 	}
-	src, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := pageSrc(t)
 	var js strings.Builder
 	for _, name := range []string{"PATCH_KEEP", "PATCH_KEYS", "patchKey", "patchPool", "patchKids", "patchRun", "patchNode"} {
 		b := regexp.MustCompile(`\n(const ` + name + ` = .*;)\n`).Find(src)
@@ -770,7 +704,7 @@ func TestPatchHTMLKeepsNodes(t *testing.T) {
 			b = regexp.MustCompile(`(?s)\nfunction ` + name + `\(.*?\n\}\n`).Find(src)
 		}
 		if b == nil {
-			t.Fatalf("app.js has no %s", name)
+			t.Fatalf("the page scripts have no %s", name)
 		}
 		js.Write(b)
 	}
@@ -903,10 +837,7 @@ func TestNavIconLabels(t *testing.T) {
 	if err != nil {
 		t.Skip("node is not installed")
 	}
-	src, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := pageSrc(t)
 	var js strings.Builder
 	js.WriteString(`
 const ledger = { on: true, marked: new Set(["a", "b"]) }, todos = { on: true, open: 3 }, rc = {}, pgs = {}, us = {}, prs = {}, sx = {}, review = {}, arch = {}, state = { view: "status" }, rls = {};
@@ -917,13 +848,13 @@ const el = { dataset: {}, html: "" }; const $ = () => el; const patchHTML = (e, 
 	for _, re := range []string{`(?s)\nconst NAV_ICON = \{.*?\n\};\n`, `(?s)\nconst NAV_ROWS = \[.*?\n\];\n`} {
 		b := regexp.MustCompile(re).Find(src)
 		if b == nil {
-			t.Fatalf("app.js does not match %s", re)
+			t.Fatalf("the page scripts do not match %s", re)
 		}
 		js.Write(b)
 	}
 	b := regexp.MustCompile(`(?s)\nfunction renderNav\(.*?\n\}\n`).Find(src)
 	if b == nil {
-		t.Fatal("app.js has no renderNav")
+		t.Fatal("the page scripts have no renderNav")
 	}
 	js.Write(b)
 	js.WriteString(`
@@ -1031,13 +962,10 @@ func TestHeaderIconLabels(t *testing.T) {
 	if seen != len(want) {
 		t.Errorf("%d header buttons, want %d", seen, len(want))
 	}
-	src, err := FS.ReadFile("app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	src := pageSrc(t)
 	theme := regexp.MustCompile(`(?s)\nfunction applyTheme\(.*?\n\}\n`).Find(src)
 	if theme == nil {
-		t.Fatal("app.js has no applyTheme")
+		t.Fatal("the page scripts have no applyTheme")
 	}
 	if !strings.Contains(string(theme), "q.dataset.tip = label") || strings.Contains(string(theme), "q.title") {
 		t.Errorf("applyTheme should set the theme button's data-tip, not its title:\n%s", theme)

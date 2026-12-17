@@ -95,6 +95,32 @@ await check("switch: chat agent after a raw agent shows its own chat", async () 
   if (await visible("#output")) throw new Error("#output (raw view) still visible");
 });
 
+// A page in the back/forward cache that kept its event stream open would pin one of the browser's six connections to
+// the hub, so a few cached copies starve every later request: pagehide closes the stream, pageshow (from the cache)
+// opens a new one. Its own page in this context, so the EventSource wrapper touches no other check.
+await check("chat: pagehide closes the event stream and pageshow opens a new one", async () => {
+  const p = await page.context().newPage();
+  try {
+    await p.addInitScript(() => {
+      const Real = window.EventSource;
+      window.__es = [];
+      window.EventSource = class extends Real { constructor(...a) { super(...a); window.__es.push(this); } };
+    });
+    await p.goto(base + "/#/agent/" + encodeURIComponent(PANES.alpha), { waitUntil: "load" });
+    const hub = () => p.evaluate(() => window.__es.filter((e) => new URL(e.url).pathname === "/api/events").map((e) => e.readyState));
+    await p.waitForFunction(() => window.__es.some((e) => new URL(e.url).pathname === "/api/events" && e.readyState !== 2), null, { timeout: 5000 });
+    await p.waitForTimeout(600); // resume() ignores a second wake within 500 ms of the last
+    await p.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+    const hidden = await hub();
+    if (hidden.some((s) => s !== 2)) throw new Error(`after pagehide the hub's streams are ${JSON.stringify(hidden)} (2 is closed)`);
+    await p.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+    await p.waitForFunction((n) => {
+      const es = window.__es.filter((e) => new URL(e.url).pathname === "/api/events");
+      return es.length > n && es[es.length - 1].readyState !== 2;
+    }, hidden.length, { timeout: 5000 }).catch(async () => { throw new Error(`pageshow opened no new stream: ${JSON.stringify(await hub())}`); });
+  } finally { await p.close(); }
+});
+
 // ---- launch sheet: model picker (mocked launch options and model lists, so
 // the checks do not depend on which agents the host has installed) ----
 let launchPosts = [];

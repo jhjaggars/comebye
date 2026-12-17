@@ -124,6 +124,19 @@ while IFS= read -r f; do
   if [ "$(sel "$f")" = "$generic" ]; then bad "$f: only the generic web/* rule maps it (add a rule to tools/ci/select.sh)"; fi
 done < <(git ls-files web)
 [ "$fails" = "$before" ] && ok "every web/ file has a rule of its own ($(git ls-files web | wc -l) files)"
+# The page's scripts come from web.Shell (web/assets.go): a script added there with no rule of its own (one split out of
+# app.js) is selected as app.js is, and a web file that is not in Shell keeps the generic rule.
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+sed 's|"app.js", |"app.js", "screen-x.js", |' web/assets.go > "$tmp/assets.go"
+grep -q '"screen-x.js"' "$tmp/assets.go" || bad "select_test.sh: could not add a script to a copy of web.Shell"
+app="$(sel web/app.js)"
+o="$(printf 'web/screen-x.js\n' | WEB_ASSETS="$tmp/assets.go" tools/ci/select.sh)"
+if [ "$o" = "$app" ]; then ok "a new page script in web.Shell is selected as app.js is"; else bad "a new page script in web.Shell: got '$o', app.js gives '$app'"; fi
+expect "a new web file not in web.Shell" "$(sel web/screen-x.js)" scripts ""
+# Every page script runs internal/vocab, whose blocks test reads them all (web.PageSource).
+for f in $(sed -n '/^var Shell = \[\]string{/,/}/p' web/assets.go | grep -o '"[^"/]*\.js"' | tr -d '"'); do
+  case " $(key "$(sel "web/$f")" go) " in *" ./internal/vocab "*) ok "web/$f: go names ./internal/vocab" ;; *) bad "web/$f: go does not name ./internal/vocab" ;; esac
+done
 
 # The CI scripts no test job runs, and the selection itself (select_test.sh, in lint): lint only, no browser.
 for f in tools/ci/prelanding.sh tools/ci/select.sh tools/ci/remote.sh; do

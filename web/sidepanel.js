@@ -661,9 +661,9 @@
     if ($("sp-path")) $("sp-path").value = pathVal;
     if (focus && $(focus)) $(focus).focus();
   }
-  // The bar is patched, not rebuilt (app.js's patchHTML): every control stays the same element. Rebuilding the whole bar
-  // (the push stream coming up flips "live", the panel widening adds Side by side) while someone was choosing from a menu
-  // in it dropped the choice: the change landed on a select no longer in the page, so a pick from Files went nowhere.
+  // The bar is patched, not rebuilt (app.js's patchHTML): every control stays the same element, so a choice made from a
+  // menu in it holds when the bar is redrawn under it (the push stream coming up flips "live", the panel widening adds
+  // Side by side): a rebuilt bar would swap the select out of the page, and a pick from Files would go nowhere.
   function patchChildren(parent, html) { window.patchHTML(parent, html); }
 
   function docOptions() {
@@ -901,7 +901,7 @@
     return hunks;
   }
 
-  // ---- syntax colours (highlight.js, vendored; loaded the first time a diff is drawn) ----
+  // ---- syntax colours (vendor/hljs, loaded the first time a diff is drawn) ----
   const LANG_EXT = { go: "go", js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "javascript", ts: "typescript", tsx: "typescript", py: "python",
     sh: "bash", bash: "bash", zsh: "bash", json: "json", yml: "yaml", yaml: "yaml", md: "markdown", markdown: "markdown", css: "css", html: "xml", htm: "xml",
     xml: "xml", svg: "xml", diff: "diff", patch: "diff", rs: "rust", sql: "sql", mk: "makefile" };
