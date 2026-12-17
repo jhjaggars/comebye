@@ -130,7 +130,7 @@ while IFS= read -r f; do
     internal/cli/gpg.go|internal/cli/passkeys.go)
       lint=true; add_script pagesjourney; add_script starters; add_script gpgunlock; merge_browser=true; merge_go=true; add_pkg ./internal/cli ;;
     internal/server/pushgate.go|internal/server/pushgate_test.go) lint=true; smoke=true; add_script pushcard; merge_browser=true; merge_go=true; add_pkg ./internal/server ;;
-    internal/server/*|internal/herdr/*|internal/state/*)
+    internal/server/*|internal/herdr/*|internal/agent/*|internal/state/*)
       lint=true; smoke=true; merge_browser=true; merge_go=true; add_pkg "$(pkg_of "$f")" ;;
     internal/pageskit/*) lint=true; smoke=true; add_script pagesjourney; add_script starters; merge_browser=true; merge_go=true; add_pkg ./internal/pageskit ;;
     internal/fleet/*) lint=true; add_script peers; add_script testruns; merge_browser=true; merge_go=true; add_pkg ./internal/fleet ;;

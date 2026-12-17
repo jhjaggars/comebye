@@ -578,8 +578,8 @@ class Fields(Record):
 
 
 class HerdrBackgroundTask(Record):
-    "One running background task: its kind (bash, monitor or agent), a short harmless label and when it started. (Go: herdr.BackgroundTask)"
-    _go = "herdr.BackgroundTask"
+    "One running background task: its kind (bash, monitor or agent), a short harmless label and when it started. (Go: agent.BackgroundTask)"
+    _go = "agent.BackgroundTask"
     _fields = {
         "kind": ("kind", "str"),
         "label": ("label", "str"),
@@ -860,8 +860,8 @@ class ParkEvent(Record):
 
 
 class ParkHint(Record):
-    "Says an agent can be parked: it has been idle since Since and nothing stands in the way (no open question, background task, half-typed text or uncommitted... (Go: herdr.ParkHint)"
-    _go = "herdr.ParkHint"
+    "Says an agent can be parked: it has been idle since Since and nothing stands in the way (no open question, background task, half-typed text or uncommitted... (Go: agent.ParkHint)"
+    _go = "agent.ParkHint"
     _fields = {
         "since": ("since", "time"),
     }
@@ -1658,8 +1658,8 @@ class WorktreeDetail(Record):
 
 
 class WorktreeInfo(Record):
-    "Describes the repository checkout hosting a workspace. (Go: herdr.WorktreeInfo)"
-    _go = "herdr.WorktreeInfo"
+    "Describes the repository checkout hosting a workspace. (Go: agent.WorktreeInfo)"
+    _go = "agent.WorktreeInfo"
     _fields = {
         "repo": ("repo", "str"),
         "checkout": ("checkout", "str"),

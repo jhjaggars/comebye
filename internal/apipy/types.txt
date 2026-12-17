@@ -393,7 +393,7 @@ Fields  (report.Fields)  A report's structured fields.
   decisions any  The JSON list of decisions as sent, in the form of `comebye todo set create`'s; nil when the file has none (the Markdown section is read then), "[]" when it...
   risk Risk?
 
-HerdrBackgroundTask  (herdr.BackgroundTask)  One running background task: its kind (bash, monitor or agent), a short harmless label and when it started.
+HerdrBackgroundTask  (agent.BackgroundTask)  One running background task: its kind (bash, monitor or agent), a short harmless label and when it started.
   kind str
   label str
   since str
@@ -580,7 +580,7 @@ ParkEvent  (ledger.ParkEvent)  One park or resume of a worker.
   pane str   The pane it left, or the one it resumed in
   freed int  The build output cleared at park, in bytes.
 
-ParkHint  (herdr.ParkHint)  Says an agent can be parked: it has been idle since Since and nothing stands in the way (no open question, background task, half-typed text or uncommitted...
+ParkHint  (agent.ParkHint)  Says an agent can be parked: it has been idle since Since and nothing stands in the way (no open question, background task, half-typed text or uncommitted...
   since time
 
 PlanView  (server.planView)  A plan with its members, for the app and CLI.
@@ -1113,7 +1113,7 @@ WorktreeDetail  (server.worktreeDetail)  What a coordinator inspects before prop
   work_diff str
   diff_truncated bool
 
-WorktreeInfo  (herdr.WorktreeInfo)  Describes the repository checkout hosting a workspace.
+WorktreeInfo  (agent.WorktreeInfo)  Describes the repository checkout hosting a workspace.
   repo str
   checkout str
   linked bool

@@ -55,6 +55,9 @@ var apiNames = map[string]string{
 	"server.coordinatorInfo": "Coordinator",
 	"server.removal":         "Removal",
 	"server.liveInfo":        "Live",
+	// Two BackgroundTasks: the names stay as they were when one was herdr's.
+	"transcript.BackgroundTask": "TranscriptBackgroundTask",
+	"agent.BackgroundTask":      "HerdrBackgroundTask",
 }
 
 const apiModule = "github.com/jhjaggars/comebye/"
