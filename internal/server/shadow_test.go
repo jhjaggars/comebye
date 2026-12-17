@@ -479,7 +479,7 @@ func TestShadowLogsDifference(t *testing.T) {
 	s.events = openEvents("")
 	s.settings = openSettings(settingsPath(t.TempDir()))
 	it := &removal{ID: "a1", EntryID: "h1", Name: "w1", Worktree: "/w", Live: liveInfo{Present: true, Status: herdr.StatusIdle},
-		Mark: ledger.Mark{AgentID: "a1", At: time.Now().Add(-48 * time.Hour), Ask: &ledger.Ask{State: ledger.AskSafe, At: time.Now()}},
+		Mark:   ledger.Mark{AgentID: "a1", At: time.Now().Add(-48 * time.Hour), Ask: &ledger.Ask{State: ledger.AskSafe, At: time.Now()}},
 		Checks: &worktreeChecks{Exists: true, Detail: &worktreeDetail{}, Origin: &originCheck{Ref: "origin/main", Fetched: true, Records: true}}, Warnings: []string{}}
 	f := autoFacts{Now: time.Now()}
 	sw := lifecycle.Switches{CleanUp: true, AutoRemove: false}
