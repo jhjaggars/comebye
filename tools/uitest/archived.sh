@@ -62,6 +62,17 @@ json.dump({"version": 1, "entries": entries, "marks": []}, open(state + "/ledger
 json.dump({"rev": 1, "sweep_loop": {"enabled": True, "every_minutes": 15}}, open(state + "/settings.json", "w"))
 PY
 
+# The session decision runs in shadow (internal/server/shadow.go): list where the new decider differed
+# from the rules in force, and fail on a difference that is not on the written list.
+decision_diffs() { # decision_diffs URL STATE_DIR
+  local js
+  js="$(COMEBYE_URL="$1" COMEBYE_STATE_DIR="$2" "$d/comebye" log --kind decision-diff --since 1d --limit 0 --full --json)" || { echo "FAIL: comebye log"; return 1; }
+  echo "--- comebye log --kind decision-diff"
+  COMEBYE_URL="$1" COMEBYE_STATE_DIR="$2" "$d/comebye" log --kind decision-diff --since 1d --limit 0 --full
+  if grep -q 'unexplained' <<<"$js"; then echo "FAIL: a decision difference that is not on the written list"; return 1; fi
+  echo "ok: no unexplained decision difference"
+}
+
 # --- the hub, on a fake herdr ---
 port="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')"
 export COMEBYE_SCRATCH_DIR="$d/scratch"; mkdir -p "$COMEBYE_SCRATCH_DIR"
@@ -115,4 +126,5 @@ for _ in $(seq 20); do
 done
 curl -sf "http://127.0.0.1:$port/api/agents" | jq -e '[.. | objects | select(.name? == "pi-a")] | length > 0' >/dev/null || fail "pi-a was not resumed"
 [ "$(cb archived --json | jq '.total')" = 3 ] || fail "want 3 archived after the restore"
+decision_diffs "http://127.0.0.1:$port" "$state" || fail "decision differences"
 echo "OK: 4 archived, source and branches kept, target/ cleared ($freed bytes), panes parked, pi-a restored and resumed"

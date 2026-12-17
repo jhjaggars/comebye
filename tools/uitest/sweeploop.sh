@@ -110,6 +110,17 @@ fs.writeFileSync(state + "/ledger.json", JSON.stringify({ version: 1, entries, m
 fs.writeFileSync(state + "/settings.json", JSON.stringify({ rev: 1, sweep_loop: { enabled: true, every_minutes: 15 } }));
 JS
 
+# The session decision runs in shadow (internal/server/shadow.go): list where the new decider differed
+# from the rules in force, and fail on a difference that is not on the written list.
+decision_diffs() { # decision_diffs URL STATE_DIR
+  local js
+  js="$(COMEBYE_URL="$1" COMEBYE_STATE_DIR="$2" "$d/comebye" log --kind decision-diff --since 1d --limit 0 --full --json)" || { echo "FAIL: comebye log"; return 1; }
+  echo "--- comebye log --kind decision-diff"
+  COMEBYE_URL="$1" COMEBYE_STATE_DIR="$2" "$d/comebye" log --kind decision-diff --since 1d --limit 0 --full
+  if grep -q 'unexplained' <<<"$js"; then echo "FAIL: a decision difference that is not on the written list"; return 1; fi
+  echo "ok: no unexplained decision difference"
+}
+
 # --- the hub, on a fake herdr ---
 free_port() { python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])'; }
 port="$(free_port)"
@@ -122,6 +133,7 @@ for _ in $(seq 100); do curl -sf "http://127.0.0.1:$port/api/agents" >/dev/null 
 rc=0
 node "$here/sweeploop.mjs" "http://127.0.0.1:$port" "$out" "$d" "$(cat "$d/b1")" || rc=$?
 [ $rc = 0 ] || { echo "--- hub log"; tail -30 "$d/comebye.log"; exit $rc; }
+decision_diffs "http://127.0.0.1:$port" "$state" || exit 1
 
 # --- second run: one switch governs automatic removal ---
 # -auto-remove on and "Clean up automatically" off: a live SAFE session whose work is in main and a
@@ -165,3 +177,4 @@ for _ in $(seq 60); do [ "$(statuses)" = "removed removed" ] && break; sleep 1; 
 [ "$(statuses)" = "removed removed" ] || fail2 "not removed with the setting on: $(statuses)"
 grep -q 'worker.auto_remove .*ghost' "$d/comebye2.log" || fail2 "the gone-host record was not cleared by the automatic removal"
 echo "ok: turned on through PUT /api/settings, both removed"
+decision_diffs "http://127.0.0.1:$port" "$state2" || fail2 "decision differences"
