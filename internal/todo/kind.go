@@ -128,13 +128,15 @@ func KindOf(it Todo) Kind {
 		return KindReview
 	case it.Source == SourceBlocked && it.Dialog != nil:
 		return KindDialog
+	case it.Guard != nil:
+		return KindGuard
 	}
 	return KindPlain
 }
 
 // Kinds is the table: every kind, with who may close an item of it and
 // what closing it does.
-var Kinds = []Kind{KindPlain, KindSet, KindApproval, KindPush, KindRelease, KindReview, KindDialog}
+var Kinds = []Kind{KindPlain, KindSet, KindApproval, KindPush, KindRelease, KindReview, KindDialog, KindGuard}
 
 // refuse is a refusal with status, code and message.
 func refuse(status int, code, msg string) *Refusal {

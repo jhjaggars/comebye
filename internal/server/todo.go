@@ -425,9 +425,6 @@ func (s *Server) handleTodoAnswer(w http.ResponseWriter, r *http.Request) {
 	if callerOf(r).agent() {
 		via = "relay"
 	}
-	if it, ok := s.todos.Get(r.PathValue("id")); ok && it.Guard != nil && !s.guardAnswerOK(w, r) {
-		return
-	}
 	if s.answerLabelsTodo(w, r, text) { // the labels proposal (labelpropose.go)
 		return
 	}

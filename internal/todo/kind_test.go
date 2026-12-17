@@ -14,6 +14,7 @@ var kindItems = map[string]Todo{
 	"release":  {Question: "Release v1.2.3?", Kind: "release", Release: &rollout.TodoRelease{Version: "v1.2.3", State: rollout.RelPending}},
 	"review":   {Question: "Review the plan", Kind: "review", Page: &TodoPage{ID: "pg_1", Version: 1}},
 	"dialog":   {Question: "home is blocked", Kind: "action", Source: SourceBlocked, Dialog: &TodoDialog{Fingerprint: "f", Rows: []int{0, 1}}},
+	"guard":    {Question: "Send this text?", Kind: "decision", Guard: &TodoGuard{Hash: "h", Sender: "desk/w2:p1", Target: "desk/w3:p1"}},
 	"approval": {Question: "Approve: x", Kind: "approval", Approval: &TodoApproval{ID: "ap1", Action: "gpg-unlock", State: ApPending}},
 }
 

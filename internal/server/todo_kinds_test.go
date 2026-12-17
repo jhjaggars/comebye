@@ -18,6 +18,9 @@ type kindRow struct {
 	server func(t *testing.T) *Server
 	// file makes an item of the kind.
 	file func(t *testing.T, s *Server) todo.Todo
+	// answer, when set, is the status of a coordinator's answer (ok 1),
+	// which a kind the user alone answers refuses.
+	answer int
 	// coordinator is the status of a coordinator's drop; when it is
 	// refused, the user drops the item.
 	coordinator int
@@ -57,13 +60,21 @@ var kindRows = []kindRow{
 			return addItem(t, s, todo.Todo{Question: "home is blocked", Kind: "action", Source: todo.SourceBlocked, CreatedBy: todo.AutoCreator,
 				Dialog: &todo.TodoDialog{Fingerprint: "f", Rows: []int{0, 1}}, Waiting: &todo.TodoAgent{ID: "desk/w2:p1"}})
 		}},
-	{kind: "approval", server: approvalServer, coordinator: 403, file: fileApprovalItem(`{"action":"gpg-unlock","subject":"k"}`),
+	// The user's own answer in the app, and one from an agent's pane:
+	// TestHardenH4ApprovalBound.
+	{kind: "guard", answer: 403, coordinator: 200,
+		file: func(t *testing.T, s *Server) todo.Todo {
+			return addItem(t, s, todo.Todo{Question: "Allow it?", Kind: "decision", CreatedBy: "hub", CreatedByID: "hub:sendguard",
+				Options: []todo.TodoOption{{Label: "Allow it once"}, {Label: "Do not allow it"}},
+				Guard:   &todo.TodoGuard{Hash: "h", Sender: "desk/w2:p1", Target: "desk/w3:p1", Hit: "landing"}})
+		}},
+	{kind: "approval", server: approvalServer, answer: 409, coordinator: 403, file: fileApprovalItem(`{"action":"gpg-unlock","subject":"k"}`),
 		closed: func(t *testing.T, s *Server, it todo.Todo) {
 			if st := approvalState(s, it.Approval.ID); st != todo.ApDenied {
 				t.Fatalf("the user's Not now left the request %s", st)
 			}
 		}},
-	{kind: "push", server: pushServer, coordinator: 403, file: filePushItem,
+	{kind: "push", server: pushServer, answer: 409, coordinator: 403, file: filePushItem,
 		closed: func(t *testing.T, s *Server, it todo.Todo) {
 			if st := approvalState(s, it.Approval.ID); st != todo.ApDenied {
 				t.Fatalf("the user's Not now left the push's approval %s", st)
@@ -161,6 +172,14 @@ func TestTodoKindsTable(t *testing.T) {
 			it := row.file(t, s)
 			if k := todo.KindOf(it).Rule().Kind; k != row.kind {
 				t.Fatalf("KindOf = %s", k)
+			}
+			if row.answer != 0 {
+				if w := do(s, "POST", "/api/todos/"+it.ID+"/answer", agentHdr("w1:p1"), `{"text":"ok 1"}`); w.Code != row.answer {
+					t.Fatalf("coordinator's answer = %d %s", w.Code, w.Body)
+				}
+				if got, _ := s.todos.Get(it.ID); got.State != todo.TodoOpen {
+					t.Fatalf("refused answer left %s", got.State)
+				}
 			}
 			w := do(s, "POST", "/api/todos/"+it.ID+"/drop", agentHdr("w1:p1"), `{}`)
 			if w.Code != row.coordinator {

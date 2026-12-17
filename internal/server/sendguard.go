@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"log"
-	"net/http"
 	"regexp"
 	"strings"
 	"time"
@@ -343,19 +342,4 @@ func (s *Server) checkText(c caller, target, targetName, text, approved string) 
 	}
 	return &sideRefusal{code: "needs_approval", message: "refused by the send guard: the text grants " + hit +
 		", which only the user may allow." + why + ask + " Do not reword it to get past this check."}
-}
-
-// guardAnswerOK: an answer to a send-guard to-do is the user's alone, given
-// in the app or from a shell that is not an agent's: an agent (a coordinator
-// relaying, or a --login answer from an agent's pane) may not give it.
-func (s *Server) guardAnswerOK(w http.ResponseWriter, r *http.Request) bool {
-	if callerOf(r).agent() {
-		writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "approval_user_only", "message": "a send-guard approval is the user's alone to answer, in the app: do not relay it"})
-		return false
-	}
-	if why := s.agentOrigin(r); why != "" {
-		writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "agent_origin", "message": "refused: a send-guard approval is the user's alone, and this request " + why + ". Answer it in the app."})
-		return false
-	}
-	return true
 }
