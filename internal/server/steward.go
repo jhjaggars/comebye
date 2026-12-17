@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jhjaggars/comebye/internal/holder"
 )
 
 // The janitor's steward stage (#144, slice 1): the steward's pass, with no
@@ -67,12 +69,13 @@ func (st *stewarder) argv() []string {
 }
 
 // env is the server's environment with this server's address and state
-// directory filled in, and no pane: the pass is the server's, not that of
-// whichever pane started it (a server run by hand in a herdr pane).
+// directory filled in, and no agent id: the pass is the server's, not that
+// of whichever agent started it (a server run by hand in a herdr pane, or by
+// a held agent).
 func (st *stewarder) env() []string {
 	var env []string
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "HERDR_PANE_ID=") {
+		if !strings.HasPrefix(kv, "HERDR_PANE_ID=") && !strings.HasPrefix(kv, holder.EnvAgentID+"=") {
 			env = append(env, kv)
 		}
 	}

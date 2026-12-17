@@ -218,7 +218,16 @@ Treat access to it like SSH access to that machine.
   on whichever host the pane runs: the CLI sends its pane and host with the
   login, and the hub looks the pane up on its own host, on the host the CLI
   names and on the node Tailscale Serve relayed the request from (WhoIs,
-  which the request cannot choose). Once a plan
+  which the request cannot choose). An agent a holder runs
+  (`internal/holder`, [below](#held-agents)) has no herdr pane: its holder
+  removes the `HERDR_` variables and sets `COMEBYE_AGENT_ID` (`held-` and
+  twelve hex digits, never equal to a pane id, which always has a colon), and
+  the CLI, the origin gate and the steward treat it as they treat
+  `HERDR_PANE_ID`. A held agent is always an agent: a request as the user
+  that names one, or comes from a process a held agent started (its parents'
+  environments are read, so dropping the variable does not hide it), is
+  refused 403 `agent_origin` on every host, with no lookup of whether it
+  runs. Once a plan
   is building, an agent cannot file another Page as its Page. Resuming a
   parked agent, `archived restore --resume` included, is the user's alone.
   An answer is passed on as the user's only when the user gave it (in the

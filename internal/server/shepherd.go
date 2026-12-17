@@ -334,7 +334,7 @@ func (s *Server) planOwnerRefusalTo(r *http.Request, p ledger.Plan, only string)
 		return ""
 	}
 	if c.pane == "" {
-		return "plan " + safeText(p.ID) + ": an agent with no pane (no HERDR_PANE_ID) owns no plan: " + only + " (from the user's own terminal, set COMEBYE_LOGIN)"
+		return "plan " + safeText(p.ID) + ": an agent with no pane (no HERDR_PANE_ID or COMEBYE_AGENT_ID) owns no plan: " + only + " (from the user's own terminal, set COMEBYE_LOGIN)"
 	}
 	owner, shep := s.planOwner(p)
 	if owner == nil || owner.AgentID == s.replyID(c) {

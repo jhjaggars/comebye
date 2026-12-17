@@ -67,6 +67,15 @@ func TestStewardStageEnv(t *testing.T) {
 	}
 }
 
+// A server started by a held agent gives the pass no agent id either.
+func TestStewardStageEnvHeld(t *testing.T) {
+	t.Setenv("COMEBYE_AGENT_ID", "held-0123456789ab")
+	st := newStewarder(peerForShip(t), &StewardPass{Bin: "/bin/comebye", Config: "/c.json"})
+	if env := strings.Join(st.env(), "\n"); strings.Contains(env, "COMEBYE_AGENT_ID=") {
+		t.Fatalf("env:\n%s", env)
+	}
+}
+
 // A pass that fails is kept as the stage's last error (and logged).
 func TestStewardStageAFailedPass(t *testing.T) {
 	bin, logf := fakeComebye(t, `echo "steward pass: needs coordinator" >&2; exit 1`)

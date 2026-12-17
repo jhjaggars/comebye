@@ -295,11 +295,13 @@ AGENT is a host-qualified id (lab/w1Q:p1), a pane id on this host
 
 The CLI talks to the local Comebye (COMEBYE_URL, default `+DefaultURL+`)
 with the agent token in its state directory (COMEBYE_STATE_DIR), as the
-restricted agent role; $HERDR_PANE_ID identifies the calling agent.
+restricted agent role; $HERDR_PANE_ID identifies the calling agent (or
+$COMEBYE_AGENT_ID, for an agent a holder runs).
 "comebye serve" runs the server (see comebye serve -h). Bare comebye, or
 comebye with only server flags, still starts it outside an agent
-environment, but that spelling is deprecated; in an agent's pane
-($HERDR_PANE_ID set) bare comebye prints a short home view instead.
+environment, but that spelling is deprecated; in an agent's environment
+($HERDR_PANE_ID or $COMEBYE_AGENT_ID set) bare comebye prints a short home
+view instead.
 `)
 }
 
@@ -3971,7 +3973,7 @@ func cmdWhoami(e *Env, args []string) error {
 	}
 	fmt.Fprintf(e.Stdout, "You are %s, with the %s role, on host %s.\n", who, w.Role, w.Host)
 	if c.pane == "" && !c.chat {
-		fmt.Fprintln(e.Stdout, "HERDR_PANE_ID is not set: you are not in a herdr pane, so your actions are not attributed to an agent.")
+		fmt.Fprintln(e.Stdout, "Neither HERDR_PANE_ID nor COMEBYE_AGENT_ID is set: you are not in a herdr pane or a holder, so your actions are not attributed to an agent.")
 	}
 	switch w.Hub {
 	case "self":

@@ -51,7 +51,8 @@ import (
 const (
 	// HeaderAgentToken carries the local agent token.
 	HeaderAgentToken = "X-Comebye-Agent-Token"
-	// HeaderAgent is the calling agent's herdr pane id ($HERDR_PANE_ID).
+	// HeaderAgent is the calling agent's herdr pane id ($HERDR_PANE_ID), or
+	// a held agent's id ($COMEBYE_AGENT_ID, internal/holder).
 	HeaderAgent = "X-Comebye-Agent"
 	// HeaderAgentHost is the calling agent's host: set by a peer that
 	// forwards to its hub (a local CLI's value is informational; the

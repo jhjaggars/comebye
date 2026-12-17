@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/jhjaggars/comebye/internal/holder"
 )
 
 // Version is this binary's version; main sets it before Front runs.
@@ -68,9 +70,22 @@ func asksOnly(args []string) bool {
 }
 
 // InAgentEnv reports whether comebye runs inside an agent's environment:
-// a herdr pane ($HERDR_PANE_ID), the same signal the CLI attributes its
-// calls with.
-func InAgentEnv(e *Env) bool { return e.Getenv("HERDR_PANE_ID") != "" }
+// a herdr pane ($HERDR_PANE_ID) or a holder ($COMEBYE_AGENT_ID), the same
+// signal the CLI attributes its calls with (AgentID).
+func InAgentEnv(e *Env) bool { return AgentID(e) != "" }
+
+// AgentID is the id of the agent the CLI runs for, the one it names in its
+// calls: $COMEBYE_AGENT_ID for an agent a holder runs (internal/holder),
+// else $HERDR_PANE_ID for one in a herdr pane; "" for neither (the user's
+// own terminal). A holder removes the HERDR_ variables from its agent's
+// environment; were a child of a held agent to set one, the held id still
+// wins, so it is never taken for a pane that runs no agent.
+func AgentID(e *Env) string {
+	if v := strings.TrimSpace(e.Getenv(holder.EnvAgentID)); v != "" {
+		return v
+	}
+	return e.Getenv("HERDR_PANE_ID")
+}
 
 // unknownCommand prints the usage error for an unknown first word, with
 // the nearest command when one is close.

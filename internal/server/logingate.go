@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jhjaggars/comebye/internal/holder"
 )
 
 // The user gate on labels, scopes and settings.
@@ -27,8 +29,10 @@ import (
 // (from a plain shell, a herdr pane that runs no agent, or the app):
 //
 //  1. The CLI says where it runs: with --login it still sends the pane it
-//     runs in (HERDR_PANE_ID) and its host. A pane that runs a live agent
-//     is refused, looked up on every host the request may come from: this
+//     runs in (HERDR_PANE_ID) and its host, or the id of the held agent it
+//     runs for (COMEBYE_AGENT_ID, internal/holder). A held agent's id is
+//     always refused: a holder runs nothing but an agent. A pane that runs
+//     a live agent is refused, looked up on every host the request may come from: this
 //     one, the node Tailscale Serve relayed it from (WhoIs, which the
 //     request cannot choose), and the host the CLI names (originHosts). A
 //     pane id is only a host's own, so the same id on another host is not
@@ -37,8 +41,9 @@ import (
 //     process at the other end (Linux: /proc/net/tcp and the processes'
 //     sockets) and walks up its parents. If any of them was started in a
 //     pane that runs a live agent here (HERDR_PANE_ID in its environment,
-//     which a child cannot change), it is refused. An agent that drops the
-//     variable from its own environment is still found by its parents'.
+//     which a child cannot change), or by a holder (any held agent's
+//     COMEBYE_AGENT_ID), it is refused. An agent that drops the variable
+//     from its own environment is still found by its parents'.
 //     A process the hub cannot see (another user's, such as tailscaled
 //     relaying the app) is not an agent's.
 //  3. A request Tailscale Serve relayed from another node (X-Forwarded-For,
@@ -112,6 +117,9 @@ func (s *Server) paneOrigin(r *http.Request) string {
 // the check, which (as above) it is not built to stop.
 func (s *Server) paneOriginOf(r *http.Request, scanBrowser bool) string {
 	if p := cleanID(r.Header.Get(HeaderAgent)); p != "" {
+		if holder.ValidID(p) {
+			return "was made for held agent " + p
+		}
 		for _, h := range s.originHosts(r) {
 			if s.agentPaneOn(p, h) {
 				return "was made from agent pane " + p + " on " + h
@@ -127,6 +135,9 @@ func (s *Server) paneOriginOf(r *http.Request, scanBrowser bool) string {
 	}
 	panes, pid := find(r)
 	for _, p := range panes {
+		if holder.ValidID(p) {
+			return fmt.Sprintf("comes from a process (pid %d) started for held agent %s", pid, p)
+		}
 		if s.agentPaneOn(p, s.fleet.LocalName()) {
 			return fmt.Sprintf("comes from a process (pid %d) started in agent pane %s on %s", pid, p, s.fleet.LocalName())
 		}
@@ -248,8 +259,9 @@ var procRoot = "/proc"
 
 // procConnPane finds the process at the other end of a loopback request and
 // the herdr panes it and its parents were started in (each one's
-// HERDR_PANE_ID: every ancestor counts, so a child that sets another pane's
-// id does not hide its own). None when the connection is not loopback, the
+// HERDR_PANE_ID, and a held agent's COMEBYE_AGENT_ID: every ancestor counts,
+// so a child that sets another pane's id, or drops its own, does not hide
+// its parents'). None when the connection is not loopback, the
 // process cannot be seen, or no pane is found.
 func procConnPane(r *http.Request) ([]string, int) {
 	remote, err := netip.ParseAddrPort(r.RemoteAddr)
@@ -426,14 +438,18 @@ func holdsFD(dir, want string) bool {
 	return false
 }
 
-// panesOfProcess are the HERDR_PANE_IDs of pid and its parents (at most 64
-// steps up), nearest first.
+// panesOfProcess are the HERDR_PANE_IDs and COMEBYE_AGENT_IDs of pid and
+// its parents (at most 64 steps up), nearest first.
 func panesOfProcess(pid int) []string {
 	var out []string
 	for i := 0; pid > 1 && i < 64; i++ {
 		if env, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(pid), "environ")); err == nil {
 			for _, kv := range strings.Split(string(env), "\x00") {
-				if v, ok := strings.CutPrefix(kv, "HERDR_PANE_ID="); ok && cleanID(v) != "" && !slices.Contains(out, v) {
+				v, ok := strings.CutPrefix(kv, "HERDR_PANE_ID=")
+				if !ok {
+					v, ok = strings.CutPrefix(kv, holder.EnvAgentID+"=")
+				}
+				if ok && cleanID(v) != "" && !slices.Contains(out, v) {
 					out = append(out, v)
 				}
 			}

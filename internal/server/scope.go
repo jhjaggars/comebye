@@ -412,7 +412,7 @@ func (s *Server) checkUnknownCaller(ctx context.Context, c caller, l *Labels, ta
 	if !write && !toCoord {
 		return nil // the side check reads it as a work-side agent
 	}
-	who := "an agent with no pane (no HERDR_PANE_ID)"
+	who := "an agent with no pane (no HERDR_PANE_ID or COMEBYE_AGENT_ID)"
 	if c.pane != "" {
 		who = "pane " + c.pane + " on " + dashIf(c.host) + ", which runs no agent the hub sees"
 	}

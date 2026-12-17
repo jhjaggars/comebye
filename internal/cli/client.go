@@ -129,7 +129,7 @@ func newClient(e *Env) (*client, error) {
 		return nil, fmt.Errorf("COMEBYE_URL %q: want http://127.0.0.1:<port>", base)
 	}
 	dir := StateDir(e.Getenv)
-	c := &client{base: base, tokenPath: agenttoken.Path(dir), pane: e.Getenv("HERDR_PANE_ID"), http: e.HTTP, sleep: e.Sleep}
+	c := &client{base: base, tokenPath: agenttoken.Path(dir), pane: AgentID(e), http: e.HTTP, sleep: e.Sleep}
 	if c.sleep == nil {
 		c.sleep = time.Sleep
 	}
@@ -177,13 +177,13 @@ func (c *client) call(method, path string, query url.Values, body, out any) erro
 }
 
 // readLogin is the login a read command reads as: --login, else
-// COMEBYE_LOGIN when the CLI runs in no herdr pane (the user's own
-// terminal; implicit). "" reads with the agent token.
+// COMEBYE_LOGIN when the CLI runs for no agent (no herdr pane or holder:
+// the user's own terminal; implicit). "" reads with the agent token.
 func readLogin(e *Env, flagVal string) (login string, implicit bool) {
 	if v := strings.TrimSpace(flagVal); v != "" {
 		return v, false
 	}
-	if e.Getenv("HERDR_PANE_ID") != "" {
+	if InAgentEnv(e) {
 		return "", false
 	}
 	if v := strings.TrimSpace(e.Getenv("COMEBYE_LOGIN")); v != "" {
