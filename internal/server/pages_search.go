@@ -3,7 +3,6 @@ package server
 import (
 	"html"
 	"io"
-	"net/http"
 	"os"
 	"regexp"
 	"strings"
@@ -201,9 +200,4 @@ func (st *pageStore) search(pages []Page, words []string) (matches []PageMatch, 
 		}
 	}
 	return matches, false
-}
-
-// pageSearchError answers a search the caller may not make or made badly.
-func pageSearchBad(w http.ResponseWriter, code, msg string, status int) {
-	writeJSONStatus(w, status, map[string]string{"code": code, "message": msg})
 }

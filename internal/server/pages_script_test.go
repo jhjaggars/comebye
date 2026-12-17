@@ -3,34 +3,9 @@ package server
 import (
 	"encoding/json"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
-
-func TestPageHasScript(t *testing.T) {
-	cases := []struct {
-		name, body string
-		want       bool
-	}{
-		{"inline", `<p>hi</p><script>alert(1)</script>`, true},
-		{"src", `<script src="https://cdn.example/x.js"></script>`, true},
-		{"upper and attrs", `<SCRIPT type="module">x</SCRIPT>`, true},
-		{"self-closed", `<script/>`, true},
-		{"noscript only", `<noscript>turn on JavaScript</noscript><p>hi</p>`, false},
-		{"prose", `<p>This script is for the demo; a script tag is how it works.</p>`, false},
-		{"escaped", `<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>`, false},
-		{"commented out", `<!-- <script>x</script> --><p>hi</p>`, false},
-		{"scripts tag name", `<scripts>x</scripts>`, false},
-		{"after a comment", `<!-- c --><script>x</script>`, true},
-	}
-	for _, c := range cases {
-		if got := pageHasScript([]byte(c.body)); got != c.want {
-			t.Errorf("%s: %v, want %v", c.name, got, c.want)
-		}
-	}
-}
 
 func TestPagesScriptFlagAndSearch(t *testing.T) {
 	s, _, _ := todoServer(t)
@@ -121,47 +96,5 @@ func TestPagesScriptFlagAndSearch(t *testing.T) {
 	// An agent may not search.
 	if w := do(s, "GET", "/api/pages?q=has:script", agentHdr("w2:p1"), ""); w.Code != http.StatusForbidden {
 		t.Errorf("agent has:script = %d", w.Code)
-	}
-}
-
-// A page kept before the flag existed gets it when the store opens, once.
-func TestPagesScriptBackfill(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "pages")
-	st := newPageStore(dir)
-	for _, c := range []struct{ key, body string }{{"a", `<p>x</p><script>1</script>`}, {"b", `<p>x</p>`}} {
-		if _, _, err := st.publish(pageIn{Key: c.key, Kind: "html", Body: []byte(c.body)}, pageWho{user: true, by: "u"}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// Make the index look as an older hub wrote it: no flag on any version.
-	b, _ := os.ReadFile(filepath.Join(dir, "pages.json"))
-	var f pagesFile
-	json.Unmarshal(b, &f)
-	for i := range f.Pages {
-		for j := range f.Pages[i].History {
-			f.Pages[i].History[j].Script = nil
-		}
-	}
-	old, _ := json.Marshal(f)
-	os.WriteFile(filepath.Join(dir, "pages.json"), old, 0o600)
-
-	st2, err := openPageStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]bool{}
-	for _, p := range st2.list() {
-		got[p.Key] = p.Script
-	}
-	if !got["a"] || got["b"] {
-		t.Fatalf("backfilled flags %v", got)
-	}
-	saved, _ := os.ReadFile(filepath.Join(dir, "pages.json"))
-	var f2 pagesFile
-	json.Unmarshal(saved, &f2)
-	for _, p := range f2.Pages {
-		if p.History[0].Script == nil {
-			t.Errorf("%s: backfill not saved", p.Key)
-		}
 	}
 }

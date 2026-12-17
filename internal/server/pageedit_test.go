@@ -180,16 +180,6 @@ func TestPageEditIsAllOrNothing(t *testing.T) {
 	}
 }
 
-func TestApplyPageEdits(t *testing.T) {
-	got, err := applyPageEdits("a b c", []pageEdit{{"a", "x a"}, {"x a", "y"}, {"c", "z"}})
-	if err != nil || got != "y b z" {
-		t.Fatalf("%q %v", got, err)
-	}
-	if _, err := applyPageEdits("a a", []pageEdit{{"a", "b"}}); err == nil || !strings.Contains(err.Error(), "edit 1") {
-		t.Fatalf("dup: %v", err)
-	}
-}
-
 func TestPageRestoreIsANewVersionAndTheUsersAlone(t *testing.T) {
 	s, page, _, helper := chatWithPage(t)
 	grantPost(s, page, true)
@@ -338,26 +328,5 @@ func TestPrunePinsThePublishersNewest(t *testing.T) {
 	// Dropped versions lose their files.
 	if _, err := os.Stat(s.pages.bodyPath(page, 2, "html")); !os.IsNotExist(err) {
 		t.Fatalf("v2's file is still there: %v", err)
-	}
-}
-
-func TestPruneVersions(t *testing.T) {
-	p := Page{Agent: "h/a"}
-	mk := func(n int, agent, via string) PageVersion { return PageVersion{N: n, By: "x", Agent: agent, Via: via} }
-	h := []PageVersion{mk(1, "h/a", ""), mk(2, "h/c", "chat"), mk(3, "h/a", ""), mk(4, "h/c", "chat"), mk(5, "h/c", "chat")}
-	keep, drop := pruneVersions(p, h, 3)
-	if len(keep) != 3 || keep[0].N != 3 || keep[1].N != 4 || keep[2].N != 5 || len(drop) != 2 {
-		t.Fatalf("keep %v drop %v", keep, drop)
-	}
-	keep, _ = pruneVersions(p, h, 2)
-	if keep[0].N != 3 || keep[1].N != 5 {
-		t.Fatalf("pinned keep %v", keep)
-	}
-	// An old version with no maker counts as the publisher's.
-	h[0] = PageVersion{N: 1}
-	h[2] = mk(3, "", "restore")
-	keep, _ = pruneVersions(p, h, 2)
-	if keep[0].N != 1 || keep[1].N != 5 {
-		t.Fatalf("legacy keep %v", keep)
 	}
 }

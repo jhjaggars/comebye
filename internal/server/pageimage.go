@@ -5,12 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
-	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,8 +16,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/jhjaggars/comebye/internal/ledger"
 )
 
 // Page chat v2, slice 4 (issue #164): photos in a Page.
@@ -255,69 +251,6 @@ func (l *imageLimiter) allow(key string, now time.Time) bool {
 	}
 	l.at[key] = append(keep, now)
 	return true
-}
-
-// handlePageImage: POST /api/pages/{id}/images.
-func (s *Server) handlePageImage(w http.ResponseWriter, r *http.Request) {
-	if s.pagesOff(w, r) {
-		return
-	}
-	who := s.pageCaller(r)
-	p, ok := s.pages.get(r.PathValue("id"))
-	if !ok || !who.sees(p) {
-		pageErr(w, errPageNotFound)
-		return
-	}
-	asChat := false
-	if !who.user && !who.coord && s.chats.helperOf(p.ID, who.agent) {
-		if !s.chats.editGranted(p.ID, who.agent) {
-			editNotGranted(w)
-			return
-		}
-		who.chatEdit, asChat = p.ID, true
-	}
-	if !who.mayChange(p) {
-		pageErr(w, errPageForbidden)
-		return
-	}
-	if !s.pages.noRate && !s.imageRate.allow(who.rateKey(), time.Now()) {
-		writeJSONStatus(w, http.StatusTooManyRequests, map[string]string{"code": "image_rate", "message": "adding images too fast: wait a minute"})
-		return
-	}
-	var body struct {
-		JPEG []byte `json:"jpeg"` // base64 in the JSON
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, pageImageMaxBytes*4/3+1<<10)).Decode(&body); err != nil {
-		var mbe *http.MaxBytesError
-		if errors.As(err, &mbe) {
-			writeJSONStatus(w, http.StatusRequestEntityTooLarge, map[string]string{"code": "image_too_large", "message": fmt.Sprintf("an image is at most %d KiB", pageImageMaxBytes>>10)})
-			return
-		}
-		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_body", "message": `send {"jpeg": "<base64 of a JPEG>"}: comebye pages image does`})
-		return
-	}
-	if len(body.JPEG) > pageImageMaxBytes {
-		writeJSONStatus(w, http.StatusRequestEntityTooLarge, map[string]string{"code": "image_too_large", "message": fmt.Sprintf("an image is at most %d KiB", pageImageMaxBytes>>10)})
-		return
-	}
-	b, size, err := normalizeJPEG(body.JPEG)
-	if err != nil {
-		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_image", "message": err.Error()})
-		return
-	}
-	name, err := s.pages.putImage(p.ID, b)
-	if errors.Is(err, errPageFull) {
-		writeJSONStatus(w, http.StatusConflict, map[string]string{"code": "images_full", "message": fmt.Sprintf("a page keeps at most %d images", pageImageMaxCount)})
-		return
-	}
-	if err != nil {
-		writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"code": "image_store", "message": err.Error()})
-		return
-	}
-	if asChat {
-		s.audit(r, ledger.AuditEvent{Action: "page.chat_image", OK: true, Detail: fmt.Sprintf("page %s: its chat helper %s added image cbimg:%s (%d bytes), on the user's grant", p.ID, who.agent, name, len(b))})
-	}
-	writeJSON(w, map[string]any{"page": p.ID, "name": "cbimg:" + name, "bytes": len(b), "width": size.X, "height": size.Y})
 }
 
 // pageImageNames lists a Page's stored images (for tests and the API).

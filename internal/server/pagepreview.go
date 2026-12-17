@@ -3,8 +3,6 @@ package server
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
-	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -330,42 +328,4 @@ func (st *pageStore) keepPreview(id string, n int, sk pageSkeleton) {
 		return
 	}
 	_ = writeBodyFile(st.previewPath(id, n), b)
-}
-
-// handlePagePreview: GET /api/pages/{id}/preview?v=N. The skeleton holds the
-// page's own words, so it is read under the same rule as its body: the user,
-// a coordinator, or an agent of the page's own host. A given version never
-// changes, so the browser may keep it for good.
-func (s *Server) handlePagePreview(w http.ResponseWriter, r *http.Request) {
-	if s.pagesOff(w, r) {
-		return
-	}
-	who := s.pageCaller(r)
-	p, ok := s.pages.get(r.PathValue("id"))
-	if !ok || !who.sees(p) {
-		pageErr(w, errPageNotFound)
-		return
-	}
-	if !who.user && !who.coord && !sameHost(p.Host, who.host) {
-		readForbidden(w)
-		return
-	}
-	n, _ := strconv.Atoi(r.URL.Query().Get("v"))
-	sk, n, err := s.pages.preview(p.ID, n)
-	if err != nil {
-		if errors.Is(err, errPageNoBody) {
-			writeJSONStatus(w, http.StatusGone, map[string]string{"code": "body_gone", "message": "that version's file is missing on the hub"})
-			return
-		}
-		pageErr(w, err)
-		return
-	}
-	if r.URL.Query().Get("v") != "" {
-		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
-		// The browser replays this for a year: the build that served it is not the build serving later.
-		w.Header().Del("X-App-Version")
-	} else {
-		w.Header().Set("Cache-Control", "no-cache")
-	}
-	writeJSON(w, map[string]any{"id": p.ID, "version": n, "preview": sk})
 }
