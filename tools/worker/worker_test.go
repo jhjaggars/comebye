@@ -232,7 +232,6 @@ func TestConfigValidation(t *testing.T) {
 		"short idle":       func(c *Config) { c.IdleMinutes = 1 },
 		"bad tag":          func(c *Config) { c.Tag = "worker" },
 		"bad version pin":  func(c *Config) { c.HubVersion = "main" },
-		"bad sha":          func(c *Config) { c.HerdrSHA256 = "abc" },
 		"subnet not a net": func(c *Config) { c.SubnetRange = "10.77.0.5/24" },
 	}
 	for name, mut := range bad {

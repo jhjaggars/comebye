@@ -3,8 +3,7 @@
 # prepends the WK_* assignments (validated by the provisioner) and appends
 # nothing else. No secret passes through here.
 set -euo pipefail
-: "${WK_VERSION:?}" "${WK_RELEASES:?}" "${WK_HERDR_URL:?}" "${WK_HUB:?}" "${WK_NAME:?}" "${WK_LOGIN:?}"
-WK_HERDR_SHA="${WK_HERDR_SHA:-}"
+: "${WK_VERSION:?}" "${WK_RELEASES:?}" "${WK_HUB:?}" "${WK_NAME:?}" "${WK_LOGIN:?}"
 WK_AGENTS="${WK_AGENTS:-pi}"
 WK_PI_VERSION="${WK_PI_VERSION:-}"
 WK_PI_REFRESH_PROVIDER="${WK_PI_REFRESH_PROVIDER:-}"
@@ -20,16 +19,25 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 # ---- herdr, as a user service
+# herdr-install-begin
+# Pinned: herdr's own install script always takes the newest release, so the
+# release binary is fetched by its own URL and checked against the SHA-256 kept
+# here (and in tools/worker/openshell/Dockerfile). A host that already has herdr
+# is left alone.
+HERDR_VERSION=0.9.5
 if ! command -v herdr >/dev/null; then
-  curl -fsSL "$WK_HERDR_URL" -o "$tmp/herdr-install.sh"
-  if [ -n "$WK_HERDR_SHA" ]; then
-    echo "$WK_HERDR_SHA  $tmp/herdr-install.sh" | sha256sum -c - >/dev/null
-  else
-    echo "warning: herdr_install_sha256 not set: the install script is not pinned" >&2
-  fi
-  sh "$tmp/herdr-install.sh"
+  case "$(uname -m)" in
+    x86_64 | amd64) herdr_arch=x86_64 herdr_sha=14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d ;;
+    aarch64 | arm64) herdr_arch=aarch64 herdr_sha=17d7536f2da50859523680ef279dffcac8e4a235f4e46fe8da6c2ec44141897c ;;
+    *) echo "herdr $HERDR_VERSION: no release binary for $(uname -m)" >&2; exit 1 ;;
+  esac
+  curl -fsSL "https://github.com/herdrdev/herdr/releases/download/v$HERDR_VERSION/herdr-linux-$herdr_arch" -o "$tmp/herdr"
+  echo "$herdr_sha  $tmp/herdr" | sha256sum -c - >/dev/null 2>&1 ||
+    { echo "herdr $HERDR_VERSION: the download does not match its SHA-256; not installing" >&2; exit 1; }
+  install -m0755 "$tmp/herdr" "$HOME/.local/bin/herdr"
   hash -r
 fi
+# herdr-install-end
 command -v herdr >/dev/null || { echo "herdr is not on PATH after installing" >&2; exit 1; }
 [ -x "$HOME/.local/bin/herdr" ] || ln -sf "$(command -v herdr)" "$HOME/.local/bin/herdr"
 cat >"$HOME/.config/systemd/user/herdr.service" <<'UNIT'

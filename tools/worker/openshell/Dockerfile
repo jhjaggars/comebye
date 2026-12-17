@@ -6,20 +6,23 @@ ARG COMEBYE_VERSION=v0.5.12
 ARG TS_VERSION=1.92.5
 ARG PI_VERSION=1.5.0
 ARG NODE_VERSION=v22.20.0
+# herdr is pinned: the SHA-256 sums below belong to this release (same as tools/worker/scripts/bootstrap-user.sh).
+ARG HERDR_VERSION=0.9.5
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git jq openssh-client socat procps iproute2 xz-utils bash tinyproxy \
  && rm -rf /var/lib/apt/lists/*
 # Everything lives in /usr/local: on Kubernetes a PVC masks /sandbox, and the
 # image root is read-only to the workload.
 RUN set -eux; \
-    case "$(uname -m)" in x86_64) arch=amd64; narch=x64 ;; aarch64) arch=arm64; narch=arm64 ;; *) exit 1 ;; esac; \
+    case "$(uname -m)" in x86_64) arch=amd64; narch=x64; hsha=14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d ;; aarch64) arch=arm64; narch=arm64; hsha=17d7536f2da50859523680ef279dffcac8e4a235f4e46fe8da6c2ec44141897c ;; *) exit 1 ;; esac; \
     base=https://github.com/jhjaggars/comebye/releases/download/${COMEBYE_VERSION}; \
     a=comebye_linux_${arch}.tar.gz; cd /tmp; curl -fsSL $base/$a -o $a; curl -fsSL $base/SHA256SUMS -o SUMS; \
     grep " \*\?$a\$" SUMS | sha256sum -c -; \
     tar -xzf $a; install -m0755 comebye_linux_${arch}/comebye /usr/local/bin/comebye; rm -rf comebye_linux_* SUMS; cd /; \
     curl -fsSL https://pkgs.tailscale.com/stable/tailscale_${TS_VERSION}_${arch}.tgz | tar -xz -C /tmp; \
     install -m0755 /tmp/tailscale_${TS_VERSION}_${arch}/tailscale /tmp/tailscale_${TS_VERSION}_${arch}/tailscaled /usr/local/bin/; rm -rf /tmp/tailscale_*; \
-    HERDR_INSTALL_DIR=/usr/local/bin sh -c "$(curl -fsSL https://herdr.dev/install.sh)"; \
+    curl -fsSL https://github.com/herdrdev/herdr/releases/download/v${HERDR_VERSION}/herdr-linux-$(uname -m) -o /tmp/herdr; \
+    echo "$hsha  /tmp/herdr" | sha256sum -c -; install -m0755 /tmp/herdr /usr/local/bin/herdr; rm /tmp/herdr; \
     curl -fsSL https://nodejs.org/dist/${NODE_VERSION}/node-${NODE_VERSION}-linux-${narch}.tar.xz | tar -xJ -C /usr/local --strip-components=1; \
     npm install -g @earendil-works/pi-coding-agent@${PI_VERSION}; \
     curl -fsSL https://claude.ai/install.sh | HOME=/tmp/cl bash; \

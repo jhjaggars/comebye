@@ -111,9 +111,7 @@ type Config struct {
 	HubPeerURL string // COMEBYE_HUB on the worker: the hub's Serve URL https://<hub>.<tailnet>.ts.net
 	HubVersion string // optional: pin the comebye version instead of asking the hub
 
-	ReleasesURL  string // comebye release base URL
-	HerdrInstall string // URL of herdr's install script
-	HerdrSHA256  string // optional: required sha256 of that script
+	ReleasesURL string // comebye release base URL
 
 	// Agent harnesses installed on the worker (never signed in). pi is the
 	// default; claude and codex are optional.
@@ -197,7 +195,6 @@ func defaults() Config {
 		TSAPIBase:      "https://api.tailscale.com",
 		TSKeyMinutes:   10,
 		ReleasesURL:    "https://github.com/jhjaggars/comebye/releases",
-		HerdrInstall:   "https://herdr.dev/install.sh",
 		StateDir:       state,
 		ArchiveEnv:     filepath.Join(h, ".config", "comebye", "archive.env"),
 
@@ -479,10 +476,8 @@ func (c *Config) apply(kv map[string]string) error {
 			c.HubVersion = v
 		case "releases_url":
 			c.ReleasesURL = strings.TrimRight(v, "/")
-		case "herdr_install_url":
-			c.HerdrInstall = v
-		case "herdr_install_sha256":
-			c.HerdrSHA256 = strings.ToLower(v)
+		case "herdr_install_url", "herdr_install_sha256":
+			return fmt.Errorf("%s is no longer a setting: workers install herdr %s, pinned by its SHA-256 in tools/worker/scripts/bootstrap-user.sh; delete the line", k, herdrVersion)
 		case "agents":
 			c.Agents = splitList(v)
 		case "pi_version":
@@ -653,7 +648,6 @@ func (c *Config) Validate() error {
 		chk(c.TSKeyMinutes >= 1 && c.TSKeyMinutes <= 60, "ts_key_minutes must be 1..60"),
 		chk(tagRe.MatchString(c.Tag), "bad tag %q (want tag:name)", c.Tag),
 		chk(c.TSAllowLogin == "" || loginRe.MatchString(c.TSAllowLogin), "bad ts_allow_login %q", c.TSAllowLogin),
-		chk(c.HerdrSHA256 == "" || regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(c.HerdrSHA256), "herdr_install_sha256 must be 64 hex digits"),
 		chk(c.regionsValid(), "allowed_regions: every entry must be a region like us-east-1"),
 		chk(c.familiesValid(), "allowed_families: every entry must be a family like t3"),
 		chk(c.BudgetCapUSD >= 0 && c.BudgetCapUSD <= 10000, "budget_cap_usd must be 0..10000"),

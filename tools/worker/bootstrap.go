@@ -14,6 +14,11 @@ var startupScript string
 //go:embed scripts/bootstrap-root.sh
 var bootstrapRoot string
 
+// herdrVersion is the herdr release workers install; bootstrap-user.sh pins it
+// with each architecture's SHA-256 (a test keeps the two, and the sandbox
+// image's Dockerfile, in step).
+const herdrVersion = "0.9.5"
+
 //go:embed scripts/bootstrap-user.sh
 var bootstrapUser string
 
@@ -63,8 +68,6 @@ func userScript(c *Config, name, version string) (string, error) {
 	return withVars(bootstrapUser, [][2]string{
 		{"WK_VERSION", version},
 		{"WK_RELEASES", c.ReleasesURL},
-		{"WK_HERDR_URL", c.HerdrInstall},
-		{"WK_HERDR_SHA", c.HerdrSHA256},
 		{"WK_HUB", c.HubPeerURL},
 		{"WK_NAME", name},
 		{"WK_LOGIN", c.TSAllowLogin},

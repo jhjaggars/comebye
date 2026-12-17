@@ -444,7 +444,10 @@ only) is what limits where it works from.
    `tailscale up --auth-key=file:/dev/stdin` over ssh **stdin**: it is never in
    an argument list, cloud metadata or user-data, a file, the repo or a log
    (only its id is printed). Then `tailscale serve --bg 8741`.
-5. As the worker user: herdr as a user service, `claude` and `codex`
+5. As the worker user: herdr 0.9.5 as a user service (the release binary,
+   checked against the SHA-256 for its architecture kept in
+   `tools/worker/scripts/bootstrap-user.sh`; never "latest"; a host that already
+   has herdr keeps it), `claude` and `codex`
    installed but **not signed in**, and comebye **at the hub's version** from
    its release tarball with `SHA256SUMS` checked, then `comebye upgrade
    --version` (which restarts the unit and smoke-checks). The env file sets
@@ -1214,8 +1217,10 @@ you never pay more than on-demand).
   GCE stays amd64.
 - On AWS, the host key comes from the console, which can lag by a few minutes
   after boot; `create` and `start` poll for it.
-- The herdr, Claude and Codex installers are third-party scripts. Pin herdr's
-  with `herdr_install_sha256`; the agent installers are not pinned.
+- herdr is pinned at 0.9.5 by version and SHA-256 (the bootstrap and the
+  sandbox image share the sums). The old `herdr_install_url` and
+  `herdr_install_sha256` settings are refused: delete them. The Claude and Codex
+  installers are third-party scripts and are not pinned.
 - `destroy` signs the agents out only if the VM is running. A stopped VM (which
   takes `--no-archive`) is deleted with its node removed through the API.
 

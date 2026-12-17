@@ -599,8 +599,8 @@ func (e *env) createPlan(ctx context.Context, name string, o createOpts) error {
 	}
 	e.printf("   ssh %s 'sudo tailscale up --auth-key=file:/dev/stdin --hostname=%s --advertise-tags=%s'   (key on stdin: <not shown>)\n", name, name, c.Tag)
 	e.printf("   ssh %s 'sudo tailscale set --operator=%s'; ssh %s 'tailscale serve --bg 8741'\n", name, c.SSHUser, name)
-	e.printf("5. over ssh as %s: herdr (%s%s) as a user service; agent CLIs installed, not signed in: %s (pi pinned at %s);\n   comebye %s from %s/download/<tag>/comebye_linux_<arch>.tar.gz, SHA256SUMS checked, then `comebye upgrade --version`\n   ~/.config/comebye/env:\n",
-		c.SSHUser, c.HerdrInstall, map[bool]string{true: ", sha256 pinned", false: ", NOT pinned"}[c.HerdrSHA256 != ""], strings.Join(c.Agents, ", "), c.PiVersion, version, c.ReleasesURL)
+	e.printf("5. over ssh as %s: herdr %s (release binary, sha256 pinned) as a user service; agent CLIs installed, not signed in: %s (pi pinned at %s);\n   comebye %s from %s/download/<tag>/comebye_linux_<arch>.tar.gz, SHA256SUMS checked, then `comebye upgrade --version`\n   ~/.config/comebye/env:\n",
+		c.SSHUser, herdrVersion, strings.Join(c.Agents, ", "), c.PiVersion, version, c.ReleasesURL)
 	for _, l := range []string{
 		"COMEBYE_HOST_NAME=" + name, "COMEBYE_TS_ALLOW_LOGIN=" + c.TSAllowLogin, "COMEBYE_PUSH=false",
 		"COMEBYE_HUB=" + c.HubPeerURL, "COMEBYE_ANNOUNCE=1", "COMEBYE_RELEASE_UPGRADE=true", "COMEBYE_LAUNCH_ROOTS=/data/code", "COMEBYE_WORKTREE_ROOT=/data/worktrees",

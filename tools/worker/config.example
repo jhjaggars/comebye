@@ -44,8 +44,8 @@ hub_peer_url=https://hub.your-tailnet.ts.net
 # ts_oauth_file=~/.config/comebye-worker/tailscale-oauth
 # ts_authkey_file=~/.config/comebye-worker/authkey   # hand-minted single-use key; deleted after use
 # hub_version=v0.3.0          # pin instead of asking the hub
-# herdr_install_url=https://herdr.dev/install.sh
-# herdr_install_sha256=       # pin the install script (recommended)
+# herdr is pinned at 0.9.5 with its SHA-256 in scripts/bootstrap-user.sh; the old
+# herdr_install_url and herdr_install_sha256 settings are refused.
 # releases_url=https://github.com/jhjaggars/comebye/releases
 
 # The transcript archive's settings (COMEBYE_ARCHIVE_*), the file the archive timer reads.
