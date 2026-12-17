@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -69,6 +70,9 @@ func TestOpenAIRequestAndAnswer(t *testing.T) {
 	}
 	if got["max_tokens"] != float64(2000) || got["model"] != "made-up-model" || got["stream"] != false {
 		t.Fatalf("request %v", got)
+	}
+	if got["no-log"] != true {
+		t.Fatalf("the request lacks the top-level no-log field: %v", got)
 	}
 	if k, _ := got["chat_template_kwargs"].(map[string]any); k["enable_thinking"] != false {
 		t.Fatalf("reasoning not turned off: %v", got)
@@ -210,5 +214,172 @@ func TestOpenAITimeout(t *testing.T) {
 	}
 	if o, _ := NewOpenAI(OpenAIConfig{URL: "https://llm.example.ts.net", Model: "m"}); o.cfg.Timeout != 60*time.Second || o.endpoint != "https://llm.example.ts.net/chat/completions" {
 		t.Fatalf("defaults %+v %s", o.cfg, o.endpoint)
+	}
+}
+
+func TestOpenAINoLogConfigurable(t *testing.T) {
+	var bodies []map[string]any
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m map[string]any
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &m)
+		mu.Lock()
+		bodies = append(bodies, m)
+		mu.Unlock()
+		w.Write([]byte(answer(`{"doing":"A","finished":"","flag":"none"}`)))
+	}))
+	defer srv.Close()
+	for _, allow := range []bool{false, true} {
+		o, err := NewOpenAI(OpenAIConfig{URL: srv.URL, Model: "m", AllowLogging: allow})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := o.Complete(context.Background(), Prompt, "x"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v, ok := bodies[0]["no-log"]; !ok || v != true {
+		t.Fatalf("by default the body must carry \"no-log\": true at the top level: %v", bodies[0])
+	}
+	if _, ok := bodies[1]["no-log"]; ok {
+		t.Fatalf("AllowLogging still sent no-log: %v", bodies[1])
+	}
+}
+
+func TestOpenAIOneRequestAtATime(t *testing.T) {
+	var inFlight, most, hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := inFlight.Add(1)
+		defer inFlight.Add(-1)
+		for {
+			m := most.Load()
+			if n <= m || most.CompareAndSwap(m, n) {
+				break
+			}
+		}
+		hits.Add(1)
+		time.Sleep(30 * time.Millisecond)
+		w.Write([]byte(answer(`{"doing":"A","finished":"","flag":"none"}`)))
+	}))
+	defer srv.Close()
+	o := newTestOpenAI(t, srv.URL, 0)
+	var wg sync.WaitGroup
+	errs := make(chan error, 5)
+	for range 5 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := o.Complete(context.Background(), Prompt, "x")
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if most.Load() != 1 || hits.Load() != 5 {
+		t.Fatalf("at most %d requests at once (want 1), %d in all (want 5)", most.Load(), hits.Load())
+	}
+}
+
+// busyServer answers 429 to its first n requests (all of them if n < 0), with
+// Retry-After when ra is set and the caller's key echoed in the body.
+func busyServer(t *testing.T, n int32, ra string) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := hits.Add(1)
+		if n < 0 || h <= n {
+			if ra != "" {
+				w.Header().Set("Retry-After", ra)
+			}
+			http.Error(w, "no free slot for "+r.Header.Get("Authorization"), http.StatusTooManyRequests)
+			return
+		}
+		w.Write([]byte(answer(`{"doing":"A","finished":"","flag":"none"}`)))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &hits
+}
+
+// recordSleeps makes o's back-off instant and keeps the waits asked for.
+func recordSleeps(o *OpenAI) *[]time.Duration {
+	var waits []time.Duration
+	o.sleep = func(ctx context.Context, d time.Duration) error {
+		waits = append(waits, d)
+		return ctx.Err()
+	}
+	return &waits
+}
+
+func TestOpenAI429ThenOK(t *testing.T) {
+	srv, hits := busyServer(t, 1, "3")
+	o := newTestOpenAI(t, srv.URL, 0)
+	waits := recordSleeps(o)
+	s, _, err := Summarise(context.Background(), o, Request{Now: now})
+	if err != nil || s.Doing != "A" {
+		t.Fatalf("%+v %v", s, err)
+	}
+	if hits.Load() != 2 || len(*waits) != 1 || (*waits)[0] != 3*time.Second {
+		t.Fatalf("hits %d waits %v (want 2 hits, one wait of Retry-After's 3s)", hits.Load(), *waits)
+	}
+	// Without Retry-After, the back-off is used; a huge Retry-After is capped.
+	srv2, _ := busyServer(t, 2, "")
+	o2 := newTestOpenAI(t, srv2.URL, 0)
+	w2 := recordSleeps(o2)
+	if _, err := o2.Complete(context.Background(), Prompt, "x"); err != nil {
+		t.Fatal(err)
+	}
+	if len(*w2) != 2 || (*w2)[0] != time.Second || (*w2)[1] != 2*time.Second {
+		t.Fatalf("back-off %v", *w2)
+	}
+	if got := o2.retryWait(1, "3600"); got != retryMaxWait {
+		t.Fatalf("Retry-After 3600 waits %v", got)
+	}
+}
+
+func TestOpenAI429GivesUp(t *testing.T) {
+	srv, hits := busyServer(t, -1, "")
+	o := newTestOpenAI(t, srv.URL, 0)
+	waits := recordSleeps(o)
+	_, err := o.Complete(context.Background(), Prompt, "x")
+	if !errors.Is(err, ErrBusy) {
+		t.Fatalf("err = %v", err)
+	}
+	if hits.Load() != retryTries || len(*waits) != retryTries-1 {
+		t.Fatalf("%d tries, waits %v", hits.Load(), *waits)
+	}
+	var total time.Duration
+	for _, w := range *waits {
+		total += w
+	}
+	if total > 20*time.Second {
+		t.Fatalf("back-off totals %v, not well within the 60 s time-out", total)
+	}
+	if strings.Contains(err.Error(), testKey) || strings.Contains(err.Error(), testKey[:12]) {
+		t.Fatalf("the key is in the error: %v", err)
+	}
+	// A wait that would end past the deadline is not started.
+	srv2, hits2 := busyServer(t, -1, "10")
+	o2 := newTestOpenAI(t, srv2.URL, 5*time.Second)
+	recordSleeps(o2)
+	if _, err := o2.Complete(context.Background(), Prompt, "x"); !errors.Is(err, ErrBusy) || hits2.Load() != 1 {
+		t.Fatalf("err %v after %d tries", err, hits2.Load())
+	}
+}
+
+func TestOpenAI429RealWait(t *testing.T) {
+	// The real sleep honours Retry-After: 1 and the call succeeds.
+	srv, _ := busyServer(t, 1, "1")
+	start := time.Now()
+	if _, err := newTestOpenAI(t, srv.URL, 0).Complete(context.Background(), Prompt, "x"); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d < time.Second || d > 5*time.Second {
+		t.Fatalf("took %v", d)
 	}
 }

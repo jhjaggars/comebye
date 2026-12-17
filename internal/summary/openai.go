@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,16 +44,44 @@ type OpenAIConfig struct {
 	// PeerDomains are private-network domains besides *.ts.net that the
 	// endpoint may be on.
 	PeerDomains []string
-	Timeout     time.Duration     // 0: DefaultTimeout
-	Transport   http.RoundTripper // nil: http.DefaultTransport (tests replace it)
+	// AllowLogging leaves out the per-request no-log field. By default each
+	// request carries "no-log": true at the top level of its body, which a
+	// LiteLLM gateway honours by running none of its logging callbacks for
+	// the call (unless its operator set litellm_settings
+	// global_disable_no_log_param: true). Other servers ignore the field.
+	AllowLogging bool
+	Timeout      time.Duration     // 0: DefaultTimeout; covers queueing and retries
+	Transport    http.RoundTripper // nil: http.DefaultTransport (tests replace it)
 }
 
-// OpenAI is the OpenAI-compatible backend.
+// OpenAI is the OpenAI-compatible backend. It sends one request at a time:
+// a gateway with a few slots per model answers a request beyond them with
+// an immediate 429 rather than queueing it, so calls queue here instead, and
+// a 429 is retried with back-off.
 type OpenAI struct {
 	cfg      OpenAIConfig
 	endpoint string
 	client   *http.Client
+	slot     chan struct{} // one request at a time
+	// retries: how many tries a 429 gets in all, the first back-off
+	// (doubled each time) and the most any one wait may be.
+	tries   int
+	backoff time.Duration
+	maxWait time.Duration
+	sleep   func(ctx context.Context, d time.Duration) error // tests replace it
 }
+
+// Retry limits for a 429: four tries, waits of 1, 2 and 4 s (or what
+// Retry-After says, at most 10 s), and never a wait that would end past the
+// call's deadline.
+const (
+	retryTries   = 4
+	retryBackoff = time.Second
+	retryMaxWait = 10 * time.Second
+)
+
+// ErrBusy is a 429 that did not clear within the retries.
+var ErrBusy = errors.New("summary: the endpoint is busy (HTTP 429)")
 
 // ErrAddress is a refused endpoint address.
 var ErrAddress = errors.New("summary: endpoint address refused")
@@ -121,13 +150,25 @@ func NewOpenAI(c OpenAIConfig) (*OpenAI, error) {
 	if tr == nil {
 		tr = http.DefaultTransport
 	}
-	return &OpenAI{cfg: c, endpoint: ep, client: &http.Client{
-		Transport: tr,
-		Timeout:   c.Timeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse // a redirect is refused below
-		},
-	}}, nil
+	return &OpenAI{cfg: c, endpoint: ep, slot: make(chan struct{}, 1),
+		tries: retryTries, backoff: retryBackoff, maxWait: retryMaxWait, sleep: sleepCtx,
+		client: &http.Client{
+			Transport: tr,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse // a redirect is refused below
+			},
+		}}, nil
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 type chatMessage struct {
@@ -144,6 +185,9 @@ type chatRequest struct {
 	// ChatTemplateKwargs turns thinking off on servers whose chat template
 	// takes it (vLLM, SGLang, llama.cpp; a LiteLLM gateway passes it on).
 	ChatTemplateKwargs map[string]any `json:"chat_template_kwargs,omitempty"`
+	// NoLog is LiteLLM's per-request opt-out of its logging callbacks: the
+	// key is "no-log", at the top level, and only a JSON true counts.
+	NoLog bool `json:"no-log,omitempty"`
 }
 
 type chatResponse struct {
@@ -165,7 +209,8 @@ type chatResponse struct {
 }
 
 // Complete implements Backend. The key goes in the Authorization header and
-// never into an error.
+// never into an error. Calls wait their turn; the time-out covers the wait,
+// every try and the back-off between them.
 func (o *OpenAI) Complete(ctx context.Context, system, user string) (Reply, error) {
 	key, err := o.key()
 	if err != nil {
@@ -174,46 +219,54 @@ func (o *OpenAI) Complete(ctx context.Context, system, user string) (Reply, erro
 	fail := func(format string, a ...any) error {
 		return errors.New(scrub(fmt.Sprintf("summary: "+format, a...), key))
 	}
+	timedOut := func() error { return fail("endpoint timed out after %s", o.cfg.Timeout) }
 	body, _ := json.Marshal(chatRequest{
 		Model:              o.cfg.Model,
 		Messages:           []chatMessage{{"system", system}, {"user", user}},
 		MaxTokens:          MaxOutputTokens,
 		Stream:             false,
 		ChatTemplateKwargs: map[string]any{"enable_thinking": false},
+		NoLog:              !o.cfg.AllowLogging,
 	})
 	ctx, cancel := context.WithTimeout(ctx, o.cfg.Timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.endpoint, bytes.NewReader(body))
-	if err != nil {
-		return Reply{}, fail("%v", err)
+	select {
+	case o.slot <- struct{}{}:
+		defer func() { <-o.slot }()
+	case <-ctx.Done():
+		return Reply{}, timedOut()
 	}
-	req.Header.Set("Content-Type", "application/json")
-	if key != "" {
-		req.Header.Set("Authorization", "Bearer "+key)
-	}
-	resp, err := o.client.Do(req)
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
-			return Reply{}, fail("endpoint timed out after %s", o.cfg.Timeout)
+	var b []byte
+	for try := 1; ; try++ {
+		status, hdr, rb, err := o.post(ctx, body, key)
+		if err != nil {
+			if ctx.Err() != nil {
+				return Reply{}, timedOut()
+			}
+			if errors.Is(err, ErrOversized) {
+				return Reply{}, err
+			}
+			return Reply{}, fail("endpoint: %v", err)
 		}
-		return Reply{}, fail("endpoint: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-		return Reply{}, fail("endpoint redirected (HTTP %d); redirects are refused", resp.StatusCode)
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
-	if err != nil {
-		if ctx.Err() != nil {
-			return Reply{}, fail("endpoint timed out after %s", o.cfg.Timeout)
+		if status >= 300 && status < 400 {
+			return Reply{}, fail("endpoint redirected (HTTP %d); redirects are refused", status)
 		}
-		return Reply{}, fail("reading the answer: %v", err)
-	}
-	if len(b) > maxBody {
-		return Reply{}, ErrOversized
-	}
-	if resp.StatusCode != http.StatusOK {
-		return Reply{}, fail("endpoint answered HTTP %d: %s", resp.StatusCode, clip(strings.Join(strings.Fields(string(b)), " "), 200))
+		if status == http.StatusTooManyRequests {
+			wait := o.retryWait(try, hdr.Get("Retry-After"))
+			dl, _ := ctx.Deadline()
+			if try >= o.tries || time.Now().Add(wait).After(dl) {
+				return Reply{}, fmt.Errorf("%w after %d tries", ErrBusy, try)
+			}
+			if o.sleep(ctx, wait) != nil {
+				return Reply{}, timedOut()
+			}
+			continue
+		}
+		if status != http.StatusOK {
+			return Reply{}, fail("endpoint answered HTTP %d: %s", status, clip(strings.Join(strings.Fields(string(rb)), " "), 200))
+		}
+		b = rb
+		break
 	}
 	var cr chatResponse
 	if err := json.Unmarshal(b, &cr); err != nil {
@@ -242,6 +295,50 @@ func (o *OpenAI) Complete(ctx context.Context, system, user string) (Reply, erro
 		return rep, ErrEmpty
 	}
 	return rep, nil
+}
+
+// post sends one try and reads its answer (at most maxBody).
+func (o *OpenAI) post(ctx context.Context, body []byte, key string) (int, http.Header, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, o.endpoint, bytes.NewReader(body))
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	resp, err := o.client.Do(req)
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 || resp.StatusCode == http.StatusTooManyRequests {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBody))
+		return resp.StatusCode, resp.Header, nil, nil
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if err != nil {
+		return 0, nil, nil, err
+	}
+	if len(b) > maxBody {
+		return 0, nil, nil, ErrOversized
+	}
+	return resp.StatusCode, resp.Header, b, nil
+}
+
+// retryWait is how long to wait before try+1: Retry-After (seconds or an
+// HTTP date) when the endpoint gives it, else the back-off for this try;
+// never more than maxWait.
+func (o *OpenAI) retryWait(try int, retryAfter string) time.Duration {
+	wait := o.backoff << (try - 1)
+	if ra := strings.TrimSpace(retryAfter); ra != "" {
+		if n, err := strconv.Atoi(ra); err == nil && n >= 0 {
+			wait = time.Duration(n) * time.Second
+		} else if t, err := http.ParseTime(ra); err == nil {
+			wait = max(time.Until(t), 0)
+		}
+	}
+	return min(wait, o.maxWait)
 }
 
 // key reads the key file, if one is set.
