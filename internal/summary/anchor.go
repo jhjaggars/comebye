@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/report"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
@@ -105,24 +106,7 @@ func ownerWords(m transcript.Message) (who, text string) {
 // space folded, cut.
 func cleanBlock(s string, n int) string { return clean(s, n) }
 
-var (
-	titleRE   = regexp.MustCompile(`(?m)^#\s+(.+?)\s*$`)
-	headingRE = regexp.MustCompile(`(?m)^#{1,2}\s+`)
-	intentRE  = regexp.MustCompile(`(?m)^##\s+Intent\s*$`)
-)
-
 // TaskOf reads a task brief's title (its first "# " heading) and its Intent
-// section (from "## Intent" to the next heading), for Anchor.
-func TaskOf(brief string) (title, intent string) {
-	if m := titleRE.FindStringSubmatch(brief); m != nil {
-		title = m[1]
-	}
-	if loc := intentRE.FindStringIndex(brief); loc != nil {
-		rest := brief[loc[1]:]
-		if h := headingRE.FindStringIndex(rest); h != nil {
-			rest = rest[:h[0]]
-		}
-		intent = strings.TrimSpace(rest)
-	}
-	return title, intent
-}
+// section (from "## Intent" to the next heading), for Anchor. internal/report
+// reads the headings.
+func TaskOf(brief string) (title, intent string) { return report.BriefTask(brief) }

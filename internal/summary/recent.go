@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jhjaggars/comebye/internal/archive"
+	"github.com/jhjaggars/comebye/internal/report"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
@@ -141,8 +142,7 @@ func IsBrief(s string) bool {
 	if len(s) < 300 {
 		return false
 	}
-	return strings.Contains(s, "\n## Your task") || strings.Contains(s, "\n## Intent") ||
-		strings.HasPrefix(strings.TrimSpace(s), "## Your task")
+	return report.HasBriefHeadings(s)
 }
 
 // FormatActivity writes lines as the model reads them, one per line, each
