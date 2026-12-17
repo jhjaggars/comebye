@@ -46,7 +46,13 @@ async function open(width, dark, { hash = "", store = {}, hostNames, fleet: fl }
   const f = fl || fleet(hostNames);
   await page.goto(base + "/", { waitUntil: "load" });
   await page.waitForSelector("#agents .agent");
-  await page.evaluate(([f, store, hash]) => {
+  await page.evaluate(async ([f, store, hash]) => {
+    // The app's ledger read: loadLedger runs setLedger(await api(...)), which takes setLedger before it awaits, so a read
+    // in flight while the wrapper below goes in still lands through the app's own setLedger and drops these coordinators
+    // (and, with no later read before a check, Coordinator mode shows no coordinator group). Go in once the app has read
+    // the ledger and no read is in flight: in this same task, so none can start in between; every later read sees the wrapper.
+    for (const t0 = Date.now(); !ledger.loadedAt || ledger.inflight; await new Promise((r) => setTimeout(r, 20)))
+      if (Date.now() - t0 > 8000) throw new Error("the app's ledger read did not end in 8 s");
     for (const k of ["herdr-host-filter", "herdr-list-tab", "herdr-list-q", "herdr-list-group", "comebye-collapsed-projects"]) try { localStorage.removeItem(k); } catch {}
     for (const [k, v] of Object.entries(store)) try { localStorage.setItem(k, v); } catch {}
     state.hostFilter = null; state.listTab = null; state.listQ = null; state.listGroup = null; collapsedProjects = null;
