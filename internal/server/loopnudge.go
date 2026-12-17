@@ -10,6 +10,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/outbox"
 	"github.com/jhjaggars/comebye/internal/state"
 )
 
@@ -131,7 +132,7 @@ type loopMon struct {
 
 	// seams, replaced by tests
 	send    func(ctx context.Context, a herdr.AgentInfo, text string) error
-	notify  func(ctx context.Context, e ledger.Entry, text string) (string, error)
+	notify  func(ctx context.Context, e ledger.Entry, key, text string) (string, error)
 	workMax time.Duration
 }
 
@@ -153,7 +154,7 @@ func (s *Server) initLoopNudge(after, again time.Duration) {
 				_, err := s.deliverOrQueue(withNoTypingWait(ctx), a.ID, a.Name, text)
 				return err
 			}
-			return s.promptNotice(ctx, a, text)
+			return s.promptAgent(ctx, a, text)
 		},
 		notify: s.loopNotifyRequester,
 	}
@@ -207,7 +208,7 @@ func loopDeadText(e ledger.Entry, idle time.Duration) string {
 // loopNotifyRequester tells whoever asked for the handoff (else a coordinator
 // that can take it now) that the loop is dead. It returns who was told; ""
 // with a nil error means nobody could take it yet.
-func (s *Server) loopNotifyRequester(ctx context.Context, e ledger.Entry, text string) (string, error) {
+func (s *Server) loopNotifyRequester(ctx context.Context, e ledger.Entry, key, text string) (string, error) {
 	agents := s.fleet.Agents()
 	to := s.noticeRef(e)
 	var target *herdr.AgentInfo
@@ -235,7 +236,13 @@ func (s *Server) loopNotifyRequester(ctx context.Context, e ledger.Entry, text s
 	if target == nil {
 		return "", nil
 	}
-	err := s.promptNotice(ctx, *target, text+goneNote(gone))
+	out, rec, err := s.deliverNotice(ctx, key, *target, text+goneNote(gone), nil, true)
+	switch out {
+	case outbox.Flying:
+		return "", nil
+	case outbox.Already:
+		return rec.To, nil
+	}
 	s.heldFor(err, target.ID, senderLoop)
 	return target.ID, err
 }
@@ -339,17 +346,23 @@ func (s *Server) loopNudge(ctx context.Context, l *loopMon, e ledger.Entry, a he
 	st := l.m[e.ID]
 	subject := "nudge/" + e.ID + "/" + itoa(n) + "/" + itoa(int(st.start.Unix()))
 	l.mu.Unlock()
-	if !s.sent.claim(subject, a.ID) {
+	_, held := s.sent.get(subject)
+	shadowSays(s.outbox, "loop", subject, held)
+	sctx, cancel := context.WithTimeout(ctx, sendTimeout)
+	defer cancel()
+	out, rec, err := s.deliverNotice(sctx, subject, a, loopNudgeText(e, n), l.send, true)
+	switch out {
+	case outbox.Flying:
+		return
+	case outbox.Already, outbox.QueuedNow:
 		// Sent already (the hub restarted inside this spell): count it.
+		s.sent.record(subject, rec.To)
 		l.mu.Lock()
 		st.nudges, st.last = n, now
 		l.mu.Unlock()
 		return
 	}
-	sctx, cancel := context.WithTimeout(ctx, sendTimeout)
-	defer cancel()
-	if err := l.send(sctx, a, loopNudgeText(e, n)); err != nil {
-		s.sent.release(subject)
+	if err != nil {
 		if s.heldFor(err, a.ID, senderLoop) {
 			// Someone is typing in its box: the clock pauses, and the
 			// nudge goes once the box clears (typing.go), not a failed try.
@@ -361,7 +374,7 @@ func (s *Server) loopNudge(ctx context.Context, l *loopMon, e ledger.Entry, a he
 		l.mu.Unlock()
 		return
 	}
-	s.sent.confirm(subject)
+	s.sent.record(subject, a.ID)
 	log.Printf("loop nudge %d sent to %s (%s): idle since %s", n, e.Branch, e.ID, st.start.Format(time.RFC3339))
 	l.mu.Lock()
 	st.nudges, st.last = n, now
@@ -390,16 +403,22 @@ func (s *Server) loopPass(ctx context.Context, l *loopMon, e ledger.Entry, a her
 		return // a prompt for it waits in the queue: it is not free for a pass yet
 	}
 	subject := "pass/" + e.ID + "/" + itoa(int(due.Unix()))
-	if !s.sent.claim(subject, a.ID) {
+	_, held := s.sent.get(subject)
+	shadowSays(s.outbox, "loop", subject, held)
+	sctx, cancel := context.WithTimeout(ctx, sendTimeout)
+	defer cancel()
+	out, rec, err := s.deliverNotice(sctx, subject, a, loopPassText(e), l.send, true)
+	switch out {
+	case outbox.Flying:
+		return
+	case outbox.Already, outbox.QueuedNow:
+		s.sent.record(subject, rec.To)
 		l.mu.Lock()
 		st.passAt = now // sent already (the hub restarted): count it
 		l.mu.Unlock()
 		return
 	}
-	sctx, cancel := context.WithTimeout(ctx, sendTimeout)
-	defer cancel()
-	if err := l.send(sctx, a, loopPassText(e)); err != nil {
-		s.sent.release(subject)
+	if err != nil {
 		if s.heldFor(err, a.ID, senderLoop) {
 			return // someone is typing in its box: the shared retry sends it once it clears
 		}
@@ -409,7 +428,7 @@ func (s *Server) loopPass(ctx context.Context, l *loopMon, e ledger.Entry, a her
 		l.mu.Unlock()
 		return
 	}
-	s.sent.confirm(subject)
+	s.sent.record(subject, a.ID)
 	log.Printf("loop pass sent to %s (%s): %s, due %s", e.Branch, e.ID, loopEveryText(e), due.UTC().Format(time.RFC3339))
 	l.mu.Lock()
 	st.passAt = now
@@ -421,7 +440,9 @@ func (s *Server) loopTell(ctx context.Context, l *loopMon, e ledger.Entry, idle 
 	st := l.m[e.ID]
 	subject := "loopdead/" + e.ID + "/" + itoa(int(st.start.Unix()))
 	l.mu.Unlock()
-	if !s.sent.claim(subject, e.ID) {
+	_, held := s.sent.get(subject)
+	shadowSays(s.outbox, "loop", subject, held)
+	if r, ok := s.outbox.Get(subject); ok && r.State == outbox.Sent {
 		l.mu.Lock()
 		st.told = true
 		l.mu.Unlock()
@@ -429,9 +450,8 @@ func (s *Server) loopTell(ctx context.Context, l *loopMon, e ledger.Entry, idle 
 	}
 	sctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	to, err := l.notify(sctx, e, loopDeadText(e, idle))
+	to, err := l.notify(sctx, e, subject, loopDeadText(e, idle))
 	if err != nil || to == "" {
-		s.sent.release(subject)
 		if isInputBusy(err) {
 			return // held for typing: loopNotifyRequester noted it (typing.go)
 		}
@@ -443,7 +463,8 @@ func (s *Server) loopTell(ctx context.Context, l *loopMon, e ledger.Entry, idle 
 		l.mu.Unlock()
 		return
 	}
-	s.sent.confirm(subject)
+	s.outbox.Settle(subject, to, outbox.ProofAck) // a notify that types nothing (tests) is recorded here
+	s.sent.record(subject, to)
 	log.Printf("loop dead: %s (%s) did not restart after two nudges; told %s", e.Branch, e.ID, to)
 	l.mu.Lock()
 	st.told = true

@@ -209,7 +209,7 @@ func TestEverySenderHeldWhileUserTypes(t *testing.T) {
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("the loop nudge waited in place for %s", d)
 	}
-	if _, err := s.loopNotifyRequester(t.Context(), ledger.Entry{ReplyTo: &ledger.Ref{AgentID: coord.ID}}, "Comebye (hub notice): the loop is dead"); !isInputBusy(err) {
+	if _, err := s.loopNotifyRequester(t.Context(), ledger.Entry{ReplyTo: &ledger.Ref{AgentID: coord.ID}}, "loopdead/test", "Comebye (hub notice): the loop is dead"); !isInputBusy(err) {
 		t.Errorf("dead-loop notice: err = %v, want input_busy", err)
 	}
 	// An ask or a brief, waiting in place.

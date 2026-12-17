@@ -13,6 +13,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/outbox"
 )
 
 // Review items (issue #17, slice 1). Any item can name the Page (id and
@@ -383,25 +384,24 @@ func (s *Server) deliverReviewRoutes(agents []herdr.AgentInfo) {
 			defer s.bg.Done()
 			ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
 			defer cancel()
-			send := s.todos.send
-			if send == nil {
-				send = s.promptNotice
-			}
 			subject := "review/" + it.ID + "/" + itoa(int(it.Review.Verdict.At.Unix()))
-			if !s.sent.claim(subject, a.ID) {
-				// The verdict was told already (a retry, a restart).
-				if r, ok := s.sent.get(subject); ok && r.To != "" {
-					a.ID = r.To
-				}
-				s.todos.settleRoute(it.ID, "sent", a.ID, a.Name, via)
+			_, held := s.sent.get(subject)
+			shadowSays(s.outbox, "review", subject, held)
+			out, rec, _ := s.deliverNotice(ctx, subject, a, reviewNoticeText(it), s.todos.send, true)
+			switch out {
+			case outbox.Flying:
+				s.todos.releaseRoute(it.ID, false)
 				return
-			}
-			if err := send(ctx, a, reviewNoticeText(it)); err != nil {
-				s.sent.release(subject)
+			case outbox.Already, outbox.QueuedNow:
+				// The verdict was told already (a retry, a restart).
+				if rec.To != "" {
+					a.ID = rec.To
+				}
+			case outbox.Failed:
 				s.todos.releaseRoute(it.ID, true)
 				return
 			}
-			s.sent.confirm(subject)
+			s.sent.record(subject, a.ID)
 			s.todos.settleRoute(it.ID, "sent", a.ID, a.Name, via)
 		}(it, *target, via)
 	}

@@ -194,7 +194,7 @@ func TestHardenM2HeldNoticesRouted(t *testing.T) {
 	if rg.s.directOK(refB, "work-proj") {
 		t.Fatal("narrowed B still a direct target for work-proj")
 	}
-	to, err := rg.s.loopNotifyRequester(t.Context(), rg.work, "Comebye (hub notice): test")
+	to, err := rg.s.loopNotifyRequester(t.Context(), rg.work, "loopdead/test", "Comebye (hub notice): test")
 	if err != nil || to == refB.AgentID || to != refA.AgentID {
 		t.Fatalf("loop notice went to %q (%v), want A", to, err)
 	}

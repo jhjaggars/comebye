@@ -37,7 +37,7 @@ func newLoopRig(t *testing.T, loop string) *loopRig {
 		r.nudges = append(r.nudges, text)
 		return nil
 	}
-	s.loops.notify = func(_ context.Context, e ledger.Entry, text string) (string, error) {
+	s.loops.notify = func(_ context.Context, e ledger.Entry, _, text string) (string, error) {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.told = append(r.told, text)

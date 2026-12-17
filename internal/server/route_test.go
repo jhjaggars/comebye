@@ -412,18 +412,18 @@ func TestRouteLoopNoticeGoesToTheRequester(t *testing.T) {
 	e := ledger.Entry{ID: "h1", Host: "desk", RepoName: "proj", Branch: "b", ReplyTo: refB}
 	ctx := context.Background()
 	r.status("w3:p1", herdr.StatusWorking)
-	if to, err := r.s.loopNotifyRequester(ctx, e, "dead"); err != nil || to != "" {
+	if to, err := r.s.loopNotifyRequester(ctx, e, "loopdead/h1/1", "dead"); err != nil || to != "" {
 		t.Fatalf("busy: to=%q err=%v", to, err)
 	}
 	if len(r.prompts("w1:p1")) != 0 {
 		t.Fatal("A got B's notice")
 	}
 	r.status("w3:p1", herdr.StatusIdle)
-	if to, err := r.s.loopNotifyRequester(ctx, e, "dead"); err != nil || to != refB.AgentID {
+	if to, err := r.s.loopNotifyRequester(ctx, e, "loopdead/h1/2", "dead"); err != nil || to != refB.AgentID {
 		t.Fatalf("idle: to=%q err=%v", to, err)
 	}
 	r.remove("w3:p1")
-	to, err := r.s.loopNotifyRequester(ctx, e, "dead")
+	to, err := r.s.loopNotifyRequester(ctx, e, "loopdead/h1/3", "dead")
 	if err != nil || to != refA.AgentID {
 		t.Fatalf("gone: to=%q err=%v", to, err)
 	}
