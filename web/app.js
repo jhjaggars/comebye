@@ -889,13 +889,6 @@ function testingHtml(a) {
 // the host's own warning threshold.
 function tmpHosts() { return (state.hosts || []).filter((h) => h.tmp && h.tmp.total > 0); }
 
-function fmtBytes(n) {
-  const u = ["B", "KB", "MB", "GB", "TB"];
-  let i = 0;
-  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return (i ? n.toFixed(1) : String(n)) + " " + u[i];
-}
-
 // The transcript index's state, on the Status page too, so a timer that has
 // stopped shows without opening Search (GET /api/recall/status, the same state
 // the Search screen's "indexed N min ago" reads).
@@ -3386,12 +3379,6 @@ function renderRemovalBanner() {
 
 function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch {} }
-
-function fmtWhen(iso) {
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return "";
-  return new Date(t).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
-}
 
 // renderPlans shows the plans (several workers, one change) that are open
 // or settled within the last day: how many workers finished and where each
