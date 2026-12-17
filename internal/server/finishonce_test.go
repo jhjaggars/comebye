@@ -8,6 +8,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/outbox"
 )
 
 // The reproduction: a finish was announced to the requester; the same
@@ -42,8 +43,8 @@ func TestFinishIsNotAnnouncedTwiceViaStandIn(t *testing.T) {
 	}
 }
 
-// A send that failed releases its claim: the retry goes out.
-func TestSentClaimReleasedAfterFailedSend(t *testing.T) {
+// A send that failed is not recorded as sent: the retry goes out.
+func TestFailedFinishNoticeIsRetried(t *testing.T) {
 	s, fh, _ := coordServer(t)
 	idle := cbAgent("w1:p1", "coordinator", herdr.StatusIdle)
 	e := cbFinished(t, s, &ledger.Ref{AgentID: "desk/w1:p1", Name: "coordinator"}, idle)
@@ -57,7 +58,10 @@ func TestSentClaimReleasedAfterFailedSend(t *testing.T) {
 	})
 	s.deliverCallbacks([]herdr.AgentInfo{idle})
 	waitFor(t, func() bool { return fh.call("agent.prompt") != nil })
-	waitFor(t, func() bool { return !s.sentHas(finishSubjectOf(t, s, e.ID)) })
+	waitFor(t, func() bool {
+		r, ok := s.outbox.Get(finishSubjectOf(t, s, e.ID))
+		return ok && r.State == outbox.Pending && r.Tries == 1
+	})
 	if g, _ := s.ledger.Get(e.ID); g.Callback.State != ledger.CallbackPending {
 		t.Fatalf("callback = %+v", g.Callback)
 	}
@@ -74,60 +78,26 @@ func finishSubjectOf(t *testing.T, s *Server, id string) string {
 	return finishSubject(g)
 }
 
-func (s *Server) sentHas(subject string) bool { _, ok := s.sent.get(subject); return ok }
-
-func TestSentSurvivesRestart(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "sent.json")
-	a := openSent(p)
-	if !a.claim("x/1", "desk/w1:p1") {
-		t.Fatal("first claim refused")
+// What an older hub recorded as sent (sent.json) is read into the outbox
+// as sent, so an upgraded hub sends none of it again; what the outbox
+// already knows is left alone.
+func TestSentRecordIsReadIntoTheOutbox(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now().UTC()
+	os.WriteFile(filepath.Join(dir, "sent.json"), []byte(`{"sent":[`+
+		`{"subject":"handoff/h1/finished/1","to":"desk/w1:p1","at":"`+now.Format(time.RFC3339)+`"},`+
+		`{"subject":"relay/t1/5","to":"desk/w2:p1","at":"`+now.Format(time.RFC3339)+`"},`+
+		`{"subject":"old","to":"x","at":"`+now.Add(-outbox.Keep-time.Hour).Format(time.RFC3339)+`"}]}`), 0o600)
+	b := outbox.Open(filepath.Join(dir, "outbox.json"))
+	b.Put(outbox.Record{Key: "relay/t1/5", To: "desk/w2:p1", State: outbox.Pending, Mark: -1})
+	importSent(dir, b)
+	if r, ok := b.Get("handoff/h1/finished/1"); !ok || r.State != outbox.Sent || r.To != "desk/w1:p1" || r.Proof != outbox.ProofEarlier {
+		t.Fatalf("imported = %+v", r)
 	}
-	a.confirm("x/1")
-	b := openSent(p)
-	if b.claim("x/1", "desk/w2:p1") {
-		t.Fatal("claimed again after a restart")
+	if r, _ := b.Get("relay/t1/5"); r.State != outbox.Pending {
+		t.Fatalf("a known record was overwritten: %+v", r)
 	}
-	r, ok := b.get("x/1")
-	if !ok || r.To != "desk/w1:p1" || r.At.IsZero() {
-		t.Fatalf("record = %+v", r)
-	}
-	if _, err := os.Stat(p); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestSentPrunesByAge(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "sent.json")
-	a := openSent(p)
-	now := time.Now()
-	a.now = func() time.Time { return now.Add(-sentKeep - time.Hour) }
-	a.claim("old", "t")
-	a.now = func() time.Time { return now }
-	a.claim("new", "t")
-	if _, ok := a.get("old"); ok {
-		t.Fatal("old record kept in memory")
-	}
-	b := openSent(p)
-	if _, ok := b.get("old"); ok {
-		t.Fatal("old record kept on disk")
-	}
-	if _, ok := b.get("new"); !ok {
-		t.Fatal("new record lost")
-	}
-	if !b.claim("old", "t") {
-		t.Fatal("a pruned subject cannot be claimed again")
-	}
-}
-
-func TestSentReleaseAndNil(t *testing.T) {
-	a := openSent("")
-	a.claim("s", "t")
-	a.release("s")
-	if !a.claim("s", "t") {
-		t.Fatal("released claim not free")
-	}
-	var n *sentStore
-	if !n.claim("s", "t") {
-		t.Fatal("nil store must not block")
+	if _, ok := b.Get("old"); ok {
+		t.Fatal("an expired record was imported")
 	}
 }

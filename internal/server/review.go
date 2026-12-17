@@ -385,8 +385,6 @@ func (s *Server) deliverReviewRoutes(agents []herdr.AgentInfo) {
 			ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
 			defer cancel()
 			subject := "review/" + it.ID + "/" + itoa(int(it.Review.Verdict.At.Unix()))
-			_, held := s.sent.get(subject)
-			shadowSays(s.outbox, "review", subject, held)
 			out, rec, _ := s.deliverNotice(ctx, subject, a, reviewNoticeText(it), s.todos.send, true)
 			switch out {
 			case outbox.Flying:
@@ -401,7 +399,6 @@ func (s *Server) deliverReviewRoutes(agents []herdr.AgentInfo) {
 				s.todos.releaseRoute(it.ID, true)
 				return
 			}
-			s.sent.record(subject, a.ID)
 			s.todos.settleRoute(it.ID, "sent", a.ID, a.Name, via)
 		}(it, *target, via)
 	}

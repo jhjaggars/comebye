@@ -1325,7 +1325,6 @@ func (s *Server) deliverTodoNotices(agents []herdr.AgentInfo) {
 			texts = append(texts, g.early...)
 			// The outbox sends the note once: a hub that stopped after
 			// typing it finds it in the transcript and only settles it.
-			shadowSays(s.outbox, "todo", g.key(), false)
 			out, _, err := s.deliverNotice(ctx, g.key(), g.target, strings.Join(texts, "\n\n")+goneNote(g.gone), t.send, true)
 			cancel()
 			switch {

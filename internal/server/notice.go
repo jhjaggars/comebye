@@ -10,21 +10,19 @@ import (
 	"net/http"
 	"os"
 	"regexp"
-	"sync"
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
-// Notices the hub sends to an agent (a worker finished, a to-do answered,
-// a blocked agent relayed, a sweep result) are sent once. herdr's
-// agent.prompt can fail after the text and Enter were already written (a
-// timeout, a dropped socket); read as "not sent", such an error would send
-// the notice again on the next pass, and the agent would get it twice.
-// promptNotice tags each notice with a short id and, when the send
-// errors, looks in the tail of the target's session transcript (Claude and
-// pi alike) for that id before the error is reported as a failure.
+// Each notice the hub types into an agent's pane carries a short tag,
+// " [notice <id>]", so that the outbox (outbox.go) can tell from the
+// target's session transcript (Claude and pi alike) whether a send
+// arrived: after herdr's agent.prompt failed once the text was already
+// written (a timeout, a dropped socket), and after a hub that stopped in
+// the middle of a send started again. The look-up is made where the
+// agent runs: a peer answers from its own transcript.
 
 const (
 	// noticeArriveWait is how long, after a failed send, the transcript is
@@ -32,53 +30,7 @@ const (
 	noticeArriveWait = 3 * time.Second
 	// noticeRead caps how much of a transcript's tail is searched.
 	noticeRead = 1 << 20
-	// noticeKeep is how long an unverified attempt is remembered.
-	noticeKeep = time.Hour
 )
-
-// noticeSent is an earlier send of a notice that errored without being seen
-// to arrive: where the target's transcript ended just before it.
-type noticeSent struct {
-	path string
-	off  int64
-	at   time.Time
-}
-
-type noticeBook struct {
-	mu   sync.Mutex
-	sent map[string]noticeSent
-}
-
-func (b *noticeBook) get(id string) (noticeSent, bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	n, ok := b.sent[id]
-	if ok && time.Since(n.at) > noticeKeep {
-		delete(b.sent, id)
-		return noticeSent{}, false
-	}
-	return n, ok
-}
-
-func (b *noticeBook) put(id string, n noticeSent) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.sent == nil {
-		b.sent = map[string]noticeSent{}
-	}
-	for k, v := range b.sent {
-		if time.Since(v.at) > noticeKeep {
-			delete(b.sent, k)
-		}
-	}
-	b.sent[id] = n
-}
-
-func (b *noticeBook) forget(id string) {
-	b.mu.Lock()
-	delete(b.sent, id)
-	b.mu.Unlock()
-}
 
 // noticeID is a short stable tag for a notice's text.
 func noticeID(text string) string {
@@ -86,7 +38,7 @@ func noticeID(text string) string {
 	return hex.EncodeToString(h[:3])
 }
 
-// noticeTag is what promptNotice appends to a notice.
+// noticeTag is what deliverNotice appends to a notice.
 func noticeTag(id string) string { return " [notice " + id + "]" }
 
 // noticeTranscript is the target's session file on this host, "" when the
@@ -191,52 +143,4 @@ func noticeSeen(path string, off int64, tag string) bool {
 	}
 	b, err := io.ReadAll(io.LimitReader(f, noticeRead))
 	return err == nil && bytes.Contains(b, []byte(tag))
-}
-
-// promptNotice is promptAgent for a hub notice: it returns nil when the
-// text reached the agent even though herdr's answer was an error, so the
-// caller does not send it again. A notice that did not arrive returns the
-// error, and a later attempt first checks whether this one arrived late.
-// The look-up is made where the agent runs (a peer answers from its own
-// transcript); where none is possible the error stands and the send is
-// retried as before.
-func (s *Server) promptNotice(ctx context.Context, a herdr.AgentInfo, text string) error {
-	id := noticeID(text)
-	tag := noticeTag(id)
-	where := a.ID
-	start := int64(-1)
-	if prev, ok := s.notices.get(id); ok && prev.path == where {
-		if p := s.probeNotice(ctx, a, id, prev.off); p.Seen {
-			s.notices.forget(id) // the earlier attempt arrived after all
-			return nil
-		}
-		start = prev.off
-	} else if p := s.probeNotice(ctx, a, id, -1); p.OK {
-		start = p.Size
-	}
-	err := s.promptAgent(ctx, a, text+tag)
-	if err == nil {
-		s.notices.forget(id)
-		return nil
-	}
-	if isInputBusy(err) || start < 0 {
-		return err // not sent / cannot check
-	}
-	wait := s.noticeArriveWait
-	if wait <= 0 {
-		wait = noticeArriveWait
-	}
-	deadline := time.Now().Add(wait)
-	for {
-		if s.probeNotice(ctx, a, id, start).Seen {
-			s.notices.forget(id)
-			return nil
-		}
-		if time.Now().After(deadline) || ctx.Err() != nil {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	s.notices.put(id, noticeSent{path: where, off: start, at: time.Now()})
-	return err
 }

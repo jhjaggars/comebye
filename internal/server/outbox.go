@@ -4,51 +4,48 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"log"
+	"os"
 	"path/filepath"
 	"strings"
-	"sync"
+	"time"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/outbox"
 )
 
 // The outbox (internal/outbox) is the hub's one record of which notices it
-// sent. It runs beside the records it replaces: each time one of them
-// answers "was this sent?", the outbox's answer is compared with it, and a
-// difference is logged with the prefix "outbox shadow:", once per notice
-// and answer.
+// sent: every notice it types into a pane goes through deliverNotice, under
+// a key naming what the notice is about, so it is sent once, also across a
+// restart.
 
 func outboxPath(dir string) string { return filepath.Join(dir, "outbox.json") }
 
-// shadowSeen keeps each difference logged once.
-var shadowSeen sync.Map
-
-// shadowSays compares the old record's answer for key (sent or claimed:
-// old) with the outbox's, and logs a difference.
-func shadowSays(b *outbox.Box, kind, key string, old bool) {
-	if b == nil || key == "" {
+// importSent reads the subjects an older hub recorded as sent (sent.json)
+// into the outbox, as sent, where the outbox has no record of them: an
+// upgraded hub sends none of them again.
+func importSent(dir string, b *outbox.Box) {
+	data, err := os.ReadFile(filepath.Join(dir, "sent.json"))
+	if err != nil {
 		return
 	}
-	r, ok := b.Get(key)
-	now := ok && (r.State == outbox.Sent || r.State == outbox.Sending || r.State == outbox.Queued)
-	if now == old {
+	var f struct {
+		Sent []struct {
+			Subject string    `json:"subject"`
+			To      string    `json:"to"`
+			At      time.Time `json:"at"`
+		} `json:"sent"`
+	}
+	if err := json.Unmarshal(data, &f); err != nil {
+		log.Printf("outbox: reading sent.json: %v", err)
 		return
 	}
-	state := "no record"
-	if ok {
-		state = string(r.State)
+	for _, r := range f.Sent {
+		if _, ok := b.Get(r.Subject); !ok && r.Subject != "" && time.Since(r.At) < outbox.Keep {
+			b.Put(outbox.Record{Key: r.Subject, To: r.To, State: outbox.Sent, Proof: outbox.ProofEarlier, Mark: -1})
+		}
 	}
-	if _, dup := shadowSeen.LoadOrStore(kind+"|"+key+"|"+state, true); dup {
-		return
-	}
-	log.Printf("outbox shadow: %s %s: the %s record says sent=%v, the outbox says %s", kind, key, kind, old, state)
-}
-
-// shadowClaim is the sent record's claim compared: held says the subject
-// was claimed or sent already.
-func shadowClaim(b *outbox.Box, subject string, held bool) {
-	shadowSays(b, "sent", subject, held)
 }
 
 // noticePane is one notice's recipient for the outbox: its transcript is

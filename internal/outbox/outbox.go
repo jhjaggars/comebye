@@ -239,22 +239,13 @@ func (b *Box) Queue(key, to, ref string) bool {
 	return true
 }
 
-// Mirror writes what another record says of key, unchecked: the outbox
-// runs beside the records it replaces and is compared with them.
-func (b *Box) Mirror(key, to string, st State, proof string) {
-	if b == nil || key == "" {
+// Put writes r as given: a record read from elsewhere (an older hub's).
+func (b *Box) Put(r Record) {
+	if b == nil || r.Key == "" {
 		return
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	r, ok := b.recs[key]
-	if !ok {
-		r = Record{Key: key, Mark: -1}
-	}
-	r.To, r.State, r.Proof = to, st, proof
-	if st == Sending {
-		r.Tries++
-	}
 	b.putLocked(r)
 }
 

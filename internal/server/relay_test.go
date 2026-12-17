@@ -10,6 +10,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/outbox"
 	"github.com/jhjaggars/comebye/internal/park"
 )
 
@@ -389,8 +390,8 @@ func TestRelayFailedSendsKeepTheItemAndTellTheCoordinator(t *testing.T) {
 	if g := r.state(it.ID); g.State != TodoAnswered || g.Relay.State != relayGaveUp {
 		t.Fatalf("item = %+v", g)
 	}
-	if _, held := r.s.sent.get(relaySubject(r.state(it.ID))); held {
-		t.Fatalf("the claim of a failed send was kept")
+	if rec, ok := r.s.outbox.Get(relaySubject(r.state(it.ID))); ok && rec.State == outbox.Sent {
+		t.Fatalf("a failed relay is recorded as sent: %+v", rec)
 	}
 	if ev := r.events(evRelayFailed); len(ev) != 1 {
 		t.Fatalf("events = %+v", ev)
@@ -421,14 +422,13 @@ func TestRelayAFailureThatRecoversIsRelayedOnce(t *testing.T) {
 func TestRelayAClaimedAnswerIsNotSentAgain(t *testing.T) {
 	r := newAnsRig(t)
 	it := r.add(t, `{"question":"Which?"}`)
-	// A hub that died after claiming (or after sending, before closing) left the claim.
+	// A hub that died while sending left the send started, and the agent's
+	// transcript cannot be read to tell whether it arrived.
 	r.s.todos.mutate(it.ID, func(i *Todo) error {
 		i.State, i.Answer, i.Notice = TodoAnswered, &TodoAnswer{Text: "the second", By: "me", Via: "app", At: time.Now()}, &TodoNotice{State: todoNoticePending, At: time.Now()}
 		return nil
 	})
-	if !r.s.sent.claim(relaySubject(r.state(it.ID)), "desk/w2:p1") {
-		t.Fatal("claim")
-	}
+	r.s.outbox.Put(outbox.Record{Key: relaySubject(r.state(it.ID)), To: "desk/w2:p1", State: outbox.Sending, Tag: "abcdef", Mark: -1, Tries: 1})
 	r.s.deliverTodoNotices(r.s.fleet.Agents())
 	until(t, "the coordinator notice", func() bool { return len(r.told()) == 1 })
 	if n := r.told()[0]; !strings.Contains(n, "may or may not have arrived") {

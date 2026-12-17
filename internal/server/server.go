@@ -322,8 +322,7 @@ type Server struct {
 	briefBackoff time.Duration
 	// landTurn is the landing queue's turn timeout (0: never).
 	landTurn time.Duration
-	// notices and noticeArriveWait: see notice.go.
-	notices          noticeBook
+	// noticeArriveWait: see notice.go.
 	noticeArriveWait time.Duration
 	// askPoll and askWait pace asking a marked session whether it is safe
 	// to remove (tests shrink them); latest, when set, replaces latestOf.
@@ -382,7 +381,6 @@ type Server struct {
 	reg        regState
 	events     *eventStore // what the hub handled itself (events.go)
 	typed      *typedStore // what the hub typed into panes that is not the user's (typed.go)
-	sent       *sentStore  // what the hub already told whom (sent.go)
 	outbox     *outbox.Box // one record per notice: was it sent? (outbox.go)
 	autoRemove bool
 	sweeps     *sweepLoop // the scheduled sweep's state (sweeploop.go)
@@ -534,10 +532,8 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 			s.ledger = l
 			s.ro.OpenRollout(filepath.Join(cfg.StateDir, "release", "rollout.json"), TestPollMs*time.Millisecond)
 			s.events = openEvents(eventsPath(cfg.StateDir))
-			s.sent = openSent(sentPath(cfg.StateDir))
 			s.outbox = outbox.Open(outboxPath(cfg.StateDir))
-			s.sent.importTo(s.outbox)
-			s.sent.shadow = s.outbox
+			importSent(cfg.StateDir, s.outbox)
 			s.typed = openTyped(typedPath(cfg.StateDir))
 			s.autoRemove = cfg.AutoRemove
 			s.sweeps = openSweepLoop(filepath.Join(cfg.StateDir, "sweeploop.json"), cfg.TestMode)

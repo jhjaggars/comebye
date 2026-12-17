@@ -45,7 +45,6 @@ var storeKinds = map[string]string{
 	"pq":         "-the prompt queue: read when an agent's detail opens, not on a screen that stays open",
 	"passkeys":   "-read once when Settings opens; only the user changes them, from that screen",
 	"typed":      "-marks on transcript lines; the transcript's own kind covers what it shows",
-	"sent":       "-the hub's memory of what it told whom",
 	"outbox":     "-the hub's record of which notices it sent; no screen shows it",
 	"sweeps":     "-the sweep loop's schedule, read with the host's settings",
 	"ph.pseen":   "-what the hub already filed about provisioned hosts",

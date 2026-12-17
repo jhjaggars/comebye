@@ -2,7 +2,6 @@ package server
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
@@ -87,10 +86,4 @@ func beforeNotice(ref, t time.Time) string {
 		return fmt.Sprintf("%d h before this notice", int(d.Hours()))
 	}
 	return fmt.Sprintf("%d d before this notice", int(d.Hours()/24))
-}
-
-// withoutReportAge drops the report-age sentence from a notice's text.
-func withoutReportAge(text string) string {
-	before, _, _ := strings.Cut(text, reportAgeMarker)
-	return before
 }

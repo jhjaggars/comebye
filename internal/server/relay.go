@@ -302,7 +302,7 @@ func (s *Server) relayGate(it Todo) string {
 // is not a gate, and the hub has not already given up on this answer.
 func (s *Server) relayable(it Todo) bool {
 	sub := relaySubject(it)
-	if sub == "" || s.todos == nil || s.sent == nil {
+	if sub == "" || s.todos == nil || s.outbox == nil {
 		return false
 	}
 	if r := it.Relay; r != nil && r.Subject == sub && r.State == relayGaveUp {
@@ -395,8 +395,6 @@ func (s *Server) relayOne(it Todo, agents []herdr.AgentInfo) bool {
 	}
 	text := relayText(it)
 	ob, known := s.outbox.Get(subject)
-	_, held := s.sent.get(subject)
-	shadowSays(s.outbox, "relay", subject, held)
 	switch {
 	case known && ob.State == outbox.Sent:
 		s.relayDone(it, subject, name, ob.Tag)
@@ -530,7 +528,6 @@ func (s *Server) relayDone(it Todo, subject, name, notice string) {
 		to = it.Waiting.ID
 	}
 	s.outbox.Settle(subject, to, outbox.ProofQueue) // a queued relay; one the outbox typed is sent already
-	s.sent.record(subject, to)
 	line := ""
 	if it.earlyPending() {
 		told := it.Set.EarlyPending

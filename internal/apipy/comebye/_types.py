@@ -530,7 +530,6 @@ class Entry(Record):
         "mark": ("mark", "Mark?"),
         "unmarked": ("unmarked", "Unmark?"),
         "kept": ("kept", "Kept?"),
-        "notice_keys": ("notice_keys", "[str]"),
         "park_history": ("park_history", "[ParkEvent]"),
         "marked_from": ("marked_from", "str"),
         "approval": ("approval", "Approval?"),

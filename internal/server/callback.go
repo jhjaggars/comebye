@@ -2,8 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -73,13 +71,6 @@ type cbJob struct {
 	routine func() (kind, key, line string, ok bool)
 	tried   func()
 	done    func(state, to string)
-	// noticeKey, seen and remember make a notice for a handoff go to an
-	// agent once per report content: noticeKey(to, text) names this
-	// announcement, seen says it was made already (also before a restart),
-	// remember records it. Nil for jobs that are not about a handoff.
-	noticeKey func(to, text string) string
-	seen      func(key string) bool
-	remember  func(key string)
 }
 
 // deliverCallbacks sends the "your worker finished" and "your plan
@@ -102,11 +93,6 @@ func (s *Server) deliverCallbacks(agents []herdr.AgentInfo) {
 			done: func(state, to string) {
 				s.logLedger(s.ledger.CallbackDone(e.ID, e.Callback.At, state, to, time.Now()))
 			},
-			noticeKey: func(to, text string) string {
-				return callbackNoticeKey(to, e.FinalReport, strings.Replace(withoutReportAge(text), roundNote(e), "", 1))
-			},
-			seen:     func(key string) bool { return s.ledger.HasNoticeKey(e.ID, key) },
-			remember: func(key string) { s.logLedger(s.ledger.AddNoticeKey(e.ID, key)) },
 		})
 	}
 	for _, p := range s.ledger.PendingPlanCallbacks() {
@@ -323,7 +309,6 @@ func (s *Server) sendCallback(j cbJob, target herdr.AgentInfo, standIn bool, gon
 				s.settleSent(j, target.ID)
 				return
 			}
-			s.sent.record(j.subject, target.ID)
 			s.queueLine(kind, j.key, key, line)
 			j.done(ledger.CallbackDelivered, "log")
 			s.coord.mu.Lock()
@@ -332,24 +317,7 @@ func (s *Server) sendCallback(j cbJob, target herdr.AgentInfo, standIn bool, gon
 			return
 		}
 	}
-	text := j.text(standIn)
-	key := ""
-	if j.noticeKey != nil {
-		key = j.noticeKey(target.ID, text)
-		if j.seen(key) {
-			// This agent was told this about this very report already (a
-			// repeat of the same finish): settle it without sending again.
-			log.Printf("callback for %s: %s was already announced to %s, not sent again", j.key, noticeID(text), target.ID)
-			j.done(ledger.CallbackDelivered, target.ID)
-			s.coord.mu.Lock()
-			delete(s.coord.calling, j.key)
-			s.coord.mu.Unlock()
-			return
-		}
-	}
-	text += goneNote(gone)
-	_, held := s.sent.get(j.subject)
-	shadowSays(s.outbox, "callback", j.subject, held)
+	text := j.text(standIn) + goneNote(gone)
 	// The outbox sends the notice once, whoever it goes to (the requester,
 	// or the coordinator as its stand-in), and across a restart: a send
 	// the hub was cut off in is looked for in the transcript first.
@@ -364,7 +332,6 @@ func (s *Server) sendCallback(j cbJob, target herdr.AgentInfo, standIn bool, gon
 		return
 	case outbox.Already, outbox.QueuedNow:
 		log.Printf("callback for %s: already sent (%s), not sent again to %s", j.key, j.subject, target.ID)
-		s.sent.record(j.subject, rec.To)
 		s.settleSent(j, rec.To)
 		return
 	case outbox.Failed:
@@ -383,10 +350,6 @@ func (s *Server) sendCallback(j cbJob, target herdr.AgentInfo, standIn bool, gon
 		s.coord.mu.Unlock()
 		j.tried()
 		return
-	}
-	s.sent.record(j.subject, target.ID)
-	if key != "" {
-		j.remember(key)
 	}
 	// Settle the callback before releasing the in-flight guard: a pass
 	// between the two would see it pending and not in flight, and send the
@@ -524,9 +487,26 @@ func routineLine(e ledger.Entry) (kind, key, line string, ok bool) {
 	return "", "", "", false
 }
 
-// callbackNoticeKey names one announcement: to whom, about which report
-// content, with which words (a landing notice differs from a finish notice).
-func callbackNoticeKey(to, report, text string) string {
-	h := sha256.Sum256([]byte(report))
-	return to + "|" + hex.EncodeToString(h[:6]) + "|" + noticeID(text)
+// finishSubject names what a handoff notice is about: the entry, the kind
+// of news (finished, landed, landing failed, CI state) and the report's
+// content, but not who is told, so a stand-in and the requester share it.
+// It is the notice's outbox key: a report with new content is announced,
+// the same content filed again later (a new round number) is not.
+func finishSubject(e ledger.Entry) string {
+	kind := "finished"
+	if l := e.LandCheck; l != nil {
+		switch {
+		case e.Status == ledger.Landed:
+			kind = "landed"
+			if l.CI != nil {
+				kind += "-" + string(l.CI.State)
+			}
+			if e.AwaitLandReport {
+				kind += "-early"
+			}
+		case l.StateOf() == ledger.LandFailed && e.FinishedAt != nil && !l.At.Before(*e.FinishedAt):
+			kind = "landfailed"
+		}
+	}
+	return "handoff/" + e.ID + "/" + kind + "/" + keyHash(e.FinalReport)
 }

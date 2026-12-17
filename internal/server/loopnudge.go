@@ -48,7 +48,7 @@ import (
 // A standing loop (`comebye loop set NAME --every 1h`: a worker that runs a
 // pass on a schedule, such as an hourly steward) is not nudged: the hub is
 // its scheduler. When a pass is due the hub sends the loop's text as a
-// prompt through the shared sender path (deliverOrQueue or promptNotice,
+// prompt through the shared sender path (deliverOrQueue or promptAgent,
 // behind the one typing guard), and the worker runs the pass and stops; it
 // schedules nothing of its own (no ScheduleWakeup, no cron), so a pi worker
 // can run one too. A pass is due an interval after the end of the last pass
@@ -346,17 +346,14 @@ func (s *Server) loopNudge(ctx context.Context, l *loopMon, e ledger.Entry, a he
 	st := l.m[e.ID]
 	subject := "nudge/" + e.ID + "/" + itoa(n) + "/" + itoa(int(st.start.Unix()))
 	l.mu.Unlock()
-	_, held := s.sent.get(subject)
-	shadowSays(s.outbox, "loop", subject, held)
 	sctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	out, rec, err := s.deliverNotice(sctx, subject, a, loopNudgeText(e, n), l.send, true)
+	out, _, err := s.deliverNotice(sctx, subject, a, loopNudgeText(e, n), l.send, true)
 	switch out {
 	case outbox.Flying:
 		return
 	case outbox.Already, outbox.QueuedNow:
 		// Sent already (the hub restarted inside this spell): count it.
-		s.sent.record(subject, rec.To)
 		l.mu.Lock()
 		st.nudges, st.last = n, now
 		l.mu.Unlock()
@@ -374,7 +371,6 @@ func (s *Server) loopNudge(ctx context.Context, l *loopMon, e ledger.Entry, a he
 		l.mu.Unlock()
 		return
 	}
-	s.sent.record(subject, a.ID)
 	log.Printf("loop nudge %d sent to %s (%s): idle since %s", n, e.Branch, e.ID, st.start.Format(time.RFC3339))
 	l.mu.Lock()
 	st.nudges, st.last = n, now
@@ -403,16 +399,13 @@ func (s *Server) loopPass(ctx context.Context, l *loopMon, e ledger.Entry, a her
 		return // a prompt for it waits in the queue: it is not free for a pass yet
 	}
 	subject := "pass/" + e.ID + "/" + itoa(int(due.Unix()))
-	_, held := s.sent.get(subject)
-	shadowSays(s.outbox, "loop", subject, held)
 	sctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	out, rec, err := s.deliverNotice(sctx, subject, a, loopPassText(e), l.send, true)
+	out, _, err := s.deliverNotice(sctx, subject, a, loopPassText(e), l.send, true)
 	switch out {
 	case outbox.Flying:
 		return
 	case outbox.Already, outbox.QueuedNow:
-		s.sent.record(subject, rec.To)
 		l.mu.Lock()
 		st.passAt = now // sent already (the hub restarted): count it
 		l.mu.Unlock()
@@ -428,7 +421,6 @@ func (s *Server) loopPass(ctx context.Context, l *loopMon, e ledger.Entry, a her
 		l.mu.Unlock()
 		return
 	}
-	s.sent.record(subject, a.ID)
 	log.Printf("loop pass sent to %s (%s): %s, due %s", e.Branch, e.ID, loopEveryText(e), due.UTC().Format(time.RFC3339))
 	l.mu.Lock()
 	st.passAt = now
@@ -440,8 +432,6 @@ func (s *Server) loopTell(ctx context.Context, l *loopMon, e ledger.Entry, idle 
 	st := l.m[e.ID]
 	subject := "loopdead/" + e.ID + "/" + itoa(int(st.start.Unix()))
 	l.mu.Unlock()
-	_, held := s.sent.get(subject)
-	shadowSays(s.outbox, "loop", subject, held)
 	if r, ok := s.outbox.Get(subject); ok && r.State == outbox.Sent {
 		l.mu.Lock()
 		st.told = true
@@ -464,7 +454,6 @@ func (s *Server) loopTell(ctx context.Context, l *loopMon, e ledger.Entry, idle 
 		return
 	}
 	s.outbox.Settle(subject, to, outbox.ProofAck) // a notify that types nothing (tests) is recorded here
-	s.sent.record(subject, to)
 	log.Printf("loop dead: %s (%s) did not restart after two nudges; told %s", e.Branch, e.ID, to)
 	l.mu.Lock()
 	st.told = true

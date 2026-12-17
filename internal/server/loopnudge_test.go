@@ -9,6 +9,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/outbox"
 )
 
 type loopRig struct {
@@ -25,7 +26,7 @@ type loopRig struct {
 func newLoopRig(t *testing.T, loop string) *loopRig {
 	t.Helper()
 	s, _, _ := todoServer(t)
-	s.sent = openSent("")
+	s.outbox = outbox.Open("")
 	s.initLoopNudge(10*time.Minute, 20*time.Minute)
 	r := &loopRig{t: t, s: s}
 	s.loops.send = func(_ context.Context, a herdr.AgentInfo, text string) error {

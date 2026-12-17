@@ -14,6 +14,8 @@
 // fallback). Prompting an agent appends the prompt to its transcript/screen,
 // flips it working after -status-lag, and after -reply-delay appends a reply
 // and flips it idle again. Both flips are pushed to event subscribers.
+// While the file slow-prompt exists in -dir, agent.prompt types at once but
+// answers late (a check stops the hub between typing and recording).
 package main
 
 import (
@@ -72,6 +74,11 @@ type fake struct {
 	// agent.start starts shows its text (Claude's login screen) and is
 	// reported idle, as herdr reported the real one (-claude-login).
 	claudeLogin string
+	// slowPrompt is a file: while it exists, agent.prompt writes the text
+	// into the pane (and transcript) at once but answers only after the
+	// duration in it (Go syntax, default 10s), so a check can stop the hub
+	// between the typing and its record of it.
+	slowPrompt string
 }
 
 func main() {
@@ -119,6 +126,7 @@ func main() {
 		log.Fatal(err)
 	}
 	f := &fake{statusLag: *lag, replyDelay: *reply, noStatus: *noStatus, claudeLogin: *claudeLogin}
+	f.slowPrompt = filepath.Join(*dir, "slow-prompt")
 	alphaFile := filepath.Join(*dir, "alpha.jsonl")
 	if err := os.WriteFile(alphaFile, nil, 0o644); err != nil {
 		log.Fatal(err)
@@ -212,6 +220,15 @@ func (f *fake) serve(c net.Conn) {
 	}
 	defer c.Close()
 	res, e := f.answer(req.Method, req.Params)
+	if req.Method == "agent.prompt" && f.slowPrompt != "" {
+		if b, err := os.ReadFile(f.slowPrompt); err == nil {
+			d, err := time.ParseDuration(strings.TrimSpace(string(b)))
+			if err != nil || d <= 0 {
+				d = 10 * time.Second
+			}
+			time.Sleep(d)
+		}
+	}
 	if e != nil {
 		f.write(c, map[string]any{"id": req.ID, "error": e})
 		return

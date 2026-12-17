@@ -17,6 +17,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/outbox"
 )
 
 // A notice is never delivered twice. herdr can fail agent.prompt after the
@@ -168,8 +169,8 @@ func TestNoticeToPeerArrivedAfterErrorIsNotRetried(t *testing.T) {
 	p := &noticePeer{arrive: true, transcript: "earlier\n"}
 	s := noticeHub(t, p)
 	a := herdr.AgentInfo{ID: "kube/w2:p1", Host: "kube", PaneID: "w2:p1", Name: "coordinator", Agent: "claude", Status: herdr.StatusIdle}
-	if err := s.promptNotice(context.Background(), a, "Comebye (hub notice): a worker finished."); err != nil {
-		t.Fatalf("arrived but reported failed: %v", err)
+	if out, _, err := s.deliverNotice(context.Background(), "k", a, "Comebye (hub notice): a worker finished.", nil, true); err != nil || out != outbox.Delivered {
+		t.Fatalf("arrived but reported %v: %v", out, err)
 	}
 	if p.prompts != 1 {
 		t.Fatalf("prompts = %d, want 1", p.prompts)
@@ -181,10 +182,10 @@ func TestNoticeToPeerNotArrivedIsRetried(t *testing.T) {
 	s := noticeHub(t, p)
 	a := herdr.AgentInfo{ID: "kube/w2:p1", Host: "kube", PaneID: "w2:p1", Name: "coordinator", Agent: "claude", Status: herdr.StatusIdle}
 	text := "Comebye (hub notice): a worker finished."
-	if err := s.promptNotice(context.Background(), a, text); err == nil {
+	if _, _, err := s.deliverNotice(context.Background(), "k", a, text, nil, true); err == nil {
 		t.Fatal("a notice that did not arrive reported success")
 	}
-	if err := s.promptNotice(context.Background(), a, text); err != nil {
+	if _, _, err := s.deliverNotice(context.Background(), "k", a, text, nil, true); err != nil {
 		t.Fatalf("retry: %v", err)
 	}
 	if p.prompts != 2 || strings.Count(p.transcript, "[notice ") != 1 {
@@ -215,7 +216,7 @@ func TestNoticeSeenRoute(t *testing.T) {
 // time window; a corrected report in the same turn (after a format warning)
 // does not notify again.
 func TestCallbackOncePerReportContent(t *testing.T) {
-	s, fh, _ := coordServer(t)
+	s, fh, dir := coordServer(t)
 	coord := cbAgent("w1:p1", "coordinator", herdr.StatusIdle)
 	e := cbFinished(t, s, &ledger.Ref{AgentID: "desk/w1:p1", Name: "coordinator"}, coord)
 	settle := func(want int) {
@@ -257,9 +258,14 @@ func TestCallbackOncePerReportContent(t *testing.T) {
 	if g, _ := s.ledger.Get(e.ID); g.FinalReport != "round two: done (format fixed)" || g.ReportSeq != 4 {
 		t.Fatalf("after the refile: report %q, seq %d", g.FinalReport, g.ReportSeq)
 	}
-	// And it survives a restart: the key is in the ledger.
-	g, _ := s.ledger.Get(e.ID)
-	if len(g.NoticeKeys) != 3 {
-		t.Fatalf("notice keys = %v", g.NoticeKeys)
+	// And it survives a restart: each announcement is in the outbox.
+	n := 0
+	for _, r := range outbox.Open(outboxPath(dir)).List() {
+		if strings.HasPrefix(r.Key, "handoff/"+e.ID+"/") && r.State == outbox.Sent {
+			n++
+		}
+	}
+	if n != 3 {
+		t.Fatalf("sent notices in the outbox = %d, want 3", n)
 	}
 }

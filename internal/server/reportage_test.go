@@ -53,9 +53,7 @@ func TestReportAgeNoteAndKey(t *testing.T) {
 	if n := reportAgeNote(older, queued); n != " Report age: the one on file is report 3, written 2026-11-22 06:00 UTC, 30 h before this notice." {
 		t.Fatalf("note = %q", n)
 	}
-	k1 := callbackNoticeKey("a", e.FinalReport, withoutReportAge(callbackText(e, false)))
-	k2 := callbackNoticeKey("a", e.FinalReport, withoutReportAge(callbackText(older, false)))
-	if k1 != k2 {
+	if finishSubject(e) != finishSubject(older) {
 		t.Fatal("the report's age changed the notice key")
 	}
 	unknown := e

@@ -358,7 +358,6 @@ Entry  (server.entryView)  A ledger entry with live hints.
   mark Mark?
   unmarked Unmark?                Why the hub took the entry's last mark off by itself (the user chatted with the agent); cleared when it is marked again.
   kept Kept?                      The user's unmark: no automatic path marks the entry again until its next round of work ends (kept.go).
-  notice_keys [str]               The last notices delivered for this entry, each a key of recipient, report content and notice text (the hub's callbacks): the same report is never announced...
   park_history [ParkEvent]        When the worker was parked (its pane closed, worktree and session kept) and resumed (a new pane, which the entry then follows).
   marked_from str                 The status the entry had when it was marked, which unmarking restores.
   approval Approval?              The user's OK to land, as relayed by `comebye land` (kept after it landed, until the next landing replaces it).
