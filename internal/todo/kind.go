@@ -1,6 +1,10 @@
 package todo
 
-import "context"
+import (
+	"context"
+
+	"github.com/jhjaggars/comebye/internal/rollout"
+)
 
 // An item is a plain question, action or follow-up, or one of the kinds
 // below, each with its own rule for who may answer and close it and what
@@ -77,6 +81,15 @@ type Hub interface {
 	// ApprovalNotNow denies the request waiting on an approval item the
 	// user closed without the passkey ("Not now").
 	ApprovalNotNow(it Todo)
+	// TagInFlight: the release item's tag is being pushed now.
+	TagInFlight(id string) bool
+	// ReleaseBehind is the hosts not yet on a tagged release item's
+	// version (none for any other item); PendingLines says where each is.
+	ReleaseBehind(ctx context.Context, it Todo) []rollout.RelHost
+	PendingLines(hosts []rollout.RelHost) []string
+	// NoteSkippedOffline names on a release item closed done the offline
+	// hosts it left behind, and returns the item as it then stands.
+	NoteSkippedOffline(it Todo, hosts, by string) Todo
 }
 
 // KindPlain is an item that is none of the kinds: a decision, action or
@@ -102,6 +115,8 @@ func KindOf(it Todo) Kind {
 		return KindPush
 	case it.Approval != nil:
 		return KindApproval
+	case it.Release != nil:
+		return KindRelease
 	case it.Set != nil:
 		return KindSet
 	}
@@ -110,7 +125,7 @@ func KindOf(it Todo) Kind {
 
 // Kinds is the table: every kind, with who may close an item of it and
 // what closing it does.
-var Kinds = []Kind{KindPlain, KindSet, KindApproval, KindPush}
+var Kinds = []Kind{KindPlain, KindSet, KindApproval, KindPush, KindRelease}
 
 // refuse is a refusal with status, code and message.
 func refuse(status int, code, msg string) *Refusal {

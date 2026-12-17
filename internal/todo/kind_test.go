@@ -1,12 +1,17 @@
 package todo
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/jhjaggars/comebye/internal/rollout"
+)
 
 // kindItems are items of each kind, as the hub files them.
 var kindItems = map[string]Todo{
 	"plain":    {Question: "q", Kind: "decision"},
 	"set":      {Question: "q", Kind: "decision", Set: &TodoSet{Plan: "p1"}},
 	"push":     {Question: "Approve: push", Kind: "approval", Approval: &TodoApproval{ID: "ap2", Action: "push", State: ApPending}, Push: &TodoPush{Branch: "w"}},
+	"release":  {Question: "Release v1.2.3?", Kind: "release", Release: &rollout.TodoRelease{Version: "v1.2.3", State: rollout.RelPending}},
 	"approval": {Question: "Approve: x", Kind: "approval", Approval: &TodoApproval{ID: "ap1", Action: "gpg-unlock", State: ApPending}},
 }
 

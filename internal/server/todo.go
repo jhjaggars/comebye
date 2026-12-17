@@ -12,7 +12,6 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/outbox"
-	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/textclip"
 	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/vocab"
@@ -489,35 +488,6 @@ func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request, state string)
 			return
 		}
 	}
-	if it, ok := s.todos.Get(r.PathValue("id")); ok && it.Release != nil && it.Release.State == rollout.RelTagging && s.ro.TagInFlight(it.ID) {
-		writeJSONStatus(w, http.StatusConflict, map[string]string{"code": "release_busy", "message": "the tag is being pushed: wait for it to finish"})
-		return
-	}
-	skipped := ""
-	if state == todo.TodoDone {
-		if it, ok := s.todos.Get(r.PathValue("id")); ok {
-			behind := s.ro.ReleaseBehind(r.Context(), asItem(it))
-			var offline []string
-			for _, h := range behind {
-				if h.Offline && !h.Hub {
-					offline = append(offline, h.Name)
-				}
-			}
-			switch {
-			case len(behind) == 0:
-			case b.SkipOffline && len(offline) == len(behind):
-				skipped = strings.Join(offline, ", ")
-			default:
-				msg := "release " + it.Release.Version + " is not deployed everywhere yet: " + strings.Join(s.ro.PendingLines(behind), ", ") +
-					". Keep this item open until the hub and every host are upgraded (drop it instead to abandon the release)"
-				if len(offline) == len(behind) {
-					msg += ", or close it with the offline hosts left behind: comebye todo done --skip-offline (a rollout that skipped them still upgrades them when they are back)"
-				}
-				writeJSONStatus(w, http.StatusConflict, map[string]string{"code": "release_pending", "message": msg})
-				return
-			}
-		}
-	}
 	reason := ""
 	if state == todo.TodoDropped {
 		reason = oneLine(b.Reason, 200)
@@ -528,13 +498,6 @@ func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request, state string)
 		return
 	}
 	it = kind.Closed(todoHub{s}, it, c)
-	if skipped != "" {
-		if got := s.ro.NoteSkippedOffline(asItem(it), skipped, s.by(r, "")); got.ID != "" {
-			if t, ok := s.todos.Get(got.ID); ok {
-				it = t
-			}
-		}
-	}
 	writeJSON(w, map[string]any{"todo": s.todoGone(it)})
 }
 

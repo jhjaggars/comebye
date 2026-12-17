@@ -1,7 +1,10 @@
 package server
 
 import (
+	"context"
 	"net/http"
+
+	"github.com/jhjaggars/comebye/internal/rollout"
 
 	"github.com/jhjaggars/comebye/internal/todo"
 )
@@ -12,6 +15,22 @@ type todoHub struct{ s *Server }
 
 func (h todoHub) KickQueued()                 { h.s.kickQueued() }
 func (h todoHub) ApprovalNotNow(it todo.Todo) { h.s.approvalClosedByUser(it) }
+func (h todoHub) TagInFlight(id string) bool  { return h.s.ro.TagInFlight(id) }
+
+func (h todoHub) ReleaseBehind(ctx context.Context, it todo.Todo) []rollout.RelHost {
+	return h.s.ro.ReleaseBehind(ctx, asItem(it))
+}
+
+func (h todoHub) PendingLines(hosts []rollout.RelHost) []string { return h.s.ro.PendingLines(hosts) }
+
+func (h todoHub) NoteSkippedOffline(it todo.Todo, hosts, by string) todo.Todo {
+	if got := h.s.ro.NoteSkippedOffline(asItem(it), hosts, by); got.ID != "" {
+		if t, ok := h.s.todos.Get(got.ID); ok {
+			return t
+		}
+	}
+	return it
+}
 
 // refused writes a kind's refusal as the API answers one.
 func refused(w http.ResponseWriter, ref *todo.Refusal) {

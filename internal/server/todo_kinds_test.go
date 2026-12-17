@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/todo"
 )
 
@@ -35,6 +36,12 @@ var kindRows = []kindRow{
 	{kind: "set", coordinator: 200,
 		file: func(t *testing.T, s *Server) todo.Todo {
 			return addItem(t, s, todo.Todo{Question: "q", Kind: "decision", Set: &todo.TodoSet{Decisions: []todo.SetDecision{{ID: "a", Title: "a?"}}}})
+		}},
+	// Done only once every host runs it: TestReleaseCannotBeClosedBeforeEveryHostRunsIt;
+	// done with the offline hosts left behind: TestReleasesAnOfflineHostBlocksAllUpgraded.
+	{kind: "release", coordinator: 200,
+		file: func(t *testing.T, s *Server) todo.Todo {
+			return addItem(t, s, todo.Todo{Question: "Release v0.5.9?", Kind: "release", Release: &rollout.TodoRelease{Version: "v0.5.9", Commit: relSHA, State: rollout.RelPending}})
 		}},
 	{kind: "approval", server: approvalServer, coordinator: 403, file: fileApprovalItem(`{"action":"gpg-unlock","subject":"k"}`),
 		closed: func(t *testing.T, s *Server, it todo.Todo) {
