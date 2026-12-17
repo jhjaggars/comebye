@@ -18,7 +18,7 @@ import (
 // and in docs/api.md; nothing is stored and nothing is guessed.
 
 const (
-	boardLandedWindow = 48 * time.Hour // "landed (recent)"
+	boardLandedWindow = 48 * time.Hour // "landed (recent)" and "failed (recent)"
 	boardMaxItems     = 40             // items listed per lane; Count is always the full number
 )
 
@@ -29,6 +29,7 @@ const (
 	laneWaiting = "waiting"
 	laneLanding = "landing"
 	laneReports = "reports"
+	laneFailed  = "failed"
 	laneLanded  = "landed"
 	laneHubDid  = "hub_did"
 )
@@ -51,8 +52,9 @@ type BoardItem struct {
 	// Standing is a handoff's standing role (ledger.Entry.StandingRole: its
 	// declared role, else its loop): the board shows a "standing" chip.
 	Standing string `json:"standing,omitempty"`
-	// Report is true when the handoff has a final report to read; Pages are
-	// the Pages published for it (the Reports lane links them).
+	// Report is true when the handoff has a final report to read (set in the
+	// Reports, Failed and Landed lanes); Pages are the Pages published for it
+	// (the Reports lane links them).
 	Report bool      `json:"report,omitempty"`
 	Pages  []PageRef `json:"pages,omitempty"`
 }
@@ -118,11 +120,12 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 	lane := func(key, name, rule string) *BoardLane {
 		return &BoardLane{Key: key, Name: name, Rule: rule, Items: []BoardItem{}}
 	}
-	needs := lane(laneNeeds, "Needs you", "Open to-do items (a rollout of a tagged release is under Waiting on others), and running handoffs whose agent is stuck on a dialog.")
+	needs := lane(laneNeeds, "Needs you", "Open to-do items (a rollout of a tagged release is under Waiting on others), and running or landing handoffs whose agent is stuck on a dialog.")
 	running := lane(laneRunning, "Running", "Handoffs in state running whose agent is not stuck on a dialog.")
-	waiting := lane(laneWaiting, "Waiting on others", "Handoffs queued behind earlier steps (state waiting), and tagged releases still rolling out.")
-	landing := lane(laneLanding, "Ready to land, or landing", "Finished handoffs whose work is meant to merge (not research, plan, review, spike, poc, eval or test work, declared or from the branch name) and that are not marked, and handoffs in state landing.")
+	waiting := lane(laneWaiting, "Waiting on others", "Handoffs queued behind earlier steps or for a free slot (state waiting), and tagged releases still rolling out.")
+	landing := lane(laneLanding, "Ready to land, or landing", "Finished handoffs whose work is meant to merge (not research, plan, review, spike, poc, eval or test work, declared or from the branch name) and that are not marked, and handoffs in state landing whose agent is not stuck on a dialog.")
 	reports := lane(laneReports, "Reports to read", "Finished research, plan, review, spike, poc, eval and test handoffs (declared, or from the branch name) that are not marked ready to remove: their work is the report (and the Pages published for it), not a branch to merge.")
+	failed := lane(laneFailed, "Failed, recent", "Handoffs in state failed (the worker never started, or its session was lost before it reported) within the last 48 hours.")
 	landed := lane(laneLanded, "Landed, recent", "Handoffs the hub found in the base (landed, or marked ready to remove after landing) within the last 48 hours.")
 	// add keeps every item; the lanes are sorted and cut to boardMaxItems
 	// afterwards, so the cut never drops the newest.
@@ -200,6 +203,8 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 		case ledger.Waiting:
 			if len(e.After) > 0 {
 				it.Detail = "queued behind " + strings.Join(e.After, ", ")
+			} else if e.WaitNote != "" {
+				it.Detail = oneLine(e.WaitNote, 140)
 			}
 			add(waiting, it)
 		case ledger.Running:
@@ -217,7 +222,12 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 			if e.Approval != nil {
 				it.Since = since(e.Approval.At)
 			}
-			add(landing, it)
+			if isLive && a.Status == herdr.StatusBlocked {
+				it.Type, it.Detail = "dialog", "stuck on a dialog while landing: it needs an answer"
+				add(needs, it)
+			} else {
+				add(landing, it)
+			}
 		case ledger.Finished:
 			if e.FinishedAt != nil {
 				it.Since = since(*e.FinishedAt)
@@ -233,6 +243,20 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 			default:
 				add(landing, it)
 			}
+		case ledger.Failed:
+			at := e.CreatedAt
+			if e.FinishedAt != nil {
+				at = *e.FinishedAt
+			}
+			if now.Sub(at) > boardLandedWindow {
+				break
+			}
+			it.Since = since(at)
+			if e.Error != "" {
+				it.Detail = oneLine(e.Error, 140)
+			}
+			it.Report = e.FinalReport != ""
+			add(failed, it)
 		case ledger.Archived:
 			view.Loose.Archived++
 		case ledger.Landed, ledger.ReadyToRemove:
@@ -251,24 +275,25 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			it.Since = since(at)
+			it.Report = e.FinalReport != ""
 			add(landed, it)
 		}
 	}
 	// Newest first in the lanes that are about time; the to-do list is
 	// oldest first (the longest wait first).
 	// The cut comes after the sort: what a long lane hides is the oldest.
-	for _, l := range []*BoardLane{running, waiting, landing, reports, landed} {
+	for _, l := range []*BoardLane{running, waiting, landing, reports, failed, landed} {
 		sort.SliceStable(l.Items, func(i, j int) bool { return l.Items[i].Since > l.Items[j].Since })
 	}
 	sort.SliceStable(needs.Items, func(i, j int) bool { return needs.Items[i].Since < needs.Items[j].Since })
-	for _, l := range []*BoardLane{needs, running, waiting, landing, reports, landed} {
+	for _, l := range []*BoardLane{needs, running, waiting, landing, reports, failed, landed} {
 		if len(l.Items) > boardMaxItems {
 			l.Items = l.Items[:boardMaxItems]
 		}
 	}
 
 	view.At = now.UTC()
-	view.Lanes = []BoardLane{*needs, *running, *waiting, *landing, *reports, *landed}
+	view.Lanes = []BoardLane{*needs, *running, *waiting, *landing, *reports, *failed, *landed}
 	if l := s.hubDidLane(now, rs); l != nil {
 		view.Lanes = append(view.Lanes, *l)
 	}

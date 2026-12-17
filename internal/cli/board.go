@@ -67,7 +67,7 @@ func (o *boardOpts) bind(fs *flag.FlagSet) {
 var boardSpec = &cmdSpec{
 	name:         "board",
 	flags:        func(fs *flag.FlagSet) { new(boardOpts).bind(fs) },
-	summary:      "the hub's board as plain text: needs you, running, waiting, landing, landed (recent) and what the hub did, one short line per item with its status and age; the coordinator may read it",
+	summary:      "the hub's board as plain text: needs you, running, waiting, landing, reports, failed and landed (recent) and what the hub did, one short line per item with its status and age; the coordinator may read it",
 	placeholders: map[string]string{"login": "LOGIN"},
 	examples: []string{
 		`comebye board`,

@@ -86,7 +86,7 @@ func TestBoardLanesFromRecords(t *testing.T) {
 	dis, _, _ := s.todos.add(Todo{Question: "release v1.0.0", Kind: "release", CreatedBy: "agent", Release: &rollout.TodoRelease{Version: "v1.0.0", Commit: "abc1234", State: rollout.RelTagged, Dismissed: true}})
 
 	v := getBoard(t, s, userHdr)
-	if len(v.Lanes) != 6 {
+	if len(v.Lanes) != 7 {
 		t.Fatalf("lanes = %d", len(v.Lanes))
 	}
 	check := func(key string, count int, ids ...string) {
@@ -258,5 +258,102 @@ func TestBoardLoopWorkerBetweenPasses(t *testing.T) {
 	r := laneOf(t, v, laneRunning)
 	if r.Count != 1 || r.Items[0].ID != e.ID || r.Items[0].Phase != "between passes (every 1h)" || r.Items[0].Since != pass.Format(time.RFC3339) {
 		t.Fatalf("running = %+v", r.Items)
+	}
+}
+
+// The rows the Status page draws from the board: each is a handoff (or a
+// release) and the lane it must be in, or "" for none.
+func TestBoardRowsForStatus(t *testing.T) {
+	s, _, _ := todoServer(t)
+	now := time.Now()
+	hourAgo, fourDays, fiveDays := now.Add(-time.Hour), now.Add(-4*24*time.Hour), now.Add(-5*24*time.Hour)
+	add := func(e ledger.Entry) string {
+		t.Helper()
+		e.Host, e.Repo, e.RepoName, e.Branch = "desk", "/r/comebye", "comebye", "feat/"+e.AgentName
+		got, err := s.ledger.Add(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.ID
+	}
+	failed := add(ledger.Entry{AgentName: "w-failed", Status: ledger.Failed, Error: "the worker never started", FinishedAt: &hourAgo})
+	failedNoTime := add(ledger.Entry{AgentName: "w-failed-new", Status: ledger.Failed, Error: "no pane"})
+	failedOld := add(ledger.Entry{AgentName: "w-failed-old", Status: ledger.Failed, FinishedAt: &fiveDays})
+	landedToday := add(ledger.Entry{AgentName: "w-landed-today", Status: ledger.Landed, FinishedAt: &fourDays,
+		LandCheck: &ledger.LandCheck{At: hourAgo, OK: true, State: ledger.LandLanded}})
+	finishedOld := add(ledger.Entry{AgentName: "w-finished-old", Status: ledger.Finished, FinishedAt: &fiveDays})
+	held := add(ledger.Entry{AgentName: "w-held", Status: ledger.Waiting, WaitKind: waitNotReady, WaitNote: "held until its host's agent is signed in"})
+	rel, _, err := s.todos.add(Todo{Question: "release v1.2.4", Kind: "release", CreatedBy: "agent", Release: &rollout.TodoRelease{Version: "v1.2.4", Commit: "abc1234", State: rollout.RelTagged}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	v := getBoard(t, s, userHdr)
+	where := func(id string) (string, BoardItem) {
+		for _, l := range v.Lanes {
+			for _, it := range l.Items {
+				if it.ID == id {
+					return l.Key, it
+				}
+			}
+		}
+		return "", BoardItem{}
+	}
+	for _, c := range []struct{ name, id, lane string }{
+		{"failed an hour ago", failed, laneFailed},
+		{"failed, no finish time", failedNoTime, laneFailed},
+		{"failed five days ago", failedOld, ""},
+		{"finished four days ago, landed today", landedToday, laneLanded},
+		{"finished five days ago, not landed", finishedOld, laneLanding},
+		{"held for sign-in", held, laneWaiting},
+		{"a release rolling out", rel.ID, laneWaiting},
+	} {
+		if got, _ := where(c.id); got != c.lane {
+			t.Errorf("%s: lane %q, want %q", c.name, got, c.lane)
+		}
+	}
+	if _, it := where(failed); it.Detail != "the worker never started" || it.State != "failed" {
+		t.Errorf("failed item = %+v", it)
+	}
+	if _, it := where(held); it.Detail != "held until its host's agent is signed in" {
+		t.Errorf("held item detail = %q", it.Detail)
+	}
+	if _, it := where(rel.ID); it.Type != "release" || it.Title != "Release v1.2.4" {
+		t.Errorf("release item = %+v", it)
+	}
+}
+
+// A landing worker stuck on a dialog needs the user, as a running one does:
+// it is in Needs you, not under Ready to land, or landing.
+func TestBoardLandingBlockedIsNeedsYou(t *testing.T) {
+	fh, client := startFakeLaunchHerdr(t)
+	fh.set(func(f *fakeLaunchHerdr) {
+		f.agents = []herdr.AgentInfo{
+			{Name: "coordinator", PaneID: "w1:p1", Agent: "claude", Status: herdr.StatusIdle},
+			{Name: "lander", PaneID: "w2:p1", Agent: "pi", Status: herdr.StatusBlocked},
+		}
+	})
+	m := managerWith(t, client, "desk", 2)
+	s := newServer(t, Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, HostName: "desk", StateDir: t.TempDir(), AgentToken: testToken}, client, m)
+	e, err := s.ledger.Add(ledger.Entry{Host: "desk", RepoName: "comebye", Branch: "b", AgentName: "lander", AgentID: "desk/w2:p1", PaneID: "w2:p1", Status: ledger.Landing, Approval: &ledger.Approval{At: time.Now()}, Brief: "b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		v := getBoard(t, s, userHdr)
+		if n := laneOf(t, v, laneNeeds); n.Count == 1 && n.Items[0].ID == e.ID && n.Items[0].Type == "dialog" {
+			if n.Items[0].State != "landing" {
+				t.Errorf("state = %q, want landing", n.Items[0].State)
+			}
+			if laneOf(t, v, laneLanding).Count != 0 {
+				t.Fatal("also under landing")
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("not in Needs you: %+v", v.Lanes)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
