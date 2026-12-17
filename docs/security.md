@@ -1155,7 +1155,8 @@ they change:
   passed on.
 - **Its own service.** `deploy/comebye-agents.service` runs the holders'
   daemon with `KillMode=process`: stopping or restarting that service, or
-  comebye's, does not stop a held agent. `comebye holder stop` does. A
+  comebye's, does not stop a held agent; stopping it through its holder
+  (the `holder stop` command) does. A
   holder kills its agent's process group when it is itself told to stop, and
   the agent dies with a holder that is killed (Linux), so no agent runs
   unheld; the daemon then starts both again.
