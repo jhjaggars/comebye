@@ -3,6 +3,9 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -51,6 +54,24 @@ func TestPolicyEntriesAreWellFormed(t *testing.T) {
 		if (p.tagged != reachNone && p.tagged != reachRefused) != (p.why != "") {
 			t.Errorf("%s: a route a tagged worker reaches says why it stays on its own host (why), and only such a route", pat)
 		}
+	}
+}
+
+// The agent role's header comment (agentauth.go) points at the policy table
+// and lists no routes of its own, so it cannot drift from the table: the
+// table is the list, and docs/security.md's tagged block is generated from
+// it (go generate ./docs).
+func TestAgentAuthHeaderPointsAtThePolicyTable(t *testing.T) {
+	b, err := os.ReadFile("agentauth.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, _, _ := strings.Cut(string(b), "\nconst (")
+	if !strings.Contains(head, "policy table (policy.go)") {
+		t.Error("agentauth.go's header comment does not point at the policy table")
+	}
+	if m := regexp.MustCompile(`/api/\S+|\bauth(Agent|Worker|AgentLocal)\b`).FindString(head); m != "" {
+		t.Errorf("agentauth.go's header comment names %q: say who may call what in the policy table, not here", m)
 	}
 }
 

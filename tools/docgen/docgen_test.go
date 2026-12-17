@@ -57,6 +57,9 @@ func TestAChangeInTheCodeMakesItsBlockStale(t *testing.T) {
 		{"docs/api.md:routes", func(f *facts) {
 			f.routes = append(slices.Clone(f.routes), server.RouteDoc{Method: "GET", Path: "/api/new", Who: "user"})
 		}},
+		{"docs/security.md:tagged", func(f *facts) {
+			f.tagged = append(slices.Clone(f.tagged), server.TaggedRouteDoc{Method: "GET", Path: "/api/new", Reach: "its own host's", Why: "a new route"})
+		}},
 		{"docs/setup.md:flags", func(f *facts) { f.flags = f.flags[1:] }},
 		{"docs/lifecycle.md:statuses", func(f *facts) {
 			f.statuses = slices.Clone(f.statuses)

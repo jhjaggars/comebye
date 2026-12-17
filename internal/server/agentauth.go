@@ -14,29 +14,27 @@ import (
 	"github.com/jhjaggars/comebye/internal/pages"
 )
 
-// Agents as callers. The comebye CLI, run by an agent (a coordinator) on
-// this host, sends the local agent token (agenttoken, in the state
-// directory) instead of a Tailscale identity. Such requests get the
-// "agent" role, which may only read (agents, hosts, transcripts and output
-// within readGuard's rule, the ledger, inspections of an agent's git state, roles,
-// the playbook) and do the workflow's steps: hand off, prompt an agent,
-// mark or unmark (proposing a discard included),
-// add and read to-do items (answering, finishing and dropping them need a
-// recorded coordinator).
-// Everything else (keys, answers, images, launching, workers, removals and
-// their confirmation, push) is the user's alone: 403.
+// Agents as callers. The comebye CLI, run by an agent on this host, sends
+// the local agent token (agenttoken, in the state directory) instead of a
+// Tailscale identity. Such requests get the "agent" role. What that role,
+// a tagged node and a chat helper may call is one table, keyed by each
+// route's pattern: the policy table (policy.go). This file does not list
+// routes; the table is the list, docs/api.md and docs/security.md show it,
+// and TestEveryRouteHasAPolicy keeps every route in it. A route the table
+// does not open to the agent role is the user's alone: 403 agent_forbidden.
 //
 // On a peer with -hub, the agent role's requests are forwarded to the hub
-// (which keeps the one ledger), marked X-Comebye-Forwarded; the hub
-// authenticates the peer by its Tailscale identity and applies the agent
-// role to the forwarded request again.
+// (which keeps the one ledger), marked X-Comebye-Forwarded, unless the
+// route's entry says it is answered locally; the hub authenticates the peer
+// by its Tailscale identity and applies the agent role to the forwarded
+// request again.
 //
 // A tagged node (a spot worker, which WhoIs identified: see capauth.go and
 // tagged.go) gets less than that, and it is a real boundary: such a
-// node's identity is not something it can claim otherwise. Only
-// routes wrapped in authWorker or authAgentLocal admit it, and those it
-// reaches are limited to its own host and the recorded coordinators (see
-// taggedscope.go). New routes refuse it unless they say otherwise.
+// node's identity is not something it can claim otherwise. Only the routes
+// whose entry gives it a reach admit it (403 worker_forbidden otherwise), and
+// on those it reaches only its own host's work and the recorded coordinators
+// (caller.mayTouch, taggedscope.go).
 //
 // A "Chat about this" helper (RoleChat) gets less again: only the routes
 // the policy table opens to it (chatrole.go), whatever its own permission

@@ -23,6 +23,7 @@ import (
 // facts is everything the blocks are written from.
 type facts struct {
 	routes   []server.RouteDoc
+	tagged   []server.TaggedRouteDoc
 	limits   []server.Limit
 	statuses []statusDoc
 	flags    []flagDoc
@@ -44,7 +45,7 @@ const hostPlaceholder = "docgen-host-name"
 
 // gather reads the facts from the code under root.
 func gather(root string) (facts, error) {
-	f := facts{routes: server.Routes(), limits: server.Limits(), statuses: statuses()}
+	f := facts{routes: server.Routes(), tagged: server.TaggedRoutes(), limits: server.Limits(), statuses: statuses()}
 	help, err := serveHelp(root)
 	if err != nil {
 		return f, err
@@ -273,6 +274,7 @@ type block struct {
 func blocks(f facts) []block {
 	return []block{
 		{"docs/api.md", "routes", routesBlock(f.routes)},
+		{"docs/security.md", "tagged", taggedBlock(f.tagged)},
 		{"docs/setup.md", "flags", flagsBlock(f.flags)},
 		{"docs/lifecycle.md", "statuses", statusesBlock(f.statuses)},
 		{"docs/lifecycle.md", "limits", limitsBlock(f.limits)},
@@ -300,6 +302,17 @@ func routesBlock(rs []server.RouteDoc) string {
 	})
 	for _, r := range sorted {
 		fmt.Fprintf(&b, "| %s | %s | %s |\n", r.Method, code(r.Path), r.Who)
+	}
+	return b.String()
+}
+
+// taggedBlock lists the routes a tagged worker reaches, from the policy
+// table (internal/server/policy.go).
+func taggedBlock(rs []server.TaggedRouteDoc) string {
+	var b strings.Builder
+	b.WriteString("| Method | Path | What it reaches | How the handler keeps it there |\n| --- | --- | --- | --- |\n")
+	for _, r := range rs {
+		fmt.Fprintf(&b, "| %s | %s | %s | %s |\n", r.Method, code(r.Path), cell(r.Reach), cell(r.Why))
 	}
 	return b.String()
 }

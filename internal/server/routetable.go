@@ -70,3 +70,31 @@ func Routes() []RouteDoc {
 	}
 	return out
 }
+
+// TaggedRouteDoc is a route a tagged worker reaches, as docs/security.md
+// lists it: how far it gets, and how the handler keeps it there.
+type TaggedRouteDoc struct {
+	Method, Path, Reach, Why string
+}
+
+// TaggedRoutes lists, from the policy table, every route a tagged worker
+// reaches past the guard, in the order they are registered.
+func TaggedRoutes() []TaggedRouteDoc {
+	var out []TaggedRouteDoc
+	for _, rt := range (&Server{}).routeTable(nil) {
+		p := policyOf(rt.pattern)
+		if p.tagged == reachNone || p.tagged == reachRefused {
+			continue
+		}
+		method, path, _ := strings.Cut(rt.pattern, " ")
+		out = append(out, TaggedRouteDoc{Method: method, Path: path, Reach: taggedReachLabel[p.tagged], Why: p.why})
+	}
+	return out
+}
+
+// taggedReachLabel says in words how far a tagged worker gets.
+var taggedReachLabel = map[reach]string{
+	reachAny:                  "no other host's work in the answer",
+	reachOwnHost:              "its own host's",
+	reachOwnHostOrCoordTarget: "its own host's agents and the coordinators",
+}
