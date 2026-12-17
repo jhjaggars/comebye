@@ -55,7 +55,7 @@ type knownDiff struct {
 // test (shadow_test.go) fails on any other.
 var knownDiffs = []knownDiff{
 	{lifecycle.StageRemoveSweep, lifecycle.Remove, lifecycle.Keep, "switch.host",
-		"the sweep loop's clean-up removes on a hub run with -auto-remove=false, whose help says every removal is then the user's; Decide leaves it to the user"},
+		"the sweep loop's clean-up removes on a hub run with -auto-remove=false, whose help says every removal is then the user's; Decide leaves it to the user. Decided: the user's (t3c4d31c2f9): S4 makes it the behaviour"},
 	{lifecycle.StageMarkLanded, lifecycle.Mark, lifecycle.Keep, "coordinator",
 		"the automatic clean-up does not ask whether the agent is a coordinator; every other stage keeps one"},
 	{lifecycle.StageMarkLanded, lifecycle.Mark, lifecycle.Keep, "busy",
