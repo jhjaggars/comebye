@@ -1,0 +1,93 @@
+package holder
+
+import "time"
+
+// The holder's protocol: JSON lines over the holder's unix socket
+// (<dir>/<id>.sock, mode 0600 in a 0700 directory: this user only).
+//
+// A holder outlives the comebye that started it: after an upgrade, the new
+// comebye talks to holders still running the old binary, and may talk to
+// them for as long as their agents run. So the protocol carries a version,
+// and these rules hold in every version:
+//
+//   - Each request is one JSON object on one line, with "v" (the client's
+//     version) and "op"; each answer is one JSON object on one line.
+//   - Either side ignores fields it does not know.
+//   - "hello" exists in every version and answers the holder's version
+//     ("proto") and the ops it serves ("ops"). A client uses only ops the
+//     holder lists; one it lacks is ErrUnsupported, never a guess.
+//   - An op the holder does not know is answered {"ok":false,
+//     "code":"unsupported"} and the connection stays open.
+//   - An op keeps its meaning and its fields: a later version adds fields
+//     and ops, and changes none. A holder also answers clients older than
+//     itself, so a downgrade works too.
+//
+// Version 1 (this one) has:
+//
+//	hello                       -> {"ok":true,"proto":1,"ops":[...],"status":{...}}
+//	read {"after":N,"follow":b} -> {"ok":true,"first":F,"last":L}, then one line per
+//	                               event {"ev":{...}}, with {"gap":{"from":A,"to":B}}
+//	                               where numbers cannot be had (rolled over or damaged);
+//	                               without follow it ends with {"end":true} and the
+//	                               connection takes the next request; with follow it
+//	                               streams until the agent ends or the client hangs up
+//	send {"text":"..."}         -> {"ok":true,"seq":N}: the text and a newline to the
+//	                               agent's standard input
+//	stop                        -> {"ok":true}: the agent is stopped and not started again
+
+// Proto is the protocol version this binary speaks.
+const Proto = 1
+
+// MinProto is the oldest holder version this binary can talk to.
+const MinProto = 1
+
+// Ops are the ops a holder of this version serves.
+var Ops = []string{"hello", "read", "send", "stop"}
+
+// Request is one request to a holder.
+type Request struct {
+	V      int    `json:"v"`
+	Op     string `json:"op"`
+	After  uint64 `json:"after,omitempty"`
+	Follow bool   `json:"follow,omitempty"`
+	Text   string `json:"text,omitempty"`
+}
+
+// Gap is a run of event numbers a reader cannot have: rolled out of the
+// journal by its size limit, or damaged.
+type Gap struct {
+	From uint64 `json:"from"`
+	To   uint64 `json:"to"`
+}
+
+// Status is what a holder says about itself and its agent.
+type Status struct {
+	ID        string    `json:"id"`
+	Version   string    `json:"version,omitempty"` // the holder's comebye version
+	HolderPID int       `json:"holder_pid"`
+	AgentPID  int       `json:"agent_pid,omitempty"`
+	State     string    `json:"state"` // running, exited, stopping
+	Started   time.Time `json:"started"`
+	Argv      []string  `json:"argv,omitempty"`
+	Last      uint64    `json:"last"`    // the last event's number
+	Damaged   int       `json:"damaged"` // damaged records found at start
+}
+
+// Answer is one line from a holder; which fields are set depends on the op.
+type Answer struct {
+	V     int      `json:"v,omitempty"`
+	OK    bool     `json:"ok,omitempty"`
+	Code  string   `json:"code,omitempty"`
+	Error string   `json:"error,omitempty"`
+	Proto int      `json:"proto,omitempty"`
+	Ops   []string `json:"ops,omitempty"`
+	// Status answers hello.
+	Status *Status `json:"status,omitempty"`
+	// First and Last head a read: the oldest and newest numbers kept.
+	First uint64 `json:"first,omitempty"`
+	Last  uint64 `json:"last,omitempty"`
+	Seq   uint64 `json:"seq,omitempty"`
+	Ev    *Event `json:"ev,omitempty"`
+	Gap   *Gap   `json:"gap,omitempty"`
+	End   bool   `json:"end,omitempty"`
+}

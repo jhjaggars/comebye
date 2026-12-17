@@ -1,0 +1,23 @@
+[Unit]
+Description=Comebye agent holders: keep agents running while comebye restarts or upgrades
+Documentation=https://github.com/jhjaggars/comebye/blob/main/docs/security.md#held-agents
+
+[Service]
+# The daemon starts one holder per held agent (comebye holder start) and
+# nothing else; each holder runs its agent and journals it in
+# ~/.local/state/comebye/holders (override with COMEBYE_HOLDERS_DIR or
+# COMEBYE_STATE_DIR), mode 0700.
+ExecStart=%h/.local/bin/comebye holder daemon
+# Stopping or restarting this service stops only the daemon: the holders
+# and their agents keep running, and the next daemon finds them. So
+# restarting comebye.service, upgrading comebye and restarting this service
+# all leave held agents running. To end an agent, use comebye holder stop.
+KillMode=process
+EnvironmentFile=-%h/.config/comebye/env
+Restart=always
+RestartSec=3
+
+[Install]
+# With lingering on (loginctl enable-linger), it starts at boot and brings
+# every held agent back, idle on its own session.
+WantedBy=default.target

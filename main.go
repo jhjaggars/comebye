@@ -35,6 +35,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/codexlimits"
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/hublock"
 	"github.com/jhjaggars/comebye/internal/openclaw"
 	"github.com/jhjaggars/comebye/internal/provision"
@@ -59,6 +60,13 @@ func main() {
 	// The front door (cli.Front): a first word that is not a flag is a CLI
 	// word, and only "serve" or bare comebye (flags only) reach the server.
 	cli.Version = buildVersion()
+	// comebye holder: the holders' service, one agent's holder and the fake
+	// agent (internal/holder). Nothing else uses holders yet, so the word
+	// is not among the CLI's commands.
+	if len(os.Args) > 1 && os.Args[1] == "holder" {
+		holder.Version = cli.Version
+		os.Exit(holder.Main(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	}
 	os.Exit(cli.Front(os.Args[1:], cli.OSEnv(), func(args []string, bare bool) int {
 		serverMain(args, bare)
 		return 0

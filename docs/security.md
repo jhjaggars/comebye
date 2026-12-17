@@ -1128,6 +1128,41 @@ commands run.
   cannot, because its file tools are kept to its scratch directory and its
   shell runs only the five `comebye` commands.
 
+## Held agents
+
+Slice H5 of issue #166 adds holders (`internal/holder`): one small process
+per agent that keeps it running while comebye restarts or upgrades. Nothing
+runs a real agent in one yet, only the fake agent it is tested with. What
+they change:
+
+- **Identity.** A held agent carries `COMEBYE_AGENT_ID` (`held-` and twelve
+  hex digits) and no `HERDR_` variable. It is an agent everywhere a herdr
+  pane's agent is, and never the user: the CLI names it in its calls and does
+  not take the user's `COMEBYE_LOGIN` in it, and the origin gate refuses a
+  request as the user that names a held agent or comes from a process one
+  started, also when that process dropped the variable (see the agent role
+  above).
+- **This user only.** The holders directory
+  (`~/.local/state/comebye/holders`, or `COMEBYE_HOLDERS_DIR`) is mode 0700,
+  and the sockets, journals and specs in it are 0600. Anyone who can talk to
+  a holder's socket can type to its agent and read everything it said, so the
+  socket is no wider than the agent token's file. A process of the same user
+  can still do both, as it can in a herdr pane.
+- **The journal** keeps everything the agent printed and was sent, in plain
+  text on disk, like a session transcript. It is bounded: a file rolls over
+  at 8 MiB and two are kept (`--journal-limit`); what rolls out is gone.
+  Records carry a checksum, so a damaged one is skipped and reported, not
+  passed on.
+- **Its own service.** `deploy/comebye-agents.service` runs the holders'
+  daemon with `KillMode=process`: stopping or restarting that service, or
+  comebye's, does not stop a held agent. `comebye holder stop` does. A
+  holder kills its agent's process group when it is itself told to stop, and
+  the agent dies with a holder that is killed (Linux), so no agent runs
+  unheld; the daemon then starts both again.
+- **Versions.** A holder keeps running the binary that started it, so after
+  an upgrade a newer comebye talks to it. The protocol says its version, the
+  holder lists the operations it serves, and a newer comebye uses only those.
+
 ## The in-cluster provisioner (issue #78)
 
 [`deploy/kubernetes/provisioner/`](../deploy/kubernetes/provisioner/) holds example manifests for a
