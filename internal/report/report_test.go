@@ -108,3 +108,47 @@ func FuzzDecisions(f *testing.F) {
 		}
 	})
 }
+
+// Refusals is the part of Problems that stops a report: a section missing,
+// or a decisions section the hub cannot read. A heading at another level
+// and the Verification groups stay warnings. A landing report needs no
+// decisions section: the land prompt does not ask for one.
+func TestRefusals(t *testing.T) {
+	const good = "## Summary\nok\n## Changes\n- a\n## Verification\n- ran it\n## Follow-ups\nNone.\n## Decisions for the user\nNone.\n"
+	const landing = "## Summary\nlanded\n## Changes\n- abc123\n## Verification\nVerified live: CI green\n## Follow-ups\nNone.\n"
+	for _, c := range []struct {
+		name, text string
+		landing    bool
+		want       string // a fragment of the one refusal; "" for none
+	}{
+		{"good", good, false, ""},
+		{"good, groups missing (a warning)", good, false, ""},
+		{"### headings (a warning)", strings.ReplaceAll(good, "## ", "### "), false, ""},
+		{"missing sections", "## Summary\ndone\n", false, "missing ## Changes, ## Verification, ## Follow-ups, ## Decisions for the user"},
+		{"prose decisions", strings.Replace(good, "Decisions for the user\nNone.", "Decisions for the user\nI think we should probably keep the old key.", 1), false, "Decisions for the user has no numbered or bulleted decision"},
+		{"landing without decisions", landing, true, ""},
+		{"landing report as a new round", landing, false, "missing ## Decisions for the user"},
+		{"landing missing a section", "## Summary\nlanded\n", true, "missing ## Changes, ## Verification, ## Follow-ups"},
+		{"landing with prose decisions", landing + "## Decisions for the user\nmaybe later\n", true, "no numbered or bulleted decision"},
+	} {
+		got := Refusals(c.text, c.landing)
+		if c.want == "" {
+			if len(got) != 0 {
+				t.Errorf("%s: refused: %q", c.name, got)
+			}
+			continue
+		}
+		if len(got) != 1 || !strings.Contains(got[0], c.want) {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+		if c.landing && strings.Contains(got[0], DecisionsFor) && strings.HasPrefix(got[0], "missing") {
+			t.Errorf("%s: a landing report was asked for a decisions section: %q", c.name, got)
+		}
+	}
+	msg := RefusalMessage([]string{"missing ## Changes"})
+	for _, want := range []string{"was not recorded", "missing ## Changes", "comebye report -", "comebye report --as-is -"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("refusal message lacks %q: %s", want, msg)
+		}
+	}
+}

@@ -663,6 +663,8 @@ func TestInspectCommand(t *testing.T) {
 	}
 }
 
+const goodReport = "## Summary\nok\n## Changes\n- a\n## Verification\n### Verified live\n- ran it\n### Unit tests only\nnone\n### Not verified\nnone\n## Follow-ups\nNone.\n## Decisions for the user\nNone.\n"
+
 func TestReport(t *testing.T) {
 	f, e, out, errb := newFake(t)
 	f.answers["POST /api/report"] = answer{body: `{"entry":{"id":"ab12","branch":"feat/x"}}`}
@@ -673,22 +675,75 @@ func TestReport(t *testing.T) {
 	if code := run(e, "report", "-"); code != 2 || !strings.Contains(errb.String(), "empty") {
 		t.Fatalf("empty: %d %s", code, errb)
 	}
-	e.Stdin = strings.NewReader("## Summary\ndone\n")
-	if code := run(e, "report", "-"); code != 0 || !strings.Contains(out.String(), "Report recorded for feat/x (ab12)") {
-		t.Fatalf("report: %d %s %s", code, out, errb)
+	errb.Reset()
+	e.Stdin = strings.NewReader(goodReport)
+	if code := run(e, "report", "-"); code != 0 || errb.Len() != 0 || !strings.Contains(out.String(), "Report recorded for feat/x (ab12). You can stop now") {
+		t.Fatalf("good report: %d %s %s", code, out, errb)
 	}
-	if b := f.find("POST", "/api/report").body; b != `{"text":"## Summary\ndone\n"}` {
+	// The hub is asked to check it too.
+	if b := f.find("POST", "/api/report").body; !strings.Contains(b, `"check":true`) || strings.Contains(b, "as_is") {
 		t.Fatalf("body %s", b)
 	}
-	// A report missing sections is recorded, with a warning.
-	if !strings.Contains(errb.String(), "warning: the report is not in the handoff's format: missing ## Changes, ## Verification, ## Follow-ups, ## Decisions for the user") || strings.Contains(out.String(), "You can stop now") {
-		t.Fatalf("warning: %s / %s", errb, out)
-	}
+	// A heading level or the Verification groups are still only a warning.
 	out.Reset()
-	errb.Reset()
-	e.Stdin = strings.NewReader("## Summary\nok\n## Changes\n- a\n## Verification\n### Verified live\n- ran it\n### Unit tests only\nnone\n### Not verified\nnone\n## Follow-ups\nNone.\n## Decisions for the user\nNone.\n")
-	if code := run(e, "report", "-"); code != 0 || errb.Len() != 0 || !strings.Contains(out.String(), "You can stop now") {
-		t.Fatalf("good report: %d %s %s", code, out, errb)
+	e.Stdin = strings.NewReader(strings.ReplaceAll(strings.ReplaceAll(goodReport, "### ", "- "), "## ", "### "))
+	if code := run(e, "report", "-"); code != 0 || !strings.Contains(errb.String(), "warning: the report is not quite in the handoff's format") || !strings.Contains(out.String(), "Report recorded") {
+		t.Fatalf("warning: %d %s / %s", code, errb, out)
+	}
+}
+
+// A report with a section missing, or a decisions section the hub cannot
+// read, is refused before it is sent: the error gives the fix and names
+// the override, and nothing is recorded. A landing report needs no
+// decisions section, so the CLI (which cannot tell) leaves that to the hub.
+func TestReportRefusedBeforeSending(t *testing.T) {
+	for _, c := range []struct{ name, text, want string }{
+		{"missing sections", "## Summary\ndone\n", "missing ## Changes, ## Verification, ## Follow-ups"},
+		{"unreadable decisions", strings.Replace(goodReport, "Decisions for the user\nNone.", "Decisions for the user\nI would keep the old key, probably.", 1), "no numbered or bulleted decision"},
+	} {
+		f, e, out, errb := newFake(t)
+		f.answers["POST /api/report"] = answer{body: `{"entry":{"id":"ab12","branch":"feat/x"}}`}
+		e.Stdin = strings.NewReader(c.text)
+		if code := run(e, "report", "-"); code != 1 || out.Len() != 0 || !strings.Contains(errb.String(), c.want) ||
+			!strings.Contains(errb.String(), "was not recorded") || !strings.Contains(errb.String(), "comebye report --as-is -") {
+			t.Fatalf("%s: %d %s / %s", c.name, code, out, errb)
+		}
+		if f.find("POST", "/api/report") != nil {
+			t.Fatalf("%s: a refused report was sent", c.name)
+		}
+	}
+	// Without a decisions section it may be a landing report: the hub decides.
+	f, e, _, _ := newFake(t)
+	f.answers["POST /api/report"] = answer{body: `{"entry":{"id":"ab12","branch":"feat/x"}}`}
+	e.Stdin = strings.NewReader(strings.Split(goodReport, "## Decisions")[0])
+	if code := run(e, "report", "-"); code != 0 || f.find("POST", "/api/report") == nil {
+		t.Fatalf("landing-shaped report: %d", code)
+	}
+}
+
+// The hub's refusal reaches the worker as an error, with its message.
+func TestReportRefusedByHub(t *testing.T) {
+	f, e, out, errb := newFake(t)
+	f.answers["POST /api/report"] = answer{code: 422, body: `{"code":"report_refused","message":"the report was not recorded: it is not in the handoff's format: missing ## Decisions for the user. Send it unchanged with ` + "`comebye report --as-is -`" + `"}`}
+	e.Stdin = strings.NewReader(strings.Split(goodReport, "## Decisions")[0])
+	if code := run(e, "report", "-"); code != 1 || out.Len() != 0 || !strings.Contains(errb.String(), "missing ## Decisions for the user") || !strings.Contains(errb.String(), "--as-is") {
+		t.Fatalf("hub refusal: %d %s / %s", code, out, errb)
+	}
+}
+
+// --as-is always goes through, unchecked, and says it was sent as is.
+func TestReportAsIs(t *testing.T) {
+	f, e, out, errb := newFake(t)
+	f.answers["POST /api/report"] = answer{body: `{"entry":{"id":"ab12","branch":"feat/x"}}`}
+	e.Stdin = strings.NewReader("all done, see the branch\n")
+	if code := run(e, "report", "--as-is", "-"); code != 0 || errb.Len() != 0 || !strings.Contains(out.String(), "Report recorded for feat/x (ab12) as is") {
+		t.Fatalf("as is: %d %s / %s", code, out, errb)
+	}
+	if b := f.find("POST", "/api/report").body; !strings.Contains(b, `"as_is":true`) || strings.Contains(b, `"check"`) {
+		t.Fatalf("body %s", b)
+	}
+	if code := run(e, "report", "--as-is", "--progress", "x"); code != 2 || !strings.Contains(errb.String(), "--as-is") {
+		t.Fatalf("as is with progress: %d %s", code, errb)
 	}
 }
 

@@ -88,8 +88,12 @@ the owning host:
    the real program driven as a user would, not a function called
    directly), `## Follow-ups`, `## Decisions for the user` (two or more bullets become one
    decision set waiting on the worker, one bullet one item; a section that names
-   a set the worker filed files nothing; see docs/lifecycle.md). `comebye report` warns the worker, without
-   refusing the report, when a section or a Verification group is missing.
+   a set the worker filed files nothing; see docs/lifecycle.md). `comebye report` refuses a report with a
+   section missing or a decisions section with no readable decision, and the
+   hub checks it again (a landing report needs no decisions section); the
+   error gives the fix and names `comebye report --as-is -`, which always goes
+   through and makes the requester's notice say "sent as is: read it
+   yourself". A heading level or a missing Verification group is a warning.
 `comebye report --progress "TEXT"` sends a progress note: TEXT is the note
 itself (a lone `-` reads it from stdin; it is never taken for a file name), and
 any failure prints an error and exits non-zero. Workers post a note at each

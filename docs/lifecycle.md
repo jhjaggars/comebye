@@ -702,13 +702,22 @@ that produced it.
 A screenshot counts as evidence only if the worker opened it and says in
 one line what it shows. A listed path is not enough.
 
-`comebye report` checks the format. A report missing a section, or the
-three Verification groups, is still accepted, but the command warns the
-worker on stderr so it can send a corrected report; a second `comebye
-report` replaces the first while the entry is `finished`.
+`comebye report` checks the format, and asks the hub to check it again
+(`"check": true`). A report with a section missing, or a `## Decisions for
+the user` section with prose and no decision the hub can read, is refused:
+nothing is recorded, the handoff stays as it was, and the error says what
+to fix. A landing report needs no decisions section (the land prompt asks
+for none). `comebye report --as-is -` always goes through, and the refusal
+names it; the requester's notice then says the report was sent as is, to
+read it itself. A heading at another level than `##`, or a Verification
+section without its three groups, is only a warning on stderr, so the
+worker can send a corrected report; a second `comebye report` replaces the
+first while the entry is `finished`. The host setting `report_check: off`
+(`comebye settings set --report-check off`) turns the hub's check off.
 
 *Decided:* strict definitions, with each item saying how it was verified;
-warn about a malformed report, don't refuse it.
+refuse a report with a section missing or an unreadable decisions section,
+with `--as-is` as the override named in the refusal; warn about the rest.
 
 ## 3. Review and approval
 

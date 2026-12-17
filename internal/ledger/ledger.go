@@ -173,6 +173,9 @@ type Entry struct {
 	// still working is the turn that ends with the report, not new work.
 	ReportSource string `json:"report_source,omitempty"`
 	AwaitIdle    bool   `json:"await_idle,omitempty"`
+	// ReportAsIs: the worker sent FinalReport with `comebye report
+	// --as-is`, past the format check, so the requester reads it itself.
+	ReportAsIs bool `json:"report_as_is,omitempty"`
 	// ReportAt is when FinalReport was written: the worker's `comebye
 	// report`, or the reply the hub took when the worker finished (its
 	// FinishedAt then). Nil with a report: one from before ReportAt was
@@ -1660,6 +1663,13 @@ func (s *Store) SetLastPush(id string, p Push) (Entry, bool, error) {
 // second callback; the very same text again changes nothing. ok is false when the agent has no running or finished
 // entry.
 func (s *Store) Report(agentID, text string, now time.Time) (Entry, bool, error) {
+	return s.ReportWith(agentID, text, false, now)
+}
+
+// ReportWith is Report, with asIs saying the worker sent the text past the
+// format check (Entry.ReportAsIs); a report recorded without it clears
+// the mark.
+func (s *Store) ReportWith(agentID, text string, asIs bool, now time.Time) (Entry, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.byAgent(agentID)
@@ -1697,6 +1707,7 @@ func (s *Store) Report(agentID, text string, now time.Time) (Entry, bool, error)
 		e.FinishedAt = &t
 		e.FinalReport, e.ReportSource, e.ReportTries = TruncateReport(text, MaxReport), "explicit", 0
 		freshReport(e, t)
+		e.ReportAsIs = asIs
 		e.AwaitIdle, e.SawWorking = true, false
 		return copyEntry(e), true, s.save()
 	}
@@ -1707,6 +1718,7 @@ func (s *Store) Report(agentID, text string, now time.Time) (Entry, bool, error)
 		e.FinishedAt = &t
 		e.FinalReport, e.ReportSource, e.ReportTries = TruncateReport(text, MaxReport), "explicit", 0
 		freshReport(e, t)
+		e.ReportAsIs = asIs
 		return copyEntry(e), true, s.save()
 	}
 	if again && e.NewerReply() {
@@ -1714,6 +1726,7 @@ func (s *Store) Report(agentID, text string, now time.Time) (Entry, bool, error)
 		// tell the requester, but the worker stands by it now, so it is
 		// the current one again.
 		freshReport(e, t)
+		e.ReportAsIs = asIs
 		return copyEntry(e), true, s.save()
 	}
 	if e.Status == Landed && again {
@@ -1724,6 +1737,7 @@ func (s *Store) Report(agentID, text string, now time.Time) (Entry, bool, error)
 			// Still the landing turn (a corrected landing report).
 			e.FinalReport, e.ReportTries = TruncateReport(text, MaxReport), 0
 			freshReport(e, t)
+			e.ReportAsIs = asIs
 			return copyEntry(e), true, s.save()
 		}
 		setStatus(e, EvReport, Finished) // a report after landing is a new round's
@@ -1746,6 +1760,7 @@ func (s *Store) Report(agentID, text string, now time.Time) (Entry, bool, error)
 		}
 		e.FinalReport, e.ReportTries = TruncateReport(text, MaxReport), 0
 		freshReport(e, t)
+		e.ReportAsIs = asIs
 		return copyEntry(e), true, s.save()
 	}
 	e.ReportSeq++
@@ -1754,6 +1769,7 @@ func (s *Store) Report(agentID, text string, now time.Time) (Entry, bool, error)
 	queueNotice(e, t)
 	e.FinalReport, e.ReportSource, e.ReportTries = TruncateReport(text, MaxReport), "explicit", 0
 	freshReport(e, t)
+	e.ReportAsIs = asIs
 	e.AwaitIdle, e.SawWorking = true, false
 	return copyEntry(e), true, s.save()
 }
@@ -2060,6 +2076,7 @@ func markPass(e *Entry, t time.Time) {
 // old one is older now, and a capture still waiting for one is moot.
 func freshReport(e *Entry, t time.Time) {
 	at := t.UTC()
+	e.ReportAsIs = false
 	e.ReportAt = &at
 	e.LastPassReport, e.LastPassReportAt = "", nil
 	e.PassCaptureAt, e.PassTries = nil, 0

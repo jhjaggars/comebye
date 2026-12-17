@@ -338,6 +338,7 @@ Entry  (server.entryView)  A ledger entry with live hints.
   report_tries int
   report_source str               "explicit" when the worker ran `comebye report` (it declared itself done), else empty (the hub took its last reply when it went idle).
   await_idle bool
+  report_as_is bool               The worker sent FinalReport with `comebye report --as-is`, past the format check, so the requester reads it itself.
   report_at time?                 When FinalReport was written: the worker's `comebye report`, or the reply the hub took when the worker finished (its FinishedAt then).
   last_pass_report str            The worker's last reply from a turn that ended without a report of its own, when FinalReport is older: a loop worker's pass end, or a worker that finished...
   last_pass_report_at time?

@@ -3613,22 +3613,25 @@ type reportOpts struct {
 	asJSON   bool
 	progress bool
 	phase    string
+	asIs     bool
 }
 
 func (o *reportOpts) bind(fs *flag.FlagSet) {
 	fs.BoolVar(&o.asJSON, "json", false, "machine-readable output")
 	fs.BoolVar(&o.progress, "progress", false, "send a progress note, not a report: it never finishes or lands anything")
 	fs.StringVar(&o.phase, "phase", "", "with --progress, the step of landing you are on: rebase, tests, push or ci")
+	fs.BoolVar(&o.asIs, "as-is", false, "send the report unchecked, whatever its format (when you were told to use another one, or cannot fix it): the requester is told it was sent as is, to read it themselves")
 }
 
 var reportSpec = &cmdSpec{
 	name:    "report",
 	flags:   func(fs *flag.FlagSet) { new(reportOpts).bind(fs) },
-	summary: "(workers) declare yourself done and send your final report to whoever handed you the task; --progress sends a short note on what you are doing instead, which is not a report and finishes nothing; its TEXT is the note itself (a lone - reads it from stdin, never a file name), and a failure prints an error and exits non-zero",
+	summary: "(workers) declare yourself done and send your final report to whoever handed you the task; a report with a section missing or a decisions section the hub cannot read is refused with the fix (--as-is sends it unchecked); --progress sends a short note on what you are doing instead, which is not a report and finishes nothing; its TEXT is the note itself (a lone - reads it from stdin, never a file name), and a failure prints an error and exits non-zero",
 	args:    "FILE|- | --progress TEXT|-",
 	enums:   map[string]enum{"phase": oneOf(ledger.ProgressPhases...)},
 	examples: []string{
 		`comebye report - < report.md`,
+		`comebye report --as-is - < notes.md`,
 		`comebye report --progress --phase tests "go test running"`,
 	},
 }
@@ -3644,6 +3647,9 @@ func cmdReport(e *Env, args []string) error {
 	asJSON, progress, phase := &o.asJSON, &o.progress, &o.phase
 	if *phase != "" && !*progress {
 		return usageErr("--phase goes with --progress")
+	}
+	if o.asIs && *progress {
+		return usageErr("--as-is goes with a report, not with --progress (a note is never checked)")
 	}
 	if *progress {
 		if len(pos) == 0 {
@@ -3663,11 +3669,20 @@ func cmdReport(e *Env, args []string) error {
 	if strings.TrimSpace(text) == "" {
 		return usageErr("the report is empty")
 	}
+	// Checked here first, then by the hub ("check"), which also knows
+	// whether this is a landing report: one needs no decisions section, so
+	// that one is left to the hub.
+	body := map[string]any{"text": text, "check": true}
+	if o.asIs {
+		body = map[string]any{"text": text, "as_is": true}
+	} else if probs := report.Refusals(text, true); len(probs) > 0 {
+		return errors.New(report.RefusalMessage(probs))
+	}
 	c, err := newClient(e)
 	if err != nil {
 		return err
 	}
-	data, err := c.raw("POST", "/api/report", nil, map[string]string{"text": text})
+	data, err := c.raw("POST", "/api/report", nil, body)
 	if err != nil {
 		return err
 	}
@@ -3678,8 +3693,12 @@ func cmdReport(e *Env, args []string) error {
 		Entry apiEntry `json:"entry"`
 	}
 	_ = json.Unmarshal(data, &r)
-	if probs := report.Problems(text); len(probs) > 0 {
-		fmt.Fprintf(e.Stderr, "warning: the report is not in the handoff's format: %s. It was recorded anyway; unless you were told to use another format, send a corrected one with `comebye report -` now, in this turn: within %d minutes it replaces this one and the requester is not told twice.\n", strings.Join(probs, "; "), int(ledger.ReportRefileWindow/time.Minute))
+	if o.asIs {
+		fmt.Fprintf(e.Stdout, "Report recorded for %s (%s) as is: the requester is told to read it themselves. You can stop now.\n", r.Entry.Branch, r.Entry.ID)
+		return nil
+	}
+	if probs := report.Warnings(text); len(probs) > 0 {
+		fmt.Fprintf(e.Stderr, "warning: the report is not quite in the handoff's format: %s. It was recorded anyway; unless you were told to use another format, send a corrected one with `comebye report -` now, in this turn: within %d minutes it replaces this one and the requester is not told twice.\n", strings.Join(probs, "; "), int(ledger.ReportRefileWindow/time.Minute))
 		fmt.Fprintf(e.Stdout, "Report recorded for %s (%s).\n", r.Entry.Branch, r.Entry.ID)
 		return nil
 	}

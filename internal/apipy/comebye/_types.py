@@ -510,6 +510,7 @@ class Entry(Record):
         "report_tries": ("report_tries", "int"),
         "report_source": ("report_source", "str"),
         "await_idle": ("await_idle", "bool"),
+        "report_as_is": ("report_as_is", "bool"),
         "report_at": ("report_at", "time?"),
         "last_pass_report": ("last_pass_report", "str"),
         "last_pass_report_at": ("last_pass_report_at", "time?"),

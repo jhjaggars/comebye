@@ -122,10 +122,14 @@ type hostSettings struct {
 	PushHook *bool `json:"push_hook,omitempty"`
 	// Rollout is the rollout's canary and its soak (rollout_canary.go): nil
 	// is the defaults (the release host, 10 minutes).
-	Rollout   *rolloutSettings `json:"rollout,omitempty"`
-	Rev       int              `json:"rev"`
-	UpdatedBy string           `json:"updated_by,omitempty"`
-	UpdatedAt *time.Time       `json:"updated_at,omitempty"`
+	Rollout *rolloutSettings `json:"rollout,omitempty"`
+	// ReportCheck is the hub refusing a worker's report that is not in the
+	// handoff's format when the request asks it to check (report_check.go):
+	// "" is on, "off" records every report as it comes.
+	ReportCheck string     `json:"report_check,omitempty"`
+	Rev         int        `json:"rev"`
+	UpdatedBy   string     `json:"updated_by,omitempty"`
+	UpdatedAt   *time.Time `json:"updated_at,omitempty"`
 }
 
 // settingsStore keeps settings.json. Safe for concurrent use; a nil store
@@ -186,6 +190,7 @@ func normalizeSettings(h hostSettings) hostSettings {
 	h.SweepLoop = normalizeSweepLoop(h.SweepLoop)
 	h.PushlessFetch = normalizePushless(h.PushlessFetch)
 	h.Rollout = normalizeRolloutSettings(h.Rollout)
+	h.ReportCheck = normalizeReportCheck(h.ReportCheck)
 	h.Kinds = nil
 	if len(kinds) > 0 {
 		h.Kinds = kinds
@@ -587,6 +592,8 @@ type settingsBody struct {
 	PushHook *bool `json:"push_hook"`
 	// Rollout: absent keeps what is set; {} puts the defaults back.
 	Rollout *rolloutSettings `json:"rollout"`
+	// ReportCheck: absent keeps what is set; "on" or "off" sets it.
+	ReportCheck *string `json:"report_check"`
 	// Rev, when given, must be the revision read; a later one is a 409.
 	Rev *int `json:"rev"`
 }
@@ -637,7 +644,15 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		roll = b.Rollout
 	}
-	n := normalizeSettings(hostSettings{DefaultKind: b.DefaultKind, AllowedKinds: b.AllowedKinds, Kinds: b.Kinds, MaxWorkersPerRepo: b.MaxWorkersPerRepo, SweepLoop: sweepLoop, PushlessFetch: pushless, AutoRollout: autoRollout, PushHook: pushHook, Rollout: roll})
+	reportCheck := s.settings.get().ReportCheck
+	if b.ReportCheck != nil {
+		if v := strings.ToLower(strings.TrimSpace(*b.ReportCheck)); v != "on" && v != "off" {
+			badSettings(w, "report_check: want on or off")
+			return
+		}
+		reportCheck = *b.ReportCheck
+	}
+	n := normalizeSettings(hostSettings{DefaultKind: b.DefaultKind, AllowedKinds: b.AllowedKinds, Kinds: b.Kinds, MaxWorkersPerRepo: b.MaxWorkersPerRepo, SweepLoop: sweepLoop, PushlessFetch: pushless, AutoRollout: autoRollout, PushHook: pushHook, Rollout: roll, ReportCheck: reportCheck})
 	if b.SweepLoop != nil && b.SweepLoop.EveryMinutes != nil && (*b.SweepLoop.EveryMinutes < int(minSweepEvery/time.Minute) || *b.SweepLoop.EveryMinutes > int(maxSweepEvery/time.Minute)) {
 		badSettings(w, fmt.Sprintf("sweep_loop.every_minutes: want %d to %d", int(minSweepEvery/time.Minute), int(maxSweepEvery/time.Minute)))
 		return
