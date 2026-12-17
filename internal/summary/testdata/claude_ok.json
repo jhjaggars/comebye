@@ -1,0 +1,1 @@
+{"type":"result","subtype":"success","is_error":false,"result":"{\"doing\": \"S2 (CSV export for invoices) is being built.\", \"finished\": \"\", \"flag\": \"none\"}","usage":{"input_tokens":12,"cache_creation_input_tokens":1500,"cache_read_input_tokens":300,"output_tokens":40},"modelUsage":{"claude-haiku-made-up":{"inputTokens":12}}}

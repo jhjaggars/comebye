@@ -1,0 +1,23 @@
+{
+ "id": "chatcmpl-1",
+ "object": "chat.completion",
+ "model": "made-up-model",
+ "choices": [
+  {
+   "index": 0,
+   "message": {
+    "role": "assistant",
+    "content": "<think>The owner asked for CSV export.</think>\n{\"doing\": \"S2 (CSV export for invoices) is being tested after the export button was added.\", \"finished\": \"The export button was added.\", \"flag\": \"none\"}"
+   },
+   "finish_reason": "stop"
+  }
+ ],
+ "usage": {
+  "prompt_tokens": 1200,
+  "completion_tokens": 80,
+  "total_tokens": 1280,
+  "prompt_tokens_details": {
+   "cached_tokens": 200
+  }
+ }
+}

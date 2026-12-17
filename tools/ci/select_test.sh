@@ -138,6 +138,15 @@ for f in $(sed -n '/^var Shell = \[\]string{/,/}/p' web/assets.go | grep -o '"[^
   case " $(key "$(sel "web/$f")" go) " in *" ./internal/vocab "*) ok "web/$f: go names ./internal/vocab" ;; *) bad "web/$f: go does not name ./internal/vocab" ;; esac
 done
 
+# The summariser: its own Go tests only, no browser; a change to internal/usage selects it too (it imports usage).
+o="$(sel internal/summary/openai.go internal/summary/testdata/prompt.txt)"
+expect "the summariser" "$o" go ./internal/summary
+expect "the summariser" "$o" lint true
+expect "the summariser" "$o" merge_go true
+expect "the summariser" "$o" smoke false
+expect "the summariser" "$o" scripts ""
+case " $(key "$(sel internal/usage/store.go)" go) " in *" ./internal/summary "*) ok "the usage store: go names ./internal/summary" ;; *) bad "the usage store: go does not name ./internal/summary" ;; esac
+
 # The CI scripts no test job runs, and the selection itself (select_test.sh, in lint): lint only, no browser.
 for f in tools/ci/prelanding.sh tools/ci/select.sh tools/ci/remote.sh; do
   o="$(sel "$f")"

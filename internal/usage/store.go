@@ -243,7 +243,9 @@ func (st *Store) SnapshotSince(since int64, limit int) Snapshot {
 		cp := *s
 		cp.Rows = append([]Row(nil), s.Rows...)
 		cp.idx = nil
-		cp.L = Labels{} // labels are the hub's
+		if s.Kind != KindCall {
+			cp.L = Labels{} // labels are the hub's, except a recorded call's own
+		}
 		out.Sessions = append(out.Sessions, &cp)
 		rows += len(s.Rows)
 		out.Cursor = s.Upd
@@ -356,8 +358,8 @@ func (st *Store) Relabel(fn func(host, home string, s *Session) Labels) {
 	defer st.mu.Unlock()
 	cutoff := st.now().Add(-30 * 24 * time.Hour).Unix()
 	for _, s := range st.sessions {
-		if s.Last < cutoff {
-			continue
+		if s.Last < cutoff || s.Kind == KindCall {
+			continue // a recorded call is labelled when it is recorded
 		}
 		n := fn(s.Host, st.homeLocked(s.Host), s)
 		if n.Src < s.L.Src || n == s.L {
@@ -392,6 +394,52 @@ func (st *Store) Prune() int {
 		st.dirty = true
 	}
 	return n
+}
+
+// KindCall is the kind of a session made by Record: calls the hub makes
+// itself (summaries), with no transcript behind them.
+const KindCall = "call"
+
+// Call is one model call the hub made itself, to be counted by Record.
+type Call struct {
+	At      time.Time // when it was made (zero: now)
+	Model   string
+	Role    string // whose work it was, such as "hub"
+	Purpose string // what for, such as "summaries"
+	Project string
+	T       Tokens // its input and output tokens (Calls is set to 1 if 0)
+}
+
+// Record adds one call's tokens. Calls are kept as a session of kind
+// KindCall per role, purpose and project, labelled as from the ledger, so
+// no guess relabels them; Scan never reads or writes such a session, so a
+// scan cannot count a call twice. Save writes it with the rest.
+func (st *Store) Record(c Call) {
+	if c.At.IsZero() {
+		c.At = st.now()
+	}
+	if c.T.Calls == 0 {
+		c.T.Calls = 1
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	id := c.Role + "/" + c.Purpose + "/" + c.Project
+	key := st.host + "/" + KindCall + "/" + id
+	s := st.sessions[key]
+	if s == nil {
+		s = &Session{Host: st.host, Kind: KindCall, ID: id,
+			L: Labels{Project: c.Project, Role: c.Role, Purpose: c.Purpose, Src: SrcLedger}}
+		st.sessions[key] = s
+	}
+	s.add(HourOf(c.At), c.Model, c.T)
+	if u := c.At.Unix(); s.First == 0 || u < s.First {
+		s.First = u
+	}
+	if u := c.At.Unix(); u > s.Last {
+		s.Last = u
+	}
+	s.Upd = st.nextUpd()
+	st.dirty = true
 }
 
 // Epoch identifies this store; a hub resets its cursor when it changes.
