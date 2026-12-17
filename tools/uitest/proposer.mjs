@@ -72,8 +72,8 @@ async function until(page, fn, arg, opts = {}) {
 // The items, filed once through the real CLI (the report first: it folds the worker's own open decisions into what it files).
 const ids = {};
 await check("the items are filed through the CLI", async () => {
-  cli(PLANNER_PANE, ["report", "-"], "## Summary\nWrote the cache plan.\n\n## Decisions for the user\n1. Which store backs the cache?\n   1. Redis - one more service\n   2. SQLite - on disk\n   Recommend: 2\n2. Ship the warm-up job now?\n   1. Yes\n   2. Later\n");
-  cli(PLANNER_PANE, ["report", "-"], "## Summary\nOne more thing.\n\n## Decisions for the user\n1. Keep the old metrics names?\n   1. Keep\n   2. Rename\n   Recommend: 1\n");
+  cli(PLANNER_PANE, ["report", "-"], "## Summary\nWrote the cache plan.\n\n## Changes\n- docs/plan.md\n\n## Verification\nVerified live: none\nUnit tests only: none\nNot verified: none\n\n## Follow-ups\nNone.\n\n## Decisions for the user\n1. Which store backs the cache?\n   1. Redis - one more service\n   2. SQLite - on disk\n   Recommend: 2\n2. Ship the warm-up job now?\n   1. Yes\n   2. Later\n");
+  cli(PLANNER_PANE, ["report", "-"], "## Summary\nOne more thing.\n\n## Changes\n- docs/plan.md\n\n## Verification\nVerified live: none\nUnit tests only: none\nNot verified: none\n\n## Follow-ups\nNone.\n\n## Decisions for the user\n1. Keep the old metrics names?\n   1. Keep\n   2. Rename\n   Recommend: 1\n");
   const all = await todosAll();
   const rep = all.filter((t) => t.source === "hub-report");
   ids.set = rep.find((t) => t.set) && rep.find((t) => t.set).id;
