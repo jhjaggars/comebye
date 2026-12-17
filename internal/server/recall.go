@@ -41,16 +41,16 @@ var (
 
 func (s *Server) recallRouteTable() []route {
 	return []route{
-		{"GET /api/recall/status", userOnly, s.recallOnly(s.handleRecallStatus)},
-		{"GET /api/recall/facets", userOnly, s.recallOnly(s.handleRecallFacets)},
-		{"GET /api/recall/search", userOnly, s.recallOnly(s.handleRecallSearch)},
-		{"GET /api/recall/recent", userOnly, s.recallOnly(s.handleRecallRecent)},
-		{"GET /api/recall/sessions/{host}/{kind}/{id}", userOnly, s.recallOnly(s.handleRecallSession)},
-		{"GET /api/recall/threads/{id}", userOnly, s.recallOnly(s.handleRecallThread)},
-		{"GET /api/recall/sessions", userOnly, s.recallOnly(s.handleRecallLink)},
-		{"GET /api/recall/produced", userOnly, s.recallOnly(s.handleRecallProduced)},
-		{"GET /api/recall/sessions/{host}/{kind}/{id}/produced", userOnly, s.recallOnly(s.handleRecallSessionProduced)},
-		{"GET /api/recall/sessions/{host}/{kind}/{id}/hits", userOnly, s.recallOnly(s.handleRecallHits)},
+		{"GET /api/recall/status", s.recallOnly(s.handleRecallStatus)},
+		{"GET /api/recall/facets", s.recallOnly(s.handleRecallFacets)},
+		{"GET /api/recall/search", s.recallOnly(s.handleRecallSearch)},
+		{"GET /api/recall/recent", s.recallOnly(s.handleRecallRecent)},
+		{"GET /api/recall/sessions/{host}/{kind}/{id}", s.recallOnly(s.handleRecallSession)},
+		{"GET /api/recall/threads/{id}", s.recallOnly(s.handleRecallThread)},
+		{"GET /api/recall/sessions", s.recallOnly(s.handleRecallLink)},
+		{"GET /api/recall/produced", s.recallOnly(s.handleRecallProduced)},
+		{"GET /api/recall/sessions/{host}/{kind}/{id}/produced", s.recallOnly(s.handleRecallSessionProduced)},
+		{"GET /api/recall/sessions/{host}/{kind}/{id}/hits", s.recallOnly(s.handleRecallHits)},
 	}
 }
 

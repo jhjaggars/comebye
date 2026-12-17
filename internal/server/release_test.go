@@ -181,8 +181,8 @@ func TestReleaseRoutesAreUserOnly(t *testing.T) {
 			continue
 		}
 		n++
-		if rt.who != userOnly {
-			t.Errorf("a release route is not user-only: %s (%s)", rt.pattern, whoLabel(rt.who))
+		if policyOf(rt.pattern).access() != userOnly {
+			t.Errorf("a release route is not user-only: %s (%s)", rt.pattern, whoLabel(policyOf(rt.pattern).access()))
 		}
 	}
 	if n != 18 { // 8 for the page, the tab, deploy and upgrades, 5 hub-only peer ops (release_remote.go, release_deploy.go), 5 for the rollout (start; pause, resume, cancel and skip-soak)

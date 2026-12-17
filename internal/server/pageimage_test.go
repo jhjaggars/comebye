@@ -218,14 +218,14 @@ func TestPublishInlinesTheirOwnPagesImages(t *testing.T) {
 }
 
 func TestChatRoutesDropTheLedgerAndTranscripts(t *testing.T) {
-	for pat := range chatRoutes {
+	for pat, p := range policies {
 		for _, bad := range []string{"/ledger", "/transcript", "/output", "GET /api/agents"} {
-			if strings.Contains(pat, bad) {
-				t.Errorf("chatRoutes lists %s", pat)
+			if p.chat != reachNone && strings.Contains(pat, bad) {
+				t.Errorf("a chat helper reaches %s", pat)
 			}
 		}
 	}
-	if own, ok := chatRoutes["POST /api/pages/{id}/images"]; !ok || !own {
+	if policyOf("POST /api/pages/{id}/images").chat != reachOwnPage {
 		t.Error("the images route is not the helper's own Page")
 	}
 	s, _, _, helper := chatWithPage(t)

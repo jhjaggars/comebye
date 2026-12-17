@@ -103,7 +103,8 @@ func (s *Server) handleUpgradePermit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"ok": true})
 		return
 	}
-	s.guard(agentLocal, func(w http.ResponseWriter, r *http.Request) {
+	s.guard(func(w http.ResponseWriter, r *http.Request) { // the route's entry in the policy table
+
 		if !s.deployUserOnly(w, r, "upgrading comebye") {
 			return
 		}

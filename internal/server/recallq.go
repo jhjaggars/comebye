@@ -32,7 +32,7 @@ var recallQueryLimiter = make(chan struct{}, 2)
 
 func (s *Server) recallQueryRouteTable() []route {
 	return []route{
-		{"POST /api/recall/query", agentOK, s.recallOnly(s.handleRecallQuery)},
+		{"POST /api/recall/query", s.recallOnly(s.handleRecallQuery)},
 	}
 }
 

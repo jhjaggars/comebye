@@ -695,11 +695,11 @@ func (s *Server) usageRouteTable() []route {
 	return []route{
 		// The user, or a coordinator (checked in the handler; a peer's request is
 		// forwarded to the hub).
-		{"GET /api/usage", agentOK, s.handleUsage},
+		{"GET /api/usage", s.handleUsage},
 		// Hub gathering and prices: the user alone.
-		{"GET /api/usage/sessions", userOnly, s.handleUsageSessions},
-		{"GET /api/usage/limits", userOnly, s.handleUsageLimits},
-		{"GET /api/usage/prices", userOnly, s.handleGetUsagePrices},
-		{"PUT /api/usage/prices", userOnly, s.handlePutUsagePrices},
+		{"GET /api/usage/sessions", s.handleUsageSessions},
+		{"GET /api/usage/limits", s.handleUsageLimits},
+		{"GET /api/usage/prices", s.handleGetUsagePrices},
+		{"PUT /api/usage/prices", s.handlePutUsagePrices},
 	}
 }

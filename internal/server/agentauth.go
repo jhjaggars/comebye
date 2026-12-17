@@ -38,8 +38,9 @@ import (
 // reaches are limited to its own host and the recorded coordinators (see
 // taggedscope.go). New routes refuse it unless they say otherwise.
 //
-// A "Chat about this" helper (RoleChat) gets less again: only chatRoutes
-// (chatrole.go), whatever its own permission settings let it run.
+// A "Chat about this" helper (RoleChat) gets less again: only the routes
+// the policy table opens to it (chatrole.go), whatever its own permission
+// settings let it run.
 //
 // Other agents' text (output and transcripts) has its own rule: readGuard.
 //
@@ -160,7 +161,8 @@ func (s *Server) forwardedHost(r *http.Request) string {
 	return s.hostOfNode(node, addr)
 }
 
-// access is what a route admits.
+// access is a route's guard in a word, as the route list (docs/api.md) says
+// it: what its entry in the policy table (policy.go) asks the guard for.
 type access int
 
 const (
@@ -174,12 +176,17 @@ const (
 	// agentLocal: the agent role may call it, a tagged node included, always
 	// answered here.
 	agentLocal
+	// selfChecked: no guard; the handler decides who it answers.
+	selfChecked
 )
 
 // guard wraps a handler with the common API headers, authentication and
-// the role check for the route.
-func (s *Server) guard(a access, next http.HandlerFunc) http.HandlerFunc {
+// the role check for the route, which it reads from the route's entry in the
+// policy table (policy.go): a request that matched no entry is the user's
+// alone.
+func (s *Server) guard(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		p := policyOfRequest(r)
 		h := w.Header()
 		// Every API response (proxied peer calls included) carries this
 		// instance's app version, so a stale page notices a deploy.
@@ -210,18 +217,18 @@ func (s *Server) guard(a access, next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if c.agent() {
-			if page, ok := s.chatScope(c); ok && !chatAllowed(page, r) {
+			if page, ok := s.chatScope(c); ok && !chatAllowed(p, page, r) {
 				chatRoleForbidden(w)
 				return
 			}
 			switch {
-			case a == userOnly:
+			case p.agent == reachNone:
 				writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "agent_forbidden", "message": "agents cannot do this through Comebye; it is left to the user in the app"})
 				return
-			case a == agentOK && c.tagged:
+			case c.tagged && p.tagged == reachNone:
 				workerForbidden(w, "")
 				return
-			case (a == agentOK || a == workerOK) && s.cfg.Upstream != nil && !c.forwarded:
+			case !p.local && s.cfg.Upstream != nil && !c.forwarded:
 				s.forwardToHub(w, r, c)
 				return
 			}
@@ -245,22 +252,6 @@ func (s *Server) guard(a access, next http.HandlerFunc) http.HandlerFunc {
 // (a POST for its body).
 func isRead(r *http.Request) bool {
 	return r.Method == http.MethodGet || r.Method == http.MethodHead || (r.Method == http.MethodPost && r.URL.Path == "/api/recall/query")
-}
-
-// auth admits the user only.
-func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc { return s.guard(userOnly, next) }
-
-// authAgent admits the user and the agent role (forwarded to the hub on a
-// peer with -hub), but not a tagged node.
-func (s *Server) authAgent(next http.HandlerFunc) http.HandlerFunc { return s.guard(agentOK, next) }
-
-// authWorker is authAgent that admits a tagged node too.
-func (s *Server) authWorker(next http.HandlerFunc) http.HandlerFunc { return s.guard(workerOK, next) }
-
-// authAgentLocal admits the user and the agent role, a tagged node
-// included, answered here.
-func (s *Server) authAgentLocal(next http.HandlerFunc) http.HandlerFunc {
-	return s.guard(agentLocal, next)
 }
 
 // forwardToHub sends an agent's request to the hub. Per-agent calls on

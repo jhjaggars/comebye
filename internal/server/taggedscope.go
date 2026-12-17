@@ -35,7 +35,8 @@ func sameHost(a, b string) bool { return a != "" && strings.EqualFold(a, b) }
 // (authWorker, authAgentLocal) asks this of the host of whatever the request
 // names; any other caller reaches every host's. A tagged worker never reaches
 // plans, which span hosts, or the hub's own housekeeping.
-// TestEveryRouteOpenToATaggedWorkerIsListed keeps the list of those routes.
+// The policy table (policy.go) lists those routes, and
+// TestEveryRouteOpenToATaggedWorkerIsListed keeps it true.
 func (c caller) reaches(host string) bool { return !c.tagged || sameHost(host, c.host) }
 
 func workerForbidden(w http.ResponseWriter, msg string) {

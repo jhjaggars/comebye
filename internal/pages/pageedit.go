@@ -16,9 +16,9 @@ import (
 // The grant is kept on the Page's chat record (chats.json) and lives with that
 // chat: a new chat about the Page starts without it, and so does one whose
 // helper was removed. The edit route is what the helper's `comebye pages edit`
-// calls; it is listed in chatRoutes as the helper's own Page, and checks the
+// calls; the policy table (internal/server/policy.go) opens it to the helper on its own Page, and checks the
 // grant on every call, so turning the switch off takes effect at the next one.
-// A chat helper still cannot publish (POST /api/pages is not in chatRoutes),
+// A chat helper still cannot publish (the policy table does not open POST /api/pages to it),
 // so it changes its Page by this route alone, and every version it makes is
 // stamped via "chat" so the app can say so and offer Restore.
 

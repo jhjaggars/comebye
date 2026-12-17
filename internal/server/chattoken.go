@@ -22,7 +22,7 @@ import (
 // host's agent token. The host that started it keeps what the token is for:
 // one Page and the helper's pane. A request with it is that helper's, bound
 // to that Page, whatever pane it names or leaves out: the hub's limits on a
-// chat helper (chatRoutes) do not depend on the helper sending its pane id.
+// chat helper (the policy table's chat reach) do not depend on the helper sending its pane id.
 // A peer forwarding such a request to the hub names the Page
 // (HeaderChatPage), and the hub holds the request to it too.
 //

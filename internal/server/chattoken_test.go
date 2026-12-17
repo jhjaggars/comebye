@@ -101,7 +101,7 @@ func TestChatTokenWithNoPaneIsRefusedEveryRouteButItsOwn(t *testing.T) {
 		if pat == "GET /" || strings.HasPrefix(pat, "GET /stt/") {
 			continue
 		}
-		if _, ok := chatRoutes[pat]; ok {
+		if policyOf(pat).chat != reachNone {
 			continue
 		}
 		method, path, _ := strings.Cut(pat, " ")

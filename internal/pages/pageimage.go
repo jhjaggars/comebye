@@ -40,7 +40,7 @@ import (
 //
 // Who may add one is who may edit the Page: the user, its publisher, a
 // coordinator, and its chat helper while the user's grant is on. The route
-// is listed in chatRoutes as the helper's own Page.
+// is open to the helper on its own Page in the policy table (internal/server/policy.go).
 
 const (
 	pageImageMaxWidth  = 640

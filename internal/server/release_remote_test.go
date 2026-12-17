@@ -93,7 +93,7 @@ func TestPeerReleaseOpsAreOnlyEverRegisteredUserOnly(t *testing.T) {
 		switch strings.SplitN(rt.pattern, " ", 2)[1] {
 		case "/api/release/check", "/api/release/tag", "/api/release/build", "/api/release/deploy":
 			n++
-			if rt.who != userOnly {
+			if policyOf(rt.pattern).access() != userOnly {
 				t.Errorf("not user-only: %s", rt.pattern)
 			}
 		}

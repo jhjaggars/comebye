@@ -86,7 +86,7 @@ func TestKeysRejectsNonWhitelisted(t *testing.T) {
 
 func TestAuthMiddleware(t *testing.T) {
 	s := newTest("me@example.com")
-	h := s.auth(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
+	h := s.guard(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) })
 	check := func(login string, want int) {
 		t.Helper()
 		r := httptest.NewRequest("GET", "/x", nil)

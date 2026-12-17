@@ -34,7 +34,7 @@ func callGate(t *testing.T, s *Server, hdr map[string]string, action, approvalID
 		r.Header.Set(HeaderApproval, approvalID)
 	}
 	w := httptest.NewRecorder()
-	s.auth(func(w http.ResponseWriter, r *http.Request) {
+	s.guard(func(w http.ResponseWriter, r *http.Request) {
 		if s.gate(w, r, action, "", text, terr) {
 			ran = true
 			w.WriteHeader(http.StatusOK)

@@ -10,31 +10,28 @@ import (
 // listed: docs/api.md's route list is generated from Routes by
 // go generate ./docs (tools/docgen).
 
-// route is one entry of the route table: the ServeMux pattern, who may call
-// it, and the handler without its guard.
+// route is one entry of the route table: the ServeMux pattern and the
+// handler without its guard. Who may call it is the pattern's entry in the
+// policy table (policy.go).
 type route struct {
 	pattern string
-	who     access
 	h       http.HandlerFunc
 }
 
-const (
-	// selfChecked: no guard; the handler decides who it answers (the app's
-	// files, the page library, a permit that checks its caller itself).
-	selfChecked access = 100
-	// notesGPG, or'ed into who, wakes the GPG watcher after the guarded
-	// route has run (gpgNoted).
-	notesGPG access = 1 << 8
-)
+// gpgNotedRoutes wake the GPG watcher after the guarded route has run
+// (gpgNoted).
+var gpgNotedRoutes = map[string]bool{
+	"POST /api/approvals":               true,
+	"POST /api/approvals/{id}/withdraw": true,
+}
 
 // guarded is the route's handler behind its guard.
 func (s *Server) guarded(rt route) http.HandlerFunc {
-	who := rt.who &^ notesGPG
 	h := rt.h
-	if who != selfChecked {
-		h = s.guard(who, h)
+	if !policyOf(rt.pattern).open {
+		h = s.guard(h)
 	}
-	if rt.who&notesGPG != 0 {
+	if gpgNotedRoutes[rt.pattern] {
 		h = s.gpgNoted(h)
 	}
 	return h
@@ -47,7 +44,7 @@ type RouteDoc struct {
 
 // whoLabel says in words who a route admits (see access in agentauth.go).
 func whoLabel(a access) string {
-	switch a &^ notesGPG {
+	switch a {
 	case userOnly:
 		return "user"
 	case agentOK:
@@ -69,7 +66,7 @@ func Routes() []RouteDoc {
 	var out []RouteDoc
 	for _, rt := range (&Server{}).routeTable(nil) {
 		method, path, _ := strings.Cut(rt.pattern, " ")
-		out = append(out, RouteDoc{Method: method, Path: path, Who: whoLabel(rt.who)})
+		out = append(out, RouteDoc{Method: method, Path: path, Who: whoLabel(policyOf(rt.pattern).access())})
 	}
 	return out
 }

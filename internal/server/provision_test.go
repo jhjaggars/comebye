@@ -222,12 +222,12 @@ func TestProvisionRoutesAreUserOnly(t *testing.T) {
 			// (the handler refuses any other agent itself;
 			// TestStartNeedsTheUserOrTheCoordinator and
 			// TestStopNeedsTheUserOrTheCoordinator pin it)
-			if rt.who != agentOK {
-				t.Errorf("%s is not guarded as agreed: %s", rt.pattern, whoLabel(rt.who))
+			if policyOf(rt.pattern).access() != agentOK {
+				t.Errorf("%s is not guarded as agreed: %s", rt.pattern, whoLabel(policyOf(rt.pattern).access()))
 			}
 		default:
-			if rt.who != userOnly {
-				t.Errorf("a provisioning route is not user-only: %s (%s)", rt.pattern, whoLabel(rt.who))
+			if policyOf(rt.pattern).access() != userOnly {
+				t.Errorf("a provisioning route is not user-only: %s (%s)", rt.pattern, whoLabel(policyOf(rt.pattern).access()))
 			}
 		}
 	}

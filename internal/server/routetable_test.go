@@ -90,10 +90,10 @@ func TestNoRouteBypassesTheTable(t *testing.T) {
 func TestOnlyTheApprovalRoutesWakeTheGPGWatcher(t *testing.T) {
 	for _, rt := range (&Server{}).routeTable(nil) {
 		if strings.HasSuffix(rt.pattern, "/api/approvals") || strings.HasSuffix(rt.pattern, "/api/approvals/{id}/withdraw") {
-			if rt.who&notesGPG == 0 {
+			if !gpgNotedRoutes[rt.pattern] {
 				t.Errorf("%s does not wake the GPG watcher", rt.pattern)
 			}
-		} else if rt.who&notesGPG != 0 {
+		} else if gpgNotedRoutes[rt.pattern] {
 			t.Errorf("%s wakes the GPG watcher", rt.pattern)
 		}
 	}

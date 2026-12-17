@@ -42,7 +42,7 @@ func TestChatRoleIsRefusedEveryRouteButItsOwn(t *testing.T) {
 			continue
 		}
 		method, path, _ := strings.Cut(pat, " ")
-		own, allowed := chatRoutes[pat]
+		own, allowed := policyOf(pat).chat == reachOwnPage, policyOf(pat).chat != reachNone
 		listed[pat] = true
 		call := func(p string) *httpRec {
 			p = subst.ReplaceAllStringFunc(p, func(m string) string {
@@ -69,9 +69,9 @@ func TestChatRoleIsRefusedEveryRouteButItsOwn(t *testing.T) {
 			}
 		}
 	}
-	for pat := range chatRoutes {
-		if !listed[pat] {
-			t.Errorf("chatRoutes lists %q, which no route registers", pat)
+	for pat, p := range policies {
+		if p.chat != reachNone && !listed[pat] {
+			t.Errorf("the policy table opens %q to a chat helper, and no route registers it", pat)
 		}
 	}
 }

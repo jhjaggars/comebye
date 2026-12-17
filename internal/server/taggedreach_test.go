@@ -203,51 +203,13 @@ func TestTaggedWorkerIsNeverACoordinator(t *testing.T) {
 	}
 }
 
-// taggedRoutes is every route a tagged worker gets past the guard on, and
-// how its handler keeps it to its own host's work. A route that opens to a
-// tagged worker fails TestEveryRouteOpenToATaggedWorkerIsListed until it is
-// listed here, with its handler's rule tested.
-var taggedRoutes = map[string]string{
-	"GET /api/version":                              "no host data",
-	"GET /api/whoami":                               "the caller itself",
-	"GET /api/playbook":                             "static text",
-	"POST /api/peers/announce":                      "a tagged node registers itself only",
-	"GET /api/agents":                               "the slim view (TestTaggedAgentsAreTheSlimView)",
-	"GET /api/hosts":                                "host names and health",
-	"POST /api/agents/{target}/prompt":              "promptGuard: its own host or a coordinator",
-	"POST /api/hosts/{host}/agents/{target}/prompt": "promptGuard: its own host or a coordinator",
-	"GET /api/settings":                             "settingsGuard",
-	"GET /api/hosts/{host}/settings":                "settingsGuard",
-	"GET /api/ledger":                               "taggedEntries: other hosts in outline",
-	"GET /api/archived":                             "its own host's rows",
-	"GET /api/inspect":                              "its own host's agents",
-	"GET /api/ledger/{id}/hubcheck":                 "its own host's entries",
-	"POST /api/report":                              "its own entry",
-	"POST /api/queue":                               "promptGuard's rule",
-	"GET /api/queue":                                "taggedQueue",
-	"DELETE /api/queue/{id}":                        "what it queued",
-	"POST /api/todos":                               "no plan; Pages it sees; waits on itself or a coordinator",
-	"POST /api/todos/from-last":                     "its own last message only",
-	"GET /api/todos":                                "todoVisible",
-	"GET /api/todos/{id}":                           "todoVisible",
-	"POST /api/approvals":                           "its own host only",
-	"GET /api/passkeys":                             "names, no secrets",
-	"POST /api/approvals/{id}/withdraw":             "what it asked for",
-	"GET /api/roles":                                "to find its coordinator",
-	"POST /api/pages":                               "its own Pages; no plan; its own host's handoffs",
-	"GET /api/pages":                                "pageWho.sees: its own host's",
-	"GET /api/pages/{id}":                           "pageWho.sees",
-	"GET /api/pages/{id}/preview":                   "pageWho.sees",
-	"PUT /api/pages/{id}/thumbs":                    "pageWho.mayChange: its own host's",
-	"GET /api/pages/{id}/thumb":                     "pageWho.sees",
-	"DELETE /api/pages/{id}":                        "pageWho.mayChange: its own host's",
-	"POST /api/pages/{id}/note":                     "pageWho.sees",
-	"POST /api/pages/{id}/edit":                     "pageWho.mayChange: its own host's",
-	"POST /api/pages/{id}/images":                   "pageWho.mayChange: its own host's",
-}
+// taggedReaches: the policy lets a tagged worker reach the route, and its
+// handler keeps it to its own host (the entry's why).
+func taggedReaches(p policy) bool { return p.tagged != reachNone && p.tagged != reachRefused }
 
-// Every route, called as a tagged worker: those its guard lets through are
-// exactly the listed ones.
+// Every route, called as a tagged worker: those it gets past the guard and
+// its handler's refusal on are exactly those the policy table says it
+// reaches.
 func TestEveryRouteOpenToATaggedWorkerIsListed(t *testing.T) {
 	s := newServer(t, Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, AgentToken: testToken}, nil, nil)
 	tag := tagged{node: "vm1.tail.ts.net", tag: "tag:worker", peer: "vm1"}
@@ -269,13 +231,13 @@ func TestEveryRouteOpenToATaggedWorkerIsListed(t *testing.T) {
 			continue
 		}
 		open[pat] = true
-		if _, ok := taggedRoutes[pat]; !ok {
-			t.Errorf("%s is open to a tagged worker (%d %.80s): list it in taggedRoutes and confine it to the worker's own host", pat, w.Code, w.Body.String())
+		if !taggedReaches(policyOf(pat)) {
+			t.Errorf("%s is open to a tagged worker (%d %.80s): its entry in the policy table must say so, and why it stays on its own host", pat, w.Code, w.Body.String())
 		}
 	}
-	for pat := range taggedRoutes {
-		if !open[pat] {
-			t.Errorf("%s is listed in taggedRoutes but not open to a tagged worker", pat)
+	for pat, p := range policies {
+		if taggedReaches(p) && !open[pat] {
+			t.Errorf("the policy table lets a tagged worker reach %s, but it is refused", pat)
 		}
 	}
 }

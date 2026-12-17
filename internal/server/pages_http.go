@@ -31,23 +31,23 @@ import (
 
 func (s *Server) pageRouteTable() []route {
 	return append([]route{
-		{"POST /api/pages", workerOK, s.handlePageCreate},
-		{"GET /api/pages", workerOK, s.handlePageList},
-		{"GET /api/pages/{id}", workerOK, s.handlePageGet},
-		{"GET /api/pages/{id}/preview", workerOK, s.handlePagePreview},
-		{"PUT /api/pages/{id}/thumbs", workerOK, s.handlePageThumbsPut},
-		{"GET /api/pages/{id}/thumb", workerOK, s.handlePageThumb},
-		{"DELETE /api/pages/{id}", workerOK, s.handlePageDelete},
-		{"POST /api/pages/{id}/chat", userOnly, s.handlePageChat},
-		{"GET /api/pages/{id}/chat-options", userOnly, s.handlePageChatOptions},
-		{"POST /api/pages/{id}/note", workerOK, s.handlePageNote},
-		{"POST /api/pages/{id}/edit", workerOK, s.handlePageEdit},
-		{"POST /api/pages/{id}/images", workerOK, s.handlePageImage},
-		{"POST /api/pages/{id}/grant", userOnly, s.handlePageGrant},
-		{"POST /api/pages/{id}/restore", userOnly, s.handlePageRestore},
-		{"POST /api/pages/{id}/comments", userOnly, s.handlePageComments},
-		{"GET /api/pages/{id}/comments", userOnly, s.handlePageCommentsList},
-		{"DELETE /api/pages/{id}/comments/{cid}", userOnly, s.handlePageCommentDrop},
+		{"POST /api/pages", s.handlePageCreate},
+		{"GET /api/pages", s.handlePageList},
+		{"GET /api/pages/{id}", s.handlePageGet},
+		{"GET /api/pages/{id}/preview", s.handlePagePreview},
+		{"PUT /api/pages/{id}/thumbs", s.handlePageThumbsPut},
+		{"GET /api/pages/{id}/thumb", s.handlePageThumb},
+		{"DELETE /api/pages/{id}", s.handlePageDelete},
+		{"POST /api/pages/{id}/chat", s.handlePageChat},
+		{"GET /api/pages/{id}/chat-options", s.handlePageChatOptions},
+		{"POST /api/pages/{id}/note", s.handlePageNote},
+		{"POST /api/pages/{id}/edit", s.handlePageEdit},
+		{"POST /api/pages/{id}/images", s.handlePageImage},
+		{"POST /api/pages/{id}/grant", s.handlePageGrant},
+		{"POST /api/pages/{id}/restore", s.handlePageRestore},
+		{"POST /api/pages/{id}/comments", s.handlePageComments},
+		{"GET /api/pages/{id}/comments", s.handlePageCommentsList},
+		{"DELETE /api/pages/{id}/comments/{cid}", s.handlePageCommentDrop},
 	}, s.pageViewTable()...)
 }
 
@@ -56,10 +56,10 @@ func (s *Server) pageRouteTable() []route {
 // and so does the pages listener's.
 func (s *Server) pageViewTable() []route {
 	return []route{
-		{"GET /p/_/{name}", selfChecked, s.handlePageLib},
-		{"GET /p/{id}", userOnly, s.handlePageView},
-		{"GET /p/{id}/{ver}", userOnly, s.handlePageView},
-		{"GET /p/", selfChecked, s.handlePageMissing},
+		{"GET /p/_/{name}", s.handlePageLib},
+		{"GET /p/{id}", s.handlePageView},
+		{"GET /p/{id}/{ver}", s.handlePageView},
+		{"GET /p/", s.handlePageMissing},
 	}
 }
 
