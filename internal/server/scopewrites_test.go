@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // writeRig is scopeServer with work for the slice 3 routes: a finished
@@ -38,7 +39,7 @@ func newWriteRig(t *testing.T, scope string, labels bool) *writeRig {
 	rg.homeArch = add(ledger.Entry{Host: "desk", RepoName: "home-proj", Branch: "feat/home-old", AgentID: "desk/w7:p7", Status: ledger.Archived})
 	rg.workArch = add(ledger.Entry{Host: "desk", RepoName: "work-proj", Branch: "feat/work-old", AgentID: "desk/w6:p6", Status: ledger.Archived})
 	todo := func(q, waiting string) string {
-		it, _, err := s.todos.add(Todo{Question: q, Kind: "decision", CreatedBy: "w", Waiting: &TodoAgent{ID: waiting, Instance: s.hostInstance("desk")}})
+		it, _, err := s.todos.Add(todo.Todo{Question: q, Kind: "decision", CreatedBy: "w", Waiting: &todo.TodoAgent{ID: waiting, Instance: s.hostInstance("desk")}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -196,7 +197,7 @@ func TestScopeWritesSweep(t *testing.T) {
 // reach contains that one's (it cannot read it otherwise either).
 func TestScopeWritesTodoOnCoordinator(t *testing.T) {
 	rg := newWriteRig(t, "work", true)
-	it, _, err := rg.s.todos.add(Todo{Question: "mine?", Kind: "decision", CreatedBy: "w", Waiting: &TodoAgent{ID: "desk/w1:p1"}})
+	it, _, err := rg.s.todos.Add(todo.Todo{Question: "mine?", Kind: "decision", CreatedBy: "w", Waiting: &todo.TodoAgent{ID: "desk/w1:p1"}})
 	if err != nil {
 		t.Fatal(err)
 	}

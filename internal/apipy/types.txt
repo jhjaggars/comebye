@@ -627,7 +627,7 @@ Push  (ledger.Push)  One push the user approved with a passkey: the host ran a p
   outcome str   Pushed (a new branch or a fast-forward), up_to_date, rejected (the remote moved: look again), refused (nothing ran: the URL changed, or the host would not...
   lines [str]   Git's last lines of output.
 
-PushCommit  (server.PushCommit)  One commit a push carries.
+PushCommit  (todo.PushCommit)  One commit a push carries.
   sha str
   subject str
 
@@ -715,7 +715,7 @@ RevertFact  (server.revertFact)  Says whether landed commits were reverted on th
   all bool  Every commit asked about has a revert commit on the base.
   sha str   The newest revert commit found ("" when none).
 
-ReviewRoute  (server.ReviewRoute)  Tracks telling the verdict to whoever should hear it.
+ReviewRoute  (todo.ReviewRoute)  Tracks telling the verdict to whoever should hear it.
   to str     Fleet id once sent
   name str   Who it went to
   via str    Publisher or coordinator
@@ -723,7 +723,7 @@ ReviewRoute  (server.ReviewRoute)  Tracks telling the verdict to whoever should 
   due time   Not before (the undo window)
   tries int
 
-ReviewVerdict  (server.ReviewVerdict)  The user's answer to a review.
+ReviewVerdict  (todo.ReviewVerdict)  The user's answer to a review.
   verdict str
   note str
   kind str          Fix, idea or looks_off, on "changes"
@@ -756,20 +756,20 @@ Scope  (server.Scope)  What a coordinator may work on.
   sides [str]     The sides it covers: both is "all" (every project, unlabelled ones included).
   projects [str]  Projects it covers by name (the ledger's RepoName).
 
-SetChoice  (server.SetChoice)  The draft answer to one decision: a 1-based Option, or Text (the user's own words, "Other"), never both.
+SetChoice  (todo.SetChoice)  The draft answer to one decision: a 1-based Option, or Text (the user's own words, "Other"), never both.
   option int
   text str
   confirmed bool
   carried bool    The choice came from the set this one replaced, and the user has not changed it since (set by the hub, never by a request).
   agent bool      An agent (a coordinator) made this choice, not the user (set by the hub, never by a request; attribution.go).
 
-SetConflict  (server.SetConflict)  A rule that fires on the current answers.
+SetConflict  (todo.SetConflict)  A rule that fires on the current answers.
   rule str
   level str
   say str
   fix SetFix?
 
-SetDecision  (server.SetDecision)  One decision of a set.
+SetDecision  (todo.SetDecision)  One decision of a set.
   id str
   title str
   question str
@@ -780,7 +780,7 @@ SetDecision  (server.SetDecision)  One decision of a set.
   options [SetOption]
   recommend int        The 1-based suggested option, 0 for none.
 
-SetDraft  (server.SetDraft)  The user's work so far.
+SetDraft  (todo.SetDraft)  The user's work so far.
   rev int
   choices {SetChoice}
   facts {bool}         Known
@@ -789,31 +789,31 @@ SetDraft  (server.SetDraft)  The user's work so far.
   updated_at time
   by str
 
-SetFact  (server.SetFact)  Something nobody knows yet, the cheapest way to find out, and the decisions it affects.
+SetFact  (todo.SetFact)  Something nobody knows yet, the cheapest way to find out, and the decisions it affects.
   id str
   text str
   test str
   affects [str]
 
-SetFix  (server.SetFix)  The one-click answer that clears a rule.
+SetFix  (todo.SetFix)  The one-click answer that clears a rule.
   decision str
   option int
 
-SetOption  (server.SetOption)  One answer to a decision.
+SetOption  (todo.SetOption)  One answer to a decision.
   label str
   detail str
   short str          A few words for a summary line
   starts_work bool?
   lands [str]
 
-SetResult  (server.SetResult)  The structured answer a submit records.
+SetResult  (todo.SetResult)  The structured answer a submit records.
   decisions {SetResultChoice}
   facts {str}                  Known or unknown
   note str                     The note on the set as a whole
   note_agent bool
   warnings [SetConflict]
 
-SetResultChoice  (server.SetResultChoice)  One answer in the submitted result.
+SetResultChoice  (todo.SetResultChoice)  One answer in the submitted result.
   option int      0 for a text answer
   label str       The option's label, or the text
   text str        Set for a text answer ("Other")
@@ -821,12 +821,12 @@ SetResultChoice  (server.SetResultChoice)  One answer in the submitted result.
   early bool
   agent bool      An agent made it, not the user
 
-SetRisk  (server.SetRisk)  A risk and the decisions that govern it.
+SetRisk  (todo.SetRisk)  A risk and the decisions that govern it.
   id str
   text str
   decisions [str]
 
-SetRule  (server.SetRule)  Fires when every decision in When has the given (1-based) option.
+SetRule  (todo.SetRule)  Fires when every decision in When has the given (1-based) option.
   id str
   level str    Block or warn
   when {int}
@@ -866,7 +866,7 @@ TestRun  (state.TestRun)  One suite running in a slot of a test VM, as tools/ci/
   nvme_end int?
   log bool
 
-Todo  (server.Todo)  One item.
+Todo  (todo.Todo)  One item.
   id str
   question str
   context str
@@ -901,7 +901,7 @@ Todo  (server.Todo)  One item.
   relay TodoRelay?           Where the hub's own relay of the answer stands (relay.go).
   guard TodoGuard?           Set on the to-do the send guard filed (sendguard.go): its ok approves one send of one text, and only the user gives it.
 
-TodoAgent  (server.TodoAgent)  The agent waiting on an item.
+TodoAgent  (todo.TodoAgent)  The agent waiting on an item.
   id str
   name str
   instance str  The incarnation of the agent's host when the item was added (set by the hub from its peer registry, never from the request).
@@ -909,14 +909,14 @@ TodoAgent  (server.TodoAgent)  The agent waiting on an item.
   parked bool   Computed when the item is served: the agent was parked (its pane is closed).
   park_id str
 
-TodoAnswer  (server.TodoAnswer)  The answer to an item.
+TodoAnswer  (todo.TodoAnswer)  The answer to an item.
   text str
   choice [int]  The options the answer chose (1-based, ascending) when it chose some: the app sends it with the text ("ok 2"), and an older client's "ok N" text is read...
   by str
   via str
   at time
 
-TodoApproval  (server.TodoApproval)  The public part of a kind "approval" item: what is asked, of whom, and where it stands.
+TodoApproval  (todo.TodoApproval)  The public part of a kind "approval" item: what is asked, of whom, and where it stands.
   id str
   action str
   host str
@@ -926,35 +926,35 @@ TodoApproval  (server.TodoApproval)  The public part of a kind "approval" item: 
   expires_at time
   note str          Why the host refused an answer (state denied): the item stays open so the user can read it, and a new request from that host reuses it.
 
-TodoDialog  (server.TodoDialog)  The dialog a hub-blocked item stands for: its fingerprint when filed, and Rows[i] the dialog row of the item's option i+1.
+TodoDialog  (todo.TodoDialog)  The dialog a hub-blocked item stands for: its fingerprint when filed, and Rows[i] the dialog row of the item's option i+1.
   fingerprint str
   rows [int]
 
-TodoGuard  (server.TodoGuard)  Set on the to-do the send guard files when it refuses a text: the approval it asks for is of that text, from that sender, to that target, once.
+TodoGuard  (todo.TodoGuard)  Set on the to-do the send guard files when it refuses a text: the approval it asks for is of that text, from that sender, to that target, once.
   hash str       Binds the approval: sha256 of sender, target and the text.
   sender str     The sending agent's fleet id (or "an agent on HOST"); Target the agent it goes to, or the handoff it is the brief of.
   target str
   hit str
   used_at time?  When the approval was spent: it counts once.
 
-TodoLink  (server.TodoLink)  Points at something the item is about: a URL (PR, artifact, report) and/or a handoff entry.
+TodoLink  (todo.TodoLink)  Points at something the item is about: a URL (PR, artifact, report) and/or a handoff entry.
   label str
   url str
   handoff str
   kind str     Says what a handoff link opens: "report" (the stored final report, in place) or "transcript"; empty is an older link, read as its label says.
 
-TodoNotice  (server.TodoNotice)  Tracks the hub's note to the coordinator about an answer given in the app.
+TodoNotice  (todo.TodoNotice)  Tracks the hub's note to the coordinator about an answer given in the app.
   state str
   tries int
   at time
 
-TodoOption  (server.TodoOption)  One choice of a structured ask.
+TodoOption  (todo.TodoOption)  One choice of a structured ask.
   label str
   detail str
   starts_work bool?
   lands [str]
 
-TodoPage  (server.TodoPage)  The Page version an item is about.
+TodoPage  (todo.TodoPage)  The Page version an item is about.
   id str
   version int
   title str
@@ -964,7 +964,7 @@ TodoPage  (server.TodoPage)  The Page version an item is about.
   thumbs [str]
   thumb_url str
 
-TodoProposer  (server.TodoProposer)  The agent whose words an item carries: the one that filed it, or, for an item the hub filed on an agent's behalf (a report's Decisions section, a question...
+TodoProposer  (todo.TodoProposer)  The agent whose words an item carries: the one that filed it, or, for an item the hub filed on an agent's behalf (a report's Decisions section, a question...
   id str
   name str
   handoff str   The ledger entry the agent was working on when it proposed the item: the key to its transcript after it has gone.
@@ -972,7 +972,7 @@ TodoProposer  (server.TodoProposer)  The agent whose words an item carries: the 
   gone bool     Computed when the item is served: the agent is no longer in the fleet, or its host restarted since.
   derived bool  Computed when the item is served: an item from before proposers were recorded, whose proposer is read from its other fields.
 
-TodoPush  (server.TodoPush)  A push's approval item: what the hub read on the worktree's host, and Result once it ran.
+TodoPush  (todo.TodoPush)  A push's approval item: what the hub read on the worktree's host, and Result once it ran.
   entry str
   host str
   repo str
@@ -989,7 +989,7 @@ TodoPush  (server.TodoPush)  A push's approval item: what the hub read on the wo
   started_at time?      When the approved push began on the host; Result is how it ended.
   result Push?
 
-TodoRelay  (server.TodoRelay)  Where the hub's relay of one answer stands.
+TodoRelay  (todo.TodoRelay)  Where the hub's relay of one answer stands.
   subject str
   state str
   queue_id str
@@ -1016,18 +1016,18 @@ TodoRelease  (rollout.TodoRelease)  The structured part of a release item.
   auto_rollout str    Settles the hub's automatic rollout of this release (rollout_auto.go): the id of the job it started (or found), or "none: why".
   dry_run str         The last dry run's output (a server run with -release-dry-run never tags).
 
-TodoReview  (server.TodoReview)  The review state of a kind "review" item.
+TodoReview  (todo.TodoReview)  The review state of a kind "review" item.
   verdict ReviewVerdict?
   route ReviewRoute?
   fix_id str              The Fix item a Needs changes filed
   stale bool              Computed when served: open for more than reviewStale.
   can_undo bool           Computed when served: a Looks good still inside its window.
 
-TodoRisk  (server.TodoRisk)  On an item the hub filed from a report that asks the user to land the work: the worker's own view of the risk, and the handoff whose work it is, for what...
+TodoRisk  (todo.TodoRisk)  On an item the hub filed from a report that asks the user to land the work: the worker's own view of the risk, and the handoff whose work it is, for what...
   handoff str   The ledger entry whose work the question lands; the app asks its hub check (GET /api/ledger/{id}/hubcheck) for the counts.
   stated Risk?  The risk part of the worker's fields: its own view, never the hub's.
 
-TodoSet  (server.TodoSet)  The set on a Todo.
+TodoSet  (todo.TodoSet)  The set on a Todo.
   decided [str]
   risks [SetRisk]
   decisions [SetDecision]

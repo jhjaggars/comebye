@@ -16,6 +16,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Project identity (coordinator scope, slice 5). A project is named by its
@@ -408,7 +409,7 @@ func (s *Server) originAskTodo(name string, cands []string, where map[string]str
 	for i, o := range cands {
 		opts.WriteString(itoa(i+1) + ". **" + o + "** (" + where[o] + "): `comebye labels origin " + name + " " + o + " --login …`\n")
 	}
-	it := Todo{
+	it := todo.Todo{
 		Question: "Project " + name + " has checkouts with different git origins: which one does its label mean?",
 		Context: "The label for project " + name + " (" + "labels.json" + ") was set by folder name, and the hub has seen checkouts named " + name + " with " + itoa(len(cands)) +
 			" different origins. Until you pin one, every checkout named " + name + " counts as that project, for the side check and for coordinator scopes. Pin the label to one origin; the others become separate, unlabelled projects (NAME@ORIGIN) that you can label under another name (`comebye labels set project NAME SIDE --origin URL`).\n\n" +
@@ -417,7 +418,7 @@ func (s *Server) originAskTodo(name string, cands []string, where map[string]str
 		CreatedBy:   "hub",
 		CreatedByID: "hub:origins",
 	}
-	if added, dup, err := s.todos.add(it); err != nil {
+	if added, dup, err := s.todos.Add(it); err != nil {
 		log.Printf("labels: origin to-do for %s: %v", name, err)
 	} else if !dup {
 		log.Printf("labels: project %s has %d origins; filed %s", name, len(cands), added.ID)

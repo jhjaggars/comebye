@@ -9,6 +9,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/playbook"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 func TestGuardHitRefuses(t *testing.T) {
@@ -183,7 +184,7 @@ func TestHardenH4ApprovalBound(t *testing.T) {
 		t.Fatalf("no approval = %d %s", code, body)
 	}
 	id := guardID(t, body)
-	it, ok := s.todos.get(id)
+	it, ok := s.todos.Get(id)
 	if !ok || it.Guard == nil || !strings.Contains(it.Context, "force-with-lease origin feat/x") || it.Waiting == nil || it.Waiting.ID != "desk/w1:p1" {
 		t.Fatalf("filed to-do = %+v", it)
 	}
@@ -192,8 +193,8 @@ func TestHardenH4ApprovalBound(t *testing.T) {
 		t.Errorf("a second refusal filed another to-do: %s", body)
 	}
 	// Any other to-do answered ok does not approve it.
-	other, _, _ := s.todos.add(Todo{Question: "Rename util.go?", Kind: "decision", CreatedBy: "w"})
-	s.todos.answer(other.ID, TodoAnswer{Text: "ok 1", By: "me@example.com", Via: "app"})
+	other, _, _ := s.todos.Add(todo.Todo{Question: "Rename util.go?", Kind: "decision", CreatedBy: "w"})
+	s.todos.Answer(other.ID, todo.TodoAnswer{Text: "ok 1", By: "me@example.com", Via: "app"})
 	if _, body := send(grant, other.ID); !strings.Contains(body, "not one the send guard filed") {
 		t.Errorf("unrelated ok approved it: %s", body)
 	}
@@ -224,7 +225,7 @@ func TestHardenH4ApprovalBound(t *testing.T) {
 	if _, body := send(grant, id); strings.Contains(body, "needs_approval") {
 		t.Fatalf("approved send refused: %s", body)
 	}
-	if it, _ := s.todos.get(id); it.Guard.UsedAt == nil || it.State != TodoDone {
+	if it, _ := s.todos.Get(id); it.Guard.UsedAt == nil || it.State != todo.TodoDone {
 		t.Errorf("used approval not spent: %+v", it)
 	}
 	if _, body := send(grant, id); !strings.Contains(body, "used already") {
@@ -233,14 +234,14 @@ func TestHardenH4ApprovalBound(t *testing.T) {
 	// A stale answer does not count.
 	code, body = send("git push -f origin feat/y", "")
 	stale := guardID(t, body)
-	s.todos.answer(stale, TodoAnswer{Text: "ok", By: "me@example.com", Via: "app"})
-	s.todos.mu.Lock()
-	for i := range s.todos.data.Items {
-		if s.todos.data.Items[i].ID == stale {
-			s.todos.data.Items[i].Answer.At = time.Now().Add(-25 * time.Hour)
+	s.todos.Answer(stale, todo.TodoAnswer{Text: "ok", By: "me@example.com", Via: "app"})
+	s.todos.Mu.Lock()
+	for i := range s.todos.Data.Items {
+		if s.todos.Data.Items[i].ID == stale {
+			s.todos.Data.Items[i].Answer.At = time.Now().Add(-25 * time.Hour)
 		}
 	}
-	s.todos.mu.Unlock()
+	s.todos.Mu.Unlock()
 	if _, body := send("git push -f origin feat/y", stale); code != 403 || !strings.Contains(body, "day old") {
 		t.Errorf("stale = %s", body)
 	}

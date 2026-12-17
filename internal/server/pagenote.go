@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/jhjaggars/comebye/internal/pages"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/vocab"
 )
 
@@ -34,7 +35,7 @@ var pageNoteMu sync.Mutex
 // out one with the same question (filing it again is a duplicate, not new).
 func (s *Server) openNotes(page, helper, q string) int {
 	n := 0
-	for _, it := range s.todos.list(TodoOpen) {
+	for _, it := range s.todos.List(todo.TodoOpen) {
 		if it.CreatedByID == helper && it.Page != nil && it.Page.ID == page && it.Question != q {
 			n++
 		}
@@ -68,7 +69,7 @@ func (s *Server) handlePageNote(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "not_the_helper", "message": "only the chat helper of this Page can file a note about it"})
 		return
 	}
-	q := oneLine(b.Finding, todoMaxQuestion)
+	q := oneLine(b.Finding, todo.TodoMaxQuestion)
 	if q == "" {
 		bad("bad_question", "a finding is required")
 		return
@@ -95,10 +96,10 @@ func (s *Server) handlePageNote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := callerOf(r)
-	it := Todo{Question: q, Context: block(b.Details, pageNoteDetailMax), Kind: kind, Page: page, CreatedBy: s.by(r, "")}
+	it := todo.Todo{Question: q, Context: block(b.Details, pageNoteDetailMax), Kind: kind, Page: page, CreatedBy: s.by(r, "")}
 	helper := ""
 	if c.agent() {
-		it.Source = SourceAgent
+		it.Source = todo.SourceAgent
 		if c.pane != "" {
 			helper = s.replyID(c)
 			it.CreatedByID = helper
@@ -106,7 +107,7 @@ func (s *Server) handlePageNote(w http.ResponseWriter, r *http.Request) {
 	}
 	if kind != "followup" && helper != "" {
 		// The answer goes back to the chat that asked, never to another agent.
-		it.Waiting = &TodoAgent{ID: helper, Instance: s.hostInstance(idHost(helper))}
+		it.Waiting = &todo.TodoAgent{ID: helper, Instance: s.hostInstance(idHost(helper))}
 		for _, a := range s.fleet.Agents() {
 			if a.ID == helper {
 				it.Waiting.Name = a.Name
@@ -120,7 +121,7 @@ func (s *Server) handlePageNote(w http.ResponseWriter, r *http.Request) {
 			"message": "this chat already has 3 open to-dos about the Page: wait until the user answers or closes one, and ask in the chat meanwhile"})
 		return
 	}
-	out, dup, err := s.todos.add(it)
+	out, dup, err := s.todos.Add(it)
 	if err != nil {
 		todoErr(w, err)
 		return

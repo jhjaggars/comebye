@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // One "changed" event for the app (issue #143, slice 1).
@@ -44,22 +45,22 @@ func (s *Server) wireChanged() {
 	if s.todos != nil {
 		t := s.todos
 		var relSig string
-		t.onSave = func() { // t.mu is held
+		t.OnSave = func() { // t.mu is held
 			s.Changed(state.ChangedTodos)
 			// The Releases tab shows the release's own item: tell it too
 			// when a release item is what changed.
-			if sig := releaseItemsSig(t.data.Items); sig != relSig {
+			if sig := releaseItemsSig(t.Data.Items); sig != relSig {
 				relSig = sig
 				s.Changed(state.ChangedReleases)
 			}
 		}
-		relSig = releaseItemsSig(t.data.Items)
+		relSig = releaseItemsSig(t.Data.Items)
 	}
 	if s.events != nil {
 		s.events.onSave = func() { s.Changed(state.ChangedLedger) } // the board's "the hub did" lane
 	}
 	if s.approvals != nil {
-		s.approvals.onSave = func() { s.Changed(state.ChangedTodos) } // a to-do shows its approval's state
+		s.approvals.OnSave = func() { s.Changed(state.ChangedTodos) } // a to-do shows its approval's state
 	}
 	if s.pages != nil {
 		s.pages.OnSave = func() { s.Changed(state.ChangedPages) }
@@ -189,8 +190,8 @@ func (s *Server) refreshFromPeer(id string) {
 
 // releaseItemsSig is what the release items look like, to tell a write that
 // changed one from the rest.
-func releaseItemsSig(items []Todo) string {
-	var rel []Todo
+func releaseItemsSig(items []todo.Todo) string {
+	var rel []todo.Todo
 	for _, it := range items {
 		if it.Release != nil {
 			rel = append(rel, it)

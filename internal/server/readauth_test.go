@@ -13,6 +13,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // A marker the fake peers put in everything they serve: a test that finds it
@@ -576,7 +577,7 @@ func TestTaggedTodosOnlyItsOwn(t *testing.T) {
 	add := func(hdr map[string]string, q, extra string) string {
 		t.Helper()
 		var res struct {
-			Todo Todo `json:"todo"`
+			Todo todo.Todo `json:"todo"`
 		}
 		_, body := r.call(r.main, "POST", "/api/todos", `{"question":"`+q+`","context":"`+peerText+`"`+extra+`}`, hdr)
 		if err := json.Unmarshal([]byte(body), &res); err != nil || res.Todo.ID == "" {
@@ -595,14 +596,14 @@ func TestTaggedTodosOnlyItsOwn(t *testing.T) {
 		t.Fatalf("a worker adds: %d %s", code, body)
 	}
 	var res struct {
-		Todo Todo `json:"todo"`
+		Todo todo.Todo `json:"todo"`
 	}
 	json.Unmarshal([]byte(body), &res)
 	_, list := r.serve("GET", "/api/todos?state=all", "", mine)
 	var got struct {
-		Todos []Todo `json:"todos"`
-		Open  int    `json:"open"`
-		Ans   int    `json:"answered"`
+		Todos []todo.Todo `json:"todos"`
+		Open  int         `json:"open"`
+		Ans   int         `json:"answered"`
 	}
 	json.Unmarshal([]byte(list), &got)
 	if len(got.Todos) != 2 || got.Open != 2 || got.Ans != 0 || strings.Contains(list, "the answer elsewhere") || strings.Contains(list, "elsewhere") {

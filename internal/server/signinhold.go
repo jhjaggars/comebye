@@ -10,6 +10,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Held for sign-in: a handoff whose host refused to start its kind because
@@ -91,7 +92,7 @@ func (s *Server) notReadyTodo(host, kind, reason string, e ledger.Entry) {
 	if s.todos == nil {
 		return
 	}
-	t := Todo{
+	t := todo.Todo{
 		Question: notReadyQuestion(kind, reason, host),
 		Context: "The hub held a handoff to **" + host + "** (" + e.Branch + " in " + dashIf(e.RepoName) + ", `" + e.ID + "`) instead of starting it: " +
 			notReadyText(kind, reason) + " there. A worker started now would open on " + kindDisplay(kind) + "'s login or first-run screen and lose its brief.\n\n" +
@@ -99,10 +100,10 @@ func (s *Server) notReadyTodo(host, kind, reason string, e ledger.Entry) {
 			"Every handoff to " + host + " waits until then: `comebye ledger` lists them as waiting. " +
 			"If the check is wrong, `comebye release ID` starts one anyway; `comebye cancel ID` drops one.",
 		Kind:        "action",
-		CreatedBy:   AutoCreator,
+		CreatedBy:   todo.AutoCreator,
 		CreatedByID: notReadyCreator,
 	}
-	if _, dup, err := s.todos.add(t); err != nil {
+	if _, dup, err := s.todos.Add(t); err != nil {
 		log.Printf("not ready: to-do for %s on %s: %v", kind, host, err)
 	} else if !dup {
 		s.Changed(state.ChangedTodos)
@@ -143,7 +144,7 @@ func (s *Server) settleNotReadyTodos() {
 			held[e.Host] = true
 		}
 	}
-	for _, t := range s.todos.list(TodoOpen) {
+	for _, t := range s.todos.List(todo.TodoOpen) {
 		if t.CreatedByID != notReadyCreator {
 			continue
 		}
@@ -151,7 +152,7 @@ func (s *Server) settleNotReadyTodos() {
 		if held[host] {
 			continue
 		}
-		if _, err := s.todos.close(t.ID, TodoDone, AutoCreator, "nothing is held for "+host+" any more: its check passed and the held handoffs started (or were cancelled)"); err != nil {
+		if _, err := s.todos.Close(t.ID, todo.TodoDone, todo.AutoCreator, "nothing is held for "+host+" any more: its check passed and the held handoffs started (or were cancelled)"); err != nil {
 			log.Printf("not ready: close %s: %v", t.ID, err)
 			continue
 		}

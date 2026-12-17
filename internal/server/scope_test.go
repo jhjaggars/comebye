@@ -465,8 +465,8 @@ func TestRouteNoCoordinatorInScopeFilesTodo(t *testing.T) {
 		}
 	}
 	n := 0
-	for _, it := range r.s.todos.list("all") {
-		if it.active() && strings.Contains(it.Question, "No coordinator's scope covers project home-proj") {
+	for _, it := range r.s.todos.List("all") {
+		if it.Active() && strings.Contains(it.Question, "No coordinator's scope covers project home-proj") {
 			n++
 		}
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/outbox"
 	"github.com/jhjaggars/comebye/internal/park"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // ansRig is todoServer plus a recorder for what the hub relays itself.
@@ -28,7 +29,7 @@ func newAnsRig(t *testing.T) *ansRig {
 	t.Helper()
 	s, coord, cmu := todoServer(t)
 	r := &ansRig{s: s, coord: coord, cmu: cmu}
-	s.todos.relaySend = func(_ context.Context, a herdr.AgentInfo, text string) error {
+	s.todos.RelaySend = func(_ context.Context, a herdr.AgentInfo, text string) error {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		if r.err != nil {
@@ -59,7 +60,7 @@ func (r *ansRig) told() []string {
 }
 
 // add files an item waiting on the worker w2:p1 (name "home").
-func (r *ansRig) add(t *testing.T, body string) Todo {
+func (r *ansRig) add(t *testing.T, body string) todo.Todo {
 	t.Helper()
 	return todoOf(t, do(r.s, "POST", "/api/todos", agentHdr("w2:p1"), body).Body.Bytes())
 }
@@ -83,8 +84,8 @@ func until(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-func (r *ansRig) state(id string) Todo {
-	it, _ := r.s.todos.get(id)
+func (r *ansRig) state(id string) todo.Todo {
+	it, _ := r.s.todos.Get(id)
 	return it
 }
 
@@ -95,9 +96,9 @@ func (r *ansRig) state(id string) Todo {
 func (r *ansRig) quiet(t *testing.T, id string) {
 	t.Helper()
 	until(t, "the relay goroutine to finish", func() bool {
-		r.s.todos.mu.Lock()
-		defer r.s.todos.mu.Unlock()
-		return !r.s.todos.relaying[id]
+		r.s.todos.Mu.Lock()
+		defer r.s.todos.Mu.Unlock()
+		return !r.s.todos.Relaying[id]
 	})
 }
 
@@ -107,9 +108,9 @@ func (r *ansRig) quiet(t *testing.T, id string) {
 func (r *ansRig) retryNow(t *testing.T, id string) {
 	t.Helper()
 	r.quiet(t, id)
-	r.s.todos.mu.Lock()
-	r.s.todos.relayFail = map[string]time.Time{}
-	r.s.todos.mu.Unlock()
+	r.s.todos.Mu.Lock()
+	r.s.todos.RelayFail = map[string]time.Time{}
+	r.s.todos.Mu.Unlock()
 }
 
 // eventsN waits for n events of the kind: the hub logs a relay's event after
@@ -138,7 +139,7 @@ func TestRelayPassesTheAnswerClosesAndLogs(t *testing.T) {
 			t.Errorf("relay lacks %q: %s", want, got)
 		}
 	}
-	until(t, "the item to close", func() bool { return r.state(it.ID).State == TodoDone })
+	until(t, "the item to close", func() bool { return r.state(it.ID).State == todo.TodoDone })
 	if g := r.state(it.ID); g.ClosedBy != "hub" || g.Notice != nil {
 		t.Fatalf("closed = %+v", g)
 	}
@@ -165,7 +166,7 @@ func TestRelayLeavesADeliveredRecord(t *testing.T) {
 	r := newAnsRig(t)
 	it := r.add(t, `{"question":"Which key should the service use?","options":[{"label":"Mint a key"},{"label":"Reuse the old key"}]}`)
 	r.answer(t, it.ID, "ok 2")
-	until(t, "the item to close", func() bool { return r.state(it.ID).State == TodoDone })
+	until(t, "the item to close", func() bool { return r.state(it.ID).State == todo.TodoDone })
 	g := r.state(it.ID)
 	rl := g.Relay
 	if rl == nil || rl.State != relayDelivered || rl.To != "home" || rl.At.IsZero() {
@@ -188,7 +189,7 @@ func TestRelayContextChoiceThatHoldsIsRelayed(t *testing.T) {
 	it := r.add(t, `{"question":"Land PR #85?","context":"1. Land it on main\n2. Hold it."}`)
 	r.answer(t, it.ID, "ok 2")
 	until(t, "the relay", func() bool { return len(r.relays()) == 1 })
-	until(t, "the item to close", func() bool { return r.state(it.ID).State == TodoDone })
+	until(t, "the item to close", func() bool { return r.state(it.ID).State == todo.TodoDone })
 	pause()
 	if n := r.told(); len(n) != 0 {
 		t.Fatalf("the coordinator was told: %v", n)
@@ -208,40 +209,43 @@ func TestRelayFreeTextIsTheUsersOwnWords(t *testing.T) {
 func TestRelayGatesGoToTheCoordinator(t *testing.T) {
 	cases := []struct {
 		name   string
-		setup  func(t *testing.T, r *ansRig, it Todo)
+		setup  func(t *testing.T, r *ansRig, it todo.Todo)
 		body   string
 		answer string
 	}{
 		{name: "coordinator waiting", answer: "yes", body: `{"question":"q"}`,
-			setup: func(t *testing.T, r *ansRig, it Todo) {
-				r.s.todos.mutate(it.ID, func(i *Todo) error { i.Waiting = &TodoAgent{ID: "desk/w1:p1", Name: "coordinator"}; return nil })
+			setup: func(t *testing.T, r *ansRig, it todo.Todo) {
+				r.s.todos.Mutate(it.ID, func(i *todo.Todo) error {
+					i.Waiting = &todo.TodoAgent{ID: "desk/w1:p1", Name: "coordinator"}
+					return nil
+				})
 			}},
 		{name: "release", answer: "yes", body: `{"question":"q"}`,
-			setup: func(t *testing.T, r *ansRig, it Todo) {
-				r.s.todos.mutate(it.ID, func(i *Todo) error { i.Kind = "release"; return nil })
+			setup: func(t *testing.T, r *ansRig, it todo.Todo) {
+				r.s.todos.Mutate(it.ID, func(i *todo.Todo) error { i.Kind = "release"; return nil })
 			}},
 		{name: "approval", answer: "yes", body: `{"question":"q"}`,
-			setup: func(t *testing.T, r *ansRig, it Todo) {
-				r.s.todos.mutate(it.ID, func(i *Todo) error { i.Kind = "approval"; return nil })
+			setup: func(t *testing.T, r *ansRig, it todo.Todo) {
+				r.s.todos.Mutate(it.ID, func(i *todo.Todo) error { i.Kind = "approval"; return nil })
 			}},
 		{name: "option text says land", answer: "ok 1", body: `{"question":"q","options":[{"label":"Land it now"},{"label":"Wait"}]}`},
 		{name: "option detail says merge", answer: "ok 2", body: `{"question":"q","options":[{"label":"Wait"},{"label":"Go","detail":"then merge the PR"}]}`},
 		{name: "free text says approve", answer: "I approve", body: `{"question":"q"}`},
 		{name: "free text says start", answer: "yes, start on it", body: `{"question":"q"}`},
 		{name: "decision set with a plan", answer: "", body: `{"question":"q"}`,
-			setup: func(t *testing.T, r *ansRig, it Todo) {
-				r.s.todos.mutate(it.ID, func(i *Todo) error { i.Set = &TodoSet{Plan: "pl_1"}; return nil })
+			setup: func(t *testing.T, r *ansRig, it todo.Todo) {
+				r.s.todos.Mutate(it.ID, func(i *todo.Todo) error { i.Set = &todo.TodoSet{Plan: "pl_1"}; return nil })
 			}},
 		{name: "ok N picks a land line from the context's list", answer: "ok 1", body: `{"question":"Next step for the sweep branch?","context":"1. Land it on main\n2. Hold it."}`},
 		{name: "yes to a question that says land", answer: "yes", body: `{"question":"Land PR #85?"}`},
 		{name: "bare ok N to a question that says land", answer: "ok 1", body: `{"question":"Land PR #85?"}`},
 		{name: "item about a handoff awaiting landing", answer: "yes", body: `{"question":"q"}`,
-			setup: func(t *testing.T, r *ansRig, it Todo) {
+			setup: func(t *testing.T, r *ansRig, it todo.Todo) {
 				e, err := r.s.ledger.Add(ledger.Entry{Host: "desk", RepoName: "p", Branch: "b", AgentID: "desk/w9:p1", Status: ledger.Finished})
 				if err != nil {
 					t.Fatal(err)
 				}
-				r.s.todos.mutate(it.ID, func(i *Todo) error { i.Links = []TodoLink{{Handoff: e.ID}}; return nil })
+				r.s.todos.Mutate(it.ID, func(i *todo.Todo) error { i.Links = []todo.TodoLink{{Handoff: e.ID}}; return nil })
 			}},
 	}
 	for _, c := range cases {
@@ -253,8 +257,8 @@ func TestRelayGatesGoToTheCoordinator(t *testing.T) {
 			}
 			if c.name == "decision set with a plan" {
 				// answered as a whole: submit-style answer on the item
-				r.s.todos.mutate(it.ID, func(i *Todo) error {
-					i.State, i.Answer, i.Notice = TodoAnswered, &TodoAnswer{Text: "Decisions: all", By: "me", Via: "app", At: time.Now()}, &TodoNotice{State: todoNoticePending, At: time.Now()}
+				r.s.todos.Mutate(it.ID, func(i *todo.Todo) error {
+					i.State, i.Answer, i.Notice = todo.TodoAnswered, &todo.TodoAnswer{Text: "Decisions: all", By: "me", Via: "app", At: time.Now()}, &todo.TodoNotice{State: todo.TodoNoticePending, At: time.Now()}
 					return nil
 				})
 				r.s.deliverTodoNotices(r.s.fleet.Agents())
@@ -269,7 +273,7 @@ func TestRelayGatesGoToTheCoordinator(t *testing.T) {
 			if n := r.relays(); len(n) != 0 {
 				t.Fatalf("the hub relayed a gate: %v", n)
 			}
-			if g := r.state(it.ID); g.State != TodoAnswered {
+			if g := r.state(it.ID); g.State != todo.TodoAnswered {
 				t.Fatalf("state = %s", g.State)
 			}
 			if ev := r.events(evRelay); len(ev) != 0 {
@@ -295,7 +299,7 @@ func TestRelayToAParkedAgentQueuesAndClosesOnDelivery(t *testing.T) {
 	if !strings.Contains(queueText(q[0]), "[Queued by the hub") {
 		t.Fatalf("stamp = %q", queueText(q[0]))
 	}
-	if g := r.state(it.ID); g.State != TodoAnswered || len(r.relays()) != 0 || len(r.told()) != 0 {
+	if g := r.state(it.ID); g.State != todo.TodoAnswered || len(r.relays()) != 0 || len(r.told()) != 0 {
 		t.Fatalf("answered=%v relays=%v told=%v", g.State, r.relays(), r.told())
 	}
 	// The queue delivers it (after the resume): the next pass closes the item.
@@ -304,7 +308,7 @@ func TestRelayToAParkedAgentQueuesAndClosesOnDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.s.deliverTodoNotices(r.s.fleet.Agents())
-	until(t, "the item to close", func() bool { return r.state(it.ID).State == TodoDone })
+	until(t, "the item to close", func() bool { return r.state(it.ID).State == todo.TodoDone })
 	if rl := r.state(it.ID).Relay; rl == nil || rl.State != relayDelivered || rl.To != "ghost" || rl.Notice != "" {
 		t.Fatalf("relay = %+v", rl)
 	}
@@ -338,7 +342,7 @@ func TestRelayQueueExpiryTellsTheCoordinator(t *testing.T) {
 	if !strings.Contains(n, it.ID) || !strings.Contains(n, "could not") || !strings.Contains(n, "expired after 2 hours") {
 		t.Fatalf("notice = %s", n)
 	}
-	if g := r.state(it.ID); g.State != TodoAnswered {
+	if g := r.state(it.ID); g.State != todo.TodoAnswered {
 		t.Fatalf("state = %s", g.State)
 	}
 	if ev := r.events(evRelayFailed); len(ev) != 1 || !strings.Contains(ev[0].Text, "expired") {
@@ -349,13 +353,13 @@ func TestRelayQueueExpiryTellsTheCoordinator(t *testing.T) {
 func TestRelayToAGoneAgentTellsTheCoordinator(t *testing.T) {
 	r := newAnsRig(t)
 	it := r.add(t, `{"question":"Which?"}`)
-	r.s.todos.mutate(it.ID, func(i *Todo) error { i.Waiting.Instance = "an-older-incarnation"; return nil })
+	r.s.todos.Mutate(it.ID, func(i *todo.Todo) error { i.Waiting.Instance = "an-older-incarnation"; return nil })
 	r.answer(t, it.ID, "the second")
 	until(t, "the coordinator notice", func() bool { return len(r.told()) == 1 })
 	if n := r.told()[0]; !strings.Contains(n, "the waiting agent is gone") || !strings.Contains(n, "relay it by hand") {
 		t.Fatalf("notice = %s", n)
 	}
-	if g := r.state(it.ID); g.State != TodoAnswered || len(r.relays()) != 0 {
+	if g := r.state(it.ID); g.State != todo.TodoAnswered || len(r.relays()) != 0 {
 		t.Fatalf("state = %s relays = %v", g.State, r.relays())
 	}
 	if ev := r.events(evRelayFailed); len(ev) != 1 {
@@ -387,7 +391,7 @@ func TestRelayFailedSendsKeepTheItemAndTellTheCoordinator(t *testing.T) {
 	if n := r.told()[0]; !strings.Contains(n, "3 sends failed") || !strings.Contains(n, "boom") {
 		t.Fatalf("notice = %s", n)
 	}
-	if g := r.state(it.ID); g.State != TodoAnswered || g.Relay.State != relayGaveUp {
+	if g := r.state(it.ID); g.State != todo.TodoAnswered || g.Relay.State != relayGaveUp {
 		t.Fatalf("item = %+v", g)
 	}
 	if rec, ok := r.s.outbox.Get(relaySubject(r.state(it.ID))); ok && rec.State == outbox.Sent {
@@ -413,7 +417,7 @@ func TestRelayAFailureThatRecoversIsRelayedOnce(t *testing.T) {
 	r.setErr(nil)
 	r.retryNow(t, it.ID)
 	r.s.deliverTodoNotices(r.s.fleet.Agents())
-	until(t, "the item to close", func() bool { return r.state(it.ID).State == TodoDone })
+	until(t, "the item to close", func() bool { return r.state(it.ID).State == todo.TodoDone })
 	if n := len(r.relays()); n != 1 || len(r.told()) != 0 {
 		t.Fatalf("relays = %d told = %v", n, r.told())
 	}
@@ -424,8 +428,8 @@ func TestRelayAClaimedAnswerIsNotSentAgain(t *testing.T) {
 	it := r.add(t, `{"question":"Which?"}`)
 	// A hub that died while sending left the send started, and the agent's
 	// transcript cannot be read to tell whether it arrived.
-	r.s.todos.mutate(it.ID, func(i *Todo) error {
-		i.State, i.Answer, i.Notice = TodoAnswered, &TodoAnswer{Text: "the second", By: "me", Via: "app", At: time.Now()}, &TodoNotice{State: todoNoticePending, At: time.Now()}
+	r.s.todos.Mutate(it.ID, func(i *todo.Todo) error {
+		i.State, i.Answer, i.Notice = todo.TodoAnswered, &todo.TodoAnswer{Text: "the second", By: "me", Via: "app", At: time.Now()}, &todo.TodoNotice{State: todo.TodoNoticePending, At: time.Now()}
 		return nil
 	})
 	r.s.outbox.Put(outbox.Record{Key: relaySubject(r.state(it.ID)), To: "desk/w2:p1", State: outbox.Sending, Tag: "abcdef", Mark: -1, Tries: 1})
@@ -450,7 +454,7 @@ func TestRelayConcurrentPassesSendOnce(t *testing.T) {
 		go func() { defer wg.Done(); r.s.deliverTodoNotices(r.s.fleet.Agents()) }()
 	}
 	wg.Wait()
-	until(t, "the item to close", func() bool { return r.state(it.ID).State == TodoDone })
+	until(t, "the item to close", func() bool { return r.state(it.ID).State == todo.TodoDone })
 	pause()
 	if n := len(r.relays()); n != 1 {
 		t.Fatalf("relays = %d", n)
@@ -467,8 +471,8 @@ func TestRelayDecisionSetEarlyThenFinal(t *testing.T) {
 	if !strings.Contains(got, "desk/w2:p1: Comebye (hub relay)") || !strings.Contains(got, "D1 Layout: One bucket") || !strings.Contains(got, "ahead of Submit") {
 		t.Fatalf("early relay = %s", got)
 	}
-	until(t, "the early notice to settle", func() bool { g := r.state(it.ID); return g.Notice != nil && g.Notice.State == todoNoticeSent })
-	if g := r.state(it.ID); g.State != TodoOpen || len(g.Set.EarlyPending) != 0 {
+	until(t, "the early notice to settle", func() bool { g := r.state(it.ID); return g.Notice != nil && g.Notice.State == todo.TodoNoticeSent })
+	if g := r.state(it.ID); g.State != todo.TodoOpen || len(g.Set.EarlyPending) != 0 {
 		t.Fatalf("after early = %s %v", g.State, g.Set.EarlyPending)
 	}
 	pause()
@@ -490,7 +494,7 @@ func TestRelayDecisionSetEarlyThenFinal(t *testing.T) {
 	if g := r.relays()[1]; !strings.Contains(g, "the user answered your to-do") || !strings.Contains(g, "Layout") {
 		t.Fatalf("final relay = %s", g)
 	}
-	until(t, "the item to close", func() bool { return r.state(it.ID).State == TodoDone })
+	until(t, "the item to close", func() bool { return r.state(it.ID).State == todo.TodoDone })
 	if n := r.told(); len(n) != 0 {
 		t.Fatalf("told = %v", n)
 	}

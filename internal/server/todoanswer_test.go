@@ -7,11 +7,12 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // blockedRig is a hub whose fake herdr has "home" (w2:p1, pi) blocked at the
 // permission gate, with an auto item filed for it.
-func blockedRig(t *testing.T, screen string) (*Server, *fakeLaunchHerdr, Todo) {
+func blockedRig(t *testing.T, screen string) (*Server, *fakeLaunchHerdr, todo.Todo) {
 	t.Helper()
 	// The answer dedupe table is process-wide: a rerun (-count=N) inside its
 	// window would otherwise see the previous run's answer as a duplicate.
@@ -48,7 +49,7 @@ func blockedRig(t *testing.T, screen string) (*Server, *fakeLaunchHerdr, Todo) {
 	since := time.Now().Add(-5 * time.Minute)
 	home.StatusSince = &since
 	s.autoTodoStep(t.Context(), []herdr.AgentInfo{home}, time.Now())
-	items := s.todos.list("")
+	items := s.todos.List("")
 	if len(items) != 1 || items[0].Dialog == nil {
 		t.Fatalf("items = %+v", items)
 	}
@@ -78,7 +79,7 @@ func TestTodoAnswerDrivesBlockedDialog(t *testing.T) {
 		t.Fatalf("answer = %d %s", w.Code, w.Body)
 	}
 	got := todoOf(t, w.Body.Bytes())
-	if got.State != TodoDone || got.Answer == nil || got.Answer.Via != "dialog" || got.Notice != nil {
+	if got.State != todo.TodoDone || got.Answer == nil || got.Answer.Via != "dialog" || got.Notice != nil {
 		t.Fatalf("item = %+v", got)
 	}
 	if n := sentKeys(fh); n != 1 {
@@ -103,7 +104,7 @@ func TestTodoAnswerDialogGone(t *testing.T) {
 	if n := sentKeys(fh); n != 0 {
 		t.Fatalf("keys were sent to a pane with no dialog: %d", n)
 	}
-	if got, _ := s.todos.get(it.ID); got.State != TodoDropped || !strings.Contains(got.DropReason, "already gone") {
+	if got, _ := s.todos.Get(it.ID); got.State != todo.TodoDropped || !strings.Contains(got.DropReason, "already gone") {
 		t.Fatalf("item = %+v", got)
 	}
 }
@@ -117,7 +118,7 @@ func TestTodoAnswerDialogChanged(t *testing.T) {
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "dialog_changed") || sentKeys(fh) != 0 {
 		t.Fatalf("answer = %d %s sent=%d", w.Code, w.Body, sentKeys(fh))
 	}
-	if got, _ := s.todos.get(it.ID); got.State != TodoDropped {
+	if got, _ := s.todos.Get(it.ID); got.State != todo.TodoDropped {
 		t.Fatalf("item = %+v", got)
 	}
 }
@@ -133,7 +134,7 @@ func TestTodoAnswerRejectsFreeText(t *testing.T) {
 	if sentKeys(fh) != 0 {
 		t.Fatal("keys sent")
 	}
-	if got, _ := s.todos.get(it.ID); got.State != TodoOpen {
+	if got, _ := s.todos.Get(it.ID); got.State != todo.TodoOpen {
 		t.Fatalf("item = %+v", got)
 	}
 }

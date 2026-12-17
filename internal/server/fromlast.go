@@ -11,6 +11,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/question"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The from-last endpoint: the same extraction the idle detector runs
@@ -104,11 +105,11 @@ func (s *Server) handleTodoFromLast(w http.ResponseWriter, r *http.Request) {
 	id := state.AgentKey(&a)
 	by := s.by(r, "")
 	out := struct {
-		Todos    []Todo `json:"todos"`
-		Filed    int    `json:"filed"`
-		Existing int    `json:"existing"`
-		Found    int    `json:"found"`
-	}{Todos: []Todo{}, Found: len(items)}
+		Todos    []todo.Todo `json:"todos"`
+		Filed    int         `json:"filed"`
+		Existing int         `json:"existing"`
+		Found    int         `json:"found"`
+	}{Todos: []todo.Todo{}, Found: len(items)}
 	for _, it := range items {
 		it.CreatedBy = by
 		if c.agent() && c.pane != "" {
@@ -116,12 +117,12 @@ func (s *Server) handleTodoFromLast(w http.ResponseWriter, r *http.Request) {
 		}
 		it.ProposedBy = s.proposerOf(id, a.Name) // the agent whose message it is
 		h := sha1.Sum([]byte(question.Key(it.Question)))
-		it.AutoKey = SourceQuestion + ":" + id + ":last:" + hex.EncodeToString(h[:6]) + "@" + latest.Time
-		if s.todos.activeQuestion(id, it.Question) {
+		it.AutoKey = todo.SourceQuestion + ":" + id + ":last:" + hex.EncodeToString(h[:6]) + "@" + latest.Time
+		if s.todos.ActiveQuestion(id, it.Question) {
 			out.Existing++
 			continue
 		}
-		got, dup, err := s.todos.addExtracted(it)
+		got, dup, err := s.todos.AddExtracted(it)
 		switch {
 		case err != nil:
 			todoErr(w, err)
@@ -134,28 +135,4 @@ func (s *Server) handleTodoFromLast(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, out)
-}
-
-// addExtracted stores an item filed by hand from an agent's message:
-// deduplicated on its AutoKey, bound only by the global cap.
-func (t *todoStore) addExtracted(it Todo) (out Todo, dup bool, err error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.pruneLocked()
-	active := 0
-	for _, e := range t.data.Items {
-		if e.AutoKey != "" && e.AutoKey == it.AutoKey {
-			return e, true, nil
-		}
-		if e.active() {
-			active++
-		}
-	}
-	if active >= todoMaxActive {
-		return it, false, errTodoFull
-	}
-	now := t.now()
-	it.ID, it.CreatedAt, it.UpdatedAt, it.State = newTodoID(), now, now, TodoOpen
-	t.data.Items = append(t.data.Items, it)
-	return it, false, t.save()
 }

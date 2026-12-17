@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 func TestChatBriefNamesThingsAndNeverPastesThePage(t *testing.T) {
@@ -459,7 +460,7 @@ func TestPageNoteFilesOnlyAFollowUpAboutThatPage(t *testing.T) {
 		Todo struct{ ID string } `json:"todo"`
 	}
 	_ = json.Unmarshal(w.Body.Bytes(), &r)
-	it, ok := s.todos.get(r.Todo.ID)
+	it, ok := s.todos.Get(r.Todo.ID)
 	if !ok {
 		t.Fatalf("no item %s", r.Todo.ID)
 	}
@@ -495,7 +496,7 @@ func TestPageNoteKindsWaitOnTheHelperOnly(t *testing.T) {
 	}
 	helper := agentHdr("w9:p1")
 	self := s.fleet.LocalName() + "/w9:p1"
-	file := func(body string) Todo {
+	file := func(body string) todo.Todo {
 		t.Helper()
 		w := notePost(s, page, helper, body)
 		if w.Code != http.StatusCreated {
@@ -505,7 +506,7 @@ func TestPageNoteKindsWaitOnTheHelperOnly(t *testing.T) {
 			Todo struct{ ID string } `json:"todo"`
 		}
 		_ = json.Unmarshal(w.Body.Bytes(), &r)
-		it, ok := s.todos.get(r.Todo.ID)
+		it, ok := s.todos.Get(r.Todo.ID)
 		if !ok {
 			t.Fatalf("no item %s", r.Todo.ID)
 		}
@@ -552,7 +553,7 @@ func TestPageNoteCapsOpenItemsPerChat(t *testing.T) {
 	if w := notePost(s, page, helper, `{"finding":"two","kind":"decision"}`); w.Code != http.StatusCreated || !strings.Contains(w.Body.String(), `"duplicate":true`) {
 		t.Errorf("same again = %d %s", w.Code, w.Body)
 	}
-	if _, err := s.todos.close(ids[0], TodoDone, "me", ""); err != nil {
+	if _, err := s.todos.Close(ids[0], todo.TodoDone, "me", ""); err != nil {
 		t.Fatal(err)
 	}
 	if w := notePost(s, page, helper, `{"finding":"four"}`); w.Code != http.StatusCreated {

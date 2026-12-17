@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Slice 7 of #86: when the hub's re-asks run out and the answer still says
@@ -91,7 +92,7 @@ func TestArchiveBlockReasksOut(t *testing.T) {
 	if why := archiveBlock(e, out, now, 7*day, 3*day); why == "" {
 		t.Fatal("a coordinator is archived")
 	}
-	out.coordinator, out.holds.Todo = false, &Todo{ID: "t0123456789", Waiting: &TodoAgent{ID: "h/p1"}}
+	out.coordinator, out.holds.Todo = false, &todo.Todo{ID: "t0123456789", Waiting: &todo.TodoAgent{ID: "h/p1"}}
 	if why := archiveBlock(e, out, now, 7*day, 3*day); why == "" {
 		t.Fatal("a session with an open to-do is archived")
 	}
@@ -104,7 +105,7 @@ func TestArchiveStepWhenReasksRunOut(t *testing.T) {
 	now := time.Now().UTC()
 	mark := func(r *archiveRig, e ledger.Entry, reasks int, items ...ledger.AskItem) {
 		t.Helper()
-		m := ledger.Mark{AgentID: e.AgentID, Host: "desk", PaneID: e.PaneID, Name: e.AgentName, Worktree: r.wt, By: AutoCreator, Reason: "finished", At: now.Add(-2 * time.Hour)}
+		m := ledger.Mark{AgentID: e.AgentID, Host: "desk", PaneID: e.PaneID, Name: e.AgentName, Worktree: r.wt, By: todo.AutoCreator, Reason: "finished", At: now.Add(-2 * time.Hour)}
 		if _, err := r.s.ledger.SetMark(m); err != nil {
 			t.Fatal(err)
 		}
@@ -151,7 +152,7 @@ func TestArchiveStepWhenReasksRunOut(t *testing.T) {
 			}
 		}
 		if r.s.todos != nil {
-			if open := r.s.todos.list(""); len(open) != 0 {
+			if open := r.s.todos.List(""); len(open) != 0 {
 				t.Fatalf("filed %d to-dos: %+v", len(open), open)
 			}
 		}

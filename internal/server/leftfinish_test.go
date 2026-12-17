@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
@@ -76,11 +77,11 @@ func TestAskPromptAsksWhatIsLeft(t *testing.T) {
 
 func TestRecheckDecisionAndCleanup(t *testing.T) {
 	s, _, _ := coordServer(t)
-	done, _, _ := s.todos.add(Todo{Question: "q", Kind: "decision", State: TodoOpen, CreatedBy: "w"})
-	if _, err := s.todos.close(done.ID, TodoDone, "me", ""); err != nil {
+	done, _, _ := s.todos.Add(todo.Todo{Question: "q", Kind: "decision", State: todo.TodoOpen, CreatedBy: "w"})
+	if _, err := s.todos.Close(done.ID, todo.TodoDone, "me", ""); err != nil {
 		t.Fatal(err)
 	}
-	open, _, _ := s.todos.add(Todo{Question: "q2", Kind: "decision", State: TodoOpen, CreatedBy: "w"})
+	open, _, _ := s.todos.Add(todo.Todo{Question: "q2", Kind: "decision", State: todo.TodoOpen, CreatedBy: "w"})
 	it := &removal{ID: "desk/w2:p1", Host: "desk"}
 	check := func(item ledger.AskItem, state, now string) {
 		t.Helper()

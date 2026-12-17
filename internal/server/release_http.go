@@ -17,6 +17,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/release"
 	"github.com/jhjaggars/comebye/internal/rollout"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The release and upgrade routes: the HTTP side of release.go,
@@ -114,7 +115,7 @@ func (s *Server) releaseFromAdd(w http.ResponseWriter, r *http.Request, b *todoA
 	}
 	// The title is the server's, not an agent's wording.
 	b.Question = fmt.Sprintf("Release %s (%s)?", v, c[:7])
-	for _, it := range s.todos.list("") {
+	for _, it := range s.todos.List("") {
 		if it.Release != nil && it.Release.Version == v {
 			relErr(w, http.StatusConflict, "release_exists", "there is an open item for "+v+" already: "+it.ID)
 			return nil, false
@@ -123,10 +124,10 @@ func (s *Server) releaseFromAdd(w http.ResponseWriter, r *http.Request, b *todoA
 	return &rollout.TodoRelease{Version: v, Commit: c, State: rollout.RelPending}, true
 }
 
-func (s *Server) releaseItem(w http.ResponseWriter, id string) (Todo, bool) {
-	it, ok := s.todos.get(id)
+func (s *Server) releaseItem(w http.ResponseWriter, id string) (todo.Todo, bool) {
+	it, ok := s.todos.Get(id)
 	if !ok || it.Release == nil {
-		todoErr(w, errTodoNotFound)
+		todoErr(w, todo.ErrTodoNotFound)
 		return it, false
 	}
 	return it, true
@@ -166,17 +167,17 @@ func (s *Server) relReadGuard(w http.ResponseWriter, r *http.Request) bool {
 
 // releaseViewOf builds what the page shows for one release item. hosts, when
 // not nil, is a list the caller already fetched (and marked).
-func (s *Server) releaseViewOf(ctx context.Context, r *http.Request, it Todo, refresh bool, hosts []rollout.RelHost) map[string]any {
+func (s *Server) releaseViewOf(ctx context.Context, r *http.Request, it todo.Todo, refresh bool, hosts []rollout.RelHost) map[string]any {
 	cfg := s.cfg.Release
 	checkAge, buildAge := rollout.RelCheckTTL, rollout.RelBuildTTL
 	if refresh {
 		checkAge, buildAge = rollout.RelForceGap, rollout.RelForceGap
 	}
-	if cfg.Tool != nil && it.active() && it.Release.State == rollout.RelFailed {
+	if cfg.Tool != nil && it.Active() && it.Release.State == rollout.RelFailed {
 		// A push that went through without being acknowledged left the item
 		// failed: if the tag is on origin at this commit, record that.
 		if ck, err := s.ro.RelCheck(ctx, asItem(it), checkAge); err == nil && s.ro.ReconcileTagged(asItem(it), ck) {
-			it, _ = s.todos.get(it.ID)
+			it, _ = s.todos.Get(it.ID)
 		}
 	}
 	out := map[string]any{
@@ -201,7 +202,7 @@ func (s *Server) releaseViewOf(ctx context.Context, r *http.Request, it Todo, re
 			} else {
 				out["build"], bd = b, &b
 			}
-		case it.active():
+		case it.Active():
 			c, err := s.ro.RelCheck(ctx, asItem(it), checkAge)
 			if err != nil {
 				out["check_error"] = err.Error()
@@ -276,8 +277,8 @@ func (s *Server) handleReleaseApprove(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !it.active() {
-		todoErr(w, errTodoClosed)
+	if !it.Active() {
+		todoErr(w, todo.ErrTodoClosed)
 		return
 	}
 	if b.Version != it.Release.Version || strings.ToLower(b.Commit) != it.Release.Commit {
@@ -315,9 +316,9 @@ func (s *Server) handleReleaseApprove(w http.ResponseWriter, r *http.Request) {
 	// In flight first, so a drop cannot slip in between the state change and
 	// the goroutine; cleared if the change fails.
 	s.ro.SetTagging(it.ID, true)
-	if _, err := s.todos.mutate(it.ID, func(t *Todo) error {
-		if !t.active() || t.Release == nil || (t.Release.State != rollout.RelPending && t.Release.State != rollout.RelFailed) {
-			return errTodoClosed
+	if _, err := s.todos.Mutate(it.ID, func(t *todo.Todo) error {
+		if !t.Active() || t.Release == nil || (t.Release.State != rollout.RelPending && t.Release.State != rollout.RelFailed) {
+			return todo.ErrTodoClosed
 		}
 		rel := *t.Release
 		rel.State, rel.ApprovedBy, rel.ApprovedAt, rel.Error, rel.Host = rollout.RelTagging, by, &now, "", s.ro.ReleaseHost()
@@ -332,7 +333,7 @@ func (s *Server) handleReleaseApprove(w http.ResponseWriter, r *http.Request) {
 	s.audit(r, ledger.AuditEvent{Action: "release.approve", Todo: it.ID, Host: s.ro.ReleaseHost(), OK: true, Detail: fmt.Sprintf("%s at %s (dry run %v)", it.Release.Version, it.Release.Commit, cfg.DryRun)})
 	unlock = false
 	s.spawn(func() { s.ro.TagRelease(asItem(it), by) })
-	cur, _ := s.todos.get(it.ID)
+	cur, _ := s.todos.Get(it.ID)
 	writeJSONStatus(w, http.StatusAccepted, map[string]any{"todo": s.todoGone(cur)})
 }
 
@@ -474,9 +475,9 @@ func (s *Server) handleReleases(w http.ResponseWriter, r *http.Request) {
 	s.ro.SweepReleasesWith(hosts)
 	items := s.ro.ReleaseItems()
 	pick, ok := s.ro.PickCurrent(items, hosts, time.Now())
-	var cur Todo
+	var cur todo.Todo
 	if ok {
-		cur, ok = s.todos.get(pick.ID)
+		cur, ok = s.todos.Get(pick.ID)
 	}
 	var out map[string]any
 	if ok {
@@ -553,15 +554,15 @@ func (s *Server) handleReleaseDismiss(w http.ResponseWriter, r *http.Request) {
 	}
 	by := s.by(r, "")
 	now := time.Now().UTC()
-	out, err := s.todos.mutate(it.ID, func(t *Todo) error {
+	out, err := s.todos.Mutate(it.ID, func(t *todo.Todo) error {
 		if t.Release == nil || t.Release.Dismissed {
-			return errTodoClosed
+			return todo.ErrTodoClosed
 		}
 		rel := *t.Release
 		rel.Dismissed, rel.DismissedBy, rel.DismissedAt = true, by, &now
 		t.Release = &rel
-		if t.active() {
-			t.State, t.ClosedBy, t.ClosedAt, t.DropReason, t.Notice = TodoDropped, by, &now, "release dismissed", nil
+		if t.Active() {
+			t.State, t.ClosedBy, t.ClosedAt, t.DropReason, t.Notice = todo.TodoDropped, by, &now, "release dismissed", nil
 		}
 		return nil
 	})
@@ -653,8 +654,8 @@ func (s *Server) handleReleaseDeploy(w http.ResponseWriter, r *http.Request) {
 	// A tagged release is deployed while it rolls out, whether or not its
 	// item is still open.
 	if it.Release.State != rollout.RelTagged {
-		if !it.active() {
-			todoErr(w, errTodoClosed)
+		if !it.Active() {
+			todoErr(w, todo.ErrTodoClosed)
 			return
 		}
 		relErr(w, http.StatusConflict, "not_released", "this release has not been tagged")

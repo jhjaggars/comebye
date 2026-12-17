@@ -14,6 +14,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/release"
 	"github.com/jhjaggars/comebye/internal/rollout"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -102,7 +103,7 @@ func TestReleaseLoopAsksThePeersOncePerTick(t *testing.T) {
 	if j, _ := s.ro.Rollout.Get(); j.State != rollout.RoDone {
 		t.Fatalf("job %s %+v", j.State, j.Plan)
 	}
-	if got, _ := s.todos.get(it.ID); got.State != TodoDone {
+	if got, _ := s.todos.Get(it.ID); got.State != todo.TodoDone {
 		t.Fatalf("item %s", got.State)
 	}
 	if n := asks.Load(); n != 1 {

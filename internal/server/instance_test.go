@@ -12,6 +12,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // instRig is a hub with a ledger and a to-do list in front of a fake peer.
@@ -190,7 +191,7 @@ func TestTodoWaitingAgentGone(t *testing.T) {
 	if code != http.StatusCreated {
 		t.Fatalf("add: %d %s", code, body)
 	}
-	var out struct{ Todo Todo }
+	var out struct{ Todo todo.Todo }
 	json.Unmarshal([]byte(body), &out)
 	if out.Todo.Waiting == nil || out.Todo.Waiting.Instance != u {
 		t.Fatalf("waiting = %+v", out.Todo.Waiting)
@@ -211,7 +212,7 @@ func TestTodoWaitingAgentGone(t *testing.T) {
 		}
 	}
 	// What is stored does not say "gone": it is worked out when served.
-	if it, _ := r.s.todos.get(out.Todo.ID); it.Waiting.Gone {
+	if it, _ := r.s.todos.Get(out.Todo.ID); it.Waiting.Gone {
 		t.Fatal("gone was stored")
 	}
 }

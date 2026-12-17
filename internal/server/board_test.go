@@ -11,6 +11,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/pages"
 	"github.com/jhjaggars/comebye/internal/rollout"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 func getBoard(t *testing.T, s *Server, hdr map[string]string) BoardView {
@@ -70,20 +71,20 @@ func TestBoardLanesFromRecords(t *testing.T) {
 	rm2 := add(ledger.Entry{AgentName: "w-rtr-never", Status: ledger.ReadyToRemove, MarkedFrom: ledger.Finished, FinishedAt: &fin})
 	_ = []string{ldOld, rm2}
 
-	q, _, err := s.todos.add(Todo{Question: "ship it?", Kind: "decision", CreatedBy: "agent", Waiting: &TodoAgent{ID: "desk/w2:p1"}})
+	q, _, err := s.todos.Add(todo.Todo{Question: "ship it?", Kind: "decision", CreatedBy: "agent", Waiting: &todo.TodoAgent{ID: "desk/w2:p1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	done, _, _ := s.todos.add(Todo{Question: "old", Kind: "decision", CreatedBy: "agent"})
-	s.todos.mu.Lock()
-	for i := range s.todos.data.Items {
-		if s.todos.data.Items[i].ID == done.ID {
-			s.todos.data.Items[i].State = TodoDone
+	done, _, _ := s.todos.Add(todo.Todo{Question: "old", Kind: "decision", CreatedBy: "agent"})
+	s.todos.Mu.Lock()
+	for i := range s.todos.Data.Items {
+		if s.todos.Data.Items[i].ID == done.ID {
+			s.todos.Data.Items[i].State = todo.TodoDone
 		}
 	}
-	s.todos.mu.Unlock()
-	rel, _, _ := s.todos.add(Todo{Question: "release v1.2.3", Kind: "release", CreatedBy: "agent", Release: &rollout.TodoRelease{Version: "v1.2.3", Commit: "abc1234", State: rollout.RelTagged}})
-	dis, _, _ := s.todos.add(Todo{Question: "release v1.0.0", Kind: "release", CreatedBy: "agent", Release: &rollout.TodoRelease{Version: "v1.0.0", Commit: "abc1234", State: rollout.RelTagged, Dismissed: true}})
+	s.todos.Mu.Unlock()
+	rel, _, _ := s.todos.Add(todo.Todo{Question: "release v1.2.3", Kind: "release", CreatedBy: "agent", Release: &rollout.TodoRelease{Version: "v1.2.3", Commit: "abc1234", State: rollout.RelTagged}})
+	dis, _, _ := s.todos.Add(todo.Todo{Question: "release v1.0.0", Kind: "release", CreatedBy: "agent", Release: &rollout.TodoRelease{Version: "v1.0.0", Commit: "abc1234", State: rollout.RelTagged, Dismissed: true}})
 
 	v := getBoard(t, s, userHdr)
 	if len(v.Lanes) != 7 {
@@ -284,7 +285,7 @@ func TestBoardRowsForStatus(t *testing.T) {
 	finishedOld := add(ledger.Entry{AgentName: "w-finished-old", Status: ledger.Finished, FinishedAt: &fiveDays})
 	finishedRep := add(ledger.Entry{AgentName: "w-finished-rep", Status: ledger.Finished, FinishedAt: &hourAgo, FinalReport: "## Summary\nFixed."})
 	held := add(ledger.Entry{AgentName: "w-held", Status: ledger.Waiting, WaitKind: waitNotReady, WaitNote: "held until its host's agent is signed in"})
-	rel, _, err := s.todos.add(Todo{Question: "release v1.2.4", Kind: "release", CreatedBy: "agent", Release: &rollout.TodoRelease{Version: "v1.2.4", Commit: "abc1234", State: rollout.RelTagged}})
+	rel, _, err := s.todos.Add(todo.Todo{Question: "release v1.2.4", Kind: "release", CreatedBy: "agent", Release: &rollout.TodoRelease{Version: "v1.2.4", Commit: "abc1234", State: rollout.RelTagged}})
 	if err != nil {
 		t.Fatal(err)
 	}

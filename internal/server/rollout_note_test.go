@@ -211,13 +211,13 @@ func TestTellRolloutPushesTheItemsLine(t *testing.T) {
 		t.Fatalf("rollout.told audits %d", told)
 	}
 	// A todo for a stop already exists (the alarm); the note adds none.
-	before := len(s.todos.list("all"))
+	before := len(s.todos.List("all"))
 	s.ro.TellRollout(rollout.Rollout{ID: "r1", Todo: it.ID, Version: "v0.5.9", State: rollout.RoStopped,
 		Stop: &rollout.RolloutStop{Host: "a", Reason: "comebye restarted on a during the soak: a crash loop"}, Plan: []rollout.RolloutStep{{Host: "a", Phase: rollout.RoFailed}}})
 	if len(got) != 2 || !got[1].stopped || got[1].title != "v0.5.9 rollout stopped" || got[1].body != "v0.5.9 stopped at a: comebye restarted on a during the soak: a crash loop" {
 		t.Fatalf("stop push %+v", got[len(got)-1])
 	}
-	if after := len(s.todos.list("all")); after != before {
+	if after := len(s.todos.List("all")); after != before {
 		t.Fatalf("the note filed a To do: %d -> %d", before, after)
 	}
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // What kept finished sessions in the removals review although nothing of theirs
@@ -33,8 +34,8 @@ func markAsk(t *testing.T, s *Server, r landedRepo, ask ledger.Ask) {
 func TestOpenTodoAndFollowupDoNotHoldTheSession(t *testing.T) {
 	s, r, e := workerFix(t)
 	r.landCherryPick(t)
-	td, _, err := s.todos.add(Todo{Question: "check it on a real iPhone", Kind: "followup", State: TodoOpen, CreatedBy: "home",
-		Waiting: &TodoAgent{ID: arAgent, Name: "home"}})
+	td, _, err := s.todos.Add(todo.Todo{Question: "check it on a real iPhone", Kind: "followup", State: todo.TodoOpen, CreatedBy: "home",
+		Waiting: &todo.TodoAgent{ID: arAgent, Name: "home"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +74,7 @@ func TestOpenTodoAndFollowupDoNotHoldTheSession(t *testing.T) {
 		t.Fatalf("events = %+v", ls)
 	}
 	// The to-do stays in the user's list.
-	if got, ok := s.todos.get(td.ID); !ok || got.State != TodoOpen {
+	if got, ok := s.todos.Get(td.ID); !ok || got.State != todo.TodoOpen {
 		t.Fatalf("to-do = %+v", got)
 	}
 }
@@ -82,7 +83,7 @@ func TestOpenTodoAndFollowupDoNotHoldTheSession(t *testing.T) {
 func TestADecisionWaitingOnTheSessionStillHoldsIt(t *testing.T) {
 	s, r, _ := workerFix(t)
 	r.landCherryPick(t)
-	td, _, _ := s.todos.add(Todo{Question: "which cluster?", Kind: "decision", State: TodoOpen, CreatedBy: "home", Waiting: &TodoAgent{ID: arAgent, Name: "home"}})
+	td, _, _ := s.todos.Add(todo.Todo{Question: "which cluster?", Kind: "decision", State: todo.TodoOpen, CreatedBy: "home", Waiting: &todo.TodoAgent{ID: arAgent, Name: "home"}})
 	at := time.Now().UTC().Add(-10 * time.Minute)
 	markAsk(t, s, r, ledger.Ask{State: ledger.AskUnsafe, Reason: "left", At: at, AskedAt: &at, Items: []ledger.AskItem{{Type: ledger.ItemTodo, ID: td.ID}}})
 	if it := reviewOf(t, s, arAgent); it.AskReview == nil || it.AskReview.Resolved {

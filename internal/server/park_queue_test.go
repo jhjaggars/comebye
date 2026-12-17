@@ -122,7 +122,7 @@ func TestTodoWaitingOnParkedAgentIsParkedThenRebound(t *testing.T) {
 	now := time.Now()
 	s.parkStore().Update("pk_ghost00001", func(x *park.Record) { x.ResumedAt, x.ResumedPane = &now, "w8:p1" })
 	s.rebindParked([]herdr.AgentInfo{cbAgent("w8:p1", "ghost", herdr.StatusIdle)})
-	cur, _ := s.todos.get(it.ID)
+	cur, _ := s.todos.Get(it.ID)
 	if cur.Waiting.ID != "desk/w8:p1" || s.todoGone(cur).Waiting.Parked {
 		t.Fatalf("after resume: %+v", cur.Waiting)
 	}

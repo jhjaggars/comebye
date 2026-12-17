@@ -43,7 +43,7 @@ func TestAPIHelpAndTypes(t *testing.T) {
 	if code := run(e, "api", "types", "todo", "Entry"); code != 0 {
 		t.Fatalf("types: exit %d", code)
 	}
-	for _, want := range []string{"Todo  (server.Todo)", "  question str", "Entry  (server.entryView)", "  report_at time?", "  newer_reply_age str"} {
+	for _, want := range []string{"Todo  (todo.Todo)", "  question str", "Entry  (server.entryView)", "  report_at time?", "  newer_reply_age str"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("types: no %q in\n%s", want, out.String())
 		}

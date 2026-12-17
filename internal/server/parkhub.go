@@ -11,6 +11,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/park"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The hub's view of parked agents. Each host owns its records; the hub asks the
@@ -267,7 +268,7 @@ func (s *Server) rebindParked(agents []herdr.AgentInfo) {
 		}
 	}
 	if s.todos != nil {
-		for _, t := range s.todos.list("") {
+		for _, t := range s.todos.List("") {
 			if t.Waiting == nil {
 				continue
 			}
@@ -276,7 +277,7 @@ func (s *Server) rebindParked(agents []herdr.AgentInfo) {
 				continue
 			}
 			if id, live := resumedID(pr, agents); live && id != t.Waiting.ID {
-				_, _ = s.todos.mutate(t.ID, func(it *Todo) error {
+				_, _ = s.todos.Mutate(t.ID, func(it *todo.Todo) error {
 					if it.Waiting != nil {
 						w := *it.Waiting // copy on write: served copies share the pointer
 						w.ID = id

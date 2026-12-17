@@ -12,6 +12,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/passkey"
 	"github.com/jhjaggars/comebye/internal/passkey/passkeytest"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 const testRPID = "example.com" // httptest's default Host
@@ -87,7 +88,7 @@ func passkeyServer(t *testing.T) (*Server, map[string]string, *passkeytest.Authe
 	s, _, _ := todoServer(t)
 	gpgHostIDRequired = false // most tests here answer a gpg approval to try the mechanics, not a host
 	t.Cleanup(func() { gpgHostIDRequired = true })
-	s.todos.rateMax = -1
+	s.todos.RateMax = -1
 	h := csrfFor(t, s)
 	a := passkeytest.New(testRPID)
 	if w := register(t, s, h, a, "iPhone", "", true); w.Code != 201 {
@@ -225,8 +226,8 @@ func TestSecondPasskeyNeedsAnExistingOnesApproval(t *testing.T) {
 	// The user's page asks for the approval, answers it with the first passkey.
 	w := do(s, "POST", "/api/approvals", userHdr, `{"action":"passkey-add"}`)
 	var ap struct {
-		Approval approvalView `json:"approval"`
-		Todo     *Todo        `json:"todo"`
+		Approval todo.ApprovalView `json:"approval"`
+		Todo     *todo.Todo        `json:"todo"`
 	}
 	decodeJSON(t, w, &ap)
 	if w.Code != 201 || ap.Todo != nil {
@@ -250,7 +251,7 @@ func TestSecondPasskeyNeedsAnExistingOnesApproval(t *testing.T) {
 	// An approval for another action does not count.
 	w = do(s, "POST", "/api/approvals", agentHdr("w2:p1"), `{"action":"gpg-unlock","subject":"x"}`)
 	var gp struct {
-		Approval approvalView `json:"approval"`
+		Approval todo.ApprovalView `json:"approval"`
 	}
 	decodeJSON(t, w, &gp)
 	assertFor(t, s, h, gp.Approval.ID, a)
@@ -310,16 +311,16 @@ func TestPasskeyRoutesAndRoles(t *testing.T) {
 // ---- approvals ----
 
 func fileApproval(t *testing.T, s *Server, hdr map[string]string, body string) (int, struct {
-	Approval approvalView `json:"approval"`
-	Todo     *Todo        `json:"todo"`
-	Dup      bool         `json:"duplicate"`
+	Approval todo.ApprovalView `json:"approval"`
+	Todo     *todo.Todo        `json:"todo"`
+	Dup      bool              `json:"duplicate"`
 }) {
 	t.Helper()
 	w := do(s, "POST", "/api/approvals", hdr, body)
 	var out struct {
-		Approval approvalView `json:"approval"`
-		Todo     *Todo        `json:"todo"`
-		Dup      bool         `json:"duplicate"`
+		Approval todo.ApprovalView `json:"approval"`
+		Todo     *todo.Todo        `json:"todo"`
+		Dup      bool              `json:"duplicate"`
 	}
 	json.Unmarshal(w.Body.Bytes(), &out)
 	return w.Code, out
@@ -332,8 +333,8 @@ func TestApprovalFiledByAnAgentAndApproved(t *testing.T) {
 		t.Fatalf("filed = %d %+v", code, out)
 	}
 	it := out.Todo
-	if it.Question != "GPG is locked on desk" || it.Approval.State != apPending || it.Approval.Host != "desk" || it.Approval.Action != "gpg-unlock" ||
-		it.Approval.ID != out.Approval.ID || it.Source != SourceAgent || it.Waiting != nil {
+	if it.Question != "GPG is locked on desk" || it.Approval.State != todo.ApPending || it.Approval.Host != "desk" || it.Approval.Action != "gpg-unlock" ||
+		it.Approval.ID != out.Approval.ID || it.Source != todo.SourceAgent || it.Waiting != nil {
 		t.Fatalf("item = %+v / %+v", it, it.Approval)
 	}
 	if !out.Approval.ExpiresAt.After(time.Now()) || !strings.Contains(string(out.Approval.Request), `"rp":"`+testRPID+`"`) || !strings.Contains(string(out.Approval.Request), `"nonce"`) {
@@ -351,8 +352,8 @@ func TestApprovalFiledByAnAgentAndApproved(t *testing.T) {
 	if c, body := assertFor(t, s, h, out.Approval.ID, a); c != 200 || !strings.Contains(body, `"approved"`) {
 		t.Fatalf("respond = %d %s", c, body)
 	}
-	got, _ := s.todos.get(it.ID)
-	if got.State != TodoDone || got.Approval.State != apApproved || got.ClosedBy != "passkey" {
+	got, _ := s.todos.Get(it.ID)
+	if got.State != todo.TodoDone || got.Approval.State != todo.ApApproved || got.ClosedBy != "passkey" {
 		t.Fatalf("item after = %+v", got)
 	}
 	// Single use: a second answer to the same request fails, even with a valid assertion.
@@ -363,10 +364,10 @@ func TestApprovalFiledByAnAgentAndApproved(t *testing.T) {
 		t.Fatal("the passkey's use was not recorded")
 	}
 	// The stored approval carries the assertion and the sealed key for the host.
-	s.approvals.mu.Lock()
-	ap := s.approvals.find(out.Approval.ID)
+	s.approvals.Mu.Lock()
+	ap := s.approvals.Find(out.Approval.ID)
 	okAssert := ap.Assertion != nil && ap.Sealed == "c2VhbGVk" && ap.Credential == a.ID()
-	s.approvals.mu.Unlock()
+	s.approvals.Mu.Unlock()
 	if !okAssert {
 		t.Fatal("the assertion and sealed key were not kept")
 	}
@@ -446,10 +447,10 @@ func TestApprovalNeedsAPasskeyAndIsRateLimited(t *testing.T) {
 	}
 	// One item for the host, showing the latest request.
 	n := 0
-	for _, it := range s2.todos.list("") {
+	for _, it := range s2.todos.List("") {
 		if it.Kind == "approval" {
 			n++
-			if it.Approval.State != apPending {
+			if it.Approval.State != todo.ApPending {
 				t.Errorf("item = %+v", it.Approval)
 			}
 		}
@@ -493,7 +494,7 @@ func TestApprovalRefusals(t *testing.T) {
 		if code != 400 || !strings.Contains(body, c.code) || !strings.Contains(body, `"tries_left":2`) {
 			t.Errorf("%s = %d %s", c.name, code, body)
 		}
-		if it, _ := s.todos.get(tid); it.State != TodoOpen {
+		if it, _ := s.todos.Get(tid); it.State != todo.TodoOpen {
 			t.Errorf("%s: a refused try closed the item", c.name)
 		}
 	}
@@ -513,26 +514,26 @@ func TestApprovalRefusals(t *testing.T) {
 	}
 	// Three failed tries kill a request: a valid assertion then fails too.
 	id3, tid3 := mk("three")
-	for i := 0; i < approvalMaxTries; i++ {
+	for i := 0; i < todo.ApprovalMaxTries; i++ {
 		assertFor(t, s, h, id3, other)
 	}
 	if code, body := assertFor(t, s, h, id3, a); code != 409 {
 		t.Errorf("after three tries = %d %s", code, body)
 	}
-	if it, _ := s.todos.get(tid3); it.State != TodoDropped || it.Approval.State != apDenied {
+	if it, _ := s.todos.Get(tid3); it.State != todo.TodoDropped || it.Approval.State != todo.ApDenied {
 		t.Errorf("killed item = %+v", it)
 	}
 	// An action whose request expired is refused, and its item closes.
 	id4, tid4 := mk("late")
-	now := time.Now().Add(approvalTTL + time.Second)
-	s.approvals.mu.Lock()
-	s.approvals.now = func() time.Time { return now }
-	s.approvals.mu.Unlock()
+	now := time.Now().Add(todo.ApprovalTTL + time.Second)
+	s.approvals.Mu.Lock()
+	s.approvals.Now = func() time.Time { return now }
+	s.approvals.Mu.Unlock()
 	if code, body := assertFor(t, s, h, id4, a); code != 409 || !strings.Contains(body, "expired") {
 		t.Errorf("expired = %d %s", code, body)
 	}
 	// A GPG unlock item outlives its request: the host renews it in place.
-	if it, _ := s.todos.get(tid4); it.State != TodoOpen || it.Approval.State != apExpired {
+	if it, _ := s.todos.Get(tid4); it.State != todo.TodoOpen || it.Approval.State != todo.ApExpired {
 		t.Errorf("expired item = %+v", it)
 	}
 }
@@ -568,7 +569,7 @@ func TestApprovalDenyAndNotNow(t *testing.T) {
 	if w := do(s, "POST", "/api/approvals/"+out.Approval.ID+"/respond", h, `{"deny":true}`); w.Code != 200 || !strings.Contains(w.Body.String(), `"denied"`) {
 		t.Fatalf("deny = %d %s", w.Code, w.Body)
 	}
-	if it, _ := s.todos.get(out.Todo.ID); it.State != TodoDropped || it.Approval.State != apDenied {
+	if it, _ := s.todos.Get(out.Todo.ID); it.State != todo.TodoDropped || it.Approval.State != todo.ApDenied {
 		t.Fatalf("item = %+v", it)
 	}
 	// "Not now" (dropping the item) denies the request too.
@@ -576,10 +577,10 @@ func TestApprovalDenyAndNotNow(t *testing.T) {
 	if w := do(s, "POST", "/api/todos/"+out.Todo.ID+"/drop", userHdr, ``); w.Code != 200 {
 		t.Fatalf("drop = %d %s", w.Code, w.Body)
 	}
-	s.approvals.mu.Lock()
-	state := s.approvals.find(out.Approval.ID).State
-	s.approvals.mu.Unlock()
-	if state != apDenied {
+	s.approvals.Mu.Lock()
+	state := s.approvals.Find(out.Approval.ID).State
+	s.approvals.Mu.Unlock()
+	if state != todo.ApDenied {
 		t.Fatalf("after Not now = %s", state)
 	}
 }
@@ -613,8 +614,8 @@ func TestApprovalItemsAreNotMadeOrAnsweredAsText(t *testing.T) {
 func TestApprovalsSurviveARestart(t *testing.T) {
 	s, _, _ := passkeyServer(t)
 	_, out := fileApproval(t, s, agentHdr("w2:p1"), `{"action":"gpg-unlock"}`)
-	st, err := openApprovals(approvalsPath(s.cfg.StateDir))
-	if err != nil || st.find(out.Approval.ID) == nil || st.find(out.Approval.ID).Challenge == "" {
+	st, err := todo.OpenApprovals(todo.ApprovalsPath(s.cfg.StateDir))
+	if err != nil || st.Find(out.Approval.ID) == nil || st.Find(out.Approval.ID).Challenge == "" {
 		t.Fatalf("reopened = %v %v", st, err)
 	}
 }

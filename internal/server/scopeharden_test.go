@@ -220,7 +220,7 @@ func TestHardenM3NoProjectNotices(t *testing.T) {
 		t.Fatalf("no-project notice went to %s with nobody at scope all", rt.Agent.ID)
 	}
 	found := false
-	for _, it := range r.s.todos.list("") {
+	for _, it := range r.s.todos.List("") {
 		found = found || strings.Contains(it.Question, "No coordinator has scope all")
 	}
 	if !found {

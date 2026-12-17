@@ -13,6 +13,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/pages"
 	"github.com/jhjaggars/comebye/internal/park"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Coordinator scope, slice 4: the reads. A scoped coordinator (or a worker
@@ -203,7 +204,7 @@ func (rs *readScope) entryID(id string) bool {
 
 // todoProject is what a to-do is about: the agent it waits on, else the
 // agent that filed it, when that is not a coordinator; "" when neither.
-func (rs *readScope) todoProject(it Todo) string {
+func (rs *readScope) todoProject(it todo.Todo) string {
 	if it.Waiting != nil && it.Waiting.ID != "" {
 		if p, coord := rs.idProject(it.Waiting.ID); !coord {
 			return p
@@ -218,7 +219,7 @@ func (rs *readScope) todoProject(it Todo) string {
 // todo: the reader may read a to-do: its own (filed by it or waiting on it),
 // one about a project it reads, or one of a coordinator whose reach its own
 // contains (coordReads).
-func (rs *readScope) todo(it Todo) bool {
+func (rs *readScope) todo(it todo.Todo) bool {
 	if rs == nil || rs.mine(it.CreatedByID) || (it.Waiting != nil && rs.mine(it.Waiting.ID)) {
 		return true
 	}
@@ -264,7 +265,7 @@ func (rs *readScope) event(ev Event) bool {
 			}
 		}
 		if s.todos != nil {
-			if it, ok := s.todos.get(ev.Subject); ok {
+			if it, ok := s.todos.Get(ev.Subject); ok {
 				return rs.todo(it)
 			}
 		}
@@ -378,7 +379,7 @@ func filterOf[T any](rs *readScope, items []T, keep func(T) bool) []T {
 	return out
 }
 
-func (rs *readScope) todos(items []Todo) []Todo { return filterOf(rs, items, rs.todo) }
+func (rs *readScope) todos(items []todo.Todo) []todo.Todo { return filterOf(rs, items, rs.todo) }
 
 func (rs *readScope) events(evs []Event) []Event { return filterOf(rs, evs, rs.event) }
 
@@ -400,7 +401,7 @@ func (rs *readScope) todoID(id string) bool {
 	if rs == nil || rs.s.todos == nil {
 		return true
 	}
-	it, ok := rs.s.todos.get(id)
+	it, ok := rs.s.todos.Get(id)
 	return !ok || rs.todo(it)
 }
 

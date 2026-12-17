@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/rollout"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -17,9 +18,9 @@ func sweepHosts(peers ...rollout.RelHost) []rollout.RelHost {
 	return append([]rollout.RelHost{{Name: "hub", Local: true, Hub: true, Status: "ok", Version: "v0.5.9", Enabled: true}}, peers...)
 }
 
-func itemOf(t *testing.T, s *Server, id string) Todo {
+func itemOf(t *testing.T, s *Server, id string) todo.Todo {
 	t.Helper()
-	it, ok := s.todos.get(id)
+	it, ok := s.todos.Get(id)
 	if !ok {
 		t.Fatal("no item")
 	}
@@ -34,7 +35,7 @@ func TestSweepClosesTheItemNamingTheHostsBehind(t *testing.T) {
 		rollout.RelHost{Name: "mac", Status: "down", Version: "v0.5.8"},
 	))
 	got := itemOf(t, s, it.ID)
-	if got.State != TodoDone || got.ClosedBy != "comebye" {
+	if got.State != todo.TodoDone || got.ClosedBy != "comebye" {
 		t.Fatalf("state %s by %q", got.State, got.ClosedBy)
 	}
 	if n := got.Release.RolloutNote; !strings.Contains(n, "behind: wk1 (stopped), mac (offline)") {
@@ -81,7 +82,7 @@ func TestSweepKeepsTheItemOpen(t *testing.T) {
 				c.setup(s)
 			}
 			s.ro.SweepReleasesWith(c.hosts)
-			if got := itemOf(t, s, it.ID); !got.active() {
+			if got := itemOf(t, s, it.ID); !got.Active() {
 				t.Fatalf("closed: %s", got.State)
 			}
 		})
@@ -107,10 +108,10 @@ func TestCatchUpWithNoRolloutJobAfterMoreThanAWeek(t *testing.T) {
 	}
 	// The item closed (all reachable current), and eight days pass.
 	s.ro.SweepReleasesWith(sweepHosts(rollout.RelHost{Name: "a", Status: "ok", Version: "v0.5.9"}, rollout.RelHost{Name: "wk1", Status: "down", Version: "v0.5.8", Stopped: true}))
-	if itemOf(t, s, it.ID).active() {
+	if itemOf(t, s, it.ID).Active() {
 		t.Fatal("the item is still open")
 	}
-	_, _ = s.todos.mutate(it.ID, func(t *Todo) error {
+	_, _ = s.todos.Mutate(it.ID, func(t *todo.Todo) error {
 		rel := *t.Release
 		old := rel.TaggedAt.Add(-8 * 24 * time.Hour)
 		rel.TaggedAt = &old
@@ -259,14 +260,14 @@ func TestFinishWithAHubSkipIsStillNotOk(t *testing.T) {
 // upgrades against it.
 func TestPruneKeepsTheNewestTaggedRelease(t *testing.T) {
 	s, _, _, it, _ := rolloutRouteRig(t, "a")
-	if _, err := s.todos.close(it.ID, TodoDone, "comebye", ""); err != nil {
+	if _, err := s.todos.Close(it.ID, todo.TodoDone, "comebye", ""); err != nil {
 		t.Fatal(err)
 	}
-	s.todos.now = func() time.Time { return time.Now().Add(todoRetention + 24*time.Hour) }
-	s.todos.mu.Lock()
-	s.todos.pruneLocked()
-	s.todos.mu.Unlock()
-	if _, ok := s.todos.get(it.ID); !ok {
+	s.todos.Now = func() time.Time { return time.Now().Add(todo.TodoRetention + 24*time.Hour) }
+	s.todos.Mu.Lock()
+	s.todos.PruneLocked()
+	s.todos.Mu.Unlock()
+	if _, ok := s.todos.Get(it.ID); !ok {
 		t.Fatal("pruned")
 	}
 }

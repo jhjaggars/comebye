@@ -9,6 +9,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // unmarkOf posts the user's unmark (the review's Keep).
@@ -122,7 +123,7 @@ func TestArchiveHonoursKeep(t *testing.T) {
 	}
 	r := newArchiveRig(t, "feat/landed")
 	e = r.add(t, ledger.Entry{Branch: "feat/landed", AgentID: "desk/w9:p1", AgentName: "landed", Status: ledger.Finished, FinishedAt: &fin, FinalReport: "r"})
-	if _, err := r.s.archiveOne(context.Background(), e, nil, AutoCreator, "idle", true); err != nil {
+	if _, err := r.s.archiveOne(context.Background(), e, nil, todo.AutoCreator, "idle", true); err != nil {
 		t.Fatal(err)
 	}
 	git(t, r.repo, "merge", "-q", "--no-edit", "feat/landed")

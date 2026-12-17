@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // answerBody posts a raw answer body as the user.
@@ -45,7 +46,7 @@ func TestRelayChoiceMark(t *testing.T) {
 			r.answerBody(t, it.ID, c.answer)
 			if c.relayed {
 				until(t, "the relay", func() bool { return len(r.relays()) == 1 })
-				until(t, "the item to close", func() bool { return r.state(it.ID).State == TodoDone })
+				until(t, "the item to close", func() bool { return r.state(it.ID).State == todo.TodoDone })
 				pause()
 				if n := r.told(); len(n) != 0 {
 					t.Fatalf("the coordinator was told: %v", n)
@@ -70,7 +71,7 @@ func TestAnswerStoresChoice(t *testing.T) {
 		n++
 		return `{"question":"Which key? (` + strconv.Itoa(n) + `)","options":[{"label":"Mint a key"},{"label":"Reuse the old key"},{"label":"Ask security"}]}`
 	}
-	stored := func(body string) TodoAnswer {
+	stored := func(body string) todo.TodoAnswer {
 		t.Helper()
 		it := r.add(t, opts())
 		r.answerBody(t, it.ID, body)
@@ -189,7 +190,7 @@ func TestShepherdLandsOnlyWhatTheAnswerCovers(t *testing.T) {
 	// The shepherd asks; the user's choice in the app covers P2 too.
 	q := todoOf(t, do(s, "POST", "/api/todos", agentHdrOn(host, pane), `{"question":"Land slice P2?","options":[{"label":"Land it","lands":["P2"],"starts_work":false},{"label":"Hold it","starts_work":false}]}`).Body.Bytes())
 	// An agent's recorded answer is not the user's: it grants nothing.
-	relayed, err := s.todos.answer(q.ID, TodoAnswer{Text: "ok 1", Choice: []int{1}, By: "coordinator", Via: "relay"})
+	relayed, err := s.todos.Answer(q.ID, todo.TodoAnswer{Text: "ok 1", Choice: []int{1}, By: "coordinator", Via: "relay"})
 	if err != nil {
 		t.Fatal(err)
 	}

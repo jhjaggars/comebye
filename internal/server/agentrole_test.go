@@ -480,7 +480,7 @@ func TestHubTreatsForwardedAsAgent(t *testing.T) {
 	if w := do(peer, "POST", "/api/todos", agentHdr("w1:p1"), `{"question":"from kube","kind":"followup"}`); w.Code != http.StatusCreated {
 		t.Fatalf("to-do via peer = %d %s", w.Code, w.Body)
 	}
-	if l := hubSrv.todos.list(""); len(l) != 1 || l[0].Question != "from kube" || l[0].CreatedBy != "kube/w1:p1" {
+	if l := hubSrv.todos.List(""); len(l) != 1 || l[0].Question != "from kube" || l[0].CreatedBy != "kube/w1:p1" {
 		t.Fatalf("hub to-dos = %+v", l)
 	}
 	// Directly at the hub, a forwarded request is held to the agent role.

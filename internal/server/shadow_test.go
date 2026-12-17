@@ -10,6 +10,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/lifecycle"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The differential test of the session decision (shadow.go): random facts go
@@ -172,7 +173,7 @@ func (g gen) holds() holdFacts {
 	case 1:
 		h.Queued = 1
 	case 2:
-		h.Todo = &Todo{ID: "t1"}
+		h.Todo = &todo.Todo{ID: "t1"}
 	}
 	return h
 }

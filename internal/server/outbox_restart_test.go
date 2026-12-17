@@ -11,6 +11,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/outbox"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // A hub can stop at any step of a send: after it wrote that the send is
@@ -198,16 +199,16 @@ func TestTodoNoticeStopAtEveryStepSendsOnce(t *testing.T) {
 
 			s2 := r.hub(t, stopped())
 			for i := 0; i < 3; i++ {
-				s2.todos.mu.Lock()
-				s2.todos.last = time.Time{}
-				s2.todos.mu.Unlock()
+				s2.todos.Mu.Lock()
+				s2.todos.Last = time.Time{}
+				s2.todos.Mu.Unlock()
 				s2.deliverTodoNotices(s2.fleet.Agents())
 				s2.waitBackground()
 			}
 			if n := r.count("the user answered"); n != 1 {
 				t.Fatalf("notices in the transcript = %d (before the restart %d), want 1", n, before)
 			}
-			if g, _ := s2.todos.get(it.ID); g.Notice == nil || g.Notice.State != todoNoticeSent {
+			if g, _ := s2.todos.Get(it.ID); g.Notice == nil || g.Notice.State != todo.TodoNoticeSent {
 				t.Fatalf("notice after restart = %+v", g.Notice)
 			}
 		})
@@ -276,10 +277,10 @@ func TestRelayStopAtEveryStepSendsOnce(t *testing.T) {
 
 			s2 := r.hub(t, stopped())
 			for i := 0; i < 3; i++ {
-				s2.todos.mu.Lock()
-				s2.todos.relayFail = map[string]time.Time{}
-				s2.todos.last = time.Time{}
-				s2.todos.mu.Unlock()
+				s2.todos.Mu.Lock()
+				s2.todos.RelayFail = map[string]time.Time{}
+				s2.todos.Last = time.Time{}
+				s2.todos.Mu.Unlock()
 				s2.deliverTodoNotices(s2.fleet.Agents())
 				s2.waitBackground()
 			}
@@ -289,7 +290,7 @@ func TestRelayStopAtEveryStepSendsOnce(t *testing.T) {
 			if n := r.count("the user answered to-do item"); n != 0 {
 				t.Fatalf("the coordinator was told to relay it by hand (%d notes)", n)
 			}
-			if g, _ := s2.todos.get(it.ID); g.State != TodoDone || g.Relay == nil || g.Relay.State != relayDelivered {
+			if g, _ := s2.todos.Get(it.ID); g.State != todo.TodoDone || g.Relay == nil || g.Relay.State != relayDelivered {
 				t.Fatalf("item after restart = %s %+v", g.State, g.Relay)
 			}
 		})

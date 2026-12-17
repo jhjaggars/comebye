@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The "GPG is locked" item outlives its request: the host renews the request
@@ -18,41 +20,41 @@ func TestGPGUnlockItemIsRenewedInPlace(t *testing.T) {
 	file := func(extra string) (int, string, string) {
 		n++ // the host's own request: a fresh nonce each time
 		code, out := fileApproval(t, s, agentHdr("w2:p1"), fmt.Sprintf(`{"action":"gpg-unlock","subject":"k","request":{"v":1,"n":%d}%s}`, n, extra))
-		todo := ""
+		tid := ""
 		if out.Todo != nil {
-			todo = out.Todo.ID
+			tid = out.Todo.ID
 		}
-		return code, out.Approval.ID, todo
+		return code, out.Approval.ID, tid
 	}
-	_, ap1, todo := file("")
-	if todo == "" || pushes != 1 {
-		t.Fatalf("first: todo %q pushes %d", todo, pushes)
+	_, ap1, tid := file("")
+	if tid == "" || pushes != 1 {
+		t.Fatalf("first: todo %q pushes %d", tid, pushes)
 	}
 	// Many renewals, each before the last runs out: one item, one push.
 	now := time.Now()
 	ids := []string{ap1}
 	for i := 0; i < 20; i++ {
 		now = now.Add(75 * time.Second)
-		s.approvals.mu.Lock()
-		s.approvals.now = func() time.Time { return now }
-		s.approvals.mu.Unlock()
+		s.approvals.Mu.Lock()
+		s.approvals.Now = func() time.Time { return now }
+		s.approvals.Mu.Unlock()
 		code, ap, td := file("")
 		if code != 201 || ap == "" {
 			t.Fatalf("renewal %d = %d", i, code)
 		}
-		if td != todo {
-			t.Fatalf("renewal %d made another item %q (was %q)", i, td, todo)
+		if td != tid {
+			t.Fatalf("renewal %d made another item %q (was %q)", i, td, tid)
 		}
 		ids = append(ids, ap)
 	}
 	if pushes != 1 {
 		t.Fatalf("%d pushes for one item", pushes)
 	}
-	if n := len(s.todos.list("")); n != 1 {
+	if n := len(s.todos.List("")); n != 1 {
 		t.Fatalf("%d active items", n)
 	}
-	it, _ := s.todos.get(todo)
-	if it.State != TodoOpen || it.Approval.ID != ids[len(ids)-1] || it.Approval.State != apPending {
+	it, _ := s.todos.Get(tid)
+	if it.State != todo.TodoOpen || it.Approval.ID != ids[len(ids)-1] || it.Approval.State != todo.ApPending {
 		t.Fatalf("item = %+v / %+v", it, it.Approval)
 	}
 	// The previous request is still answerable (a ceremony begun on it lands);
@@ -63,7 +65,7 @@ func TestGPGUnlockItemIsRenewedInPlace(t *testing.T) {
 	if code, body := assertFor(t, s, h, ids[len(ids)-2], a); code != 200 {
 		t.Fatalf("the previous request = %d %s", code, body)
 	}
-	if it, _ := s.todos.get(todo); it.State != TodoDone {
+	if it, _ := s.todos.Get(tid); it.State != todo.TodoDone {
 		t.Fatalf("after the answer: %+v", it)
 	}
 }
@@ -75,20 +77,20 @@ func TestGPGUnlockItemSurvivesItsRequestExpiring(t *testing.T) {
 	pushes := 0
 	s.approvalPush = func(id, title, body string) { pushes++ }
 	_, out := fileApproval(t, s, agentHdr("w2:p1"), `{"action":"gpg-unlock","subject":"k"}`)
-	todo := out.Todo.ID
-	now := time.Now().Add(approvalTTL + 10*time.Second)
-	s.approvals.mu.Lock()
-	s.approvals.now = func() time.Time { return now }
-	s.approvals.mu.Unlock()
+	tid := out.Todo.ID
+	now := time.Now().Add(todo.ApprovalTTL + 10*time.Second)
+	s.approvals.Mu.Lock()
+	s.approvals.Now = func() time.Time { return now }
+	s.approvals.Mu.Unlock()
 	if code, body := assertFor(t, s, h, out.Approval.ID, a); code != 409 || !strings.Contains(body, "expired") {
 		t.Fatalf("expired = %d %s", code, body)
 	}
-	it, _ := s.todos.get(todo)
-	if it.State != TodoOpen || it.Approval.State != apExpired {
+	it, _ := s.todos.Get(tid)
+	if it.State != todo.TodoOpen || it.Approval.State != todo.ApExpired {
 		t.Fatalf("expired item = %+v / %+v", it, it.Approval)
 	}
 	code, out2 := fileApproval(t, s, agentHdr("w2:p1"), `{"action":"gpg-unlock","subject":"k","request":{"v":1,"n":2}}`)
-	if code != 201 || out2.Todo == nil || out2.Todo.ID != todo || out2.Approval.ID == out.Approval.ID {
+	if code != 201 || out2.Todo == nil || out2.Todo.ID != tid || out2.Approval.ID == out.Approval.ID {
 		t.Fatalf("refile = %d %+v", code, out2)
 	}
 	if pushes != 1 {
@@ -97,7 +99,7 @@ func TestGPGUnlockItemSurvivesItsRequestExpiring(t *testing.T) {
 	if code, body := assertFor(t, s, h, out2.Approval.ID, a); code != 200 {
 		t.Fatalf("answer after the 2 minute mark = %d %s", code, body)
 	}
-	if it, _ := s.todos.get(todo); it.State != TodoDone {
+	if it, _ := s.todos.Get(tid); it.State != todo.TodoDone {
 		t.Fatalf("item = %+v", it)
 	}
 }
@@ -110,7 +112,7 @@ func TestGPGUnlockWithdrawTakesTheRenewalsToo(t *testing.T) {
 	if w := do(s, "POST", "/api/approvals/"+o2.Approval.ID+"/withdraw", agentHdr("w2:p1"), `{}`); w.Code != 200 {
 		t.Fatalf("withdraw = %d %s", w.Code, w.Body)
 	}
-	if it, _ := s.todos.get(o1.Todo.ID); it.State != TodoDropped {
+	if it, _ := s.todos.Get(o1.Todo.ID); it.State != todo.TodoDropped {
 		t.Fatalf("item = %+v", it)
 	}
 	if code, body := assertFor(t, s, h, o1.Approval.ID, a); code != 409 {
@@ -129,7 +131,7 @@ func TestGPGUnlockNotNowSnoozesTheWatcher(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"snoozed":true`) {
 		t.Fatalf("watcher after Not now = %d %s", w.Code, w.Body)
 	}
-	if n := len(s.todos.list("")); n != 0 {
+	if n := len(s.todos.List("")); n != 0 {
 		t.Fatalf("%d items after a snoozed ask", n)
 	}
 	// Every agent request is snoozed, the auto flag or not: leaving the flag

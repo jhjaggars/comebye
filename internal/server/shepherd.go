@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The shepherd (#151): when the user submits a plan's decision set, the hub
@@ -388,7 +389,7 @@ func (s *Server) shepherdPlanOf(agentID string) string {
 
 // landPerm is the permission an answer's chosen options give, nil when
 // none of them is marked "lands".
-func landPerm(todoID string, opts []TodoOption, choice []int, a TodoAnswer) *ledger.LandPerm {
+func landPerm(todoID string, opts []todo.TodoOption, choice []int, a todo.TodoAnswer) *ledger.LandPerm {
 	var lp ledger.LandPerm
 	var labels []string
 	for _, n := range choice {
@@ -412,7 +413,7 @@ func landPerm(todoID string, opts []TodoOption, choice []int, a TodoAnswer) *led
 // grantLanding stores, on the plan, the landing permission the user's
 // answer in the app gave: a chosen option marked "lands", on an item its
 // running shepherd waits on. An agent's recorded answer grants nothing.
-func (s *Server) grantLanding(it Todo) {
+func (s *Server) grantLanding(it todo.Todo) {
 	if it.Answer == nil || it.Answer.Via != "app" || it.Waiting == nil || s.ledger == nil {
 		return
 	}

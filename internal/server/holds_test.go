@@ -10,6 +10,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
@@ -29,9 +30,9 @@ func TestHoldReason(t *testing.T) {
 		{"a background task", ledger.Entry{}, holdFacts{Background: []transcript.BackgroundTask{{Tool: "Bash", Desc: "watch CI"}}}, "held: waiting on a background task (watch CI)"},
 		{"a wakeup", ledger.Entry{}, holdFacts{Background: []transcript.BackgroundTask{{Tool: "Wakeup", Desc: "check again"}}}, "held: waiting on a scheduled wakeup (check again)"},
 		{"an in-session cron", ledger.Entry{}, holdFacts{Cron: true}, "held: an in-session cron"},
-		{"a to-do waiting on it", ledger.Entry{}, holdFacts{Todo: &Todo{ID: "t0123456789", Waiting: &TodoAgent{ID: agent}}}, "held: to-do t0123456789 is waiting on it"},
-		{"a decision set waiting on it", ledger.Entry{}, holdFacts{Todo: &Todo{ID: "t0123456789", Set: &TodoSet{}, Waiting: &TodoAgent{ID: agent}}}, "held: decision set t0123456789 is waiting on it"},
-		{"its own open question", ledger.Entry{}, holdFacts{Todo: &Todo{ID: "t0123456789", CreatedByID: agent}}, "held: to-do t0123456789 is its open question"},
+		{"a to-do waiting on it", ledger.Entry{}, holdFacts{Todo: &todo.Todo{ID: "t0123456789", Waiting: &todo.TodoAgent{ID: agent}}}, "held: to-do t0123456789 is waiting on it"},
+		{"a decision set waiting on it", ledger.Entry{}, holdFacts{Todo: &todo.Todo{ID: "t0123456789", Set: &todo.TodoSet{}, Waiting: &todo.TodoAgent{ID: agent}}}, "held: decision set t0123456789 is waiting on it"},
+		{"its own open question", ledger.Entry{}, holdFacts{Todo: &todo.Todo{ID: "t0123456789", CreatedByID: agent}}, "held: to-do t0123456789 is its open question"},
 		{"a queued prompt", ledger.Entry{}, holdFacts{Queued: 2}, "held: 2 prompts queued for it"},
 		{"kept by the user", ledger.Entry{Kept: &ledger.Kept{By: "the user", At: time.Now()}}, holdFacts{}, "held: kept by the user"},
 	} {
@@ -47,22 +48,22 @@ func TestHoldReason(t *testing.T) {
 // not one the hub filed for it).
 func TestTodoHolds(t *testing.T) {
 	me, other := "desk/w1:p1", "desk/w2:p1"
-	w := &TodoAgent{ID: me}
+	w := &todo.TodoAgent{ID: me}
 	for _, c := range []struct {
 		name string
-		t    Todo
+		t    todo.Todo
 		want bool
 	}{
-		{"open decision waiting on it", Todo{Kind: "decision", State: TodoOpen, Waiting: w}, true},
-		{"open action waiting on it", Todo{Kind: "action", State: TodoOpen, Waiting: w}, true},
-		{"answered, not yet relayed", Todo{Kind: "decision", State: TodoAnswered, Waiting: w}, true},
-		{"a decision set waiting on it", Todo{Kind: "decision", State: TodoOpen, Set: &TodoSet{}, Waiting: w}, true},
-		{"a follow-up waiting on it", Todo{Kind: "followup", State: TodoOpen, Waiting: w}, false},
-		{"closed", Todo{Kind: "decision", State: TodoDone, Waiting: w}, false},
-		{"waiting on another", Todo{Kind: "decision", State: TodoOpen, Waiting: &TodoAgent{ID: other}}, false},
-		{"its own open question", Todo{Kind: "decision", State: TodoOpen, CreatedByID: me}, true},
-		{"one the hub filed for it", Todo{Kind: "decision", State: TodoOpen, CreatedByID: me, Source: SourceBlocked}, false},
-		{"its own, closed", Todo{Kind: "decision", State: TodoDone, CreatedByID: me}, false},
+		{"open decision waiting on it", todo.Todo{Kind: "decision", State: todo.TodoOpen, Waiting: w}, true},
+		{"open action waiting on it", todo.Todo{Kind: "action", State: todo.TodoOpen, Waiting: w}, true},
+		{"answered, not yet relayed", todo.Todo{Kind: "decision", State: todo.TodoAnswered, Waiting: w}, true},
+		{"a decision set waiting on it", todo.Todo{Kind: "decision", State: todo.TodoOpen, Set: &todo.TodoSet{}, Waiting: w}, true},
+		{"a follow-up waiting on it", todo.Todo{Kind: "followup", State: todo.TodoOpen, Waiting: w}, false},
+		{"closed", todo.Todo{Kind: "decision", State: todo.TodoDone, Waiting: w}, false},
+		{"waiting on another", todo.Todo{Kind: "decision", State: todo.TodoOpen, Waiting: &todo.TodoAgent{ID: other}}, false},
+		{"its own open question", todo.Todo{Kind: "decision", State: todo.TodoOpen, CreatedByID: me}, true},
+		{"one the hub filed for it", todo.Todo{Kind: "decision", State: todo.TodoOpen, CreatedByID: me, Source: todo.SourceBlocked}, false},
+		{"its own, closed", todo.Todo{Kind: "decision", State: todo.TodoDone, CreatedByID: me}, false},
 	} {
 		if got := todoHolds(c.t, me); got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
@@ -107,11 +108,11 @@ func TestSweepHoldSet(t *testing.T) {
 		want string
 	}{
 		{"a to-do waiting on it", func(f *sweepFix, id string) func() {
-			it, _, err := f.s.todos.add(Todo{Question: "which way?", Kind: "decision", State: TodoOpen, CreatedBy: "coord", Waiting: &TodoAgent{ID: id, Name: "merged"}})
+			it, _, err := f.s.todos.Add(todo.Todo{Question: "which way?", Kind: "decision", State: todo.TodoOpen, CreatedBy: "coord", Waiting: &todo.TodoAgent{ID: id, Name: "merged"}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			return func() { f.s.todos.close(it.ID, TodoDone, "me", "") }
+			return func() { f.s.todos.Close(it.ID, todo.TodoDone, "me", "") }
 		}, "held: to-do t"},
 		{"a queued prompt", func(f *sweepFix, id string) func() {
 			q, _, err := f.s.pq.add(QueuedPrompt{Agent: id, Name: "merged", Text: "one more thing", From: "user"})
@@ -188,7 +189,7 @@ func TestSweepHoldGoneAgent(t *testing.T) {
 	if why := sweepHold(e, nil, holdFacts{Cron: true, Background: []transcript.BackgroundTask{{Tool: "Bash"}}}, defaultSweepIdle, now); why != "" {
 		t.Fatalf("gone, session holds: %q", why)
 	}
-	if why := sweepHold(e, nil, holdFacts{Todo: &Todo{ID: "t0123456789", Waiting: &TodoAgent{ID: "x"}}}, defaultSweepIdle, now); !strings.Contains(why, "to-do t0123456789") {
+	if why := sweepHold(e, nil, holdFacts{Todo: &todo.Todo{ID: "t0123456789", Waiting: &todo.TodoAgent{ID: "x"}}}, defaultSweepIdle, now); !strings.Contains(why, "to-do t0123456789") {
 		t.Fatalf("gone, to-do: %q", why)
 	}
 }
@@ -199,13 +200,13 @@ func TestArchiveRecheckHeld(t *testing.T) {
 	r := newArchiveRig(t, "feat/landed")
 	fin := time.Now().Add(-8 * day)
 	e := r.add(t, ledger.Entry{Branch: "feat/landed", AgentID: "desk/w9:p1", AgentName: "landed", Status: ledger.Finished, FinishedAt: &fin, FinalReport: "r"})
-	if _, err := r.s.archiveOne(context.Background(), e, nil, AutoCreator, "idle", true); err != nil {
+	if _, err := r.s.archiveOne(context.Background(), e, nil, todo.AutoCreator, "idle", true); err != nil {
 		t.Fatal(err)
 	}
 	git(t, r.repo, "merge", "-q", "--no-edit", "feat/landed")
 	git(t, r.repo, "update-ref", "refs/remotes/origin/main", "main")
 	git(t, r.repo, "update-ref", "refs/remotes/origin/feat/landed", "feat/landed")
-	it, _, err := r.s.todos.add(Todo{Question: "which way?", Kind: "decision", State: TodoOpen, CreatedBy: "coord", Waiting: &TodoAgent{ID: "desk/w9:p1", Name: "landed"}})
+	it, _, err := r.s.todos.Add(todo.Todo{Question: "which way?", Kind: "decision", State: todo.TodoOpen, CreatedBy: "coord", Waiting: &todo.TodoAgent{ID: "desk/w9:p1", Name: "landed"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +216,7 @@ func TestArchiveRecheckHeld(t *testing.T) {
 		t.Fatalf("held, it left the archive: %s %+v", g.Status, g.Mark)
 	}
 	// The to-do is closed: the next proof marks it, as before.
-	r.s.todos.close(it.ID, TodoDone, "me", "")
+	r.s.todos.Close(it.ID, todo.TodoDone, "me", "")
 	r.s.ledger.UpdateArchive(e.ID, func(a *ledger.Archival) { a.CheckedAt = nil })
 	r.s.archiveRecheckAll(context.Background(), time.Now())
 	r.s.asking.Wait()
@@ -227,7 +228,7 @@ func TestArchiveRecheckHeld(t *testing.T) {
 // The auto clean-up does not mark a landed entry a to-do waits on.
 func TestAutoCleanupHeld(t *testing.T) {
 	s, _, e := landedGreen(t)
-	if _, _, err := s.todos.add(Todo{Question: "ship it?", Kind: "decision", State: TodoOpen, CreatedBy: "coord", Waiting: &TodoAgent{ID: e.AgentID}}); err != nil {
+	if _, _, err := s.todos.Add(todo.Todo{Question: "ship it?", Kind: "decision", State: todo.TodoOpen, CreatedBy: "coord", Waiting: &todo.TodoAgent{ID: e.AgentID}}); err != nil {
 		t.Fatal(err)
 	}
 	s.autoCleanOne(e)
@@ -267,12 +268,12 @@ var parkHoldRows = []struct {
 		s.waitBackground()
 	}, "held: an in-session cron"},
 	{"a to-do waiting on it", func(t *testing.T, s *Server, a *herdr.AgentInfo) {
-		if _, _, err := s.todos.add(Todo{Question: "which way?", Kind: "decision", State: TodoOpen, CreatedBy: "coord", Waiting: &TodoAgent{ID: a.ID, Name: a.Name}}); err != nil {
+		if _, _, err := s.todos.Add(todo.Todo{Question: "which way?", Kind: "decision", State: todo.TodoOpen, CreatedBy: "coord", Waiting: &todo.TodoAgent{ID: a.ID, Name: a.Name}}); err != nil {
 			t.Fatal(err)
 		}
 	}, "held: to-do t"},
 	{"its own open question", func(t *testing.T, s *Server, a *herdr.AgentInfo) {
-		if _, _, err := s.todos.add(Todo{Question: "Which one?", Kind: "decision", CreatedBy: a.Name, CreatedByID: a.ID, Source: "agent"}); err != nil {
+		if _, _, err := s.todos.Add(todo.Todo{Question: "Which one?", Kind: "decision", CreatedBy: a.Name, CreatedByID: a.ID, Source: "agent"}); err != nil {
 			t.Fatal(err)
 		}
 	}, "is its open question"},

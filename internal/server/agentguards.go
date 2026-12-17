@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Guards on what one agent can make another agent read. An agent runs as
@@ -110,7 +111,7 @@ var approvalSubjectDefault = map[string]string{
 // the agent's own text only when it is exactly the validated shape, else the
 // server's wording for the action. The card's words are the server's.
 func serverSubject(action, given string) string {
-	given = oneLine(given, maxApprovalSubject)
+	given = oneLine(given, todo.MaxApprovalSubject)
 	if re := approvalSubjectRE[action]; re != nil && re.MatchString(given) {
 		return given
 	}

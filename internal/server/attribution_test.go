@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The rule under test: an answer is passed on as the user's only when the
@@ -22,7 +23,7 @@ func TestAVerdictACoordinatorRecordsReachesThePublisherAsTheCoordinators(t *test
 	if w.Code != 200 || got.Review == nil || !got.Review.Verdict.Agent {
 		t.Fatalf("verdict = %d %s", w.Code, w.Body)
 	}
-	fix, _ := s.todos.get(got.Review.FixID)
+	fix, _ := s.todos.Get(got.Review.FixID)
 	if strings.Contains(fix.Context, "The note is the user's own words") || !strings.Contains(fix.Context, "an agent, not the user") {
 		t.Fatalf("the Fix calls the note the user's:\n%s", fix.Context)
 	}
@@ -85,8 +86,8 @@ func TestEarlyChoicesACoordinatorMakesAreNotRelayedAsTheUsers(t *testing.T) {
 		t.Fatalf("submit = %d %s", w.Code, w.Body)
 	}
 	g := r.state(it.ID)
-	if !g.Set.Result.Decisions["D1"].Agent || g.Set.Result.Decisions["D3"].Agent || !strings.Contains(g.Answer.Text, "One bucket (suggested)"+byAgentMark) ||
-		strings.Contains(g.Answer.Text, "Dual-write (suggested)"+byAgentMark) {
+	if !g.Set.Result.Decisions["D1"].Agent || g.Set.Result.Decisions["D3"].Agent || !strings.Contains(g.Answer.Text, "One bucket (suggested)"+todo.ByAgentMark) ||
+		strings.Contains(g.Answer.Text, "Dual-write (suggested)"+todo.ByAgentMark) {
 		t.Fatalf("result = %+v\n%s", g.Set.Result, g.Answer.Text)
 	}
 	if why := r.s.relayGate(g); why == "" {

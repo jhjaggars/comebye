@@ -10,6 +10,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 type sugRig struct {
@@ -62,7 +63,7 @@ func TestParkSuggestGuards(t *testing.T) {
 	coord := r.idleFor("w1:p1", "coordinator", 30*time.Hour)
 	r.s.recordRole(coord.ID, "coordinator", RoleCoordinator, "test")
 	asker := r.idleFor("w6:p1", "asker", 30*time.Hour)
-	if _, _, err := r.s.todos.add(Todo{Question: "Which one?", Kind: "decision", CreatedBy: "asker", CreatedByID: asker.ID, Source: "agent"}); err != nil {
+	if _, _, err := r.s.todos.Add(todo.Todo{Question: "Which one?", Kind: "decision", CreatedBy: "asker", CreatedByID: asker.ID, Source: "agent"}); err != nil {
 		t.Fatal(err)
 	}
 	dirty := r.idleFor("w7:p1", "dirty", 30*time.Hour)

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jhjaggars/comebye/internal/goose"
 	"log"
 	"net/http"
 	"os"
@@ -14,6 +13,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/jhjaggars/comebye/internal/goose"
+	"github.com/jhjaggars/comebye/internal/todo"
 
 	"github.com/jhjaggars/comebye/internal/buildout"
 	"github.com/jhjaggars/comebye/internal/herdr"
@@ -290,7 +292,7 @@ func (s *Server) recordForRemoval(ctx context.Context, agent *herdr.AgentInfo, l
 	rec := park.Record{
 		ID: park.NewID(), Name: agent.Name, Kind: agent.Agent, Host: s.fleet.LocalName(),
 		SessionKind: sk, Session: sv, CWD: c.Path, Worktree: c.Path, Branch: c.Branch, Repo: c.Repo,
-		LaunchArgs: launch.Args, PaneID: agent.PaneID, Why: why, By: AutoCreator, LastStatus: string(agent.Status),
+		LaunchArgs: launch.Args, PaneID: agent.PaneID, Why: why, By: todo.AutoCreator, LastStatus: string(agent.Status),
 		ParkedAt: time.Now().UTC(),
 	}
 	if def := defaultBranch(ctx, c.Repo); def != "" {

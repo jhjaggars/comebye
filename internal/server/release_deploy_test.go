@@ -11,6 +11,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/release"
 	"github.com/jhjaggars/comebye/internal/rollout"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // deployScript writes a program that records how it was called, and returns
@@ -143,10 +144,10 @@ func TestDeployDryRunRunsNothing(t *testing.T) {
 	tok := token(t, s, it.ID)
 	approve(s, it.ID, tok, "v0.5.9", relSHA) // a dry run tags nothing: the item goes back to pending
 	waitUntil(t, "dry run settled", func() bool {
-		cur, _ := s.todos.get(it.ID)
+		cur, _ := s.todos.Get(it.ID)
 		return len(tool.tagged()) == 1 && cur.Release.State == rollout.RelPending && cur.Release.DryRun != ""
 	})
-	s.todos.mutate(it.ID, func(td *Todo) error { r := *td.Release; r.State = rollout.RelTagged; td.Release = &r; return nil })
+	s.todos.Mutate(it.ID, func(td *todo.Todo) error { r := *td.Release; r.State = rollout.RelTagged; td.Release = &r; return nil })
 	if code, body := doDeploy(s, it.ID, tok, "v0.5.9", relSHA); code != 202 {
 		t.Fatalf("deploy = %d %s", code, body)
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Answering a hub-blocked to-do from the To do panel.
@@ -39,8 +40,8 @@ func (s *Server) blockedAgent(id string) (herdr.AgentInfo, bool) {
 // ordinary path (any other kind of item, or one already closed).
 func (s *Server) answerBlockedTodo(w http.ResponseWriter, r *http.Request, text string) bool {
 	id := r.PathValue("id")
-	it, ok := s.todos.get(id)
-	if !ok || it.Source != SourceBlocked || it.Dialog == nil || !it.active() || it.Waiting == nil {
+	it, ok := s.todos.Get(id)
+	if !ok || it.Source != todo.SourceBlocked || it.Dialog == nil || !it.Active() || it.Waiting == nil {
 		return false
 	}
 	m := okOne.FindStringSubmatch(text)
@@ -66,11 +67,11 @@ func (s *Server) answerBlockedTodo(w http.ResponseWriter, r *http.Request, text 
 	if status == http.StatusOK {
 		// Answered. Record it without a notice: the dialog's own agent
 		// needs no relay, and the user is the one who did it.
-		if _, err := s.todos.answer(id, TodoAnswer{Text: text, By: by, Via: "dialog"}); err != nil {
+		if _, err := s.todos.Answer(id, todo.TodoAnswer{Text: text, By: by, Via: "dialog"}); err != nil {
 			todoErr(w, err)
 			return true
 		}
-		out, err := s.todos.close(id, TodoDone, by, "")
+		out, err := s.todos.Close(id, todo.TodoDone, by, "")
 		if err != nil {
 			todoErr(w, err)
 			return true
@@ -100,7 +101,7 @@ func (s *Server) answerBlockedTodo(w http.ResponseWriter, r *http.Request, text 
 
 // dropBlocked closes the item as no longer applying.
 func (s *Server) dropBlocked(id, reason string) {
-	_, _ = s.todos.close(id, TodoDropped, AutoCreator, reason)
+	_, _ = s.todos.Close(id, todo.TodoDropped, todo.AutoCreator, reason)
 }
 
 // sendDialogAnswer answers the agent's dialog on whichever host owns it,

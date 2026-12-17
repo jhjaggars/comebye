@@ -11,6 +11,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/passkey/passkeytest"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // pushFix is a hub gating push, with the worker "home" (desk/w2:p1) on a
@@ -39,7 +40,7 @@ func newPushFix(t *testing.T) *pushFix {
 
 type pushAnswer struct {
 	gateResp
-	Push *TodoPush `json:"push"`
+	Push *todo.TodoPush `json:"push"`
 }
 
 // ask is the worker's `comebye push request` call (with approval id, the retry).
@@ -137,8 +138,8 @@ func TestPushNewBranch(t *testing.T) {
 	if e.LastPush == nil || e.LastPush.Outcome != pushOutPushed || e.LastPush.Approval != out.Approval.ID || e.LastPush.Tip != tip {
 		t.Fatalf("entry's last push = %+v", e.LastPush)
 	}
-	item, found := f.s.todos.get(it.ID)
-	if !found || item.State != TodoDone || item.Push == nil || item.Push.Result == nil || item.Push.Result.Outcome != pushOutPushed ||
+	item, found := f.s.todos.Get(it.ID)
+	if !found || item.State != todo.TodoDone || item.Push == nil || item.Push.Result == nil || item.Push.Result.Outcome != pushOutPushed ||
 		item.Push.StartedAt == nil || item.Push.StartedAt.After(item.Push.Result.At) ||
 		!strings.Contains(item.Context, "Result: Pushed "+short(tip)+" to w on origin.") {
 		t.Fatalf("item after = %+v", item)
@@ -193,7 +194,7 @@ func TestPushMovedRemoteRejectedNotRetried(t *testing.T) {
 	if n := gitPushRuns.Load() - runs; n != 1 {
 		t.Fatalf("%d pushes ran, want exactly 1 (no retry)", n)
 	}
-	item, _ := f.s.todos.get(ap.Todo.ID)
+	item, _ := f.s.todos.Get(ap.Todo.ID)
 	if !strings.Contains(item.Context, "the remote has moved. Nothing was forced or retried") {
 		t.Fatalf("item = %q", item.Context)
 	}
@@ -221,7 +222,7 @@ func TestPushChangedURLRefused(t *testing.T) {
 		t.Fatal("a push ran")
 	}
 	// The item and the entry say that nothing ran, and why.
-	item, _ := f.s.todos.get(ap.Todo.ID)
+	item, _ := f.s.todos.Get(ap.Todo.ID)
 	if item.Push == nil || item.Push.Result == nil || item.Push.Result.Outcome != pushOutRefused || item.Push.URL != f.r.origin || item.Push.StartedAt != nil ||
 		!strings.Contains(item.Context, "Result: Nothing ran") || !strings.Contains(item.Context, "is now "+elsewhere) {
 		t.Fatalf("item = %+v", item)
@@ -233,7 +234,7 @@ func TestPushChangedURLRefused(t *testing.T) {
 	if code, _, _ := f.ask(t, ap.Approval.ID); code != 403 {
 		t.Fatalf("again = %d", code)
 	}
-	if item, _ := f.s.todos.get(ap.Todo.ID); strings.Count(item.Context, "Result:") != 1 {
+	if item, _ := f.s.todos.Get(ap.Todo.ID); strings.Count(item.Context, "Result:") != 1 {
 		t.Fatalf("context = %q", item.Context)
 	}
 

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
@@ -140,7 +141,7 @@ func TestScratchOnlyAnswerIsCleanedUpAndRemoved(t *testing.T) {
 func TestMixedAnswerGetsAGoAheadForTheScratchOnly(t *testing.T) {
 	s, fh, _ := coordServer(t)
 	stubProbes(t, nil, nil, []string{"dev"}) // the kept cluster is up
-	open, _, _ := s.todos.add(Todo{Question: "which key?", Kind: "decision", State: TodoOpen, CreatedBy: "w"})
+	open, _, _ := s.todos.Add(todo.Todo{Question: "which key?", Kind: "decision", State: todo.TodoOpen, CreatedBy: "w"})
 	tmp := scratchFile(t)
 	kept := "- resource k3d-cluster dev mine, the user asked to keep it\n- decision " + open.ID + " waiting on the user\n- cleanup close my PR"
 	scriptedSession(s, fh, func(p string) string {

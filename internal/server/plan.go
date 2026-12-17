@@ -89,7 +89,7 @@ func (s *Server) planPhase(p ledger.Plan) string {
 	}
 	var anySet, open, submitted bool
 	if s.todos != nil {
-		anySet, open, submitted = s.todos.planSets(p.ID)
+		anySet, open, submitted = s.todos.PlanSets(p.ID)
 	}
 	switch {
 	case submitted:
@@ -107,7 +107,7 @@ func (s *Server) planPhase(p ledger.Plan) string {
 func (s *Server) planBuilding(p ledger.Plan) bool {
 	var anySet, submitted bool
 	if s.todos != nil {
-		anySet, _, submitted = s.todos.planSets(p.ID)
+		anySet, _, submitted = s.todos.PlanSets(p.ID)
 	}
 	return submitted || (!anySet && p.Size > 0)
 }

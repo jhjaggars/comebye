@@ -14,6 +14,7 @@ import (
 var extractedPackages = []string{
 	"internal/rollout",
 	"internal/provhub",
+	"internal/todo",
 	"internal/pages",
 }
 

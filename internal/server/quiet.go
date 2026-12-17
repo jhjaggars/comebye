@@ -12,6 +12,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The quiet mark: a worker herdr calls "working" that has written nothing to
@@ -195,7 +196,7 @@ func (s *Server) quietStep(ctx context.Context, agents []herdr.AgentInfo, now ti
 func (s *Server) quietFile(a herdr.AgentInfo, e ledger.Entry, since, now time.Time, note string) {
 	id := state.AgentKey(&a)
 	key := quietKey(id, since)
-	if !s.todos.wantsAuto(key, id) {
+	if !s.todos.WantsAuto(key, id) {
 		return // filed already, or somebody has an item about this agent
 	}
 	name := autoName(a)
@@ -209,21 +210,21 @@ func (s *Server) quietFile(a herdr.AgentInfo, e ledger.Entry, since, now time.Ti
 	if e.Branch != "" {
 		fmt.Fprintf(&b, "\n\nHandoff %s on `%s`.", e.ID, mdSafe(e.Branch))
 	}
-	it := Todo{
-		Question:  oneLine("Is "+name+" stuck? It has been quiet for "+roundMinutes(now.Sub(since)), todoMaxQuestion),
-		Context:   block(b.String(), todoMaxContext),
+	it := todo.Todo{
+		Question:  oneLine("Is "+name+" stuck? It has been quiet for "+roundMinutes(now.Sub(since)), todo.TodoMaxQuestion),
+		Context:   block(b.String(), todo.TodoMaxContext),
 		Kind:      "action",
-		Links:     []TodoLink{{Label: "Open " + oneLine(name, 60), URL: s.autoAgentLink(a)}},
-		Waiting:   &TodoAgent{ID: id, Name: a.Name, Instance: s.hostInstance(a.Host)},
-		CreatedBy: AutoCreator,
+		Links:     []todo.TodoLink{{Label: "Open " + oneLine(name, 60), URL: s.autoAgentLink(a)}},
+		Waiting:   &todo.TodoAgent{ID: id, Name: a.Name, Instance: s.hostInstance(a.Host)},
+		CreatedBy: todo.AutoCreator,
 		Source:    SourceQuiet,
 		AutoKey:   key,
 	}
-	out, err := s.todos.addAuto(it)
+	out, err := s.todos.AddAuto(it)
 	switch {
 	case err == nil:
 		log.Printf("quiet: %s for %s (no write since %s)", out.ID, id, since.Format(time.RFC3339))
-	case errors.Is(err, errAutoCap), errors.Is(err, errAutoHuman), errors.Is(err, errAutoDup), errors.Is(err, errTodoFull):
+	case errors.Is(err, todo.ErrAutoCap), errors.Is(err, todo.ErrAutoHuman), errors.Is(err, todo.ErrAutoDup), errors.Is(err, todo.ErrTodoFull):
 	default:
 		log.Printf("quiet: %s: %v", id, err)
 	}
@@ -232,8 +233,8 @@ func (s *Server) quietFile(a herdr.AgentInfo, e ledger.Entry, since, now time.Ti
 // quietClose closes the open quiet items whose worker is no longer quiet.
 func (s *Server) quietClose(byID map[string]herdr.AgentInfo) {
 	q := s.quiet
-	for _, it := range s.todos.list("") {
-		if it.State != TodoOpen || it.Source != SourceQuiet || it.Waiting == nil {
+	for _, it := range s.todos.List("") {
+		if it.State != todo.TodoOpen || it.Source != SourceQuiet || it.Waiting == nil {
 			continue
 		}
 		reason := ""
@@ -256,7 +257,7 @@ func (s *Server) quietClose(byID map[string]herdr.AgentInfo) {
 			}
 		}
 		if reason != "" {
-			if _, err := s.todos.close(it.ID, TodoDropped, AutoCreator, reason); err != nil && !errors.Is(err, errTodoClosed) {
+			if _, err := s.todos.Close(it.ID, todo.TodoDropped, todo.AutoCreator, reason); err != nil && !errors.Is(err, todo.ErrTodoClosed) {
 				log.Printf("quiet: close %s: %v", it.ID, err)
 			}
 		}

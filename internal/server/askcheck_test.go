@@ -11,6 +11,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // stubProbes stands in for gh, the process table and k3d.
@@ -59,11 +60,11 @@ func TestRecheckResolutionPerType(t *testing.T) {
 		346: {State: "unknown", Detail: "gh: not logged in"},
 	}, map[int]bool{100: true, 200: false}, []string{"dev"})
 
-	done, _, _ := s.todos.add(Todo{Question: "q", Kind: "decision", State: TodoOpen, CreatedBy: "w"})
-	if _, err := s.todos.close(done.ID, TodoDone, "me", ""); err != nil {
+	done, _, _ := s.todos.Add(todo.Todo{Question: "q", Kind: "decision", State: todo.TodoOpen, CreatedBy: "w"})
+	if _, err := s.todos.Close(done.ID, todo.TodoDone, "me", ""); err != nil {
 		t.Fatal(err)
 	}
-	open, _, _ := s.todos.add(Todo{Question: "q2", Kind: "decision", State: TodoOpen, CreatedBy: "w"})
+	open, _, _ := s.todos.Add(todo.Todo{Question: "q2", Kind: "decision", State: todo.TodoOpen, CreatedBy: "w"})
 
 	it := &removal{ID: "desk/w2:p1", Host: "desk", Worktree: "/wt", Branch: "feat/x", Base: "main"}
 	check := func(item ledger.AskItem, state, now string) *time.Time {
@@ -187,8 +188,8 @@ func TestReviewTurnsAResolvedUnsafeIntoANote(t *testing.T) {
 	s, _, _ := coordServer(t)
 	s.probeTTL = 0
 	stubProbes(t, map[int]*probeResult{343: {State: "merged", At: agoT(5 * time.Hour)}, 344: {State: "open"}}, nil, nil)
-	td, _, _ := s.todos.add(Todo{Question: "q", Kind: "decision", State: TodoOpen, CreatedBy: "w"})
-	if _, err := s.todos.close(td.ID, TodoDone, "me", ""); err != nil {
+	td, _, _ := s.todos.Add(todo.Todo{Question: "q", Kind: "decision", State: todo.TodoOpen, CreatedBy: "w"})
+	if _, err := s.todos.Close(td.ID, todo.TodoDone, "me", ""); err != nil {
 		t.Fatal(err)
 	}
 

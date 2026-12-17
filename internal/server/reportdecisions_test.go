@@ -11,6 +11,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/pages"
 	"github.com/jhjaggars/comebye/internal/report/reporttest"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The shared table (internal/report/reporttest), read by the hub: one
@@ -18,7 +19,7 @@ import (
 func TestHubSharedTable(t *testing.T) {
 	e := ledger.Entry{ID: "h1", AgentID: "desk/w9:p1", AgentName: "w", Branch: "b"}
 	for _, c := range reporttest.Cases {
-		items := reportItemsSkip(e, c.Text, &TodoAgent{ID: e.AgentID}, nil, nil)
+		items := reportItemsSkip(e, c.Text, &todo.TodoAgent{ID: e.AgentID}, nil, nil)
 		switch {
 		case c.N == 0 || c.Filed > 0:
 			if len(items) != 0 {
@@ -56,7 +57,7 @@ func report(t *testing.T, s *Server, text string) int {
 	return do(s, "POST", "/api/report", agentHdr("w9:p1"), string(b)).Code
 }
 
-func activeItems(s *Server) []Todo { return s.todos.list("all") }
+func activeItems(s *Server) []todo.Todo { return s.todos.List("all") }
 
 func TestReportFilesDecisions(t *testing.T) {
 	s, e := decisionsServer(t)
@@ -72,7 +73,7 @@ func TestReportFilesDecisions(t *testing.T) {
 		t.Fatalf("items = %+v", items)
 	}
 	it := items[0]
-	if it.Source != SourceReport || it.CreatedBy != AutoCreator || it.Kind != "decision" ||
+	if it.Source != todo.SourceReport || it.CreatedBy != todo.AutoCreator || it.Kind != "decision" ||
 		it.Waiting == nil || it.Waiting.ID != "desk/w9:p1" || len(it.Links) != 2 || it.Links[0].Handoff != e.ID || it.Links[0].Label != "Full report" ||
 		!strings.Contains(it.Context, "What the report says it did:** x") || !strings.Contains(it.Context, "D2 Delete the old branch?**: answered in words") {
 		t.Fatalf("item = %+v", it)
@@ -94,7 +95,7 @@ func TestReportFilesDecisions(t *testing.T) {
 		t.Fatalf("after change: %+v", items)
 	}
 	// Asked already stays deduped after the user closed the set.
-	if _, err := s.todos.close(it.ID, TodoDropped, "me", "moot"); err != nil {
+	if _, err := s.todos.Close(it.ID, todo.TodoDropped, "me", "moot"); err != nil {
 		t.Fatal(err)
 	}
 	report(t, s, text)
@@ -119,21 +120,21 @@ func TestReportDecisionNamingAnItem(t *testing.T) {
 	s, e = decisionsServer(t)
 	b, _ := json.Marshal(map[string]any{"question": "Keep the CSV format?", "kind": "decision", "links": []map[string]string{{"handoff": e.ID}}})
 	rec := do(s, "POST", "/api/todos", agentHdr("w9:p1"), string(b))
-	var got struct{ Todo Todo }
+	var got struct{ Todo todo.Todo }
 	if json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.Todo.ID == "" {
 		t.Fatalf("add = %d %s", rec.Code, rec.Body)
 	}
 	own := got.Todo
 	report(t, s, "## Summary\nx\n## Decisions for the user\n- Keep the CSV format? (asked in "+own.ID+")\n")
 	items = activeItems(s)
-	if len(items) != 1 || items[0].ID != own.ID || !items[0].active() {
+	if len(items) != 1 || items[0].ID != own.ID || !items[0].Active() {
 		t.Fatalf("own item: %+v", items)
 	}
 
 	// Someone else's item (here: one for a coordinator) is not the worker's
 	// own question: the decision about it is filed.
 	s, _ = decisionsServer(t)
-	other, _, err := s.todos.add(Todo{Question: "Release this?", Kind: "decision", Source: SourceAgent, CreatedByID: "desk/w9:p1", Waiting: &TodoAgent{ID: "desk/w1:p1"}})
+	other, _, err := s.todos.Add(todo.Todo{Question: "Release this?", Kind: "decision", Source: todo.SourceAgent, CreatedByID: "desk/w9:p1", Waiting: &todo.TodoAgent{ID: "desk/w1:p1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,13 +160,13 @@ func TestReportDecisionsCapAndFallback(t *testing.T) {
 	s, _ := decisionsServer(t)
 	var sb strings.Builder
 	sb.WriteString("## Decisions for the user\n")
-	for i := 0; i < setMaxDecisions+3; i++ {
+	for i := 0; i < todo.SetMaxDecisions+3; i++ {
 		sb.WriteString("- Question number " + strconv.Itoa(i+1) + "?\n")
 	}
 	report(t, s, sb.String())
 	items := activeItems(s)
-	if len(items) != 1 || items[0].Set == nil || len(items[0].Set.Decisions) != setMaxDecisions {
-		t.Fatalf("want one set of %d: %+v", setMaxDecisions, items)
+	if len(items) != 1 || items[0].Set == nil || len(items[0].Set.Decisions) != todo.SetMaxDecisions {
+		t.Fatalf("want one set of %d: %+v", todo.SetMaxDecisions, items)
 	}
 	if !strings.Contains(items[0].Context, "3 more decisions") {
 		t.Fatalf("overflow not mentioned: %q", items[0].Context)
@@ -211,8 +212,8 @@ func TestReportAfterLandedOrMarkedRoute(t *testing.T) {
 			t.Fatalf("%s: report = %d", st, c)
 		}
 		g, _ := s.ledger.Get(e.ID)
-		if g.Status != ledger.Finished || !strings.Contains(g.FinalReport, "again") || len(s.todos.list("")) != 1 {
-			t.Fatalf("%s: entry %+v, items %d", st, g, len(s.todos.list("")))
+		if g.Status != ledger.Finished || !strings.Contains(g.FinalReport, "again") || len(s.todos.List("")) != 1 {
+			t.Fatalf("%s: entry %+v, items %d", st, g, len(s.todos.List("")))
 		}
 	}
 }
@@ -248,7 +249,7 @@ func TestReportFilesNumberedDecisions(t *testing.T) {
 		t.Fatalf("want one set of 3: %+v", items)
 	}
 	it := items[0]
-	if it.Source != SourceReport || it.Waiting == nil || len(it.Links) != 2 || !strings.Contains(it.Question, "3 decisions") {
+	if it.Source != todo.SourceReport || it.Waiting == nil || len(it.Links) != 2 || !strings.Contains(it.Question, "3 decisions") {
 		t.Fatalf("set item = %+v", it)
 	}
 	d := it.Set.Decisions[0]
@@ -260,9 +261,9 @@ func TestReportFilesNumberedDecisions(t *testing.T) {
 	}
 	// Re-sent, it is not filed again, even after the first is closed.
 	report(t, s, hubK8sSection)
-	s.todos.close(it.ID, TodoDropped, "me", "moot")
+	s.todos.Close(it.ID, todo.TodoDropped, "me", "moot")
 	report(t, s, hubK8sSection)
-	if n := len(s.todos.list("all")); n != 1 {
+	if n := len(s.todos.List("all")); n != 1 {
 		t.Fatalf("re-sent report filed %d items", n)
 	}
 }
@@ -381,22 +382,22 @@ func TestReportAbsorbsSelfFiledItems(t *testing.T) {
 		t.Fatalf("add = %d", c)
 	}
 	// A question for someone else is not absorbed.
-	if _, _, err := s.todos.add(Todo{Question: "Release this?", Kind: "decision", Source: SourceAgent, CreatedByID: "desk/w9:p1", Waiting: &TodoAgent{ID: "desk/w1:p1"}}); err != nil {
+	if _, _, err := s.todos.Add(todo.Todo{Question: "Release this?", Kind: "decision", Source: todo.SourceAgent, CreatedByID: "desk/w9:p1", Waiting: &todo.TodoAgent{ID: "desk/w1:p1"}}); err != nil {
 		t.Fatal(err)
 	}
 	report(t, s, "## Decisions for the user\n1. Keep the CSV format?\n   1. yes\n   2. no\n2. Which compression?\n   1. gzip\n   2. zstd\n")
-	var open, dropped []Todo
+	var open, dropped []todo.Todo
 	for _, it := range activeItems(s) {
-		if it.active() {
+		if it.Active() {
 			open = append(open, it)
-		} else if it.State == TodoDropped {
+		} else if it.State == todo.TodoDropped {
 			dropped = append(dropped, it)
 		}
 	}
 	if len(open) != 2 || len(dropped) != 1 {
 		t.Fatalf("open=%d dropped=%d: %+v", len(open), len(dropped), activeItems(s))
 	}
-	var set Todo
+	var set todo.Todo
 	for _, it := range open {
 		if it.Set != nil {
 			set = it
@@ -420,7 +421,7 @@ func TestReportAbsorbsHandoffLinkedItem(t *testing.T) {
 	report(t, s, "## Decisions for the user\n- Ship it?\n")
 	n := 0
 	for _, it := range activeItems(s) {
-		if it.active() {
+		if it.Active() {
 			n++
 		}
 	}
@@ -435,7 +436,7 @@ func TestReportNoneKeepsSelfFiledItems(t *testing.T) {
 	b, _ := json.Marshal(map[string]any{"question": "Keep CSV?", "kind": "decision"})
 	do(s, "POST", "/api/todos", agentHdr("w9:p1"), string(b))
 	report(t, s, "## Decisions for the user\nNone.\n")
-	if it := activeItems(s)[0]; !it.active() {
+	if it := activeItems(s)[0]; !it.Active() {
 		t.Fatalf("dropped on None: %+v", it)
 	}
 }
@@ -451,7 +452,7 @@ func TestLaterReportDoesNotRefileAskedQuestions(t *testing.T) {
 	if len(items) != 1 || items[0].Set == nil {
 		t.Fatalf("items = %+v", items)
 	}
-	if _, err := s.todos.close(items[0].ID, TodoDropped, "user", "answered elsewhere"); err != nil {
+	if _, err := s.todos.Close(items[0].ID, todo.TodoDropped, "user", "answered elsewhere"); err != nil {
 		t.Fatal(err)
 	}
 	report(t, s, first+"3. Ship Friday?\n   1. yes\n   2. no\n")
@@ -523,7 +524,7 @@ func TestReportFiledItemIsLinkedNotRefiled(t *testing.T) {
 	if w.Code != http.StatusCreated {
 		t.Fatalf("add = %d %s", w.Code, w.Body)
 	}
-	var resp struct{ Todo Todo }
+	var resp struct{ Todo todo.Todo }
 	json.Unmarshal(w.Body.Bytes(), &resp)
 	own := resp.Todo
 	if own.ID == "" {
@@ -532,13 +533,13 @@ func TestReportFiledItemIsLinkedNotRefiled(t *testing.T) {
 	text := strings.ReplaceAll(filedSection, "td4619aa56e", own.ID)
 	report(t, s, text)
 	items := activeItems(s)
-	if len(items) != 1 || items[0].ID != own.ID || !items[0].active() || !linksHandoff(items[0], e.ID) {
+	if len(items) != 1 || items[0].ID != own.ID || !items[0].Active() || !todo.LinksHandoff(items[0], e.ID) {
 		t.Fatalf("items = %+v", items)
 	}
 	// Re-sent, the links are not added twice.
 	n := len(items[0].Links)
 	report(t, s, text+"\n")
-	if got, _ := s.todos.get(own.ID); len(got.Links) != n {
+	if got, _ := s.todos.Get(own.ID); len(got.Links) != n {
 		t.Fatalf("links %d then %d", n, len(got.Links))
 	}
 	e.FinalReport, e.Status = text, ledger.Finished

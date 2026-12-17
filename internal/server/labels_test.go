@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The rule table (labels.go), every row, under both rules.
@@ -376,7 +378,7 @@ func TestLabelsPropose(t *testing.T) {
 	if it := find(dry.Items, "project", "home-proj"); it == nil || it.Side != SideWork {
 		t.Fatalf("project home-proj: %+v", dry.Items)
 	}
-	if s.todos.list("") != nil && len(s.todos.list("")) != 0 {
+	if s.todos.List("") != nil && len(s.todos.List("")) != 0 {
 		t.Fatal("a dry run filed a to-do")
 	}
 	if w := do(s, "POST", "/api/labels/propose", agentHdr("w1:p1"), `{"work":["planet:x"]}`); w.Code != http.StatusBadRequest {
@@ -385,7 +387,7 @@ func TestLabelsPropose(t *testing.T) {
 	// Filed for real: one to-do, nothing enforced.
 	w = do(s, "POST", "/api/labels/propose", agentHdr("w1:p1"), `{"personal":["host:desk","model:claude@desk"]}`)
 	var res struct {
-		Todo Todo `json:"todo"`
+		Todo todo.Todo `json:"todo"`
 	}
 	if json.Unmarshal(w.Body.Bytes(), &res); w.Code != 200 || res.Todo.ID == "" || !strings.Contains(res.Todo.Context, "| host | `desk` | personal |") {
 		t.Fatalf("propose = %d %s", w.Code, w.Body)
@@ -412,7 +414,7 @@ func TestLabelsPropose(t *testing.T) {
 	if l == nil || l.Hosts["desk"] != SidePersonal || l.Models["claude@desk"] != SidePersonal || l.Projects["home-proj"] != SidePersonal || l.Projects["other-proj"] != SideWork {
 		t.Fatalf("labels after confirm: %+v", l)
 	}
-	if it, _ := s.todos.get(res.Todo.ID); it.State != TodoDone {
+	if it, _ := s.todos.Get(res.Todo.ID); it.State != todo.TodoDone {
 		t.Fatalf("to-do state %s", it.State)
 	}
 	// The proposal is gone; confirming again has nothing to confirm.
@@ -431,7 +433,7 @@ func TestLabelsProposeNotNow(t *testing.T) {
 	s, _ := sideServer(t, nil)
 	w := do(s, "POST", "/api/labels/propose", agentHdr("w1:p1"), `{}`)
 	var res struct {
-		Todo Todo `json:"todo"`
+		Todo todo.Todo `json:"todo"`
 	}
 	json.Unmarshal(w.Body.Bytes(), &res)
 	if w := do(s, "POST", "/api/todos/"+res.Todo.ID+"/answer", userHdr, `{"text":"ok 2"}`); w.Code != 200 {
@@ -440,7 +442,7 @@ func TestLabelsProposeNotNow(t *testing.T) {
 	if s.labels.get() != nil {
 		t.Fatal("not now wrote labels")
 	}
-	if it, _ := s.todos.get(res.Todo.ID); it.State != TodoDropped {
+	if it, _ := s.todos.Get(res.Todo.ID); it.State != todo.TodoDropped {
 		t.Fatalf("state %s", it.State)
 	}
 }

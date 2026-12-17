@@ -10,6 +10,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/gpgunlock"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // GPG unlock, the hub's part (docs/security.md): the app answers a host's
@@ -70,7 +71,7 @@ type gpgCompleteReply struct {
 
 // relayGPG gives the host the app's answer and returns until when the key is
 // unlocked. The host is this one (in process) or a peer (the hub's own call).
-func (s *Server) relayGPG(ctx context.Context, a *approval, ans gpgunlock.Answer) (time.Time, error) {
+func (s *Server) relayGPG(ctx context.Context, a *todo.Approval, ans gpgunlock.Answer) (time.Time, error) {
 	id := gpgRequestID(a.Request)
 	if id == "" {
 		return time.Time{}, errors.New("the request carries no id")

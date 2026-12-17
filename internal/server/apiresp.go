@@ -3,6 +3,7 @@ package server
 import (
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/pages"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The answers of the read routes, as named types: `comebye api` generates
@@ -36,7 +37,7 @@ type ledgerView struct {
 
 // todoListView answers GET /api/todos.
 type todoListView struct {
-	Todos    []Todo         `json:"todos"`
+	Todos    []todo.Todo    `json:"todos"`
 	Open     int            `json:"open"`
 	Answered int            `json:"answered"`
 	Auto     map[string]int `json:"auto"`
@@ -44,7 +45,7 @@ type todoListView struct {
 
 // todoView answers GET /api/todos/{id}.
 type todoView struct {
-	Todo Todo `json:"todo"`
+	Todo todo.Todo `json:"todo"`
 }
 
 // queueView answers GET /api/queue.

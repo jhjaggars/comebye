@@ -8,6 +8,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 type neededRig struct {
@@ -31,13 +32,13 @@ func newNeededRig(t *testing.T, standing string) *neededRig {
 
 func (r *neededRig) step(at time.Duration) int {
 	now := autoT0.Add(at)
-	r.s.todos.now = func() time.Time { return now }
+	r.s.todos.Now = func() time.Time { return now }
 	return r.s.stillNeededStep(context.Background(), []herdr.AgentInfo{rAgent("w9:p1", "shepherd", herdr.StatusIdle, autoT0)}, now)
 }
 
-func (r *neededRig) items(state string) []Todo {
-	var out []Todo
-	for _, it := range r.s.todos.list("all") {
+func (r *neededRig) items(state string) []todo.Todo {
+	var out []todo.Todo
+	for _, it := range r.s.todos.List("all") {
 		if it.Source == SourceStillNeeded && (state == "" || string(it.State) == state) {
 			out = append(out, it)
 		}
@@ -56,8 +57,8 @@ func TestStillNeededOneTodo(t *testing.T) {
 	if n := r.step(7*nday + time.Minute); n != 1 {
 		t.Fatalf("7 days: filed %d, want 1", n)
 	}
-	got := r.items(string(TodoOpen))
-	if len(got) != 1 || got[0].Waiting == nil || got[0].Waiting.ID != "desk/w9:p1" || got[0].CreatedBy != AutoCreator {
+	got := r.items(string(todo.TodoOpen))
+	if len(got) != 1 || got[0].Waiting == nil || got[0].Waiting.ID != "desk/w9:p1" || got[0].CreatedBy != todo.AutoCreator {
 		t.Fatalf("items = %+v", got)
 	}
 	if !strings.HasPrefix(got[0].Question, "Is shepherd still needed?") || !strings.Contains(got[0].Context, "shepherds PR 12 to merge") {
@@ -71,12 +72,12 @@ func TestStillNeededOneTodo(t *testing.T) {
 	}
 	// Answered and closed: still not asked again about the same quiet spell,
 	// even after the closed item is pruned.
-	if _, err := r.s.todos.close(got[0].ID, TodoDone, "the user", ""); err != nil {
+	if _, err := r.s.todos.Close(got[0].ID, todo.TodoDone, "the user", ""); err != nil {
 		t.Fatal(err)
 	}
-	r.s.todos.mu.Lock()
-	r.s.todos.data.Items = nil
-	r.s.todos.mu.Unlock()
+	r.s.todos.Mu.Lock()
+	r.s.todos.Data.Items = nil
+	r.s.todos.Mu.Unlock()
 	if n := r.step(60 * nday); n != 0 {
 		t.Fatalf("asked again about the same spell")
 	}
@@ -89,14 +90,14 @@ func TestStillNeededOneTodo(t *testing.T) {
 func TestStillNeededNoteClosesAndStartsANewSpell(t *testing.T) {
 	r := newNeededRig(t, "waits on a decision")
 	r.step(8 * nday)
-	if len(r.items(string(TodoOpen))) != 1 {
+	if len(r.items(string(todo.TodoOpen))) != 1 {
 		t.Fatal("no item")
 	}
 	if _, ok, err := r.s.ledger.Note("desk/w9:p1", "still waiting on the decision", "", autoT0.Add(9*nday)); err != nil || !ok {
 		t.Fatalf("note: %v %v", ok, err)
 	}
 	r.step(9*nday + time.Hour)
-	if open, dropped := r.items(string(TodoOpen)), r.items(string(TodoDropped)); len(open) != 0 || len(dropped) != 1 || !strings.Contains(dropped[0].DropReason, "progress note") {
+	if open, dropped := r.items(string(todo.TodoOpen)), r.items(string(todo.TodoDropped)); len(open) != 0 || len(dropped) != 1 || !strings.Contains(dropped[0].DropReason, "progress note") {
 		t.Fatalf("open %d dropped %+v", len(open), dropped)
 	}
 	if n := r.step(15 * nday); n != 0 {
@@ -121,7 +122,7 @@ func TestStillNeededOnlyStanding(t *testing.T) {
 	}
 	r.s.ledger.Fixture(r.id, func(x *ledger.Entry) { x.Loop, x.Standing = "", "" })
 	r.step(31 * nday)
-	if dropped := r.items(string(TodoDropped)); len(dropped) != 1 || !strings.Contains(dropped[0].DropReason, "no longer standing") {
+	if dropped := r.items(string(todo.TodoDropped)); len(dropped) != 1 || !strings.Contains(dropped[0].DropReason, "no longer standing") {
 		t.Fatalf("dropped = %+v", dropped)
 	}
 
@@ -136,14 +137,14 @@ func TestStillNeededOnlyStanding(t *testing.T) {
 // first: the hub asks on a later pass, once it is closed.
 func TestStillNeededWaitsForAnOpenItem(t *testing.T) {
 	r := newNeededRig(t, "stands by")
-	it, _, err := r.s.todos.add(Todo{Question: "which way?", Kind: "decision", Waiting: &TodoAgent{ID: "desk/w9:p1", Name: "shepherd"}, CreatedBy: "desk/w9:p1"})
+	it, _, err := r.s.todos.Add(todo.Todo{Question: "which way?", Kind: "decision", Waiting: &todo.TodoAgent{ID: "desk/w9:p1", Name: "shepherd"}, CreatedBy: "desk/w9:p1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n := r.step(8 * nday); n != 0 {
 		t.Fatal("filed beside an open item")
 	}
-	if _, err := r.s.todos.close(it.ID, TodoDone, "the user", ""); err != nil {
+	if _, err := r.s.todos.Close(it.ID, todo.TodoDone, "the user", ""); err != nil {
 		t.Fatal(err)
 	}
 	if n := r.step(8*nday + time.Hour); n != 1 {

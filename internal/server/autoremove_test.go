@@ -12,6 +12,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // lastSession is the pi session file of the last workerFix, and lastHerdr
@@ -164,7 +165,7 @@ func TestAutoRemoveHappyPath(t *testing.T) {
 	}
 	var audited bool
 	for _, a := range s.ledger.AuditLog("") {
-		audited = audited || (a.Action == "worker.auto_remove" && a.OK && a.By == AutoCreator && strings.Contains(a.Detail, "landed, clean, SAFE"))
+		audited = audited || (a.Action == "worker.auto_remove" && a.OK && a.By == todo.AutoCreator && strings.Contains(a.Detail, "landed, clean, SAFE"))
 	}
 	if !audited {
 		t.Fatalf("no audit entry: %+v", s.ledger.AuditLog(""))
@@ -274,7 +275,7 @@ func TestAutoRemoveGuardsKeepTheWorkerInTheReview(t *testing.T) {
 	})
 	t.Run("open to-do waiting on it", func(t *testing.T) {
 		s, r, _ := autoFix(t)
-		if _, _, err := s.todos.add(Todo{Question: "ship it?", CreatedBy: "x", Waiting: &TodoAgent{ID: arAgent, Name: "home"}}); err != nil {
+		if _, _, err := s.todos.Add(todo.Todo{Question: "ship it?", CreatedBy: "x", Waiting: &todo.TodoAgent{ID: arAgent, Name: "home"}}); err != nil {
 			t.Fatal(err)
 		}
 		stays(t, s, r, "to-do")
@@ -546,7 +547,7 @@ func TestAutoRemoveGoneHost(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.ledger.SetMark(ledger.Mark{AgentID: id, By: AutoCreator, Reason: reason, At: time.Now()}); err != nil {
+		if _, err := s.ledger.SetMark(ledger.Mark{AgentID: id, By: todo.AutoCreator, Reason: reason, At: time.Now()}); err != nil {
 			t.Fatal(err)
 		}
 		return e
@@ -569,7 +570,7 @@ func TestAutoRemoveGoneHost(t *testing.T) {
 	}
 	var audited bool
 	for _, a := range s.ledger.AuditLog("") {
-		audited = audited || (a.Action == "worker.auto_remove" && a.OK && a.By == AutoCreator && strings.Contains(a.Detail, "only the record was cleared"))
+		audited = audited || (a.Action == "worker.auto_remove" && a.OK && a.By == todo.AutoCreator && strings.Contains(a.Detail, "only the record was cleared"))
 	}
 	if !audited {
 		t.Fatal("no audit entry")

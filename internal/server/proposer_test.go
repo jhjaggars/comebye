@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // A report's decisions are filed by the hub but proposed by the worker whose
@@ -18,14 +20,14 @@ func TestReportDecisionsRecordProposer(t *testing.T) {
 	}
 	for _, it := range items {
 		p := it.ProposedBy
-		if it.CreatedBy != AutoCreator || p == nil || p.ID != "desk/w9:p1" || p.Name != "feat-x" || p.Handoff != e.ID || p.Derived {
+		if it.CreatedBy != todo.AutoCreator || p == nil || p.ID != "desk/w9:p1" || p.Name != "feat-x" || p.Handoff != e.ID || p.Derived {
 			t.Fatalf("%s proposer = %+v", it.Question, p)
 		}
 	}
 	w := do(s, "GET", "/api/todos/"+items[0].ID, userHdr, "")
 	var v struct {
 		Todo struct {
-			ProposedBy *TodoProposer `json:"proposed_by"`
+			ProposedBy *todo.TodoProposer `json:"proposed_by"`
 		} `json:"todo"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil || v.Todo.ProposedBy == nil || v.Todo.ProposedBy.Handoff != e.ID {
@@ -39,7 +41,7 @@ func TestSendGuardRecordsProposer(t *testing.T) {
 	grant := `Rebased. You may now run git push --force-with-lease origin feat/x.`
 	w := do(s, "POST", "/api/agents/w2:p1/prompt", agentHdr("w1:p1"), `{"text":"`+grant+`"}`)
 	id := guardID(t, w.Body.String())
-	it, ok := s.todos.get(id)
+	it, ok := s.todos.Get(id)
 	if !ok || it.CreatedByID != "hub:sendguard" || it.ProposedBy == nil || it.Guard == nil || it.ProposedBy.ID != it.Guard.Sender || it.ProposedBy.Name == "" {
 		t.Fatalf("guard item = %+v proposer %+v", it, it.ProposedBy)
 	}
@@ -68,20 +70,20 @@ func TestDerivedProposer(t *testing.T) {
 	s, e := decisionsServer(t)
 	cases := []struct {
 		name string
-		it   Todo
+		it   todo.Todo
 		id   string
 		who  string
 		hand string
 	}{
-		{"agent filed", Todo{CreatedBy: "feat-y (desk/w5:p1)", CreatedByID: "desk/w5:p1", Source: SourceAgent}, "desk/w5:p1", "feat-y", ""},
-		{"report", Todo{CreatedBy: AutoCreator, Source: SourceReport, Waiting: &TodoAgent{ID: "desk/w9:p1", Name: "feat-x"},
-			Links: []TodoLink{{Label: "Full report", Handoff: e.ID}}}, "desk/w9:p1", "feat-x", e.ID},
-		{"guard", Todo{CreatedBy: "hub", CreatedByID: "hub:sendguard", Guard: &TodoGuard{Sender: "desk/w7:p1"}}, "desk/w7:p1", "", ""},
-		{"blocked", Todo{CreatedBy: AutoCreator, Source: SourceBlocked, Waiting: &TodoAgent{ID: "desk/w9:p1"}}, "", "", ""},
-		{"person", Todo{CreatedBy: "me@example.com", Links: []TodoLink{{Handoff: e.ID}}}, "", "", ""},
+		{"agent filed", todo.Todo{CreatedBy: "feat-y (desk/w5:p1)", CreatedByID: "desk/w5:p1", Source: todo.SourceAgent}, "desk/w5:p1", "feat-y", ""},
+		{"report", todo.Todo{CreatedBy: todo.AutoCreator, Source: todo.SourceReport, Waiting: &todo.TodoAgent{ID: "desk/w9:p1", Name: "feat-x"},
+			Links: []todo.TodoLink{{Label: "Full report", Handoff: e.ID}}}, "desk/w9:p1", "feat-x", e.ID},
+		{"guard", todo.Todo{CreatedBy: "hub", CreatedByID: "hub:sendguard", Guard: &todo.TodoGuard{Sender: "desk/w7:p1"}}, "desk/w7:p1", "", ""},
+		{"blocked", todo.Todo{CreatedBy: todo.AutoCreator, Source: todo.SourceBlocked, Waiting: &todo.TodoAgent{ID: "desk/w9:p1"}}, "", "", ""},
+		{"person", todo.Todo{CreatedBy: "me@example.com", Links: []todo.TodoLink{{Handoff: e.ID}}}, "", "", ""},
 	}
 	for _, c := range cases {
-		c.it.Question, c.it.Kind, c.it.State = c.name+"?", "decision", TodoOpen
+		c.it.Question, c.it.Kind, c.it.State = c.name+"?", "decision", todo.TodoOpen
 		p := s.todoGone(c.it).ProposedBy
 		if c.id == "" {
 			if p != nil {

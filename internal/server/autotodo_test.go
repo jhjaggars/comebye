@@ -11,6 +11,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/push"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
@@ -48,7 +49,7 @@ func newAutoRig(t *testing.T) *autoRig {
 		return &transcript.Latest{Text: r.text, Time: r.msgTime}
 	}
 	r.clock = autoT0
-	s.todos.now = func() time.Time { return r.clock }
+	s.todos.Now = func() time.Time { return r.clock }
 	return r
 }
 
@@ -57,7 +58,7 @@ func (r *autoRig) step(now time.Time, agents ...herdr.AgentInfo) {
 	r.s.autoTodoStep(context.Background(), agents, now)
 }
 
-func (r *autoRig) items(state string) []Todo { return r.s.todos.list(state) }
+func (r *autoRig) items(state string) []todo.Todo { return r.s.todos.List(state) }
 
 func TestAutoBlockedThreshold(t *testing.T) {
 	r := newAutoRig(t)
@@ -72,7 +73,7 @@ func TestAutoBlockedThreshold(t *testing.T) {
 		t.Fatalf("11 min: %d items, %d reads; want 1 and 1", len(got), r.reads)
 	}
 	it := got[0]
-	if it.Kind != "action" || it.CreatedBy != "hub" || it.Source != SourceBlocked || it.State != TodoOpen ||
+	if it.Kind != "action" || it.CreatedBy != "hub" || it.Source != todo.SourceBlocked || it.State != todo.TodoOpen ||
 		it.Waiting == nil || it.Waiting.ID != "desk/w2:p1" || it.Waiting.Name != "home" {
 		t.Fatalf("item = %+v", it)
 	}
@@ -125,7 +126,7 @@ func TestAutoBlockedClosedItemIsNotRefiled(t *testing.T) {
 	blocked := autoAgent("desk/w2:p1", "home", herdr.StatusBlocked, autoT0)
 	r.step(autoT0.Add(11*time.Minute), blocked)
 	id := r.items("")[0].ID
-	if _, err := r.s.todos.close(id, TodoDropped, "me", "not needed"); err != nil {
+	if _, err := r.s.todos.Close(id, todo.TodoDropped, "me", "not needed"); err != nil {
 		t.Fatal(err)
 	}
 	r.step(autoT0.Add(14*time.Minute), blocked)
@@ -146,8 +147,8 @@ func TestAutoBlockedClosesWhenAgentLeaves(t *testing.T) {
 	id := r.items("")[0].ID
 	later := autoT0.Add(15 * time.Minute)
 	r.step(later, autoAgent("desk/w2:p1", "home", herdr.StatusWorking, later))
-	it, ok := r.s.todos.get(id)
-	if !ok || it.State != TodoDropped || it.ClosedBy != "hub" || it.DropReason != "the agent is no longer blocked" || it.ClosedAt == nil {
+	it, ok := r.s.todos.Get(id)
+	if !ok || it.State != todo.TodoDropped || it.ClosedBy != "hub" || it.DropReason != "the agent is no longer blocked" || it.ClosedAt == nil {
 		t.Fatalf("after leaving: %+v", it)
 	}
 	// Gone from a host that still lists others: closed too; a host that
@@ -155,11 +156,11 @@ func TestAutoBlockedClosesWhenAgentLeaves(t *testing.T) {
 	r.step(autoT0.Add(time.Hour), autoAgent("desk/w2:p1", "home", herdr.StatusBlocked, autoT0.Add(30*time.Minute)))
 	id2 := r.items("")[0].ID
 	r.step(autoT0.Add(2 * time.Hour))
-	if it, _ := r.s.todos.get(id2); it.State != TodoOpen {
+	if it, _ := r.s.todos.Get(id2); it.State != todo.TodoOpen {
 		t.Fatalf("host not listed at all: %+v", it)
 	}
 	r.step(autoT0.Add(2*time.Hour), autoAgent("desk/w1:p1", "coordinator", herdr.StatusIdle, autoT0))
-	if it, _ := r.s.todos.get(id2); it.State != TodoDropped || it.DropReason != "the agent is gone" {
+	if it, _ := r.s.todos.Get(id2); it.State != todo.TodoDropped || it.DropReason != "the agent is gone" {
 		t.Fatalf("vanished agent: %+v", it)
 	}
 }
@@ -183,7 +184,7 @@ func TestAutoBlockedSkips(t *testing.T) {
 	r.s.MuteAutoTodo("desk/w2:p1", false)
 
 	// A person's (or the agent's own) item already waits on it.
-	if _, _, err := r.s.todos.add(Todo{Question: "may I?", Kind: "decision", CreatedBy: "me", Waiting: &TodoAgent{ID: "desk/w2:p1", Instance: r.s.hostInstance("desk")}}); err != nil {
+	if _, _, err := r.s.todos.Add(todo.Todo{Question: "may I?", Kind: "decision", CreatedBy: "me", Waiting: &todo.TodoAgent{ID: "desk/w2:p1", Instance: r.s.hostInstance("desk")}}); err != nil {
 		t.Fatal(err)
 	}
 	r.step(late, a)
@@ -220,30 +221,30 @@ func TestAutoCaps(t *testing.T) {
 		agents = append(agents, autoAgent(fmt.Sprintf("desk/w%d:p1", 100+i), fmt.Sprintf("a%d", i), herdr.StatusBlocked, autoT0))
 	}
 	r.step(autoT0.Add(time.Hour), agents...)
-	if n := len(r.items("")); n != autoMaxActive {
-		t.Fatalf("auto items = %d, want the cap %d", n, autoMaxActive)
+	if n := len(r.items("")); n != todo.AutoMaxActive {
+		t.Fatalf("auto items = %d, want the cap %d", n, todo.AutoMaxActive)
 	}
 	// Human items still fit: the auto cap leaves room, the global cap is separate.
 	for i := 0; i < 15; i++ { // the 20 auto adds did not use up the rate limit
-		if _, _, err := r.s.todos.add(Todo{Question: fmt.Sprintf("q%d", i), Kind: "decision", CreatedBy: "me"}); err != nil {
+		if _, _, err := r.s.todos.Add(todo.Todo{Question: fmt.Sprintf("q%d", i), Kind: "decision", CreatedBy: "me"}); err != nil {
 			t.Fatalf("human add %d: %v", i, err)
 		}
 	}
 	// Per agent: five active items for one agent is the limit.
-	st := newTodoStore("")
-	w := &TodoAgent{ID: "desk/w9:p1"}
-	for i := 0; i < autoMaxPerAgent+1; i++ {
-		_, err := st.addAuto(Todo{Question: "q", CreatedBy: "hub", Source: SourceBlocked, AutoKey: fmt.Sprint("k", i), Waiting: w})
-		if (i < autoMaxPerAgent) != (err == nil) {
+	st := todo.NewTodoStore("")
+	w := &todo.TodoAgent{ID: "desk/w9:p1"}
+	for i := 0; i < todo.AutoMaxPerAgent+1; i++ {
+		_, err := st.AddAuto(todo.Todo{Question: "q", CreatedBy: "hub", Source: todo.SourceBlocked, AutoKey: fmt.Sprint("k", i), Waiting: w})
+		if (i < todo.AutoMaxPerAgent) != (err == nil) {
 			t.Fatalf("add %d: %v", i, err)
 		}
 	}
 	// The global cap of 200 holds against auto items too.
-	st = newTodoStore("")
-	for i := 0; i < todoMaxActive; i++ {
-		st.data.Items = append(st.data.Items, Todo{ID: fmt.Sprint("x", i), State: TodoOpen, CreatedBy: "me"})
+	st = todo.NewTodoStore("")
+	for i := 0; i < todo.TodoMaxActive; i++ {
+		st.Data.Items = append(st.Data.Items, todo.Todo{ID: fmt.Sprint("x", i), State: todo.TodoOpen, CreatedBy: "me"})
 	}
-	if _, err := st.addAuto(Todo{Question: "q", CreatedBy: "hub", AutoKey: "k", Waiting: w}); err != errTodoFull {
+	if _, err := st.AddAuto(todo.Todo{Question: "q", CreatedBy: "hub", AutoKey: "k", Waiting: w}); err != todo.ErrTodoFull {
 		t.Fatalf("global cap: %v", err)
 	}
 }
@@ -255,22 +256,22 @@ func TestAutoStubForAgentReaders(t *testing.T) {
 	r.step(autoT0.Add(11*time.Minute),
 		autoAgent("desk/w2:p1", "home", herdr.StatusBlocked, autoT0),
 		autoAgent("desk/w1:p1", "coordinator", herdr.StatusBlocked, autoT0))
-	read := func(hdr map[string]string) []Todo {
+	read := func(hdr map[string]string) []todo.Todo {
 		w := do(s, "GET", "/api/todos", hdr, "")
-		var l struct{ Todos []Todo }
+		var l struct{ Todos []todo.Todo }
 		if err := json.Unmarshal(w.Body.Bytes(), &l); err != nil {
 			t.Fatal(err)
 		}
 		return l.Todos
 	}
-	byWho := func(items []Todo, who string) Todo {
+	byWho := func(items []todo.Todo, who string) todo.Todo {
 		for _, it := range items {
 			if it.Waiting != nil && it.Waiting.ID == who {
 				return it
 			}
 		}
 		t.Fatalf("no item for %s in %+v", who, items)
-		return Todo{}
+		return todo.Todo{}
 	}
 	user := read(userHdr)
 	if it := byWho(user, "desk/w2:p1"); !strings.Contains(it.Context, "rm -rf build/") {
@@ -313,7 +314,7 @@ func TestAutoQuestionThresholdAndClassifier(t *testing.T) {
 		t.Fatalf("4 min: %d items, %d reads", len(got), r.lreads)
 	}
 	it := got[0]
-	if it.Source != SourceQuestion || !it.Suggested || it.CreatedBy != "hub" || it.Kind != "decision" ||
+	if it.Source != todo.SourceQuestion || !it.Suggested || it.CreatedBy != "hub" || it.Kind != "decision" ||
 		it.Waiting == nil || it.Waiting.ID != "desk/w2:p1" || !strings.Contains(it.Question, "Should I push it to main") ||
 		!strings.Contains(it.Context, "> Should I push it to main") {
 		t.Fatalf("item = %+v", it)
@@ -350,8 +351,8 @@ func TestAutoQuestionClosesWhenAgentWorks(t *testing.T) {
 	id := r.items("")[0].ID
 	at := autoT0.Add(6 * time.Minute)
 	r.step(at, autoAgent("desk/w2:p1", "home", herdr.StatusWorking, at))
-	it, _ := r.s.todos.get(id)
-	if it.State != TodoDropped || it.ClosedBy != "hub" || it.DropReason != "the agent is no longer idle" {
+	it, _ := r.s.todos.Get(id)
+	if it.State != todo.TodoDropped || it.ClosedBy != "hub" || it.DropReason != "the agent is no longer idle" {
 		t.Fatalf("after the agent worked: %+v", it)
 	}
 	// Idle again later on the same question: a new episode, one new suggestion.
@@ -377,7 +378,7 @@ func TestAutoQuestionSkips(t *testing.T) {
 		t.Fatalf("viewed or muted: %d items, %d reads", len(r.items("all")), r.lreads)
 	}
 	// A person's item already waits on it.
-	if _, _, err := r.s.todos.add(Todo{Question: "may I?", Kind: "decision", CreatedBy: "me", Waiting: &TodoAgent{ID: a.ID, Instance: r.s.hostInstance("desk")}}); err != nil {
+	if _, _, err := r.s.todos.Add(todo.Todo{Question: "may I?", Kind: "decision", CreatedBy: "me", Waiting: &todo.TodoAgent{ID: a.ID, Instance: r.s.hostInstance("desk")}}); err != nil {
 		t.Fatal(err)
 	}
 	r.step(late, a)
@@ -397,7 +398,7 @@ func TestAutoQuestionCoordinatorFiledItsOwn(t *testing.T) {
 	r.text = askText
 	r.msgTime = autoT0.Add(-time.Minute).Format(time.RFC3339Nano)
 	r.clock = autoT0.Add(-5 * time.Minute)
-	if _, _, err := r.s.todos.add(Todo{Question: "pick one", Kind: "decision", CreatedBy: "coordinator", CreatedByID: "desk/w1:p1"}); err != nil {
+	if _, _, err := r.s.todos.Add(todo.Todo{Question: "pick one", Kind: "decision", CreatedBy: "coordinator", CreatedByID: "desk/w1:p1"}); err != nil {
 		t.Fatal(err)
 	}
 	coord := autoAgent("desk/w1:p1", "coordinator", herdr.StatusIdle, autoT0)
@@ -417,13 +418,13 @@ func TestAutoQuestionCoordinatorFiledItsOwn(t *testing.T) {
 		t.Fatalf("no suggestion: %+v", sug)
 	}
 	r2.clock = autoT0.Add(5 * time.Minute)
-	filed, _, err := r2.s.todos.add(Todo{Question: "pick one", Kind: "decision", CreatedBy: "coordinator", CreatedByID: "desk/w1:p1"})
+	filed, _, err := r2.s.todos.Add(todo.Todo{Question: "pick one", Kind: "decision", CreatedBy: "coordinator", CreatedByID: "desk/w1:p1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	r2.step(autoT0.Add(5*time.Minute), coord2)
-	it, _ := r2.s.todos.get(sug[0].ID)
-	if it.State != TodoDropped || it.DropReason != "superseded by "+filed.ID {
+	it, _ := r2.s.todos.Get(sug[0].ID)
+	if it.State != todo.TodoDropped || it.DropReason != "superseded by "+filed.ID {
 		t.Fatalf("not superseded: %+v", it)
 	}
 }
@@ -442,7 +443,7 @@ func TestAutoQuestionKeepAndDismiss(t *testing.T) {
 	// A kept item stays when the agent works.
 	at := autoT0.Add(6 * time.Minute)
 	r.step(at, autoAgent("desk/w2:p1", "home", herdr.StatusWorking, at))
-	if it, _ := r.s.todos.get(id); it.State != TodoOpen {
+	if it, _ := r.s.todos.Get(id); it.State != todo.TodoOpen {
 		t.Fatalf("a kept item was closed: %+v", it)
 	}
 	// While the kept item is open, the agent is already waited on: no new
@@ -451,12 +452,12 @@ func TestAutoQuestionKeepAndDismiss(t *testing.T) {
 	if n := len(r.items("")); n != 1 {
 		t.Fatalf("a suggestion beside a kept item: %d active", n)
 	}
-	if _, err := r.s.todos.close(id, TodoDone, "me", ""); err != nil {
+	if _, err := r.s.todos.Close(id, todo.TodoDone, "me", ""); err != nil {
 		t.Fatal(err)
 	}
 	// Dismiss another episode.
 	r.step(autoT0.Add(time.Hour+4*time.Minute), autoAgent("desk/w2:p1", "home", herdr.StatusIdle, autoT0.Add(time.Hour)))
-	var sug Todo
+	var sug todo.Todo
 	for _, it := range r.items("") {
 		if it.Suggested {
 			sug = it
@@ -472,11 +473,11 @@ func TestAutoQuestionKeepAndDismiss(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("dismiss = %d %s", w.Code, w.Body)
 	}
-	it, _ := r.s.todos.get(sug.ID)
-	if it.State != TodoDropped || it.DropReason != "dismissed: not a question for me" {
+	it, _ := r.s.todos.Get(sug.ID)
+	if it.State != todo.TodoDropped || it.DropReason != "dismissed: not a question for me" {
 		t.Fatalf("dismissed item = %+v", it)
 	}
-	stats := r.s.todos.autoStats()
+	stats := r.s.todos.AutoStats()
 	if stats["kept:hub-question"] != 1 || stats["dismissed:hub-question"] != 1 || stats["dismissed:hub-question:not_a_question"] != 1 {
 		t.Fatalf("stats = %v", stats)
 	}
@@ -494,16 +495,16 @@ func TestAutoQuestionKeepAndDismiss(t *testing.T) {
 	r.step(autoT0.Add(3*time.Hour+4*time.Minute), autoAgent("desk/w2:p1", "home", herdr.StatusIdle, autoT0.Add(3*time.Hour)))
 	for _, it := range r.items("") {
 		if it.Suggested {
-			if _, err := r.s.todos.answer(it.ID, TodoAnswer{Text: "ok", By: "me", Via: "app"}); err != nil {
+			if _, err := r.s.todos.Answer(it.ID, todo.TodoAnswer{Text: "ok", By: "me", Via: "app"}); err != nil {
 				t.Fatal(err)
 			}
-			if got, _ := r.s.todos.get(it.ID); got.Suggested {
+			if got, _ := r.s.todos.Get(it.ID); got.Suggested {
 				t.Fatal("an answered suggestion is still a suggestion")
 			}
 		}
 	}
-	if r.s.todos.autoStats()["kept:hub-question"] != 2 {
-		t.Fatalf("stats = %v", r.s.todos.autoStats())
+	if r.s.todos.AutoStats()["kept:hub-question"] != 2 {
+		t.Fatalf("stats = %v", r.s.todos.AutoStats())
 	}
 }
 
@@ -549,7 +550,7 @@ func TestAutoQuestionOneItemPerQuestion(t *testing.T) {
 		t.Fatalf("%d items, %d reads; want 4 and 1: %+v", len(got), r.lreads, got)
 	}
 	first := got[0]
-	if !strings.Contains(first.Question, "Where should the provenance live?") || !first.Suggested || first.Source != SourceQuestion {
+	if !strings.Contains(first.Question, "Where should the provenance live?") || !first.Suggested || first.Source != todo.SourceQuestion {
 		t.Fatalf("first = %+v", first)
 	}
 	if len(first.Options) != 2 || first.Options[0].Label != "Header chip" || len(first.Recommend) != 1 || first.Recommend[0] != 1 {
@@ -581,11 +582,11 @@ func TestAutoQuestionOneItemPerQuestion(t *testing.T) {
 	// A hub restart forgets what it read; the items already filed are not
 	// filed twice, per agent and question.
 	r.s.auto.checked = map[string]string{}
-	r.s.todos.mu.Lock()
-	for i := range r.s.todos.data.Items {
-		r.s.todos.data.Items[i].Waiting.ID = "desk/w2:p1"
+	r.s.todos.Mu.Lock()
+	for i := range r.s.todos.Data.Items {
+		r.s.todos.Data.Items[i].Waiting.ID = "desk/w2:p1"
 	}
-	r.s.todos.mu.Unlock()
+	r.s.todos.Mu.Unlock()
 	r.step(autoT0.Add(31*time.Minute), a)
 	if n := len(r.items("")); n != 4 {
 		t.Fatalf("after a restart: %d items, want the same 4", n)
@@ -606,18 +607,6 @@ func TestAutoQuestionSingleOneItemWithOptions(t *testing.T) {
 	if len(got) != 1 || len(got[0].Options) != 2 || len(got[0].Recommend) != 1 || got[0].Recommend[0] != 2 ||
 		!strings.Contains(got[0].Context, "needs a baseline") {
 		t.Fatalf("%+v", got)
-	}
-}
-
-func TestAutoQuestionDedupesPerQuestionAcrossWordings(t *testing.T) {
-	st := newTodoStore("")
-	w := &TodoAgent{ID: "desk/w9:p1"}
-	if _, err := st.addAuto(Todo{Question: "home asks: Should I commit?", CreatedBy: "hub", Source: SourceQuestion, AutoKey: "k1", Waiting: w}); err != nil {
-		t.Fatal(err)
-	}
-	if !st.activeQuestion("desk/w9:p1", "home asks:  should I COMMIT ?") || st.activeQuestion("desk/w8:p1", "home asks: Should I commit?") ||
-		st.activeQuestion("desk/w9:p1", "Should I push?") {
-		t.Fatal("same agent and question only")
 	}
 }
 

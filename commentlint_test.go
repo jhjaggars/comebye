@@ -30,7 +30,7 @@ import (
 // commentLintRoots are the files and directories (not recursive) linted:
 // these, and every script the page loads (web.PageScripts), wherever the
 // app's code sits.
-var commentLintRoots = append([]string{"main.go", "internal/server", "internal/rollout", "internal/provhub", "internal/pages", "internal/textclip", "tools/uitest/run.sh"}, commentLintScripts...)
+var commentLintRoots = append([]string{"main.go", "internal/server", "internal/rollout", "internal/provhub", "internal/pages", "internal/todo", "internal/textclip", "tools/uitest/run.sh"}, commentLintScripts...)
 
 // commentLintScripts are the page's scripts, repository-relative.
 var commentLintScripts = func() []string {
@@ -75,7 +75,7 @@ var commentLintAllow = []string{
 	"internal/pages/pagecomments.go: of the page; \"addressed\" once a newer version no longer has it.",
 	"internal/server/park_queue_test.go: After the resume the item points at the new pane and is no longer parked.",
 	"internal/server/promptq.go: setHeld marks pending id as held for typing (why \"\") or no longer, and",
-	"internal/server/proposer.go: Gone is computed when the item is served: the agent is no longer in",
+	"internal/todo/todo.go: Gone is computed when the item is served: the agent is no longer in",
 	"internal/provhub/provhosts.go: whose config is no longer set here is an error too, never another config.",
 	"internal/provhub/provjobs.go: recorded before there were several, or its config is no longer set).",
 	"internal/server/pushgate.go: so a remote whose URL changed no longer matches the approval and nothing",
@@ -84,7 +84,7 @@ var commentLintAllow = []string{
 	"internal/server/quiet.go: quietClose closes the open quiet items whose worker is no longer quiet.",
 	"internal/server/restart.go: paneAgentGone reports whether herdr no longer lists an agent in the pane.",
 	"internal/server/restart_test.go: The note goes to the pane, not to a name that no longer exists.",
-	"internal/server/review.go: UndoUntil is when a Looks good can no longer be taken back.",
+	"internal/todo/review.go: UndoUntil is when a Looks good can no longer be taken back.",
 	"internal/server/review_test.go: Published by a pane that is no longer in the fleet.",
 	"internal/rollout/rollout_canary.go: - a version that went back: it no longer runs the release (its smoke",
 	"internal/server/rollout_routes_test.go: Cancelled: the buttons of the hosts are back (Upgrade is no longer refused for the rollout).",
@@ -103,7 +103,7 @@ var commentLintAllow = []string{
 	"internal/server/slim.go: its owner is no longer a coordinator.",
 	"internal/server/stalebranch.go: origin no longer has it",
 	"internal/server/stillneeded.go: the threshold, and closes the ones that no longer apply. It returns how",
-	"internal/server/todo.go: Gone is computed when the item is served: the host is no longer that",
+	"internal/todo/todo.go: Gone is computed when the item is served: the host is no longer that",
 	"internal/server/todo.go: todoGone marks the waiting agent gone when its host is no longer the",
 	"internal/server/todoanswer.go: dropBlocked closes the item as no longer applying.",
 	"internal/server/watch.go: an interval no longer than the clock's runs every tick; the others count",

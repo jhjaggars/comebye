@@ -11,12 +11,13 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/release"
 	"github.com/jhjaggars/comebye/internal/rollout"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
 // rolloutRouteRig is a hub with a tagged release and a fake fleet under the
 // rollout engine, so the routes can be driven without peers.
-func rolloutRouteRig(t *testing.T, names ...string) (*Server, *fakeFleet, *fakeTool, Todo, string) {
+func rolloutRouteRig(t *testing.T, names ...string) (*Server, *fakeFleet, *fakeTool, todo.Todo, string) {
 	t.Helper()
 	s, tool, _ := relServer(t)
 	if s.ro.Rollout == nil {
@@ -35,7 +36,7 @@ func rolloutRouteRig(t *testing.T, names ...string) (*Server, *fakeFleet, *fakeT
 	return s, f, tool, it, tok
 }
 
-func startBody(it Todo, hosts string) string {
+func startBody(it todo.Todo, hosts string) string {
 	return `{"todo":"` + it.ID + `","version":"v0.5.9","commit":"` + relSHA + `","hosts":` + hosts + `}`
 }
 
@@ -194,7 +195,7 @@ func TestRolloutViewOffersAPlanBeforeOne(t *testing.T) {
 func TestRolloutNoteAndAuditFollowTheJob(t *testing.T) {
 	s, f, _, it, tok := rolloutRouteRig(t, "a", "b")
 	post := func(path, body string) *httpRec { return rec(do(s, "POST", path, withCSRF(tok), body)) }
-	note := func() string { x, _ := s.todos.get(it.ID); return x.Release.RolloutNote }
+	note := func() string { x, _ := s.todos.Get(it.ID); return x.Release.RolloutNote }
 	var out struct{ Rollout rollout.Rollout }
 	json.Unmarshal([]byte(post("/api/release/rollout", startBody(it, `["a","b"]`)).Body), &out)
 	id := out.Rollout.ID

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 const trioSet = `{"question":"Plan the trio","kind":"decision","set":{"decisions":[
@@ -13,7 +15,7 @@ const trioSet = `{"question":"Plan the trio","kind":"decision","set":{"decisions
  {"id":"D2","title":"Where does the summary live?","options":[{"label":"On the card"},{"label":"On a page"}],"recommend":1},
  {"id":"D3","title":"Who may edit it?","options":[{"label":"Workers"},{"label":"Coordinators"}],"recommend":2}]}}`
 
-func fileSet(t *testing.T, s *Server, pane, body string) Todo {
+func fileSet(t *testing.T, s *Server, pane, body string) todo.Todo {
 	t.Helper()
 	w := do(s, "POST", "/api/todos", agentHdr(pane), body)
 	if w.Code != http.StatusCreated {
@@ -40,7 +42,7 @@ func TestReportNamingSetFilesNothing(t *testing.T) {
 	if len(items) != 1 || items[0].ID != set.ID {
 		t.Fatalf("want only the set: %+v", items)
 	}
-	if !linksHandoff(items[0], e.ID) {
+	if !todo.LinksHandoff(items[0], e.ID) {
 		t.Fatalf("the set is not linked to the report: %+v", items[0].Links)
 	}
 	// Re-sent: still nothing, and the links are not doubled.
@@ -57,7 +59,7 @@ func TestReportWithWorkersOpenSetFilesNothing(t *testing.T) {
 	set := fileSet(t, s, "w9:p1", trioSet)
 	report(t, s, "## Decisions for the user\n1. What ties the trio together?\n   1. Extend\n   2. New\n2. Where does the summary live?\n")
 	items := activeItems(s)
-	if len(items) != 1 || items[0].ID != set.ID || !linksHandoff(items[0], e.ID) {
+	if len(items) != 1 || items[0].ID != set.ID || !todo.LinksHandoff(items[0], e.ID) {
 		t.Fatalf("want only the set, linked: %+v", items)
 	}
 	// "None." links nothing and files nothing.
@@ -114,7 +116,7 @@ func TestSecondDecisionRefused(t *testing.T) {
 		}
 	}
 	// Once the first is answered, a new decision is fine.
-	if _, err := s.todos.answer(first.ID, TodoAnswer{Text: "ok", By: "me", Via: "app"}); err != nil {
+	if _, err := s.todos.Answer(first.ID, todo.TodoAnswer{Text: "ok", By: "me", Via: "app"}); err != nil {
 		t.Fatal(err)
 	}
 	if c, body = add("w9:p1", `{"question":"Which compression?","kind":"decision"}`); c != http.StatusCreated {
@@ -126,14 +128,14 @@ func TestSecondDecisionRefused(t *testing.T) {
 func TestSecondDecisionWindowOutsideHandoff(t *testing.T) {
 	s, _, _ := todoServer(t)
 	now := time.Now()
-	s.todos.now = func() time.Time { return now }
+	s.todos.Now = func() time.Time { return now }
 	if c := do(s, "POST", "/api/todos", agentHdr("w4:p1"), `{"question":"First?"}`).Code; c != http.StatusCreated {
 		t.Fatalf("first = %d", c)
 	}
 	if c := do(s, "POST", "/api/todos", agentHdr("w4:p1"), `{"question":"Second?"}`).Code; c != http.StatusConflict {
 		t.Fatalf("second inside the window = %d", c)
 	}
-	now = now.Add(oneSetWindow + time.Minute)
+	now = now.Add(todo.OneSetWindow + time.Minute)
 	if c := do(s, "POST", "/api/todos", agentHdr("w4:p1"), `{"question":"Second?"}`).Code; c != http.StatusCreated {
 		t.Fatalf("second after the window = %d", c)
 	}
@@ -155,7 +157,7 @@ func TestDecisionContextWithManyQuestionsRefused(t *testing.T) {
 	if w := do(s, "POST", "/api/todos", agentHdr("w5:p1"), choices); w.Code != http.StatusCreated {
 		t.Fatalf("choices = %d %s", w.Code, w.Body)
 	}
-	if n := contextQuestions("```\n1. a?\n2. b?\n3. c?\n```\n"); n != 0 {
+	if n := todo.ContextQuestions("```\n1. a?\n2. b?\n3. c?\n```\n"); n != 0 {
 		t.Fatalf("fenced questions counted: %d", n)
 	}
 }
@@ -166,7 +168,7 @@ func TestSetTakesInLooseDecisionAndGrows(t *testing.T) {
 	s, _ := decisionsServer(t)
 	loose := todoOf(t, do(s, "POST", "/api/todos", agentHdr("w9:p1"), `{"question":"What ties the trio together?","kind":"decision"}`).Body.Bytes())
 	set := fileSet(t, s, "w9:p1", trioSet)
-	if g, _ := s.todos.get(loose.ID); g.State != TodoDropped || !strings.Contains(g.DropReason, set.ID) {
+	if g, _ := s.todos.Get(loose.ID); g.State != todo.TodoDropped || !strings.Contains(g.DropReason, set.ID) {
 		t.Fatalf("loose item = %+v", g)
 	}
 	w := do(s, "POST", "/api/todos", agentHdr("w9:p1"), `{"question":"Ship it Friday?","kind":"decision"}`)
@@ -180,7 +182,7 @@ func TestSetTakesInLooseDecisionAndGrows(t *testing.T) {
 	if r := add("w9:p1", `{"question":"Ship it Friday?","options":[{"label":"yes"},{"label":"no"}],"recommend":[2]}`); r.code != http.StatusCreated {
 		t.Fatalf("set add = %d %s", r.code, r.body)
 	}
-	g, _ := s.todos.get(set.ID)
+	g, _ := s.todos.Get(set.ID)
 	if n := len(g.Set.Decisions); n != 4 || g.Set.Decisions[3].ID != "D4" || g.Set.Decisions[3].Recommend != 2 || !strings.Contains(g.Context, "D4 Ship it Friday?") {
 		t.Fatalf("set = %+v", g.Set.Decisions)
 	}
@@ -206,17 +208,4 @@ func TestSetTakesInLooseDecisionAndGrows(t *testing.T) {
 type httpResult struct {
 	code int
 	body string
-}
-
-// A set's decision may have no options (answered in words), never one.
-func TestCleanSetOpenDecision(t *testing.T) {
-	if _, err := cleanSet(&TodoSet{Decisions: []SetDecision{{ID: "D1", Title: "Why?"}}}); err != nil {
-		t.Fatalf("open decision: %v", err)
-	}
-	if _, err := cleanSet(&TodoSet{Decisions: []SetDecision{{ID: "D1", Title: "Why?", Options: []SetOption{{Label: "a"}}}}}); err == nil {
-		t.Fatal("one option accepted")
-	}
-	if _, err := cleanSet(&TodoSet{Decisions: []SetDecision{{ID: "D1", Title: "Why?", Recommend: 1}}}); err == nil {
-		t.Fatal("a recommendation without options accepted")
-	}
 }

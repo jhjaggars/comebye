@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/rollout"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The rollout's routes. The user alone, with the page's CSRF token, naming
@@ -201,7 +202,7 @@ func (s *Server) rolloutControl(op string, w http.ResponseWriter, r *http.Reques
 
 // rolloutView adds the rollout to a tagged release's view: the job when it
 // is this release's, and otherwise the plan the confirm would show.
-func (s *Server) rolloutView(out map[string]any, it Todo, hosts []rollout.RelHost, dep *rollout.DeployStatus, derr error) {
+func (s *Server) rolloutView(out map[string]any, it todo.Todo, hosts []rollout.RelHost, dep *rollout.DeployStatus, derr error) {
 	var st rollout.DeployStatus
 	if dep != nil {
 		st = *dep

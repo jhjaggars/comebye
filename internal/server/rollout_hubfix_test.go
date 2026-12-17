@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/rollout"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -192,8 +193,8 @@ func TestRolloutHubStopFilesATodo(t *testing.T) {
 	if j, _ := s.ro.Rollout.Get(); j.State != rollout.RoStopped || j.Stop.Host != "hub" {
 		t.Fatalf("job = %s %+v", j.State, j.Stop)
 	}
-	var items []Todo
-	for _, t := range s.todos.list("") {
+	var items []todo.Todo
+	for _, t := range s.todos.List("") {
 		if t.Source == rollout.SourceRollout {
 			items = append(items, t)
 		}
@@ -211,7 +212,7 @@ func TestRolloutHubStopFilesATodo(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := 0
-	for _, t := range s2.todos.list("") {
+	for _, t := range s2.todos.List("") {
 		if t.Source == rollout.SourceRollout {
 			n++
 		}

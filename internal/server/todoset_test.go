@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 const setBody = `{"question":"How do we add the backend?","kind":"decision","set":{
@@ -22,7 +23,7 @@ const setBody = `{"question":"How do we add the backend?","kind":"decision","set
   {"id":"r1","level":"block","when":{"D3":2,"D6":1},"say":"big-bang cannot be flagged","fix":{"decision":"D3","option":1}},
   {"id":"r2","level":"warn","when":{"D1":2,"D6":2},"say":"all at once with a bucket each is heavy"}]}}`
 
-func setAdd(t *testing.T, s *Server, body string) Todo {
+func setAdd(t *testing.T, s *Server, body string) todo.Todo {
 	t.Helper()
 	w := do(s, "POST", "/api/todos", agentHdr("w2:p1"), body)
 	if w.Code != http.StatusCreated {
@@ -70,7 +71,7 @@ func TestSetDraftAcceptAllHoldsBackOneWayDoors(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("draft = %d %v", code, m)
 	}
-	g, _ := s.todos.get(it.ID)
+	g, _ := s.todos.Get(it.ID)
 	ch := g.Set.Draft.Choices
 	if !ch["D1"].Confirmed || !ch["D6"].Confirmed || ch["D3"].Option != 1 || ch["D3"].Confirmed {
 		t.Fatalf("choices = %+v", ch)
@@ -84,7 +85,7 @@ func TestSetDraftAcceptAllHoldsBackOneWayDoors(t *testing.T) {
 		t.Fatal(code)
 	}
 	// Earlier choices stay when the body names only D3? No: choices replace.
-	g, _ = s.todos.get(it.ID)
+	g, _ = s.todos.Get(it.ID)
 	if g.Set.Draft.Choices["D1"].Option != 0 {
 		t.Fatalf("a body with choices replaces the draft: %+v", g.Set.Draft.Choices)
 	}
@@ -94,7 +95,7 @@ func TestSetRulesBlockAndWarn(t *testing.T) {
 	s, _, _ := todoServer(t)
 	it := setAdd(t, s, setBody)
 	full := func(d3, d1, d6 int) string {
-		b, _ := json.Marshal(map[string]any{"choices": map[string]SetChoice{"D1": {Option: d1, Confirmed: true}, "D3": {Option: d3, Confirmed: true}, "D6": {Option: d6, Confirmed: true}}})
+		b, _ := json.Marshal(map[string]any{"choices": map[string]todo.SetChoice{"D1": {Option: d1, Confirmed: true}, "D3": {Option: d3, Confirmed: true}, "D6": {Option: d6, Confirmed: true}}})
 		return string(b)
 	}
 	_, m := putDraft(s, it.ID, full(2, 1, 1))
@@ -110,7 +111,7 @@ func TestSetRulesBlockAndWarn(t *testing.T) {
 	putDraft(s, it.ID, full(1, 2, 2))
 	w = do(s, "POST", "/api/todos/"+it.ID+"/submit", userHdr, ``)
 	got := todoOf(t, w.Body.Bytes())
-	if w.Code != 200 || got.State != TodoAnswered || got.Set.Result == nil || len(got.Set.Result.Warnings) != 1 || got.Set.Result.Warnings[0].Rule != "r2" {
+	if w.Code != 200 || got.State != todo.TodoAnswered || got.Set.Result == nil || len(got.Set.Result.Warnings) != 1 || got.Set.Result.Warnings[0].Rule != "r2" {
 		t.Fatalf("submit = %d %s", w.Code, w.Body)
 	}
 	if r := got.Set.Result.Decisions["D1"]; r.Option != 2 || r.Suggested || r.Label != "Bucket each" {
@@ -148,7 +149,7 @@ func TestSetDraftValidatesAndGuardsRevision(t *testing.T) {
 	}
 	// Facts, unlike choices, are kept when the body leaves them out.
 	putDraft(s, it.ID, `{"choices":{"D1":{"option":2,"confirmed":true}}}`)
-	g, _ := s.todos.get(it.ID)
+	g, _ := s.todos.Get(it.ID)
 	if !g.Set.Draft.Facts["F1"] || g.Set.Draft.Rev != 2 {
 		t.Fatalf("draft = %+v", g.Set.Draft)
 	}
@@ -166,7 +167,10 @@ func TestSetEarlyReleaseNoticesOnceThenSubmitNoticesAnswered(t *testing.T) {
 	s, sent, mu := todoServer(t)
 	it := setAdd(t, s, setBody)
 	// The coordinator is the one waiting: a gate, so the notices go to it (relay_test.go covers the relay).
-	s.todos.mutate(it.ID, func(i *Todo) error { i.Waiting = &TodoAgent{ID: "desk/w1:p1", Name: "coordinator"}; return nil })
+	s.todos.Mutate(it.ID, func(i *todo.Todo) error {
+		i.Waiting = &todo.TodoAgent{ID: "desk/w1:p1", Name: "coordinator"}
+		return nil
+	})
 	got := func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), *sent...) }
 	// D1 is unconfirmed: nothing goes out.
 	putDraft(s, it.ID, `{"choices":{"D1":{"option":1}}}`)
@@ -181,8 +185,8 @@ func TestSetEarlyReleaseNoticesOnceThenSubmitNoticesAnswered(t *testing.T) {
 	if len(n) != 1 || !strings.Contains(n[0], "settled decision(s) D1") || !strings.Contains(n[0], it.ID) || !strings.Contains(n[0], "leave the item open") {
 		t.Fatalf("early notice = %v", n)
 	}
-	g, _ := s.todos.get(it.ID)
-	if g.State != TodoOpen || g.Notice.State != todoNoticeSent || len(g.Set.EarlyPending) != 0 || len(g.Set.Released) != 1 {
+	g, _ := s.todos.Get(it.ID)
+	if g.State != todo.TodoOpen || g.Notice.State != todo.TodoNoticeSent || len(g.Set.EarlyPending) != 0 || len(g.Set.Released) != 1 {
 		t.Fatalf("after early = %+v %+v", g.Set, g.Notice)
 	}
 	// Re-saving the same confirmation does not notice again.
@@ -193,9 +197,9 @@ func TestSetEarlyReleaseNoticesOnceThenSubmitNoticesAnswered(t *testing.T) {
 		t.Fatalf("second notice = %v", n)
 	}
 	// Submit: the answered notice, as for any item (the pacing guard reset).
-	s.todos.mu.Lock()
-	s.todos.last = time.Time{}
-	s.todos.mu.Unlock()
+	s.todos.Mu.Lock()
+	s.todos.Last = time.Time{}
+	s.todos.Mu.Unlock()
 	if w := do(s, "POST", "/api/todos/"+it.ID+"/submit", userHdr, ``); w.Code != 200 {
 		t.Fatalf("submit = %d %s", w.Code, w.Body)
 	}
@@ -205,7 +209,7 @@ func TestSetEarlyReleaseNoticesOnceThenSubmitNoticesAnswered(t *testing.T) {
 		t.Fatalf("submit notice = %v", n)
 	}
 	// The result marks D1 as released early.
-	g, _ = s.todos.get(it.ID)
+	g, _ = s.todos.Get(it.ID)
 	if !g.Set.Result.Decisions["D1"].Early || g.Set.Result.Decisions["D3"].Early {
 		t.Fatalf("result = %+v", g.Set.Result)
 	}
@@ -268,7 +272,7 @@ func TestSetPlanHoldsHandoffsUntilSubmit(t *testing.T) {
 	}
 	waitFor(t, func() bool { g, _ := s.ledger.Get(q.ID); return g.Status == ledger.Running })
 	// With the set submitted, a new handoff of the plan starts at once.
-	if st, _ := s.todos.planGate(p.ID); st != "go" {
+	if st, _ := s.todos.PlanGate(p.ID); st != "go" {
 		t.Fatalf("gate = %s", st)
 	}
 }
@@ -323,13 +327,13 @@ func TestSetTextAnswerCountsAndRelays(t *testing.T) {
 	if cs, _ := m["conflicts"].([]any); len(cs) != 0 {
 		t.Fatalf("a text answer fired a rule: %v", cs)
 	}
-	g, _ := s.todos.get(it.ID)
+	g, _ := s.todos.Get(it.ID)
 	if c := g.Set.Draft.Choices["D6"]; c.Text != "4 vCPU / 32 GiB x" || !c.Confirmed || c.Option != 0 {
 		t.Fatalf("D6 = %+v", c)
 	}
 	// Accept-all fills D1 and leaves D6's text alone.
 	putDraft(s, it.ID, `{"accept_suggestions":true}`)
-	g, _ = s.todos.get(it.ID)
+	g, _ = s.todos.Get(it.ID)
 	if c := g.Set.Draft.Choices["D6"]; c.Text == "" || c.Option != 0 {
 		t.Fatalf("accept-all touched the text answer: %+v", c)
 	}
@@ -338,13 +342,13 @@ func TestSetTextAnswerCountsAndRelays(t *testing.T) {
 	}
 	// A note-only save keeps the choices; clearing the text clears the answer.
 	putDraft(s, it.ID, `{"note":"changed"}`)
-	g, _ = s.todos.get(it.ID)
+	g, _ = s.todos.Get(it.ID)
 	if g.Set.Draft.Note != "changed" || g.Set.Draft.Choices["D6"].Text == "" {
 		t.Fatalf("note-only save = %+v", g.Set.Draft)
 	}
 	putDraft(s, it.ID, `{"choices":{"D6":{"text":"   "}}}`)
-	g, _ = s.todos.get(it.ID)
-	if c, ok := g.Set.Draft.Choices["D6"]; ok && c.answered() {
+	g, _ = s.todos.Get(it.ID)
+	if c, ok := g.Set.Draft.Choices["D6"]; ok && c.Answered() {
 		t.Fatalf("blank text kept: %+v", c)
 	}
 	// choices replace the whole map, as the app sends it.
@@ -374,7 +378,7 @@ func TestSetTextAnswerReleasesEarly(t *testing.T) {
 	s, _, _ := todoServer(t)
 	it := setAdd(t, s, setBody)
 	putDraft(s, it.ID, `{"choices":{"D1":{"text":"three buckets"}}}`)
-	g, _ := s.todos.get(it.ID)
+	g, _ := s.todos.Get(it.ID)
 	if len(g.Set.Released) != 1 || g.Set.Released[0] != "D1" {
 		t.Fatalf("released = %v", g.Set.Released)
 	}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The sweep loop's leftovers. A finished session whose agent is gone cannot
@@ -67,7 +68,7 @@ func (s *Server) answerSafeBySweep(it *removal, what string, now time.Time) {
 		return
 	}
 	if changed {
-		s.auditBy(ledger.AuditEvent{By: AutoCreator, Action: "worker.leftovers_resolved", Host: it.Host, OK: true,
+		s.auditBy(ledger.AuditEvent{By: todo.AutoCreator, Action: "worker.leftovers_resolved", Host: it.Host, OK: true,
 			Detail: fmt.Sprintf("%s (%s): %s", orDefault(it.Name, it.EntryID), it.EntryID, text)})
 	}
 }
@@ -144,7 +145,7 @@ func (s *Server) deleteStaleFor(ctx context.Context, it *removal, by string, now
 	}); err != nil {
 		log.Printf("ledger: %v", err)
 	}
-	s.auditBy(ledger.AuditEvent{By: AutoCreator, Action: "worker.stale_branch_delete", Host: it.Host, OK: true,
+	s.auditBy(ledger.AuditEvent{By: todo.AutoCreator, Action: "worker.stale_branch_delete", Host: it.Host, OK: true,
 		Detail: fmt.Sprintf("%s (%s): %s", orDefault(it.Name, it.EntryID), it.EntryID, text)})
 	return out, nil
 }

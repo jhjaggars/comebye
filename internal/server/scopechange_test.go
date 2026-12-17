@@ -8,6 +8,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // changeRig is scopeRig (A desk/w1:p1 main, B desk/w3:p1 coord-b; the home
@@ -41,7 +42,7 @@ func newChangeRig(t *testing.T, scopeA, scopeB string) *changeRig {
 	// The home agent (w2:p1) is B's worker on work-proj.
 	rg.work = add(ledger.Entry{Host: "desk", RepoName: "work-proj", Branch: "feat/w", AgentID: "desk/w2:p1", PaneID: "w2:p1", Status: ledger.Running, ReplyTo: refB, Loop: "watch the PR"})
 	rg.home = add(ledger.Entry{Host: "desk", RepoName: "home-proj", Branch: "feat/h", AgentID: "desk/w8:p8", Status: ledger.Finished, ReplyTo: refB})
-	it, _, err := r.s.todos.add(Todo{Question: "B's question?", Kind: "decision", CreatedBy: "coord-b", CreatedByID: refB.AgentID, Waiting: &TodoAgent{ID: refB.AgentID, Name: refB.Name}})
+	it, _, err := r.s.todos.Add(todo.Todo{Question: "B's question?", Kind: "decision", CreatedBy: "coord-b", CreatedByID: refB.AgentID, Waiting: &todo.TodoAgent{ID: refB.AgentID, Name: refB.Name}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +112,7 @@ func TestRemoveCoordinatorHandsOver(t *testing.T) {
 	if got := rg.entry(rg.work.ID); got.ReplyTo == nil || got.ReplyTo.AgentID != refA.AgentID || got.Loop == "" {
 		t.Fatalf("work handoff = %+v", got.ReplyTo)
 	}
-	if it, _ := rg.s.todos.get(rg.todo); it.Waiting.ID != refA.AgentID || !strings.Contains(it.Context, "Handed over from coord-b") {
+	if it, _ := rg.s.todos.Get(rg.todo); it.Waiting.ID != refA.AgentID || !strings.Contains(it.Context, "Handed over from coord-b") {
 		t.Fatalf("to-do = %+v %q", it.Waiting, it.Context)
 	}
 	// Its queued prompt is held, never sent as someone else's; the user gets
@@ -157,7 +158,7 @@ func TestRemoveCoordinatorHolds(t *testing.T) {
 	if itemIDs(h.Moved)[rg.home.ID] != "handoff→"+refA.AgentID {
 		t.Fatalf("home handoff not moved: %v", itemIDs(h.Moved))
 	}
-	if it, ok := rg.s.todos.get(h.Todo); !ok || !strings.Contains(it.Question, "coordinator coord-b was removed") {
+	if it, ok := rg.s.todos.Get(h.Todo); !ok || !strings.Contains(it.Question, "coordinator coord-b was removed") {
 		t.Fatalf("held to-do = %+v", it)
 	}
 	// The worker keeps B's scope (work) as its ceiling.
@@ -237,7 +238,7 @@ func TestQueueHeldAtDelivery(t *testing.T) {
 		t.Fatalf("prompt = %+v sent %v", q, rg.to("desk/w2:p1"))
 	}
 	found := false
-	for _, it := range rg.s.todos.list("") {
+	for _, it := range rg.s.todos.List("") {
 		found = found || strings.Contains(it.Question, "Prompts queued by coord-b are held")
 	}
 	if !found {
@@ -301,7 +302,7 @@ func TestRuleSwitch(t *testing.T) {
 	}
 	// Under both, a personal-side agent reads nothing about no project: a
 	// to-do about no agent is the user's alone.
-	it, _, err := rg.s.todos.add(Todo{Question: "about nothing?", Kind: "decision", CreatedBy: "me"})
+	it, _, err := rg.s.todos.Add(todo.Todo{Question: "about nothing?", Kind: "decision", CreatedBy: "me"})
 	if err != nil {
 		t.Fatal(err)
 	}

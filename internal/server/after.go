@@ -117,7 +117,7 @@ func (s *Server) stepsState(e ledger.Entry) (state, why string) {
 	}
 	if state == "go" && e.PlanID != "" && s.todos != nil {
 		// The plan's decision set (todoset.go) is answered first.
-		return s.todos.planGate(e.PlanID)
+		return s.todos.PlanGate(e.PlanID)
 	}
 	return state, ""
 }

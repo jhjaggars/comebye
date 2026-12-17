@@ -20,6 +20,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/provision"
 	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // storeKinds is every Server field that keeps data on disk (and every field
@@ -32,8 +33,8 @@ var storeKinds = map[string]string{
 	"ledger":     state.ChangedLedger,
 	"roles":      state.ChangedLedger, // GET /api/ledger carries the roles
 	"events":     state.ChangedLedger, // the Status board\'s "the hub did" lane
-	"todos":      state.ChangedTodos,
-	"approvals":  state.ChangedTodos, // a to-do shows its approval's state
+	"todos":      state.ChangedTodos,  // internal/todo's TodoStore
+	"approvals":  state.ChangedTodos,  // internal/todo's ApprovalStore: a to-do shows its approval's state
 	"pages":      state.ChangedPages,
 	"pageCmts":   state.ChangedPages,
 	"parks":      state.ChangedParked,
@@ -201,11 +202,11 @@ func TestChangedWritesEmitKind(t *testing.T) {
 		}},
 		{"roles", state.ChangedLedger, func() error { return s.roles.set("kube/w1:p2", Role{Role: RoleCoordinator, Name: "c", At: time.Now()}) }},
 		{"todos", state.ChangedTodos, func() error {
-			_, _, err := s.todos.add(Todo{Question: "Ship it?", Kind: "decision", CreatedBy: "kube/w1:p1"})
+			_, _, err := s.todos.Add(todo.Todo{Question: "Ship it?", Kind: "decision", CreatedBy: "kube/w1:p1"})
 			return err
 		}},
 		{"todos (a release item)", state.ChangedReleases, func() error {
-			_, _, err := s.todos.add(Todo{Question: "Release v9.9.9?", Kind: "release", CreatedBy: "hub", Release: &rollout.TodoRelease{Version: "v9.9.9", State: rollout.RelPending}})
+			_, _, err := s.todos.Add(todo.Todo{Question: "Release v9.9.9?", Kind: "release", CreatedBy: "hub", Release: &rollout.TodoRelease{Version: "v9.9.9", State: rollout.RelPending}})
 			return err
 		}},
 		{"events", state.ChangedLedger, func() error {
@@ -215,9 +216,9 @@ func TestChangedWritesEmitKind(t *testing.T) {
 			return nil
 		}},
 		{"approvals", state.ChangedTodos, func() error {
-			s.approvals.mu.Lock()
-			defer s.approvals.mu.Unlock()
-			return s.approvals.saveLocked()
+			s.approvals.Mu.Lock()
+			defer s.approvals.Mu.Unlock()
+			return s.approvals.SaveLocked()
 		}},
 		{"pages", state.ChangedPages, func() error {
 			_, _, err := s.pages.Publish(pages.PageIn{Kind: "md", Title: "A page", Body: []byte("# a")}, pages.PageWho{User: true, By: "me"})
@@ -297,7 +298,7 @@ func TestChangedDebouncesBursts(t *testing.T) {
 	rec := recordChanged(t, s)
 	start := time.Now()
 	for i := 0; i < 20; i++ {
-		if _, _, err := s.todos.add(Todo{Question: "q" + string(rune('a'+i)) + "?", Kind: "followup", CreatedBy: "kube/w1:p1"}); err != nil {
+		if _, _, err := s.todos.Add(todo.Todo{Question: "q" + string(rune('a'+i)) + "?", Kind: "followup", CreatedBy: "kube/w1:p1"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -326,7 +327,7 @@ loop:
 func TestChangedReachesTheEventStream(t *testing.T) {
 	s := newServer(t, Config{ReadLines: 100, HostName: "kube", StateDir: t.TempDir()}, nil, nil)
 	lines := openEventStream(t, s)
-	if _, _, err := s.todos.add(Todo{Question: "Seen at once?", Kind: "decision", CreatedBy: "kube/w1:p1"}); err != nil {
+	if _, _, err := s.todos.Add(todo.Todo{Question: "Seen at once?", Kind: "decision", CreatedBy: "kube/w1:p1"}); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.After(3 * time.Second)

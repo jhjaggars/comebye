@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Who may read another agent's text, and what a tagged node reaches.
@@ -179,12 +180,12 @@ func (s *Server) queuedBy(id, host string) bool {
 
 // todoVisible: a tagged node on host sees the items created there or waiting
 // on an agent there.
-func todoVisible(it Todo, host string) bool {
+func todoVisible(it todo.Todo, host string) bool {
 	return sameHost(idHost(it.CreatedByID), host) || (it.Waiting != nil && sameHost(idHost(it.Waiting.ID), host))
 }
 
-func taggedTodos(items []Todo, host string) []Todo {
-	out := []Todo{}
+func taggedTodos(items []todo.Todo, host string) []todo.Todo {
+	out := []todo.Todo{}
 	for _, it := range items {
 		if todoVisible(it, host) {
 			out = append(out, it)

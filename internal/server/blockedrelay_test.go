@@ -11,6 +11,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 var relayT0 = time.Date(2026, 11, 9, 13, 0, 0, 0, time.UTC)
@@ -353,8 +354,8 @@ func TestRelayNoDuplicateWhenAToDoCoversIt(t *testing.T) {
 
 func TestRelayHubsOwnToDoDoesNotSuppress(t *testing.T) {
 	r := newRelayRig(t, coordRef())
-	it := Todo{Question: "feat-x is blocked", Kind: "action", Waiting: &TodoAgent{ID: "desk/w9:p1", Name: "feat-x"}, CreatedBy: AutoCreator, Source: SourceBlocked, AutoKey: "k"}
-	if _, err := r.s.todos.addAuto(it); err != nil {
+	it := todo.Todo{Question: "feat-x is blocked", Kind: "action", Waiting: &todo.TodoAgent{ID: "desk/w9:p1", Name: "feat-x"}, CreatedBy: todo.AutoCreator, Source: todo.SourceBlocked, AutoKey: "k"}
+	if _, err := r.s.todos.AddAuto(it); err != nil {
 		t.Fatal(err)
 	}
 	r.step(0, herdr.StatusBlocked, 0)

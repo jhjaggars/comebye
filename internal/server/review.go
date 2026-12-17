@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -15,6 +14,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/outbox"
 	"github.com/jhjaggars/comebye/internal/pages"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Review items (issue #17, slice 1). Any item can name the Page (id and
@@ -38,69 +38,14 @@ const (
 	VerdictChanges = "changes"
 
 	reviewRouteTries = 20
-	todoMaxNote      = 2 << 10
 )
 
 // Note kinds of a verdict.
 var reviewKinds = map[string]string{"fix": "Fix", "idea": "Idea for later", "looks_off": "Looks off"}
 
-// TodoPage is the Page version an item is about. Title, publisher and
-// thumbnails are filled by the hub when the item is added (and thumbnails
-// refreshed when served).
-type TodoPage struct {
-	ID      string `json:"id"`
-	Version int    `json:"version"`
-	Title   string `json:"title,omitempty"`
-	// Agent is the publisher's fleet id ("host/pane"), empty when the user
-	// published the Page; By is how the publisher is shown.
-	Agent string `json:"agent,omitempty"`
-	By    string `json:"by,omitempty"`
-	// URL is the in-app link to this version; Thumbs the schemes ("light",
-	// "dark") that have a thumbnail of this version and ThumbURL the
-	// template for fetching one, with {scheme} to fill (computed when served).
-	URL      string   `json:"url,omitempty"`
-	Thumbs   []string `json:"thumbs,omitempty"`
-	ThumbURL string   `json:"thumb_url,omitempty"`
-}
-
-// ReviewVerdict is the user's answer to a review.
-type ReviewVerdict struct {
-	Verdict string `json:"verdict"`
-	Note    string `json:"note,omitempty"`
-	Kind    string `json:"kind,omitempty"` // fix, idea or looks_off, on "changes"
-	By      string `json:"by"`
-	// Agent: an agent (a coordinator) recorded the verdict, not the user;
-	// it is labelled as that agent's wherever it is told (attribution.go).
-	Agent bool      `json:"agent,omitempty"`
-	At    time.Time `json:"at"`
-	// UndoUntil is when a Looks good can no longer be taken back.
-	UndoUntil *time.Time `json:"undo_until,omitzero"`
-}
-
-// ReviewRoute tracks telling the verdict to whoever should hear it.
-type ReviewRoute struct {
-	To    string    `json:"to,omitempty"`   // fleet id once sent
-	Name  string    `json:"name,omitempty"` // who it went to
-	Via   string    `json:"via,omitempty"`  // publisher or coordinator
-	State string    `json:"state"`          // pending, sent, expired
-	Due   time.Time `json:"due"`            // not before (the undo window)
-	Tries int       `json:"tries,omitempty"`
-}
-
-// TodoReview is the review state of a kind "review" item.
-type TodoReview struct {
-	Verdict *ReviewVerdict `json:"verdict,omitempty"`
-	Route   *ReviewRoute   `json:"route,omitempty"`
-	FixID   string         `json:"fix_id,omitempty"` // the Fix item a Needs changes filed
-	// Stale is computed when served: open for more than reviewStale.
-	Stale bool `json:"stale,omitempty"`
-	// CanUndo is computed when served: a Looks good still inside its window.
-	CanUndo bool `json:"can_undo,omitempty"`
-}
-
 // pageFor resolves a Page reference against the store: the version
 // defaults to the newest and must exist.
-func (s *Server) pageFor(id string, v int) (*TodoPage, error) {
+func (s *Server) pageFor(id string, v int) (*todo.TodoPage, error) {
 	if s.pages == nil {
 		return nil, fmt.Errorf("pages are off")
 	}
@@ -114,12 +59,12 @@ func (s *Server) pageFor(id string, v int) (*TodoPage, error) {
 	if !slices.ContainsFunc(p.History, func(h pages.PageVersion) bool { return h.N == v }) {
 		return nil, fmt.Errorf("Page %s has no version %d (newest is %d)", id, v, p.Version)
 	}
-	return &TodoPage{ID: p.ID, Version: v, Title: oneLine(p.Title, 120), Agent: p.Agent, By: oneLine(p.By, 60),
+	return &todo.TodoPage{ID: p.ID, Version: v, Title: oneLine(p.Title, 120), Agent: p.Agent, By: oneLine(p.By, 60),
 		URL: "/#/pages/" + p.ID}, nil
 }
 
 // withThumbs fills the computed thumbnail fields of an item served.
-func (s *Server) withPageThumbs(it Todo) Todo {
+func (s *Server) withPageThumbs(it todo.Todo) todo.Todo {
 	if it.Page == nil || s.pages == nil {
 		return it
 	}
@@ -142,16 +87,16 @@ func (s *Server) withPageThumbs(it Todo) Todo {
 }
 
 // withReviewFlags fills the computed stale / undo flags.
-func (s *Server) withReviewFlags(it Todo) Todo {
+func (s *Server) withReviewFlags(it todo.Todo) todo.Todo {
 	if it.Review == nil && it.Kind != "review" {
 		return it
 	}
-	var r TodoReview
+	var r todo.TodoReview
 	if it.Review != nil {
 		r = *it.Review
 	}
 	now := time.Now()
-	r.Stale = it.Kind == "review" && it.State == TodoOpen && now.Sub(it.CreatedAt) > reviewStale
+	r.Stale = it.Kind == "review" && it.State == todo.TodoOpen && now.Sub(it.CreatedAt) > reviewStale
 	r.CanUndo = r.Verdict != nil && r.Verdict.Verdict == VerdictGood && r.Verdict.UndoUntil != nil &&
 		now.Before(*r.Verdict.UndoUntil) && r.Route != nil && r.Route.State == "pending"
 	it.Review = &r
@@ -190,11 +135,11 @@ func (s *Server) handleTodoVerdict(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	note := block(b.Note, todoMaxNote)
+	note := block(b.Note, todo.TodoMaxNote)
 	id := r.PathValue("id")
-	it, ok := s.todos.get(id)
+	it, ok := s.todos.Get(id)
 	if !ok {
-		todoErr(w, errTodoNotFound)
+		todoErr(w, todo.ErrTodoNotFound)
 		return
 	}
 	if it.Kind != "review" || it.Page == nil {
@@ -204,8 +149,8 @@ func (s *Server) handleTodoVerdict(w http.ResponseWriter, r *http.Request) {
 	g := s.giverOf(r)
 	by := g.By
 	now := time.Now()
-	v := &ReviewVerdict{Verdict: b.Verdict, Note: note, Kind: kind, By: by, Agent: g.Agent, At: now}
-	route := &ReviewRoute{State: "pending", Due: now}
+	v := &todo.ReviewVerdict{Verdict: b.Verdict, Note: note, Kind: kind, By: by, Agent: g.Agent, At: now}
+	route := &todo.ReviewRoute{State: "pending", Due: now}
 	text := "Looks good"
 	fixID := ""
 	if b.Verdict == VerdictGood {
@@ -214,7 +159,7 @@ func (s *Server) handleTodoVerdict(w http.ResponseWriter, r *http.Request) {
 	} else {
 		text = "Needs changes (" + reviewKinds[kind] + ")"
 		fix := s.fixFor(it, v)
-		out, _, err := s.todos.add(fix)
+		out, _, err := s.todos.Add(fix)
 		if err != nil {
 			todoErr(w, err)
 			return
@@ -224,19 +169,19 @@ func (s *Server) handleTodoVerdict(w http.ResponseWriter, r *http.Request) {
 	if note != "" {
 		text += ": " + note
 	}
-	out, err := s.todos.mutate(id, func(t *Todo) error {
-		if !t.active() {
-			return errTodoClosed
+	out, err := s.todos.Mutate(id, func(t *todo.Todo) error {
+		if !t.Active() {
+			return todo.ErrTodoClosed
 		}
-		at := s.todos.now()
-		t.State, t.ClosedBy, t.ClosedAt, t.Notice = TodoDone, by, &at, nil
-		t.Answer = &TodoAnswer{Text: text, By: by, Via: "verdict", At: at}
-		t.Review = &TodoReview{Verdict: v, Route: route, FixID: fixID}
+		at := s.todos.Now()
+		t.State, t.ClosedBy, t.ClosedAt, t.Notice = todo.TodoDone, by, &at, nil
+		t.Answer = &todo.TodoAnswer{Text: text, By: by, Via: "verdict", At: at}
+		t.Review = &todo.TodoReview{Verdict: v, Route: route, FixID: fixID}
 		return nil
 	})
 	if err != nil {
 		if fixID != "" { // lost a race with another answer: take the Fix back
-			_, _ = s.todos.close(fixID, TodoDropped, AutoCreator, "the review was already closed")
+			_, _ = s.todos.Close(fixID, todo.TodoDropped, todo.AutoCreator, "the review was already closed")
 		}
 		todoErr(w, err)
 		return
@@ -247,14 +192,14 @@ func (s *Server) handleTodoVerdict(w http.ResponseWriter, r *http.Request) {
 
 // fixFor is the item a Needs changes files: for the coordinator, linked to
 // the review and the Page version.
-func (s *Server) fixFor(rev Todo, v *ReviewVerdict) Todo {
+func (s *Server) fixFor(rev todo.Todo, v *todo.ReviewVerdict) todo.Todo {
 	label := reviewKinds[v.Kind]
 	what := oneLine(v.Note, 120)
 	if what == "" {
 		what = "needs changes"
 	}
 	title := oneLine(rev.Page.Title, 80)
-	q := oneLine(fmt.Sprintf("%s: %s (v%d): %s", label, title, rev.Page.Version, what), todoMaxQuestion)
+	q := oneLine(fmt.Sprintf("%s: %s (v%d): %s", label, title, rev.Page.Version, what), todo.TodoMaxQuestion)
 	kind := "action"
 	if v.Kind != "fix" {
 		kind = "followup"
@@ -270,8 +215,8 @@ func (s *Server) fixFor(rev Todo, v *ReviewVerdict) Todo {
 		ctx += "(no note)"
 	}
 	pg := *rev.Page
-	return Todo{Question: q, Context: block(ctx, todoMaxContext), Kind: kind, CreatedBy: v.By, ReviewOf: rev.ID, Page: &pg,
-		Links: []TodoLink{{Label: "Page: " + title, URL: rev.Page.URL}}}
+	return todo.Todo{Question: q, Context: block(ctx, todo.TodoMaxContext), Kind: kind, CreatedBy: v.By, ReviewOf: rev.ID, Page: &pg,
+		Links: []todo.TodoLink{{Label: "Page: " + title, URL: rev.Page.URL}}}
 }
 
 // handleTodoUndo: POST /api/todos/{id}/undo takes back a Looks good inside
@@ -280,13 +225,13 @@ func (s *Server) handleTodoUndo(w http.ResponseWriter, r *http.Request) {
 	if s.todoOff(w, r) || !s.mayManage(w, r) {
 		return
 	}
-	out, err := s.todos.mutate(r.PathValue("id"), func(t *Todo) error {
+	out, err := s.todos.Mutate(r.PathValue("id"), func(t *todo.Todo) error {
 		rv := t.Review
-		if t.Kind != "review" || t.State != TodoDone || rv == nil || rv.Verdict == nil || rv.Verdict.Verdict != VerdictGood ||
-			rv.Verdict.UndoUntil == nil || !s.todos.now().Before(*rv.Verdict.UndoUntil) || rv.Route == nil || rv.Route.State != "pending" {
+		if t.Kind != "review" || t.State != todo.TodoDone || rv == nil || rv.Verdict == nil || rv.Verdict.Verdict != VerdictGood ||
+			rv.Verdict.UndoUntil == nil || !s.todos.Now().Before(*rv.Verdict.UndoUntil) || rv.Route == nil || rv.Route.State != "pending" {
 			return errNoUndo
 		}
-		t.State, t.ClosedBy, t.ClosedAt, t.Answer, t.Review = TodoOpen, "", nil, nil, nil
+		t.State, t.ClosedBy, t.ClosedAt, t.Answer, t.Review = todo.TodoOpen, "", nil, nil, nil
 		return nil
 	})
 	if err != nil {
@@ -306,7 +251,7 @@ var errNoUndo = fmt.Errorf("cannot_undo")
 // the user gave the verdict, and is labelled as the agent's when an agent
 // recorded it; the page title and publisher come from agents, so they are
 // data.
-func reviewNoticeText(it Todo) string {
+func reviewNoticeText(it todo.Todo) string {
 	v := it.Review.Verdict
 	var sb strings.Builder
 	title := oneLine(it.Page.Title, 80)
@@ -343,12 +288,12 @@ func (s *Server) deliverReviewRoutes(agents []herdr.AgentInfo) {
 		return
 	}
 	now := time.Now()
-	for _, it := range s.todos.pendingRoutes() {
+	for _, it := range s.todos.PendingRoutes() {
 		if it.Review.Route.Due.After(now) {
 			continue
 		}
 		if now.Sub(it.Review.Verdict.At) > 3*24*time.Hour || it.Review.Route.Tries >= reviewRouteTries {
-			s.todos.settleRoute(it.ID, "expired", "", "", "")
+			s.todos.SettleRoute(it.ID, "expired", "", "", "")
 			continue
 		}
 		var target *herdr.AgentInfo
@@ -377,19 +322,19 @@ func (s *Server) deliverReviewRoutes(agents []herdr.AgentInfo) {
 		if target == nil {
 			continue // try again on the next update
 		}
-		if !s.todos.claimRoute(it.ID) {
+		if !s.todos.ClaimRoute(it.ID) {
 			continue
 		}
 		s.bg.Add(1)
-		go func(it Todo, a herdr.AgentInfo, via string) {
+		go func(it todo.Todo, a herdr.AgentInfo, via string) {
 			defer s.bg.Done()
 			ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
 			defer cancel()
 			subject := "review/" + it.ID + "/" + itoa(int(it.Review.Verdict.At.Unix()))
-			out, rec, _ := s.deliverNotice(ctx, subject, a, reviewNoticeText(it), s.todos.send, true)
+			out, rec, _ := s.deliverNotice(ctx, subject, a, reviewNoticeText(it), s.todos.Send, true)
 			switch out {
 			case outbox.Flying:
-				s.todos.releaseRoute(it.ID, false)
+				s.todos.ReleaseRoute(it.ID, false)
 				return
 			case outbox.Already, outbox.QueuedNow:
 				// The verdict was told already (a retry, a restart).
@@ -397,76 +342,18 @@ func (s *Server) deliverReviewRoutes(agents []herdr.AgentInfo) {
 					a.ID = rec.To
 				}
 			case outbox.Failed:
-				s.todos.releaseRoute(it.ID, true)
+				s.todos.ReleaseRoute(it.ID, true)
 				return
 			}
-			s.todos.settleRoute(it.ID, "sent", a.ID, a.Name, via)
+			s.todos.SettleRoute(it.ID, "sent", a.ID, a.Name, via)
 		}(it, *target, via)
 	}
 }
 
 // pageAgentSame: the pane at the publisher's id is still the one that
 // published (the host incarnation did not change).
-func (s *Server) pageAgentSame(it Todo, a herdr.AgentInfo) bool {
+func (s *Server) pageAgentSame(it todo.Todo, a herdr.AgentInfo) bool {
 	return it.Page.Agent == a.ID
 }
 
 // ---- store ----
-
-func (t *todoStore) pendingRoutes() []Todo {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	var out []Todo
-	for _, it := range t.data.Items {
-		if it.Review != nil && it.Review.Route != nil && it.Review.Route.State == "pending" && it.Review.Verdict != nil && it.Page != nil && !t.routing[it.ID] {
-			out = append(out, it)
-		}
-	}
-	return out
-}
-
-func (t *todoStore) claimRoute(id string) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.routing[id] {
-		return false
-	}
-	if t.routing == nil {
-		t.routing = map[string]bool{}
-	}
-	t.routing[id] = true
-	return true
-}
-
-func (t *todoStore) releaseRoute(id string, failed bool) {
-	t.mu.Lock()
-	delete(t.routing, id)
-	for i := range t.data.Items {
-		if it := &t.data.Items[i]; it.ID == id && failed && it.Review != nil && it.Review.Route != nil {
-			rv := *it.Review
-			rt := *rv.Route
-			rt.Tries++
-			rv.Route, it.Review = &rt, &rv
-		}
-	}
-	t.mu.Unlock()
-}
-
-func (t *todoStore) settleRoute(id, state, to, name, via string) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	delete(t.routing, id)
-	for i := range t.data.Items {
-		it := &t.data.Items[i]
-		if it.ID != id || it.Review == nil || it.Review.Route == nil {
-			continue
-		}
-		rv := *it.Review
-		rt := *rv.Route
-		rt.State, rt.To, rt.Name, rt.Via = state, to, name, via
-		rv.Route, it.Review = &rt, &rv
-	}
-	if err := t.save(); err != nil {
-		log.Printf("todo: %v", err)
-	}
-}

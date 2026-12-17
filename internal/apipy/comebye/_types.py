@@ -927,8 +927,8 @@ class Push(Record):
 
 
 class PushCommit(Record):
-    "One commit a push carries. (Go: server.PushCommit)"
-    _go = "server.PushCommit"
+    "One commit a push carries. (Go: todo.PushCommit)"
+    _go = "todo.PushCommit"
     _fields = {
         "sha": ("sha", "str"),
         "subject": ("subject", "str"),
@@ -1055,8 +1055,8 @@ class RevertFact(Record):
 
 
 class ReviewRoute(Record):
-    "Tracks telling the verdict to whoever should hear it. (Go: server.ReviewRoute)"
-    _go = "server.ReviewRoute"
+    "Tracks telling the verdict to whoever should hear it. (Go: todo.ReviewRoute)"
+    _go = "todo.ReviewRoute"
     _fields = {
         "to": ("to", "str"),
         "name": ("name", "str"),
@@ -1068,8 +1068,8 @@ class ReviewRoute(Record):
 
 
 class ReviewVerdict(Record):
-    "The user's answer to a review. (Go: server.ReviewVerdict)"
-    _go = "server.ReviewVerdict"
+    "The user's answer to a review. (Go: todo.ReviewVerdict)"
+    _go = "todo.ReviewVerdict"
     _fields = {
         "verdict": ("verdict", "str"),
         "note": ("note", "str"),
@@ -1126,8 +1126,8 @@ class Scope(Record):
 
 
 class SetChoice(Record):
-    "The draft answer to one decision: a 1-based Option, or Text (the user's own words, \"Other\"), never both. (Go: server.SetChoice)"
-    _go = "server.SetChoice"
+    "The draft answer to one decision: a 1-based Option, or Text (the user's own words, \"Other\"), never both. (Go: todo.SetChoice)"
+    _go = "todo.SetChoice"
     _fields = {
         "option": ("option", "int"),
         "text": ("text", "str"),
@@ -1138,8 +1138,8 @@ class SetChoice(Record):
 
 
 class SetConflict(Record):
-    "A rule that fires on the current answers. (Go: server.SetConflict)"
-    _go = "server.SetConflict"
+    "A rule that fires on the current answers. (Go: todo.SetConflict)"
+    _go = "todo.SetConflict"
     _fields = {
         "rule": ("rule", "str"),
         "level": ("level", "str"),
@@ -1149,8 +1149,8 @@ class SetConflict(Record):
 
 
 class SetDecision(Record):
-    "One decision of a set. (Go: server.SetDecision)"
-    _go = "server.SetDecision"
+    "One decision of a set. (Go: todo.SetDecision)"
+    _go = "todo.SetDecision"
     _fields = {
         "id": ("id", "str"),
         "title": ("title", "str"),
@@ -1165,8 +1165,8 @@ class SetDecision(Record):
 
 
 class SetDraft(Record):
-    "The user's work so far. (Go: server.SetDraft)"
-    _go = "server.SetDraft"
+    "The user's work so far. (Go: todo.SetDraft)"
+    _go = "todo.SetDraft"
     _fields = {
         "rev": ("rev", "int"),
         "choices": ("choices", "{SetChoice}"),
@@ -1179,8 +1179,8 @@ class SetDraft(Record):
 
 
 class SetFact(Record):
-    "Something nobody knows yet, the cheapest way to find out, and the decisions it affects. (Go: server.SetFact)"
-    _go = "server.SetFact"
+    "Something nobody knows yet, the cheapest way to find out, and the decisions it affects. (Go: todo.SetFact)"
+    _go = "todo.SetFact"
     _fields = {
         "id": ("id", "str"),
         "text": ("text", "str"),
@@ -1190,8 +1190,8 @@ class SetFact(Record):
 
 
 class SetFix(Record):
-    "The one-click answer that clears a rule. (Go: server.SetFix)"
-    _go = "server.SetFix"
+    "The one-click answer that clears a rule. (Go: todo.SetFix)"
+    _go = "todo.SetFix"
     _fields = {
         "decision": ("decision", "str"),
         "option": ("option", "int"),
@@ -1199,8 +1199,8 @@ class SetFix(Record):
 
 
 class SetOption(Record):
-    "One answer to a decision. (Go: server.SetOption)"
-    _go = "server.SetOption"
+    "One answer to a decision. (Go: todo.SetOption)"
+    _go = "todo.SetOption"
     _fields = {
         "label": ("label", "str"),
         "detail": ("detail", "str"),
@@ -1211,8 +1211,8 @@ class SetOption(Record):
 
 
 class SetResult(Record):
-    "The structured answer a submit records. (Go: server.SetResult)"
-    _go = "server.SetResult"
+    "The structured answer a submit records. (Go: todo.SetResult)"
+    _go = "todo.SetResult"
     _fields = {
         "decisions": ("decisions", "{SetResultChoice}"),
         "facts": ("facts", "{str}"),
@@ -1223,8 +1223,8 @@ class SetResult(Record):
 
 
 class SetResultChoice(Record):
-    "One answer in the submitted result. (Go: server.SetResultChoice)"
-    _go = "server.SetResultChoice"
+    "One answer in the submitted result. (Go: todo.SetResultChoice)"
+    _go = "todo.SetResultChoice"
     _fields = {
         "option": ("option", "int"),
         "label": ("label", "str"),
@@ -1236,8 +1236,8 @@ class SetResultChoice(Record):
 
 
 class SetRisk(Record):
-    "A risk and the decisions that govern it. (Go: server.SetRisk)"
-    _go = "server.SetRisk"
+    "A risk and the decisions that govern it. (Go: todo.SetRisk)"
+    _go = "todo.SetRisk"
     _fields = {
         "id": ("id", "str"),
         "text": ("text", "str"),
@@ -1246,8 +1246,8 @@ class SetRisk(Record):
 
 
 class SetRule(Record):
-    "Fires when every decision in When has the given (1-based) option. (Go: server.SetRule)"
-    _go = "server.SetRule"
+    "Fires when every decision in When has the given (1-based) option. (Go: todo.SetRule)"
+    _go = "todo.SetRule"
     _fields = {
         "id": ("id", "str"),
         "level": ("level", "str"),
@@ -1301,8 +1301,8 @@ class TestRun(Record):
 
 
 class Todo(Record):
-    "One item. (Go: server.Todo)"
-    _go = "server.Todo"
+    "One item. (Go: todo.Todo)"
+    _go = "todo.Todo"
     _fields = {
         "id": ("id", "str"),
         "question": ("question", "str"),
@@ -1341,8 +1341,8 @@ class Todo(Record):
 
 
 class TodoAgent(Record):
-    "The agent waiting on an item. (Go: server.TodoAgent)"
-    _go = "server.TodoAgent"
+    "The agent waiting on an item. (Go: todo.TodoAgent)"
+    _go = "todo.TodoAgent"
     _fields = {
         "id": ("id", "str"),
         "name": ("name", "str"),
@@ -1354,8 +1354,8 @@ class TodoAgent(Record):
 
 
 class TodoAnswer(Record):
-    "The answer to an item. (Go: server.TodoAnswer)"
-    _go = "server.TodoAnswer"
+    "The answer to an item. (Go: todo.TodoAnswer)"
+    _go = "todo.TodoAnswer"
     _fields = {
         "text": ("text", "str"),
         "choice": ("choice", "[int]"),
@@ -1366,8 +1366,8 @@ class TodoAnswer(Record):
 
 
 class TodoApproval(Record):
-    "The public part of a kind \"approval\" item: what is asked, of whom, and where it stands. (Go: server.TodoApproval)"
-    _go = "server.TodoApproval"
+    "The public part of a kind \"approval\" item: what is asked, of whom, and where it stands. (Go: todo.TodoApproval)"
+    _go = "todo.TodoApproval"
     _fields = {
         "id": ("id", "str"),
         "action": ("action", "str"),
@@ -1381,8 +1381,8 @@ class TodoApproval(Record):
 
 
 class TodoDialog(Record):
-    "The dialog a hub-blocked item stands for: its fingerprint when filed, and Rows[i] the dialog row of the item's option i+1. (Go: server.TodoDialog)"
-    _go = "server.TodoDialog"
+    "The dialog a hub-blocked item stands for: its fingerprint when filed, and Rows[i] the dialog row of the item's option i+1. (Go: todo.TodoDialog)"
+    _go = "todo.TodoDialog"
     _fields = {
         "fingerprint": ("fingerprint", "str"),
         "rows": ("rows", "[int]"),
@@ -1390,8 +1390,8 @@ class TodoDialog(Record):
 
 
 class TodoGuard(Record):
-    "Set on the to-do the send guard files when it refuses a text: the approval it asks for is of that text, from that sender, to that target, once. (Go: server.TodoGuard)"
-    _go = "server.TodoGuard"
+    "Set on the to-do the send guard files when it refuses a text: the approval it asks for is of that text, from that sender, to that target, once. (Go: todo.TodoGuard)"
+    _go = "todo.TodoGuard"
     _fields = {
         "hash": ("hash", "str"),
         "sender": ("sender", "str"),
@@ -1402,8 +1402,8 @@ class TodoGuard(Record):
 
 
 class TodoLink(Record):
-    "Points at something the item is about: a URL (PR, artifact, report) and/or a handoff entry. (Go: server.TodoLink)"
-    _go = "server.TodoLink"
+    "Points at something the item is about: a URL (PR, artifact, report) and/or a handoff entry. (Go: todo.TodoLink)"
+    _go = "todo.TodoLink"
     _fields = {
         "label": ("label", "str"),
         "url": ("url", "str"),
@@ -1413,8 +1413,8 @@ class TodoLink(Record):
 
 
 class TodoNotice(Record):
-    "Tracks the hub's note to the coordinator about an answer given in the app. (Go: server.TodoNotice)"
-    _go = "server.TodoNotice"
+    "Tracks the hub's note to the coordinator about an answer given in the app. (Go: todo.TodoNotice)"
+    _go = "todo.TodoNotice"
     _fields = {
         "state": ("state", "str"),
         "tries": ("tries", "int"),
@@ -1423,8 +1423,8 @@ class TodoNotice(Record):
 
 
 class TodoOption(Record):
-    "One choice of a structured ask. (Go: server.TodoOption)"
-    _go = "server.TodoOption"
+    "One choice of a structured ask. (Go: todo.TodoOption)"
+    _go = "todo.TodoOption"
     _fields = {
         "label": ("label", "str"),
         "detail": ("detail", "str"),
@@ -1434,8 +1434,8 @@ class TodoOption(Record):
 
 
 class TodoPage(Record):
-    "The Page version an item is about. (Go: server.TodoPage)"
-    _go = "server.TodoPage"
+    "The Page version an item is about. (Go: todo.TodoPage)"
+    _go = "todo.TodoPage"
     _fields = {
         "id": ("id", "str"),
         "version": ("version", "int"),
@@ -1449,8 +1449,8 @@ class TodoPage(Record):
 
 
 class TodoProposer(Record):
-    "The agent whose words an item carries: the one that filed it, or, for an item the hub filed on an agent's behalf (a report's Decisions section, a question... (Go: server.TodoProposer)"
-    _go = "server.TodoProposer"
+    "The agent whose words an item carries: the one that filed it, or, for an item the hub filed on an agent's behalf (a report's Decisions section, a question... (Go: todo.TodoProposer)"
+    _go = "todo.TodoProposer"
     _fields = {
         "id": ("id", "str"),
         "name": ("name", "str"),
@@ -1462,8 +1462,8 @@ class TodoProposer(Record):
 
 
 class TodoPush(Record):
-    "A push's approval item: what the hub read on the worktree's host, and Result once it ran. (Go: server.TodoPush)"
-    _go = "server.TodoPush"
+    "A push's approval item: what the hub read on the worktree's host, and Result once it ran. (Go: todo.TodoPush)"
+    _go = "todo.TodoPush"
     _fields = {
         "entry": ("entry", "str"),
         "host": ("host", "str"),
@@ -1484,8 +1484,8 @@ class TodoPush(Record):
 
 
 class TodoRelay(Record):
-    "Where the hub's relay of one answer stands. (Go: server.TodoRelay)"
-    _go = "server.TodoRelay"
+    "Where the hub's relay of one answer stands. (Go: todo.TodoRelay)"
+    _go = "todo.TodoRelay"
     _fields = {
         "subject": ("subject", "str"),
         "state": ("state", "str"),
@@ -1521,8 +1521,8 @@ class TodoRelease(Record):
 
 
 class TodoReview(Record):
-    "The review state of a kind \"review\" item. (Go: server.TodoReview)"
-    _go = "server.TodoReview"
+    "The review state of a kind \"review\" item. (Go: todo.TodoReview)"
+    _go = "todo.TodoReview"
     _fields = {
         "verdict": ("verdict", "ReviewVerdict?"),
         "route": ("route", "ReviewRoute?"),
@@ -1533,8 +1533,8 @@ class TodoReview(Record):
 
 
 class TodoRisk(Record):
-    "On an item the hub filed from a report that asks the user to land the work: the worker's own view of the risk, and the handoff whose work it is, for what... (Go: server.TodoRisk)"
-    _go = "server.TodoRisk"
+    "On an item the hub filed from a report that asks the user to land the work: the worker's own view of the risk, and the handoff whose work it is, for what... (Go: todo.TodoRisk)"
+    _go = "todo.TodoRisk"
     _fields = {
         "handoff": ("handoff", "str"),
         "stated": ("stated", "Risk?"),
@@ -1542,8 +1542,8 @@ class TodoRisk(Record):
 
 
 class TodoSet(Record):
-    "The set on a Todo. (Go: server.TodoSet)"
-    _go = "server.TodoSet"
+    "The set on a Todo. (Go: todo.TodoSet)"
+    _go = "todo.TodoSet"
     _fields = {
         "decided": ("decided", "[str]"),
         "risks": ("risks", "[SetRisk]"),

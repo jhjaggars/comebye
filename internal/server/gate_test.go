@@ -9,15 +9,16 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/fleet"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // gateResp is what a gated call answers.
 type gateResp struct {
-	Code     string       `json:"code"`
-	Message  string       `json:"message"`
-	Text     string       `json:"text"`
-	Approval approvalView `json:"approval"`
-	Todo     *Todo        `json:"todo"`
+	Code     string            `json:"code"`
+	Message  string            `json:"message"`
+	Text     string            `json:"text"`
+	Approval todo.ApprovalView `json:"approval"`
+	Todo     *todo.Todo        `json:"todo"`
 }
 
 // callGate runs s.gate for action and the text of fields as a route would,
@@ -208,10 +209,10 @@ func TestGateExpiry(t *testing.T) {
 	s.cfg.PasskeyGate = []string{GatePeerRemove}
 	text := must(t)(GateTextPeerRemove("peerbox"))
 	now := time.Now()
-	s.approvals.now = func() time.Time { return now }
+	s.approvals.Now = func() time.Time { return now }
 
 	_, _, out := callGate(t, s, userHdr, GatePeerRemove, "", text, nil)
-	now = now.Add(approvalTTL + time.Second)
+	now = now.Add(todo.ApprovalTTL + time.Second)
 	if code, ran, o := callGate(t, s, userHdr, GatePeerRemove, out.Approval.ID, text, nil); code != 403 || ran || !strings.Contains(o.Message, "expired") {
 		t.Fatalf("unanswered, expired = %d ran=%v %+v", code, ran, o)
 	}
@@ -259,8 +260,8 @@ func TestGateFromCLIFilesATodo(t *testing.T) {
 	if code, body := assertFor(t, s, h, out.Approval.ID, a); code != 200 {
 		t.Fatalf("approve = %d %s", code, body)
 	}
-	it, ok := s.todos.get(out.Todo.ID)
-	if !ok || it.State != TodoDone {
+	it, ok := s.todos.Get(out.Todo.ID)
+	if !ok || it.State != todo.TodoDone {
 		t.Fatalf("item after the passkey = %+v", it)
 	}
 	if code, ran, _ := callGate(t, s, cli, GatePeerRemove, out.Approval.ID, text, nil); code != 200 || !ran {
@@ -285,7 +286,7 @@ func TestGateApprovalNotFiledByCallers(t *testing.T) {
 	h := csrfFor(t, s)
 	w := do(s, "POST", "/api/approvals", h, `{"action":"passkey-add"}`)
 	var f struct {
-		Approval approvalView `json:"approval"`
+		Approval todo.ApprovalView `json:"approval"`
 	}
 	decodeJSON(t, w, &f)
 	if code, ran, _ := callGate(t, s, userHdr, GatePeerRemove, f.Approval.ID, "peer-remove x", nil); code != 403 || ran {

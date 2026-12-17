@@ -10,6 +10,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/passkey"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Passkey gates (issue 3, slice 5): a user-only action that needs the user's
@@ -55,7 +56,7 @@ var GateActions = []string{GatePush, GatePeerAdd, GatePeerRemove, GateRemove}
 
 // gateUse is how long an approved gate approval may be spent after the
 // passkey answered it.
-const gateUse = approvalTTL
+const gateUse = todo.ApprovalTTL
 
 // ParseGatedActions reads a -passkey-gate list ("peer-add,remove"); empty
 // and "off" gate nothing, "all" every action.
@@ -188,7 +189,7 @@ func (s *Server) gate(w http.ResponseWriter, r *http.Request, action, host, text
 // a push's preview.
 type gateDetail struct {
 	context string
-	push    *TodoPush
+	push    *todo.TodoPush
 }
 
 // gateFor is gate with detail for the approval's to-do item.
@@ -217,7 +218,7 @@ func (s *Server) gateFor(w http.ResponseWriter, r *http.Request, action, host, t
 		// Asked again before the passkey answered: the same approval.
 		writeJSONStatus(w, http.StatusPreconditionRequired, map[string]any{
 			"code": "approval_pending", "message": "waiting for your passkey: approve it in the app, then send this again",
-			"text": text, "approval": pending.view(),
+			"text": text, "approval": pending.View(),
 		})
 		return false
 	}
@@ -234,36 +235,36 @@ var errGateNoPasskeys = errors.New("no passkey is registered: add one in Setting
 
 // spendGate spends approval id for action and text. pending is the approval
 // when it still waits for the passkey (nothing is spent then).
-func (s *Server) spendGate(id, action, text string) (pending *approval, err error) {
+func (s *Server) spendGate(id, action, text string) (pending *todo.Approval, err error) {
 	st := s.approvals
-	st.mu.Lock()
-	expired := st.expireLocked()
+	st.Mu.Lock()
+	expired := st.ExpireLocked()
 	if len(expired) > 0 {
-		_ = st.saveLocked()
+		_ = st.SaveLocked()
 	}
 	defer func() {
-		cps := make([]approval, len(expired))
+		cps := make([]todo.Approval, len(expired))
 		for i, e := range expired {
 			cps[i] = *e
 		}
-		st.mu.Unlock()
+		st.Mu.Unlock()
 		for i := range cps {
 			s.settleApprovalTodo(&cps[i], "expired")
 		}
 	}()
-	a := st.find(id)
-	now := st.now()
+	a := st.Find(id)
+	now := st.Now()
 	switch {
 	case a == nil || !approvalActions[a.Action].gate:
 		return nil, errors.New("no such approval: send the call without one to ask again")
 	case a.Action != action || a.Subject != text:
 		return nil, fmt.Errorf("that approval is for %q, not %q: send the call without one to ask again", a.Subject, text)
-	case a.State == apPending && !a.relaying:
+	case a.State == todo.ApPending && !a.Relaying:
 		cp := *a
 		return &cp, nil
-	case a.State == apExpired:
+	case a.State == todo.ApExpired:
 		return nil, errors.New("that approval expired: send the call without one to ask again")
-	case a.State != apApproved:
+	case a.State != todo.ApApproved:
 		return nil, errors.New("that approval was not given: send the call without one to ask again")
 	case a.Used:
 		return nil, errors.New("that approval was already used: each approval runs its action once")
@@ -271,7 +272,7 @@ func (s *Server) spendGate(id, action, text string) (pending *approval, err erro
 		return nil, errors.New("that approval is too old: send the call without one to ask again")
 	}
 	a.Used = true
-	_ = st.saveLocked()
+	_ = st.SaveLocked()
 	return nil, nil
 }
 
@@ -287,19 +288,19 @@ func (s *Server) openGate(w http.ResponseWriter, r *http.Request, action, host, 
 	// own host), cannot ask for the passkey itself: the user finds a to-do.
 	cli := fromCLI(r) || callerOf(r).agent()
 	st := s.approvals
-	st.mu.Lock()
-	expired := st.expireLocked()
-	now := st.now()
-	var a *approval
-	for _, o := range st.items {
-		if o.State == apPending && o.Action == action && o.Subject == text && sameHost(o.Host, host) {
+	st.Mu.Lock()
+	expired := st.ExpireLocked()
+	now := st.Now()
+	var a *todo.Approval
+	for _, o := range st.Items {
+		if o.State == todo.ApPending && o.Action == action && o.Subject == text && sameHost(o.Host, host) {
 			a = o
 		}
 	}
 	reused := a != nil
 	if a == nil {
-		a = &approval{ID: newApprovalID(), Action: action, Host: host, Subject: text, RequestedBy: s.by(r, ""),
-			State: apPending, CreatedAt: now, ExpiresAt: now.Add(approvalTTL)}
+		a = &todo.Approval{ID: todo.NewApprovalID(), Action: action, Host: host, Subject: text, RequestedBy: s.by(r, ""),
+			State: todo.ApPending, CreatedAt: now, ExpiresAt: now.Add(todo.ApprovalTTL)}
 		nonce := make([]byte, 16)
 		_, _ = rand.Read(nonce)
 		a.Request, _ = json.Marshal(map[string]any{ // json.Marshal sorts map keys: canonical
@@ -307,20 +308,20 @@ func (s *Server) openGate(w http.ResponseWriter, r *http.Request, action, host, 
 			"nonce": passkey.B64(nonce), "exp": a.ExpiresAt.Unix(),
 		})
 		a.Challenge = passkey.B64(passkey.ApprovalChallenge(a.Request))
-		st.items = append(st.items, a)
+		st.Items = append(st.Items, a)
 	}
-	_ = st.saveLocked()
+	_ = st.SaveLocked()
 	needTodo := cli && a.TodoID == ""
 	cp := *a
-	st.mu.Unlock()
+	st.Mu.Unlock()
 	for _, e := range expired {
 		ec := *e
 		s.settleApprovalTodo(&ec, "expired")
 	}
 
-	var item *Todo
+	var item *todo.Todo
 	if needTodo {
-		it := Todo{Question: "Approve: " + text, Kind: "approval", CreatedBy: s.by(r, ""), Approval: cp.todoView(),
+		it := todo.Todo{Question: "Approve: " + text, Kind: "approval", CreatedBy: s.by(r, ""), Approval: cp.TodoView(),
 			Context: approvalContext(&cp, false)}
 		if d != nil {
 			if d.context != "" {
@@ -329,20 +330,20 @@ func (s *Server) openGate(w http.ResponseWriter, r *http.Request, action, host, 
 			it.Push = d.push
 		}
 		if c := callerOf(r); c.agent() {
-			it.Source = SourceAgent
+			it.Source = todo.SourceAgent
 			if c.pane != "" {
 				it.CreatedByID = s.replyID(c)
 			}
 		}
-		if out, _, err := s.todos.add(it); err == nil {
+		if out, _, err := s.todos.Add(it); err == nil {
 			item = &out
-			st.mu.Lock()
+			st.Mu.Lock()
 			if a.TodoID == "" {
 				a.TodoID = out.ID
-				_ = st.saveLocked()
+				_ = st.SaveLocked()
 			}
 			cp = *a
-			st.mu.Unlock()
+			st.Mu.Unlock()
 		}
 	}
 	if !reused {
@@ -353,7 +354,7 @@ func (s *Server) openGate(w http.ResponseWriter, r *http.Request, action, host, 
 		msg = "this action needs your passkey"
 	}
 	body := map[string]any{
-		"code": "approval_required", "message": msg, "text": text, "approval": cp.view(), "todo": item,
+		"code": "approval_required", "message": msg, "text": text, "approval": cp.View(), "todo": item,
 	}
 	if d != nil && d.push != nil {
 		body["push"] = d.push

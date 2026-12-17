@@ -10,6 +10,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/pages"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // quietQueue gives the prompt queue a fake send and, at the end of the test,
@@ -60,7 +61,7 @@ func TestPageComments(t *testing.T) {
 	if len(sentTo) != 1 || !strings.HasPrefix(sentTo[0], "desk/w2:p1: The user commented on your page") || !strings.Contains(sentTo[0], "cut over on Friday") {
 		t.Fatalf("queued = %q", sentTo)
 	}
-	todos := s.todos.list("all")
+	todos := s.todos.List("all")
 	if len(todos) != 1 || todos[0].Kind != "followup" || !strings.Contains(todos[0].Context, "> cut over on Friday") || !strings.Contains(todos[0].Question, "Comments on Plan (v1)") {
 		t.Fatalf("todos = %+v", todos)
 	}
@@ -99,7 +100,7 @@ func TestPageCommentsRefusals(t *testing.T) {
 	if w := do(s, "POST", "/api/pages/pg_0000000000/comments", userHdr, `{"version":1,"comments":[`+ok+`]}`); w.Code != http.StatusNotFound {
 		t.Errorf("unknown page = %d", w.Code)
 	}
-	if n := len(s.todos.list("all")); n != 0 {
+	if n := len(s.todos.List("all")); n != 0 {
 		t.Errorf("refused batches made %d to-do items", n)
 	}
 }
@@ -193,7 +194,7 @@ func TestCommentsPromptFits(t *testing.T) {
 	if len(got) > queueMaxText || !strings.Contains(got, "more in the to-do item") || !strings.Contains(got, "t1") {
 		t.Fatalf("prompt %d bytes: %.200s…", len(got), got)
 	}
-	if md := pages.CommentsMarkdown(cs, todoMaxContext-512); len(md) > todoMaxContext {
+	if md := pages.CommentsMarkdown(cs, todo.TodoMaxContext-512); len(md) > todo.TodoMaxContext {
 		t.Fatalf("markdown %d bytes", len(md))
 	}
 }

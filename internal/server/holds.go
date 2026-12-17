@@ -11,6 +11,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
@@ -49,7 +50,7 @@ type holdFacts struct {
 	// Cron: a recurring in-session cron is in force.
 	Cron bool
 	// Todo: the first open to-do or decision set that waits on the agent.
-	Todo *Todo
+	Todo *todo.Todo
 	// Queued: prompts queued for it.
 	Queued int
 }
@@ -85,7 +86,7 @@ func keptText(k ledger.Kept) string {
 	return "kept by " + by + " (unmarked " + k.At.Local().Format("Jan 2 15:04") + "); a candidate again once its next round of work ends"
 }
 
-func todoHoldText(t Todo) string {
+func todoHoldText(t todo.Todo) string {
 	what := "to-do"
 	if t.Set != nil {
 		what = "decision set"
@@ -100,20 +101,20 @@ func todoHoldText(t Todo) string {
 // item that waits on it, unless it is a follow-up (the user's alone; the
 // automatic removal's rule, todoNeedsSession), or an open item it filed
 // itself that the hub did not file for it (the park guard's "open question").
-func todoHolds(t Todo, agentID string) bool {
+func todoHolds(t todo.Todo, agentID string) bool {
 	if agentID == "" {
 		return false
 	}
 	return todoNeedsSession(t, agentID) ||
-		(t.State == TodoOpen && t.CreatedByID == agentID && t.Source != SourceBlocked)
+		(t.State == todo.TodoOpen && t.CreatedByID == agentID && t.Source != todo.SourceBlocked)
 }
 
 // todoHolding is the first to-do that holds agentID (nil: none).
-func (s *Server) todoHolding(agentID string) *Todo {
+func (s *Server) todoHolding(agentID string) *todo.Todo {
 	if s.todos == nil || agentID == "" {
 		return nil
 	}
-	for _, t := range s.todos.list("") {
+	for _, t := range s.todos.List("") {
 		if todoHolds(t, agentID) {
 			t := t
 			return &t
@@ -123,12 +124,12 @@ func (s *Server) todoHolding(agentID string) *Todo {
 }
 
 // todoHoldMap is every agent some to-do holds, from one read of the list.
-func (s *Server) todoHoldMap() map[string]*Todo {
-	out := map[string]*Todo{}
+func (s *Server) todoHoldMap() map[string]*todo.Todo {
+	out := map[string]*todo.Todo{}
 	if s.todos == nil {
 		return out
 	}
-	for _, t := range s.todos.list("") {
+	for _, t := range s.todos.List("") {
 		for _, id := range []string{t.CreatedByID, waitingID(t)} {
 			if id != "" && out[id] == nil && todoHolds(t, id) {
 				t := t
@@ -139,7 +140,7 @@ func (s *Server) todoHoldMap() map[string]*Todo {
 	return out
 }
 
-func waitingID(t Todo) string {
+func waitingID(t todo.Todo) string {
 	if t.Waiting == nil {
 		return ""
 	}
@@ -152,7 +153,7 @@ type holdOpts struct {
 	// it the last read stands and a fresh one starts in the background.
 	wait bool
 	// todos, when set, is todoHoldMap read once for many entries.
-	todos map[string]*Todo
+	todos map[string]*todo.Todo
 }
 
 // holdFactsOf gathers the facts for e, whose agent is a (nil: gone).

@@ -14,6 +14,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Coordinator scope (slice 2). Every coordinator has a scope: the sides or
@@ -489,27 +490,27 @@ func (s *Server) noScopeTodo(project string) {
 		return
 	}
 	if project == "" {
-		it := Todo{
+		it := todo.Todo{
 			Question:    "No coordinator has scope all: notices about no single project (a sweep, a plan over several projects, a removed coordinator's to-do) wait. Give one scope all?",
 			Context:     "The hub sends a notice that is about no single project, when its owner is gone, only to a coordinator whose scope is all, as only such a coordinator reads what is about no project. None is running. Under the both-ways rule nobody has scope all: these are yours to read in the app.\n\n1. **Give a coordinator scope all**: `comebye coordinator scope NAME all --login …`\n2. **Leave it**: read them in the app\n\nMy recommendation: ok 1",
 			Kind:        "action",
 			CreatedBy:   "hub",
 			CreatedByID: "hub:scope",
 		}
-		if _, dup, err := s.todos.add(it); err == nil && !dup {
+		if _, dup, err := s.todos.Add(it); err == nil && !dup {
 			s.Changed(state.ChangedTodos)
 		}
 		return
 	}
 	project = projectsWords(project)
-	it := Todo{
+	it := todo.Todo{
 		Question:    "No coordinator's scope covers project " + project + ": its notices wait. Give a coordinator that scope?",
 		Context:     "The hub routes a notice (a finished worker, a to-do, a blocked prompt) only to a coordinator whose scope covers its project, and the main coordinator's does not cover " + project + ". The notices wait until one does.\n\n1. **Widen a scope**: `comebye coordinator scope NAME SCOPE --login …` (e.g. scope all for the main coordinator)\n2. **Start a coordinator for it**: `comebye coordinator new NAME --scope project:" + project + " --login …`\n\nMy recommendation: ok 1",
 		Kind:        "action",
 		CreatedBy:   "hub",
 		CreatedByID: "hub:scope",
 	}
-	added, dup, err := s.todos.add(it)
+	added, dup, err := s.todos.Add(it)
 	if err != nil {
 		log.Printf("scope: to-do for %s: %v", project, err)
 		return

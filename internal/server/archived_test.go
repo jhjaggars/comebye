@@ -12,6 +12,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/provision"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
@@ -62,7 +63,7 @@ func TestArchiveBlock(t *testing.T) {
 		{"a blocked agent", fin("feat/x", 8*day), archiveFacts{knownHost: true, live: &herdr.AgentInfo{Status: herdr.StatusBlocked}}, false},
 		{"a coordinator", fin("feat/x", 8*day), archiveFacts{knownHost: true, coordinator: true}, false},
 		{"a pinned park record", fin("feat/x", 8*day), archiveFacts{knownHost: true, pinned: true}, false},
-		{"an open to-do", fin("feat/x", 8*day), archiveFacts{knownHost: true, holds: holdFacts{Todo: &Todo{ID: "t0123456789", Waiting: &TodoAgent{ID: "h/p1"}}}}, false},
+		{"an open to-do", fin("feat/x", 8*day), archiveFacts{knownHost: true, holds: holdFacts{Todo: &todo.Todo{ID: "t0123456789", Waiting: &todo.TodoAgent{ID: "h/p1"}}}}, false},
 		{"a queued prompt", fin("feat/x", 8*day), archiveFacts{knownHost: true, holds: holdFacts{Queued: 1}}, false},
 		{"a background task", fin("feat/x", 8*day), archiveFacts{knownHost: true, holds: holdFacts{Background: []transcript.BackgroundTask{{Tool: "Bash", Desc: "go test"}}}}, false},
 		{"an in-session cron", fin("feat/x", 8*day), archiveFacts{knownHost: true, holds: holdFacts{Cron: true}}, false},
@@ -163,7 +164,7 @@ func TestArchiveStepClearsBuildOutputOnly(t *testing.T) {
 	}
 	got, _ := r.s.ledger.Get(e.ID)
 	a := got.Archive
-	if got.Status != ledger.Archived || a == nil || a.BuildFreed != 400_044 || a.BuildPending || a.By != AutoCreator || a.Unmerged != 1 || a.Tip == "" {
+	if got.Status != ledger.Archived || a == nil || a.BuildFreed != 400_044 || a.BuildPending || a.By != todo.AutoCreator || a.Unmerged != 1 || a.Tip == "" {
 		t.Fatalf("entry = %s %+v", got.Status, a)
 	}
 	if !strings.Contains(strings.Join(a.BuildDirs, ","), "target") || !strings.Contains(strings.Join(a.BuildDirs, ","), "node_modules") {
@@ -296,7 +297,7 @@ func TestArchiveRecheck(t *testing.T) {
 	r := newArchiveRig(t, "feat/landed")
 	fin := time.Now().Add(-8 * day)
 	e := r.add(t, ledger.Entry{Branch: "feat/landed", AgentID: "desk/w9:p1", AgentName: "landed", Status: ledger.Finished, FinishedAt: &fin, FinalReport: "r"})
-	if _, err := r.s.archiveOne(context.Background(), e, nil, AutoCreator, "idle", true); err != nil {
+	if _, err := r.s.archiveOne(context.Background(), e, nil, todo.AutoCreator, "idle", true); err != nil {
 		t.Fatal(err)
 	}
 	// Someone merged it.
@@ -314,7 +315,7 @@ func TestArchiveRecheck(t *testing.T) {
 	// A new commit brings it back.
 	r2 := newArchiveRig(t, "feat/more")
 	e2 := r2.add(t, ledger.Entry{Branch: "feat/more", AgentName: "more", Status: ledger.Finished, FinishedAt: &fin})
-	if _, err := r2.s.archiveOne(context.Background(), e2, nil, AutoCreator, "idle", true); err != nil {
+	if _, err := r2.s.archiveOne(context.Background(), e2, nil, todo.AutoCreator, "idle", true); err != nil {
 		t.Fatal(err)
 	}
 	os.WriteFile(r2.wt+"/more.txt", []byte("m\n"), 0o644)
@@ -341,7 +342,7 @@ func TestArchiveParksTheLiveAgent(t *testing.T) {
 	e, _ := l.Add(ledger.Entry{Host: "desk", RepoName: "proj", Branch: "w", Base: "main", Worktree: wt, AgentID: "desk/w9:p1", PaneID: "w9:p1", AgentName: "w", Status: ledger.Finished, FinishedAt: &fin})
 	var live herdr.AgentInfo
 	fh.set(func(f *fakeLaunchHerdr) { live = f.agents[0] })
-	got, err := s.archiveOne(context.Background(), e, &live, AutoCreator, "idle", true)
+	got, err := s.archiveOne(context.Background(), e, &live, todo.AutoCreator, "idle", true)
 	if err != nil {
 		t.Fatal(err)
 	}

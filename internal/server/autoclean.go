@@ -9,6 +9,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/lifecycle"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Auto cleanup. A handoff whose work is landed, whose CI on the landed
@@ -127,7 +128,7 @@ func (s *Server) autoCleanOne(e ledger.Entry) {
 		return // held (a CI watch, a wakeup, a cron, a to-do waiting on it…): the ask would interrupt it
 	}
 	old = lifecycle.Decision{Do: lifecycle.Mark, By: lifecycle.Hub, Why: autoCleanReason}
-	m := ledger.Mark{AgentID: e.AgentID, By: AutoCreator, Reason: autoCleanReason}
+	m := ledger.Mark{AgentID: e.AgentID, By: todo.AutoCreator, Reason: autoCleanReason}
 	if _, _, err := s.applyMark(m, agent, true); err != nil {
 		log.Printf("auto cleanup of %s: %v", e.ID, err)
 		return

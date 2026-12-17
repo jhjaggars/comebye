@@ -19,6 +19,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/lifecycle"
 	"github.com/jhjaggars/comebye/internal/park"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Archived: finished work put away (issue #86, docs/lifecycle.md "Archived").
@@ -257,7 +258,7 @@ func archiveWhy(e ledger.Entry, plain, delivered time.Duration) string {
 }
 
 // archiveFactsOf gathers the facts for every entry from one fleet snapshot.
-func (s *Server) archiveFactsOf(ctx context.Context, e ledger.Entry, live map[string]*herdr.AgentInfo, todos map[string]*Todo, pinned map[string]bool) archiveFacts {
+func (s *Server) archiveFactsOf(ctx context.Context, e ledger.Entry, live map[string]*herdr.AgentInfo, todos map[string]*todo.Todo, pinned map[string]bool) archiveFacts {
 	f := archiveFacts{live: live[e.AgentID], knownHost: s.knownHost(e.Host)}
 	if f.live != nil && e.AgentName != "" && f.live.Name != e.AgentName {
 		f.live = nil // another agent in the reused pane
@@ -338,7 +339,7 @@ func (s *Server) archiveStep(ctx context.Context, now time.Time) []sweepDone {
 		if f.reasksOut {
 			why = reasksOutWhy(e.Mark.Ask.Reasks, f.left)
 		}
-		got, err := s.archiveOneLeft(ctx, e, f.live, AutoCreator, why, true, f.left)
+		got, err := s.archiveOneLeft(ctx, e, f.live, todo.AutoCreator, why, true, f.left)
 		if err != nil {
 			log.Printf("archive: %s (%s): %v", orDefault(e.AgentName, e.ID), e.ID, err)
 			continue
@@ -443,7 +444,7 @@ func (s *Server) archiveOneLeft(ctx context.Context, e ledger.Entry, live *herdr
 // parkOn parks an agent on its own host.
 func (s *Server) parkOn(ctx context.Context, host string, b parkBody) (*parkResult, *launchError) {
 	if s.isLocalHost(host) {
-		return s.parkAgent(ctx, b, AutoCreator)
+		return s.parkAgent(ctx, b, todo.AutoCreator)
 	}
 	var res parkResult
 	if e := s.callHost(ctx, host, "park", nil, b, &res); e != nil {
@@ -482,7 +483,7 @@ func (s *Server) archiveRecheck(ctx context.Context, e ledger.Entry, now time.Ti
 	}
 	name := orDefault(e.AgentName, e.ID)
 	if a.Tip != "" && chk.Tip != "" && chk.Tip != a.Tip {
-		if _, err := s.ledger.Unarchive(e.ID, AutoCreator, "a new commit on its branch"); err == nil {
+		if _, err := s.ledger.Unarchive(e.ID, todo.AutoCreator, "a new commit on its branch"); err == nil {
 			s.logEvent(evArchive, e.ID, name, "", name+" came back from the archive: a new commit on "+e.Branch+".")
 		}
 		return
@@ -496,10 +497,10 @@ func (s *Server) archiveRecheck(ctx context.Context, e ledger.Entry, now time.Ti
 		// The work has landed since: the normal path, mark then proof then
 		// removal. Nothing is deleted here. A hold keeps it in the archive
 		// until the next proof.
-		if _, err := s.ledger.Unarchive(e.ID, AutoCreator, "its work landed"); err != nil {
+		if _, err := s.ledger.Unarchive(e.ID, todo.AutoCreator, "its work landed"); err != nil {
 			return
 		}
-		m := ledger.Mark{AgentID: e.AgentID, By: AutoCreator, Reason: clip(strings.Replace(reason, "Sweep: ", "Sweep: archived, and since landed; ", 1), 500)}
+		m := ledger.Mark{AgentID: e.AgentID, By: todo.AutoCreator, Reason: clip(strings.Replace(reason, "Sweep: ", "Sweep: archived, and since landed; ", 1), 500)}
 		if _, _, err := s.applyMark(m, nil, true); err != nil {
 			log.Printf("archive: marking %s: %v", name, err)
 		}

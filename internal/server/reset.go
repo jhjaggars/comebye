@@ -416,7 +416,7 @@ func (s *Server) queuedFor(a herdr.AgentInfo) []string {
 		}
 	}
 	if s.todos != nil {
-		if n := len(s.todos.pendingNotices()); n > 0 {
+		if n := len(s.todos.PendingNotices()); n > 0 {
 			out = append(out, fmt.Sprintf("%d to-do answer notice(s) not delivered", n))
 		}
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/gpgunlock"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // watchRig is a gpgRig whose setup is done (the passphrase blob stored) and
@@ -51,10 +52,10 @@ func (r *gpgRig) agents(status herdr.AgentStatus) {
 	r.s.fleet.Hub().Broadcast(state.Event{Type: "agents", Agents: []herdr.AgentInfo{{Host: "desk", PaneID: "w2:p1", ID: "desk/w2:p1", Status: status}}})
 }
 
-func (r *gpgRig) lockedItems() []Todo {
-	var out []Todo
-	for _, it := range r.s.todos.list("") {
-		if it.Question == "GPG is locked on desk" && it.State == TodoOpen {
+func (r *gpgRig) lockedItems() []todo.Todo {
+	var out []todo.Todo
+	for _, it := range r.s.todos.List("") {
+		if it.Question == "GPG is locked on desk" && it.State == todo.TodoOpen {
 			out = append(out, it)
 		}
 	}
@@ -114,8 +115,8 @@ func TestGPGWatchFilesAndWithdrawsOnAgentEvents(t *testing.T) {
 		_, filed := r.host.LastFiled()
 		return len(r.lockedItems()) == 0 && !filed
 	})
-	ap := r.s.approvals.find(last.Approval)
-	if ap == nil || ap.State != apExpired || ap.Note != "withdrawn by the host" {
+	ap := r.s.approvals.Find(last.Approval)
+	if ap == nil || ap.State != todo.ApExpired || ap.Note != "withdrawn by the host" {
 		t.Fatalf("approval = %+v", ap)
 	}
 }
@@ -132,7 +133,7 @@ func TestGPGWatchStopsAtTheAnswer(t *testing.T) {
 		return len(r.lockedItems()) == 1 && ok
 	})
 	last, _ := r.host.LastFiled()
-	ap := r.s.approvals.find(last.Approval)
+	ap := r.s.approvals.Find(last.Approval)
 	if ap == nil {
 		t.Fatal("no approval for the record")
 	}

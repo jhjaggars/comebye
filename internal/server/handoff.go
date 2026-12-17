@@ -21,6 +21,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/lifecycle"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
@@ -557,7 +558,7 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 	if planner != "" {
 		defer func() { s.planSetPlanner(planner, plannerPayload) }()
 	}
-	if b.Slice = strings.TrimSpace(b.Slice); b.Slice != "" && (b.Plan == "" || !setIDRE.MatchString(b.Slice)) {
+	if b.Slice = strings.TrimSpace(b.Slice); b.Slice != "" && (b.Plan == "" || !todo.SetIDRE.MatchString(b.Slice)) {
 		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_slice", "message": "a slice is the id of a slice of the plan (a letter, then letters, digits, _ or -, up to 16), and goes with --plan"})
 		return
 	}

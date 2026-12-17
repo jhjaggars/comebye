@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/rollout"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -91,7 +92,7 @@ func TestAutoRolloutSupersedesAStoppedOlderRollout(t *testing.T) {
 		f.set(n, func(h *rollout.RelHost) { h.Version = "v0.5.7" })
 	}
 	old := newRelease(t, s, "v0.5.8", relSHA)
-	if _, err := s.todos.mutate(old.ID, func(t *Todo) error {
+	if _, err := s.todos.Mutate(old.ID, func(t *todo.Todo) error {
 		rel := *t.Release
 		rel.State = rollout.RelTagged
 		t.Release = &rel
@@ -126,10 +127,10 @@ func TestAutoRolloutSupersedesAStoppedOlderRollout(t *testing.T) {
 		t.Fatalf("job = %+v", j)
 	}
 	o := itemOf(t, s, old.ID)
-	if o.State != TodoDone || !strings.Contains(o.Release.RolloutNote, "superseded by v0.5.9") {
+	if o.State != todo.TodoDone || !strings.Contains(o.Release.RolloutNote, "superseded by v0.5.9") {
 		t.Fatalf("old item %s note %q", o.State, o.Release.RolloutNote)
 	}
-	for _, a := range s.todos.list("") {
+	for _, a := range s.todos.List("") {
 		if a.Source == rollout.SourceRollout && strings.HasPrefix(a.AutoKey, rollout.SourceRollout+":"+old.ID+":") {
 			t.Fatalf("the old release's alarm is still open: %+v", a)
 		}

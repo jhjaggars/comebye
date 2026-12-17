@@ -378,30 +378,9 @@ func (s *Server) relayCovered(ep *relayEp, open bool) string {
 		return ""
 	}
 	if open {
-		return s.todos.coversAgent(ep.id, ep.since.Add(-autoTurnWindow), true)
+		return s.todos.CoversAgent(ep.id, ep.since.Add(-autoTurnWindow), true)
 	}
-	return s.todos.coversAgent(ep.id, ep.since, false)
-}
-
-// coversAgent returns the id of a to-do that already says this agent needs
-// the user: one made by the agent at or after from, or one made by anybody
-// but the hub, waiting on the agent, that is still active or (not
-// activeOnly) was made at or after from. "" when there is none.
-func (t *todoStore) coversAgent(agentID string, from time.Time, activeOnly bool) string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for _, e := range t.data.Items {
-		if e.CreatedBy == AutoCreator {
-			continue
-		}
-		if e.CreatedByID == agentID && !e.CreatedAt.Before(from) {
-			return e.ID
-		}
-		if e.Waiting != nil && e.Waiting.ID == agentID && (e.active() || (!activeOnly && !e.CreatedAt.Before(from))) {
-			return e.ID
-		}
-	}
-	return ""
+	return s.todos.CoversAgent(ep.id, ep.since, false)
 }
 
 // relayDeliver sends what is owed to the coordinators that can take it.

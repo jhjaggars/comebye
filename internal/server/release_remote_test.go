@@ -14,6 +14,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/release"
 	"github.com/jhjaggars/comebye/internal/rollout"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // ---- the peer's side ----
@@ -300,7 +301,7 @@ func forgetChecks(s *Server) {
 	s.ro.Rel.Cmu.Unlock()
 }
 
-func raiseOnHub(t *testing.T, s *Server, version, sha string) Todo {
+func raiseOnHub(t *testing.T, s *Server, version, sha string) todo.Todo {
 	t.Helper()
 	w := do(s, "POST", "/api/todos", userHdr, relBody(version, sha))
 	if w.Code != http.StatusCreated {
@@ -535,7 +536,7 @@ func TestHubWithAnUnreachableReleaseHost(t *testing.T) {
 	if code != 409 || !strings.Contains(body, "precondition_failed") || !strings.Contains(body, "kube") {
 		t.Fatalf("approve = %d %s", code, body)
 	}
-	if cur, _ := s.todos.get(it.ID); cur.Release.State != rollout.RelPending {
+	if cur, _ := s.todos.Get(it.ID); cur.Release.State != rollout.RelPending {
 		t.Fatalf("state = %s", cur.Release.State)
 	}
 }
@@ -619,10 +620,10 @@ func TestHubDryRunThroughTheReleaseHost(t *testing.T) {
 		t.Fatalf("approve = %d %s", code, body)
 	}
 	waitUntil(t, "dry run recorded", func() bool {
-		c, _ := s.todos.get(it.ID)
+		c, _ := s.todos.Get(it.ID)
 		return c.Release.DryRun != "" || c.Release.State == rollout.RelFailed
 	})
-	got, _ := s.todos.get(it.ID)
+	got, _ := s.todos.Get(it.ID)
 	if got.Release.State != rollout.RelPending || got.Release.TaggedAt != nil || got.Release.RunURL != "" {
 		t.Fatalf("after a peer dry run = %+v", got.Release)
 	}
@@ -740,12 +741,12 @@ func TestFailedItemWhosePushWentThroughIsReconciled(t *testing.T) {
 		t.Fatalf("peer = %v", p.tool.tagged())
 	}
 	p.setHook(nil)
-	view := func() Todo {
+	view := func() todo.Todo {
 		forgetChecks(s)
 		if w := do(s, "GET", "/api/release/"+it.ID, userHdr, ""); w.Code != 200 {
 			t.Fatalf("view = %d %s", w.Code, w.Body)
 		}
-		cur, _ := s.todos.get(it.ID)
+		cur, _ := s.todos.Get(it.ID)
 		return cur
 	}
 	// Now the script refuses the version, and says where the tag is.
@@ -761,11 +762,11 @@ func TestFailedItemWhosePushWentThroughIsReconciled(t *testing.T) {
 	}
 	// An item the user never approved is not touched.
 	setCheck(release.Check{Problem: "tag v0.5.9 already exists on origin", TagOnOrigin: relSHA})
-	s.todos.mutate(it.ID, func(t *Todo) error { r := *t.Release; r.ApprovedBy = ""; t.Release = &r; return nil })
+	s.todos.Mutate(it.ID, func(t *todo.Todo) error { r := *t.Release; r.ApprovedBy = ""; t.Release = &r; return nil })
 	if got := view(); got.Release.State != rollout.RelFailed {
 		t.Fatalf("unapproved item: %s", got.Release.State)
 	}
-	s.todos.mutate(it.ID, func(t *Todo) error { r := *t.Release; r.ApprovedBy = "me@example.com"; t.Release = &r; return nil })
+	s.todos.Mutate(it.ID, func(t *todo.Todo) error { r := *t.Release; r.ApprovedBy = "me@example.com"; t.Release = &r; return nil })
 	// The tag at the item's commit: tagged, once, audited.
 	got := view()
 	if got.Release.State != rollout.RelTagged || got.Release.Error != "" || got.Release.TaggedAt == nil || got.Release.Host != "kube" {
@@ -786,7 +787,7 @@ func TestFailedItemWhosePushWentThroughIsReconciled(t *testing.T) {
 	setCheck(release.Check{Problem: "tag exists", TagOnOrigin: relSHA2})
 	forgetChecks(s)
 	do(s, "GET", "/api/release/"+other.ID, userHdr, "")
-	if cur, _ := s.todos.get(other.ID); cur.Release.State != rollout.RelPending {
+	if cur, _ := s.todos.Get(other.ID); cur.Release.State != rollout.RelPending {
 		t.Fatalf("pending item = %s", cur.Release.State)
 	}
 }

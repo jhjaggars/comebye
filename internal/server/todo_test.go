@@ -4,19 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
-func todoOf(t *testing.T, body []byte) Todo {
+func todoOf(t *testing.T, body []byte) todo.Todo {
 	t.Helper()
 	var r struct {
-		Todo Todo `json:"todo"`
+		Todo todo.Todo `json:"todo"`
 	}
 	if err := json.Unmarshal(body, &r); err != nil {
 		t.Fatalf("%v: %s", err, body)
@@ -34,7 +34,7 @@ func todoServer(t *testing.T) (*Server, *[]string, *sync.Mutex) {
 	}
 	var mu sync.Mutex
 	var sent []string
-	s.todos.send = func(ctx context.Context, a herdr.AgentInfo, text string) error {
+	s.todos.Send = func(ctx context.Context, a herdr.AgentInfo, text string) error {
 		mu.Lock()
 		defer mu.Unlock()
 		sent = append(sent, a.ID+": "+text)
@@ -50,7 +50,7 @@ func TestTodoAgentAddsAndLists(t *testing.T) {
 		t.Fatalf("add = %d %s", w.Code, w.Body)
 	}
 	it := todoOf(t, w.Body.Bytes())
-	if it.State != TodoOpen || it.Waiting == nil || it.Waiting.ID != "desk/w2:p1" || it.Waiting.Name != "home" || !strings.HasPrefix(it.ID, "t") {
+	if it.State != todo.TodoOpen || it.Waiting == nil || it.Waiting.ID != "desk/w2:p1" || it.Waiting.Name != "home" || !strings.HasPrefix(it.ID, "t") {
 		t.Fatalf("item = %+v", it)
 	}
 	// An identical add is not a second item.
@@ -65,8 +65,8 @@ func TestTodoAgentAddsAndLists(t *testing.T) {
 	}
 	w = do(s, "GET", "/api/todos", agentHdr("w2:p1"), "")
 	var l struct {
-		Todos []Todo `json:"todos"`
-		Open  int    `json:"open"`
+		Todos []todo.Todo `json:"todos"`
+		Open  int         `json:"open"`
 	}
 	json.Unmarshal(w.Body.Bytes(), &l)
 	if w.Code != 200 || len(l.Todos) != 2 || l.Open != 2 {
@@ -129,7 +129,7 @@ func TestTodoRoles(t *testing.T) {
 	if w := do(s, "POST", "/api/todos/"+it.ID+"/done", map[string]string{HeaderAgentToken: "wrong"}, `{}`); w.Code != 401 {
 		t.Errorf("wrong token = %d", w.Code)
 	}
-	if got, _ := s.todos.get(it.ID); got.State != TodoOpen {
+	if got, _ := s.todos.Get(it.ID); got.State != todo.TodoOpen {
 		t.Fatalf("state = %s", got.State)
 	}
 	// The coordinator can.
@@ -168,7 +168,7 @@ func TestTodoUserAnswerNotifiesCoordinator(t *testing.T) {
 		t.Fatalf("answer = %d %s", w.Code, w.Body)
 	}
 	got := todoOf(t, w.Body.Bytes())
-	if got.State != TodoAnswered || got.Answer.Via != "app" || got.Answer.By != "me@example.com" || got.Answer.Text != "SECRET-ANSWER yes, merge it" {
+	if got.State != todo.TodoAnswered || got.Answer.Via != "app" || got.Answer.By != "me@example.com" || got.Answer.Text != "SECRET-ANSWER yes, merge it" {
 		t.Fatalf("answered = %+v", got)
 	}
 	msgs := waitSent(t, sent, mu, 1)
@@ -188,13 +188,13 @@ func TestTodoUserAnswerNotifiesCoordinator(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("notices = %d, want 1", n)
 	}
-	if g, _ := s.todos.get(it.ID); g.State != TodoAnswered || g.Notice.State != todoNoticeSent {
+	if g, _ := s.todos.Get(it.ID); g.State != todo.TodoAnswered || g.Notice.State != todo.TodoNoticeSent {
 		t.Fatalf("after notice = %+v %+v", g, g.Notice)
 	}
 	// Answered items still show in the default list.
 	var l struct {
-		Todos    []Todo `json:"todos"`
-		Answered int    `json:"answered"`
+		Todos    []todo.Todo `json:"todos"`
+		Answered int         `json:"answered"`
 	}
 	json.Unmarshal(do(s, "GET", "/api/todos", userHdr, "").Body.Bytes(), &l)
 	if len(l.Todos) != 1 || l.Answered != 1 {
@@ -230,13 +230,13 @@ func TestTodoNoticeWaitsForCoordinatorAndExpires(t *testing.T) {
 		t.Fatalf("sent without a coordinator: %v", *sent)
 	}
 	mu.Unlock()
-	if g, _ := s.todos.get(it.ID); g.Notice.State != todoNoticePending {
+	if g, _ := s.todos.Get(it.ID); g.Notice.State != todo.TodoNoticePending {
 		t.Fatalf("notice = %+v", g.Notice)
 	}
 	// Past the TTL it expires, and the item is still answered (listed).
-	s.todos.mutate(it.ID, func(i *Todo) error { i.Notice.At = time.Now().Add(-3 * time.Hour); return nil })
+	s.todos.Mutate(it.ID, func(i *todo.Todo) error { i.Notice.At = time.Now().Add(-3 * time.Hour); return nil })
 	s.deliverTodoNotices(s.fleet.Agents())
-	if g, _ := s.todos.get(it.ID); g.Notice.State != todoNoticeExpired || g.State != TodoAnswered {
+	if g, _ := s.todos.Get(it.ID); g.Notice.State != todo.TodoNoticeExpired || g.State != todo.TodoAnswered {
 		t.Fatalf("expired = %+v", g)
 	}
 }
@@ -246,11 +246,11 @@ func TestTodoDropAndStates(t *testing.T) {
 	a := todoOf(t, do(s, "POST", "/api/todos", userHdr, `{"question":"a"}`).Body.Bytes())
 	b := todoOf(t, do(s, "POST", "/api/todos", userHdr, `{"question":"b"}`).Body.Bytes())
 	w := do(s, "POST", "/api/todos/"+a.ID+"/drop", userHdr, `{"reason":"no longer\nneeded"}`)
-	if g := todoOf(t, w.Body.Bytes()); g.State != TodoDropped || g.DropReason != "no longer needed" || g.ClosedBy != "me@example.com" {
+	if g := todoOf(t, w.Body.Bytes()); g.State != todo.TodoDropped || g.DropReason != "no longer needed" || g.ClosedBy != "me@example.com" {
 		t.Fatalf("drop = %+v", g)
 	}
 	count := func(q string) int {
-		var l struct{ Todos []Todo }
+		var l struct{ Todos []todo.Todo }
 		json.Unmarshal(do(s, "GET", "/api/todos"+q, userHdr, "").Body.Bytes(), &l)
 		return len(l.Todos)
 	}
@@ -261,45 +261,6 @@ func TestTodoDropAndStates(t *testing.T) {
 		t.Fatalf("bad state = %d", w.Code)
 	}
 	_ = b
-}
-
-func TestTodoStoreLimits(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "todo.json")
-	st := newTodoStore(path)
-	now := time.Now()
-	st.now = func() time.Time { return now }
-	for i := 0; i < todoRate; i++ {
-		if _, _, err := st.add(Todo{Question: string(rune('a'+i)) + "q", CreatedBy: "x", CreatedByID: "h/p"}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, _, err := st.add(Todo{Question: "over", CreatedBy: "x", CreatedByID: "h/p"}); err != errTodoRate {
-		t.Fatalf("err = %v", err)
-	}
-	now = now.Add(2 * time.Minute)
-	if _, _, err := st.add(Todo{Question: "later", CreatedBy: "x", CreatedByID: "h/p"}); err != nil {
-		t.Fatal(err)
-	}
-	// Persisted and reloaded.
-	re, err := openTodoStore(path)
-	if err != nil || len(re.list("")) != todoRate+1 {
-		t.Fatalf("reload = %v %d", err, len(re.list("")))
-	}
-	// Settled items go after the retention.
-	id := re.list("")[0].ID
-	re.close(id, TodoDone, "me", "")
-	re.now = func() time.Time { return now.Add(todoRetention + time.Hour) }
-	if len(re.list("all")) != todoRate {
-		t.Fatalf("not pruned: %d", len(re.list("all")))
-	}
-	// The cap on active items.
-	full := newTodoStore("")
-	for i := 0; i < todoMaxActive; i++ {
-		full.data.Items = append(full.data.Items, Todo{ID: "t", State: TodoOpen, Question: "q"})
-	}
-	if _, _, err := full.add(Todo{Question: "one more"}); err != errTodoFull {
-		t.Fatalf("err = %v", err)
-	}
 }
 
 func TestTodoStructuredAsk(t *testing.T) {
@@ -373,30 +334,5 @@ func TestTodoWarnsAboutJargonButFiles(t *testing.T) {
 	w = do(s, "POST", "/api/todos", agentHdr("w4:p1"), `{"question":"Delete the old copy?","context":"My worktrees-free plain text"}`)
 	if w.Code != 201 || strings.Contains(w.Body.String(), `"warning"`) {
 		t.Errorf("plain text warned: %d %s", w.Code, w.Body)
-	}
-}
-
-// An agent's CreatedBy gains its name once the fleet learns it; asking the
-// same question after that is still the same item, decided by its id.
-func TestTodoDuplicateFollowsTheAgentNotItsName(t *testing.T) {
-	st := newTodoStore("")
-	w := &TodoAgent{ID: "desk/w9:p1"}
-	first, dup, err := st.add(Todo{Question: "q", CreatedBy: "desk/w9:p1", CreatedByID: "desk/w9:p1", Waiting: w})
-	if err != nil || dup {
-		t.Fatalf("first: %v %v", dup, err)
-	}
-	again, dup, err := st.add(Todo{Question: "q", CreatedBy: "chat-garage (desk/w9:p1)", CreatedByID: "desk/w9:p1", Waiting: w})
-	if err != nil || !dup || again.ID != first.ID {
-		t.Fatalf("named again: dup=%v id=%s want %s, %v", dup, again.ID, first.ID, err)
-	}
-	// Another agent with the same name is not the same author.
-	other, dup, err := st.add(Todo{Question: "q", CreatedBy: "chat-garage (desk/w9:p1)", CreatedByID: "desk/w8:p1", Waiting: w})
-	if err != nil || dup || other.ID == first.ID {
-		t.Fatalf("other agent: dup=%v %v", dup, err)
-	}
-	// The user (no id) still dedupes by name.
-	u, _, _ := st.add(Todo{Question: "mine", CreatedBy: "me"})
-	if again, dup, _ := st.add(Todo{Question: "mine", CreatedBy: "me"}); !dup || again.ID != u.ID {
-		t.Fatalf("user dup = %v", dup)
 	}
 }

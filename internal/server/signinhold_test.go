@@ -7,12 +7,13 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // notReadyTodos is the hub's open sign-in to-dos.
-func notReadyTodos(s *Server) []Todo {
-	var out []Todo
-	for _, t := range s.todos.list(TodoOpen) {
+func notReadyTodos(s *Server) []todo.Todo {
+	var out []todo.Todo
+	for _, t := range s.todos.List(todo.TodoOpen) {
 		if t.CreatedByID == notReadyCreator {
 			out = append(out, t)
 		}

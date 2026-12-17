@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // chatAgent is a chat helper of page as the fleet would show it: idle for d,
@@ -71,7 +72,7 @@ func TestIdleChatHelperIsSuggestedAndAutoParked(t *testing.T) {
 
 	// The other guards still hold: an open question of its own, a queued prompt.
 	s.parkSug.auto = true
-	if _, _, err := s.todos.add(Todo{Question: "Which one?", Kind: "decision", CreatedBy: old.Name, CreatedByID: old.ID, Source: "agent"}); err != nil {
+	if _, _, err := s.todos.Add(todo.Todo{Question: "Which one?", Kind: "decision", CreatedBy: old.Name, CreatedByID: old.ID, Source: "agent"}); err != nil {
 		t.Fatal(err)
 	}
 	s.parkSug.m = map[string]*parkSugState{}

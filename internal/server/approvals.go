@@ -3,20 +3,17 @@ package server
 import (
 	"bytes"
 	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/gpgunlock"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/passkey"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Approvals: an action that waits for the user's passkey (Face ID).
@@ -45,29 +42,6 @@ import (
 //     action's wording in the to-do is the server's, never the agent's.
 //   - Everything else is s.auth (the user role only), with the CSRF header on
 //     the routes that act.
-
-// Approval states.
-const (
-	apPending  = "pending"
-	apApproved = "approved"
-	apDenied   = "denied"
-	apExpired  = "expired"
-)
-
-const (
-	// approvalTTL is how long a request waits for Face ID.
-	approvalTTL = 120 * time.Second
-	// approvalMaxTries is the failed assertions that kill a request.
-	approvalMaxTries = 3
-	// approvalKeep is how long a settled request is kept (for hosts and the
-	// audit trail), and addUse how long an approved passkey-add stays usable.
-	approvalKeep = time.Hour
-	addUse       = 5 * time.Minute
-
-	maxApprovalRequest = 4 << 10
-	maxApprovalSealed  = 2 << 10
-	maxApprovalSubject = 200
-)
 
 // approvalPerMinute caps the requests one host may file in a minute: a new
 // request for the same action replaces the old one, so the number waiting is
@@ -127,149 +101,7 @@ func approvalLife(action string) time.Duration {
 	if t := approvalActions[action].ttl; t > 0 {
 		return t
 	}
-	return approvalTTL
-}
-
-// TodoApproval is the public part of a kind "approval" item: what is asked,
-// of whom, and where it stands. The secrets of the exchange are not here.
-type TodoApproval struct {
-	ID          string    `json:"id"`
-	Action      string    `json:"action"`
-	Host        string    `json:"host"`
-	Subject     string    `json:"subject,omitempty"`
-	RequestedBy string    `json:"requested_by,omitempty"`
-	State       string    `json:"state"`
-	ExpiresAt   time.Time `json:"expires_at"`
-	// Note is why the host refused an answer (state denied): the item stays
-	// open so the user can read it, and a new request from that host reuses it.
-	Note string `json:"note,omitempty"`
-}
-
-type apAssertion struct {
-	ClientDataJSON    string `json:"client_data_json"`
-	AuthenticatorData string `json:"authenticator_data"`
-	Signature         string `json:"signature"`
-}
-
-type approval struct {
-	ID          string          `json:"id"`
-	Action      string          `json:"action"`
-	Host        string          `json:"host"`
-	Subject     string          `json:"subject,omitempty"`
-	RequestedBy string          `json:"requested_by,omitempty"`
-	State       string          `json:"state"`
-	CreatedAt   time.Time       `json:"created_at"`
-	ExpiresAt   time.Time       `json:"expires_at"`
-	DecidedAt   *time.Time      `json:"decided_at,omitempty"`
-	Request     json.RawMessage `json:"request"`
-	Challenge   string          `json:"challenge"` // base64url
-	Tries       int             `json:"tries,omitempty"`
-	TodoID      string          `json:"todo_id,omitempty"`
-	Credential  string          `json:"credential,omitempty"`
-	Assertion   *apAssertion    `json:"assertion,omitempty"`
-	Sealed      string          `json:"sealed,omitempty"`
-	Used        bool            `json:"used,omitempty"` // a passkey-add approval was spent
-	relaying    bool            // the host is checking the answer now (not saved)
-	Note        string          `json:"note,omitempty"`
-}
-
-func (a *approval) todoView() *TodoApproval {
-	return &TodoApproval{ID: a.ID, Action: a.Action, Host: a.Host, Subject: a.Subject, RequestedBy: a.RequestedBy, State: a.State, ExpiresAt: a.ExpiresAt, Note: hostRefusal(a)}
-}
-
-// hostRefusal is the host's reason when it refused the answer, for the item.
-func hostRefusal(a *approval) string {
-	if a.State == apDenied && strings.HasPrefix(a.Note, hostRefusedPrefix) {
-		return strings.TrimPrefix(a.Note, hostRefusedPrefix)
-	}
-	return ""
-}
-
-const hostRefusedPrefix = "the host refused: "
-
-type approvalStore struct {
-	mu    sync.Mutex
-	path  string
-	items []*approval
-	now   func() time.Time
-	// snooze: host+action -> until when the host's own refiling is quiet,
-	// after the user closed its item with "Not now" (memory only).
-	snooze map[string]time.Time
-	// onSave is told of each write, with the lock held (changed.go).
-	onSave func()
-}
-
-// approvalSnooze is how long the watcher's refiling stays quiet after "Not now".
-const approvalSnooze = 10 * time.Minute
-
-func snoozeKey(host, action string) string { return strings.ToLower(host) + "|" + action }
-
-func approvalsPath(dir string) string { return filepath.Join(dir, "approvals.json") }
-
-func openApprovals(path string) (*approvalStore, error) {
-	st := &approvalStore{path: path, now: time.Now}
-	if path == "" {
-		return st, nil
-	}
-	b, err := os.ReadFile(path)
-	switch {
-	case errors.Is(err, os.ErrNotExist):
-		return st, nil
-	case err != nil:
-		return nil, err
-	}
-	var f struct {
-		Items []*approval `json:"items"`
-	}
-	if err := json.Unmarshal(b, &f); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
-	}
-	st.items = f.Items
-	return st, nil
-}
-
-func (st *approvalStore) saveLocked() error {
-	if st.onSave != nil {
-		defer st.onSave()
-	}
-	if st.path == "" {
-		return nil
-	}
-	return writeFileAtomic(st.path, map[string]any{"version": 1, "items": st.items})
-}
-
-func newApprovalID() string {
-	b := make([]byte, 5)
-	_, _ = rand.Read(b)
-	return "ap" + hex.EncodeToString(b)
-}
-
-// expireLocked settles requests past their time and forgets old settled
-// ones; it returns the ones that just expired.
-func (st *approvalStore) expireLocked() (expired []*approval) {
-	now := st.now()
-	keep := st.items[:0]
-	for _, a := range st.items {
-		if a.State == apPending && !now.Before(a.ExpiresAt) {
-			a.State, a.DecidedAt = apExpired, &now
-			expired = append(expired, a)
-		}
-		if a.State != apPending && a.DecidedAt != nil && now.Sub(*a.DecidedAt) > approvalKeep {
-			continue
-		}
-		keep = append(keep, a)
-	}
-	st.items = keep
-	return expired
-}
-
-func (st *approvalStore) find(id string) *approval {
-	for _, a := range st.items {
-		if a.ID == id {
-			return a
-		}
-	}
-	return nil
+	return todo.ApprovalTTL
 }
 
 // sweepApprovals settles what expired and closes the to-do items of those.
@@ -277,16 +109,16 @@ func (s *Server) sweepApprovals() {
 	if s.approvals == nil {
 		return
 	}
-	s.approvals.mu.Lock()
-	exp := s.approvals.expireLocked()
+	s.approvals.Mu.Lock()
+	exp := s.approvals.ExpireLocked()
 	if len(exp) > 0 {
-		_ = s.approvals.saveLocked()
+		_ = s.approvals.SaveLocked()
 	}
-	copies := make([]approval, len(exp))
+	copies := make([]todo.Approval, len(exp))
 	for i, a := range exp {
 		copies[i] = *a
 	}
-	s.approvals.mu.Unlock()
+	s.approvals.Mu.Unlock()
 	for i := range copies {
 		s.settleApprovalTodo(&copies[i], "expired")
 	}
@@ -294,89 +126,70 @@ func (s *Server) sweepApprovals() {
 
 // settleApprovalTodo brings the item in line with its approval: approved
 // closes it done, denied and expired drop it. Safe to call twice.
-func (s *Server) settleApprovalTodo(a *approval, reason string) {
+func (s *Server) settleApprovalTodo(a *todo.Approval, reason string) {
 	if a.TodoID == "" || s.todos == nil {
 		return
 	}
-	if a.State == apExpired && approvalActions[a.Action].keepOpen {
+	if a.State == todo.ApExpired && approvalActions[a.Action].keepOpen {
 		// A request that ran out is renewed by its host on the same item: the
 		// item stays, showing the state, unless the host took it back. An
 		// older request that a newer one replaced says nothing about the item.
 		if reason == "withdrawn" {
-			_, _ = s.todos.close(a.TodoID, TodoDropped, "hub", reason)
+			_, _ = s.todos.Close(a.TodoID, todo.TodoDropped, "hub", reason)
 			return
 		}
-		_, _ = s.todos.mutate(a.TodoID, func(it *Todo) error {
-			if !it.active() || it.Approval == nil || it.Approval.ID != a.ID {
-				return errTodoClosed
+		_, _ = s.todos.Mutate(a.TodoID, func(it *todo.Todo) error {
+			if !it.Active() || it.Approval == nil || it.Approval.ID != a.ID {
+				return todo.ErrTodoClosed
 			}
 			it.Approval.State = a.State
 			return nil
 		})
 		return
 	}
-	_, _ = s.todos.mutate(a.TodoID, func(it *Todo) error {
+	_, _ = s.todos.Mutate(a.TodoID, func(it *todo.Todo) error {
 		if it.Approval != nil {
 			it.Approval.State = a.State
 		}
 		return nil
 	})
 	switch a.State {
-	case apApproved:
-		_, _ = s.todos.close(a.TodoID, TodoDone, "passkey", "")
-	case apDenied, apExpired:
-		_, _ = s.todos.close(a.TodoID, TodoDropped, "hub", reason)
+	case todo.ApApproved:
+		_, _ = s.todos.Close(a.TodoID, todo.TodoDone, "passkey", "")
+	case todo.ApDenied, todo.ApExpired:
+		_, _ = s.todos.Close(a.TodoID, todo.TodoDropped, "hub", reason)
 	}
 }
 
 // approvalClosedByUser: the user closed the item without Face ID ("Not now"):
 // the request is denied. Only the user gets here: closeTodo refuses an
 // agent's done or drop on an approval item.
-func (s *Server) approvalClosedByUser(it Todo) {
+func (s *Server) approvalClosedByUser(it todo.Todo) {
 	if it.Approval == nil || s.approvals == nil {
 		return
 	}
-	s.approvals.mu.Lock()
-	a := s.approvals.find(it.Approval.ID)
-	now := s.approvals.now()
-	if a != nil && a.State == apPending {
-		a.State, a.DecidedAt, a.Note = apDenied, &now, "not now"
-		_ = s.approvals.saveLocked()
+	s.approvals.Mu.Lock()
+	a := s.approvals.Find(it.Approval.ID)
+	now := s.approvals.Now()
+	if a != nil && a.State == todo.ApPending {
+		a.State, a.DecidedAt, a.Note = todo.ApDenied, &now, "not now"
+		_ = s.approvals.SaveLocked()
 	}
 	if a != nil && approvalActions[a.Action].keepOpen {
 		// The host's renewals that are still answerable go too, and its own
 		// refiling is quiet for a while: "Not now" is not "ask me again in a minute".
-		for _, o := range s.approvals.items {
-			if o.State == apPending && o.Action == a.Action && sameHost(o.Host, a.Host) {
-				o.State, o.DecidedAt, o.Note = apDenied, &now, "not now"
+		for _, o := range s.approvals.Items {
+			if o.State == todo.ApPending && o.Action == a.Action && sameHost(o.Host, a.Host) {
+				o.State, o.DecidedAt, o.Note = todo.ApDenied, &now, "not now"
 			}
 		}
-		_ = s.approvals.saveLocked()
-		if s.approvals.snooze == nil {
-			s.approvals.snooze = map[string]time.Time{}
+		_ = s.approvals.SaveLocked()
+		if s.approvals.Snooze == nil {
+			s.approvals.Snooze = map[string]time.Time{}
 		}
-		s.approvals.snooze[snoozeKey(a.Host, a.Action)] = now.Add(approvalSnooze)
+		s.approvals.Snooze[todo.SnoozeKey(a.Host, a.Action)] = now.Add(todo.ApprovalSnooze)
 	}
-	s.approvals.mu.Unlock()
-}
-
-type approvalView struct {
-	ID          string          `json:"id"`
-	Action      string          `json:"action"`
-	Host        string          `json:"host"`
-	Subject     string          `json:"subject,omitempty"`
-	RequestedBy string          `json:"requested_by,omitempty"`
-	State       string          `json:"state"`
-	ExpiresAt   time.Time       `json:"expires_at"`
-	DecidedAt   *time.Time      `json:"decided_at,omitempty"`
-	Todo        string          `json:"todo,omitempty"`
-	Request     json.RawMessage `json:"request"`
-	Note        string          `json:"note,omitempty"`
-}
-
-func (a *approval) view() approvalView {
-	return approvalView{ID: a.ID, Action: a.Action, Host: a.Host, Subject: a.Subject, RequestedBy: a.RequestedBy, State: a.State,
-		ExpiresAt: a.ExpiresAt, DecidedAt: a.DecidedAt, Todo: a.TodoID, Request: a.Request, Note: a.Note}
+	s.approvals.Mu.Unlock()
 }
 
 func apErr(w http.ResponseWriter, status int, code, msg string) {
@@ -452,7 +265,7 @@ func (s *Server) handleApprovalCreate(w http.ResponseWriter, r *http.Request) {
 		apErr(w, http.StatusConflict, "no_passkeys", "no passkey is registered: add one in Settings, Passkeys")
 		return
 	}
-	subject := oneLine(b.Subject, maxApprovalSubject)
+	subject := oneLine(b.Subject, todo.MaxApprovalSubject)
 	if c.agent() && !(s.cfg.TestMode && b.Action == "test-approve") {
 		subject = serverSubject(b.Action, subject) // the card's wording is the server's
 	}
@@ -460,7 +273,7 @@ func (s *Server) handleApprovalCreate(w http.ResponseWriter, r *http.Request) {
 	var reqBytes []byte
 	if len(b.Request) > 0 && string(b.Request) != "null" {
 		var obj map[string]any
-		if len(b.Request) > maxApprovalRequest || json.Unmarshal(b.Request, &obj) != nil || obj == nil {
+		if len(b.Request) > todo.MaxApprovalRequest || json.Unmarshal(b.Request, &obj) != nil || obj == nil {
 			apErr(w, http.StatusBadRequest, "bad_request", "the request is a JSON object of at most 4 KiB")
 			return
 		}
@@ -474,13 +287,13 @@ func (s *Server) handleApprovalCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	st := s.approvals
-	st.mu.Lock()
-	expired := st.expireLocked()
-	now := st.now()
+	st.Mu.Lock()
+	expired := st.ExpireLocked()
+	now := st.Now()
 	recent := 0
-	if until, ok := st.snooze[snoozeKey(host, b.Action)]; ok && spec.keepOpen && c.agent() {
+	if until, ok := st.Snooze[todo.SnoozeKey(host, b.Action)]; ok && spec.keepOpen && c.agent() {
 		if now.Before(until) {
-			st.mu.Unlock()
+			st.Mu.Unlock()
 			for _, e := range expired {
 				cp := *e
 				s.settleApprovalTodo(&cp, "expired")
@@ -488,38 +301,38 @@ func (s *Server) handleApprovalCreate(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, map[string]any{"snoozed": true, "until": until})
 			return
 		}
-		delete(st.snooze, snoozeKey(host, b.Action))
+		delete(st.Snooze, todo.SnoozeKey(host, b.Action))
 	}
-	var old, stale, last *approval
-	var older []*approval
-	for _, a := range st.items {
+	var old, stale, last *todo.Approval
+	var older []*todo.Approval
+	for _, a := range st.Items {
 		if !sameHost(a.Host, host) {
 			continue
 		}
 		if spec.keepOpen && a.Action == b.Action && a.TodoID != "" {
 			last = a
 		}
-		if spec.keepOpen && a.State == apPending && a.Action == b.Action && old != nil {
+		if spec.keepOpen && a.State == todo.ApPending && a.Action == b.Action && old != nil {
 			older = append(older, old) // two renewals back: no longer answerable
 		}
 		if now.Sub(a.CreatedAt) < time.Minute {
 			recent++
 		}
-		if a.State == apPending && a.Action == b.Action {
+		if a.State == todo.ApPending && a.Action == b.Action {
 			old = a
 		}
-		if hostRefusal(a) != "" && a.Action == b.Action && a.TodoID != "" {
+		if todo.HostRefusal(a) != "" && a.Action == b.Action && a.TodoID != "" {
 			stale = a // a refused answer's item still waits to be read
 		}
 	}
 	if old != nil && old.Subject == subject && (reqBytes == nil || bytes.Equal(old.Request, reqBytes)) {
-		out := old.view()
-		st.mu.Unlock()
+		out := old.View()
+		st.Mu.Unlock()
 		writeJSON(w, map[string]any{"approval": out, "duplicate": true})
 		return
 	}
 	if recent >= approvalPerMinute && !s.cfg.TestMode { // the browser tests file many from one host
-		st.mu.Unlock()
+		st.Mu.Unlock()
 		apErr(w, http.StatusTooManyRequests, "approval_rate", "that host is asking too often: wait a minute")
 		return
 	}
@@ -531,10 +344,10 @@ func (s *Server) handleApprovalCreate(w http.ResponseWriter, r *http.Request) {
 			// The renewal: the old request stays answerable until its own
 			// time (a Face ID already begun on it still lands), the item is the same.
 			for _, o := range older {
-				o.State, o.DecidedAt, o.Note = apExpired, &now, "replaced by a newer request"
+				o.State, o.DecidedAt, o.Note = todo.ApExpired, &now, "replaced by a newer request"
 			}
 		} else {
-			old.State, old.DecidedAt, old.Note = apExpired, &now, "replaced by a newer request"
+			old.State, old.DecidedAt, old.Note = todo.ApExpired, &now, "replaced by a newer request"
 		}
 		reuse = old.TodoID
 	} else if stale != nil {
@@ -543,8 +356,8 @@ func (s *Server) handleApprovalCreate(w http.ResponseWriter, r *http.Request) {
 	if reuse == "" && last != nil {
 		reuse = last.TodoID // a request that ran out left its item open
 	}
-	a := &approval{ID: newApprovalID(), Action: b.Action, Host: host, Subject: subject, RequestedBy: s.by(r, ""),
-		State: apPending, CreatedAt: now, ExpiresAt: now.Add(approvalLife(b.Action))}
+	a := &todo.Approval{ID: todo.NewApprovalID(), Action: b.Action, Host: host, Subject: subject, RequestedBy: s.by(r, ""),
+		State: todo.ApPending, CreatedAt: now, ExpiresAt: now.Add(approvalLife(b.Action))}
 	if reqBytes == nil {
 		nonce := make([]byte, 16)
 		_, _ = rand.Read(nonce)
@@ -555,48 +368,48 @@ func (s *Server) handleApprovalCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	a.Request = reqBytes
 	a.Challenge = passkey.B64(passkey.ApprovalChallenge(reqBytes))
-	st.items = append(st.items, a)
-	_ = st.saveLocked()
-	st.mu.Unlock()
+	st.Items = append(st.Items, a)
+	_ = st.SaveLocked()
+	st.Mu.Unlock()
 	for _, e := range expired {
 		cp := *e
 		s.settleApprovalTodo(&cp, "expired")
 	}
 
-	var item *Todo
+	var item *todo.Todo
 	if spec.todo && reuse != "" {
-		if it, err := s.todos.mutate(reuse, func(it *Todo) error {
-			if !it.active() || it.Approval == nil {
-				return errTodoClosed
+		if it, err := s.todos.Mutate(reuse, func(it *todo.Todo) error {
+			if !it.Active() || it.Approval == nil {
+				return todo.ErrTodoClosed
 			}
-			it.Approval = a.todoView()
+			it.Approval = a.TodoView()
 			it.Context = approvalContext(a, c.agent())
 			return nil
 		}); err == nil {
 			item = &it
-			st.mu.Lock()
+			st.Mu.Lock()
 			a.TodoID = it.ID
-			_ = st.saveLocked()
-			st.mu.Unlock()
+			_ = st.SaveLocked()
+			st.Mu.Unlock()
 		}
 	}
 	if spec.todo && item == nil {
-		it := Todo{
-			Question: fmt.Sprintf(spec.title, host), Kind: "approval", CreatedBy: s.by(r, ""), Approval: a.todoView(),
+		it := todo.Todo{
+			Question: fmt.Sprintf(spec.title, host), Kind: "approval", CreatedBy: s.by(r, ""), Approval: a.TodoView(),
 			Context: approvalContext(a, c.agent()),
 		}
 		if c.agent() {
-			it.Source = SourceAgent
+			it.Source = todo.SourceAgent
 			if c.pane != "" {
 				it.CreatedByID = s.replyID(c)
 			}
 		}
-		out, dup, err := s.todos.add(it)
+		out, dup, err := s.todos.Add(it)
 		if err != nil {
-			st.mu.Lock()
-			st.items = removeApproval(st.items, a.ID)
-			_ = st.saveLocked()
-			st.mu.Unlock()
+			st.Mu.Lock()
+			st.Items = todo.RemoveApproval(st.Items, a.ID)
+			_ = st.SaveLocked()
+			st.Mu.Unlock()
 			todoErr(w, err)
 			return
 		}
@@ -606,27 +419,17 @@ func (s *Server) handleApprovalCreate(w http.ResponseWriter, r *http.Request) {
 				s.approvalPush(out.ID, out.Question, "Open the app to unlock it with your passkey.")
 			}
 			item = &out
-			st.mu.Lock()
+			st.Mu.Lock()
 			a.TodoID = out.ID
-			_ = st.saveLocked()
-			st.mu.Unlock()
+			_ = st.SaveLocked()
+			st.Mu.Unlock()
 		}
 	}
 	s.audit(r, ledger.AuditEvent{Action: "approval.request", Todo: a.TodoID, Host: host, OK: true, Detail: a.Action + " " + a.ID})
-	st.mu.Lock()
-	out := a.view()
-	st.mu.Unlock()
+	st.Mu.Lock()
+	out := a.View()
+	st.Mu.Unlock()
 	writeJSONStatus(w, http.StatusCreated, map[string]any{"approval": out, "todo": item})
-}
-
-func removeApproval(in []*approval, id string) []*approval {
-	out := in[:0]
-	for _, a := range in {
-		if a.ID != id {
-			out = append(out, a)
-		}
-	}
-	return out
 }
 
 func compactJSON(b []byte) ([]byte, error) {
@@ -638,7 +441,7 @@ func compactJSON(b []byte) ([]byte, error) {
 }
 
 // approvalContext is the server's wording for the item.
-func approvalContext(a *approval, agent bool) string {
+func approvalContext(a *todo.Approval, agent bool) string {
 	var sb strings.Builder
 	switch a.Action {
 	case "gpg-unlock":
@@ -676,7 +479,7 @@ func approvalContext(a *approval, agent bool) string {
 // into the challenge), those only, in the host's order. The hub cannot widen
 // that list: the page builds allowCredentials from the request itself, and
 // the host refuses a passkey its request did not name.
-func (s *Server) approvalDetail(a *approval) map[string]any {
+func (s *Server) approvalDetail(a *todo.Approval) map[string]any {
 	creds := []map[string]string{}
 	names := map[string]string{}
 	for _, p := range s.passkeys.List() {
@@ -689,7 +492,7 @@ func (s *Server) approvalDetail(a *approval) map[string]any {
 			creds = append(creds, map[string]string{"id": id, "name": names[id]})
 		}
 	}
-	return map[string]any{"approval": a.view(), "challenge": a.Challenge, "rp_id": s.passkeys.RPID(), "credentials": creds}
+	return map[string]any{"approval": a.View(), "challenge": a.Challenge, "rp_id": s.passkeys.RPID(), "credentials": creds}
 }
 
 // handleApprovalGet: GET /api/approvals/{id}. The user only.
@@ -699,15 +502,15 @@ func (s *Server) handleApprovalGet(w http.ResponseWriter, r *http.Request) {
 	}
 	s.sweepApprovals()
 	st := s.approvals
-	st.mu.Lock()
-	a := st.find(r.PathValue("id"))
+	st.Mu.Lock()
+	a := st.Find(r.PathValue("id"))
 	if a == nil {
-		st.mu.Unlock()
+		st.Mu.Unlock()
 		apErr(w, http.StatusNotFound, "not_found", "no such approval")
 		return
 	}
 	out := s.approvalDetail(a)
-	st.mu.Unlock()
+	st.Mu.Unlock()
 	out["csrf"] = s.csrfToken(r)
 	writeJSON(w, out)
 }
@@ -724,45 +527,45 @@ func (s *Server) handleApprovalWithdraw(w http.ResponseWriter, r *http.Request) 
 	c := callerOf(r)
 	s.sweepApprovals()
 	st := s.approvals
-	st.mu.Lock()
-	a := st.find(r.PathValue("id"))
+	st.Mu.Lock()
+	a := st.Find(r.PathValue("id"))
 	if a == nil {
-		st.mu.Unlock()
+		st.Mu.Unlock()
 		apErr(w, http.StatusNotFound, "not_found", "no such approval")
 		return
 	}
 	if c.agent() && !sameHost(a.Host, c.host) {
-		st.mu.Unlock()
+		st.Mu.Unlock()
 		apErr(w, http.StatusForbidden, "host_forbidden", "an approval can be withdrawn only by the host that asked")
 		return
 	}
-	if a.relaying {
-		st.mu.Unlock()
+	if a.Relaying {
+		st.Mu.Unlock()
 		apErr(w, http.StatusConflict, "not_pending", "this request is being answered now")
 		return
 	}
-	if a.State != apPending {
-		out := a.view()
-		st.mu.Unlock()
+	if a.State != todo.ApPending {
+		out := a.View()
+		st.Mu.Unlock()
 		writeJSON(w, map[string]any{"approval": out})
 		return
 	}
-	now := st.now()
-	a.State, a.DecidedAt, a.Note = apExpired, &now, "withdrawn by the host"
+	now := st.Now()
+	a.State, a.DecidedAt, a.Note = todo.ApExpired, &now, "withdrawn by the host"
 	if approvalActions[a.Action].keepOpen {
-		for _, o := range st.items { // the renewals still answerable go with it
-			if o.State == apPending && !o.relaying && o.Action == a.Action && sameHost(o.Host, a.Host) {
-				o.State, o.DecidedAt, o.Note = apExpired, &now, "withdrawn by the host"
+		for _, o := range st.Items { // the renewals still answerable go with it
+			if o.State == todo.ApPending && !o.Relaying && o.Action == a.Action && sameHost(o.Host, a.Host) {
+				o.State, o.DecidedAt, o.Note = todo.ApExpired, &now, "withdrawn by the host"
 			}
 		}
 	}
-	_ = st.saveLocked()
-	delete(st.snooze, snoozeKey(a.Host, a.Action)) // the key was unlocked another way
+	_ = st.SaveLocked()
+	delete(st.Snooze, todo.SnoozeKey(a.Host, a.Action)) // the key was unlocked another way
 	cp := *a
-	st.mu.Unlock()
+	st.Mu.Unlock()
 	s.settleApprovalTodo(&cp, "withdrawn")
 	s.audit(r, ledger.AuditEvent{Action: "approval.withdraw", Todo: cp.TodoID, Host: cp.Host, OK: true, Detail: cp.Action + " " + cp.ID})
-	writeJSON(w, map[string]any{"approval": cp.view()})
+	writeJSON(w, map[string]any{"approval": cp.View()})
 }
 
 // handleApprovalRespond: POST /api/approvals/{id}/respond (CSRF). Body
@@ -787,71 +590,71 @@ func (s *Server) handleApprovalRespond(w http.ResponseWriter, r *http.Request) {
 	}
 	s.sweepApprovals()
 	st := s.approvals
-	st.mu.Lock()
-	a := st.find(r.PathValue("id"))
+	st.Mu.Lock()
+	a := st.Find(r.PathValue("id"))
 	if a == nil {
-		st.mu.Unlock()
+		st.Mu.Unlock()
 		apErr(w, http.StatusNotFound, "not_found", "no such approval")
 		return
 	}
-	if a.relaying {
-		st.mu.Unlock()
+	if a.Relaying {
+		st.Mu.Unlock()
 		apErr(w, http.StatusConflict, "not_pending", "this request is being answered already")
 		return
 	}
-	if a.State != apPending {
+	if a.State != todo.ApPending {
 		msg := "this request was already settled"
-		if a.State == apExpired {
+		if a.State == todo.ApExpired {
 			msg = "this request expired: ask again"
 		}
-		st.mu.Unlock()
+		st.Mu.Unlock()
 		apErr(w, http.StatusConflict, "not_pending", msg)
 		return
 	}
 	finish := func(state, note string) {
-		now := st.now()
+		now := st.Now()
 		a.State, a.DecidedAt, a.Note = state, &now, note
-		_ = st.saveLocked()
+		_ = st.SaveLocked()
 	}
 	if b.Deny {
-		finish(apDenied, "denied")
+		finish(todo.ApDenied, "denied")
 		cp := *a
-		st.mu.Unlock()
+		st.Mu.Unlock()
 		s.settleApprovalTodo(&cp, "denied")
 		s.audit(r, ledger.AuditEvent{Action: "approval.deny", Todo: cp.TodoID, Host: cp.Host, OK: true, Detail: cp.Action + " " + cp.ID})
-		writeJSON(w, map[string]any{"approval": cp.view()})
+		writeJSON(w, map[string]any{"approval": cp.View()})
 		return
 	}
 	fail := func(code, msg string) {
 		a.Tries++
-		left := approvalMaxTries - a.Tries
-		var cp approval
+		left := todo.ApprovalMaxTries - a.Tries
+		var cp todo.Approval
 		killed := left <= 0
 		if killed {
-			finish(apDenied, "too many failed tries")
+			finish(todo.ApDenied, "too many failed tries")
 			msg += ". That was the last try: ask again."
 		} else {
-			_ = st.saveLocked()
+			_ = st.SaveLocked()
 		}
 		cp = *a
-		st.mu.Unlock()
+		st.Mu.Unlock()
 		if killed {
 			s.settleApprovalTodo(&cp, "too many failed tries")
 		}
 		s.audit(r, ledger.AuditEvent{Action: "approval.refused", Todo: cp.TodoID, Host: cp.Host, Detail: cp.Action + " " + cp.ID + ": " + code})
-		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"code": code, "message": msg, "tries_left": max(left, 0), "approval": cp.view()})
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"code": code, "message": msg, "tries_left": max(left, 0), "approval": cp.View()})
 	}
-	if len(b.Sealed) > maxApprovalSealed {
-		st.mu.Unlock()
+	if len(b.Sealed) > todo.MaxApprovalSealed {
+		st.Mu.Unlock()
 		apErr(w, http.StatusRequestEntityTooLarge, "too_large", "the sealed key is too large")
 		return
 	}
 	if approvalActions[a.Action].gpg && gpgHostIDRequired && !strings.HasPrefix(gpgRequestID(a.Request), "gu_") {
 		// Only a host's own request (its id starts gu_) is relayed to it. Any
 		// other would leave a sealed key here for whoever filed it to read.
-		finish(apDenied, "not a GPG unlock request from a host")
+		finish(todo.ApDenied, "not a GPG unlock request from a host")
 		cp := *a
-		st.mu.Unlock()
+		st.Mu.Unlock()
 		s.settleApprovalTodo(&cp, "not a GPG unlock request from a host")
 		s.audit(r, ledger.AuditEvent{Action: "approval.refused", Todo: cp.TodoID, Host: cp.Host, Detail: cp.Action + " " + cp.ID + ": not a host request"})
 		apErr(w, http.StatusBadRequest, "not_host_request", "this request did not come from the host's own unlock: ask again with `comebye gpg unlock`")
@@ -875,10 +678,10 @@ func (s *Server) handleApprovalRespond(w http.ResponseWriter, r *http.Request) {
 		fail("assertion_failed", "The passkey was not accepted: "+err.Error())
 		return
 	}
-	if !st.now().Before(a.ExpiresAt) {
-		finish(apExpired, "")
+	if !st.Now().Before(a.ExpiresAt) {
+		finish(todo.ApExpired, "")
 		cp := *a
-		st.mu.Unlock()
+		st.Mu.Unlock()
 		s.settleApprovalTodo(&cp, "expired")
 		apErr(w, http.StatusConflict, "not_pending", "this request expired: ask again")
 		return
@@ -888,81 +691,81 @@ func (s *Server) handleApprovalRespond(w http.ResponseWriter, r *http.Request) {
 		// it pinned, opens K and presets the passphrase. The answer passes
 		// through here once (the blob, at setup, is not kept); the request is
 		// spent on the host's first try, so a refusal ends this approval.
-		a.relaying = true
+		a.Relaying = true
 		cp := *a
-		st.mu.Unlock()
+		st.Mu.Unlock()
 		ans := gpgunlock.Answer{CredentialID: b.CredentialID, ClientDataJSON: b.ClientDataJSON, AuthenticatorData: b.AuthenticatorData,
 			Signature: b.Signature, Sealed: b.Sealed, Blob: b.Blob}
 		until, rerr := s.relayGPG(r.Context(), &cp, ans)
-		st.mu.Lock()
-		a.relaying = false
+		st.Mu.Lock()
+		a.Relaying = false
 		if rerr != nil {
-			finish(apDenied, hostRefusedPrefix+rerr.Error())
+			finish(todo.ApDenied, todo.HostRefusedPrefix+rerr.Error())
 			cp = *a
-			st.mu.Unlock()
+			st.Mu.Unlock()
 			// The item stays open with the reason; the request is spent.
 			if cp.TodoID != "" && s.todos != nil {
-				_, _ = s.todos.mutate(cp.TodoID, func(it *Todo) error {
-					it.Approval = cp.todoView()
+				_, _ = s.todos.Mutate(cp.TodoID, func(it *todo.Todo) error {
+					it.Approval = cp.TodoView()
 					return nil
 				})
 			}
 			s.audit(r, ledger.AuditEvent{Action: "approval.refused", Todo: cp.TodoID, Host: cp.Host, Detail: cp.Action + " " + cp.ID + ": host: " + rerr.Error()})
-			writeJSONStatus(w, http.StatusConflict, map[string]any{"code": "host_refused", "message": rerr.Error(), "approval": cp.view()})
+			writeJSONStatus(w, http.StatusConflict, map[string]any{"code": "host_refused", "message": rerr.Error(), "approval": cp.View()})
 			return
 		}
 		a.Credential = pk.ID
-		finish(apApproved, "")
-		delete(st.snooze, snoozeKey(a.Host, "gpg-unlock")) // unlocked (or set up): the next lock is a new ask
+		finish(todo.ApApproved, "")
+		delete(st.Snooze, todo.SnoozeKey(a.Host, "gpg-unlock")) // unlocked (or set up): the next lock is a new ask
 		cp = *a
-		st.mu.Unlock()
+		st.Mu.Unlock()
 		s.passkeys.Used(pk.ID, ctr)
 		s.settleApprovalTodo(&cp, "")
 		s.audit(r, ledger.AuditEvent{Action: "approval.approve", Todo: cp.TodoID, Host: cp.Host, OK: true, Detail: cp.Action + " " + cp.ID + " with " + pk.Name})
-		writeJSON(w, map[string]any{"approval": cp.view(), "unlocked_until": until})
+		writeJSON(w, map[string]any{"approval": cp.View(), "unlocked_until": until})
 		return
 	}
 	a.Credential = pk.ID
-	a.Assertion = &apAssertion{ClientDataJSON: b.ClientDataJSON, AuthenticatorData: b.AuthenticatorData, Signature: b.Signature}
+	a.Assertion = &todo.ApAssertion{ClientDataJSON: b.ClientDataJSON, AuthenticatorData: b.AuthenticatorData, Signature: b.Signature}
 	a.Sealed = b.Sealed
-	finish(apApproved, "")
+	finish(todo.ApApproved, "")
 	cp := *a
-	st.mu.Unlock()
+	st.Mu.Unlock()
 	s.passkeys.Used(pk.ID, ctr)
 	s.settleApprovalTodo(&cp, "")
 	s.audit(r, ledger.AuditEvent{Action: "approval.approve", Todo: cp.TodoID, Host: cp.Host, OK: true, Detail: cp.Action + " " + cp.ID + " with " + pk.Name})
-	writeJSON(w, map[string]any{"approval": cp.view()})
+	writeJSON(w, map[string]any{"approval": cp.View()})
 }
 
 // spendAddApproval checks that id is an approved, unspent passkey-add
 // approval (and spends it when spend is set).
 func (s *Server) spendAddApproval(id string, spend bool) error {
 	st := s.approvals
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	st.expireLocked()
-	a := st.find(id)
+	st.Mu.Lock()
+	defer st.Mu.Unlock()
+	st.ExpireLocked()
+	a := st.Find(id)
 	switch {
 	case a == nil || a.Action != "passkey-add":
 		return errors.New("Adding another passkey needs an existing passkey's approval first")
-	case a.State != apApproved || a.Used:
+	case a.State != todo.ApApproved || a.Used:
 		return errors.New("That approval was already used or not given: approve with an existing passkey again")
-	case a.DecidedAt == nil || st.now().Sub(*a.DecidedAt) > addUse:
+	case a.DecidedAt == nil || st.Now().Sub(*a.DecidedAt) > todo.AddUse:
 		return errors.New("That approval is too old: approve with an existing passkey again")
 	}
 	if spend {
 		a.Used = true
-		_ = st.saveLocked()
+		_ = st.SaveLocked()
 	}
 	return nil
 }
 
 func (s *Server) unspendAddApproval(id string) {
 	st := s.approvals
-	st.mu.Lock()
-	if a := st.find(id); a != nil {
+	st.Mu.Lock()
+	if a := st.Find(id); a != nil {
 		a.Used = false
-		_ = st.saveLocked()
+		_ = st.SaveLocked()
 	}
-	st.mu.Unlock()
+	st.Mu.Unlock()
 }

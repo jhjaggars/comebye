@@ -10,6 +10,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/rollout"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The board: GET /api/board. A read-only view built only from records the
@@ -113,9 +114,9 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 			byAgent[e.AgentID] = e
 		}
 	}
-	var todos []Todo
+	var todos []todo.Todo
 	if s.todos != nil {
-		todos = rs.todos(s.todos.list(""))
+		todos = rs.todos(s.todos.List(""))
 	}
 
 	lane := func(key, name, rule string) *BoardLane {
@@ -172,7 +173,7 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 
 	// Needs you: to-dos, oldest first.
 	for _, t := range todos {
-		if t.State != TodoOpen {
+		if t.State != todo.TodoOpen {
 			continue
 		}
 		if t.Release != nil && t.Release.State == rollout.RelTagged {

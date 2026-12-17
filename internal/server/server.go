@@ -26,6 +26,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/pages"
 	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/rollout"
+	"github.com/jhjaggars/comebye/internal/todo"
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/gpgunlock"
@@ -370,7 +371,7 @@ type Server struct {
 	ledger *ledger.Store
 	// roles live next to the ledger (nil when it is).
 	pq    *promptQueue
-	todos *todoStore
+	todos *todo.TodoStore
 	// passkeys, approvals and reg are the hub's passkey list, its pending
 	// approvals and the open registrations (passkeys.go, approvals.go).
 	passkeys   *passkey.Store
@@ -378,7 +379,7 @@ type Server struct {
 	gpgMu      sync.Mutex
 	gpgWake    chan struct{} // wakes the GPG watcher; nil while it is off (gpgwatch.go)
 	gpgActive  atomic.Bool   // some agent of this host is active, for the GPG watcher
-	approvals  *approvalStore
+	approvals  *todo.ApprovalStore
 	reg        regState
 	events     *eventStore // what the hub handled itself (events.go)
 	typed      *typedStore // what the hub typed into panes that is not the user's (typed.go)
@@ -560,21 +561,21 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 				log.Printf("prompt queue: %v (starting empty)", err)
 				s.pq = newPromptQueue("") // in memory: never overwrite the unreadable file
 			}
-			if s.todos, err = openTodoStore(todoPath(cfg.StateDir)); err != nil {
+			if s.todos, err = todo.OpenTodoStore(todo.TodoPath(cfg.StateDir)); err != nil {
 				log.Printf("to-do list: %v (starting empty)", err)
-				s.todos = newTodoStore("") // in memory: never overwrite the unreadable file
+				s.todos = todo.NewTodoStore("") // in memory: never overwrite the unreadable file
 			}
 			if cfg.TestMode {
-				s.todos.rateMax = -1
+				s.todos.RateMax = -1
 			}
 			s.reg.chals = map[string]regChal{}
 			if s.passkeys, err = passkey.Open(passkey.Path(cfg.StateDir)); err != nil {
 				log.Printf("passkeys: %v (passkeys are off)", err)
 				s.passkeys = nil // never overwrite the unreadable file
 			}
-			if s.approvals, err = openApprovals(approvalsPath(cfg.StateDir)); err != nil {
+			if s.approvals, err = todo.OpenApprovals(todo.ApprovalsPath(cfg.StateDir)); err != nil {
 				log.Printf("approvals: %v (starting empty)", err)
-				s.approvals = &approvalStore{now: time.Now} // in memory
+				s.approvals = &todo.ApprovalStore{Now: time.Now} // in memory
 			}
 			s.initAutoTodo(cfg.AutoTodo)
 			s.initBlockedRelay(cfg.RelayBlocked)

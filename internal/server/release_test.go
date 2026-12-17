@@ -18,6 +18,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/release"
 	"github.com/jhjaggars/comebye/internal/rollout"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -121,7 +122,7 @@ func relBody(version, sha string) string {
 	return `{"question":"","kind":"release","release":{"version":"` + version + `","commit":"` + sha + `"}}`
 }
 
-func newRelease(t *testing.T, s *Server, version, sha string) Todo {
+func newRelease(t *testing.T, s *Server, version, sha string) todo.Todo {
 	t.Helper()
 	w := do(s, "POST", "/api/todos", agentHdr("w1:p1"), relBody(version, sha))
 	if w.Code != http.StatusCreated {
@@ -152,11 +153,11 @@ func approve(s *Server, id, tok, version, sha string) (int, string) {
 	return w.Code, w.Body.String()
 }
 
-func waitRel(t *testing.T, s *Server, id, state string) Todo {
+func waitRel(t *testing.T, s *Server, id, state string) todo.Todo {
 	t.Helper()
-	var it Todo
+	var it todo.Todo
 	waitUntil(t, "release "+state, func() bool {
-		it, _ = s.todos.get(id)
+		it, _ = s.todos.Get(id)
 		return it.Release != nil && it.Release.State == state
 	})
 	return it
@@ -235,7 +236,7 @@ func TestReleaseRefusesAgentsAndPeers(t *testing.T) {
 	if got := tool.tagged(); len(got) != 0 || run.count() != 0 {
 		t.Fatalf("a refused caller got something done: tags %v, upgrades %d", got, run.count())
 	}
-	if it, _ := s.todos.get(it.ID); it.Release.State != rollout.RelPending {
+	if it, _ := s.todos.Get(it.ID); it.Release.State != rollout.RelPending {
 		t.Fatalf("state = %s", it.Release.State)
 	}
 }
@@ -339,7 +340,7 @@ func TestReleasePreconditions(t *testing.T) {
 	if len(tool.tagged()) != 0 {
 		t.Fatalf("tagged despite a failed precondition: %v", tool.tagged())
 	}
-	if got, _ := s.todos.get(it.ID); got.Release.State != rollout.RelPending {
+	if got, _ := s.todos.Get(it.ID); got.Release.State != rollout.RelPending {
 		t.Fatalf("state = %s", got.Release.State)
 	}
 	// Refusals are in the ledger too.
@@ -430,13 +431,13 @@ func TestReleaseDryRunTagsNothing(t *testing.T) {
 	}
 	// The audit line is written before the item goes back to pending (tagRelease), so the item is waited for too.
 	waitUntil(t, "dry run done", func() bool {
-		cur, _ := s.todos.get(it.ID)
+		cur, _ := s.todos.Get(it.ID)
 		return len(tool.tagged()) == 1 && len(actions(s)) == 2 && cur.Release != nil && cur.Release.DryRun != ""
 	})
 	if tags := tool.tagged(); tags[0] != "v0.5.9 "+relSHA+" dry" {
 		t.Fatalf("tags = %v", tags)
 	}
-	got, _ := s.todos.get(it.ID)
+	got, _ := s.todos.Get(it.ID)
 	if got.Release.State != rollout.RelPending || got.Release.DryRun == "" {
 		t.Fatalf("item = %+v", got.Release)
 	}
@@ -502,7 +503,7 @@ func TestReleaseItemIsRaisedOnlyByTheUserOrACoordinator(t *testing.T) {
 	if len(tool.tagged()) != 0 {
 		t.Fatal("an answer tagged")
 	}
-	got, _ := s.todos.get(it.ID)
+	got, _ := s.todos.Get(it.ID)
 	if got.Release.State != rollout.RelPending {
 		t.Fatalf("state = %s", got.Release.State)
 	}
@@ -730,7 +731,7 @@ func TestInterruptedTaggingIsRecoveredAtStart(t *testing.T) {
 	s, tool, _ := relServer(t)
 	it := newRelease(t, s, "v0.5.9", relSHA)
 	// As a restart in the middle of a push leaves it: tagging, with no goroutine.
-	if _, err := s.todos.mutate(it.ID, func(t *Todo) error {
+	if _, err := s.todos.Mutate(it.ID, func(t *todo.Todo) error {
 		r := *t.Release
 		r.State = rollout.RelTagging
 		t.Release = &r
@@ -744,14 +745,14 @@ func TestInterruptedTaggingIsRecoveredAtStart(t *testing.T) {
 	}
 	// ...and at start it becomes failed, so it can be tried again.
 	it2 := newRelease(t, s, "v0.5.10", relSHA2)
-	s.todos.mutate(it2.ID, func(t *Todo) error {
+	s.todos.Mutate(it2.ID, func(t *todo.Todo) error {
 		r := *t.Release
 		r.State = rollout.RelTagging
 		t.Release = &r
 		return nil
 	})
 	s.ro.RecoverTagging()
-	got, _ := s.todos.get(it2.ID)
+	got, _ := s.todos.Get(it2.ID)
 	if got.Release.State != rollout.RelFailed || !strings.Contains(got.Release.Error, "restart") {
 		t.Fatalf("recovered = %+v", got.Release)
 	}
@@ -940,7 +941,7 @@ func TestReleaseCannotBeClosedBeforeEveryHostRunsIt(t *testing.T) {
 	if w.Code != 409 || !strings.Contains(w.Body.String(), "release_pending") || !strings.Contains(w.Body.String(), "v0.5.8") {
 		t.Fatalf("done on an old hub = %d %s", w.Code, w.Body)
 	}
-	if got, _ := s.todos.get(it.ID); !got.active() {
+	if got, _ := s.todos.Get(it.ID); !got.Active() {
 		t.Fatal("the refused close still closed the item")
 	}
 	s.cfg.Version = "v0.5.9"

@@ -13,12 +13,13 @@ import (
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/release"
 	"github.com/jhjaggars/comebye/internal/rollout"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // releasesView is what GET /api/releases returns, as much as these tests read.
 type releasesView struct {
 	Current   bool                 `json:"current"`
-	Todo      Todo                 `json:"todo"`
+	Todo      todo.Todo            `json:"todo"`
 	Hosts     []rollout.RelHost    `json:"hosts"`
 	Rollout   rollout.RelRollout   `json:"rollout"`
 	History   []rollout.RelHistory `json:"history"`
@@ -89,7 +90,7 @@ func relHubWithPeer(t *testing.T, hubVersion, peerVersion string, down bool) (*S
 	return s, tool
 }
 
-func tagOnServer(t *testing.T, s *Server, version, sha string) Todo {
+func tagOnServer(t *testing.T, s *Server, version, sha string) todo.Todo {
 	t.Helper()
 	it := todoOf(t, do(s, "POST", "/api/todos", userHdr, relBody(version, sha)).Body.Bytes())
 	tok := token(t, s, it.ID)
@@ -208,7 +209,7 @@ func TestReleasesAnOfflineHostBlocksAllUpgraded(t *testing.T) {
 		t.Fatalf("kube = %+v", kube)
 	}
 	// The ping stays open, and a person closing it is refused, naming the host.
-	if got, _ := s.todos.get(it.ID); !got.active() {
+	if got, _ := s.todos.Get(it.ID); !got.Active() {
 		t.Fatal("the item closed with a host offline")
 	}
 	w := do(s, "POST", "/api/todos/"+it.ID+"/done", userHdr, `{}`)
@@ -220,8 +221,8 @@ func TestReleasesAnOfflineHostBlocksAllUpgraded(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("done skipping offline = %d %s", w.Code, w.Body)
 	}
-	got, _ := s.todos.get(it.ID)
-	if got.State != TodoDone || !strings.Contains(got.Release.RolloutNote, "kube offline") {
+	got, _ := s.todos.Get(it.ID)
+	if got.State != todo.TodoDone || !strings.Contains(got.Release.RolloutNote, "kube offline") {
 		t.Fatalf("item = %+v %+v", got, got.Release)
 	}
 	found := false
@@ -242,7 +243,7 @@ func TestReleaseSkipOfflineDoesNotSkipAReachableHost(t *testing.T) {
 	if w.Code != 409 || strings.Contains(w.Body.String(), "--skip-offline") {
 		t.Fatalf("done = %d %s", w.Code, w.Body)
 	}
-	if got, _ := s.todos.get(it.ID); !got.active() {
+	if got, _ := s.todos.Get(it.ID); !got.Active() {
 		t.Fatal("closed")
 	}
 }
@@ -251,8 +252,8 @@ func TestReleasesAutoCloseWhenTheFleetMatches(t *testing.T) {
 	s, _ := relHubWithPeer(t, "v0.5.9", "v0.5.9", false)
 	it := tagOnServer(t, s, "v0.5.9", relSHA)
 	v := getReleases(t, s) // closes the item
-	got, _ := s.todos.get(it.ID)
-	if got.State != TodoDone || got.ClosedBy != "comebye" || got.ClosedAt == nil {
+	got, _ := s.todos.Get(it.ID)
+	if got.State != todo.TodoDone || got.ClosedBy != "comebye" || got.ClosedAt == nil {
 		t.Fatalf("item = %+v", got)
 	}
 	if !v.Rollout.Complete || v.Rollout.Current != 2 || v.NeedsYou {
@@ -270,7 +271,7 @@ func TestReleasesAutoCloseWhenTheFleetMatches(t *testing.T) {
 		t.Fatalf("done view = %+v", v)
 	}
 	// A day later the tab is back to nothing pending, and the release is history.
-	got, _ = s.todos.get(it.ID)
+	got, _ = s.todos.Get(it.ID)
 	if _, ok := s.ro.PickCurrent(s.ro.ReleaseItems(), v.Hosts, got.UpdatedAt.Add(rollout.ReleaseDoneShown+time.Minute)); ok {
 		t.Fatal("a finished release is still the current one after a day")
 	}
@@ -280,7 +281,7 @@ func TestReleasesAutoCloseSweepWithoutAPageOpen(t *testing.T) {
 	s, _ := relHubWithPeer(t, "v0.5.9", "v0.5.9", false)
 	it := tagOnServer(t, s, "v0.5.9", relSHA)
 	s.ro.SweepReleases(context.Background())
-	if got, _ := s.todos.get(it.ID); got.State != TodoDone {
+	if got, _ := s.todos.Get(it.ID); got.State != todo.TodoDone {
 		t.Fatalf("state = %s", got.State)
 	}
 }
@@ -292,7 +293,7 @@ func TestReleasesTaggedStaysAfterItsItemIsDropped(t *testing.T) {
 		t.Fatalf("drop = %d %s", w.Code, w.Body)
 	}
 	v := getReleases(t, s)
-	if !v.Current || v.Todo.ID != it.ID || v.Todo.State != TodoDropped || v.Rollout.Behind != 2 || !v.NeedsYou {
+	if !v.Current || v.Todo.ID != it.ID || v.Todo.State != todo.TodoDropped || v.Rollout.Behind != 2 || !v.NeedsYou {
 		t.Fatalf("dropped but unfinished = %+v", v)
 	}
 	// Its buttons still work: the upgrade is accepted for a closed item.
@@ -324,13 +325,13 @@ func TestReleasesHistoryIsTheLastFive(t *testing.T) {
 	base := time.Now().Add(-48 * time.Hour).UTC()
 	for i := 1; i <= 7; i++ {
 		at := base.Add(time.Duration(i) * time.Hour)
-		it := Todo{Question: fmt.Sprintf("r%d", i), Kind: "release", CreatedBy: "me", Release: &rollout.TodoRelease{
+		it := todo.Todo{Question: fmt.Sprintf("r%d", i), Kind: "release", CreatedBy: "me", Release: &rollout.TodoRelease{
 			Version: fmt.Sprintf("v0.5.%d", i), Commit: relSHA, State: rollout.RelTagged, TaggedAt: &at, RunURL: "https://github.com/o/r/actions/runs/" + fmt.Sprint(100+i)}}
-		added, _, err := s.todos.add(it)
+		added, _, err := s.todos.Add(it)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.todos.close(added.ID, TodoDone, "comebye", ""); err != nil {
+		if _, err := s.todos.Close(added.ID, todo.TodoDone, "comebye", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -376,8 +377,8 @@ func TestReleaseDismissAbandonsATaggedRollout(t *testing.T) {
 	if w := do(s, "POST", "/api/release/"+it.ID+"/dismiss", withCSRF(tok), body); w.Code != 200 {
 		t.Fatalf("dismiss = %d %s", w.Code, w.Body)
 	}
-	got, _ := s.todos.get(it.ID)
-	if !got.Release.Dismissed || got.Release.DismissedBy == "" || got.State != TodoDropped || got.DropReason != "release dismissed" {
+	got, _ := s.todos.Get(it.ID)
+	if !got.Release.Dismissed || got.Release.DismissedBy == "" || got.State != todo.TodoDropped || got.DropReason != "release dismissed" {
 		t.Fatalf("item = %+v %+v", got, got.Release)
 	}
 	found := false

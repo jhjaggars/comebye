@@ -4,43 +4,10 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
-
-// The plan gate over a plan's sets: an open set waits, a submitted one
-// goes, a dropped one fails the plan, and a superseded one is not counted
-// (#151 slice 2).
-func TestPlanGateStates(t *testing.T) {
-	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	set := func(state string, submitted bool) Todo {
-		ts := &TodoSet{Plan: "p1"}
-		if submitted {
-			ts.SubmittedAt = &at
-		}
-		return Todo{ID: "t" + state, State: state, Set: ts}
-	}
-	for _, c := range []struct {
-		name  string
-		items []Todo
-		want  string
-	}{
-		{"no set", nil, "go"},
-		{"open", []Todo{set(TodoOpen, false)}, "wait"},
-		{"submitted", []Todo{set(TodoAnswered, true)}, "go"},
-		{"dropped", []Todo{set(TodoDropped, false)}, "fail"},
-		{"superseded alone", []Todo{set(TodoSuperseded, false)}, "go"},
-		{"superseded, new open", []Todo{set(TodoSuperseded, false), set(TodoOpen, false)}, "wait"},
-		{"superseded, new submitted", []Todo{set(TodoSuperseded, false), set(TodoAnswered, true)}, "go"},
-	} {
-		ts := newTodoStore("")
-		ts.data.Items = c.items
-		if got, _ := ts.planGate("p1"); got != c.want {
-			t.Errorf("%s: gate = %s, want %s", c.name, got, c.want)
-		}
-	}
-}
 
 // replaceBody is setBody revised: D1 unchanged, D3's labels changed, D6
 // unchanged, and a new D7.
@@ -51,7 +18,7 @@ const replaceBody = `{"question":"How do we add the backend? (revised)","kind":"
   {"id":"D6","title":"Rollout","options":[{"label":"Per-tenant flag"},{"label":"All at once"}],"recommend":1},
   {"id":"D7","title":"Region","options":[{"label":"One"},{"label":"Two"}],"recommend":1}]}}`
 
-func replaceAdd(t *testing.T, s *Server, hdr map[string]string, old, extra string) (int, Todo, string) {
+func replaceAdd(t *testing.T, s *Server, hdr map[string]string, old, extra string) (int, todo.Todo, string) {
 	t.Helper()
 	body := strings.Replace(replaceBody, "%s", old, 1)
 	if extra != "" {
@@ -59,7 +26,7 @@ func replaceAdd(t *testing.T, s *Server, hdr map[string]string, old, extra strin
 	}
 	w := do(s, "POST", "/api/todos", hdr, body)
 	if w.Code != http.StatusCreated {
-		return w.Code, Todo{}, w.Body.String()
+		return w.Code, todo.Todo{}, w.Body.String()
 	}
 	return w.Code, todoOf(t, w.Body.Bytes()), w.Body.String()
 }
@@ -94,18 +61,18 @@ func TestSetReplacesCarriesChoices(t *testing.T) {
 	if !contains(nu.Set.Released, "D1") || len(nu.Set.EarlyPending) != 0 {
 		t.Errorf("released = %v pending = %v", nu.Set.Released, nu.Set.EarlyPending)
 	}
-	if nu.Set.Replaces != old.ID || nu.State != TodoOpen {
+	if nu.Set.Replaces != old.ID || nu.State != todo.TodoOpen {
 		t.Errorf("new = %+v", nu)
 	}
-	o, _ := s.todos.get(old.ID)
-	if o.State != TodoSuperseded || o.Set.SupersededBy != nu.ID || o.ClosedAt == nil || o.Notice != nil {
+	o, _ := s.todos.Get(old.ID)
+	if o.State != todo.TodoSuperseded || o.Set.SupersededBy != nu.ID || o.ClosedAt == nil || o.Notice != nil {
 		t.Errorf("old = %+v set %+v", o, o.Set)
 	}
 	// Changing a carried choice clears its mark; saving it unchanged keeps it.
 	if c, m := putDraft(s, nu.ID, `{"choices":{"D1":{"option":2,"confirmed":true,"carried":true},"D6":{"option":2,"confirmed":true,"carried":true}}}`); c != 200 {
 		t.Fatalf("draft = %d %v", c, m)
 	}
-	g, _ := s.todos.get(nu.ID)
+	g, _ := s.todos.Get(nu.ID)
 	if !g.Set.Draft.Choices["D1"].Carried || g.Set.Draft.Choices["D6"].Carried {
 		t.Errorf("after edit: %+v", g.Set.Draft.Choices)
 	}
@@ -203,7 +170,7 @@ func TestSetReplacesKeepsPlanWaiting(t *testing.T) {
 	if g, _ := s.ledger.Get(q.ID); g.Status != ledger.Waiting || len(peer.saw("POST /api/worker")) != 0 {
 		t.Fatalf("after replace: %+v", g)
 	}
-	if st, _ := s.todos.planGate(p.ID); st != "wait" {
+	if st, _ := s.todos.PlanGate(p.ID); st != "wait" {
 		t.Fatalf("gate = %s", st)
 	}
 	if c, m := putDraft(s, nu.ID, `{"accept_suggestions":true,"choices":{"D3":{"option":1,"confirmed":true}}}`); c != 200 {

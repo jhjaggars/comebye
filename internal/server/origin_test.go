@@ -167,7 +167,7 @@ func TestPinOrigins(t *testing.T) {
 		t.Fatal("pinned an ambiguous project")
 	}
 	n := 0
-	for _, it := range s.todos.list("") {
+	for _, it := range s.todos.List("") {
 		if strings.Contains(it.Question, "Project work-proj has checkouts with different git origins") {
 			n++
 		}

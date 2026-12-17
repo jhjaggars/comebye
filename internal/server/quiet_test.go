@@ -9,6 +9,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
@@ -38,16 +39,16 @@ func newQuietRig(t *testing.T) *quietRig {
 func (r *quietRig) step(at time.Duration, st herdr.AgentStatus, since time.Duration) []herdr.AgentInfo {
 	now := autoT0.Add(at)
 	a := rAgent("w9:p1", "feat-x", st, autoT0.Add(since))
-	r.s.todos.now = func() time.Time { return now }
+	r.s.todos.Now = func() time.Time { return now }
 	agents := []herdr.AgentInfo{a}
 	r.s.quietStep(context.Background(), agents, now)
 	r.s.stampQuiet(agents)
 	return agents
 }
 
-func (r *quietRig) open() []Todo {
-	var out []Todo
-	for _, it := range r.s.todos.list("") {
+func (r *quietRig) open() []todo.Todo {
+	var out []todo.Todo
+	for _, it := range r.s.todos.List("") {
 		if it.Source == SourceQuiet {
 			out = append(out, it)
 		}
@@ -67,14 +68,14 @@ func TestQuietMarkAndOneTodo(t *testing.T) {
 		t.Fatalf("35 min: QuietSince = %v", a[0].QuietSince)
 	}
 	got := r.open()
-	if len(got) != 1 || got[0].Waiting.ID != "desk/w9:p1" || got[0].CreatedBy != "hub" || got[0].State != TodoOpen {
+	if len(got) != 1 || got[0].Waiting.ID != "desk/w9:p1" || got[0].CreatedBy != "hub" || got[0].State != todo.TodoOpen {
 		t.Fatalf("items = %+v", got)
 	}
 	// Later passes (and a long spell) file nothing more.
 	for _, m := range []time.Duration{37, 60, 120} {
 		r.step(m*time.Minute, herdr.StatusWorking, 0)
 	}
-	if n := len(r.s.todos.list("all")); n != 1 {
+	if n := len(r.s.todos.List("all")); n != 1 {
 		t.Fatalf("todos after repeated passes = %d, want 1", n)
 	}
 	// The worker writes: the mark and the item clear.
@@ -83,10 +84,10 @@ func TestQuietMarkAndOneTodo(t *testing.T) {
 	if a[0].QuietSince != nil {
 		t.Fatalf("still quiet after a write: %v", a[0].QuietSince)
 	}
-	if open := r.s.todos.list(""); len(open) != 0 {
+	if open := r.s.todos.List(""); len(open) != 0 {
 		t.Fatalf("item not closed: %+v", open)
 	}
-	closed := r.s.todos.list("all")
+	closed := r.s.todos.List("all")
 	if len(closed) != 1 || closed[0].DropReason != "the agent wrote again" {
 		t.Fatalf("closed = %+v", closed)
 	}
@@ -135,13 +136,13 @@ func TestQuietItemClosesWhenWorkerLeavesWorking(t *testing.T) {
 		t.Fatal("no item")
 	}
 	r.step(41*time.Minute, herdr.StatusIdle, 41*time.Minute)
-	if len(r.s.todos.list("")) != 0 {
+	if len(r.s.todos.List("")) != 0 {
 		t.Fatal("item left open after the worker went idle")
 	}
 	// Working again for 31 minutes with the same stale file is a new spell,
 	// but the same write time: the dedupe key keeps it from filing twice.
 	r.step(80*time.Minute, herdr.StatusWorking, 42*time.Minute)
-	if n := len(r.s.todos.list("all")); n != 2 {
+	if n := len(r.s.todos.List("all")); n != 2 {
 		t.Fatalf("todos = %d, want one per spell (2)", n)
 	}
 }

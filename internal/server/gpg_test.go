@@ -12,6 +12,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/gpgunlock/gpgtest"
 	"github.com/jhjaggars/comebye/internal/passkey"
 	"github.com/jhjaggars/comebye/internal/passkey/passkeytest"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // gpgRig is a hub whose own host has GPG unlock set up for a throwaway key,
@@ -47,8 +48,8 @@ func newGPGRig(t *testing.T) *gpgRig {
 
 // file files the host's request with the hub, as `comebye gpg unlock` does.
 func (r *gpgRig) file(t *testing.T, setup bool) (reqID string, out struct {
-	Approval approvalView `json:"approval"`
-	Todo     *Todo        `json:"todo"`
+	Approval todo.ApprovalView `json:"approval"`
+	Todo     *todo.Todo        `json:"todo"`
 }, req []byte) {
 	t.Helper()
 	id, req, err := r.host.NewRequest(testRPID, setup)
@@ -113,8 +114,8 @@ func TestGPGSetupAndUnlockRelay(t *testing.T) {
 	if r.host.HasBlob() {
 		t.Fatal("a wrong passphrase stored a blob")
 	}
-	it, _ := r.s.todos.get(ap.Todo.ID)
-	if it.State != TodoOpen || it.Approval.State != apDenied || !strings.Contains(it.Approval.Note, "does not unlock the key") {
+	it, _ := r.s.todos.Get(ap.Todo.ID)
+	if it.State != todo.TodoOpen || it.Approval.State != todo.ApDenied || !strings.Contains(it.Approval.Note, "does not unlock the key") {
 		t.Fatalf("a refused item must stay open with the reason: %+v / %+v", it, it.Approval)
 	}
 	// A second try on the spent request is refused by the hub (settled).
@@ -133,7 +134,7 @@ func TestGPGSetupAndUnlockRelay(t *testing.T) {
 	if !r.host.HasBlob() {
 		t.Fatal("no blob after setup")
 	}
-	if it, _ := r.s.todos.get(ap.Todo.ID); it.State != TodoDone {
+	if it, _ := r.s.todos.Get(ap.Todo.ID); it.State != todo.TodoDone {
 		t.Fatalf("item after setup = %+v", it)
 	}
 	if st, err := r.host.Status(); err != nil || st.Locked || st.UnlockedTo == nil {
@@ -220,7 +221,7 @@ func approvedAdd(t *testing.T, r *gpgRig) string {
 		t.Fatalf("add approval = %d %s", w.Code, w.Body)
 	}
 	var out struct {
-		Approval approvalView `json:"approval"`
+		Approval todo.ApprovalView `json:"approval"`
 	}
 	decodeJSON(t, w, &out)
 	if c, b := assertFor(t, r.s, r.h, out.Approval.ID, r.a); c != 200 {
@@ -292,19 +293,19 @@ func TestGPGWithdraw(t *testing.T) {
 	r := newGPGRig(t)
 	_, ap, req := r.file(t, false)
 	id := ap.Approval.ID
-	r.s.approvals.mu.Lock()
-	r.s.approvals.find(id).Host = "elsewhere"
-	r.s.approvals.mu.Unlock()
+	r.s.approvals.Mu.Lock()
+	r.s.approvals.Find(id).Host = "elsewhere"
+	r.s.approvals.Mu.Unlock()
 	if w := do(r.s, "POST", "/api/approvals/"+id+"/withdraw", agentHdr("w2:p1"), `{}`); w.Code != 403 || !strings.Contains(w.Body.String(), "host_forbidden") {
 		t.Fatalf("another host's agent: %d %s", w.Code, w.Body)
 	}
-	r.s.approvals.mu.Lock()
-	r.s.approvals.find(id).Host = ap.Approval.Host
-	r.s.approvals.mu.Unlock()
+	r.s.approvals.Mu.Lock()
+	r.s.approvals.Find(id).Host = ap.Approval.Host
+	r.s.approvals.Mu.Unlock()
 	if w := do(r.s, "POST", "/api/approvals/"+id+"/withdraw", agentHdr("w2:p1"), `{}`); w.Code != 200 {
 		t.Fatalf("withdraw: %d %s", w.Code, w.Body)
 	}
-	if it, _ := r.s.todos.get(ap.Todo.ID); it.State != TodoDropped {
+	if it, _ := r.s.todos.Get(ap.Todo.ID); it.State != todo.TodoDropped {
 		t.Fatalf("the item is %q after the withdrawal", it.State)
 	}
 	if w := do(r.s, "POST", "/api/approvals/"+id+"/withdraw", agentHdr("w2:p1"), `{}`); w.Code != 200 {
@@ -386,7 +387,7 @@ func TestGPGRequestCredsLimitTheOffer(t *testing.T) {
 		t.Fatalf("file widened = %d %s", w.Code, w.Body)
 	}
 	var wap struct {
-		Approval approvalView `json:"approval"`
+		Approval todo.ApprovalView `json:"approval"`
 	}
 	decodeJSON(t, w, &wap)
 	if gpgRequestID(widened) != id || len(detail(wap.Approval.ID)) != 2 {
@@ -444,8 +445,8 @@ func TestGPGAddPasskeyRelay(t *testing.T) {
 		t.Fatalf("file add = %d %s", w.Code, w.Body)
 	}
 	var ap struct {
-		Approval approvalView `json:"approval"`
-		Todo     *Todo        `json:"todo"`
+		Approval todo.ApprovalView `json:"approval"`
+		Todo     *todo.Todo        `json:"todo"`
 	}
 	decodeJSON(t, w, &ap)
 	if ap.Todo == nil || ap.Todo.Question != "Add a passkey to GPG unlock on desk" || !strings.Contains(ap.Todo.Context, "typed once more") ||
@@ -480,10 +481,10 @@ func TestGPGAddPasskeyRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	st := r.s.approvals
-	st.mu.Lock()
-	a := st.find(apID)
+	st.Mu.Lock()
+	a := st.Find(apID)
 	action, request := a.Action, append([]byte(nil), a.Request...)
-	st.mu.Unlock()
+	st.Mu.Unlock()
 	creds, _ := requestCreds(request)
 	if action != "gpg-unlock" || len(creds) != 2 || reqID == "" {
 		t.Fatalf("the watcher filed %s with creds %v after an add", action, creds)

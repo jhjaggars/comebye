@@ -77,7 +77,7 @@ func (s *Server) scopeWriteTodo(w http.ResponseWriter, r *http.Request) bool {
 	if !c.agent() || s.todos == nil {
 		return true
 	}
-	it, ok := s.todos.get(r.PathValue("id"))
+	it, ok := s.todos.Get(r.PathValue("id"))
 	if !ok {
 		return true
 	}

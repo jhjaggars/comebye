@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // comebye labels propose: one to-do listing every project, host and model the
@@ -331,7 +332,7 @@ func proposalTable(items []proposalItem) string {
 	b.WriteString("Every project, host and model the hub has seen, with a guessed side. Nothing is enforced until you confirm.\n\n")
 	b.WriteString("Under the one-way rule a work-side agent (one on a work host or a work model, or an unlabelled one) may only touch work projects; a personal-side agent may touch anything.\n\n")
 	b.WriteString("| Item | Name | Guess | Why |\n|---|---|---|---|\n")
-	const max = todoMaxContext - 1200
+	const max = todo.TodoMaxContext - 1200
 	shown := 0
 	for _, it := range items {
 		guess := string(it.Side)
@@ -398,15 +399,15 @@ func (s *Server) handleProposeLabels(w http.ResponseWriter, r *http.Request) {
 	old := s.labels.prop
 	s.labels.mu.Unlock()
 	if old != nil && old.TodoID != "" {
-		if it, ok := s.todos.get(old.TodoID); ok && it.active() {
-			_, _ = s.todos.close(old.TodoID, TodoDropped, "hub", "a newer labels proposal replaced it")
+		if it, ok := s.todos.Get(old.TodoID); ok && it.Active() {
+			_, _ = s.todos.Close(old.TodoID, todo.TodoDropped, "hub", "a newer labels proposal replaced it")
 		}
 	}
-	it := Todo{
+	it := todo.Todo{
 		Question: "Confirm the side labels (work or personal) for " + strconv.Itoa(len(items)) + " projects, hosts and models?",
 		Context:  proposalTable(items),
 		Kind:     "decision",
-		Options: []TodoOption{
+		Options: []todo.TodoOption{
 			{Label: "Confirm", Detail: "write these labels; the side check turns on"},
 			{Label: "Not now", Detail: "nothing is written; the check stays off"},
 		},
@@ -420,7 +421,7 @@ func (s *Server) handleProposeLabels(w http.ResponseWriter, r *http.Request) {
 			it.ProposedBy = s.proposerOf(a.ID, a.Name)
 		}
 	}
-	added, _, err := s.todos.add(it)
+	added, _, err := s.todos.Add(it)
 	if err != nil {
 		todoErr(w, err)
 		return
@@ -488,8 +489,8 @@ func (s *Server) confirmProposal(ctx context.Context, overrides, by string) (*La
 	log.Printf("labels: proposal confirmed by %s: rev %d (%d projects, %d hosts, %d models); the side check is on", by, out.Rev, len(out.Projects), len(out.Hosts), len(out.Models))
 	s.scopeUnscoped(ctx, out, overrides, by)
 	if p.TodoID != "" && s.todos != nil {
-		if it, ok := s.todos.get(p.TodoID); ok && it.active() {
-			_, _ = s.todos.close(p.TodoID, TodoDone, by, "")
+		if it, ok := s.todos.Get(p.TodoID); ok && it.Active() {
+			_, _ = s.todos.Close(p.TodoID, todo.TodoDone, by, "")
 		}
 	}
 	_ = s.labels.setProposal(nil)
@@ -581,7 +582,7 @@ func (s *Server) answerLabelsTodo(w http.ResponseWriter, r *http.Request, text s
 	by := s.by(r, "")
 	switch m[1] {
 	case "1":
-		if _, err := s.todos.answer(id, TodoAnswer{Text: text, By: by, Via: "app"}); err != nil {
+		if _, err := s.todos.Answer(id, todo.TodoAnswer{Text: text, By: by, Via: "app"}); err != nil {
 			todoErr(w, err)
 			return true
 		}
@@ -590,7 +591,7 @@ func (s *Server) answerLabelsTodo(w http.ResponseWriter, r *http.Request, text s
 			return true
 		}
 	case "2":
-		if _, err := s.todos.close(id, TodoDropped, by, "not now"); err != nil {
+		if _, err := s.todos.Close(id, todo.TodoDropped, by, "not now"); err != nil {
 			todoErr(w, err)
 			return true
 		}
@@ -598,7 +599,7 @@ func (s *Server) answerLabelsTodo(w http.ResponseWriter, r *http.Request, text s
 	default:
 		return false
 	}
-	it, _ := s.todos.get(id)
+	it, _ := s.todos.Get(id)
 	s.Changed(state.ChangedTodos)
 	writeJSON(w, map[string]any{"todo": s.todoGone(it)})
 	return true

@@ -8,6 +8,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/release"
 	"github.com/jhjaggars/comebye/internal/rollout"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -25,7 +26,7 @@ func autoStarts(s *Server) int {
 
 func autoMark(t *testing.T, s *Server, id string) string {
 	t.Helper()
-	it, ok := s.todos.get(id)
+	it, ok := s.todos.Get(id)
 	if !ok || it.Release == nil {
 		t.Fatal("no release item")
 	}
@@ -204,7 +205,7 @@ func TestAutoRolloutDoesNotWakeAStoppedWorker(t *testing.T) {
 
 func TestAutoRolloutLeavesAnOldReleaseAlone(t *testing.T) {
 	s, _, _, it, _ := rolloutRouteRig(t, "a")
-	_, _ = s.todos.mutate(it.ID, func(t *Todo) error {
+	_, _ = s.todos.Mutate(it.ID, func(t *todo.Todo) error {
 		rel := *t.Release
 		old := rel.TaggedAt.Add(-rollout.AutoRolloutWindow - 1)
 		rel.TaggedAt = &old

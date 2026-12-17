@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // landedGreen takes the landing fixture to a landed entry with a green CI
@@ -44,7 +45,7 @@ func TestAutoCleanupMarksLandedGreenDeletedClean(t *testing.T) {
 	s, _, e := landedGreen(t)
 	s.autoCleanOne(e)
 	g, _ := s.ledger.Get(e.ID)
-	if g.Status != ledger.ReadyToRemove || g.Mark == nil || g.Mark.By != AutoCreator || g.Mark.Reason == "" || g.Mark.Ask == nil {
+	if g.Status != ledger.ReadyToRemove || g.Mark == nil || g.Mark.By != todo.AutoCreator || g.Mark.Reason == "" || g.Mark.Ask == nil {
 		t.Fatalf("not marked: %s %+v", g.Status, g.Mark)
 	}
 	ls := s.events.query(time.Time{}, []string{"cleanup"}, 0)

@@ -29,7 +29,7 @@ func TestTodoAddRefusesJSONObjectContext(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{"question": "Run the migration?", "kind": "action", "context": jsonCtx})
 	w := do(s, "POST", "/api/todos", agentHdr("w2:p1"), string(body))
 	refusedAsJSON(t, "json context", w.Code, w.Body.String())
-	if l := s.todos.list("all"); len(l) != 0 {
+	if l := s.todos.List("all"); len(l) != 0 {
 		t.Fatalf("filed anyway: %+v", l)
 	}
 	// A set's context is checked too: it goes through the same add.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // ownFixture: a worktree on branch b, started from main.
@@ -192,7 +193,7 @@ func TestArchiveRecheckLeavesAnEmptyBranchArchived(t *testing.T) {
 	git(t, r.repo, "update-ref", "refs/remotes/origin/main", "main")
 	fin := time.Now().Add(-8 * day)
 	e := r.add(t, ledger.Entry{Branch: "feat/empty", AgentID: "desk/w9:p1", AgentName: "empty", Status: ledger.Finished, FinishedAt: &fin, FinalReport: "r"})
-	if _, err := r.s.archiveOne(context.Background(), e, nil, AutoCreator, "idle", true); err != nil {
+	if _, err := r.s.archiveOne(context.Background(), e, nil, todo.AutoCreator, "idle", true); err != nil {
 		t.Fatal(err)
 	}
 	r.s.ledger.UpdateArchive(e.ID, func(a *ledger.Archival) { a.CheckedAt = nil })

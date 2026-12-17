@@ -9,6 +9,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Two coordinators: A (desk/w1:p1, "coordinator", registered first) and B
@@ -49,7 +50,7 @@ func newRouteRig(t *testing.T) *routeRig {
 		r.sent = append(r.sent, a.ID+": "+text)
 		return nil
 	}
-	s.todos.send = rec
+	s.todos.Send = rec
 	s.pq.send = rec
 	return r
 }
@@ -196,8 +197,8 @@ func TestRouteCallbackGoneOwnerFallsBackToThePoolLabelled(t *testing.T) {
 func TestRouteTodoAnswerGoesToTheWaitingCoordinator(t *testing.T) {
 	r := rigOf(t)
 	it := todoOf(t, do(r.s, "POST", "/api/todos", agentHdr("w1:p1"), `{"question":"Which key?","options":[{"label":"a"},{"label":"b"}]}`).Body.Bytes())
-	r.s.todos.mutate(it.ID, func(i *Todo) error { i.Waiting = &TodoAgent{ID: refA.AgentID, Name: refA.Name}; return nil })
-	it, _ = r.s.todos.get(it.ID)
+	r.s.todos.Mutate(it.ID, func(i *todo.Todo) error { i.Waiting = &todo.TodoAgent{ID: refA.AgentID, Name: refA.Name}; return nil })
+	it, _ = r.s.todos.Get(it.ID)
 	if it.Waiting == nil || it.Waiting.ID != refA.AgentID {
 		t.Fatalf("waiting = %+v", it.Waiting)
 	}
@@ -211,9 +212,9 @@ func TestRouteTodoAnswerGoesToTheWaitingCoordinator(t *testing.T) {
 		t.Fatalf("a busy waiting coordinator was replaced: %v", r.sent)
 	}
 	r.status("w1:p1", herdr.StatusIdle)
-	r.s.todos.mu.Lock()
-	r.s.todos.last = time.Time{}
-	r.s.todos.mu.Unlock()
+	r.s.todos.Mu.Lock()
+	r.s.todos.Last = time.Time{}
+	r.s.todos.Mu.Unlock()
 	r.s.deliverTodoNotices(r.s.fleet.Agents())
 	waitFor(t, func() bool { return len(r.to(refA.AgentID)) == 1 })
 	if len(r.to(refB.AgentID)) != 0 || !strings.Contains(r.to(refA.AgentID)[0], it.ID) {
@@ -246,9 +247,9 @@ func TestRouteTodoAboutAWorkerGoesToItsRequester(t *testing.T) {
 		do(r.s, "POST", "/api/todos/"+it.ID+"/answer", userHdr, `{"text":"go ahead"}`) // a gate: the coordinator relays it
 	}
 	waitFor(t, func() bool {
-		r.s.todos.mu.Lock()
-		r.s.todos.last = time.Time{}
-		r.s.todos.mu.Unlock()
+		r.s.todos.Mu.Lock()
+		r.s.todos.Last = time.Time{}
+		r.s.todos.Mu.Unlock()
 		r.s.deliverTodoNotices(r.s.fleet.Agents())
 		return len(r.to(refA.AgentID)) == 1 && len(r.to(refB.AgentID)) == 1
 	})
@@ -375,7 +376,7 @@ func TestRouteMainCoordinator(t *testing.T) {
 func TestRouteTodoGoneOwnerFallsBackLabelled(t *testing.T) {
 	r := rigOf(t)
 	it := todoOf(t, do(r.s, "POST", "/api/todos", agentHdr("w3:p1"), `{"question":"Which key?"}`).Body.Bytes())
-	r.s.todos.mutate(it.ID, func(i *Todo) error { i.Waiting = &TodoAgent{ID: refB.AgentID, Name: refB.Name}; return nil })
+	r.s.todos.Mutate(it.ID, func(i *todo.Todo) error { i.Waiting = &todo.TodoAgent{ID: refB.AgentID, Name: refB.Name}; return nil })
 	r.remove("w3:p1")
 	do(r.s, "POST", "/api/todos/"+it.ID+"/answer", userHdr, `{"text":"ok 1"}`)
 	r.s.deliverTodoNotices(r.s.fleet.Agents())

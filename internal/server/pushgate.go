@@ -19,6 +19,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Push approvals (issue 3, slice 5b): a worker asks for its branch to be
@@ -51,38 +52,6 @@ import (
 // (ledger.Push).
 //
 // It is off unless "push" is in the hub's -passkey-gate.
-
-// PushCommit is one commit a push carries.
-type PushCommit struct {
-	SHA     string `json:"sha"`
-	Subject string `json:"subject"`
-}
-
-// TodoPush is a push's approval item: what the hub read on the worktree's
-// host, and Result once it ran.
-type TodoPush struct {
-	Entry  string `json:"entry,omitempty"`
-	Host   string `json:"host"`
-	Repo   string `json:"repo"`
-	Branch string `json:"branch"`
-	Tip    string `json:"tip"`
-	Remote string `json:"remote"`
-	URL    string `json:"url"`
-	// Base is what the commits are counted against (origin/main).
-	Base    string       `json:"base,omitempty"`
-	Commits []PushCommit `json:"commits,omitempty"`
-	// More is how many commits are not listed in Commits.
-	More     int    `json:"more,omitempty"`
-	Diffstat string `json:"diffstat,omitempty"`
-	// URLKind is ssh (the host's SSH agent signs the push) or file (a local
-	// path: no agent is asked); SignWait is how many seconds the agent has.
-	URLKind  string `json:"url_kind,omitempty"`
-	SignWait int    `json:"sign_wait,omitempty"`
-	// StartedAt is when the approved push began on the host; Result is how
-	// it ended.
-	StartedAt *time.Time   `json:"started_at,omitempty"`
-	Result    *ledger.Push `json:"result,omitempty"`
-}
 
 const (
 	pushOutPushed    = "pushed"
@@ -119,14 +88,14 @@ type pushPreviewBody struct {
 }
 
 type pushPreview struct {
-	Branch   string       `json:"branch"`
-	Tip      string       `json:"tip,omitempty"`
-	Remote   string       `json:"remote,omitempty"`
-	URL      string       `json:"url,omitempty"`
-	Base     string       `json:"base,omitempty"`
-	Commits  []PushCommit `json:"commits,omitempty"`
-	More     int          `json:"more,omitempty"`
-	Diffstat string       `json:"diffstat,omitempty"`
+	Branch   string            `json:"branch"`
+	Tip      string            `json:"tip,omitempty"`
+	Remote   string            `json:"remote,omitempty"`
+	URL      string            `json:"url,omitempty"`
+	Base     string            `json:"base,omitempty"`
+	Commits  []todo.PushCommit `json:"commits,omitempty"`
+	More     int               `json:"more,omitempty"`
+	Diffstat string            `json:"diffstat,omitempty"`
 	// Refused says why the host will not push this.
 	Refused string `json:"refused,omitempty"`
 }
@@ -273,7 +242,7 @@ func readPushPreview(ctx context.Context, dir, branch, base, tip string) pushPre
 	if out, err := runGit(ctx, dir, "log", "--format=%H%x1f%s", "-n", strconv.Itoa(pushMaxCommits), b+".."+tip); err == nil && out != "" {
 		for _, l := range strings.Split(out, "\n") {
 			sha, subj, _ := strings.Cut(l, "\x1f")
-			p.Commits = append(p.Commits, PushCommit{SHA: sha, Subject: clip(subj, 120)})
+			p.Commits = append(p.Commits, todo.PushCommit{SHA: sha, Subject: clip(subj, 120)})
 		}
 	}
 	p.More = max(n-len(p.Commits), 0)
@@ -507,13 +476,13 @@ func (s *Server) pushRunOn(ctx context.Context, host string, b pushRunBody) (*pu
 // ---- on the hub ----
 
 // peekGate is approval id when it is one of action's (a copy).
-func (s *Server) peekGate(id, action string) (approval, bool) {
+func (s *Server) peekGate(id, action string) (todo.Approval, bool) {
 	st := s.approvals
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	a := st.find(id)
+	st.Mu.Lock()
+	defer st.Mu.Unlock()
+	a := st.Find(id)
 	if a == nil || a.Action != action {
-		return approval{}, false
+		return todo.Approval{}, false
 	}
 	return *a, true
 }
@@ -521,16 +490,16 @@ func (s *Server) peekGate(id, action string) (approval, bool) {
 // spendApproval marks approval id used.
 func (s *Server) spendApproval(id string) {
 	st := s.approvals
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	if a := st.find(id); a != nil && !a.Used {
+	st.Mu.Lock()
+	defer st.Mu.Unlock()
+	if a := st.Find(id); a != nil && !a.Used {
 		a.Used = true
-		_ = st.saveLocked()
+		_ = st.SaveLocked()
 	}
 }
 
 // pushContext is the to-do item's account of a push.
-func pushContext(p *TodoPush) string {
+func pushContext(p *todo.TodoPush) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "Branch %s at %s, pushed to %s (%s) from %s.", p.Branch, short(p.Tip), p.Remote, p.URL, p.Host)
 	if p.Base != "" {
@@ -630,14 +599,14 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 	// The retry pins the tip the user approved; while the passkey has not
 	// answered, the host is not asked again.
 	pinned := ""
-	var given *approval // the approval the retry carries, when it is a push's
+	var given *todo.Approval // the approval the retry carries, when it is a push's
 	if id := strings.TrimSpace(r.Header.Get(HeaderApproval)); id != "" && s.approvals != nil {
 		if a, ok := s.peekGate(id, GatePush); ok {
 			given = &a
-			if a.State == apPending && !a.relaying {
+			if a.State == todo.ApPending && !a.Relaying {
 				writeJSONStatus(w, http.StatusPreconditionRequired, map[string]any{
 					"code": "approval_pending", "message": "waiting for your passkey: approve it in the app, then send this again",
-					"text": a.Subject, "approval": a.view(),
+					"text": a.Subject, "approval": a.View(),
 				})
 				return
 			}
@@ -654,12 +623,12 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 		writeLaunchError(w, lerr)
 		return
 	}
-	tp := &TodoPush{Entry: e.ID, Host: host, Repo: e.RepoName, Branch: pv.Branch, Tip: pv.Tip, Remote: pv.Remote, URL: pv.URL,
+	tp := &todo.TodoPush{Entry: e.ID, Host: host, Repo: e.RepoName, Branch: pv.Branch, Tip: pv.Tip, Remote: pv.Remote, URL: pv.URL,
 		Base: pv.Base, Commits: pv.Commits, More: pv.More, Diffstat: pv.Diffstat, URLKind: pushURLKind(pv.URL), SignWait: int(pushSignWait.Seconds())}
 	text, terr := GateTextPush(host, e.RepoName, pv.Branch, pv.Tip, pv.URL)
 	// An approved push that cannot run as approved (the URL changed, or the
 	// host now refuses it) runs nothing; the item and the entry say so.
-	if given != nil && given.State == apApproved && !given.Used && (pv.Refused != "" || given.Subject != text) {
+	if given != nil && given.State == todo.ApApproved && !given.Used && (pv.Refused != "" || given.Subject != text) {
 		why := pv.Refused
 		if why == "" {
 			why = "what the host reads now is not what you approved: " + text
@@ -700,14 +669,14 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 
 // markPushStarted says on the item of approval apID that its push is
 // running, so the card can say the host's SSH agent is about to ask.
-func (s *Server) markPushStarted(apID string, tp *TodoPush) {
+func (s *Server) markPushStarted(apID string, tp *todo.TodoPush) {
 	a, ok := s.peekGate(apID, GatePush)
 	if !ok || a.TodoID == "" || s.todos == nil {
 		return
 	}
 	now := time.Now().UTC()
 	tp.StartedAt = &now
-	_, _ = s.todos.mutate(a.TodoID, func(it *Todo) error {
+	_, _ = s.todos.Mutate(a.TodoID, func(it *todo.Todo) error {
 		it.Push = tp
 		return nil
 	})
@@ -715,13 +684,13 @@ func (s *Server) markPushStarted(apID string, tp *TodoPush) {
 
 // recordPush puts a push's outcome on the entry (last_push) and on the item
 // of approval apID; it returns the item's id.
-func (s *Server) recordPush(r *http.Request, e ledger.Entry, apID string, tp *TodoPush, rec ledger.Push, text string) string {
+func (s *Server) recordPush(r *http.Request, e ledger.Entry, apID string, tp *todo.TodoPush, rec ledger.Push, text string) string {
 	_, _, _ = s.ledger.SetLastPush(e.ID, rec)
 	todoID := ""
 	if a, ok := s.peekGate(apID, GatePush); ok && a.TodoID != "" && s.todos != nil {
 		todoID = a.TodoID
 		tp.Result = &rec
-		_, _ = s.todos.mutate(todoID, func(it *Todo) error {
+		_, _ = s.todos.Mutate(todoID, func(it *todo.Todo) error {
 			it.Push = tp
 			it.Context += "\n\nResult: " + pushResultText(rec)
 			return nil

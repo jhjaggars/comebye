@@ -1,6 +1,10 @@
 package server
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/jhjaggars/comebye/internal/todo"
+)
 
 // Whose words an answer is.
 //
@@ -17,15 +21,9 @@ import "net/http"
 // all: closing it denies the host's request, so only the user may
 // (closeTodo).
 
-// giver is who gave an answer.
-type giver struct {
-	Agent bool   // an agent recorded it, not the user
-	By    string // the login, or the agent's name and fleet id
-}
-
 // giverOf is who is answering in this request.
-func (s *Server) giverOf(r *http.Request) giver {
-	return giver{Agent: callerOf(r).agent(), By: s.by(r, "")}
+func (s *Server) giverOf(r *http.Request) todo.Giver {
+	return todo.Giver{Agent: callerOf(r).agent(), By: s.by(r, "")}
 }
 
 // agentGiver is the label for an answer an agent recorded: its name and id
@@ -48,7 +46,7 @@ func noteHead(user, agent string, byAgent bool, by string) string {
 
 // shepherdFrom says, for a plan's shepherd, who gave the submitted set's
 // answers: "" when every answer and note is the user's, else who else did.
-func shepherdFrom(g giver, ts *TodoSet) string {
+func shepherdFrom(g todo.Giver, ts *todo.TodoSet) string {
 	if g.Agent {
 		return "the set was submitted by " + agentGiver(g.By)
 	}
@@ -56,7 +54,7 @@ func shepherdFrom(g giver, ts *TodoSet) string {
 		return "the note on the set was written by an agent, not the user"
 	}
 	for _, c := range ts.Draft.Choices {
-		if c.answered() && c.Agent {
+		if c.Answered() && c.Agent {
 			return "the answers marked as recorded by an agent are not the user's"
 		}
 	}
@@ -65,18 +63,14 @@ func shepherdFrom(g giver, ts *TodoSet) string {
 
 // agentChose: one of the set's choices named by ids (all of them when ids
 // is nil) was made by an agent.
-func agentChose(ts *TodoSet, ids []string) bool {
+func agentChose(ts *todo.TodoSet, ids []string) bool {
 	if ts == nil {
 		return false
 	}
 	for id, c := range ts.Draft.Choices {
-		if (ids == nil || contains(ids, id)) && c.answered() && c.Agent {
+		if (ids == nil || contains(ids, id)) && c.Answered() && c.Agent {
 			return true
 		}
 	}
 	return false
 }
-
-// byAgentMark follows a choice an agent recorded wherever a set's answers
-// are written out.
-const byAgentMark = " (recorded by an agent, not the user)"

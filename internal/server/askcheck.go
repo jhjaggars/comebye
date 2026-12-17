@@ -21,6 +21,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/scratch"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Re-checking what a session said keeps it. A session's "something is left" (UNSAFE) answer is
@@ -514,18 +515,18 @@ func (s *Server) recheck(ctx context.Context, it *removal, item ledger.AskItem) 
 		if s.todos == nil {
 			return unchecked("this hub has no to-do list")
 		}
-		t, ok := s.todos.get(item.ID)
+		t, ok := s.todos.Get(item.ID)
 		if !ok {
 			return unchecked("not in this hub's to-do list (it may have been pruned)")
 		}
 		switch t.State {
-		case TodoDone, TodoDropped, TodoSuperseded:
+		case todo.TodoDone, todo.TodoDropped, todo.TodoSuperseded:
 			when := ""
 			if t.ClosedAt != nil {
 				when = " " + agoText(time.Now(), *t.ClosedAt)
 			}
 			return itemResolved, "is " + t.State + when, t.ClosedAt
-		case TodoAnswered:
+		case todo.TodoAnswered:
 			if item.Type == ledger.ItemDecision {
 				return itemOpen, "is answered: the session can go on", nil
 			}
@@ -535,7 +536,7 @@ func (s *Server) recheck(ctx context.Context, it *removal, item ledger.AskItem) 
 			// session is not needed to keep it.
 			return itemResolved, "stays in your To do list (" + t.State + "): the session is not needed for it", nil
 		}
-		if t.State == TodoAnswered {
+		if t.State == todo.TodoAnswered {
 			return itemOpen, "is answered but not yet done", nil
 		}
 		return itemOpen, "is still open", nil
@@ -647,8 +648,8 @@ func (s *Server) recheck(ctx context.Context, it *removal, item ledger.AskItem) 
 // todoNeedsSession: an open to-do whose answer goes back to the session that
 // waits on it (a decision or an action the session acts on). A follow-up, or a
 // to-do that waits on no session or on another, is the user's alone.
-func todoNeedsSession(t Todo, agentID string) bool {
-	return t.active() && t.Kind != "followup" && t.Waiting != nil && t.Waiting.ID == agentID
+func todoNeedsSession(t todo.Todo, agentID string) bool {
+	return t.Active() && t.Kind != "followup" && t.Waiting != nil && t.Waiting.ID == agentID
 }
 
 // isCleanup: an item the session can do itself when told to go ahead (one

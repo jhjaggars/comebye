@@ -9,13 +9,14 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/rollout"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
 // rolloutItems is every to-do the rollout alarm filed, in any state.
-func rolloutItems(s *Server) []Todo {
-	var out []Todo
-	for _, it := range s.todos.list("all") {
+func rolloutItems(s *Server) []todo.Todo {
+	var out []todo.Todo
+	for _, it := range s.todos.List("all") {
 		if it.Source == rollout.SourceRollout {
 			out = append(out, it)
 		}
@@ -23,10 +24,10 @@ func rolloutItems(s *Server) []Todo {
 	return out
 }
 
-func activeRollout(items []Todo) []Todo {
-	var out []Todo
+func activeRollout(items []todo.Todo) []todo.Todo {
+	var out []todo.Todo
 	for _, it := range items {
-		if it.active() {
+		if it.Active() {
 			out = append(out, it)
 		}
 	}
@@ -63,11 +64,11 @@ exit 1`)
 
 	deployTo(rollout.DepFailed)
 	items := rolloutItems(s)
-	if len(items) != 1 || !items[0].active() {
+	if len(items) != 1 || !items[0].Active() {
 		t.Fatalf("after one failure: %+v", items)
 	}
 	a := items[0]
-	if a.Kind != "action" || a.Question != "The v0.5.9 hub rollout failed" || a.CreatedBy != AutoCreator {
+	if a.Kind != "action" || a.Question != "The v0.5.9 hub rollout failed" || a.CreatedBy != todo.AutoCreator {
 		t.Fatalf("item = %+v", a)
 	}
 	for _, want := range []string{"Phase: `reconcile`", "flux: command not found", "Bump hub"} {
@@ -83,7 +84,7 @@ exit 1`)
 	}
 
 	deployTo(rollout.DepFailed)
-	if items := rolloutItems(s); len(items) != 1 || !items[0].active() {
+	if items := rolloutItems(s); len(items) != 1 || !items[0].Active() {
 		t.Fatalf("a second failure changed the items: %+v", items)
 	}
 
@@ -92,7 +93,7 @@ exit 1`)
 	}
 	deployTo(rollout.DepOK)
 	items = rolloutItems(s)
-	if len(items) != 1 || items[0].State != TodoDone || items[0].ClosedBy != AutoCreator {
+	if len(items) != 1 || items[0].State != todo.TodoDone || items[0].ClosedBy != todo.AutoCreator {
 		t.Fatalf("after the success: %+v", items)
 	}
 }
@@ -118,7 +119,7 @@ func TestRolloutAlarmUpgradePerHost(t *testing.T) {
 	if len(act) != 2 {
 		t.Fatalf("open items = %+v", act)
 	}
-	byQ := map[string]Todo{}
+	byQ := map[string]todo.Todo{}
 	for _, a := range act {
 		byQ[a.Question] = a
 	}

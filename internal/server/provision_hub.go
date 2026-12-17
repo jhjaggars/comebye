@@ -7,6 +7,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/provhub"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // provServerHub is the provisioning side's view of this server
@@ -35,7 +36,7 @@ func (h provServerHub) WakeResume()    { h.s.wakeResume() }
 func (h provServerHub) HasTodos() bool { return h.s.todos != nil }
 
 func (h provServerHub) AddAutoTodo(question, ctx, kind, source string) error {
-	_, _, err := h.s.todos.add(Todo{Question: question, Context: ctx, Kind: kind, CreatedBy: AutoCreator, Source: source})
+	_, _, err := h.s.todos.Add(todo.Todo{Question: question, Context: ctx, Kind: kind, CreatedBy: todo.AutoCreator, Source: source})
 	return err
 }
 

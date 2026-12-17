@@ -23,6 +23,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/pages"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/web"
 )
 
@@ -204,7 +205,7 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 		bad("bad_key", fmt.Sprintf("a key is letters, digits, '.', '_' and '-', up to %d", pages.PageMaxKey))
 		return
 	}
-	if in.Handoff != "" && !todoHandoffRE.MatchString(in.Handoff) {
+	if in.Handoff != "" && !todo.TodoHandoffRE.MatchString(in.Handoff) {
 		bad("bad_handoff", "not a handoff id")
 		return
 	}
@@ -226,7 +227,7 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	plan := strings.TrimSpace(b.Plan)
 	if plan != "" {
-		if !todoHandoffRE.MatchString(plan) || s.ledger == nil {
+		if !todo.TodoHandoffRE.MatchString(plan) || s.ledger == nil {
 			bad("bad_plan", "not a plan id")
 			return
 		}
@@ -731,16 +732,16 @@ func (s *Server) handlePageComments(w http.ResponseWriter, r *http.Request) {
 	if base := s.pagesBase(); base != "" {
 		link = base + link
 	}
-	it := Todo{
-		Question:  oneLine(fmt.Sprintf("Comments on %s (v%d): %d, sent to %s · %s", p.Title, ver, len(cs), pages.PublisherName(p), tag), todoMaxQuestion),
+	it := todo.Todo{
+		Question:  oneLine(fmt.Sprintf("Comments on %s (v%d): %d, sent to %s · %s", p.Title, ver, len(cs), pages.PublisherName(p), tag), todo.TodoMaxQuestion),
 		Kind:      "followup",
 		CreatedBy: s.by(r, ""),
-		Context:   pages.CommentsMarkdown(cs, todoMaxContext-512),
+		Context:   pages.CommentsMarkdown(cs, todo.TodoMaxContext-512),
 	}
 	if strings.HasPrefix(link, "http") {
-		it.Links = []TodoLink{{Label: "Page v" + fmt.Sprint(ver), URL: link}}
+		it.Links = []todo.TodoLink{{Label: "Page v" + fmt.Sprint(ver), URL: link}}
 	}
-	out, _, err := s.todos.add(it)
+	out, _, err := s.todos.Add(it)
 	if err != nil {
 		todoErr(w, err)
 		return

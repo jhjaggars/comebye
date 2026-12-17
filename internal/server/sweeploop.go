@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/buildout"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The sweep loop. The hub runs the sweep (sweep.go) on a schedule, so finished
@@ -298,7 +299,7 @@ func (s *Server) sweepLoopStep(ctx context.Context, now time.Time) bool {
 func (s *Server) sweepOnce(ctx context.Context, now time.Time, clean bool) sweepResult {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	res := s.sweep(ctx, sweepBody{IdleAfter: sweepLoopIdle.String()}, "", AutoCreator)
+	res := s.sweep(ctx, sweepBody{IdleAfter: sweepLoopIdle.String()}, "", todo.AutoCreator)
 	settled, deleted := s.leftovers(ctx, now, clean)
 	var names []sweepSession
 	for _, g := range [][]sweepItem{res.Ready, res.Gone} {

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 type coordListBody struct {
@@ -62,8 +63,8 @@ func TestCoordinatorsListOwnWork(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tB, _, _ := r.s.todos.add(Todo{Question: "q", Kind: "decision", State: TodoOpen, CreatedBy: "w", Waiting: &TodoAgent{ID: refB.AgentID, Name: refB.Name}})
-	tNone, _, _ := r.s.todos.add(Todo{Question: "q2", Kind: "decision", State: TodoOpen, CreatedBy: "w"})
+	tB, _, _ := r.s.todos.Add(todo.Todo{Question: "q", Kind: "decision", State: todo.TodoOpen, CreatedBy: "w", Waiting: &todo.TodoAgent{ID: refB.AgentID, Name: refB.Name}})
+	tNone, _, _ := r.s.todos.Add(todo.Todo{Question: "q2", Kind: "decision", State: todo.TodoOpen, CreatedBy: "w"})
 
 	cs := coordsOf(t, r.s)
 	a, b := cs["coordinator"], cs["coord-b"]

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Quick guards against one agent posing as the hub, the user or the
@@ -165,7 +167,7 @@ func TestAnswerByAnAgentIsNeverRelayedAsTheUsers(t *testing.T) {
 	if got := r.relays(); len(got) != 0 {
 		t.Fatalf("the hub relayed an agent's answer as the user's: %v", got)
 	}
-	if g := r.state(it.ID); g.State == TodoDone {
+	if g := r.state(it.ID); g.State == todo.TodoDone {
 		t.Fatalf("the item was closed by the hub: %+v", g)
 	}
 }
@@ -176,12 +178,12 @@ func TestApprovalSnoozeCoversEveryAgentRequest(t *testing.T) {
 	if code != 201 {
 		t.Fatalf("file = %d", code)
 	}
-	s.approvals.mu.Lock()
-	if s.approvals.snooze == nil {
-		s.approvals.snooze = map[string]time.Time{}
+	s.approvals.Mu.Lock()
+	if s.approvals.Snooze == nil {
+		s.approvals.Snooze = map[string]time.Time{}
 	}
-	s.approvals.snooze[snoozeKey("desk", "gpg-unlock")] = time.Now().Add(5 * time.Minute)
-	s.approvals.mu.Unlock()
+	s.approvals.Snooze[todo.SnoozeKey("desk", "gpg-unlock")] = time.Now().Add(5 * time.Minute)
+	s.approvals.Mu.Unlock()
 	// A request without the auto flag is snoozed too: it was the way round.
 	w := do(s, "POST", "/api/approvals", agentHdr("w2:p1"), `{"action":"gpg-unlock","subject":"again"}`)
 	if !strings.Contains(w.Body.String(), `"snoozed":true`) {
@@ -198,9 +200,9 @@ func TestApprovalSnoozeCoversEveryAgentRequest(t *testing.T) {
 	if w := do(s, "DELETE", "/api/passkeys/"+pl.Passkeys[0].ID, h, ""); w.Code != 200 {
 		t.Fatalf("remove = %d %s", w.Code, w.Body)
 	}
-	s.approvals.mu.Lock()
-	n := len(s.approvals.snooze)
-	s.approvals.mu.Unlock()
+	s.approvals.Mu.Lock()
+	n := len(s.approvals.Snooze)
+	s.approvals.Mu.Unlock()
 	if n != 0 {
 		t.Fatalf("%d snoozes after removing the passkey", n)
 	}
@@ -235,9 +237,9 @@ func TestGPGApprovalWithoutAUnlockIDIsRefused(t *testing.T) {
 			t.Fatalf("answered = %d %s", c, body)
 		}
 	}
-	s.approvals.mu.Lock()
-	defer s.approvals.mu.Unlock()
-	for _, ap := range s.approvals.items {
+	s.approvals.Mu.Lock()
+	defer s.approvals.Mu.Unlock()
+	for _, ap := range s.approvals.Items {
 		if ap.Sealed != "" {
 			t.Fatalf("a sealed key was stored for %s", ap.ID)
 		}

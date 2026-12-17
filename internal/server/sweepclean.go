@@ -10,6 +10,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/lifecycle"
 	"github.com/jhjaggars/comebye/internal/park"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The sweep loop's clean-up (see sweeploop.go): remove a marked session when the
@@ -161,7 +162,7 @@ func (s *Server) sweepCleanOne(ctx context.Context, it *removal, now time.Time) 
 	label := orDefault(it.Name, it.EntryID)
 	if !o.OK {
 		log.Printf("sweep clean of %s: %s: %s", it.ID, o.Code, o.Message)
-		s.auditBy(ledger.AuditEvent{By: AutoCreator, Action: "worker.sweep_remove", Host: it.Host, OK: false,
+		s.auditBy(ledger.AuditEvent{By: todo.AutoCreator, Action: "worker.sweep_remove", Host: it.Host, OK: false,
 			Detail: fmt.Sprintf("%s (%s): refused: %s %s", label, it.EntryID, o.Code, o.Message)})
 		return nil
 	}
@@ -180,7 +181,7 @@ func (s *Server) sweepCleanOne(ctx context.Context, it *removal, now time.Time) 
 		detail += "; the worktree was kept: " + rec.Kept
 	}
 	detail += followupsText(rec.Followups)
-	s.auditBy(ledger.AuditEvent{By: AutoCreator, Action: "worker.sweep_remove", Host: it.Host, OK: true, Detail: detail})
+	s.auditBy(ledger.AuditEvent{By: todo.AutoCreator, Action: "worker.sweep_remove", Host: it.Host, OK: true, Detail: detail})
 	s.queueLine(evAutoremove, it.EntryID, "autorm/"+it.EntryID, "removed "+safeText(label)+" automatically (the sweep): "+sweepCleanReason+"."+followupsNote(rec.Followups))
 	return &sweepDone{At: now.UTC(), Kind: doneSession, Name: label, Repo: it.Repo, Host: it.Host, Branch: it.Branch, Tip: tip, Note: rec.Kept}
 }
@@ -191,9 +192,9 @@ func (s *Server) sweepCloseOldItem() {
 	if s.todos == nil {
 		return
 	}
-	for _, t := range s.todos.list("") {
-		if t.Source == SourceSweep && t.active() {
-			if _, err := s.todos.close(t.ID, TodoDropped, AutoCreator, "the hub now cleans up safe sessions by itself and files no item for it"); err != nil {
+	for _, t := range s.todos.List("") {
+		if t.Source == SourceSweep && t.Active() {
+			if _, err := s.todos.Close(t.ID, todo.TodoDropped, todo.AutoCreator, "the hub now cleans up safe sessions by itself and files no item for it"); err != nil {
 				log.Printf("sweep loop: close %s: %v", t.ID, err)
 			}
 		}

@@ -26,7 +26,7 @@ func TestTaggedWorkerCannotAttachASetToAPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, _ := r.s.todos.planGate(p.ID)
+	before, _ := r.s.todos.PlanGate(p.ID)
 	for _, id := range []string{p.ID, "h0000000000a"} {
 		body := strings.Replace(setBody, `"set":{`, `"set":{"plan":"`+id+`",`, 1)
 		code, out := r.asTagged("POST", "/api/todos", body)
@@ -34,7 +34,7 @@ func TestTaggedWorkerCannotAttachASetToAPlan(t *testing.T) {
 			t.Errorf("set naming plan %s: %d %s", id, code, out)
 		}
 	}
-	after, _ := r.s.todos.planGate(p.ID)
+	after, _ := r.s.todos.PlanGate(p.ID)
 	got, _ := r.s.ledger.GetPlan(p.ID)
 	if after != before || len(got.Sets) != 0 {
 		t.Errorf("the plan changed: gate %s -> %s, sets %v", before, after, got.Sets)

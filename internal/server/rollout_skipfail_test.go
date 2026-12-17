@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/rollout"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -14,7 +15,7 @@ import (
 
 // skipFailRig is a ledger hub with the real alarms wired, a fake fleet of
 // peers, and the canary a, which soaks for no time.
-func skipFailRig(t *testing.T, names ...string) (*Server, *fakeFleet, Todo) {
+func skipFailRig(t *testing.T, names ...string) (*Server, *fakeFleet, todo.Todo) {
 	t.Helper()
 	s, f, _, it, _ := rolloutRouteRig(t, names...)
 	s.ro.Rollout.OnSkipFail = s.ro.AlarmSkipFail
@@ -42,10 +43,10 @@ func roPhases(s *Server) string {
 	return j.State + " " + strings.Join(p, " ")
 }
 
-func rolloutAlarms(s *Server) []Todo {
-	var out []Todo
-	for _, a := range s.todos.list("") {
-		if a.active() && a.Source == rollout.SourceRollout {
+func rolloutAlarms(s *Server) []todo.Todo {
+	var out []todo.Todo
+	for _, a := range s.todos.List("") {
+		if a.Active() && a.Source == rollout.SourceRollout {
 			out = append(out, a)
 		}
 	}
@@ -199,9 +200,9 @@ func TestRolloutHubFailureAfterTheCanaryStillStops(t *testing.T) {
 func TestNewerRolloutClosesOlderUnstartedReleaseItems(t *testing.T) {
 	s, f, _, it, _ := rolloutRouteRig(t, "a", "b")
 	ctx := context.Background()
-	tagged := func(v string) Todo {
+	tagged := func(v string) todo.Todo {
 		o := newRelease(t, s, v, relSHA)
-		if _, err := s.todos.mutate(o.ID, func(t *Todo) error {
+		if _, err := s.todos.Mutate(o.ID, func(t *todo.Todo) error {
 			rel := *t.Release
 			rel.State = rollout.RelTagged
 			t.Release = &rel
@@ -236,13 +237,13 @@ func TestNewerRolloutClosesOlderUnstartedReleaseItems(t *testing.T) {
 		t.Fatalf("tick = %q", got)
 	}
 	o := itemOf(t, s, never.ID)
-	if o.State != TodoDone || !strings.Contains(o.Release.RolloutNote, "v0.5.8 was never rolled out: superseded by v0.5.9") {
+	if o.State != todo.TodoDone || !strings.Contains(o.Release.RolloutNote, "v0.5.8 was never rolled out: superseded by v0.5.9") {
 		t.Fatalf("never-started item %s %q", o.State, o.Release.RolloutNote)
 	}
-	if o := itemOf(t, s, stopped.ID); o.State != TodoDone || !strings.Contains(o.Release.RolloutNote, "superseded by v0.5.9") {
+	if o := itemOf(t, s, stopped.ID); o.State != todo.TodoDone || !strings.Contains(o.Release.RolloutNote, "superseded by v0.5.9") {
 		t.Fatalf("stopped item %s %q", o.State, o.Release.RolloutNote)
 	}
-	if o := itemOf(t, s, it.ID); !o.active() {
+	if o := itemOf(t, s, it.ID); !o.Active() {
 		t.Fatal("the newer release's item was closed")
 	}
 	n := 0
@@ -265,13 +266,13 @@ func TestTappedRolloutClosesOlderUnstartedReleaseItems(t *testing.T) {
 	if w.Code != 202 {
 		t.Fatalf("start = %d %s", w.Code, w.Body)
 	}
-	if o := itemOf(t, s, older.ID); o.State != TodoDone || !strings.Contains(o.Release.RolloutNote, "superseded by v0.5.9") {
+	if o := itemOf(t, s, older.ID); o.State != todo.TodoDone || !strings.Contains(o.Release.RolloutNote, "superseded by v0.5.9") {
 		t.Fatalf("older item %s %q", o.State, o.Release.RolloutNote)
 	}
-	if o := itemOf(t, s, newer.ID); !o.active() {
+	if o := itemOf(t, s, newer.ID); !o.Active() {
 		t.Fatal("a newer item was closed")
 	}
-	if o := itemOf(t, s, it.ID); !o.active() {
+	if o := itemOf(t, s, it.ID); !o.Active() {
 		t.Fatal("the rolled-out item was closed")
 	}
 }

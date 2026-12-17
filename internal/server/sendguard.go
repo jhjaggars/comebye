@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The send guard: what an agent sends another agent (comebye prompt, prompt
@@ -191,21 +192,6 @@ func negAfter(rest string) bool {
 	return true
 }
 
-// TodoGuard is set on the to-do the send guard files when it refuses a
-// text: the approval it asks for is of that text, from that sender, to that
-// target, once.
-type TodoGuard struct {
-	// Hash binds the approval: sha256 of sender, target and the text.
-	Hash string `json:"hash"`
-	// Sender is the sending agent's fleet id (or "an agent on HOST");
-	// Target the agent it goes to, or the handoff it is the brief of.
-	Sender string `json:"sender"`
-	Target string `json:"target"`
-	Hit    string `json:"hit"`
-	// UsedAt is when the approval was spent: it counts once.
-	UsedAt *time.Time `json:"used_at,omitempty"`
-}
-
 // guardHash binds an approval to sender, target and text.
 func guardHash(sender, target, text string) string {
 	h := sha256.Sum256([]byte(sender + "\x00" + target + "\x00" + strings.TrimSpace(text)))
@@ -243,22 +229,22 @@ func (s *Server) guardTodo(c caller, target, targetName, text, hit string) (stri
 	for strings.Contains(shown, fence) {
 		fence += "`"
 	}
-	it := Todo{
-		Question: capWords("Allow "+senderName+" to send "+targetName+" a text that grants "+hit+"? (send guard "+hash[:8]+")", todoMaxQuestion),
+	it := todo.Todo{
+		Question: capWords("Allow "+senderName+" to send "+targetName+" a text that grants "+hit+"? (send guard "+hash[:8]+")", todo.TodoMaxQuestion),
 		Context: "The send guard refused this text from " + senderName + " to " + targetName + ": it grants " + hit + ", which only you may allow. " +
 			"An ok here allows exactly this text, from this sender, to this target, once, within a day; any other text needs its own ok.\n\n" +
 			fence + "\n" + shown + "\n" + fence + "\n\n1. **Allow it once**\n2. **Do not allow it**\n\nMy recommendation: ok 2",
 		Kind:        "decision",
-		Options:     []TodoOption{{Label: "Allow it once"}, {Label: "Do not allow it"}},
+		Options:     []todo.TodoOption{{Label: "Allow it once"}, {Label: "Do not allow it"}},
 		CreatedBy:   "hub",
 		CreatedByID: "hub:sendguard",
-		Guard:       &TodoGuard{Hash: hash, Sender: sender, Target: target, Hit: hit},
+		Guard:       &todo.TodoGuard{Hash: hash, Sender: sender, Target: target, Hit: hit},
 	}
 	if a, ok := s.callerAgent(c); ok {
-		it.Waiting = &TodoAgent{ID: a.ID, Name: a.Name}
+		it.Waiting = &todo.TodoAgent{ID: a.ID, Name: a.Name}
 	}
 	it.ProposedBy = s.proposerOf(sender, senderName) // the agent whose send it holds back
-	added, dup, err := s.todos.add(it)
+	added, dup, err := s.todos.Add(it)
 	if err != nil {
 		return "", err
 	}
@@ -280,7 +266,7 @@ func (s *Server) useApproval(id string, c caller, target, text string) (bool, st
 	sender, _ := s.guardSender(c)
 	hash := guardHash(sender, target, text)
 	why := ""
-	_, err := s.todos.mutate(id, func(it *Todo) error {
+	_, err := s.todos.Mutate(id, func(it *todo.Todo) error {
 		switch {
 		case it.Guard == nil:
 			why = "to-do " + id + " is not one the send guard filed: only the to-do the hub files when it refuses a text approves it"
@@ -302,13 +288,13 @@ func (s *Server) useApproval(id string, c caller, target, text string) (bool, st
 		}
 		now := time.Now().UTC()
 		it.Guard.UsedAt = &now
-		if it.active() {
-			it.State, it.ClosedBy, it.ClosedAt, it.Notice = TodoDone, "hub (the approved text was sent)", &now, nil
+		if it.Active() {
+			it.State, it.ClosedBy, it.ClosedAt, it.Notice = todo.TodoDone, "hub (the approved text was sent)", &now, nil
 		}
 		return nil
 	})
 	switch {
-	case errors.Is(err, errTodoNotFound):
+	case errors.Is(err, todo.ErrTodoNotFound):
 		return false, "no to-do " + id
 	case why != "":
 		return false, why

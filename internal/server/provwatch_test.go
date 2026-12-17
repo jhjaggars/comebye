@@ -8,6 +8,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/provision"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // watchPeer is a provisioner with its real path on, one host on the books
@@ -184,10 +185,10 @@ func TestHubRaisesTodosOnceForWhatTheProvisionersRecorded(t *testing.T) {
 	s.ph.Prov.Hosts["lab"] = &provhub.ProvHostsCache{At: time.Now(), View: &provision.HostsView{V: 1, Hosts: views, Total: provision.Total{Live: 3}}}
 	s.ph.Prov.Mu.Unlock()
 	s.ph.RaiseProvTodos([]string{"lab"})
-	items := s.todos.list("")
+	items := s.todos.List("")
 	want := map[string]bool{"w1 is at 80%": false, "w2 was stopped at its $10.00 budget cap": false, "w3 was destroyed": false, "automatic destroy of w4": false}
 	for _, it := range items {
-		if it.CreatedBy != AutoCreator || it.Source != "hub-provision" {
+		if it.CreatedBy != todo.AutoCreator || it.Source != "hub-provision" {
 			t.Errorf("source: %+v", it)
 		}
 		for k := range want {
@@ -206,14 +207,14 @@ func TestHubRaisesTodosOnceForWhatTheProvisionersRecorded(t *testing.T) {
 	}
 	n := len(items)
 	// raising again, even after the first was closed, adds nothing
-	s.todos.close(items[0].ID, TodoDropped, "me", "seen")
+	s.todos.Close(items[0].ID, todo.TodoDropped, "me", "seen")
 	s.ph.RaiseProvTodos([]string{"lab"})
-	if len(s.todos.list("")) != n-1 { // the closed one stays closed; nothing new
-		t.Errorf("raised again: %v", titles(s.todos.list("")))
+	if len(s.todos.List("")) != n-1 { // the closed one stays closed; nothing new
+		t.Errorf("raised again: %v", titles(s.todos.List("")))
 	}
 }
 
-func titles(items []Todo) []string {
+func titles(items []todo.Todo) []string {
 	var o []string
 	for _, it := range items {
 		o = append(o, it.Question)
@@ -229,18 +230,18 @@ func TestHubSaysWhenAProvisionerWithHostsHasBeenOfflineTooLong(t *testing.T) {
 	s.ph.Prov.Hosts["lab"] = &provhub.ProvHostsCache{At: now.Add(-time.Hour), Err: "lab did not answer", View: &provision.HostsView{V: 1, Total: provision.Total{Live: 2}}}
 	s.ph.Prov.Mu.Unlock()
 	s.ph.RaiseProvTodos([]string{"lab"}) // first look at the outage
-	if len(s.todos.list("")) != 0 {
-		t.Fatalf("raised at once: %v", titles(s.todos.list("")))
+	if len(s.todos.List("")) != 0 {
+		t.Fatalf("raised at once: %v", titles(s.todos.List("")))
 	}
 	now = now.Add(16 * time.Minute)
 	s.ph.RaiseProvTodos([]string{"lab"})
-	items := s.todos.list("")
+	items := s.todos.List("")
 	if len(items) != 1 || !strings.Contains(items[0].Question, "lab has been offline for 16 minutes, 2 hosts unwatched") {
 		t.Fatalf("to-do: %v", titles(items))
 	}
 	now = now.Add(time.Hour)
 	s.ph.RaiseProvTodos([]string{"lab"})
-	if len(s.todos.list("")) != 1 {
+	if len(s.todos.List("")) != 1 {
 		t.Error("raised twice for one outage")
 	}
 }

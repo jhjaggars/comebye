@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // setCleanUp sets "Clean up automatically" (the sweep loop's switch).
@@ -55,7 +56,7 @@ func TestAutoRemoveGoneHostObeysCleanUpSwitch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ledger.SetMark(ledger.Mark{AgentID: id, By: AutoCreator, Reason: "Sweep: host oldbox is not in this hub's fleet any more", At: time.Now()}); err != nil {
+	if _, err := s.ledger.SetMark(ledger.Mark{AgentID: id, By: todo.AutoCreator, Reason: "Sweep: host oldbox is not in this hub's fleet any more", At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	if got := s.autoRemoveStep(context.Background(), time.Now()); len(got) != 0 {

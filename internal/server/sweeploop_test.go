@@ -9,13 +9,14 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
-func sweepItemsOf(s *Server) (all []Todo, active []Todo) {
-	for _, t := range s.todos.list("all") {
+func sweepItemsOf(s *Server) (all []todo.Todo, active []todo.Todo) {
+	for _, t := range s.todos.List("all") {
 		if t.Source == SourceSweep {
 			all = append(all, t)
-			if t.active() {
+			if t.Active() {
 				active = append(active, t)
 			}
 		}
@@ -114,7 +115,7 @@ func TestSweepLoopMarksAndNeverFilesAnItem(t *testing.T) {
 		t.Fatalf("merged = %s, want ready_to_remove", got)
 	}
 	e, _ := s.ledger.ByAgent(f.ids["merged"])
-	if e.Mark == nil || e.Mark.By != AutoCreator || !strings.HasPrefix(e.Mark.Reason, "Sweep:") {
+	if e.Mark == nil || e.Mark.By != todo.AutoCreator || !strings.HasPrefix(e.Mark.Reason, "Sweep:") {
 		t.Fatalf("mark = %+v", e.Mark)
 	}
 	// Hours on: still no item, in any state, and the sessions that need a look stay.
@@ -136,12 +137,12 @@ func TestSweepLoopMarksAndNeverFilesAnItem(t *testing.T) {
 func TestSweepLoopClosesTheOldItem(t *testing.T) {
 	f := newSweepFix(t)
 	s := f.s
-	it, _, err := s.todos.add(Todo{Question: "7 sessions are ready to remove", Kind: "action", CreatedBy: AutoCreator, Source: SourceSweep, AutoKey: SourceSweep + ":x"})
+	it, _, err := s.todos.Add(todo.Todo{Question: "7 sessions are ready to remove", Kind: "action", CreatedBy: todo.AutoCreator, Source: SourceSweep, AutoKey: SourceSweep + ":x"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.sweepLoopStep(context.Background(), time.Now())
-	if t2, ok := s.todos.get(it.ID); !ok || t2.active() {
+	if t2, ok := s.todos.Get(it.ID); !ok || t2.Active() {
 		t.Fatalf("the old item is still open: %+v", t2)
 	}
 }

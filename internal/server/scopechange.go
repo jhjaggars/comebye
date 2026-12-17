@@ -15,6 +15,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Coordinator scope, slice 5: removing a coordinator, and changing its
@@ -432,7 +433,7 @@ func (s *Server) planHandover(ctx context.Context, id string, next *Scope, remov
 	}
 	if removed && s.todos != nil {
 		reach, _ := s.coordReach(ctx, l, id)
-		for _, it := range s.todos.list("") {
+		for _, it := range s.todos.List("") {
 			if it.Waiting == nil || it.Waiting.ID != id {
 				continue
 			}
@@ -494,8 +495,8 @@ func (s *Server) applyHandover(h handover, by string) handover {
 		case "agent":
 			s.askers.drop(it.ID, h.ID)
 		case "todo":
-			if _, err := s.todos.mutate(it.ID, func(t *Todo) error {
-				t.Waiting = &TodoAgent{ID: to.AgentID, Name: to.Name}
+			if _, err := s.todos.Mutate(it.ID, func(t *todo.Todo) error {
+				t.Waiting = &todo.TodoAgent{ID: to.AgentID, Name: to.Name}
 				t.Context = strings.TrimSpace(t.Context + "\n\n(Handed over from " + h.Coordinator + ": " + note + " by " + by + " on " + now.Format("2006-01-02") + ".)")
 				return nil
 			}); err != nil {
@@ -546,7 +547,7 @@ func (s *Server) heldTodo(h handover, note string) string {
 			sc = rc.Scope.String()
 		}
 	}
-	it := Todo{
+	it := todo.Todo{
 		Question: "Since " + note + ", " + strings.Join(parts, ", ") + " have no coordinator in scope: give one that scope?",
 		Context: "No other coordinator's scope covers these, so they are held: handoffs keep running (a queued one is not started) and their notices wait; to-dos wait on " + h.Coordinator +
 			", readable only by a coordinator whose scope contains " + dashIf(sc) + "; queued prompts are not sent.\n\n" + b.String() +
@@ -557,7 +558,7 @@ func (s *Server) heldTodo(h handover, note string) string {
 		CreatedBy:   "hub",
 		CreatedByID: "hub:scope",
 	}
-	added, dup, err := s.todos.add(it)
+	added, dup, err := s.todos.Add(it)
 	if err != nil {
 		log.Printf("scope: held to-do: %v", err)
 		return ""
@@ -686,7 +687,7 @@ func (s *Server) heldPromptTodo(it QueuedPrompt) {
 		return
 	}
 	who := orDefault(strings.TrimSpace(it.From), it.FromID)
-	t := Todo{
+	t := todo.Todo{
 		Question: "Prompts queued by " + who + " are held: their target is outside its scope now, or it was removed. Release or cancel them?",
 		Context: "The hub checks a queued prompt again when it would be delivered. A prompt from a coordinator that the user removed, or to an agent outside that coordinator's scope now, is held, not sent (it waits up to 7 days).\n\n" +
 			"- `" + it.ID + "` to " + orDefault(it.Name, it.Agent) + ": " + it.ScopeHeld + "\n\n" +
@@ -696,7 +697,7 @@ func (s *Server) heldPromptTodo(it QueuedPrompt) {
 		CreatedBy:   "hub",
 		CreatedByID: "hub:scope-queue",
 	}
-	if _, dup, err := s.todos.add(t); err != nil {
+	if _, dup, err := s.todos.Add(t); err != nil {
 		log.Printf("scope: held prompt to-do: %v", err)
 	} else if !dup {
 		s.Changed(state.ChangedTodos)
@@ -725,7 +726,7 @@ func (s *Server) heldHandoffTodo(e ledger.Entry, why string) {
 		return
 	}
 	p := s.entryProject(e)
-	t := Todo{
+	t := todo.Todo{
 		Question: "Queued handoff " + e.ID + " (" + e.Branch + " in " + dashIf(p) + ") is held: " + why + ". Give a coordinator that scope, or cancel it?",
 		Context: "Its steps are done, but the hub checks a queued handoff again when it would start, and " + why + ". It waits; nothing is started.\n\n" +
 			"1. **Give a coordinator that scope**: `comebye coordinator scope NAME project:" + p + " --login …` (or a side that covers it)\n" +
@@ -734,7 +735,7 @@ func (s *Server) heldHandoffTodo(e ledger.Entry, why string) {
 		CreatedBy:   "hub",
 		CreatedByID: "hub:scope-queue",
 	}
-	if _, dup, err := s.todos.add(t); err != nil {
+	if _, dup, err := s.todos.Add(t); err != nil {
 		log.Printf("scope: held handoff to-do: %v", err)
 	} else if !dup {
 		log.Printf("scope: queued handoff %s held: %s", e.ID, why)

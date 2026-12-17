@@ -11,6 +11,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // "Is NAME still needed?" (#154, the ladder's last step for standing work).
@@ -106,8 +107,8 @@ func stillNeededCandidate(e ledger.Entry) bool {
 func (s *Server) stillNeededFile(a herdr.AgentInfo, e ledger.Entry, since, now time.Time) bool {
 	id := e.AgentID
 	key := stillNeededKey(id, since)
-	if !s.todos.wantsAuto(key, id) {
-		if s.todos.hasAutoKey(key) {
+	if !s.todos.WantsAuto(key, id) {
+		if s.todos.HasAutoKey(key) {
 			_, _ = s.ledger.SetNeededAsked(e.ID, since) // filed before the ledger said so
 		}
 		return false // filed already, or an item already waits on this agent
@@ -122,22 +123,22 @@ func (s *Server) stillNeededFile(a herdr.AgentInfo, e ledger.Entry, since, now t
 	if e.Branch != "" {
 		fmt.Fprintf(&b, "\n\nHandoff %s on `%s`.", e.ID, mdSafe(e.Branch))
 	}
-	it := Todo{
-		Question:  oneLine("Is "+name+" still needed? A standing agent with no progress note for "+stillNeededAge(now.Sub(since), days), todoMaxQuestion),
-		Context:   block(b.String(), todoMaxContext),
+	it := todo.Todo{
+		Question:  oneLine("Is "+name+" still needed? A standing agent with no progress note for "+stillNeededAge(now.Sub(since), days), todo.TodoMaxQuestion),
+		Context:   block(b.String(), todo.TodoMaxContext),
 		Kind:      "decision",
-		Links:     []TodoLink{{Label: "Open " + oneLine(name, 60), URL: s.autoAgentLink(a)}},
-		Waiting:   &TodoAgent{ID: id, Name: a.Name, Instance: s.hostInstance(a.Host)},
-		CreatedBy: AutoCreator,
+		Links:     []todo.TodoLink{{Label: "Open " + oneLine(name, 60), URL: s.autoAgentLink(a)}},
+		Waiting:   &todo.TodoAgent{ID: id, Name: a.Name, Instance: s.hostInstance(a.Host)},
+		CreatedBy: todo.AutoCreator,
 		Source:    SourceStillNeeded,
 		AutoKey:   key,
 	}
-	out, err := s.todos.addAuto(it)
+	out, err := s.todos.AddAuto(it)
 	switch {
 	case err == nil:
 		log.Printf("still needed: %s for %s (no note since %s)", out.ID, id, since.Format(time.RFC3339))
-	case errors.Is(err, errAutoDup):
-	case errors.Is(err, errAutoCap), errors.Is(err, errAutoHuman), errors.Is(err, errTodoFull):
+	case errors.Is(err, todo.ErrAutoDup):
+	case errors.Is(err, todo.ErrAutoCap), errors.Is(err, todo.ErrAutoHuman), errors.Is(err, todo.ErrTodoFull):
 		return false // try again on a later pass
 	default:
 		log.Printf("still needed: %s: %v", id, err)
@@ -162,8 +163,8 @@ func stillNeededAge(d time.Duration, days int) string {
 // stillNeededClose closes the open items whose agent spoke, stopped standing
 // or ended.
 func (s *Server) stillNeededClose() {
-	for _, it := range s.todos.list("") {
-		if it.State != TodoOpen || it.Source != SourceStillNeeded || it.Waiting == nil {
+	for _, it := range s.todos.List("") {
+		if it.State != todo.TodoOpen || it.Source != SourceStillNeeded || it.Waiting == nil {
 			continue
 		}
 		reason := ""
@@ -179,7 +180,7 @@ func (s *Server) stillNeededClose() {
 			reason = "the agent sent a progress note or a report"
 		}
 		if reason != "" {
-			if _, err := s.todos.close(it.ID, TodoDropped, AutoCreator, reason); err != nil && !errors.Is(err, errTodoClosed) {
+			if _, err := s.todos.Close(it.ID, todo.TodoDropped, todo.AutoCreator, reason); err != nil && !errors.Is(err, todo.ErrTodoClosed) {
 				log.Printf("still needed: close %s: %v", it.ID, err)
 			}
 		}

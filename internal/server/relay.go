@@ -14,6 +14,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/outbox"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The answer relay. When the user answers a to-do in the app, the hub
@@ -62,62 +63,32 @@ const (
 	relayDelivered = "delivered" // it reached the agent; the item closed
 )
 
-// TodoRelay is where the hub's relay of one answer stands. Subject names
-// the answer (or the early decisions) it is about, so a later answer on the
-// same item starts afresh. A relay that arrived stays on the closed item
-// (state "delivered", To and At, and Notice when it was typed straight into
-// the pane), so `todo show` can say the answer reached the agent.
-type TodoRelay struct {
-	Subject string    `json:"subject"`
-	State   string    `json:"state,omitempty"`
-	QueueID string    `json:"queue_id,omitempty"`
-	Tries   int       `json:"tries,omitempty"`
-	Why     string    `json:"why,omitempty"`
-	To      string    `json:"to,omitempty"`
-	Notice  string    `json:"notice,omitempty"`
-	At      time.Time `json:"at"`
-}
-
 var (
 	// gateWordRE finds the words that start or approve work. They are
 	// matched at a word start, so "landing" and "approved" count.
 	gateWordRE = regexp.MustCompile(`(?i)\b(land|merge|approv|start|push|go ahead)`)
-	// okNRE reads the choice the option buttons send ("ok 2", "ok 1+3").
-	okNRE = regexp.MustCompile(`(?i)^\s*ok\s+(\d+(?:\s*\+\s*\d+)*)\s*$`)
 	// bareYesRE is an answer that only says yes: what it agrees to is in
 	// the question ("Land PR #85?" answered "yes").
 	bareYesRE = regexp.MustCompile(`(?i)^\s*(yes|yep|yeah|y|go|ok|okay|sure|do it)\s*[.!]*\s*$`)
 )
 
 // relaySubject names what a relay is about, "" when there is nothing to relay.
-func relaySubject(it Todo) string {
-	if it.earlyPending() {
+func relaySubject(it todo.Todo) string {
+	if it.EarlyPending() {
 		ids := append([]string(nil), it.Set.EarlyPending...)
 		sort.Strings(ids)
 		return "relay/" + it.ID + "/early/" + strings.Join(ids, ",")
 	}
-	if it.State == TodoAnswered && it.Answer != nil {
+	if it.State == todo.TodoAnswered && it.Answer != nil {
 		return "relay/" + it.ID + "/" + strconv.FormatInt(it.Answer.At.UnixNano(), 10)
 	}
 	return ""
 }
 
-// chosen is the options an answer chose: the stored choice, else
-// the "ok N" of its text (an answer stored before the choice was).
-func (a *TodoAnswer) chosen() []int {
-	if a == nil {
-		return nil
-	}
-	if len(a.Choice) > 0 {
-		return a.Choice
-	}
-	return okChoice(a.Text)
-}
-
 // chosenOptions is the text of the options an answer picked ("ok 2").
-func chosenOptions(it Todo) string {
+func chosenOptions(it todo.Todo) string {
 	var sb strings.Builder
-	for _, n := range it.Answer.chosen() {
+	for _, n := range it.Answer.Chosen() {
 		if n >= 1 && n <= len(it.Options) {
 			sb.WriteString(it.Options[n-1].Label + " " + it.Options[n-1].Detail + "\n")
 		}
@@ -130,7 +101,7 @@ func chosenOptions(it Todo) string {
 // settled it. A choice with an unmarked option is decided only when a
 // marked one starts work; else its words decide, and unmarked is the text
 // of the unmarked options to match.
-func markedGate(opts []TodoOption, choice []int) (gate, decided bool, unmarked string) {
+func markedGate(opts []todo.TodoOption, choice []int) (gate, decided bool, unmarked string) {
 	if len(choice) == 0 {
 		return false, false, ""
 	}
@@ -153,12 +124,12 @@ func markedGate(opts []TodoOption, choice []int) (gate, decided bool, unmarked s
 
 // contextChoices is the text of the numbered context lines an "ok N"
 // picked, for an item that has no options: its choices are a numbered
-// list in the context (the parse looksLikeChoices makes).
-func contextChoices(it Todo) string {
-	if it.Answer == nil || len(it.Options) > 0 || !looksLikeChoices(it.Context) {
+// list in the context (the parse LooksLikeChoices makes).
+func contextChoices(it todo.Todo) string {
+	if it.Answer == nil || len(it.Options) > 0 || !todo.LooksLikeChoices(it.Context) {
 		return ""
 	}
-	m := okNRE.FindStringSubmatch(it.Answer.Text)
+	m := todo.OkNRE.FindStringSubmatch(it.Answer.Text)
 	if m == nil {
 		return ""
 	}
@@ -174,7 +145,7 @@ func contextChoices(it Todo) string {
 			inCode = !inCode
 			continue
 		}
-		if mm := todoListLineRE.FindStringSubmatch(l); mm != nil && !inCode {
+		if mm := todo.TodoListLineRE.FindStringSubmatch(l); mm != nil && !inCode {
 			if n, _ := strconv.Atoi(mm[1]); want[n] {
 				sb.WriteString(strings.TrimSpace(l) + "\n")
 			}
@@ -187,7 +158,7 @@ func contextChoices(it Todo) string {
 // for gate words: the decisions settled early when early is set, else all
 // of them. An option marked starts_work sets starts; one marked as not
 // starting work adds no text.
-func setChoices(it Todo, early bool) (text string, starts bool) {
+func setChoices(it todo.Todo, early bool) (text string, starts bool) {
 	if it.Set == nil {
 		return "", false
 	}
@@ -213,7 +184,7 @@ func setChoices(it Todo, early bool) (text string, starts bool) {
 }
 
 // relayGate says why an answer is not the hub's to relay; "" means it is.
-func (s *Server) relayGate(it Todo) string {
+func (s *Server) relayGate(it todo.Todo) string {
 	switch {
 	case it.Waiting == nil:
 		return "nobody waits on it"
@@ -225,13 +196,13 @@ func (s *Server) relayGate(it Todo) string {
 		return "the coordinator is the one waiting"
 	case it.Set != nil && it.Set.Plan != "":
 		return "it answers a plan"
-	case it.Answer == nil && !it.earlyPending():
+	case it.Answer == nil && !it.EarlyPending():
 		return "no answer"
 	case it.Answer != nil && it.Answer.Via == "relay":
 		// An agent's word that it is a coordinator relaying the user is not
 		// the user's answer: it is the coordinator's to pass on by hand.
 		return "an agent recorded the answer, not the user"
-	case it.earlyPending() && agentChose(it.Set, it.Set.EarlyPending),
+	case it.EarlyPending() && agentChose(it.Set, it.Set.EarlyPending),
 		it.Answer != nil && it.Set != nil && (agentChose(it.Set, nil) || it.Set.Draft.NoteAgent):
 		// The relay says the choices are the user's own: one an agent made
 		// is the coordinator's to pass on, saying whose it is.
@@ -247,7 +218,7 @@ func (s *Server) relayGate(it Todo) string {
 	}
 	var text string
 	switch {
-	case it.earlyPending():
+	case it.EarlyPending():
 		var starts bool
 		if text, starts = setChoices(it, true); starts {
 			return "the option chosen starts work"
@@ -260,15 +231,15 @@ func (s *Server) relayGate(it Todo) string {
 			return "the option chosen starts work"
 		}
 		text = it.Answer.Text + "\n" + ct
-	case len(it.Options) > 0 && len(it.Answer.chosen()) > 0:
-		gate, decided, unmarked := markedGate(it.Options, it.Answer.chosen())
+	case len(it.Options) > 0 && len(it.Answer.Chosen()) > 0:
+		gate, decided, unmarked := markedGate(it.Options, it.Answer.Chosen())
 		if gate {
 			return "the option chosen starts work"
 		}
 		if decided {
 			// The marks say it starts nothing: only words the user typed
 			// beyond the choice count.
-			if okNRE.MatchString(it.Answer.Text) {
+			if todo.OkNRE.MatchString(it.Answer.Text) {
 				return ""
 			}
 			text = it.Answer.Text
@@ -288,7 +259,7 @@ func (s *Server) relayGate(it Todo) string {
 		// to what the question asks, so the question's words count too
 		// ("Land PR #85?" answered "ok 1"). A choice that names its option
 		// is judged by that option ("ok 2" for "Hold it").
-		if bareYesRE.MatchString(it.Answer.Text) || (chose == "" && okNRE.MatchString(it.Answer.Text)) {
+		if bareYesRE.MatchString(it.Answer.Text) || (chose == "" && todo.OkNRE.MatchString(it.Answer.Text)) {
 			text += "\n" + it.Question
 		}
 	}
@@ -300,7 +271,7 @@ func (s *Server) relayGate(it Todo) string {
 
 // relayable reports whether the hub relays this pending notice itself: it
 // is not a gate, and the hub has not already given up on this answer.
-func (s *Server) relayable(it Todo) bool {
+func (s *Server) relayable(it todo.Todo) bool {
 	sub := relaySubject(it)
 	if sub == "" || s.todos == nil || s.outbox == nil {
 		return false
@@ -313,7 +284,7 @@ func (s *Server) relayable(it Todo) bool {
 
 // relayNote is the line a coordinator notice gains for an answer the hub
 // tried to relay and could not.
-func relayNote(it Todo) string {
+func relayNote(it todo.Todo) string {
 	r := it.Relay
 	if r == nil || r.State != relayGaveUp || r.Subject != relaySubject(it) {
 		return ""
@@ -322,14 +293,14 @@ func relayNote(it Todo) string {
 }
 
 // relayText is what the waiting agent is sent.
-func relayText(it Todo) string {
+func relayText(it todo.Todo) string {
 	q := oneLine(it.Question, 160)
-	if it.earlyPending() {
+	if it.EarlyPending() {
 		var sb strings.Builder
 		for _, d := range it.Set.Decisions {
 			c := it.Set.Draft.Choices[d.ID]
 			if contains(it.Set.EarlyPending, d.ID) && c.Text != "" {
-				fmt.Fprintf(&sb, "- %s %s: Other: %s\n", oneLine(d.ID, 20), oneLine(d.Title, 100), oneLine(c.Text, setMaxText))
+				fmt.Fprintf(&sb, "- %s %s: Other: %s\n", oneLine(d.ID, 20), oneLine(d.Title, 100), oneLine(c.Text, todo.SetMaxText))
 			} else if contains(it.Set.EarlyPending, d.ID) && c.Option >= 1 && c.Option <= len(d.Options) {
 				fmt.Fprintf(&sb, "- %s %s: %s\n", oneLine(d.ID, 20), oneLine(d.Title, 100), oneLine(d.Options[c.Option-1].Label, 120))
 			}
@@ -343,30 +314,30 @@ func relayText(it Todo) string {
 		tag = "   [" + oneLine(strings.ReplaceAll(strings.TrimSpace(opt), "\n", "; "), 200) + "]"
 	}
 	return fmt.Sprintf("Comebye (hub relay): the user answered your to-do %s (%q) in the app.\nTheir words: %s%s\nThis is the user's own answer, typed by the hub. Carry on.",
-		safeText(it.ID), q, strconv.Quote(block(it.Answer.Text, todoMaxAnswer)), tag)
+		safeText(it.ID), q, strconv.Quote(block(it.Answer.Text, todo.TodoMaxAnswer)), tag)
 }
 
 // relayStart starts one relay in the background, unless one is running for
 // the item or a failed one is waiting out its pause.
-func (s *Server) relayStart(it Todo, agents []herdr.AgentInfo) {
+func (s *Server) relayStart(it todo.Todo, agents []herdr.AgentInfo) {
 	t := s.todos
-	t.mu.Lock()
-	if t.relaying == nil {
-		t.relaying, t.relayFail = map[string]bool{}, map[string]time.Time{}
+	t.Mu.Lock()
+	if t.Relaying == nil {
+		t.Relaying, t.RelayFail = map[string]bool{}, map[string]time.Time{}
 	}
-	if t.relaying[it.ID] || time.Since(t.relayFail[it.ID]) < callbackRetry {
-		t.mu.Unlock()
+	if t.Relaying[it.ID] || time.Since(t.RelayFail[it.ID]) < callbackRetry {
+		t.Mu.Unlock()
 		return
 	}
-	t.relaying[it.ID] = true
-	t.mu.Unlock()
+	t.Relaying[it.ID] = true
+	t.Mu.Unlock()
 	s.bg.Add(1)
 	go func() {
 		defer s.bg.Done()
 		gaveUp := s.relayOne(it, agents)
-		t.mu.Lock()
-		delete(t.relaying, it.ID)
-		t.mu.Unlock()
+		t.Mu.Lock()
+		delete(t.Relaying, it.ID)
+		t.Mu.Unlock()
 		if gaveUp {
 			s.deliverTodoNotices(s.fleet.Agents()) // the coordinator is told now
 		}
@@ -375,7 +346,7 @@ func (s *Server) relayStart(it Todo, agents []herdr.AgentInfo) {
 
 // relayOne passes one answer on. It reports that it gave up, which sends
 // the item down the coordinator path.
-func (s *Server) relayOne(it Todo, agents []herdr.AgentInfo) bool {
+func (s *Server) relayOne(it todo.Todo, agents []herdr.AgentInfo) bool {
 	subject := relaySubject(it)
 	name := ""
 	if it.Waiting != nil {
@@ -417,7 +388,7 @@ func (s *Server) relayOne(it Todo, agents []herdr.AgentInfo) bool {
 	// The outbox types the answer once: a send the hub was cut off in is
 	// looked for in the agent's transcript first. Where that cannot be
 	// read the hub does not type it again, and the coordinator relays it.
-	out, rec, err := s.deliverNotice(ctx, subject, *a, text, s.todos.relaySend, false)
+	out, rec, err := s.deliverNotice(ctx, subject, *a, text, s.todos.RelaySend, false)
 	switch out {
 	case outbox.Delivered, outbox.Already:
 		s.relayDone(it, subject, name, rec.Tag)
@@ -438,13 +409,13 @@ func (s *Server) relayOne(it Todo, agents []herdr.AgentInfo) bool {
 	if tries >= relayMaxTries {
 		return s.relayGiveUp(it, subject, fmt.Sprintf("%d sends failed: %v", tries, err))
 	}
-	s.todos.mutate(it.ID, func(x *Todo) error {
-		x.Relay = &TodoRelay{Subject: subject, Tries: tries, Why: oneLine(err.Error(), 160), At: time.Now()}
+	s.todos.Mutate(it.ID, func(x *todo.Todo) error {
+		x.Relay = &todo.TodoRelay{Subject: subject, Tries: tries, Why: oneLine(err.Error(), 160), At: time.Now()}
 		return nil
 	})
-	s.todos.mu.Lock()
-	s.todos.relayFail[it.ID] = time.Now()
-	s.todos.mu.Unlock()
+	s.todos.Mu.Lock()
+	s.todos.RelayFail[it.ID] = time.Now()
+	s.todos.Mu.Unlock()
 	return false
 }
 
@@ -456,7 +427,7 @@ func isDialogErr(err error) bool {
 
 // relayEnqueue puts the relay on the prompt queue (a dialog is open, or the
 // agent is parked) and records the queue id on the item.
-func (s *Server) relayEnqueue(it Todo, subject string, w TodoAgent, text string) bool {
+func (s *Server) relayEnqueue(it todo.Todo, subject string, w todo.TodoAgent, text string) bool {
 	if s.pq == nil {
 		return s.relayGiveUp(it, subject, "the agent cannot take it now and there is no prompt queue")
 	}
@@ -465,15 +436,15 @@ func (s *Server) relayEnqueue(it Todo, subject string, w TodoAgent, text string)
 		return s.relayGiveUp(it, subject, "the agent cannot take it now and it could not be queued: "+err.Error())
 	}
 	s.outbox.Queue(subject, w.ID, p.ID)
-	s.todos.mutate(it.ID, func(x *Todo) error {
-		x.Relay = &TodoRelay{Subject: subject, State: relayQueued, QueueID: p.ID, At: time.Now()}
+	s.todos.Mutate(it.ID, func(x *todo.Todo) error {
+		x.Relay = &todo.TodoRelay{Subject: subject, State: relayQueued, QueueID: p.ID, At: time.Now()}
 		return nil
 	})
 	s.logEvent(evRelay, it.ID, w.Name, "", fmt.Sprintf("queued %s for %s until it can take it (%s)", it.ID, oneLine(w.Name, 40), queueWhy(w)))
 	return false
 }
 
-func queueWhy(w TodoAgent) string {
+func queueWhy(w todo.TodoAgent) string {
 	if w.Parked {
 		return "parked"
 	}
@@ -481,7 +452,7 @@ func queueWhy(w TodoAgent) string {
 }
 
 // relayQueued follows a relay that waits on the prompt queue.
-func (s *Server) relayQueued(it Todo, subject, qid string) bool {
+func (s *Server) relayQueued(it todo.Todo, subject, qid string) bool {
 	name := ""
 	if it.Waiting != nil {
 		name = it.Waiting.Name
@@ -522,20 +493,20 @@ func (s *Server) relayQueued(it Todo, subject, qid string) bool {
 // "delivered" relay record on it (an early relay on a set only clears what
 // it told), and the event is logged. notice is the tag the send carried
 // into the transcript, "" when the prompt queue typed it.
-func (s *Server) relayDone(it Todo, subject, name, notice string) {
+func (s *Server) relayDone(it todo.Todo, subject, name, notice string) {
 	to := ""
 	if it.Waiting != nil {
 		to = it.Waiting.ID
 	}
 	s.outbox.Settle(subject, to, outbox.ProofQueue) // a queued relay; one the outbox typed is sent already
 	line := ""
-	if it.earlyPending() {
+	if it.EarlyPending() {
 		told := it.Set.EarlyPending
-		s.todos.mutate(it.ID, func(x *Todo) error {
+		s.todos.Mutate(it.ID, func(x *todo.Todo) error {
 			if x.Set == nil {
 				return nil
 			}
-			ts := x.Set.clone()
+			ts := x.Set.Clone()
 			var rest []string
 			for _, id := range ts.EarlyPending {
 				if !contains(told, id) {
@@ -546,7 +517,7 @@ func (s *Server) relayDone(it Todo, subject, name, notice string) {
 			x.Set = ts
 			if len(rest) == 0 && x.Notice != nil {
 				n := *x.Notice
-				n.State, n.At = todoNoticeSent, time.Now()
+				n.State, n.At = todo.TodoNoticeSent, time.Now()
 				x.Notice = &n
 			}
 			x.Relay = nil
@@ -554,11 +525,11 @@ func (s *Server) relayDone(it Todo, subject, name, notice string) {
 		})
 		line = fmt.Sprintf("relayed %s decision(s) %s → %s, item stays open", it.ID, strings.Join(told, ", "), oneLine(name, 40))
 	} else {
-		s.todos.mutate(it.ID, func(x *Todo) error {
-			x.Relay = &TodoRelay{Subject: subject, State: relayDelivered, To: name, Notice: notice, At: time.Now()}
+		s.todos.Mutate(it.ID, func(x *todo.Todo) error {
+			x.Relay = &todo.TodoRelay{Subject: subject, State: relayDelivered, To: name, Notice: notice, At: time.Now()}
 			return nil
 		})
-		if _, err := s.todos.close(it.ID, TodoDone, "hub", ""); err != nil && !errors.Is(err, errTodoClosed) {
+		if _, err := s.todos.Close(it.ID, todo.TodoDone, "hub", ""); err != nil && !errors.Is(err, todo.ErrTodoClosed) {
 			log.Printf("relay of %s: closing: %v", it.ID, err)
 		}
 		line = fmt.Sprintf("relayed %s → %s (%q), closed", it.ID, oneLine(name, 40), oneLine(it.Answer.Text, 80))
@@ -568,7 +539,7 @@ func (s *Server) relayDone(it Todo, subject, name, notice string) {
 
 // relayGiveUp stops the hub's own relay of this answer: the item stays
 // answered and the coordinator is told, with the reason.
-func (s *Server) relayGiveUp(it Todo, subject, why string) bool {
+func (s *Server) relayGiveUp(it todo.Todo, subject, why string) bool {
 	if r, ok := s.outbox.Get(subject); ok && r.State == outbox.Queued {
 		s.outbox.Drop(subject) // the queue did not deliver it
 	}
@@ -576,8 +547,8 @@ func (s *Server) relayGiveUp(it Todo, subject, why string) bool {
 	if it.Waiting != nil {
 		name = it.Waiting.Name
 	}
-	s.todos.mutate(it.ID, func(x *Todo) error {
-		x.Relay = &TodoRelay{Subject: subject, State: relayGaveUp, Why: oneLine(why, 200), At: time.Now()}
+	s.todos.Mutate(it.ID, func(x *todo.Todo) error {
+		x.Relay = &todo.TodoRelay{Subject: subject, State: relayGaveUp, Why: oneLine(why, 200), At: time.Now()}
 		return nil
 	})
 	s.logEvent(evRelayFailed, it.ID, name, subject, fmt.Sprintf("could not relay %s → %s: %s; the coordinator was told", it.ID, oneLine(name, 40), oneLine(why, 160)))

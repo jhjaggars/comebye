@@ -19,6 +19,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/question"
 	"github.com/jhjaggars/comebye/internal/state"
 	"github.com/jhjaggars/comebye/internal/textclip"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
@@ -32,14 +33,6 @@ import (
 // pane. Nothing reads a screen before the threshold.
 
 const (
-	// SourceBlocked marks an item filed because an agent sat blocked.
-	SourceBlocked = "hub-blocked"
-	// SourceQuestion marks a suggestion: an agent sat idle on a question.
-	SourceQuestion = "hub-question"
-	// SourceAgent marks an item an agent added with `comebye todo add`.
-	SourceAgent = "agent"
-	// AutoCreator is the CreatedBy and ClosedBy of the hub's own items.
-	AutoCreator = "hub"
 
 	// DefaultAutoQuestion is how long an agent must sit idle (or done) on a
 	// question before the hub suggests an item: long enough that a user
@@ -69,8 +62,6 @@ const (
 	// answer it first.
 	autoSafeguardBlocked = time.Minute
 
-	autoMaxActive   = 20 // active auto items, all agents
-	autoMaxPerAgent = 8  // room for question.MaxItems suggestions and a dialog item
 	autoTick        = 30 * time.Second
 	autoReadTimeout = 10 * time.Second
 	autoDetailMax   = 1500
@@ -84,12 +75,6 @@ type AutoTodoConfig struct {
 	// before the hub suggests an item for it.
 	Question time.Duration
 }
-
-var (
-	errAutoCap   = errors.New("auto_cap")
-	errAutoHuman = errors.New("auto_human")
-	errAutoDup   = errors.New("auto_dup")
-)
 
 type autoTodo struct {
 	cfg AutoTodoConfig
@@ -223,7 +208,7 @@ func autoSince(a herdr.AgentInfo) *time.Time {
 }
 
 func autoBlockedKey(a herdr.AgentInfo, since time.Time) string {
-	return SourceBlocked + ":" + state.AgentKey(&a) + "@" + since.UTC().Format(time.RFC3339)
+	return todo.SourceBlocked + ":" + state.AgentKey(&a) + "@" + since.UTC().Format(time.RFC3339)
 }
 
 // autoTodoStep applies one fleet snapshot: it closes the items of agents
@@ -242,14 +227,14 @@ func (s *Server) autoTodoStep(ctx context.Context, agents []herdr.AgentInfo, now
 		hosts[idHost(state.AgentKey(&a))] = true
 	}
 	// 1. Close what is over.
-	for _, it := range s.todos.list("") {
-		if it.State != TodoOpen || it.Waiting == nil {
+	for _, it := range s.todos.List("") {
+		if it.State != todo.TodoOpen || it.Waiting == nil {
 			continue
 		}
 		a, ok := byID[it.Waiting.ID]
 		reason := ""
 		switch it.Source {
-		case SourceBlocked:
+		case todo.SourceBlocked:
 			switch {
 			case !ok:
 				// A host that reports nobody may be down: only an agent that
@@ -260,7 +245,7 @@ func (s *Server) autoTodoStep(ctx context.Context, agents []herdr.AgentInfo, now
 			case a.Status != herdr.StatusBlocked:
 				reason = "the agent is no longer blocked"
 			}
-		case SourceQuestion:
+		case todo.SourceQuestion:
 			if !it.Suggested {
 				continue // kept: it is the user's item now
 			}
@@ -273,7 +258,7 @@ func (s *Server) autoTodoStep(ctx context.Context, agents []herdr.AgentInfo, now
 				// The user answered, or the agent went on.
 				reason = "the agent is no longer idle"
 			default:
-				if by := s.todos.filedBy(it.Waiting.ID, it.CreatedAt); by != "" {
+				if by := s.todos.FiledBy(it.Waiting.ID, it.CreatedAt); by != "" {
 					reason = "superseded by " + by // E2: it filed its own item after all
 				}
 			}
@@ -281,7 +266,7 @@ func (s *Server) autoTodoStep(ctx context.Context, agents []herdr.AgentInfo, now
 			continue
 		}
 		if reason != "" {
-			if _, err := s.todos.close(it.ID, TodoDropped, AutoCreator, reason); err != nil && !errors.Is(err, errTodoClosed) {
+			if _, err := s.todos.Close(it.ID, todo.TodoDropped, todo.AutoCreator, reason); err != nil && !errors.Is(err, todo.ErrTodoClosed) {
 				log.Printf("auto to-do: close %s: %v", it.ID, err)
 			}
 		}
@@ -309,16 +294,16 @@ func (s *Server) autoTodoStep(ctx context.Context, agents []herdr.AgentInfo, now
 			continue
 		}
 		key := autoBlockedKey(a, *since)
-		if !s.todos.wantsAuto(key, id) {
+		if !s.todos.WantsAuto(key, id) {
 			continue // filed already (or closed, or a person has it): no screen read
 		}
 		it := s.autoBlockedItem(ctx, a, *since, now)
 		it.AutoKey = key
-		out, err := s.todos.addAuto(it)
+		out, err := s.todos.AddAuto(it)
 		switch {
 		case err == nil:
 			log.Printf("auto to-do: %s for %s (blocked since %s)", out.ID, id, since.Format(time.RFC3339))
-		case errors.Is(err, errAutoCap), errors.Is(err, errAutoHuman), errors.Is(err, errAutoDup), errors.Is(err, errTodoFull):
+		case errors.Is(err, todo.ErrAutoCap), errors.Is(err, todo.ErrAutoHuman), errors.Is(err, todo.ErrAutoDup), errors.Is(err, todo.ErrTodoFull):
 		default:
 			log.Printf("auto to-do: %s: %v", id, err)
 		}
@@ -364,11 +349,11 @@ func autoName(a herdr.AgentInfo) string {
 }
 
 // autoBlockedItem builds the item, reading the screen once.
-func (s *Server) autoBlockedItem(ctx context.Context, a herdr.AgentInfo, since, now time.Time) Todo {
+func (s *Server) autoBlockedItem(ctx context.Context, a herdr.AgentInfo, since, now time.Time) todo.Todo {
 	name := autoName(a)
 	var b strings.Builder
-	var opts []TodoOption
-	var bind *TodoDialog
+	var opts []todo.TodoOption
+	var bind *todo.TodoDialog
 	fmt.Fprintf(&b, "**%s** has been blocked for %s (since %s) and nobody has had it open.\n\n",
 		mdSafe(name), roundMinutes(now.Sub(since)), since.Local().Format("15:04"))
 	d, err := s.auto.readDialog(ctx, a)
@@ -382,9 +367,9 @@ func (s *Server) autoBlockedItem(ctx context.Context, a herdr.AgentInfo, since, 
 		var rows []int
 		if opts, rows = dialogOptions(d); len(opts) > 0 {
 			// The same numbered list `todo add --option` writes, for readers of the text.
-			b.WriteString("\n\n" + optionsMarkdown(opts, nil))
+			b.WriteString("\n\n" + todo.OptionsMarkdown(opts, nil))
 			if d.Answerable && !d.Multi && d.Fingerprint != "" {
-				bind = &TodoDialog{Fingerprint: d.Fingerprint, Rows: rows}
+				bind = &todo.TodoDialog{Fingerprint: d.Fingerprint, Rows: rows}
 				b.WriteString("\n\nThese are the dialog's own options. Choosing one here answers the dialog in its pane, if it is still open.")
 			} else {
 				b.WriteString("\n\nThese are the dialog's own options. Answering here does not answer the dialog: open the agent (link above) and answer it in its pane.")
@@ -396,16 +381,16 @@ func (s *Server) autoBlockedItem(ctx context.Context, a herdr.AgentInfo, since, 
 		// Claude Code's safeguards stopped it: the user picks the model.
 		question, kind = name+" was stopped by Claude's safeguards: how should it go on?", "decision"
 	}
-	it := Todo{
-		Question:  oneLine(question, todoMaxQuestion),
-		Context:   block(b.String(), todoMaxContext),
+	it := todo.Todo{
+		Question:  oneLine(question, todo.TodoMaxQuestion),
+		Context:   block(b.String(), todo.TodoMaxContext),
 		Options:   opts,
 		Dialog:    bind,
 		Kind:      kind,
-		Links:     []TodoLink{{Label: "Open " + oneLine(name, 60), URL: s.autoAgentLink(a)}},
-		Waiting:   &TodoAgent{ID: state.AgentKey(&a), Name: a.Name, Instance: s.hostInstance(a.Host)},
-		CreatedBy: AutoCreator,
-		Source:    SourceBlocked,
+		Links:     []todo.TodoLink{{Label: "Open " + oneLine(name, 60), URL: s.autoAgentLink(a)}},
+		Waiting:   &todo.TodoAgent{ID: state.AgentKey(&a), Name: a.Name, Instance: s.hostInstance(a.Host)},
+		CreatedBy: todo.AutoCreator,
+		Source:    todo.SourceBlocked,
 	}
 	return it
 }
@@ -458,17 +443,17 @@ func dialogContext(d *dialog.Dialog) string {
 // dialogOptions are the dialog's own rows as the item's structured options
 // (none when there are fewer than two or more than nine), and the dialog
 // row each one is: rows[i] is the index of option i+1 in d.Options.
-func dialogOptions(d *dialog.Dialog) ([]TodoOption, []int) {
-	var in []TodoOption
+func dialogOptions(d *dialog.Dialog) ([]todo.TodoOption, []int) {
+	var in []todo.TodoOption
 	var rows []int
 	for i, o := range d.Options {
 		if o.Role == dialog.RoleOther || o.Role == dialog.RoleChat || o.Role == dialog.RoleNext || strings.TrimSpace(o.Label) == "" {
 			continue
 		}
-		in = append(in, TodoOption{Label: o.Label, Detail: o.Description})
+		in = append(in, todo.TodoOption{Label: o.Label, Detail: o.Description})
 		rows = append(rows, i)
 	}
-	opts, _, err := cleanOptions(in, nil)
+	opts, _, err := todo.CleanOptions(in, nil)
 	if err != nil {
 		return nil, nil
 	}
@@ -477,93 +462,11 @@ func dialogOptions(d *dialog.Dialog) ([]TodoOption, []int) {
 
 // ---- the store side ----
 
-// wantsAuto reports whether an auto item for key may still be filed for the
-// agent: nothing was filed under key before (in any state, so a closed item
-// is not refiled), the agent has no active item of the hub's, and no person
-// or agent has an active item waiting on it.
-func (t *todoStore) wantsAuto(key, agentID string) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for _, e := range t.data.Items {
-		if e.AutoKey == key {
-			return false
-		}
-		if e.active() && e.Waiting != nil && e.Waiting.ID == agentID {
-			return false
-		}
-	}
-	return true
-}
-
-// hasAutoKey reports whether an item (open or closed) carries the key.
-func (t *todoStore) hasAutoKey(key string) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for _, e := range t.data.Items {
-		if e.AutoKey == key {
-			return true
-		}
-	}
-	return false
-}
-
-// addAuto stores an auto item. It is exempt from the per-creator rate limit
-// but not from the global cap, and it has caps of its own: autoMaxActive in
-// all and autoMaxPerAgent for one agent. It refuses (errAutoHuman) when an
-// item not made by the hub already waits on the same agent.
-func (t *todoStore) addAuto(it Todo) (Todo, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.pruneLocked()
-	active, auto, perAgent := 0, 0, 0
-	for _, e := range t.data.Items {
-		if e.AutoKey != "" && e.AutoKey == it.AutoKey {
-			return e, errAutoDup
-		}
-		if !e.active() {
-			continue
-		}
-		active++
-		if e.CreatedBy == AutoCreator {
-			auto++
-			if sameWaiting(e.Waiting, it.Waiting) {
-				perAgent++
-			}
-		} else if e.Waiting != nil && it.Waiting != nil && e.Waiting.ID == it.Waiting.ID {
-			return e, errAutoHuman
-		}
-	}
-	switch {
-	case active >= todoMaxActive:
-		return it, errTodoFull
-	case auto >= autoMaxActive, perAgent >= autoMaxPerAgent:
-		return it, errAutoCap
-	}
-	now := t.now()
-	it.ID, it.CreatedAt, it.UpdatedAt, it.State = newTodoID(), now, now, TodoOpen
-	t.data.Items = append(t.data.Items, it)
-	return it, t.save()
-}
-
 // ---- what agents may read ----
 
-// autoStub is all an agent-role reader sees of an auto item about a session
-// that is neither a handoff worker nor a coordinator: that it exists, not
-// what the session said or ran. The app shows the full item.
-func autoStub(it Todo) Todo {
-	name := "a session"
-	if it.Waiting != nil && it.Waiting.Name != "" {
-		name = "session " + oneLine(it.Waiting.Name, 60)
-	}
-	out := Todo{ID: it.ID, Kind: it.Kind, State: it.State, Source: it.Source, Suggested: it.Suggested,
-		CreatedAt: it.CreatedAt, UpdatedAt: it.UpdatedAt, CreatedBy: it.CreatedBy, ClosedBy: it.ClosedBy, ClosedAt: it.ClosedAt,
-		Question: name + " is waiting on you (details are in the app)", Waiting: it.Waiting}
-	return out
-}
-
 // autoShownToAgent: the item may go to an agent-role reader whole.
-func (s *Server) autoShownToAgent(it Todo) bool {
-	if it.Source == "" || it.Source == SourceAgent || it.Waiting == nil {
+func (s *Server) autoShownToAgent(it todo.Todo) bool {
+	if it.Source == "" || it.Source == todo.SourceAgent || it.Waiting == nil {
 		return true
 	}
 	if s.isCoordinator(it.Waiting.ID, it.Waiting.Name) {
@@ -581,16 +484,16 @@ func (s *Server) autoShownToAgent(it Todo) bool {
 
 // forReader prepares items for the caller: agent roles get stubs for the
 // auto items about sessions that are not handoff workers or coordinators.
-func (s *Server) todosForReader(r *http.Request, items []Todo) []Todo {
+func (s *Server) todosForReader(r *http.Request, items []todo.Todo) []todo.Todo {
 	if !callerOf(r).agent() {
 		return items
 	}
-	out := make([]Todo, len(items))
+	out := make([]todo.Todo, len(items))
 	for i, it := range items {
 		if s.autoShownToAgent(it) {
 			out[i] = it
 		} else {
-			out[i] = autoStub(it)
+			out[i] = todo.AutoStub(it)
 		}
 	}
 	return out
@@ -599,7 +502,7 @@ func (s *Server) todosForReader(r *http.Request, items []Todo) []Todo {
 // ---- B2/E2: an agent idle on a question ----
 
 func autoQuestionKey(a herdr.AgentInfo, since time.Time) string {
-	return SourceQuestion + ":" + state.AgentKey(&a) + "@" + since.UTC().Format(time.RFC3339)
+	return todo.SourceQuestion + ":" + state.AgentKey(&a) + "@" + since.UTC().Format(time.RFC3339)
 }
 
 // questionItemKey is the dedupe key of one question within a key (an idle
@@ -628,12 +531,12 @@ func (s *Server) autoQuestion(ctx context.Context, a herdr.AgentInfo, now time.T
 	au.mu.Lock()
 	done := au.checked[id] == key
 	au.mu.Unlock()
-	if done || !s.todos.wantsAuto(key, id) {
+	if done || !s.todos.WantsAuto(key, id) {
 		return false
 	}
 	*reads++
 	latest := au.latest(ctx, a)
-	var items []Todo
+	var items []todo.Todo
 	if latest != nil {
 		items = s.questionTodos(a, latest.Text, now.Sub(*since), true)
 	}
@@ -650,19 +553,19 @@ func (s *Server) autoQuestion(ctx context.Context, a herdr.AgentInfo, now time.T
 	} else if since != nil {
 		from = *since
 	}
-	if by := s.todos.filedBy(id, from.Add(-autoTurnWindow)); by != "" {
+	if by := s.todos.FiledBy(id, from.Add(-autoTurnWindow)); by != "" {
 		return true
 	}
 	for _, it := range items {
 		it.AutoKey = questionItemKey(key, it.Question)
-		if s.todos.activeQuestion(id, it.Question) {
+		if s.todos.ActiveQuestion(id, it.Question) {
 			continue
 		}
-		out, err := s.todos.addAuto(it)
+		out, err := s.todos.AddAuto(it)
 		switch {
 		case err == nil:
 			log.Printf("auto to-do: suggested %s for %s (idle since %s)", out.ID, id, since.Format(time.RFC3339))
-		case errors.Is(err, errAutoCap), errors.Is(err, errAutoHuman), errors.Is(err, errAutoDup), errors.Is(err, errTodoFull):
+		case errors.Is(err, todo.ErrAutoCap), errors.Is(err, todo.ErrAutoHuman), errors.Is(err, todo.ErrAutoDup), errors.Is(err, todo.ErrTodoFull):
 		default:
 			log.Printf("auto to-do: %s: %v", id, err)
 		}
@@ -675,16 +578,16 @@ func (s *Server) autoQuestion(ctx context.Context, a herdr.AgentInfo, now time.T
 // text as context, the choices as options and the recommendation. The text
 // is the agent's: it is quoted, never rendered as Markdown structure, and
 // the items are Source hub-question, so agent readers see the stub of
-// autoStub for a session that is not a worker or coordinator. suggested
+// AutoStub for a session that is not a worker or coordinator. suggested
 // marks guesses the user has yet to keep (the idle detector); an item the
 // user sent by hand is not one.
-func (s *Server) questionTodos(a herdr.AgentInfo, text string, idleFor time.Duration, suggested bool) []Todo {
+func (s *Server) questionTodos(a herdr.AgentInfo, text string, idleFor time.Duration, suggested bool) []todo.Todo {
 	ex := question.Extract(text)
 	if len(ex.Items) == 0 {
 		return nil
 	}
 	name := autoName(a)
-	var out []Todo
+	var out []todo.Todo
 	for _, qi := range ex.Items {
 		var ctx []string
 		if suggested {
@@ -701,28 +604,28 @@ func (s *Server) questionTodos(a herdr.AgentInfo, text string, idleFor time.Dura
 		if suggested {
 			ctx = append(ctx, "*Keep it to make it a real item; Dismiss it if it is not waiting on you.*")
 		}
-		it := Todo{
-			Question:  oneLine(name+" asks: "+qi.Question, todoMaxQuestion),
-			Context:   block(strings.Join(ctx, "\n\n"), todoMaxContext),
+		it := todo.Todo{
+			Question:  oneLine(name+" asks: "+qi.Question, todo.TodoMaxQuestion),
+			Context:   block(strings.Join(ctx, "\n\n"), todo.TodoMaxContext),
 			Kind:      "decision",
-			Links:     []TodoLink{{Label: "Open " + oneLine(name, 60), URL: s.autoAgentLink(a)}},
-			Waiting:   &TodoAgent{ID: state.AgentKey(&a), Name: a.Name, Instance: s.hostInstance(a.Host)},
-			CreatedBy: AutoCreator,
-			Source:    SourceQuestion,
+			Links:     []todo.TodoLink{{Label: "Open " + oneLine(name, 60), URL: s.autoAgentLink(a)}},
+			Waiting:   &todo.TodoAgent{ID: state.AgentKey(&a), Name: a.Name, Instance: s.hostInstance(a.Host)},
+			CreatedBy: todo.AutoCreator,
+			Source:    todo.SourceQuestion,
 			Suggested: suggested,
 			// The question is the agent's own: it proposed the item.
 			ProposedBy: s.proposerOf(state.AgentKey(&a), a.Name),
 		}
 		if len(qi.Options) > 0 {
-			in := make([]TodoOption, len(qi.Options))
+			in := make([]todo.TodoOption, len(qi.Options))
 			for i, o := range qi.Options {
-				in[i] = TodoOption{Label: o.Label, Detail: o.Detail}
+				in[i] = todo.TodoOption{Label: o.Label, Detail: o.Detail}
 			}
 			// Choices that do not fit the rules (a label too long, a bad
 			// number) are dropped; the agent's text still has them.
-			if opts, recs, err := cleanOptions(in, qi.Recommend); err == nil {
+			if opts, recs, err := todo.CleanOptions(in, qi.Recommend); err == nil {
 				it.Options, it.Recommend = opts, recs
-			} else if opts, _, err := cleanOptions(in, nil); err == nil {
+			} else if opts, _, err := todo.CleanOptions(in, nil); err == nil {
 				it.Options = opts
 			}
 		}
@@ -738,20 +641,6 @@ func clipRunes(s string, n int) string {
 	return s
 }
 
-// activeQuestion reports an active item waiting on the agent with the same
-// question (however worded), whoever filed it.
-func (t *todoStore) activeQuestion(agentID, q string) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	want := question.Key(q)
-	for _, e := range t.data.Items {
-		if e.active() && e.Waiting != nil && e.Waiting.ID == agentID && question.Key(e.Question) == want {
-			return true
-		}
-	}
-	return false
-}
-
 func quoteBlock(s string) string {
 	lines := strings.Split(strings.ReplaceAll(s, "\r", ""), "\n")
 	for i, l := range lines {
@@ -760,93 +649,14 @@ func quoteBlock(s string) string {
 	return strings.Join(lines, "\n")
 }
 
-// filedBy returns the id of an item filed (not by the hub) by the agent at
-// or after from, "" when there is none. Items of any state count: a
-// coordinator that filed one and saw it answered has still said it.
-func (t *todoStore) filedBy(agentID string, from time.Time) string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for _, e := range t.data.Items {
-		if e.CreatedByID == agentID && e.CreatedBy != AutoCreator && !e.CreatedAt.Before(from) {
-			return e.ID
-		}
-	}
-	return ""
-}
-
 // ---- keep and dismiss ----
-
-// autoStat counts what the user did with the hub's items, the tuning data
-// for the thresholds and the classifier: kept:<source>, dismissed:<source>
-// and dismissed:<source>:<why>. The counts outlive the items (which are
-// pruned after todoRetention).
-func (t *todoStore) countLocked(key string) {
-	if t.data.Auto == nil {
-		t.data.Auto = map[string]int{}
-	}
-	t.data.Auto[key]++
-}
-
-// keep turns a suggestion into a plain item. It reports errTodoClosed for
-// an item that is closed.
-func (t *todoStore) keep(id string) (Todo, error) {
-	return t.mutate(id, func(it *Todo) error {
-		if !it.active() {
-			return errTodoClosed
-		}
-		if it.Suggested {
-			it.Suggested = false
-			t.countLocked("kept:" + it.Source)
-		}
-		return nil
-	})
-}
-
-// dismissReasons are what the user may say about a suggestion.
-var dismissReasons = map[string]string{
-	"not_a_question":  "not a question for me",
-	"already_handled": "already handled",
-	"other":           "",
-}
-
-// dismiss drops a suggestion and counts it by source and reason.
-func (t *todoStore) dismiss(id, by, why string) (Todo, error) {
-	return t.mutate(id, func(it *Todo) error {
-		if !it.active() {
-			return errTodoClosed
-		}
-		now := t.now()
-		reason := "dismissed"
-		if txt := dismissReasons[why]; txt != "" {
-			reason += ": " + txt
-		}
-		it.State, it.ClosedBy, it.ClosedAt, it.DropReason, it.Notice = TodoDropped, by, &now, reason, nil
-		key := "dismissed:" + it.Source
-		t.countLocked(key)
-		if why != "" && why != "other" {
-			t.countLocked(key + ":" + why)
-		}
-		return nil
-	})
-}
-
-// autoStats copies the counters.
-func (t *todoStore) autoStats() map[string]int {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	out := make(map[string]int, len(t.data.Auto))
-	for k, v := range t.data.Auto {
-		out[k] = v
-	}
-	return out
-}
 
 // handleTodoKeep: POST /api/todos/{id}/keep makes a suggestion a real item.
 func (s *Server) handleTodoKeep(w http.ResponseWriter, r *http.Request) {
 	if s.todoOff(w, r) || !s.mayManage(w, r) {
 		return
 	}
-	it, err := s.todos.keep(r.PathValue("id"))
+	it, err := s.todos.Keep(r.PathValue("id"))
 	if err != nil {
 		todoErr(w, err)
 		return
@@ -866,11 +676,11 @@ func (s *Server) handleTodoDismiss(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength != 0 {
 		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&b)
 	}
-	if _, ok := dismissReasons[b.Reason]; !ok && b.Reason != "" {
+	if _, ok := todo.DismissReasons[b.Reason]; !ok && b.Reason != "" {
 		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_reason", "message": "reason is not_a_question, already_handled or other"})
 		return
 	}
-	it, err := s.todos.dismiss(r.PathValue("id"), s.by(r, ""), b.Reason)
+	it, err := s.todos.Dismiss(r.PathValue("id"), s.by(r, ""), b.Reason)
 	if err != nil {
 		todoErr(w, err)
 		return

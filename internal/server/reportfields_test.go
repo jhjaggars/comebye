@@ -9,6 +9,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The decisions of a report as fields (`comebye report --fields FILE`)
@@ -33,7 +34,7 @@ func reportFields(t *testing.T, s *Server, text, fields string) (int, map[string
 
 // card is what the user sees of an item: everything but its id, times and
 // the handoff-specific keys and links.
-func card(it Todo) Todo {
+func card(it todo.Todo) todo.Todo {
 	it.ID, it.AutoKey, it.Links = "", "", nil
 	it.CreatedAt, it.UpdatedAt = time.Time{}, time.Time{}
 	if it.ProposedBy != nil {

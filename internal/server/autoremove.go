@@ -14,6 +14,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/lifecycle"
 	"github.com/jhjaggars/comebye/internal/park"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // Automatic removal. A worker that is marked ready to remove (by its
@@ -281,7 +282,7 @@ func (s *Server) autoRemoveGoneOne(ctx context.Context, it *removal) bool {
 		return false
 	}
 	const why = "its host is no longer in the fleet: only the record was cleared"
-	s.auditBy(ledger.AuditEvent{By: AutoCreator, Action: "worker.auto_remove", Host: it.Host, OK: true,
+	s.auditBy(ledger.AuditEvent{By: todo.AutoCreator, Action: "worker.auto_remove", Host: it.Host, OK: true,
 		Detail: fmt.Sprintf("%s (%s, host %s): %s", label, it.EntryID, it.Host, why)})
 	s.queueLine(evAutoremove, it.EntryID, "autorm/"+it.EntryID, "cleared the record of "+safeText(label)+" automatically: its host is no longer in the fleet.")
 	return true
@@ -318,7 +319,7 @@ func (s *Server) autoRemoveOne(ctx context.Context, it *removal) bool {
 	o := s.confirmOne(ctx, it, false, "")
 	if !o.OK {
 		log.Printf("auto remove of %s: %s: %s", it.ID, o.Code, o.Message)
-		s.auditBy(ledger.AuditEvent{By: AutoCreator, Action: "worker.auto_remove", Host: it.Host, OK: false,
+		s.auditBy(ledger.AuditEvent{By: todo.AutoCreator, Action: "worker.auto_remove", Host: it.Host, OK: false,
 			Detail: fmt.Sprintf("%s (%s): refused: %s %s", it.Name, it.EntryID, o.Code, o.Message)})
 		return false
 	}
@@ -338,7 +339,7 @@ func (s *Server) autoRemoveOne(ctx context.Context, it *removal) bool {
 		detail += "; the worktree was kept: " + rec.Kept
 	}
 	detail += followupsText(rec.Followups)
-	s.auditBy(ledger.AuditEvent{By: AutoCreator, Action: "worker.auto_remove", Host: it.Host, OK: true, Detail: detail})
+	s.auditBy(ledger.AuditEvent{By: todo.AutoCreator, Action: "worker.auto_remove", Host: it.Host, OK: true, Detail: detail})
 	line := fmt.Sprintf("removed %s automatically: %s", safeText(label), autoRemoveReason)
 	if !rec.WorktreeRemoved && rec.Kept != "" {
 		line = fmt.Sprintf("closed %s automatically (%s) but kept its worktree: %s", safeText(label), autoRemoveReason, safeText(rec.Kept))

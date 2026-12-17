@@ -9,6 +9,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // The agent-watch pass (watch.go) and the one sender path for held
@@ -220,7 +221,7 @@ func TestEverySenderHeldWhileUserTypes(t *testing.T) {
 	}
 
 	waitFor(t, func() bool {
-		g, _ := s.todos.get(it.ID)
+		g, _ := s.todos.Get(it.ID)
 		l := s.pq.list("", false)
 		return len(l) == 1 && l[0].Held != "" && g.Notice != nil && heldSenders(s)[senderLedger]
 	})
@@ -231,7 +232,7 @@ func TestEverySenderHeldWhileUserTypes(t *testing.T) {
 	if g, _ := s.ledger.Get(e.ID); g.Callback.State != ledger.CallbackPending || g.Callback.Tries != 0 {
 		t.Errorf("callback = %+v", g.Callback)
 	}
-	if g, _ := s.todos.get(it.ID); g.Notice.State != todoNoticePending {
+	if g, _ := s.todos.Get(it.ID); g.Notice.State != todo.TodoNoticePending {
 		t.Errorf("to-do notice = %+v", g.Notice)
 	}
 	if ep.openSent || !ep.tries.IsZero() {
@@ -263,7 +264,10 @@ func TestHeldRetryDeliversOnceTheBoxClears(t *testing.T) {
 		t.Fatal("typed over the user's text")
 	}
 	showScreen(fh, "w1:p1", capture(t, "claude_empty.ansi"))
-	waitFor(t, func() bool { g, _ := s.todos.get(it.ID); return g.Notice != nil && g.Notice.State == todoNoticeSent })
+	waitFor(t, func() bool {
+		g, _ := s.todos.Get(it.ID)
+		return g.Notice != nil && g.Notice.State == todo.TodoNoticeSent
+	})
 	if text, _ := fh.call("agent.prompt").Params["text"].(string); !strings.Contains(text, it.ID) {
 		t.Fatalf("prompt = %q", text)
 	}

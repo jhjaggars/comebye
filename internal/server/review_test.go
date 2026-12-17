@@ -2,11 +2,13 @@ package server
 
 import (
 	"encoding/json"
-	"github.com/jhjaggars/comebye/internal/pages"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jhjaggars/comebye/internal/pages"
+	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // reviewServer is todoServer with a Page published by the worker w2:p1.
@@ -27,7 +29,7 @@ func reviewServer(t *testing.T, publisher string) (*Server, pages.Page, *[]strin
 	return s, p, sent, mu
 }
 
-func addReview(t *testing.T, s *Server, p pages.Page, extra string) Todo {
+func addReview(t *testing.T, s *Server, p pages.Page, extra string) todo.Todo {
 	t.Helper()
 	w := do(s, "POST", "/api/todos", agentHdr("w1:p1"), `{"question":"Review slice 1","kind":"review","context":"try it","page":{"id":"`+p.ID+`"}`+extra+`}`)
 	if w.Code != 201 {
@@ -93,7 +95,7 @@ func TestReviewLooksGoodClosesAndTellsPublisherAfterUndoWindow(t *testing.T) {
 		t.Fatalf("verdict = %d %s", w.Code, w.Body)
 	}
 	got := todoOf(t, w.Body.Bytes())
-	if got.State != TodoDone || got.Review.Verdict.Verdict != "good" || !got.Review.CanUndo || got.Answer == nil || got.Answer.Via != "verdict" {
+	if got.State != todo.TodoDone || got.Review.Verdict.Verdict != "good" || !got.Review.CanUndo || got.Answer == nil || got.Answer.Via != "verdict" {
 		t.Fatalf("closed = %+v %+v", got, got.Review)
 	}
 	// Inside the undo window nothing is sent.
@@ -106,7 +108,7 @@ func TestReviewLooksGoodClosesAndTellsPublisherAfterUndoWindow(t *testing.T) {
 		t.Fatalf("sent inside the undo window: %v", *sent)
 	}
 	// Past it, the publisher hears, once.
-	s.todos.mutate(it.ID, func(t *Todo) error {
+	s.todos.Mutate(it.ID, func(t *todo.Todo) error {
 		t.Review.Route.Due = time.Now().Add(-time.Second)
 		return nil
 	})
@@ -117,8 +119,8 @@ func TestReviewLooksGoodClosesAndTellsPublisherAfterUndoWindow(t *testing.T) {
 		t.Fatalf("sent = %v", *sent)
 	}
 	mu.Unlock()
-	waitFor(t, func() bool { g, _ := s.todos.get(it.ID); return g.Review.Route.State == "sent" })
-	g, _ := s.todos.get(it.ID)
+	waitFor(t, func() bool { g, _ := s.todos.Get(it.ID); return g.Review.Route.State == "sent" })
+	g, _ := s.todos.Get(it.ID)
 	if g.Review.Route.Via != "publisher" {
 		t.Fatalf("route = %+v", g.Review.Route)
 	}
@@ -136,7 +138,7 @@ func TestReviewUndo(t *testing.T) {
 	it := addReview(t, s, p, "")
 	do(s, "POST", "/api/todos/"+it.ID+"/verdict", userHdr, `{"verdict":"good"}`)
 	w := do(s, "POST", "/api/todos/"+it.ID+"/undo", userHdr, `{}`)
-	if got := todoOf(t, w.Body.Bytes()); w.Code != 200 || got.State != TodoOpen || got.Review.Verdict != nil || got.Answer != nil {
+	if got := todoOf(t, w.Body.Bytes()); w.Code != 200 || got.State != todo.TodoOpen || got.Review.Verdict != nil || got.Answer != nil {
 		t.Fatalf("undo = %d %s", w.Code, w.Body)
 	}
 	s.deliverReviewRoutes(s.fleet.Agents())
@@ -148,7 +150,7 @@ func TestReviewUndo(t *testing.T) {
 	mu.Unlock()
 	// After the window it cannot be undone.
 	do(s, "POST", "/api/todos/"+it.ID+"/verdict", userHdr, `{"verdict":"good"}`)
-	s.todos.mutate(it.ID, func(t *Todo) error {
+	s.todos.Mutate(it.ID, func(t *todo.Todo) error {
 		past := time.Now().Add(-time.Second)
 		t.Review.Verdict.UndoUntil = &past
 		return nil
@@ -163,18 +165,18 @@ func TestReviewNeedsChangesFilesLinkedFix(t *testing.T) {
 	it := addReview(t, s, p, "")
 	w := do(s, "POST", "/api/todos/"+it.ID+"/verdict", userHdr, `{"verdict":"changes","note":"the card is cut off at 390px","kind":"fix"}`)
 	got := todoOf(t, w.Body.Bytes())
-	if w.Code != 200 || got.State != TodoDone || got.Review.FixID == "" || got.Review.Verdict.Verdict != "changes" {
+	if w.Code != 200 || got.State != todo.TodoDone || got.Review.FixID == "" || got.Review.Verdict.Verdict != "changes" {
 		t.Fatalf("changes = %d %s", w.Code, w.Body)
 	}
-	fix, ok := s.todos.get(got.Review.FixID)
-	if !ok || fix.ReviewOf != it.ID || fix.Kind != "action" || fix.State != TodoOpen || fix.Waiting != nil ||
+	fix, ok := s.todos.Get(got.Review.FixID)
+	if !ok || fix.ReviewOf != it.ID || fix.Kind != "action" || fix.State != todo.TodoOpen || fix.Waiting != nil ||
 		fix.Page == nil || fix.Page.ID != p.ID || !strings.Contains(fix.Question, "Fix:") || !strings.Contains(fix.Context, "cut off") {
 		t.Fatalf("fix = %+v", fix)
 	}
 	// An idea for later is a followup.
 	it2 := addReview(t, s, p, "")
 	w = do(s, "POST", "/api/todos/"+it2.ID+"/verdict", userHdr, `{"verdict":"changes","kind":"idea","note":"dark thumbs"}`)
-	f2, _ := s.todos.get(todoOf(t, w.Body.Bytes()).Review.FixID)
+	f2, _ := s.todos.Get(todoOf(t, w.Body.Bytes()).Review.FixID)
 	if f2.Kind != "followup" || !strings.HasPrefix(f2.Question, "Idea for later:") {
 		t.Fatalf("idea = %+v", f2)
 	}
@@ -227,22 +229,22 @@ func TestReviewRoutesToCoordinatorWhenPublisherGone(t *testing.T) {
 func TestReviewStaleNeverClosed(t *testing.T) {
 	s, p, _, _ := reviewServer(t, "desk/w2:p1")
 	it := addReview(t, s, p, "")
-	get := func() Todo {
+	get := func() todo.Todo {
 		return todoOf(t, do(s, "GET", "/api/todos/"+it.ID, userHdr, "").Body.Bytes())
 	}
 	if g := get(); g.Review != nil && g.Review.Stale {
 		t.Fatal("fresh review is stale")
 	}
-	s.todos.mutate(it.ID, func(t *Todo) error { t.CreatedAt = time.Now().Add(-4 * 24 * time.Hour); return nil })
+	s.todos.Mutate(it.ID, func(t *todo.Todo) error { t.CreatedAt = time.Now().Add(-4 * 24 * time.Hour); return nil })
 	g := get()
-	if g.Review == nil || !g.Review.Stale || g.State != TodoOpen {
+	if g.Review == nil || !g.Review.Stale || g.State != todo.TodoOpen {
 		t.Fatalf("stale = %+v %s", g.Review, g.State)
 	}
 	// Listing agrees, and the sweep leaves it open.
 	s.deliverReviewRoutes(s.fleet.Agents())
-	var l struct{ Todos []Todo }
+	var l struct{ Todos []todo.Todo }
 	json.Unmarshal(do(s, "GET", "/api/todos", userHdr, "").Body.Bytes(), &l)
-	if len(l.Todos) != 1 || !l.Todos[0].Review.Stale || l.Todos[0].State != TodoOpen {
+	if len(l.Todos) != 1 || !l.Todos[0].Review.Stale || l.Todos[0].State != todo.TodoOpen {
 		t.Fatalf("list = %+v", l.Todos)
 	}
 }
@@ -272,9 +274,9 @@ func TestReviewVerdictValidationAndRoles(t *testing.T) {
 // The notice keeps the Page title and the user's note readable: spaces and
 // non-ASCII stay, control characters become spaces.
 func TestReviewNoticeKeepsTitleReadable(t *testing.T) {
-	it := Todo{
-		Page:   &TodoPage{ID: "pg_0123456789", Version: 2, Title: "Terminal toggle in the agent header — café\x1b[31m"},
-		Review: &TodoReview{Verdict: &ReviewVerdict{Verdict: VerdictGood, Note: "Looks fine, naïve\nline two"}},
+	it := todo.Todo{
+		Page:   &todo.TodoPage{ID: "pg_0123456789", Version: 2, Title: "Terminal toggle in the agent header — café\x1b[31m"},
+		Review: &todo.TodoReview{Verdict: &todo.ReviewVerdict{Verdict: VerdictGood, Note: "Looks fine, naïve\nline two"}},
 	}
 	got := reviewNoticeText(it)
 	for _, want := range []string{"Page Terminal toggle in the agent header — café [31m (pg_0123456789 v2)", "Their note: Looks fine, naïve line two"} {

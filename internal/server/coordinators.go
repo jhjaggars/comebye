@@ -150,11 +150,11 @@ func (s *Server) coordinatorList(ctx context.Context) []coordinatorInfo {
 		}
 	}
 	if s.todos != nil {
-		items := s.todos.list("all")
+		items := s.todos.List("all")
 		closed := 0
 		for i := len(items) - 1; i >= 0; i-- { // newest last
 			it := items[i]
-			open := it.active()
+			open := it.Active()
 			if !open {
 				if closed++; closed > maxClosedHandoffs {
 					continue
