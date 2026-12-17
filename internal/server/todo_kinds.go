@@ -5,13 +5,14 @@ import (
 	"net/http"
 
 	"github.com/jhjaggars/comebye/internal/rollout"
-
 	"github.com/jhjaggars/comebye/internal/todo"
 )
 
 // todoHub is the to-do kinds' view of this server (todo.Hub): what closing
 // an item of each kind does to the rest of the hub.
 type todoHub struct{ s *Server }
+
+var _ todo.Hub = todoHub{}
 
 func (h todoHub) KickQueued()                 { h.s.kickQueued() }
 func (h todoHub) ApprovalNotNow(it todo.Todo) { h.s.approvalClosedByUser(it) }
