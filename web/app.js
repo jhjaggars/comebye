@@ -10946,7 +10946,8 @@ function boardItemHtml(it, laneKey, showLane) {
       : `<span class="bd-d">${it.report ? "report loading" : "no report captured"}</span>`;
     rep = laneKey === "reports" ? `<div class="bd-d">${esc(it.kind || "report")}${pages ? " · Page: " + pages : ""}</div>${rpt}` : rpt;
   }
-  return `<li><div class="bd-line"><b class="bd-n">${esc(it.title)}</b>${mark}${lane}${standingChipHtml(it.standing)}${paused}${when}${open}</div>${it.detail ? `<div class="bd-d">${esc(it.detail)}</div>` : ""}${rep}</li>`;
+  const usage = it.type === "handoff" || it.type === "dialog" ? usageChipHtml(it.id, true) : "";
+  return `<li><div class="bd-line"><b class="bd-n">${esc(it.title)}</b>${mark}${lane}${standingChipHtml(it.standing)}${paused}${usage}${when}${open}</div>${it.detail ? `<div class="bd-d">${esc(it.detail)}</div>` : ""}${rep}</li>`;
 }
 
 // boardLaneHtml is one lane, or one project card when inner (its items under their lane headings) is given.

@@ -265,12 +265,23 @@ try {
       if (!row) throw new Error("no usage-collector handoff in the API");
       const { agents } = await api("/api/agents");
       const live = agents.find((x) => x.name !== "lab");
-      // The fixture ledger only holds removed workers: make one of them the live agent's running handoff, in the browser only.
+      // The fixture ledger only holds removed workers: make one of them the live agent's running handoff, in the browser only
+      // (in the ledger, and on the board, which is all the Status page draws).
       await page.route(/\/api\/ledger$/, async (r) => {
         const resp = await r.fetch(); const j = await resp.json();
         const e = j.entries.find((x) => x.id === row.handoff);
         if (e) { e.agent_id = live.id; e.status = "running"; e.finished_at = null; e.created_at = new Date(Date.now() - 3600000).toISOString(); }
         await r.fulfill({ response: resp, json: j });
+      });
+      // A navigation can cancel the request while the hub answers it: then there is nothing left to fulfill.
+      await page.route(/\/api\/board$/, async (r) => {
+        try {
+          const resp = await r.fetch(); const j = await resp.json();
+          const l = j.lanes.find((x) => x.key === "running");
+          l.items.unshift({ id: row.handoff, type: "handoff", title: "usage-collector", project: "comebye", state: "running", agent: live.id, since: new Date(Date.now() - 3600000).toISOString() });
+          l.count++;
+          await r.fulfill({ response: resp, json: j });
+        } catch {}
       });
       const want = (n) => (n >= 1e6 ? (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + "M" : (n / 1e3).toFixed(n >= 1e5 ? 0 : 1) + "k");
       await page.goto(base + "/", { waitUntil: "load" });
@@ -298,10 +309,12 @@ try {
       // The same chip links from the Status page.
       if (width >= 1100) {
         await page.goto(base + "/#/status", { waitUntil: "load" });
+        await page.evaluate(() => { board.open.add("running"); renderStatus(); });
         await page.waitForSelector("#ps-body a.us-chip", { timeout: 15000 });
         await shot("chip-status");
       }
       await page.unroute(/\/api\/ledger$/);
+      await page.unroute(/\/api\/board$/);
     });
 
     await check(`${tag}: Back leaves the screen and Escape does too`, async () => {
