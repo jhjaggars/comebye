@@ -18,11 +18,10 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/textclip"
 	"github.com/jhjaggars/comebye/internal/vocab"
 )
 
@@ -534,46 +533,11 @@ func todoPath(dir string) string { return filepath.Join(dir, "todo.json") }
 // ---- text cleaning ----
 
 // oneLine collapses s to one line of printable text, cut to n runes.
-func oneLine(s string, n int) string {
-	s = strings.ToValidUTF8(s, " ")
-	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || !unicode.IsPrint(r) && !unicode.IsSpace(r) {
-			return ' '
-		}
-		return r
-	}, s)
-	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > n {
-		s = string(r[:n])
-	}
-	return s
-}
+func oneLine(s string, n int) string { return textclip.OneLine(s, n) }
 
 // block cleans multi-line markdown: valid UTF-8, no control characters
 // except newline and tab, cut to n bytes.
-func block(s string, n int) string {
-	s = strings.ToValidUTF8(s, " ")
-	s = strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\t' {
-			return r
-		}
-		if r == '\r' {
-			return -1
-		}
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, s)
-	s = strings.TrimSpace(s)
-	if len(s) > n {
-		s = s[:n]
-		for !utf8.ValidString(s) {
-			s = s[:len(s)-1]
-		}
-	}
-	return s
-}
+func block(s string, n int) string { return textclip.Block(s, n) }
 
 var todoAgentRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}/[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$`)
 var todoHandoffRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)

@@ -18,6 +18,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/question"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/textclip"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
@@ -418,9 +419,7 @@ func roundMinutes(d time.Duration) string {
 }
 
 // mdSafe keeps an agent-supplied name from becoming Markdown structure.
-func mdSafe(s string) string {
-	return strings.NewReplacer("*", "", "`", "'", "_", " ", "[", "(", "]", ")", "<", "", ">", "").Replace(oneLine(s, 120))
-}
+func mdSafe(s string) string { return textclip.MDSafe(s) }
 
 // fenced puts text in a code fence it cannot close early.
 func fenced(text string) string {
