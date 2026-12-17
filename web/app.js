@@ -4114,7 +4114,9 @@ function todoItemOptions(t) {
     const opts = o.map((x, i) => {
       let label = String((x && x.label) || "").replace(/[*_`~]/g, "").trim();
       if (label.length > 42) label = label.slice(0, 40).trimEnd() + "…";
-      return { n: i + 1, label, detail: String((x && x.detail) || "") };
+      // lands: the plan slices choosing it lets the shepherd land (shown on the button).
+      const lands = Array.isArray(x && x.lands) ? x.lands.map(String).slice(0, 5) : [];
+      return { n: i + 1, label, detail: String((x && x.detail) || ""), lands };
     });
     const rec = [...new Set((Array.isArray(t.recommend) ? t.recommend : []).map(Number))].filter((n) => n >= 1 && n <= opts.length).sort((a, b) => a - b);
     return { opts, rec };
@@ -4131,7 +4133,7 @@ function todoOptsHtml(t) {
   if (!opts.length) return "";
   const picked = todoPicked(todoDraft(t.id));
   return `<div class="td-opts" role="group" aria-label="Choices">` + opts.map((o) =>
-    `<button type="button" class="td-opt${rec.includes(o.n) ? " rec" : ""}${picked.includes(o.n) ? " on" : ""}" data-n="${o.n}" aria-pressed="${picked.includes(o.n)}" title="${escAttr(o.detail ? `${o.detail} (sends “ok ${o.n}” now; Shift-click to combine choices first)` : `Sends “ok ${o.n}” now (Shift-click to combine choices first)`)}"><kbd>${o.n}</kbd><span>${esc(o.label)}</span></button>`).join("") +
+    `<button type="button" class="td-opt${rec.includes(o.n) ? " rec" : ""}${picked.includes(o.n) ? " on" : ""}" data-n="${o.n}" aria-pressed="${picked.includes(o.n)}" title="${escAttr(o.detail ? `${o.detail} (sends “ok ${o.n}” now; Shift-click to combine choices first)` : `Sends “ok ${o.n}” now (Shift-click to combine choices first)`)}"><kbd>${o.n}</kbd><span>${esc(o.label)}${o.lands && o.lands.length ? ` · lands ${esc(o.lands.join(", "))}` : ""}</span></button>`).join("") +
     (rec.length ? `<button type="button" class="td-opt td-rec" data-fill="ok ${rec.join("+")}" title="Sends “ok ${rec.join("+")}” now"><span>Send the recommendation: ok ${rec.join("+")}</span></button>` : "") + `<span class="td-opts-hint">Click a choice to send it · Shift-click to combine, then Answer</span></div>`;
 }
 function todoSyncOpts(item, text) {
@@ -5162,7 +5164,17 @@ function todoChoose(item, text, shift) {
   else for (const n of picks) if (!combo.includes(n)) combo = combo.concat(n);
   combo = combo.slice().sort((a, b) => a - b);
   if (shift) { todoFill(item, "ok " + combo.join("+")); return; }
-  todoAct(id, "answer", { text: "ok " + combo.join("+") }, { undoMs: CHOICE_UNDO_MS });
+  todoAct(id, "answer", todoAnswerBody(todos.items.find((x) => x.id === id), "ok " + combo.join("+")), { undoMs: CHOICE_UNDO_MS });
+}
+
+// todoAnswerBody is the answer sent to the hub: an "ok N" answer to an item
+// with options also carries the choice ({"choice":[2],"text":"ok 2"}), so the
+// hub reads the options' marks (does it start work, does it allow landing)
+// rather than guess from words. A list in the context is no option list: the
+// hub takes no choice for it.
+function todoAnswerBody(t, text) {
+  const n = todoPicked(text);
+  return n.length && t && Array.isArray(t.options) && t.options.length ? { choice: n, text } : { text };
 }
 
 // todoKeep makes a suggestion a real item: it stays, the "suggested" marks go.
@@ -5199,7 +5211,7 @@ function todoAnswer(id, box) {
   const text = rsJoin(t, box ? box.value.trim() : "", RS_LIMIT.answer);
   if (text === null) return;
   if (!text) { toast("Write your answer first", true); return; }
-  todoAct(id, "answer", { text }); // on a failed send the text comes back in the box, the notes in it
+  todoAct(id, "answer", todoAnswerBody(t, text)); // on a failed send the text comes back in the box, the notes in it
   rsNotesSent(t);
 }
 

@@ -2517,6 +2517,21 @@ await check("to-do choices: a click sends at once (the item is answered on scree
   await dropTodos(ids);
 });
 
+await check("to-do choices: a choice of an item with options is stored with its text (answer.choice [2], text \"ok 2\"), and an option that allows landing says which slices", async () => {
+  await desktopList(1280, "#/todo");
+  await page.evaluate(() => { CHOICE_UNDO_MS = 300; });
+  const ids = await postTodos([{ question: "choices marked: land slice P3? " + Date.now(), kind: "decision", options: [{ label: "Hold it", starts_work: false }, { label: "Land it", detail: "on green CI", lands: ["P3"], starts_work: false }] }]);
+  const it = `#pt-body .td-item[data-id="${ids[0]}"]`;
+  await page.locator(it + " > .td-row").click();
+  await page.waitForSelector(it + ".open .td-opt");
+  const lbl = await page.locator(it + " .td-opt[data-n='2']").innerText();
+  if (!/Land it · lands P3/.test(lbl)) throw new Error("lands not shown: " + lbl);
+  if ((await serverTodo(ids[0])).state !== "open") throw new Error("the item is not open before the tap");
+  await page.locator(it + " .td-opt[data-n='2']").click();
+  await page.waitForFunction(async (i) => { const d = await fetch("/api/todos").then((r) => r.json()); const t = d.todos.find((x) => x.id === i); return t && t.answer && t.answer.text === "ok 2" && JSON.stringify(t.answer.choice) === "[2]"; }, ids[0], { timeout: 6000 });
+  await dropTodos(ids);
+});
+
 await check("to-do choices: Undo inside the window puts the item back, with its draft, and nothing is ever sent", async () => {
   const { ids, it, box } = await openChoices("choices undo: which way?");
   await page.locator(it + " .td-opt[data-n='1']").click({ modifiers: ["Shift"] }); // a pending pick is the draft
