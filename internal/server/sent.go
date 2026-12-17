@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/outbox"
 )
 
 // The sent record is the hub's memory of what it has told whom, so the
@@ -42,6 +43,10 @@ type sentStore struct {
 	path string
 	recs map[string]sentRec
 	now  func() time.Time
+	// shadow is the outbox, run beside this record: each claim, release
+	// and confirm is mirrored there, and a claim the two answer
+	// differently is logged (outbox.go).
+	shadow *outbox.Box
 }
 
 func sentPath(dir string) string { return filepath.Join(dir, "sent.json") }
@@ -122,12 +127,15 @@ func (s *sentStore) claim(subject, to string) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.recs[subject]; ok {
+	_, held := s.recs[subject]
+	shadowClaim(s.shadow, subject, held)
+	if held {
 		return false
 	}
 	s.recs[subject] = sentRec{Subject: subject, To: to, At: s.now().UTC()}
 	s.pruneLocked()
 	s.saveLocked()
+	s.shadow.Mirror(subject, to, outbox.Sending, "")
 	return true
 }
 
@@ -138,9 +146,10 @@ func (s *sentStore) release(subject string) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, ok := s.recs[subject]; ok {
+	if r, ok := s.recs[subject]; ok {
 		delete(s.recs, subject)
 		s.saveLocked()
+		s.shadow.Mirror(subject, r.To, outbox.Pending, "")
 	}
 }
 
@@ -155,6 +164,7 @@ func (s *sentStore) confirm(subject string) {
 		r.At = s.now().UTC()
 		s.recs[subject] = r
 		s.saveLocked()
+		s.shadow.Mirror(subject, r.To, outbox.Sent, outbox.ProofAck)
 	}
 }
 
