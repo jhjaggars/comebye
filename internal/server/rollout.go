@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/textclip"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -591,7 +592,7 @@ func (e *rolloutEngine) Supersede(id, version, by string) (Rollout, error) {
 		e.told(j) // its stop was told already; the release item says the rest
 		why := ""
 		if j.Stop != nil {
-			why = " (it stopped at " + j.Stop.Host + ": " + oneLine(j.Stop.Reason, 160) + ")"
+			why = " (it stopped at " + j.Stop.Host + ": " + textclip.OneLine(j.Stop.Reason, 160) + ")"
 		}
 		return "rollout.supersede", "superseded by " + version + why, nil
 	})
@@ -1110,10 +1111,10 @@ func (e *rolloutEngine) begin(ctx context.Context, j *Rollout, st *RolloutStep, 
 			st.TryingSince = &t
 		}
 		if refused || now.Sub(*st.TryingSince) >= e.startRetry {
-			e.fail(j, st, now, "could not start the upgrade: "+oneLine(err.Error(), 300), "")
+			e.fail(j, st, now, "could not start the upgrade: "+textclip.OneLine(err.Error(), 300), "")
 			return false
 		}
-		st.Detail = "could not start yet: " + oneLine(err.Error(), 160)
+		st.Detail = "could not start yet: " + textclip.OneLine(err.Error(), 160)
 		j.Note = st.Host + ": " + st.Detail
 		return false
 	}
@@ -1162,7 +1163,7 @@ func fmtWait(d time.Duration) string {
 func wakeText(host string, v wakeVerdict) string {
 	t := "starting " + host + "…"
 	if v.Step != "" {
-		t += " " + oneLine(v.Step, 120)
+		t += " " + textclip.OneLine(v.Step, 120)
 	}
 	return t
 }
@@ -1182,8 +1183,8 @@ func (e *rolloutEngine) watchWake(ctx context.Context, j *Rollout, st *RolloutSt
 	took := now.Sub(st.At).Round(time.Second)
 	switch {
 	case v.Kind == wakeFailed:
-		e.emit(*j, st.Host, "rollout.wake", false, "could not wake: "+oneLine(v.Reason, 200), "comebye")
-		e.skip(j, st, now, "could not wake "+st.Host+": "+oneLine(v.Reason, 200))
+		e.emit(*j, st.Host, "rollout.wake", false, "could not wake: "+textclip.OneLine(v.Reason, 200), "comebye")
+		e.skip(j, st, now, "could not wake "+st.Host+": "+textclip.OneLine(v.Reason, 200))
 		st.CatchUp = true
 		return true
 	case hostUp(h):
@@ -1246,7 +1247,7 @@ func (e *rolloutEngine) watchRun(j *Rollout, st *RolloutStep, h relHost, found b
 		case upgrade.RecFailed, upgrade.RecRolledBack:
 			why := rec.State
 			if rec.Error != "" {
-				why += ": " + oneLine(rec.Error, 300)
+				why += ": " + textclip.OneLine(rec.Error, 300)
 			}
 			e.fail(j, st, now, why, rec.Output)
 			return false
@@ -1358,7 +1359,7 @@ func (e *rolloutEngine) soaking(j *Rollout, st *RolloutStep, h relHost, found bo
 		e.failSoak(j, st, now, "went back to "+orUnknown(h.Version)+" during the soak: it no longer runs "+j.Version, "")
 		return false
 	case h.Record != nil && h.Record.ID != st.Run && (h.Record.State == upgrade.RecFailed || h.Record.State == upgrade.RecRolledBack):
-		e.failSoak(j, st, now, "a new upgrade run failed during the soak: "+oneLine(h.Record.Error, 200), h.Record.Output)
+		e.failSoak(j, st, now, "a new upgrade run failed during the soak: "+textclip.OneLine(h.Record.Error, 200), h.Record.Output)
 		return false
 	case st.ProcStart != nil && h.ProcStart != nil && !h.ProcStart.Equal(*st.ProcStart):
 		e.failSoak(j, st, now, fmt.Sprintf("comebye restarted on %s during the soak (it started again at %s, %s into the soak): a crash loop",
@@ -1455,9 +1456,9 @@ func (e *rolloutEngine) fail(j *Rollout, st *RolloutStep, now time.Time, why, ou
 		e.skipFailed(j, st, now, why, output)
 		return
 	}
-	st.Phase, st.Detail, st.Output = roFailed, oneLine(why, 400), output
+	st.Phase, st.Detail, st.Output = roFailed, textclip.OneLine(why, 400), output
 	j.State, j.Note = roStopped, "stopped at "+st.Host
-	j.Stop = &RolloutStop{Host: st.Host, Reason: oneLine(why, 400), At: now}
+	j.Stop = &RolloutStop{Host: st.Host, Reason: textclip.OneLine(why, 400), At: now}
 	e.emit(*j, st.Host, "rollout.stop", false, why, "comebye")
 	if isHubStep(*st) && e.onHubTrouble != nil {
 		e.onHubTrouble(*j, *st)
@@ -1499,7 +1500,7 @@ func skipsFailure(j Rollout, st *RolloutStep) bool {
 func (e *rolloutEngine) skipFailed(j *Rollout, st *RolloutStep, now time.Time, why, output string) {
 	t := now
 	st.Phase, st.Done, st.Failed, st.CatchUp, st.Output = roSkipped, &t, true, false, output
-	st.Detail = oneLine("failed: "+why, 400)
+	st.Detail = textclip.OneLine("failed: "+why, 400)
 	j.Note = st.Host + " failed: skipped it, going on"
 	e.emit(*j, st.Host, "rollout.skip", false, "failed after the canary: "+why+": skipped it, the rollout goes on", "comebye")
 	if e.onSkipFail != nil {

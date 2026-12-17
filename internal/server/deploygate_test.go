@@ -86,7 +86,7 @@ func TestUpgradeIsTheUsersAlone(t *testing.T) {
 func TestAppUpgradeCarriesAOneTimePermit(t *testing.T) {
 	s, _, _ := coordServer(t)
 	rec := upgrade.Record{ID: "ab12", Version: "v1.2.3"}
-	rec.Permit = s.upgradePermits.mint()
+	rec.Permit = s.ro.upgradePermits.mint()
 	if rec.Permit == "" {
 		t.Fatal("no permit minted")
 	}

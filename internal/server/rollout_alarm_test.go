@@ -56,7 +56,7 @@ exit 1`)
 		}
 		waitUntil(t, "deploy "+state, func() bool {
 			st, ok := deployState(s, it.ID)
-			return ok && st.Record != nil && st.Record.State == state && !s.rel.deploying.Load()
+			return ok && st.Record != nil && st.Record.State == state && !s.ro.rel.deploying.Load()
 		})
 	}
 
@@ -107,12 +107,12 @@ func TestRolloutAlarmUpgradePerHost(t *testing.T) {
 	rec := func(id, state, errText string) *upgrade.Record {
 		return &upgrade.Record{ID: id, Version: "v0.5.9", From: "v0.5.8", State: state, Error: errText, Started: time.Now(), Output: "fetching\nsmoke check failed"}
 	}
-	s.settleUpgradeAudit("peer1", rec("u1", upgrade.RecRolledBack, "the new binary failed its smoke check"))
-	s.settleUpgradeAudit("peer1", rec("u1", upgrade.RecRolledBack, "the new binary failed its smoke check")) // the same run, seen again
-	s.settleUpgradeAudit("peer1", rec("u2", upgrade.RecFailed, "download failed"))
-	s.settleUpgradeAudit("peer2", rec("u3", upgrade.RecFailed, "download failed"))
-	s.settleUpgradeAudit("peer3", &upgrade.Record{ID: "u4", Version: "v0.5.9", Rollback: true, State: upgrade.RecFailed}) // a rollback is not a rollout
-	s.settleUpgradeAudit("peer4", &upgrade.Record{ID: "u5", Version: "v0.6.0", State: upgrade.RecFailed})                 // no release item
+	s.ro.settleUpgradeAudit("peer1", rec("u1", upgrade.RecRolledBack, "the new binary failed its smoke check"))
+	s.ro.settleUpgradeAudit("peer1", rec("u1", upgrade.RecRolledBack, "the new binary failed its smoke check")) // the same run, seen again
+	s.ro.settleUpgradeAudit("peer1", rec("u2", upgrade.RecFailed, "download failed"))
+	s.ro.settleUpgradeAudit("peer2", rec("u3", upgrade.RecFailed, "download failed"))
+	s.ro.settleUpgradeAudit("peer3", &upgrade.Record{ID: "u4", Version: "v0.5.9", Rollback: true, State: upgrade.RecFailed}) // a rollback is not a rollout
+	s.ro.settleUpgradeAudit("peer4", &upgrade.Record{ID: "u5", Version: "v0.6.0", State: upgrade.RecFailed})                 // no release item
 	act := activeRollout(rolloutItems(s))
 	if len(act) != 2 {
 		t.Fatalf("open items = %+v", act)
@@ -129,13 +129,13 @@ func TestRolloutAlarmUpgradePerHost(t *testing.T) {
 		t.Fatalf("peer2 item missing: %+v", byQ)
 	}
 
-	s.settleUpgradeAudit("peer1", rec("u6", upgrade.RecOK, ""))
+	s.ro.settleUpgradeAudit("peer1", rec("u6", upgrade.RecOK, ""))
 	act = activeRollout(rolloutItems(s))
 	if len(act) != 1 || act[0].Question != "The v0.5.9 upgrade of peer2 failed" {
 		t.Fatalf("after peer1's success: %+v", act)
 	}
 	// A new failure after the item closed files a new one.
-	s.settleUpgradeAudit("peer1", rec("u7", upgrade.RecFailed, "again"))
+	s.ro.settleUpgradeAudit("peer1", rec("u7", upgrade.RecFailed, "again"))
 	if act = activeRollout(rolloutItems(s)); len(act) != 2 {
 		t.Fatalf("after a new failure: %+v", act)
 	}
@@ -217,7 +217,7 @@ exit 1`)
 	}
 	waitUntil(t, "deploy failed", func() bool {
 		st, ok := deployState(s, it.ID)
-		return ok && st.Record != nil && st.Record.State == depFailed && !s.rel.deploying.Load()
+		return ok && st.Record != nil && st.Record.State == depFailed && !s.ro.rel.deploying.Load()
 	})
 	items := rolloutItems(s)
 	if len(items) != 1 {

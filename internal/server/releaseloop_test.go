@@ -80,25 +80,25 @@ func (l *releaseLoop) due() {
 func TestReleaseLoopAsksThePeersOncePerTick(t *testing.T) {
 	s, asks := relHubCounting(t, "v0.5.9")
 	it := tagOnServer(t, s, "v0.5.9", relSHA)
-	if _, err := s.rollout.Start(it.ID, "v0.5.9", relSHA, "me", []RolloutStep{{Host: "kube", Wave: wavePeers, Phase: roPending}}); err != nil {
+	if _, err := s.ro.rollout.Start(it.ID, "v0.5.9", relSHA, "me", []RolloutStep{{Host: "kube", Wave: wavePeers, Phase: roPending}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.relLoop.every(); got != s.relLoop.live {
+	if got := s.ro.relLoop.every(); got != s.ro.relLoop.live {
 		t.Fatalf("clock while live = %v", got)
 	}
 	asks.Store(0)
-	s.dropRelHosts()
-	s.relLoop.due()
-	s.relLoop.pass(context.Background())
+	s.ro.dropRelHosts()
+	s.ro.relLoop.due()
+	s.ro.relLoop.pass(context.Background())
 	s.waitBackground()
 	for _, name := range []string{"rollout", "auto", "sweep"} {
-		if n := s.relLoop.step(name).runs; n != 1 {
+		if n := s.ro.relLoop.step(name).runs; n != 1 {
 			t.Fatalf("step %s ran %d times", name, n)
 		}
 	}
 	// The engine saw kube current (the step is ok, the job done) and the
 	// sweep closed the item: both read the fleet, from one fan-out.
-	if j, _ := s.rollout.Get(); j.State != roDone {
+	if j, _ := s.ro.rollout.Get(); j.State != roDone {
 		t.Fatalf("job %s %+v", j.State, j.Plan)
 	}
 	if got, _ := s.todos.get(it.ID); got.State != TodoDone {
@@ -107,10 +107,10 @@ func TestReleaseLoopAsksThePeersOncePerTick(t *testing.T) {
 	if n := asks.Load(); n != 1 {
 		t.Fatalf("the peer was asked %d times in one pass", n)
 	}
-	if s.relCache.asks != 1 {
-		t.Fatalf("fan-outs = %d", s.relCache.asks)
+	if s.ro.relCache.asks != 1 {
+		t.Fatalf("fan-outs = %d", s.ro.relCache.asks)
 	}
-	if got := s.relLoop.every(); got != s.relLoop.idle {
+	if got := s.ro.relLoop.every(); got != s.ro.relLoop.idle {
 		t.Fatalf("clock once done = %v", got)
 	}
 }
@@ -122,14 +122,14 @@ func TestRelHostsCacheIsDroppedAfterAnUpgrade(t *testing.T) {
 	it := tagOnServer(t, s, "v0.5.9", relSHA)
 	ctx := context.Background()
 	asks.Store(0)
-	s.dropRelHosts()
-	s.relHostsCached(ctx)
-	h := s.relHostsCached(ctx)
+	s.ro.dropRelHosts()
+	s.ro.relHostsCached(ctx)
+	h := s.ro.relHostsCached(ctx)
 	if n := asks.Load(); n != 1 {
 		t.Fatalf("asked %d times within the cache's life", n)
 	}
 	h[0].Version = "changed by a caller" // a caller's copy is its own
-	if c := s.relHostsCached(ctx); c[0].Version == h[0].Version {
+	if c := s.ro.relHostsCached(ctx); c[0].Version == h[0].Version {
 		t.Fatalf("the cache kept a caller's change: %+v", c)
 	}
 	v := getReleases(t, s)
@@ -137,15 +137,15 @@ func TestRelHostsCacheIsDroppedAfterAnUpgrade(t *testing.T) {
 	if w := do(s, "POST", "/api/hosts/desk/release/upgrade", withCSRF(v.CSRF), `{"todo":"`+it.ID+`","version":"v0.5.9"}`); w.Code != 202 {
 		t.Fatalf("upgrade = %d %s", w.Code, w.Body)
 	}
-	s.relHostsCached(ctx)
+	s.ro.relHostsCached(ctx)
 	if n := asks.Load(); n != 1 {
 		t.Fatalf("after the upgrade started the fleet was asked %d times, want 1", n)
 	}
 	// And it expires by itself.
-	s.relCache.mu.Lock()
-	s.relCache.at = s.relCache.at.Add(-s.relCache.ttl)
-	s.relCache.mu.Unlock()
-	s.relHostsCached(ctx)
+	s.ro.relCache.mu.Lock()
+	s.ro.relCache.at = s.ro.relCache.at.Add(-s.ro.relCache.ttl)
+	s.ro.relCache.mu.Unlock()
+	s.ro.relHostsCached(ctx)
 	if n := asks.Load(); n != 2 {
 		t.Fatalf("after its life asked %d times, want 2", n)
 	}
@@ -158,11 +158,11 @@ func TestReleaseLoopCatchesUpAHostThatComesBack(t *testing.T) {
 	s, f, _, it, _ := rolloutRouteRig(t, "a", "wk1")
 	ctx := context.Background()
 	f.set("wk1", func(h *relHost) { h.Status, h.Stopped = "down", true })
-	l := s.relLoop
+	l := s.ro.relLoop
 	l.due()
 	pass := func() { l.pass(ctx); s.waitBackground() }
 	pass() // auto: starts the rollout; wk1 is planned skipped
-	j, ok := s.rollout.Get()
+	j, ok := s.ro.rollout.Get()
 	if !ok || !j.Auto || j.Todo != it.ID {
 		t.Fatalf("no automatic job: %+v", j)
 	}
@@ -171,19 +171,19 @@ func TestReleaseLoopCatchesUpAHostThatComesBack(t *testing.T) {
 	for range 3 {
 		pass()
 	}
-	if j, _ := s.rollout.Get(); j.State != roDone || j.Plan[1].Phase != roSkipped || !j.Plan[1].CatchUp {
+	if j, _ := s.ro.rollout.Get(); j.State != roDone || j.Plan[1].Phase != roSkipped || !j.Plan[1].CatchUp {
 		t.Fatalf("job %s %+v", j.State, j.Plan)
 	}
 	// wk1 starts, on the old version. Within the minute nothing is asked.
 	f.set("wk1", func(h *relHost) { h.Status, h.Stopped = "ok", false })
-	s.rollout.lastCatchUp = f.clock()
+	s.ro.rollout.lastCatchUp = f.clock()
 	pass()
-	if j, _ := s.rollout.Get(); j.State != roDone {
+	if j, _ := s.ro.rollout.Get(); j.State != roDone {
 		t.Fatalf("caught up within the clock: %s", j.State)
 	}
 	f.advance(rolloutCatchUpEvery)
 	pass()
-	if j, _ := s.rollout.Get(); j.State != roRunning || j.Plan[1].Phase != roPending {
+	if j, _ := s.ro.rollout.Get(); j.State != roRunning || j.Plan[1].Phase != roPending {
 		t.Fatalf("not reopened: %s %+v", j.State, j.Plan[1])
 	}
 	pass()
@@ -191,7 +191,7 @@ func TestReleaseLoopCatchesUpAHostThatComesBack(t *testing.T) {
 	for range 3 {
 		pass()
 	}
-	if j, _ := s.rollout.Get(); j.State != roDone || j.Plan[1].Phase != roOK {
+	if j, _ := s.ro.rollout.Get(); j.State != roDone || j.Plan[1].Phase != roOK {
 		t.Fatalf("wk1 not caught up: %s %+v", j.State, j.Plan[1])
 	}
 	if strings.Join(f.starts, ",") != "a,wk1" || autoStarts(s) != 1 {
@@ -212,7 +212,7 @@ func TestReleaseLoopCatchesUpAHostThatComesBack(t *testing.T) {
 // pass, the automatic rollout every minute, the sweep every 30 s.
 func TestReleaseLoopStepsKeepTheirCadence(t *testing.T) {
 	s, _, _, _, _ := rolloutRouteRig(t, "a")
-	l := s.relLoop
+	l := s.ro.relLoop
 	now := time.Now()
 	l.now = func() time.Time { return now }
 	for range 20 { // ten minutes of idle 30 s passes

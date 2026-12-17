@@ -27,7 +27,7 @@ func itemOf(t *testing.T, s *Server, id string) Todo {
 
 func TestSweepClosesTheItemNamingTheHostsBehind(t *testing.T) {
 	s, _, _, it, _ := rolloutRouteRig(t, "a")
-	s.sweepReleasesWith(sweepHosts(
+	s.ro.sweepReleasesWith(sweepHosts(
 		relHost{Name: "a", Status: "ok", Version: "v0.5.9", Enabled: true},
 		relHost{Name: "wk1", Status: "down", Version: "v0.5.8", Stopped: true},
 		relHost{Name: "mac", Status: "down", Version: "v0.5.8"},
@@ -68,7 +68,7 @@ func TestSweepKeepsTheItemOpen(t *testing.T) {
 		{"a rollout still live", sweepHosts(
 			relHost{Name: "wk1", Status: "down", Version: "v0.5.8", Stopped: true}),
 			func(s *Server) {
-				if _, err := s.rollout.Start("tx", "v0.5.9", "", "jesse", []RolloutStep{{Host: "a", Wave: wavePeers, Phase: roPending}}); err != nil {
+				if _, err := s.ro.rollout.Start("tx", "v0.5.9", "", "jesse", []RolloutStep{{Host: "a", Wave: wavePeers, Phase: roPending}}); err != nil {
 					t.Fatal(err)
 				}
 			}},
@@ -79,7 +79,7 @@ func TestSweepKeepsTheItemOpen(t *testing.T) {
 			if c.setup != nil {
 				c.setup(s)
 			}
-			s.sweepReleasesWith(c.hosts)
+			s.ro.sweepReleasesWith(c.hosts)
 			if got := itemOf(t, s, it.ID); !got.active() {
 				t.Fatalf("closed: %s", got.State)
 			}
@@ -95,17 +95,17 @@ func TestCatchUpWithNoRolloutJobAfterMoreThanAWeek(t *testing.T) {
 	ctx := context.Background()
 	f.set("a", func(h *relHost) { h.Version = "v0.5.9" })
 	f.set("wk1", func(h *relHost) { h.Status, h.Stopped = "down", true })
-	if got := s.autoRolloutTick(ctx); got != "nothing to do" {
+	if got := s.ro.autoRolloutTick(ctx); got != "nothing to do" {
 		t.Fatalf("auto tick = %q", got)
 	}
-	if _, ok := s.rollout.Get(); ok {
+	if _, ok := s.ro.rollout.Get(); ok {
 		t.Fatal("a job was saved")
 	}
-	if got := s.rollout.catchUpTick(ctx); got != "current" {
+	if got := s.ro.rollout.catchUpTick(ctx); got != "current" {
 		t.Fatalf("catch-up while stopped = %q", got)
 	}
 	// The item closed (all reachable current), and eight days pass.
-	s.sweepReleasesWith(sweepHosts(relHost{Name: "a", Status: "ok", Version: "v0.5.9"}, relHost{Name: "wk1", Status: "down", Version: "v0.5.8", Stopped: true}))
+	s.ro.sweepReleasesWith(sweepHosts(relHost{Name: "a", Status: "ok", Version: "v0.5.9"}, relHost{Name: "wk1", Status: "down", Version: "v0.5.8", Stopped: true}))
 	if itemOf(t, s, it.ID).active() {
 		t.Fatal("the item is still open")
 	}
@@ -119,32 +119,32 @@ func TestCatchUpWithNoRolloutJobAfterMoreThanAWeek(t *testing.T) {
 	f.advance(8 * 24 * time.Hour)
 	// wk1 starts, on the old version.
 	f.set("wk1", func(h *relHost) { h.Status, h.Stopped = "ok", false })
-	s.rollout.lastCatchUp = f.clock() // as if it had just looked
-	if got := s.rollout.catchUpTick(ctx); got != "wait" {
+	s.ro.rollout.lastCatchUp = f.clock() // as if it had just looked
+	if got := s.ro.rollout.catchUpTick(ctx); got != "wait" {
 		t.Fatalf("within the interval = %q", got)
 	}
-	s.rollout.lastCatchUp = time.Time{}
-	got := s.rollout.catchUpTick(ctx)
+	s.ro.rollout.lastCatchUp = time.Time{}
+	got := s.ro.rollout.catchUpTick(ctx)
 	if !strings.HasPrefix(got, "started r") {
 		t.Fatalf("catch-up tick = %q", got)
 	}
-	j, _ := s.rollout.Get()
+	j, _ := s.ro.rollout.Get()
 	if !j.Auto || j.Todo != it.ID || len(j.Plan) != 1 || j.Plan[0].Host != "wk1" {
 		t.Fatalf("job %+v", j)
 	}
-	s.rollout.tick(ctx)
+	s.ro.rollout.tick(ctx)
 	if len(f.starts) != 1 || f.starts[0] != "wk1" {
 		t.Fatalf("starts %v", f.starts)
 	}
 	f.finish("wk1", upgrade.RecOK, "v0.5.9")
-	s.rollout.tick(ctx)
-	s.rollout.tick(ctx)
-	if j, _ := s.rollout.Get(); j.State != roDone {
+	s.ro.rollout.tick(ctx)
+	s.ro.rollout.tick(ctx)
+	if j, _ := s.ro.rollout.Get(); j.State != roDone {
 		t.Fatalf("job %s %s", j.State, j.Note)
 	}
 	// Caught up: nothing more, and never a second job.
-	s.rollout.lastCatchUp = time.Time{}
-	if got := s.rollout.catchUpTick(ctx); got != "current" || autoStarts(s) != 1 {
+	s.ro.rollout.lastCatchUp = time.Time{}
+	if got := s.ro.rollout.catchUpTick(ctx); got != "current" || autoStarts(s) != 1 {
 		t.Fatalf("after = %q starts=%d", got, autoStarts(s))
 	}
 }
@@ -154,19 +154,19 @@ func TestCatchUpWithNoRolloutJobAfterMoreThanAWeek(t *testing.T) {
 // that came up on the old version, not in the plan at all, is too.
 func TestCatchUpOfTheJobHasNoWeekLimitWhileAutoIsOn(t *testing.T) {
 	s, f, _, _, _ := rolloutRouteRig(t, "a", "wk1")
-	s.rollout.catchUpAlways = s.autoRolloutOn
-	s.rollout.catchUpEvery = 0
+	s.ro.rollout.catchUpAlways = s.ro.autoRolloutOn
+	s.ro.rollout.catchUpEvery = 0
 	ctx := context.Background()
 	f.set("wk1", func(h *relHost) { h.Status, h.Stopped = "down", true })
-	if got := s.autoRolloutTick(ctx); !strings.HasPrefix(got, "started ") {
+	if got := s.ro.autoRolloutTick(ctx); !strings.HasPrefix(got, "started ") {
 		t.Fatalf("auto tick = %q", got)
 	}
-	s.rollout.tick(ctx)
+	s.ro.rollout.tick(ctx)
 	f.finish("a", upgrade.RecOK, "v0.5.9")
 	for range 3 {
-		s.rollout.tick(ctx)
+		s.ro.rollout.tick(ctx)
 	}
-	j, _ := s.rollout.Get()
+	j, _ := s.ro.rollout.Get()
 	if j.State != roDone || j.Plan[1].Phase != roSkipped || !j.Plan[1].CatchUp {
 		t.Fatalf("job %s %+v", j.State, j.Plan)
 	}
@@ -182,26 +182,26 @@ func TestCatchUpOfTheJobHasNoWeekLimitWhileAutoIsOn(t *testing.T) {
 	}
 	f.advance(rolloutCatchUpFor + 24*time.Hour)
 	f.set("wk1", func(h *relHost) { h.Status, h.Stopped = "ok", false })
-	s.rollout.tick(ctx) // the engine's own catch-up
-	if j, _ := s.rollout.Get(); j.State != roRunning || j.Plan[1].Phase != roPending {
+	s.ro.rollout.tick(ctx) // the engine's own catch-up
+	if j, _ := s.ro.rollout.Get(); j.State != roRunning || j.Plan[1].Phase != roPending {
 		t.Fatalf("not reopened after 8 days: %s %+v", j.State, j.Plan[1])
 	}
-	s.rollout.tick(ctx)
+	s.ro.rollout.tick(ctx)
 	f.finish("wk1", upgrade.RecOK, "v0.5.9")
 	for range 3 {
-		s.rollout.tick(ctx)
+		s.ro.rollout.tick(ctx)
 	}
-	if j, _ := s.rollout.Get(); j.State != roDone || j.Plan[1].Phase != roOK {
+	if j, _ := s.ro.rollout.Get(); j.State != roDone || j.Plan[1].Phase != roOK {
 		t.Fatalf("wk1 not caught up: %s %+v", j.State, j.Plan[1])
 	}
 	// A new worker, made on the old version.
 	f.hosts["wk"] = &relHost{Name: "wk", Status: "ok", Version: "v0.5.8", Enabled: true}
 	f.order = append(f.order, "wk")
-	s.rollout.lastCatchUp = time.Time{}
-	if got := s.rollout.catchUpTick(ctx); got != "caught up wk" {
+	s.ro.rollout.lastCatchUp = time.Time{}
+	if got := s.ro.rollout.catchUpTick(ctx); got != "caught up wk" {
 		t.Fatalf("new worker tick = %q", got)
 	}
-	s.rollout.tick(ctx)
+	s.ro.rollout.tick(ctx)
 	if f.starts[len(f.starts)-1] != "wk" {
 		t.Fatalf("starts %v", f.starts)
 	}

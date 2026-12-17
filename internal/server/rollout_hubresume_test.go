@@ -102,25 +102,25 @@ func TestAutoRolloutSupersedesAStoppedOlderRollout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	oj, err := s.rollout.Start(old.ID, "v0.5.8", relSHA, "jesse", plan)
+	oj, err := s.ro.rollout.Start(old.ID, "v0.5.8", relSHA, "jesse", plan)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.rollout.tick(ctx)
+	s.ro.rollout.tick(ctx)
 	f.finish("a", upgrade.RecFailed, "")
-	s.rollout.tick(ctx)
-	if j, _ := s.rollout.Get(); j.State != roStopped {
+	s.ro.rollout.tick(ctx)
+	if j, _ := s.ro.rollout.Get(); j.State != roStopped {
 		t.Fatalf("old job = %s", j.State)
 	}
 	oldItem := itemOf(t, s, old.ID)
-	s.rolloutFailed(oldItem, "a", "runx", "The upgrade", "", "smoke", "")
+	s.ro.rolloutFailed(asItem(oldItem), "a", "runx", "The upgrade", "", "smoke", "")
 
 	// The newer release is due: the stopped one is superseded, and it starts.
-	got := s.autoRolloutTick(ctx)
+	got := s.ro.autoRolloutTick(ctx)
 	if !strings.HasPrefix(got, "started r") {
 		t.Fatalf("tick = %q", got)
 	}
-	j, _ := s.rollout.Get()
+	j, _ := s.ro.rollout.Get()
 	if j.Todo != it.ID || j.Version != "v0.5.9" || j.State != roRunning {
 		t.Fatalf("job = %+v", j)
 	}
@@ -146,7 +146,7 @@ func TestAutoRolloutSupersedesAStoppedOlderRollout(t *testing.T) {
 
 	// A paused job, or a stopped one for the same version or newer, is
 	// left alone.
-	e := s.rollout
+	e := s.ro.rollout
 	if _, err := e.Supersede(j.ID, "v0.5.10", "comebye"); err == nil {
 		t.Fatal("a running job was superseded")
 	}

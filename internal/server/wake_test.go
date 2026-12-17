@@ -377,7 +377,7 @@ func TestRolloutWakeStartsAStoppedProvisionedWorkerOnce(t *testing.T) {
 	var h hostsResp
 	getJSON(t, s, "/api/provision/hosts?refresh=1", userHdr, &h)
 	wk.set(t, "start.out", "starting demo1\ndemo1 is up, comebye v1\n")
-	ops := serverRolloutOps{s}
+	ops := serverRolloutOps{s.ro}
 	v := ops.Wake(context.Background(), rolloutJobFor(), "demo1")
 	if v.Kind != wakeStarting {
 		t.Fatalf("wake = %+v", v)
@@ -405,7 +405,7 @@ func TestRolloutWakeRefusesWhatItMustNotStart(t *testing.T) {
 	s, prov, wk, _ := stoppedHub(t)
 	var h hostsResp
 	getJSON(t, s, "/api/provision/hosts?refresh=1", userHdr, &h)
-	ops := serverRolloutOps{s}
+	ops := serverRolloutOps{s.ro}
 	ctx := context.Background()
 	// not a provisioned worker: none, the old grace
 	if v := ops.Wake(ctx, rolloutJobFor(), "stray"); v.Kind != wakeNone {

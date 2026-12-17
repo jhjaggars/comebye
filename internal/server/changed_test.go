@@ -19,23 +19,24 @@ import (
 	"github.com/jhjaggars/comebye/internal/state"
 )
 
-// storeKinds is every Server field that keeps data on disk, with the
+// storeKinds is every Server field that keeps data on disk (and every field
+// of the release side, Server.ro, as "ro.name"), with the
 // "changed" kind its writes send (changed.go). A store the app never shows
 // says why instead, starting with "-". TestChangedEveryStoreHasAKind fails
 // for a new store missing here, so it is never silently left to a poll.
 var storeKinds = map[string]string{
-	"ledger":    state.ChangedLedger,
-	"roles":     state.ChangedLedger, // GET /api/ledger carries the roles
-	"events":    state.ChangedLedger, // the Status board\'s "the hub did" lane
-	"todos":     state.ChangedTodos,
-	"approvals": state.ChangedTodos, // a to-do shows its approval's state
-	"pages":     state.ChangedPages,
-	"pageCmts":  state.ChangedPages,
-	"parks":     state.ChangedParked,
-	"rollout":   state.ChangedReleases,
-	"usage":     state.ChangedUsage,
-	"pjobs":     state.ChangedJobPrefix + "*",
-	"hjobs":     state.ChangedJobPrefix + "*",
+	"ledger":     state.ChangedLedger,
+	"roles":      state.ChangedLedger, // GET /api/ledger carries the roles
+	"events":     state.ChangedLedger, // the Status board\'s "the hub did" lane
+	"todos":      state.ChangedTodos,
+	"approvals":  state.ChangedTodos, // a to-do shows its approval's state
+	"pages":      state.ChangedPages,
+	"pageCmts":   state.ChangedPages,
+	"parks":      state.ChangedParked,
+	"ro.rollout": state.ChangedReleases, // the release side (Server.ro)
+	"usage":      state.ChangedUsage,
+	"pjobs":      state.ChangedJobPrefix + "*",
+	"hjobs":      state.ChangedJobPrefix + "*",
 
 	"health":     "-a probe file that checks the state directory is writable",
 	"pq":         "-the prompt queue: read when an agent's detail opens, not on a screen that stays open",
@@ -80,10 +81,24 @@ func keepsData(ty reflect.Type) bool {
 }
 
 func TestChangedEveryStoreHasAKind(t *testing.T) {
+	type field struct {
+		Name string
+		Type reflect.Type
+	}
+	var fields []field
 	st := reflect.TypeOf(Server{})
-	seen := map[string]bool{}
 	for i := 0; i < st.NumField(); i++ {
 		f := st.Field(i)
+		fields = append(fields, field{f.Name, f.Type})
+		if f.Name == "ro" {
+			rt := f.Type.Elem()
+			for j := 0; j < rt.NumField(); j++ {
+				fields = append(fields, field{"ro." + rt.Field(j).Name, rt.Field(j).Type})
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for _, f := range fields {
 		if !keepsData(f.Type) {
 			continue
 		}
@@ -202,9 +217,9 @@ func TestChangedWritesEmitKind(t *testing.T) {
 		{"parks", state.ChangedParked, func() error {
 			return s.parkStore().Add(park.Record{ID: park.NewID(), Name: "w", Kind: "claude", Host: "kube", PaneID: "w5:p1", Worktree: "/wt/w", ParkedAt: time.Now()})
 		}},
-		{"rollout", state.ChangedReleases, func() error { return s.rollout.save(&Rollout{ID: "ro_1", Version: "v9.9.9"}) }},
+		{"ro.rollout", state.ChangedReleases, func() error { return s.ro.rollout.save(&Rollout{ID: "ro_1", Version: "v9.9.9"}) }},
 		{"deploy record", state.ChangedReleases, func() error {
-			s.writeDeployRecord(DeployRecord{Version: "v9.9.9", State: depRunning, Started: time.Now()})
+			s.ro.writeDeployRecord(DeployRecord{Version: "v9.9.9", State: depRunning, Started: time.Now()})
 			return nil
 		}},
 		{"usage", state.ChangedUsage, func() error {

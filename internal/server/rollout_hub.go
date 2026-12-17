@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/jhjaggars/comebye/internal/textclip"
 )
 
 // The hub wave: the last step of a rollout.
@@ -266,10 +268,10 @@ func (e *rolloutEngine) beginHub(ctx context.Context, j *Rollout, st *RolloutSte
 			// command (retryHub): it could not be reached, or had none. Any
 			// other refusal (a build that is not green, say) is the user's.
 			st.Reask = !refused || pf.code == "deploy_disabled"
-			e.fail(j, st, now, "could not start the deploy: "+oneLine(err.Error(), 300), "")
+			e.fail(j, st, now, "could not start the deploy: "+textclip.OneLine(err.Error(), 300), "")
 			return false
 		}
-		st.Detail = "could not start the deploy yet: " + oneLine(err.Error(), 160)
+		st.Detail = "could not start the deploy yet: " + textclip.OneLine(err.Error(), 160)
 		j.Note = st.Detail
 		return false
 	}
@@ -334,16 +336,16 @@ func (e *rolloutEngine) watchHub(ctx context.Context, j *Rollout, st *RolloutSte
 			}
 			why := "the deploy failed"
 			if rec.Headline != "" {
-				why += ": " + oneLine(rec.Headline, 240)
+				why += ": " + textclip.OneLine(rec.Headline, 240)
 			} else if rec.Error != "" {
-				why += ": " + oneLine(rec.Error, 240)
+				why += ": " + textclip.OneLine(rec.Error, 240)
 			}
 			e.fail(j, st, now, why, rec.Output)
 			return false
 		}
 		st.Detail = "the deploy is running"
 	} else if err != nil {
-		st.Detail = "cannot read the deploy record: " + oneLine(err.Error(), 120)
+		st.Detail = "cannot read the deploy record: " + textclip.OneLine(err.Error(), 120)
 	} else {
 		st.Detail = "waiting for the deploy record"
 	}

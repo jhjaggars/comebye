@@ -20,6 +20,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/release"
+	"github.com/jhjaggars/comebye/internal/textclip"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -155,19 +156,6 @@ func newRelState() *relState {
 	return &relState{checks: map[string]relCached{}, tagging: map[string]bool{}, deployAudited: map[string]bool{}, key: k}
 }
 
-func (s *Server) auditBy(e ledger.AuditEvent) {
-	e.At = time.Now().UTC()
-	if e.Host == "" {
-		e.Host = s.fleet.LocalName()
-	}
-	log.Printf("audit: %s by %s on %s (todo %s): ok=%v %s", e.Action, e.By, e.Host, e.Todo, e.OK, e.Detail)
-	if s.ledger != nil {
-		if err := s.ledger.AddAudit(e); err != nil {
-			log.Printf("audit: ledger: %v", err)
-		}
-	}
-}
-
 // ---- creating the item ----
 
 // ---- the view ----
@@ -215,7 +203,7 @@ const (
 )
 
 // cached runs fn unless a fresh answer for the key exists (or force).
-func (s *Server) relCheck(ctx context.Context, it Todo, maxAge time.Duration) (release.Check, error) {
+func (s *Service) relCheck(ctx context.Context, it Item, maxAge time.Duration) (release.Check, error) {
 	k := "check:" + it.ID
 	s.rel.cmu.Lock()
 	c, ok := s.rel.checks[k]
@@ -223,7 +211,7 @@ func (s *Server) relCheck(ctx context.Context, it Todo, maxAge time.Duration) (r
 	if ok && time.Since(c.at) < maxAge {
 		return c.check, nil
 	}
-	ck, err := s.cfg.Release.Tool.Check(ctx, it.Release.Version, it.Release.Commit)
+	ck, err := s.cfg().Release.Tool.Check(ctx, it.Release.Version, it.Release.Commit)
 	if err != nil {
 		return ck, err
 	}
@@ -233,7 +221,7 @@ func (s *Server) relCheck(ctx context.Context, it Todo, maxAge time.Duration) (r
 	return ck, nil
 }
 
-func (s *Server) relBuild(ctx context.Context, it Todo, maxAge time.Duration) (release.Build, error) {
+func (s *Service) relBuild(ctx context.Context, it Item, maxAge time.Duration) (release.Build, error) {
 	k := "build:" + it.ID
 	s.rel.cmu.Lock()
 	c, ok := s.rel.checks[k]
@@ -241,11 +229,11 @@ func (s *Server) relBuild(ctx context.Context, it Todo, maxAge time.Duration) (r
 	if ok && time.Since(c.at) < maxAge {
 		return c.build, nil
 	}
-	b, err := s.cfg.Release.Tool.Build(ctx, it.Release.Version)
+	b, err := s.cfg().Release.Tool.Build(ctx, it.Release.Version)
 	if err != nil {
 		return b, err
 	}
-	if s.cfg.Release.Simulated && it.Release.State == relTagged && b.State == "none" {
+	if s.cfg().Release.Simulated && it.Release.State == relTagged && b.State == "none" {
 		// The simulated tool forgets its tags when the server restarts; the item remembers.
 		b = release.Build{State: "success", URL: "https://example.invalid/release/" + it.Release.Version, At: time.Now().UTC()}
 	}
@@ -258,12 +246,12 @@ func (s *Server) relBuild(ctx context.Context, it Todo, maxAge time.Duration) (r
 // relHosts lists every host with its version and what the app's last
 // upgrade there did. A peer is asked (as the hub); one that cannot answer is
 // marked unknown, and one too old to know the route is not enabled.
-func (s *Server) relHosts(ctx context.Context) []relHost {
-	hosts := s.fleet.Hosts()
+func (s *Service) relHosts(ctx context.Context) []relHost {
+	hosts := s.fleet().Hosts()
 	out := make([]relHost, len(hosts))
 	var wg sync.WaitGroup
 	for i, h := range hosts {
-		out[i] = relHost{Name: h.Name, Local: h.Local, Status: h.Status, Version: h.Version, Since: h.Since, Hub: h.Local && s.fleet.IsHub()}
+		out[i] = relHost{Name: h.Name, Local: h.Local, Status: h.Status, Version: h.Version, Since: h.Since, Hub: h.Local && s.fleet().IsHub()}
 		wg.Add(1)
 		go func(i int, h string, local bool) {
 			defer wg.Done()
@@ -273,7 +261,7 @@ func (s *Server) relHosts(ctx context.Context) []relHost {
 			} else {
 				cctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 				defer cancel()
-				code, body, err := s.fleet.CallHost(cctx, h, "release-status", nil, nil)
+				code, body, err := s.fleet().CallHost(cctx, h, "release-status", nil, nil)
 				switch {
 				case err != nil:
 					out[i].Unknown = true
@@ -287,7 +275,7 @@ func (s *Server) relHosts(ctx context.Context) []relHost {
 			if st.Version != "" {
 				out[i].Version = st.Version
 			}
-			if out[i].WithHub && s.cfg.Release.Simulated {
+			if out[i].WithHub && s.cfg().Release.Simulated {
 				// A demo: the simulated deploy "rolls" the peers that go with
 				// the hub too, so they run what the hub's last deploy put out.
 				if v := s.simulatedVersion(nil); newerVersion(v, out[i].Version) {
@@ -305,29 +293,29 @@ func (s *Server) relHosts(ctx context.Context) []relHost {
 
 // tagRelease pushes the tag (holding relState.mu, released here) and records
 // the outcome on the item.
-func (s *Server) tagRelease(it Todo, by string) {
+func (s *Service) tagRelease(it Item, by string) {
 	defer s.rel.mu.Unlock()
 	defer s.setTagging(it.ID, false)
-	cfg := s.cfg.Release
+	cfg := s.cfg().Release
 	res, err := cfg.Tool.Tag(withRelCall(context.Background(), relCall{By: by, Todo: it.ID}), it.Release.Version, it.Release.Commit, cfg.DryRun)
 	done := time.Now().UTC()
 	ev := ledger.AuditEvent{By: by, Todo: it.ID, Host: s.releaseHost()}
 	switch {
 	case err != nil:
-		ev.Action, ev.Detail = "release.failed", it.Release.Version+": "+oneLine(err.Error(), 300)
+		ev.Action, ev.Detail = "release.failed", it.Release.Version+": "+textclip.OneLine(err.Error(), 300)
 	case res.DryRun:
 		ev.Action, ev.OK, ev.Detail = "release.dry_run", true, it.Release.Version+": nothing tagged"
 	default:
 		ev.Action, ev.OK, ev.Detail = "release.tagged", true, it.Release.Version+" at "+it.Release.Commit+" "+res.RunURL
 	}
 	s.auditBy(ev)
-	_, merr := s.todos.mutate(it.ID, func(t *Todo) error {
+	_, merr := s.todos().Mutate(it.ID, func(t *Item) error {
 		rel := *t.Release
 		switch {
 		case err != nil:
-			rel.State, rel.Error = relFailed, oneLine(err.Error(), 600)
+			rel.State, rel.Error = relFailed, textclip.OneLine(err.Error(), 600)
 		case res.DryRun:
-			rel.State, rel.Error, rel.DryRun = relPending, "", block(res.Output, 4000)
+			rel.State, rel.Error, rel.DryRun = relPending, "", textclip.Block(res.Output, 4000)
 		default:
 			rel.State, rel.Error, rel.TaggedAt, rel.RunURL = relTagged, "", &done, res.RunURL
 		}
@@ -369,14 +357,12 @@ type upgradeStatus struct {
 // busyReasons is what this process is doing that its restart would lose:
 // an agent sign-in in progress (in memory only), a tagging it is pushing,
 // or a deploy command it is running. Sorted, so a view does not flicker.
-func (s *Server) busyReasons() []string {
+func (s *Service) busyReasons() []string {
 	var out []string
-	if s.signin != nil {
-		names := s.signin.Running()
-		sort.Strings(names)
-		for _, n := range names {
-			out = append(out, n+" sign-in")
-		}
+	names := s.hub.SigninsRunning()
+	sort.Strings(names)
+	for _, n := range names {
+		out = append(out, n+" sign-in")
 	}
 	if s.rel != nil {
 		s.rel.cmu.Lock()
@@ -395,17 +381,17 @@ func (s *Server) busyReasons() []string {
 // processStarted is when this process started (upgradeStatus.Started).
 var processStarted = time.Now().UTC()
 
-func (s *Server) upgradeRecordPath() string {
-	if s.cfg.StateDir == "" {
+func (s *Service) upgradeRecordPath() string {
+	if s.cfg().StateDir == "" {
 		return ""
 	}
-	return filepath.Join(s.cfg.StateDir, "release", "upgrade.json")
+	return filepath.Join(s.cfg().StateDir, "release", "upgrade.json")
 }
 
-func (s *Server) upgradeStatus() upgradeStatus {
+func (s *Service) upgradeStatus() upgradeStatus {
 	started := processStarted
-	st := upgradeStatus{Enabled: s.cfg.Release.Upgrade, DryRun: s.cfg.Release.DryRun, Version: s.cfg.Version,
-		WithHub: s.cfg.HubOnly && s.cfg.NoLedger && !s.cfg.Release.Upgrade, Started: &started, Busy: s.busyReasons()}
+	st := upgradeStatus{Enabled: s.cfg().Release.Upgrade, DryRun: s.cfg().Release.DryRun, Version: s.cfg().Version,
+		WithHub: s.cfg().HubOnly && s.cfg().NoLedger && !s.cfg().Release.Upgrade, Started: &started, Busy: s.busyReasons()}
 	if p := s.upgradeRecordPath(); p != "" {
 		if rec, err := upgrade.ReadRecord(p); err == nil && rec.ID != "" {
 			if rec.State == upgrade.RecRunning && !rec.Live(time.Now()) {
@@ -414,7 +400,7 @@ func (s *Server) upgradeStatus() upgradeStatus {
 			st.Record = &rec
 		}
 	}
-	if s.cfg.Release.Simulated {
+	if s.cfg().Release.Simulated {
 		// A simulated host "runs" what it last "upgraded" to, so a demo and the
 		// browser tests can watch a rollout move the versions.
 		if v := s.simulatedVersion(st.Record); v != "" {
@@ -426,12 +412,12 @@ func (s *Server) upgradeStatus() upgradeStatus {
 
 // simulatedVersion is the version a -release-simulate host reports: the one
 // its last simulated upgrade or deploy ended on.
-func (s *Server) simulatedVersion(rec *upgrade.Record) string {
+func (s *Service) simulatedVersion(rec *upgrade.Record) string {
 	v := ""
 	if rec != nil && rec.State == upgrade.RecDryRun && rec.To != "" {
 		v = rec.To
 	}
-	if p := s.deployRecordPath(); p != "" && s.fleet != nil && s.fleet.IsHub() {
+	if p := s.deployRecordPath(); p != "" && s.fleet() != nil && s.fleet().IsHub() {
 		if data, err := os.ReadFile(p); err == nil {
 			var d DeployRecord
 			if json.Unmarshal(data, &d) == nil && d.State == depOK && d.Version != "" {
@@ -456,9 +442,9 @@ type upgradeBody struct {
 // startUpgrade validates and starts an upgrade of this host: the record is
 // written as running, then the runner starts the run. On refusal it returns
 // the status and {code, message}.
-func (s *Server) startUpgrade(by, version string, rollback bool) (upgrade.Record, int, [2]string) {
+func (s *Service) startUpgrade(by, version string, rollback bool) (upgrade.Record, int, [2]string) {
 	defer s.dropRelHosts()
-	cfg := s.cfg.Release
+	cfg := s.cfg().Release
 	if !cfg.Upgrade {
 		return upgrade.Record{}, http.StatusConflict, [2]string{"upgrade_disabled", "this host does not let the app upgrade it: start comebye with -release-upgrade"}
 	}
@@ -477,7 +463,7 @@ func (s *Server) startUpgrade(by, version string, rollback bool) (upgrade.Record
 	var idb [6]byte
 	_, _ = rand.Read(idb[:])
 	rec := upgrade.Record{ID: hex.EncodeToString(idb[:]), Version: version, Rollback: rollback, State: upgrade.RecRunning,
-		By: by, Started: time.Now().UTC(), From: s.cfg.Version}
+		By: by, Started: time.Now().UTC(), From: s.cfg().Version}
 	if err := upgrade.WriteRecord(path, rec); err != nil {
 		return rec, http.StatusInternalServerError, [2]string{"upgrade_error", err.Error()}
 	}
@@ -487,7 +473,7 @@ func (s *Server) startUpgrade(by, version string, rollback bool) (upgrade.Record
 	s.holdIdle("upgrade", upgrade.StaleAfter, "upgrade to "+version)
 	runner := cfg.Runner
 	if runner == nil {
-		runner = defaultUpgradeRunner(cfg.Bin, "http://"+s.cfg.Addr)
+		runner = defaultUpgradeRunner(cfg.Bin, "http://"+s.cfg().Addr)
 	}
 	if !cfg.DryRun { // a dry run installs nothing and asks for no permit
 		rec.Permit = s.upgradePermits.mint() // the run carries no login (deploygate.go)
@@ -506,17 +492,17 @@ func (s *Server) startUpgrade(by, version string, rollback bool) (upgrade.Record
 // settleUpgradeAudit records, once, how an upgrade the hub started ended
 // (the run outlives the server that started it, so the end is only seen
 // later, when the page asks).
-func (s *Server) settleUpgradeAudit(host string, rec *upgrade.Record) {
-	if s.ledger == nil || rec == nil || rec.ID == "" || rec.State == upgrade.RecRunning {
+func (s *Service) settleUpgradeAudit(host string, rec *upgrade.Record) {
+	if s.ledger() == nil || rec == nil || rec.ID == "" || rec.State == upgrade.RecRunning {
 		return
 	}
-	for _, e := range s.ledger.AuditLog("") {
+	for _, e := range s.ledger().AuditLog("") {
 		if e.Action == "upgrade.result" && e.Host == host && strings.Contains(e.Detail, "run "+rec.ID) {
 			return
 		}
 	}
 	s.auditBy(ledger.AuditEvent{By: rec.By, Action: "upgrade.result", Host: host, OK: rec.State == upgrade.RecOK || rec.State == upgrade.RecDryRun,
-		Detail: fmt.Sprintf("%s: %s -> %s %s run %s %s", rec.Version, rec.From, rec.To, rec.State, rec.ID, oneLine(rec.Error, 200))})
+		Detail: fmt.Sprintf("%s: %s -> %s %s run %s %s", rec.Version, rec.From, rec.To, rec.State, rec.ID, textclip.OneLine(rec.Error, 200))})
 	s.alarmUpgrade(host, *rec) // a failure files the release's to-do, a success closes it (rollout_alarm.go)
 }
 
@@ -550,7 +536,7 @@ func (s *systemdRunner) Start(ctx context.Context, rec upgrade.Record, path stri
 	full = append(append(full, "--", bin), args...)
 	out, err := exec.CommandContext(ctx, sr, full...).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("systemd-run: %w: %s", err, oneLine(string(out), 200))
+		return fmt.Errorf("systemd-run: %w: %s", err, textclip.OneLine(string(out), 200))
 	}
 	return nil
 }
@@ -570,7 +556,7 @@ func (SimulatedUpgrade) Start(_ context.Context, rec upgrade.Record, path string
 	return upgrade.WriteRecord(path, rec)
 }
 
-func (s *Server) setTagging(id string, on bool) {
+func (s *Service) setTagging(id string, on bool) {
 	s.rel.cmu.Lock()
 	defer s.rel.cmu.Unlock()
 	if on {
@@ -581,7 +567,7 @@ func (s *Server) setTagging(id string, on bool) {
 }
 
 // tagInFlight: a goroutine of this process is pushing the item's tag.
-func (s *Server) tagInFlight(id string) bool {
+func (s *Service) tagInFlight(id string) bool {
 	s.rel.cmu.Lock()
 	defer s.rel.cmu.Unlock()
 	return s.rel.tagging[id]
@@ -591,15 +577,15 @@ func (s *Server) tagInFlight(id string) bool {
 // restart (a deploy, a crash) is moved to failed, saying the tag may or may
 // not have been pushed. The user can then try again (the script refuses if
 // the tag is there) or drop it.
-func (s *Server) recoverTagging() {
-	if s.todos == nil {
+func (s *Service) recoverTagging() {
+	if s.todos() == nil {
 		return
 	}
-	for _, it := range s.todos.list("") {
+	for _, it := range s.todos().List("") {
 		if it.Release == nil || it.Release.State != relTagging {
 			continue
 		}
-		_, err := s.todos.mutate(it.ID, func(t *Todo) error {
+		_, err := s.todos().Mutate(it.ID, func(t *Item) error {
 			rel := *t.Release
 			rel.State, rel.Error = relFailed, "interrupted by a restart: check whether the tag "+rel.Version+" exists on origin before trying again"
 			t.Release = &rel
@@ -614,16 +600,16 @@ func (s *Server) recoverTagging() {
 }
 
 // releaseHost is the host that tags: the -release-host peer, else this one.
-func (s *Server) releaseHost() string {
-	if h := s.cfg.Release.Host; h != "" {
+func (s *Service) releaseHost() string {
+	if h := s.cfg().Release.Host; h != "" {
 		return h
 	}
-	return s.fleet.LocalName()
+	return s.fleet().LocalName()
 }
 
 // remoteDry: the -release-host peer last said it is in dry-run mode.
-func (s *Server) remoteDry() bool {
-	rt, ok := s.cfg.Release.Tool.(*remoteTool)
+func (s *Service) remoteDry() bool {
+	rt, ok := s.cfg().Release.Tool.(*remoteTool)
 	return ok && rt.dry.Load()
 }
 
@@ -634,14 +620,14 @@ func (s *Server) remoteDry() bool {
 // stays failed and no host can be upgraded from it. Only an item the user
 // approved is touched, never one with a push in flight, and the commit must
 // match the item's; the move is audited.
-func (s *Server) reconcileTagged(it Todo, ck release.Check) bool {
+func (s *Service) reconcileTagged(it Item, ck release.Check) bool {
 	rel := it.Release
 	if rel == nil || rel.State != relFailed || rel.ApprovedBy == "" || ck.TagOnOrigin == "" || ck.TagOnOrigin != rel.Commit || s.tagInFlight(it.ID) {
 		return false
 	}
 	now := time.Now().UTC()
 	moved := false
-	if _, err := s.todos.mutate(it.ID, func(t *Todo) error {
+	if _, err := s.todos().Mutate(it.ID, func(t *Item) error {
 		if t.Release == nil || t.Release.State != relFailed || t.Release.ApprovedBy == "" || !t.active() {
 			return nil
 		}
@@ -667,14 +653,14 @@ func (s *Server) reconcileTagged(it Todo, ck release.Check) bool {
 // host counts: the release is not done until it has upgraded. The hub closes
 // the item itself once none is left (sweepReleases); this is the refusal for a
 // person who tries sooner.
-func (s *Server) releasePending(ctx context.Context, it Todo) []string {
+func (s *Service) releasePending(ctx context.Context, it Item) []string {
 	return s.pendingLines(s.releaseBehind(ctx, it))
 }
 
 // releaseBehind is the marked hosts of a tagged release item that do not run
 // its version yet.
-func (s *Server) releaseBehind(ctx context.Context, it Todo) []relHost {
-	if it.Release == nil || it.Release.State != relTagged || s.fleet == nil {
+func (s *Service) releaseBehind(ctx context.Context, it Item) []relHost {
+	if it.Release == nil || it.Release.State != relTagged || s.fleet() == nil {
 		return nil
 	}
 	if _, ok := parseSemver(it.Release.Version); !ok {
@@ -695,9 +681,9 @@ func (s *Server) releaseBehind(ctx context.Context, it Todo) []relHost {
 
 // noteSkippedOffline records, on a release item closed as done with offline
 // hosts behind, which ones, and audits it.
-func (s *Server) noteSkippedOffline(it Todo, hosts, by string) Todo {
+func (s *Service) noteSkippedOffline(it Item, hosts, by string) Item {
 	note := "done with " + hosts + " offline, still on an older version"
-	if got, err := s.todos.mutate(it.ID, func(t *Todo) error {
+	if got, err := s.todos().Mutate(it.ID, func(t *Item) error {
 		if t.Release != nil {
 			rel := *t.Release
 			rel.RolloutNote = note
@@ -712,7 +698,7 @@ func (s *Server) noteSkippedOffline(it Todo, hosts, by string) Todo {
 }
 
 // pendingLines says, for each marked host that is not current, what holds it.
-func (s *Server) pendingLines(hosts []relHost) []string {
+func (s *Service) pendingLines(hosts []relHost) []string {
 	var out []string
 	for _, h := range hosts {
 		if h.Current {

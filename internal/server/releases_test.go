@@ -96,7 +96,7 @@ func tagOnServer(t *testing.T, s *Server, version, sha string) Todo {
 		t.Fatalf("approve %s = %d %s", version, code, body)
 	}
 	got := waitRel(t, s, it.ID, relTagged)
-	waitUntil(t, "tagging flag cleared", func() bool { return !s.tagInFlight(it.ID) })
+	waitUntil(t, "tagging flag cleared", func() bool { return !s.ro.tagInFlight(it.ID) })
 	return got
 }
 
@@ -122,9 +122,9 @@ func TestReleasesShowsAProposedReleaseAndNeedsYouWhenCIIsDone(t *testing.T) {
 	tool.mu.Lock()
 	tool.check = release.Check{OK: false, Problem: "CI running", CIStatus: "in_progress", CIURL: "https://ci/1"}
 	tool.mu.Unlock()
-	s.rel.cmu.Lock()
-	s.rel.checks = map[string]relCached{}
-	s.rel.cmu.Unlock()
+	s.ro.rel.cmu.Lock()
+	s.ro.rel.checks = map[string]relCached{}
+	s.ro.rel.cmu.Unlock()
 	v = getReleases(t, s)
 	if !v.Current || v.NeedsYou {
 		t.Fatalf("CI running = %+v", v)
@@ -133,9 +133,9 @@ func TestReleasesShowsAProposedReleaseAndNeedsYouWhenCIIsDone(t *testing.T) {
 	tool.mu.Lock()
 	tool.check = release.Check{OK: false, Problem: "CI finished with failure", CIStatus: "completed", CIConclusion: "failure"}
 	tool.mu.Unlock()
-	s.rel.cmu.Lock()
-	s.rel.checks = map[string]relCached{}
-	s.rel.cmu.Unlock()
+	s.ro.rel.cmu.Lock()
+	s.ro.rel.checks = map[string]relCached{}
+	s.ro.rel.cmu.Unlock()
 	v = getReleases(t, s)
 	if !v.NeedsYou || !strings.Contains(v.NeedsText, "blocked") {
 		t.Fatalf("CI red = %+v", v)
@@ -270,7 +270,7 @@ func TestReleasesAutoCloseWhenTheFleetMatches(t *testing.T) {
 	}
 	// A day later the tab is back to nothing pending, and the release is history.
 	got, _ = s.todos.get(it.ID)
-	if _, ok := s.pickCurrent(s.releaseItems(), v.Hosts, got.UpdatedAt.Add(releaseDoneShown+time.Minute)); ok {
+	if _, ok := s.ro.pickCurrent(s.ro.releaseItems(), v.Hosts, got.UpdatedAt.Add(releaseDoneShown+time.Minute)); ok {
 		t.Fatal("a finished release is still the current one after a day")
 	}
 }
@@ -278,7 +278,7 @@ func TestReleasesAutoCloseWhenTheFleetMatches(t *testing.T) {
 func TestReleasesAutoCloseSweepWithoutAPageOpen(t *testing.T) {
 	s, _ := relHubWithPeer(t, "v0.5.9", "v0.5.9", false)
 	it := tagOnServer(t, s, "v0.5.9", relSHA)
-	s.sweepReleases(context.Background())
+	s.ro.sweepReleases(context.Background())
 	if got, _ := s.todos.get(it.ID); got.State != TodoDone {
 		t.Fatalf("state = %s", got.State)
 	}
@@ -406,7 +406,7 @@ func TestReleaseDismissIsOutOfTheSweepAndOnlyForTagged(t *testing.T) {
 	// A dismissed release the fleet runs is not closed or reported by the sweep (its item is already closed).
 	it := tagOnServer(t, s, "v0.5.9", relSHA)
 	do(s, "POST", "/api/release/"+it.ID+"/dismiss", withCSRF(tok), `{"version":"v0.5.9","commit":"`+relSHA+`"}`)
-	s.sweepReleases(context.Background())
+	s.ro.sweepReleases(context.Background())
 	for _, a := range actions(s) {
 		if a == "release.complete" {
 			t.Fatal("the sweep completed a dismissed release")

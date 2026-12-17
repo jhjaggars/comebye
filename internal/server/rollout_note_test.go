@@ -172,27 +172,27 @@ func TestTellRolloutPushesTheItemsLine(t *testing.T) {
 		stopped                bool
 	}
 	var got []sent
-	s.rolloutPush = func(todo, run, title, body string, stopped bool) {
+	s.ro.rolloutPush = func(todo, run, title, body string, stopped bool) {
 		got = append(got, sent{todo, run, title, body, stopped})
 	}
-	s.rollout.onEnd = s.tellRollout
-	s.rollout.soak = 0
+	s.ro.rollout.onEnd = s.ro.tellRollout
+	s.ro.rollout.soak = 0
 	f.set("b", func(h *relHost) { h.Status = "down" })
 	plan, err := planRollout(f.Hosts(context.Background(), "v0.5.9"), nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	j, err := s.rollout.Start(it.ID, "v0.5.9", relSHA, "jesse", plan)
+	j, err := s.ro.rollout.Start(it.ID, "v0.5.9", relSHA, "jesse", plan)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	s.rollout.tick(ctx)
+	s.ro.rollout.tick(ctx)
 	f.finish("a", upgrade.RecOK, "v0.5.9")
-	s.rollout.tick(ctx)
-	f.advance(s.rollout.offlineGrace)
-	s.rollout.tick(ctx)
-	s.rollout.tick(ctx)
+	s.ro.rollout.tick(ctx)
+	f.advance(s.ro.rollout.offlineGrace)
+	s.ro.rollout.tick(ctx)
+	s.ro.rollout.tick(ctx)
 	want := "v0.5.9 is on every host (1 behind until they're back: b)"
 	if len(got) != 1 || got[0] != (sent{it.ID, j.ID, "v0.5.9 rolled out", want, false}) {
 		t.Fatalf("pushes %+v", got)
@@ -211,7 +211,7 @@ func TestTellRolloutPushesTheItemsLine(t *testing.T) {
 	}
 	// A todo for a stop already exists (the alarm); the note adds none.
 	before := len(s.todos.list("all"))
-	s.tellRollout(Rollout{ID: "r1", Todo: it.ID, Version: "v0.5.9", State: roStopped,
+	s.ro.tellRollout(Rollout{ID: "r1", Todo: it.ID, Version: "v0.5.9", State: roStopped,
 		Stop: &RolloutStop{Host: "a", Reason: "comebye restarted on a during the soak: a crash loop"}, Plan: []RolloutStep{{Host: "a", Phase: roFailed}}})
 	if len(got) != 2 || !got[1].stopped || got[1].title != "v0.5.9 rollout stopped" || got[1].body != "v0.5.9 stopped at a: comebye restarted on a during the soak: a crash loop" {
 		t.Fatalf("stop push %+v", got[len(got)-1])

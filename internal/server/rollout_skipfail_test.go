@@ -16,9 +16,9 @@ import (
 func skipFailRig(t *testing.T, names ...string) (*Server, *fakeFleet, Todo) {
 	t.Helper()
 	s, f, _, it, _ := rolloutRouteRig(t, names...)
-	s.rollout.onSkipFail = s.alarmSkipFail
-	s.rollout.onSoakFail = s.alarmSoak
-	s.rollout.soak = 0
+	s.ro.rollout.onSkipFail = s.ro.alarmSkipFail
+	s.ro.rollout.onSoakFail = s.ro.alarmSoak
+	s.ro.rollout.soak = 0
 	plan, err := planRollout(f.Hosts(context.Background(), "v0.5.9"), nil, "a")
 	if err != nil {
 		t.Fatal(err)
@@ -26,14 +26,14 @@ func skipFailRig(t *testing.T, names ...string) (*Server, *fakeFleet, Todo) {
 	if plan[0].Wave != waveCanary {
 		t.Fatalf("plan = %+v", plan)
 	}
-	if _, err := s.rollout.Start(it.ID, "v0.5.9", relSHA, "jesse", plan); err != nil {
+	if _, err := s.ro.rollout.Start(it.ID, "v0.5.9", relSHA, "jesse", plan); err != nil {
 		t.Fatal(err)
 	}
 	return s, f, it
 }
 
 func roPhases(s *Server) string {
-	j, _ := s.rollout.Get()
+	j, _ := s.ro.rollout.Get()
 	var p []string
 	for _, st := range j.Plan {
 		p = append(p, st.Host+"="+st.Phase)
@@ -54,7 +54,7 @@ func rolloutAlarms(s *Server) []Todo {
 func TestRolloutSkipsAPeerThatFailsAfterTheCanaryAndGoesOn(t *testing.T) {
 	s, f, it := skipFailRig(t, "a", "b", "c", "d")
 	ctx := context.Background()
-	tick := func() { s.rollout.tick(ctx) }
+	tick := func() { s.ro.rollout.tick(ctx) }
 	want := func(w string) {
 		t.Helper()
 		if got := roPhases(s); got != w {
@@ -71,7 +71,7 @@ func TestRolloutSkipsAPeerThatFailsAfterTheCanaryAndGoesOn(t *testing.T) {
 	// page or the sweep reads it), and files nothing of its own.
 	f.finish("b", upgrade.RecRolledBack, "")
 	bRec := *f.hosts["b"].Record
-	s.alarmUpgrade("b", bRec)
+	s.ro.alarmUpgrade("b", bRec)
 	if a := rolloutAlarms(s); len(a) != 0 {
 		t.Fatalf("a per-host alarm was filed: %+v", a)
 	}
@@ -81,12 +81,12 @@ func TestRolloutSkipsAPeerThatFailsAfterTheCanaryAndGoesOn(t *testing.T) {
 	want("running a=ok b=skipped c=upgrading d=pending")
 
 	// c fails at the start: a refusal the host gave.
-	j, _ := s.rollout.Get()
+	j, _ := s.ro.rollout.Get()
 	if st := j.Plan[1]; !st.Failed || st.CatchUp || !strings.Contains(st.Detail, "failed: rolled_back") || st.Output != "smoke output" {
 		t.Fatalf("b = %+v", st)
 	}
 	f.finish("c", upgrade.RecFailed, "")
-	s.alarmUpgrade("c", *f.hosts["c"].Record)
+	s.ro.alarmUpgrade("c", *f.hosts["c"].Record)
 	tick()
 	want("running a=ok b=skipped c=skipped d=pending")
 	tick()
@@ -106,9 +106,9 @@ func TestRolloutSkipsAPeerThatFailsAfterTheCanaryAndGoesOn(t *testing.T) {
 		t.Fatalf("context = %q", c)
 	}
 	// Settling the same records again, or the job's hook again, files nothing more.
-	s.alarmUpgrade("b", bRec)
-	j, _ = s.rollout.Get()
-	s.alarmSkipFail(j)
+	s.ro.alarmUpgrade("b", bRec)
+	j, _ = s.ro.rollout.Get()
+	s.ro.alarmSkipFail(j)
 	if n := len(rolloutAlarms(s)); n != 1 {
 		t.Fatalf("alarms = %d", n)
 	}
@@ -129,7 +129,7 @@ func TestRolloutSkipsAPeerThatFailsAfterTheCanaryAndGoesOn(t *testing.T) {
 
 	// A failed host is not caught up by this release: it would loop.
 	f.advance(10 * time.Minute)
-	if got := s.rollout.catchUpTick(ctx); got != "current" {
+	if got := s.ro.rollout.catchUpTick(ctx); got != "current" {
 		t.Fatalf("caught up %v", got)
 	}
 	tick()
@@ -142,14 +142,14 @@ func TestRolloutSkipsAPeerThatFailsAfterTheCanaryAndGoesOn(t *testing.T) {
 func TestRolloutCanaryFailureStillStops(t *testing.T) {
 	s, f, _ := skipFailRig(t, "a", "b", "c")
 	ctx := context.Background()
-	s.rollout.tick(ctx)
+	s.ro.rollout.tick(ctx)
 	f.finish("a", upgrade.RecRolledBack, "")
-	s.rollout.tick(ctx)
+	s.ro.rollout.tick(ctx)
 	if got := roPhases(s); got != "stopped a=failed b=pending c=pending" {
 		t.Fatalf("got %s", got)
 	}
 	// Its own per-host alarm is filed, as before.
-	s.alarmUpgrade("a", *f.hosts["a"].Record)
+	s.ro.alarmUpgrade("a", *f.hosts["a"].Record)
 	al := rolloutAlarms(s)
 	if len(al) != 1 || !strings.Contains(al[0].Question, "upgrade of a failed") {
 		t.Fatalf("alarms = %+v", al)
@@ -164,12 +164,12 @@ func TestRolloutFailureStopsWhenTheCanaryWasSkipped(t *testing.T) {
 	s, f, _ := skipFailRig(t, "a", "b", "c")
 	ctx := context.Background()
 	f.set("a", func(h *relHost) { h.Status = "down" })
-	s.rollout.tick(ctx)
+	s.ro.rollout.tick(ctx)
 	f.advance(3 * time.Minute)
-	s.rollout.tick(ctx)
-	s.rollout.tick(ctx)
+	s.ro.rollout.tick(ctx)
+	s.ro.rollout.tick(ctx)
 	f.finish("b", upgrade.RecRolledBack, "")
-	s.rollout.tick(ctx)
+	s.ro.rollout.tick(ctx)
 	if got := roPhases(s); got != "stopped a=skipped b=failed c=pending" {
 		t.Fatalf("got %s", got)
 	}
@@ -221,17 +221,17 @@ func TestNewerRolloutClosesOlderUnstartedReleaseItems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.rollout.Start(stopped.ID, "v0.5.7", relSHA, "jesse", plan); err != nil {
+	if _, err := s.ro.rollout.Start(stopped.ID, "v0.5.7", relSHA, "jesse", plan); err != nil {
 		t.Fatal(err)
 	}
-	s.rollout.tick(ctx)
+	s.ro.rollout.tick(ctx)
 	f.finish("a", upgrade.RecFailed, "")
-	s.rollout.tick(ctx)
-	if j, _ := s.rollout.Get(); j.State != roStopped {
+	s.ro.rollout.tick(ctx)
+	if j, _ := s.ro.rollout.Get(); j.State != roStopped {
 		t.Fatalf("old job = %s", j.State)
 	}
 
-	if got := s.autoRolloutTick(ctx); !strings.HasPrefix(got, "started r") {
+	if got := s.ro.autoRolloutTick(ctx); !strings.HasPrefix(got, "started r") {
 		t.Fatalf("tick = %q", got)
 	}
 	o := itemOf(t, s, never.ID)

@@ -17,6 +17,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/release"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/textclip"
 )
 
 // Deploying a release: a second, separate click.
@@ -83,8 +84,8 @@ type deployReq struct {
 }
 
 // deployEnabled: this host has a deploy command (or is a -release-simulate demo).
-func (s *Server) deployEnabled() bool {
-	return len(s.cfg.Release.DeployCmd) > 0 || s.cfg.Release.Simulated
+func (s *Service) deployEnabled() bool {
+	return len(s.cfg().Release.DeployCmd) > 0 || s.cfg().Release.Simulated
 }
 
 // simDeployDelay is how long a simulated deploy "runs"; a simulated deploy of
@@ -95,14 +96,14 @@ const simDeployDelay = 2 * time.Second
 // simDeployDelayTest is the same in -test-mode: the app polls every 300 ms there, so it sees "running" first.
 const simDeployDelayTest = 800 * time.Millisecond
 
-func (s *Server) deployRecordPath() string {
-	if s.cfg.StateDir == "" {
+func (s *Service) deployRecordPath() string {
+	if s.cfg().StateDir == "" {
 		return ""
 	}
-	return filepath.Join(s.cfg.StateDir, "release", "deploy.json")
+	return filepath.Join(s.cfg().StateDir, "release", "deploy.json")
 }
 
-func (s *Server) writeDeployRecord(rec DeployRecord) {
+func (s *Service) writeDeployRecord(rec DeployRecord) {
 	p := s.deployRecordPath()
 	if p == "" {
 		return
@@ -123,8 +124,8 @@ func (s *Server) writeDeployRecord(rec DeployRecord) {
 }
 
 // deployStatusLocal is this host's own deploy command and its last run.
-func (s *Server) deployStatusLocal() deployStatus {
-	cfg := s.cfg.Release
+func (s *Service) deployStatusLocal() deployStatus {
+	cfg := s.cfg().Release
 	st := deployStatus{Enabled: s.deployEnabled(), DryRun: cfg.DryRun, Label: cfg.DeployLabel}
 	if !st.Enabled {
 		return st
@@ -177,9 +178,9 @@ func (t *tailBuffer) String() string {
 
 // startDeployLocal starts the deploy command for version in the background.
 // It returns the record, or an HTTP status and {code, message}.
-func (s *Server) startDeployLocal(by, todo, version string) (DeployRecord, int, [2]string) {
+func (s *Service) startDeployLocal(by, todo, version string) (DeployRecord, int, [2]string) {
 	defer s.dropRelHosts()
-	cfg := s.cfg.Release
+	cfg := s.cfg().Release
 	if !s.deployEnabled() {
 		return DeployRecord{}, http.StatusConflict, [2]string{"deploy_disabled", "this host has no deploy command: start comebye with -release-deploy-cmd"}
 	}
@@ -193,7 +194,7 @@ func (s *Server) startDeployLocal(by, todo, version string) (DeployRecord, int, 
 	if cfg.Simulated {
 		argv = []string{"simulated-bump.sh", version}
 	}
-	rec := DeployRecord{Version: version, State: depRunning, By: oneLine(by, 120), Todo: oneLine(todo, 40), Started: time.Now().UTC()}
+	rec := DeployRecord{Version: version, State: depRunning, By: textclip.OneLine(by, 120), Todo: textclip.OneLine(todo, 40), Started: time.Now().UTC()}
 	if cfg.DryRun {
 		now := time.Now().UTC()
 		rec.State, rec.Finished = depDryRun, &now
@@ -215,10 +216,10 @@ func (s *Server) startDeployLocal(by, todo, version string) (DeployRecord, int, 
 
 // simulateDeploy is -release-simulate's deploy: it runs nothing, takes
 // simDeployDelay, and fails for a patch number of 13.
-func (s *Server) simulateDeploy(rec DeployRecord) {
+func (s *Service) simulateDeploy(rec DeployRecord) {
 	defer s.rel.deploying.Store(false)
 	d := simDeployDelay
-	if s.cfg.TestMode {
+	if s.cfg().TestMode {
 		d = simDeployDelayTest
 	}
 	time.Sleep(d)
@@ -235,7 +236,7 @@ func (s *Server) simulateDeploy(rec DeployRecord) {
 	s.writeDeployRecord(rec)
 }
 
-func (s *Server) runDeploy(rec DeployRecord, argv []string) {
+func (s *Service) runDeploy(rec DeployRecord, argv []string) {
 	defer s.rel.deploying.Store(false)
 	ctx, cancel := context.WithTimeout(context.Background(), deployTimeout)
 	defer cancel()
@@ -255,7 +256,7 @@ func (s *Server) runDeploy(rec DeployRecord, argv []string) {
 	case ctx.Err() != nil:
 		rec.State, rec.Error = depFailed, fmt.Sprintf("timed out after %s", deployTimeout)
 	default:
-		rec.State, rec.Error = depFailed, oneLine(err.Error(), 300)
+		rec.State, rec.Error = depFailed, textclip.OneLine(err.Error(), 300)
 	}
 	cleanDeployRecord(&rec)
 	s.writeDeployRecord(rec)
@@ -268,12 +269,12 @@ func (s *Server) runDeploy(rec DeployRecord, argv []string) {
 
 // deployStatusFor is the deploy status the page shows: this host's, or the
 // release host's.
-func (s *Server) deployStatusFor(ctx context.Context) (deployStatus, error) {
-	host := s.cfg.Release.Host
+func (s *Service) deployStatusFor(ctx context.Context) (deployStatus, error) {
+	host := s.cfg().Release.Host
 	if host == "" {
 		return s.deployStatusLocal(), nil
 	}
-	code, body, err := s.fleet.CallHost(ctx, host, "release-deploy-status", nil, nil)
+	code, body, err := s.fleet().CallHost(ctx, host, "release-deploy-status", nil, nil)
 	if err != nil {
 		return deployStatus{}, err
 	}
@@ -286,16 +287,16 @@ func (s *Server) deployStatusFor(ctx context.Context) (deployStatus, error) {
 		// rollout's hub wave must not be skipped on it (hubDeploys).
 		var e struct{ Code, Message string }
 		_ = json.Unmarshal(body, &e)
-		return deployStatus{}, fmt.Errorf("%s answered %d to the deploy status: %s", host, code, oneLine(e.Code+" "+e.Message, 160))
+		return deployStatus{}, fmt.Errorf("%s answered %d to the deploy status: %s", host, code, textclip.OneLine(e.Code+" "+e.Message, 160))
 	case json.Unmarshal(body, &st) != nil:
 		return deployStatus{}, fmt.Errorf("%s sent a deploy status that is not one", host)
 	}
 	// a peer's text is shown, never trusted: bound it
-	st.Label, st.Command = oneLine(st.Label, 40), oneLine(st.Command, 80)
+	st.Label, st.Command = textclip.OneLine(st.Label, 40), textclip.OneLine(st.Command, 80)
 	if st.Record != nil {
 		st.Record.Headline = "" // derive it here: a peer's is not trusted
 		cleanDeployRecord(st.Record)
-		st.Record.By, st.Record.Todo = oneLine(st.Record.By, 160), oneLine(st.Record.Todo, 40)
+		st.Record.By, st.Record.Todo = textclip.OneLine(st.Record.By, 160), textclip.OneLine(st.Record.Todo, 40)
 		switch st.Record.State {
 		case depRunning, depOK, depFailed, depDryRun:
 		default:
@@ -307,9 +308,9 @@ func (s *Server) deployStatusFor(ctx context.Context) (deployStatus, error) {
 
 // settleDeployAudit records, once, how a deploy ended (the run outlives the
 // hub that asked for it, so the end is only seen when the page asks).
-func (s *Server) settleDeployAudit(st deployStatus) {
+func (s *Service) settleDeployAudit(st deployStatus) {
 	rec := st.Record
-	if s.ledger == nil || rec == nil || rec.State == depRunning || rec.Todo == "" {
+	if s.ledger() == nil || rec == nil || rec.State == depRunning || rec.Todo == "" {
 		return
 	}
 	key := rec.Version + "@" + rec.Started.UTC().Format(time.RFC3339Nano)
@@ -324,6 +325,6 @@ func (s *Server) settleDeployAudit(st deployStatus) {
 	if rec.Error != "" {
 		detail += ": " + rec.Error
 	}
-	s.auditBy(ledger.AuditEvent{By: "comebye", Todo: rec.Todo, Host: s.releaseHost(), Action: "deploy.result", OK: rec.State == depOK || rec.State == depDryRun, Detail: oneLine(detail, 400)})
+	s.auditBy(ledger.AuditEvent{By: "comebye", Todo: rec.Todo, Host: s.releaseHost(), Action: "deploy.result", OK: rec.State == depOK || rec.State == depDryRun, Detail: textclip.OneLine(detail, 400)})
 	s.alarmDeploy(*rec, st.Command) // a failure files the release's to-do, a success closes it (rollout_alarm.go)
 }

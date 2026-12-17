@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -12,12 +11,13 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/textclip"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
 // serverRolloutOps is the engine's real world: this server's fleet and the
 // same start paths the per-host Upgrade button uses.
-type serverRolloutOps struct{ s *Server }
+type serverRolloutOps struct{ s *Service }
 
 func (o serverRolloutOps) Hosts(ctx context.Context, version string) []relHost {
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -32,11 +32,11 @@ func (o serverRolloutOps) Hosts(ctx context.Context, version string) []relHost {
 // the peer is asked to. A refusal comes back as a *peerFault.
 func (o serverRolloutOps) StartUpgrade(ctx context.Context, job Rollout, host string) (upgrade.Record, error) {
 	s := o.s
-	it, ok := s.todos.get(job.Todo)
+	it, ok := s.todos().Get(job.Todo)
 	if !ok || it.Release == nil || it.Release.State != relTagged || it.Release.Version != job.Version {
 		return upgrade.Record{}, &peerFault{host: host, code: "not_released", msg: "the release item is gone or is not this version"}
 	}
-	if s.cfg.Release.Tool == nil {
+	if s.cfg().Release.Tool == nil {
 		return upgrade.Record{}, &peerFault{host: host, code: "release_disabled", msg: "this hub cannot check the release build"}
 	}
 	if bd, err := s.relBuild(ctx, it, relBuildTTL); err != nil {
@@ -45,7 +45,7 @@ func (o serverRolloutOps) StartUpgrade(ctx context.Context, job Rollout, host st
 		s.auditBy(ledger.AuditEvent{By: "comebye", Action: "upgrade.refused", Todo: it.ID, Host: host, Detail: job.Version + ": the release build is " + bd.State})
 		return upgrade.Record{}, &peerFault{host: host, code: "build_not_green", msg: "the release build is " + bd.State}
 	}
-	if host == s.fleet.LocalName() {
+	if host == s.fleet().LocalName() {
 		rec, code, msg := s.startUpgrade(job.By, job.Version, false)
 		s.auditBy(ledger.AuditEvent{By: job.By, Action: "upgrade.request", Todo: it.ID, Host: host, OK: code == http.StatusAccepted, Detail: fmt.Sprintf("%s rollback=false rollout=%s -> %d", job.Version, job.ID, code)})
 		if code != http.StatusAccepted {
@@ -54,10 +54,10 @@ func (o serverRolloutOps) StartUpgrade(ctx context.Context, job Rollout, host st
 		return rec, nil
 	}
 	inner, _ := json.Marshal(upgradeBody{Version: job.Version})
-	code, body, err := s.fleet.CallHost(ctx, host, "release-upgrade", url.Values{}, inner)
+	code, body, err := s.fleet().CallHost(ctx, host, "release-upgrade", url.Values{}, inner)
 	s.dropRelHosts()
 	if err != nil {
-		s.auditBy(ledger.AuditEvent{By: job.By, Action: "upgrade.request", Todo: it.ID, Host: host, Detail: job.Version + ": " + oneLine(err.Error(), 200)})
+		s.auditBy(ledger.AuditEvent{By: job.By, Action: "upgrade.request", Todo: it.ID, Host: host, Detail: job.Version + ": " + textclip.OneLine(err.Error(), 200)})
 		return upgrade.Record{}, err
 	}
 	s.auditBy(ledger.AuditEvent{By: job.By, Action: "upgrade.request", Todo: it.ID, Host: host, OK: code == http.StatusAccepted, Detail: fmt.Sprintf("%s rollback=false rollout=%s -> %d", job.Version, job.ID, code)})
@@ -67,7 +67,7 @@ func (o serverRolloutOps) StartUpgrade(ctx context.Context, job Rollout, host st
 		if e.Message == "" {
 			e.Message = fmt.Sprintf("answered %d", code)
 		}
-		return upgrade.Record{}, &peerFault{host: host, code: e.Code, msg: oneLine(e.Message, 300)}
+		return upgrade.Record{}, &peerFault{host: host, code: e.Code, msg: textclip.OneLine(e.Message, 300)}
 	}
 	var resp struct {
 		Record upgrade.Record `json:"record"`
@@ -89,10 +89,10 @@ func rolloutNoteOf(j Rollout) string {
 			for _, st := range j.Plan {
 				if st.Host == j.Stop.Host && isHubStep(st) {
 					// Roll out again leaves the hub wave out: the rollout's Retry, or the hub's Bump hub, retries it.
-					return fmt.Sprintf("%s stopped at the hub (%s): %s: Retry the rollout, or bump the hub from its row in Peers", j.Version, j.Stop.Host, oneLine(j.Stop.Reason, 160))
+					return fmt.Sprintf("%s stopped at the hub (%s): %s: Retry the rollout, or bump the hub from its row in Peers", j.Version, j.Stop.Host, textclip.OneLine(j.Stop.Reason, 160))
 				}
 			}
-			return fmt.Sprintf("%s stopped at %s: %s", j.Version, j.Stop.Host, oneLine(j.Stop.Reason, 160))
+			return fmt.Sprintf("%s stopped at %s: %s", j.Version, j.Stop.Host, textclip.OneLine(j.Stop.Reason, 160))
 		}
 		return j.Version + " stopped"
 	case roDone:
@@ -134,12 +134,12 @@ func skippedWhy(j Rollout) string {
 
 // noteRollout keeps the release item's note in step with the job: the item
 // is what the user's to-do list and the Peers badge show.
-func (s *Server) noteRollout(j Rollout) {
-	if s.todos == nil || j.Todo == "" {
+func (s *Service) noteRollout(j Rollout) {
+	if s.todos() == nil || j.Todo == "" {
 		return
 	}
 	note := rolloutNoteOf(j)
-	_, err := s.todos.mutate(j.Todo, func(t *Todo) error {
+	_, err := s.todos().Mutate(j.Todo, func(t *Item) error {
 		if t.Release == nil || t.Release.RolloutNote == note {
 			return errNoChange
 		}
@@ -153,13 +153,11 @@ func (s *Server) noteRollout(j Rollout) {
 	}
 }
 
-var errNoChange = errors.New("no change")
-
 // tellRollout is the rollout's one note to the user (the engine's onEnd: the
 // first time the job finished or stopped): a push notification, when the
 // app has them, with the line the release item now shows. A stop has filed
 // its To do already (the alarm); this adds no other.
-func (s *Server) tellRollout(j Rollout) {
+func (s *Service) tellRollout(j Rollout) {
 	body := rolloutNoteOf(j)
 	if body == "" {
 		return
@@ -200,8 +198,8 @@ func (o serverRolloutOps) DeployStatus(ctx context.Context) (deployStatus, error
 // the run.
 func (o serverRolloutOps) StartDeploy(ctx context.Context, job Rollout) (string, error) {
 	s := o.s
-	cfg := s.cfg.Release
-	it, ok := s.todos.get(job.Todo)
+	cfg := s.cfg().Release
+	it, ok := s.todos().Get(job.Todo)
 	if !ok || it.Release == nil || it.Release.State != relTagged || it.Release.Version != job.Version {
 		return "", &peerFault{host: s.releaseHost(), code: "not_released", msg: "the release item is gone or is not this version"}
 	}
@@ -223,10 +221,10 @@ func (o serverRolloutOps) StartDeploy(ctx context.Context, job Rollout) (string,
 		return rec.Started.UTC().Format(time.RFC3339Nano), nil
 	}
 	inner, _ := json.Marshal(deployReq{Version: job.Version, Todo: it.ID, By: job.By})
-	code, body, err := s.fleet.CallHost(ctx, cfg.Host, "release-deploy", url.Values{}, inner)
+	code, body, err := s.fleet().CallHost(ctx, cfg.Host, "release-deploy", url.Values{}, inner)
 	s.dropRelHosts()
 	if err != nil {
-		s.auditBy(ledger.AuditEvent{By: job.By, Action: "deploy.request", Todo: it.ID, Host: cfg.Host, Detail: job.Version + ": " + oneLine(err.Error(), 200)})
+		s.auditBy(ledger.AuditEvent{By: job.By, Action: "deploy.request", Todo: it.ID, Host: cfg.Host, Detail: job.Version + ": " + textclip.OneLine(err.Error(), 200)})
 		return "", err
 	}
 	s.auditBy(ledger.AuditEvent{By: job.By, Action: "deploy.request", Todo: it.ID, Host: cfg.Host, OK: code == http.StatusAccepted, Detail: fmt.Sprintf("%s rollout=%s -> %d", job.Version, job.ID, code)})
@@ -236,7 +234,7 @@ func (o serverRolloutOps) StartDeploy(ctx context.Context, job Rollout) (string,
 		if e.Message == "" {
 			e.Message = fmt.Sprintf("answered %d", code)
 		}
-		return "", &peerFault{host: cfg.Host, code: e.Code, msg: oneLine(e.Message, 300)}
+		return "", &peerFault{host: cfg.Host, code: e.Code, msg: textclip.OneLine(e.Message, 300)}
 	}
 	var resp struct {
 		Record DeployRecord `json:"record"`
@@ -261,12 +259,32 @@ func (o serverRolloutOps) Wake(ctx context.Context, job Rollout, host string) wa
 
 // WakeStatus is the wake book's word on a host.
 func (o serverRolloutOps) WakeStatus(_ context.Context, host string) wakeVerdict {
-	if o.s.wake == nil {
-		return wakeVerdict{Kind: wakeNone}
-	}
-	v, ok := o.s.wake.get(host)
+	v, ok := o.s.hub.WakeStatus(host)
 	if !ok {
 		return wakeVerdict{Kind: wakeNone}
 	}
-	return wakeVerdict{Kind: v.State, Step: v.Step, Reason: v.Reason}
+	return v
+}
+
+// openRollout starts the rolling rollout, kept at path (only on the ledger
+// host). testTick is the browser tests' poll (-test-mode).
+func (s *Service) openRollout(path string, testTick time.Duration) {
+	s.rollout = newRolloutEngine(path, serverRolloutOps{s}, s.auditBy)
+	s.rollout.onState = s.noteRollout
+	s.rollout.onHubTrouble = s.alarmHubStep
+	s.rollout.onSoakFail = s.alarmSoak
+	s.rollout.onSkipFail = s.alarmSkipFail
+	s.rollout.onEnd = s.tellRollout
+	s.rollout.catchUpAlways = s.autoRolloutOn
+	s.rollout.catchUpFor = s.catchUpPlan
+	s.rollout.soakFor = s.rolloutSoakSetting // the setting; unset: the engine's own (10 min, shorter below)
+	if s.cfg().Release.Simulated {
+		s.rollout.soak = 8 * time.Second // a demo does not wait ten minutes (unless the setting asks)
+	}
+	if s.cfg().TestMode { // browser tests: the rollout engine ticks and soaks in a second, not 5 and 8; offline hosts wait seconds, not minutes
+		s.rollout.tickEvery = testTick
+		s.rollout.soak = time.Second
+		s.rollout.offlineGrace, s.rollout.catchUpEvery = 3*time.Second, time.Second // an offline peer is skipped, and caught up, in seconds
+		s.rollout.lookEvery = 2 * time.Second                                       // and a host behind is looked for as often as the auto step runs
+	}
 }

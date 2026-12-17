@@ -3,6 +3,8 @@ package server
 import (
 	"regexp"
 	"strings"
+
+	"github.com/jhjaggars/comebye/internal/textclip"
 )
 
 // What the page shows of a deploy command's output.
@@ -57,7 +59,7 @@ func cleanDeployOutput(s string) string {
 			s = s[i+1:] // drop the line the cut went through
 		}
 	}
-	return block(s, deployOutMax)
+	return textclip.Block(s, deployOutMax)
 }
 
 // deployHeadline is the one line that says how a run went.
@@ -93,13 +95,13 @@ func deployHeadline(rec DeployRecord) string {
 	case depRunning:
 		h = last
 	}
-	return oneLine(h, 300)
+	return textclip.OneLine(h, 300)
 }
 
 // cleanDeployRecord bounds and cleans every text a record carries (a peer's
 // are not trusted either) and adds the headline. Idempotent.
 func cleanDeployRecord(rec *DeployRecord) {
 	rec.Output = cleanDeployOutput(rec.Output)
-	rec.Error = oneLine(rec.Error, 300)
+	rec.Error = textclip.OneLine(rec.Error, 300)
 	rec.Headline = deployHeadline(*rec)
 }

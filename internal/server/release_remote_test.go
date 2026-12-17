@@ -198,7 +198,7 @@ func TestPeerTagsOneAtATimeAndFinishesWhenTheHubHangsUp(t *testing.T) {
 		r.Header.Set(fleet.HeaderHubCall, "1")
 		first <- serveTo(s.mux, r).Code
 	}()
-	waitUntil(t, "tagging started", func() bool { return !s.rel.mu.TryLock() || func() bool { s.rel.mu.Unlock(); return false }() })
+	waitUntil(t, "tagging started", func() bool { return !s.ro.rel.mu.TryLock() || func() bool { s.ro.rel.mu.Unlock(); return false }() })
 	if w := do(s, "POST", "/api/release/tag", hubCall, `{"version":"v0.5.10","commit":"`+relSHA+`"}`); w.Code != 409 || !strings.Contains(w.Body.String(), "release_busy") {
 		t.Fatalf("second tagging = %d %s", w.Code, w.Body)
 	}
@@ -294,9 +294,9 @@ func relHub(t *testing.T, p *relPeer, mod func(*Config)) *Server {
 
 // forgetChecks drops the hub's cached checks, as the passing of the cache TTL would.
 func forgetChecks(s *Server) {
-	s.rel.cmu.Lock()
-	s.rel.checks = map[string]relCached{}
-	s.rel.cmu.Unlock()
+	s.ro.rel.cmu.Lock()
+	s.ro.rel.checks = map[string]relCached{}
+	s.ro.rel.cmu.Unlock()
 }
 
 func raiseOnHub(t *testing.T, s *Server, version, sha string) Todo {
@@ -498,7 +498,7 @@ func TestHubTagFailuresAreRecordedAndRetryable(t *testing.T) {
 			if got.Release.TaggedAt != nil || got.Release.RunURL != "" {
 				t.Errorf("a failed tagging holds a result: %+v", got.Release)
 			}
-			waitUntil(t, "flag cleared", func() bool { return !s.tagInFlight(it.ID) })
+			waitUntil(t, "flag cleared", func() bool { return !s.ro.tagInFlight(it.ID) })
 			var failed bool
 			for _, e := range s.ledger.AuditLog(it.ID) {
 				failed = failed || (e.Action == "release.failed" && e.Host == "kube" && !e.OK)
@@ -677,7 +677,7 @@ func TestPeerRefusesACheckWhileItTags(t *testing.T) {
 	tool.gate = make(chan struct{})
 	done := make(chan int, 1)
 	go func() { done <- do(s, "POST", "/api/release/tag", hubCall, peerRelCalls[1].body).Code }()
-	waitUntil(t, "tagging", func() bool { return s.rel.peerTagging.Load() })
+	waitUntil(t, "tagging", func() bool { return s.ro.rel.peerTagging.Load() })
 	if w := do(s, "POST", "/api/release/check", hubCall, peerRelCalls[0].body); w.Code != 409 || !strings.Contains(w.Body.String(), "release_busy") {
 		t.Fatalf("check while tagging = %d %s", w.Code, w.Body)
 	}

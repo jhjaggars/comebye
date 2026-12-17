@@ -64,8 +64,8 @@ func (s *Server) wireChanged() {
 	if s.pages != nil {
 		s.pages.onSave = func() { s.Changed(state.ChangedPages) }
 	}
-	if s.rollout != nil {
-		s.rollout.onSave = func() { s.Changed(state.ChangedReleases) }
+	if s.ro.rollout != nil {
+		s.ro.rollout.onSave = func() { s.Changed(state.ChangedReleases) }
 	}
 	if s.usage != nil {
 		s.usage.store.OnSave(func() { s.Changed(state.ChangedUsage) })

@@ -1062,7 +1062,7 @@ func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request, state string)
 			"message": "an approval is approved or turned down by the user in the app; an agent cannot close it, and the request stays pending until the user answers or it expires"})
 		return
 	}
-	if it, ok := s.todos.get(r.PathValue("id")); ok && it.Release != nil && it.Release.State == relTagging && s.tagInFlight(it.ID) {
+	if it, ok := s.todos.get(r.PathValue("id")); ok && it.Release != nil && it.Release.State == relTagging && s.ro.tagInFlight(it.ID) {
 		writeJSONStatus(w, http.StatusConflict, map[string]string{"code": "release_busy", "message": "the tag is being pushed: wait for it to finish"})
 		return
 	}
@@ -1079,7 +1079,7 @@ func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request, state string)
 	skipped := ""
 	if state == TodoDone {
 		if it, ok := s.todos.get(r.PathValue("id")); ok {
-			behind := s.releaseBehind(r.Context(), it)
+			behind := s.ro.releaseBehind(r.Context(), asItem(it))
 			var offline []string
 			for _, h := range behind {
 				if h.Offline && !h.Hub {
@@ -1091,7 +1091,7 @@ func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request, state string)
 			case b.SkipOffline && len(offline) == len(behind):
 				skipped = strings.Join(offline, ", ")
 			default:
-				msg := "release " + it.Release.Version + " is not deployed everywhere yet: " + strings.Join(s.pendingLines(behind), ", ") +
+				msg := "release " + it.Release.Version + " is not deployed everywhere yet: " + strings.Join(s.ro.pendingLines(behind), ", ") +
 					". Keep this item open until the hub and every host are upgraded (drop it instead to abandon the release)"
 				if len(offline) == len(behind) {
 					msg += ", or close it with the offline hosts left behind: comebye todo done --skip-offline (a rollout that skipped them still upgrades them when they are back)"
@@ -1111,7 +1111,11 @@ func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request, state string)
 		return
 	}
 	if skipped != "" {
-		it = s.noteSkippedOffline(it, skipped, s.by(r, ""))
+		if got := s.ro.noteSkippedOffline(asItem(it), skipped, s.by(r, "")); got.ID != "" {
+			if t, ok := s.todos.get(got.ID); ok {
+				it = t
+			}
+		}
 	}
 	s.approvalClosedByUser(it) // "Not now" denies a waiting approval
 	if it.Set != nil && it.Set.Plan != "" {

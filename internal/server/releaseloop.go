@@ -58,7 +58,7 @@ type relStep struct {
 // releaseLoop runs the steps. RunRelease drives it from the clock; tests
 // call pass directly.
 type releaseLoop struct {
-	s     *Server
+	s     *Service
 	steps []*relStep
 	box   time.Duration
 	// live and idle are the clock while a rollout is live and otherwise.
@@ -70,16 +70,16 @@ type releaseLoop struct {
 	passes, boxed int
 }
 
-func newReleaseLoop(s *Server) *releaseLoop {
+func newReleaseLoop(s *Service) *releaseLoop {
 	l := &releaseLoop{s: s, box: releaseBox, live: rolloutTick, idle: releaseIdleTick, now: time.Now}
 	auto := autoRolloutEvery
-	if s.cfg.TestMode {
+	if s.cfg().TestMode {
 		auto = autoRolloutTestEvery
 	}
 	if s.rollout != nil && s.rollout.tickEvery > 0 {
 		l.live = s.rollout.tickEvery
 	}
-	if s.cfg.TestMode {
+	if s.cfg().TestMode {
 		l.idle = l.live // the browser tests wait seconds, not half a minute
 	}
 	l.steps = []*relStep{
@@ -105,9 +105,9 @@ func (l *releaseLoop) step(name string) *relStep {
 
 // RunRelease runs the release loop until ctx ends. Only the ledger host has
 // a rollout engine: elsewhere it returns at once.
-func (s *Server) RunRelease(ctx context.Context) {
+func (s *Service) RunRelease(ctx context.Context) {
 	l := s.relLoop
-	if l == nil || s.rollout == nil || s.fleet == nil || s.todos == nil {
+	if l == nil || s.rollout == nil || s.fleet() == nil || s.todos() == nil {
 		return
 	}
 	s.rollout.resumeAfterRestart()
@@ -220,7 +220,7 @@ func cloneHosts(h []relHost) []relHost { return append([]relHost(nil), h...) }
 // relHostsCached is relHosts, reused for relHostsTTL: the steps of one
 // release-loop pass ask every peer once between them. The caller gets its
 // own copy, which it may mark.
-func (s *Server) relHostsCached(ctx context.Context) []relHost {
+func (s *Service) relHostsCached(ctx context.Context) []relHost {
 	c := &s.relCache
 	if h, _, ok := c.get(time.Now()); ok {
 		return h
@@ -243,7 +243,7 @@ func (s *Server) relHostsCached(ctx context.Context) []relHost {
 
 // dropRelHosts forgets the cached answer: an upgrade or a deploy was just
 // started, so the next step asks the fleet afresh.
-func (s *Server) dropRelHosts() {
+func (s *Service) dropRelHosts() {
 	c := &s.relCache
 	c.mu.Lock()
 	c.gen++

@@ -251,16 +251,16 @@ func TestUpgradeStatusNamesWhatARestartWouldCut(t *testing.T) {
 	if b := busy(); len(b) != 0 {
 		t.Fatalf("busy after the sign-in ended: %v", b)
 	}
-	s.setTagging("t1", true)
-	s.rel.deploying.Store(true)
+	s.ro.setTagging("t1", true)
+	s.ro.rel.deploying.Store(true)
 	if b := busy(); strings.Join(b, ",") != "tagging,deploy" {
 		t.Fatalf("busy %v", b)
 	}
-	s.setTagging("t1", false)
-	s.rel.deploying.Store(false)
-	s.rel.peerTagging.Store(true)
+	s.ro.setTagging("t1", false)
+	s.ro.rel.deploying.Store(false)
+	s.ro.rel.peerTagging.Store(true)
 	if b := busy(); strings.Join(b, ",") != "tagging" {
 		t.Fatalf("busy %v", b)
 	}
-	s.rel.peerTagging.Store(false)
+	s.ro.rel.peerTagging.Store(false)
 }

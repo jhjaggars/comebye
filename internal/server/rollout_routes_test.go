@@ -18,17 +18,17 @@ import (
 func rolloutRouteRig(t *testing.T, names ...string) (*Server, *fakeFleet, *fakeTool, Todo, string) {
 	t.Helper()
 	s, tool, _ := relServer(t)
-	if s.rollout == nil {
+	if s.ro.rollout == nil {
 		t.Fatal("a ledger host has no rollout engine")
 	}
 	f := newFakeFleet("v0.5.9", names...)
 	for _, h := range f.hosts {
 		h.Version = "v0.5.8"
 	}
-	s.rollout = newRolloutEngine(filepath.Join(t.TempDir(), "rollout.json"), f, s.auditBy)
-	s.rollout.now = f.clock
-	s.rollout.onState = s.noteRollout
-	s.rollout.catchUpFor = s.catchUpPlan // the automatic rollout's say in the catch-up, as server.go wires it
+	s.ro.rollout = newRolloutEngine(filepath.Join(t.TempDir(), "rollout.json"), f, s.auditBy)
+	s.ro.rollout.now = f.clock
+	s.ro.rollout.onState = s.ro.noteRollout
+	s.ro.rollout.catchUpFor = s.ro.catchUpPlan // the automatic rollout's say in the catch-up, as server.go wires it
 	it := newRelease(t, s, "v0.5.9", relSHA)
 	tok := tagIt(t, s, it.ID)
 	return s, f, tool, it, tok
@@ -74,7 +74,7 @@ func TestRolloutStartRoute(t *testing.T) {
 		t.Fatalf("not enabled = %d %s", w.Code, w.Body)
 	}
 	f.set("b", func(h *relHost) { h.Enabled = true })
-	if _, ok := s.rollout.Get(); ok {
+	if _, ok := s.ro.rollout.Get(); ok {
 		t.Fatal("a refused start saved a job")
 	}
 
@@ -123,7 +123,7 @@ func TestRolloutStartRoute(t *testing.T) {
 	if w := post("/api/release/rollout/pause", `{"id":"`+j.ID+`"}`); w.Code != 200 {
 		t.Fatalf("pause = %d %s", w.Code, w.Body)
 	}
-	if cur, _ := s.rollout.Get(); cur.State != roPaused {
+	if cur, _ := s.ro.rollout.Get(); cur.State != roPaused {
 		t.Fatalf("state %s", cur.State)
 	}
 	if w := post("/api/release/rollout/resume", `{"id":"`+j.ID+`"}`); w.Code != 200 {
@@ -132,7 +132,7 @@ func TestRolloutStartRoute(t *testing.T) {
 	if w := post("/api/release/rollout/cancel", `{"id":"`+j.ID+`"}`); w.Code != 200 {
 		t.Fatalf("cancel = %d %s", w.Code, w.Body)
 	}
-	if cur, _ := s.rollout.Get(); cur.State != roCancelled {
+	if cur, _ := s.ro.rollout.Get(); cur.State != roCancelled {
 		t.Fatalf("state %s", cur.State)
 	}
 	// Cancelled: the buttons of the hosts are back (Upgrade is no longer refused for the rollout).
@@ -163,7 +163,7 @@ func rec(w *httptest.ResponseRecorder) *httpRec { return &httpRec{w.Code, w.Body
 
 func TestRolloutNeedsTheLedgerHost(t *testing.T) {
 	s, _, _ := relServer(t)
-	s.rollout = nil
+	s.ro.rollout = nil
 	it := newRelease(t, s, "v0.5.9", relSHA)
 	tok := tagIt(t, s, it.ID)
 	if w := do(s, "POST", "/api/release/rollout", withCSRF(tok), startBody(it, `["a"]`)); w.Code != 409 || !strings.Contains(w.Body.String(), "rollout_disabled") {
@@ -201,9 +201,9 @@ func TestRolloutNoteAndAuditFollowTheJob(t *testing.T) {
 		t.Fatalf("note while running: %q", note())
 	}
 	ctx := context.Background()
-	s.rollout.tick(ctx) // a upgrading
+	s.ro.rollout.tick(ctx) // a upgrading
 	f.finish("a", upgrade.RecRolledBack, "")
-	s.rollout.tick(ctx)
+	s.ro.rollout.tick(ctx)
 	if got := note(); got != "v0.5.9 stopped at a: rolled_back: smoke: journal has errors" {
 		t.Fatalf("note after a stop: %q", got)
 	}
@@ -251,7 +251,7 @@ func TestRolloutStartWithTheHubWave(t *testing.T) {
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("start = %d %s", w.Code, w.Body)
 	}
-	j, _ := s.rollout.Get()
+	j, _ := s.ro.rollout.Get()
 	if len(j.Plan) != 2 || j.Plan[1].Host != "hub" || j.Plan[1].Wave != waveHub || j.Plan[0].Wave != wavePeers {
 		t.Fatalf("plan %+v", j.Plan)
 	}
@@ -260,13 +260,13 @@ func TestRolloutStartWithTheHubWave(t *testing.T) {
 		t.Fatalf("deploy = %d %s", w.Code, w.Body)
 	}
 	// only the hub: peers already there
-	s.rollout.Cancel("me")
+	s.ro.rollout.Cancel("me")
 	f.set("a", func(h *relHost) { h.Version = "v0.5.9" })
 	w = post("/api/release/rollout", `{"todo":"`+it.ID+`","version":"v0.5.9","commit":"`+relSHA+`","hosts":[],"hub":true}`)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("hub only = %d %s", w.Code, w.Body)
 	}
-	if j, _ := s.rollout.Get(); len(j.Plan) != 1 || j.Plan[0].Host != "hub" {
+	if j, _ := s.ro.rollout.Get(); len(j.Plan) != 1 || j.Plan[0].Host != "hub" {
 		t.Fatalf("plan %+v", j.Plan)
 	}
 }

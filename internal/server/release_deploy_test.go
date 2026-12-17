@@ -75,9 +75,9 @@ func TestDeployIsASeparateClickAfterTheBuild(t *testing.T) {
 	tool.mu.Lock()
 	tool.build = release.Build{State: "in_progress"}
 	tool.mu.Unlock()
-	s.rel.cmu.Lock()
-	s.rel.checks = map[string]relCached{}
-	s.rel.cmu.Unlock()
+	s.ro.rel.cmu.Lock()
+	s.ro.rel.checks = map[string]relCached{}
+	s.ro.rel.cmu.Unlock()
 	if code, body := doDeploy(s, it.ID, tok, "v0.5.9", relSHA); code != 409 || !strings.Contains(body, "build_not_green") {
 		t.Fatalf("deploy while building = %d %s", code, body)
 	}
@@ -120,11 +120,11 @@ func TestDeployFailureAndSingleFlight(t *testing.T) {
 	tok := token(t, s, it.ID)
 	approve(s, it.ID, tok, "v0.5.9", relSHA)
 	waitRel(t, s, it.ID, relTagged)
-	s.rel.deploying.Store(true)
+	s.ro.rel.deploying.Store(true)
 	if code, body := doDeploy(s, it.ID, tok, "v0.5.9", relSHA); code != 409 || !strings.Contains(body, "deploy_busy") {
 		t.Fatalf("second deploy = %d %s", code, body)
 	}
-	s.rel.deploying.Store(false)
+	s.ro.rel.deploying.Store(false)
 	if code, body := doDeploy(s, it.ID, tok, "v0.5.9", relSHA); code != 202 {
 		t.Fatalf("deploy = %d %s", code, body)
 	}
@@ -176,8 +176,8 @@ func TestStaleRunningDeployRecordIsFailed(t *testing.T) {
 	script, _ := deployScript(t, "")
 	s, _ := deployHub(t, script)
 	s.cfg.StateDir = t.TempDir()
-	s.writeDeployRecord(DeployRecord{Version: "v0.5.9", State: depRunning, Started: time.Now().UTC()})
-	st := s.deployStatusLocal()
+	s.ro.writeDeployRecord(DeployRecord{Version: "v0.5.9", State: depRunning, Started: time.Now().UTC()})
+	st := s.ro.deployStatusLocal()
 	if st.Record == nil || st.Record.State != depFailed || !strings.Contains(st.Record.Error, "stopped without a verdict") {
 		t.Fatalf("record = %+v", st.Record)
 	}
@@ -313,15 +313,15 @@ func TestSimulatedDeploy(t *testing.T) {
 		s, _ := deployHub(t)
 		s.cfg.Release.Simulated = true
 		s.cfg.TestMode = true // the shorter simulated delay (0.8 s, not 2 s)
-		rec, code, _ := s.startDeployLocal("me", "t1", c.version)
+		rec, code, _ := s.ro.startDeployLocal("me", "t1", c.version)
 		if code != 202 || rec.State != depRunning {
 			t.Fatalf("%s: start = %d %+v", c.version, code, rec)
 		}
-		if st := s.deployStatusLocal(); !st.Enabled || st.Label != "Bump hub" && st.Label == "" {
+		if st := s.ro.deployStatusLocal(); !st.Enabled || st.Label != "Bump hub" && st.Label == "" {
 			t.Fatalf("status = %+v", st)
 		}
 		waitUntil(t, c.version+" settles", func() bool {
-			st := s.deployStatusLocal()
+			st := s.ro.deployStatusLocal()
 			return st.Record != nil && st.Record.State == c.state
 		})
 	}
@@ -419,9 +419,9 @@ func TestHubCleansAPeersDeployRecord(t *testing.T) {
 		Headline: "<b>forged</b>", Output: "\x1b[31mx\x1b[0m\npassword=hunter22\nbump: FAILED phase=a reason=b"}
 	p := newRelPeer(t)
 	p.peer.cfg.Release.DeployCmd = []string{"/bin/true"}
-	p.peer.writeDeployRecord(rec)
+	p.peer.ro.writeDeployRecord(rec)
 	s := relHub(t, p, nil)
-	st, err := s.deployStatusFor(t.Context())
+	st, err := s.ro.deployStatusFor(t.Context())
 	if err != nil || st.Record == nil {
 		t.Fatalf("status = %+v %v", st, err)
 	}

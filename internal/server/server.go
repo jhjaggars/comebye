@@ -257,9 +257,9 @@ type Config struct {
 
 // Server is the phone app HTTP server.
 type Server struct {
-	// upgradePermits are the one-time permits of the upgrade runs this
-	// server started (deploygate.go).
-	upgradePermits permitStore
+	// ro is the release side: release items, upgrades, the deploy and the
+	// rolling rollout (service.go).
+	ro *Service
 
 	// bg counts the queued-prompt senders that run in the background, so a test can wait for them before its
 	// state directory is removed (waitBackground).
@@ -362,9 +362,6 @@ type Server struct {
 	// approvalPush tells the user a new approval item waits (the dispatcher's
 	// NotifyApproval): once per item, never for a renewed request.
 	approvalPush func(id, title, body string)
-	// rolloutPush is a rollout's one note (the dispatcher's NotifyRollout):
-	// once per rollout, when it finished or stopped.
-	rolloutPush func(todo, run, title, body string, stopped bool)
 	// ledger records handoffs and marks (nil without a state directory,
 	// and on a peer that is not the hub).
 	ledger *ledger.Store
@@ -387,8 +384,6 @@ type Server struct {
 	sweeps         *sweepLoop // the scheduled sweep's state (sweeploop.go)
 	auto           *autoTodo
 	relay          *blockedRelay
-	rel            *relState
-	rollout        *rolloutEngine // the rolling rollout; only on the ledger host (see rollout.go)
 	prov           *provState
 	pjobs          *provJobs           // on a provisioner: the jobs it runs
 	phosts         *provision.HostBook // on a provisioner: the hosts it built and what they cost
@@ -471,11 +466,6 @@ type Server struct {
 	steward *stewarder
 	// usage counts tokens (usage.go); nil when off.
 	usage *usageState
-
-	// relLoop is the release loop (releaseloop.go); relCache the fleet
-	// answer its steps share.
-	relLoop  *releaseLoop
-	relCache relHostsCache
 }
 
 // maxStreams caps concurrent SSE clients. A phone holds one or two and a
@@ -515,7 +505,7 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 	s.unmark = newUnmarkState()
 	s.watch = newWatcher(s)
 	s.initParkMode(cfg.ParkSuggestAfter, cfg.ParkMode)
-	s.rel = newRelState()
+	s.ro = &Service{hub: serverHub{s}, rel: newRelState()}
 	s.viewerKey = openViewerKey(cfg.StateDir)
 	s.prov = newProvState()
 	if cfg.TestMode { // browser tests: a forced refresh may repeat after a moment, not after 20 s
@@ -537,7 +527,7 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 		log.Printf("release: both a local release tool and -release-host %s are set: tagging is off", rc.Host)
 		rc.Host, rc.Tool = "", nil
 	case rc.Host != "":
-		rc.Tool = &remoteTool{s: s, host: rc.Host}
+		rc.Tool = &remoteTool{s: s.ro, host: rc.Host}
 	}
 	if cfg.StateDir != "" {
 		s.health = &healthProbe{dir: cfg.StateDir, now: time.Now}
@@ -557,24 +547,7 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 			log.Printf("handoff ledger disabled: %v", err)
 		} else {
 			s.ledger = l
-			s.rollout = newRolloutEngine(filepath.Join(cfg.StateDir, "release", "rollout.json"), serverRolloutOps{s}, s.auditBy)
-			s.rollout.onState = s.noteRollout
-			s.rollout.onHubTrouble = s.alarmHubStep
-			s.rollout.onSoakFail = s.alarmSoak
-			s.rollout.onSkipFail = s.alarmSkipFail
-			s.rollout.onEnd = s.tellRollout
-			s.rollout.catchUpAlways = s.autoRolloutOn
-			s.rollout.catchUpFor = s.catchUpPlan
-			s.rollout.soakFor = s.rolloutSoakSetting // the setting; unset: the engine's own (10 min, shorter below)
-			if cfg.Release.Simulated {
-				s.rollout.soak = 8 * time.Second // a demo does not wait ten minutes (unless the setting asks)
-			}
-			if cfg.TestMode { // browser tests: the rollout engine ticks and soaks in a second, not 5 and 8; offline hosts wait seconds, not minutes
-				s.rollout.tickEvery = TestPollMs * time.Millisecond
-				s.rollout.soak = time.Second
-				s.rollout.offlineGrace, s.rollout.catchUpEvery = 3*time.Second, time.Second // an offline peer is skipped, and caught up, in seconds
-				s.rollout.lookEvery = 2 * time.Second                                       // and a host behind is looked for as often as the auto step runs
-			}
+			s.ro.openRollout(filepath.Join(cfg.StateDir, "release", "rollout.json"), TestPollMs*time.Millisecond)
 			s.events = openEvents(eventsPath(cfg.StateDir))
 			s.sent = openSent(sentPath(cfg.StateDir))
 			s.typed = openTyped(typedPath(cfg.StateDir))
@@ -634,7 +607,7 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 			}
 			s.endStaleAsks()
 			s.trackInstances()
-			s.recoverTagging()
+			s.ro.recoverTagging()
 		}
 	}
 	s.initUsage()
@@ -650,16 +623,16 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 		manager.Dispatcher().Quiet = s.quietAgent
 		s.planPush = manager.Dispatcher().NotifyPlan
 		s.approvalPush = manager.Dispatcher().NotifyApproval
-		s.rolloutPush = manager.Dispatcher().NotifyRollout
+		s.ro.rolloutPush = manager.Dispatcher().NotifyRollout
 	}
 	s.ship = newShipper(s, cfg.ArchiveShip)
 	s.steward = newStewarder(s, cfg.Steward)
 	s.janitor = newJanitor(s)
-	s.relCache.ttl = relHostsTTL
+	s.ro.relCache.ttl = relHostsTTL
 	if cfg.TestMode {
-		s.relCache.ttl = TestPollMs * time.Millisecond / 2 // under the loop's tick, as relHostsTTL is under 5 s
+		s.ro.relCache.ttl = TestPollMs * time.Millisecond / 2 // under the loop's tick, as relHostsTTL is under 5 s
 	}
-	s.relLoop = newReleaseLoop(s)
+	s.ro.relLoop = newReleaseLoop(s.ro)
 	s.wireChanged()
 	s.routes()
 	if client != nil {

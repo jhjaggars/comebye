@@ -35,7 +35,7 @@ type rolloutStartBody struct {
 }
 
 func (s *Server) rolloutOff(w http.ResponseWriter) bool {
-	if s.rollout == nil {
+	if s.ro.rollout == nil {
 		relErr(w, http.StatusConflict, "rollout_disabled", "a rollout runs on the host that keeps the ledger, with -release-repo or -release-host set")
 		return true
 	}
@@ -45,10 +45,10 @@ func (s *Server) rolloutOff(w http.ResponseWriter) bool {
 // rolloutLive: a rollout is running, paused or stopped. Manual upgrades are
 // refused meanwhile, so a click and the loop never fight over a host.
 func (s *Server) rolloutLive() bool {
-	if s.rollout == nil {
+	if s.ro.rollout == nil {
 		return false
 	}
-	j, ok := s.rollout.Get()
+	j, ok := s.ro.rollout.Get()
 	return ok && j.live()
 }
 
@@ -83,7 +83,7 @@ func (s *Server) handleRolloutStart(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	if bd, err := s.relBuild(ctx, it, 0); err != nil || bd.State != "success" {
+	if bd, err := s.ro.relBuild(ctx, asItem(it), 0); err != nil || bd.State != "success" {
 		why := "the release build is " + bd.State
 		if err != nil {
 			why = err.Error()
@@ -91,20 +91,20 @@ func (s *Server) handleRolloutStart(w http.ResponseWriter, r *http.Request) {
 		relErr(w, http.StatusConflict, "build_not_green", why)
 		return
 	}
-	if cur, ok := s.rollout.Get(); ok && cur.live() {
+	if cur, ok := s.ro.rollout.Get(); ok && cur.live() {
 		relErr(w, http.StatusConflict, "rollout_active", "a rollout of "+cur.Version+" is already in progress: finish or cancel it first")
 		return
 	}
-	hosts := s.rollout.ops.Hosts(ctx, it.Release.Version)
+	hosts := s.ro.rollout.ops.Hosts(ctx, it.Release.Version)
 	if b.Hosts == nil {
 		b.Hosts = []string{}
 	}
-	dst, derr := s.deployStatusFor(ctx)
+	dst, derr := s.ro.deployStatusFor(ctx)
 	if derr == nil && dst.Record != nil && dst.Record.State == depRunning {
 		relErr(w, http.StatusConflict, "deploy_running", "a deploy is running: wait for it to finish")
 		return
 	}
-	plan, err := rolloutPlan(hosts, b.Hosts, s.canaryName(), b.Hub, hubDeploys(hosts, dst, derr, s.cfg.Release.Host != ""))
+	plan, err := rolloutPlan(hosts, b.Hosts, s.ro.canaryName(), b.Hub, hubDeploys(hosts, dst, derr, s.cfg.Release.Host != ""))
 	if err != nil {
 		relErr(w, http.StatusConflict, "bad_plan", err.Error())
 		return
@@ -123,9 +123,9 @@ func (s *Server) handleRolloutStart(w http.ResponseWriter, r *http.Request) {
 		relErr(w, http.StatusConflict, "bad_plan", why)
 		return
 	}
-	start := s.rollout.Start
+	start := s.ro.rollout.Start
 	if b.SkipSoak {
-		start = s.rollout.StartSkipSoak
+		start = s.ro.rollout.StartSkipSoak
 	}
 	job, err := start(it.ID, it.Release.Version, it.Release.Commit, s.by(r, ""), plan)
 	switch {
@@ -136,7 +136,7 @@ func (s *Server) handleRolloutStart(w http.ResponseWriter, r *http.Request) {
 		relErr(w, http.StatusInternalServerError, "rollout_error", err.Error())
 		return
 	}
-	s.closeOlderUnstarted(it)
+	s.ro.closeOlderUnstarted(asItem(it))
 	writeJSONStatus(w, http.StatusAccepted, map[string]any{"rollout": job})
 }
 
@@ -157,7 +157,7 @@ func (s *Server) rolloutControl(op string, w http.ResponseWriter, r *http.Reques
 		http.Error(w, "invalid body", http.StatusBadRequest)
 		return
 	}
-	cur, ok := s.rollout.Get()
+	cur, ok := s.ro.rollout.Get()
 	if !ok {
 		relErr(w, http.StatusNotFound, "no_rollout", "there is no rollout")
 		return
@@ -171,17 +171,17 @@ func (s *Server) rolloutControl(op string, w http.ResponseWriter, r *http.Reques
 	var err error
 	switch op {
 	case "pause":
-		job, err = s.rollout.Pause(by)
+		job, err = s.ro.rollout.Pause(by)
 	case "resume":
-		job, err = s.rollout.Resume(by)
+		job, err = s.ro.rollout.Resume(by)
 	case "cancel":
-		job, err = s.rollout.Cancel(by)
+		job, err = s.ro.rollout.Cancel(by)
 	case "skip-soak":
 		if cur.Auto {
 			relErr(w, http.StatusConflict, "soak_required", "an automatic rollout always soaks its canary: pause or cancel it instead")
 			return
 		}
-		job, err = s.rollout.SkipSoak(by)
+		job, err = s.ro.rollout.SkipSoak(by)
 	default:
 		http.NotFound(w, r)
 		return
@@ -208,11 +208,11 @@ func (s *Server) rolloutView(out map[string]any, it Todo, hosts []relHost, dep *
 	if dep != nil && dep.Label != "" {
 		label = dep.Label
 	}
-	if s.rollout == nil || s.cfg.Release.Tool == nil {
+	if s.ro.rollout == nil || s.cfg.Release.Tool == nil {
 		return
 	}
 	out["rollout_enabled"] = true
-	job, has := s.rollout.Get()
+	job, has := s.ro.rollout.Get()
 	if has && job.Todo == it.ID {
 		out["rollout_job"] = job
 		// A rollout in progress is the hub's work: it needs the user only when it stopped or waits for them.
@@ -232,8 +232,8 @@ func (s *Server) rolloutView(out map[string]any, it Todo, hosts []relHost, dep *
 	if has && job.live() {
 		return
 	}
-	out["rollout_soak_s"] = int(s.rollout.soakDuration() / time.Second) // the soak a canary would get now
-	plan, err := rolloutPlan(hosts, nil, s.canaryName(), true, deployOn)
+	out["rollout_soak_s"] = int(s.ro.rollout.soakDuration() / time.Second) // the soak a canary would get now
+	plan, err := rolloutPlan(hosts, nil, s.ro.canaryName(), true, deployOn)
 	if err != nil {
 		out["rollout_plan_error"] = err.Error()
 		return

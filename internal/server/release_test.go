@@ -594,7 +594,7 @@ func TestUpgradeNeedsATaggedReleaseWithAGreenBuild(t *testing.T) {
 	if w := do(s, "POST", "/api/hosts/desk/release/upgrade", withCSRF(tok), body); w.Code != 409 || !strings.Contains(w.Body.String(), "upgrade_running") {
 		t.Fatalf("second = %d %s", w.Code, w.Body)
 	}
-	st := s.upgradeStatus()
+	st := s.ro.upgradeStatus()
 	if st.Record == nil || st.Record.State != upgrade.RecRunning || st.Record.By != "me@example.com" || st.Record.Version != "v0.5.9" {
 		t.Fatalf("status = %+v", st.Record)
 	}
@@ -702,10 +702,10 @@ func TestUpgradeLocalValidation(t *testing.T) {
 func TestStaleUpgradeRecordIsNotRunning(t *testing.T) {
 	s, _ := peerRelServer(t)
 	rec := upgrade.Record{ID: "a", Version: "v0.5.9", State: upgrade.RecRunning, Started: time.Now().Add(-time.Hour)}
-	if err := upgrade.WriteRecord(s.upgradeRecordPath(), rec); err != nil {
+	if err := upgrade.WriteRecord(s.ro.upgradeRecordPath(), rec); err != nil {
 		t.Fatal(err)
 	}
-	if st := s.upgradeStatus(); st.Record.State != upgrade.RecFailed {
+	if st := s.ro.upgradeStatus(); st.Record.State != upgrade.RecFailed {
 		t.Fatalf("stale record = %+v", st.Record)
 	}
 	// ...and does not block a new run.
@@ -749,7 +749,7 @@ func TestInterruptedTaggingIsRecoveredAtStart(t *testing.T) {
 		t.Release = &r
 		return nil
 	})
-	s.recoverTagging()
+	s.ro.recoverTagging()
 	got, _ := s.todos.get(it2.ID)
 	if got.Release.State != relFailed || !strings.Contains(got.Release.Error, "restart") {
 		t.Fatalf("recovered = %+v", got.Release)
@@ -902,7 +902,7 @@ func TestInFlightFlagIsSetWhileTaggingAndClearedAfter(t *testing.T) {
 		t.Fatalf("approve = %d %s", code, body)
 	}
 	// By the time the item says tagging, the flag is set: a drop is refused, never let through.
-	if !s.tagInFlight(it.ID) {
+	if !s.ro.tagInFlight(it.ID) {
 		t.Fatal("tagging with no flag")
 	}
 	if w := do(s, "POST", "/api/todos/"+it.ID+"/done", userHdr, `{}`); w.Code != 409 {
@@ -910,7 +910,7 @@ func TestInFlightFlagIsSetWhileTaggingAndClearedAfter(t *testing.T) {
 	}
 	close(tool.gate)
 	waitRel(t, s, it.ID, relTagged)
-	waitUntil(t, "flag cleared", func() bool { return !s.tagInFlight(it.ID) })
+	waitUntil(t, "flag cleared", func() bool { return !s.ro.tagInFlight(it.ID) })
 	// A failed push clears it too.
 	b := newRelease(t, s, "v0.5.10", relSHA2)
 	tool.gate = nil
@@ -921,7 +921,7 @@ func TestInFlightFlagIsSetWhileTaggingAndClearedAfter(t *testing.T) {
 		t.Fatalf("approve b = %d %s", code, body)
 	}
 	waitRel(t, s, b.ID, relFailed)
-	waitUntil(t, "flag cleared after failure", func() bool { return !s.tagInFlight(b.ID) })
+	waitUntil(t, "flag cleared after failure", func() bool { return !s.ro.tagInFlight(b.ID) })
 }
 
 func TestReleaseCannotBeClosedBeforeEveryHostRunsIt(t *testing.T) {
@@ -934,7 +934,7 @@ func TestReleaseCannotBeClosedBeforeEveryHostRunsIt(t *testing.T) {
 		t.Fatalf("approve = %d %s", code, body)
 	}
 	waitRel(t, s, it.ID, relTagged)
-	waitUntil(t, "flag cleared", func() bool { return !s.tagInFlight(it.ID) })
+	waitUntil(t, "flag cleared", func() bool { return !s.ro.tagInFlight(it.ID) })
 	w := do(s, "POST", "/api/todos/"+it.ID+"/done", userHdr, `{}`)
 	if w.Code != 409 || !strings.Contains(w.Body.String(), "release_pending") || !strings.Contains(w.Body.String(), "v0.5.8") {
 		t.Fatalf("done on an old hub = %d %s", w.Code, w.Body)
@@ -955,7 +955,7 @@ func TestReleaseCanBeDroppedWhilePending(t *testing.T) {
 	tok := token(t, s, it.ID)
 	approve(s, it.ID, tok, "v0.5.9", relSHA)
 	waitRel(t, s, it.ID, relTagged)
-	waitUntil(t, "flag cleared", func() bool { return !s.tagInFlight(it.ID) })
+	waitUntil(t, "flag cleared", func() bool { return !s.ro.tagInFlight(it.ID) })
 	if w := do(s, "POST", "/api/todos/"+it.ID+"/drop", userHdr, `{}`); w.Code != 200 {
 		t.Fatalf("drop = %d %s", w.Code, w.Body)
 	}

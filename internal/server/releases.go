@@ -10,8 +10,10 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/release"
+	"github.com/jhjaggars/comebye/internal/textclip"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 	"github.com/jhjaggars/comebye/internal/version"
+	"github.com/jhjaggars/comebye/internal/vocab"
 )
 
 // The Releases tab on the Peers screen.
@@ -86,7 +88,7 @@ func rolloutOf(hosts []relHost) relRollout {
 // relNeeds says whether the release needs the user right now, and in a few
 // words what for. A rollout that waits only on an offline host needs nobody:
 // nothing can be clicked until the host is back.
-func (s *Server) relNeeds(it Todo, ck *release.Check, bd *release.Build, hosts []relHost, ro relRollout, dep *deployStatus) (bool, string) {
+func (s *Service) relNeeds(it Item, ck *release.Check, bd *release.Build, hosts []relHost, ro relRollout, dep *deployStatus) (bool, string) {
 	rl := it.Release
 	v := rl.Version
 	switch rl.State {
@@ -97,7 +99,7 @@ func (s *Server) relNeeds(it Todo, ck *release.Check, bd *release.Build, hosts [
 		if ck.OK {
 			return true, "Approve " + v
 		}
-		return true, v + " is blocked: " + oneLine(ck.Problem, 120)
+		return true, v + " is blocked: " + textclip.OneLine(ck.Problem, 120)
 	case relFailed:
 		return true, "Tagging " + v + " failed"
 	case relTagging:
@@ -154,7 +156,7 @@ func notesURL(rl *TodoRelease) string {
 	return rl.RunURL
 }
 
-func taggedAt(it Todo) time.Time {
+func taggedAt(it Item) time.Time {
 	if it.Release != nil && it.Release.TaggedAt != nil {
 		return *it.Release.TaggedAt
 	}
@@ -163,8 +165,8 @@ func taggedAt(it Todo) time.Time {
 
 // releaseHistory lists the newest tagged releases, newest first, leaving out
 // the one the tab shows as current.
-func (s *Server) releaseHistory(items []Todo, skip string) []relHistory {
-	var tagged []Todo
+func (s *Service) releaseHistory(items []Item, skip string) []relHistory {
+	var tagged []Item
 	for _, it := range items {
 		if it.Release != nil && it.Release.State == relTagged && it.ID != skip {
 			tagged = append(tagged, it)
@@ -182,9 +184,9 @@ func (s *Server) releaseHistory(items []Todo, skip string) []relHistory {
 	return out
 }
 
-func (s *Server) releaseItems() []Todo {
-	var out []Todo
-	for _, it := range s.todos.list("all") {
+func (s *Service) releaseItems() []Item {
+	var out []Item
+	for _, it := range s.todos().List("all") {
 		if it.Release != nil {
 			out = append(out, it)
 		}
@@ -193,8 +195,8 @@ func (s *Server) releaseItems() []Todo {
 }
 
 // pickCurrent chooses the release the tab shows.
-func (s *Server) pickCurrent(items []Todo, hosts []relHost, now time.Time) (Todo, bool) {
-	var open, tagged *Todo
+func (s *Service) pickCurrent(items []Item, hosts []relHost, now time.Time) (Item, bool) {
+	var open, tagged *Item
 	for i := range items {
 		it := &items[i]
 		if it.Release.Dismissed {
@@ -211,7 +213,7 @@ func (s *Server) pickCurrent(items []Todo, hosts []relHost, now time.Time) (Todo
 			}
 		}
 	}
-	var cand *Todo
+	var cand *Item
 	if tagged != nil {
 		cp := *tagged
 		markRollout(hosts, cp.Release.Version)
@@ -225,18 +227,18 @@ func (s *Server) pickCurrent(items []Todo, hosts []relHost, now time.Time) (Todo
 		cand = open
 	}
 	if cand == nil {
-		return Todo{}, false
+		return Item{}, false
 	}
 	return *cand, true
 }
 
 // sweepReleasesWith closes every open tagged release item whose version the
 // whole fleet runs. The hosts must be a fresh relHosts answer.
-func (s *Server) sweepReleasesWith(hosts []relHost) {
-	if s.todos == nil || len(hosts) == 0 {
+func (s *Service) sweepReleasesWith(hosts []relHost) {
+	if s.todos() == nil || len(hosts) == 0 {
 		return
 	}
-	for _, it := range s.todos.list("") {
+	for _, it := range s.todos().List("") {
 		if it.Release == nil || it.Release.State != relTagged || it.Release.Dismissed {
 			continue
 		}
@@ -250,12 +252,12 @@ func (s *Server) sweepReleasesWith(hosts []relHost) {
 		if len(behind) > 0 {
 			note = "done; behind: " + strings.Join(behind, ", ") + ": upgraded when they are back"
 		}
-		closed, err := s.todos.mutate(it.ID, func(t *Todo) error {
+		closed, err := s.todos().Mutate(it.ID, func(t *Item) error {
 			if !t.active() {
-				return errTodoClosed
+				return errItemClosed
 			}
 			now := time.Now().UTC()
-			t.State, t.ClosedBy, t.ClosedAt, t.Notice = TodoDone, "comebye", &now, nil
+			t.State, t.ClosedBy, t.ClosedAt, t.DropNotice = vocab.TodoDone, "comebye", &now, true
 			if note != "" && t.Release != nil {
 				rel := *t.Release
 				rel.RolloutNote = note
@@ -280,12 +282,12 @@ func (s *Server) sweepReleasesWith(hosts []relHost) {
 // on (its catch-up upgrades them when they are back, with no time limit),
 // when the hub and every reachable host do and no rollout is live. It names
 // the hosts left behind, "name (stopped)" or "name (offline)".
-func (s *Server) closableBehind(hosts []relHost) ([]string, bool) {
+func (s *Service) closableBehind(hosts []relHost) ([]string, bool) {
 	ro := rolloutOf(hosts)
 	if ro.Complete {
 		return nil, true
 	}
-	if ro.Current == 0 || ro.Behind > 0 || s.rollout == nil || s.cfg.Release.Tool == nil || !s.autoRolloutOn() {
+	if ro.Current == 0 || ro.Behind > 0 || s.rollout == nil || s.cfg().Release.Tool == nil || !s.autoRolloutOn() {
 		return nil, false
 	}
 	if j, ok := s.rollout.Get(); ok && j.live() {
@@ -310,12 +312,12 @@ func (s *Server) closableBehind(hosts []relHost) ([]string, bool) {
 
 // sweepReleases is sweepReleasesWith for a caller with no hosts at hand. It
 // asks the fleet only when a tagged release item is open.
-func (s *Server) sweepReleases(ctx context.Context) {
-	if s.todos == nil || s.fleet == nil {
+func (s *Service) sweepReleases(ctx context.Context) {
+	if s.todos() == nil || s.fleet() == nil {
 		return
 	}
 	any := false
-	for _, it := range s.todos.list("") {
+	for _, it := range s.todos().List("") {
 		if it.Release != nil && it.Release.State == relTagged {
 			any = true
 			break

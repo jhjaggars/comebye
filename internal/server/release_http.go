@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -29,7 +30,7 @@ const HeaderCSRF = "X-Comebye-Csrf"
 // http.CrossOriginProtection and the JSON-only rule: three separate reasons
 // for a forged cross-site request to fail.
 func (s *Server) csrfToken(r *http.Request) string {
-	m := hmac.New(sha256.New, s.rel.key)
+	m := hmac.New(sha256.New, s.ro.rel.key)
 	m.Write([]byte(strings.ToLower(strings.TrimSpace(r.Header.Get("Tailscale-User-Login")))))
 	return hex.EncodeToString(m.Sum(nil))
 }
@@ -62,6 +63,20 @@ func relErr(w http.ResponseWriter, status int, code, msg string) {
 func (s *Server) audit(r *http.Request, e ledger.AuditEvent) {
 	e.By = s.by(r, "")
 	s.auditBy(e)
+}
+
+// auditBy records an action in the ledger and the journal.
+func (s *Server) auditBy(e ledger.AuditEvent) {
+	e.At = time.Now().UTC()
+	if e.Host == "" {
+		e.Host = s.fleet.LocalName()
+	}
+	log.Printf("audit: %s by %s on %s (todo %s): ok=%v %s", e.Action, e.By, e.Host, e.Todo, e.OK, e.Detail)
+	if s.ledger != nil {
+		if err := s.ledger.AddAudit(e); err != nil {
+			log.Printf("audit: ledger: %v", err)
+		}
+	}
 }
 
 // releaseFromAdd handles the release part of POST /api/todos: who may
@@ -159,14 +174,14 @@ func (s *Server) releaseViewOf(ctx context.Context, r *http.Request, it Todo, re
 	if cfg.Tool != nil && it.active() && it.Release.State == relFailed {
 		// A push that went through without being acknowledged left the item
 		// failed: if the tag is on origin at this commit, record that.
-		if ck, err := s.relCheck(ctx, it, checkAge); err == nil && s.reconcileTagged(it, ck) {
+		if ck, err := s.ro.relCheck(ctx, asItem(it), checkAge); err == nil && s.ro.reconcileTagged(asItem(it), ck) {
 			it, _ = s.todos.get(it.ID)
 		}
 	}
 	out := map[string]any{
 		"todo": s.todoGone(it), "csrf": s.csrfToken(r),
 		"can_tag": cfg.Tool != nil, "simulated": cfg.Simulated,
-		"release_host": s.releaseHost(),
+		"release_host": s.ro.releaseHost(),
 		"audit":        s.ledger.AuditLog(it.ID),
 	}
 	var ck *release.Check
@@ -179,14 +194,14 @@ func (s *Server) releaseViewOf(ctx context.Context, r *http.Request, it Todo, re
 		case it.Release.State == relTagged:
 			// A tagged release is shown while it rolls out, whether or not
 			// its to-do item is still open.
-			b, err := s.relBuild(ctx, it, buildAge)
+			b, err := s.ro.relBuild(ctx, asItem(it), buildAge)
 			if err != nil {
 				out["build_error"] = err.Error()
 			} else {
 				out["build"], bd = b, &b
 			}
 		case it.active():
-			c, err := s.relCheck(ctx, it, checkAge)
+			c, err := s.ro.relCheck(ctx, asItem(it), checkAge)
 			if err != nil {
 				out["check_error"] = err.Error()
 			} else {
@@ -194,11 +209,11 @@ func (s *Server) releaseViewOf(ctx context.Context, r *http.Request, it Todo, re
 			}
 		}
 	}
-	out["dry_run"] = cfg.DryRun || s.remoteDry() // after the check: the release host reports its mode with it
+	out["dry_run"] = cfg.DryRun || s.ro.remoteDry() // after the check: the release host reports its mode with it
 	var dep *deployStatus
 	var depErr error
 	if hosts == nil {
-		hosts = s.relHosts(ctx)
+		hosts = s.ro.relHosts(ctx)
 		if it.Release.State == relTagged {
 			markRollout(hosts, it.Release.Version)
 		}
@@ -216,20 +231,20 @@ func (s *Server) releaseViewOf(ctx context.Context, r *http.Request, it Todo, re
 		if cfg.Tool != nil {
 			// The deploy command lives on the host that owns the clone.
 			dctx, dcancel := context.WithTimeout(ctx, 8*time.Second)
-			if st, err := s.deployStatusFor(dctx); err != nil {
+			if st, err := s.ro.deployStatusFor(dctx); err != nil {
 				out["deploy_error"] = oneLine(err.Error(), 200)
 				depErr = err
 			} else if st.Enabled {
 				out["deploy"] = st
 				dep = &st
-				s.settleDeployAudit(st)
+				s.ro.settleDeployAudit(st)
 			}
 			dcancel()
 		}
-		out["needs_you"], out["needs_text"] = s.relNeeds(it, ck, bd, hosts, ro, dep)
+		out["needs_you"], out["needs_text"] = s.ro.relNeeds(asItem(it), ck, bd, hosts, ro, dep)
 		s.rolloutView(out, it, hosts, dep, depErr)
 	} else {
-		out["needs_you"], out["needs_text"] = s.relNeeds(it, ck, bd, nil, relRollout{}, nil)
+		out["needs_you"], out["needs_text"] = s.ro.relNeeds(asItem(it), ck, bd, nil, relRollout{}, nil)
 	}
 	return out
 }
@@ -272,19 +287,19 @@ func (s *Server) handleReleaseApprove(w http.ResponseWriter, r *http.Request) {
 		relErr(w, http.StatusConflict, "release_state", "this release is already "+st)
 		return
 	}
-	if !s.rel.mu.TryLock() {
+	if !s.ro.rel.mu.TryLock() {
 		relErr(w, http.StatusConflict, "release_busy", "a release is being tagged: wait for it to finish")
 		return
 	}
 	unlock := true
 	defer func() {
 		if unlock {
-			s.rel.mu.Unlock()
+			s.ro.rel.mu.Unlock()
 		}
 	}()
 	ctx, cancel := context.WithTimeout(r.Context(), 100*time.Second)
 	defer cancel()
-	ck, err := s.relCheck(ctx, it, 0)
+	ck, err := s.ro.relCheck(ctx, asItem(it), 0)
 	if err != nil || !ck.OK {
 		why := ck.Problem
 		if err != nil {
@@ -298,23 +313,23 @@ func (s *Server) handleReleaseApprove(w http.ResponseWriter, r *http.Request) {
 	by := s.by(r, "")
 	// In flight first, so a drop cannot slip in between the state change and
 	// the goroutine; cleared if the change fails.
-	s.setTagging(it.ID, true)
+	s.ro.setTagging(it.ID, true)
 	if _, err := s.todos.mutate(it.ID, func(t *Todo) error {
 		if !t.active() || t.Release == nil || (t.Release.State != relPending && t.Release.State != relFailed) {
 			return errTodoClosed
 		}
 		rel := *t.Release
-		rel.State, rel.ApprovedBy, rel.ApprovedAt, rel.Error, rel.Host = relTagging, by, &now, "", s.releaseHost()
+		rel.State, rel.ApprovedBy, rel.ApprovedAt, rel.Error, rel.Host = relTagging, by, &now, "", s.ro.releaseHost()
 		t.Release = &rel
 		return nil
 	}); err != nil {
-		s.setTagging(it.ID, false)
+		s.ro.setTagging(it.ID, false)
 		todoErr(w, err)
 		return
 	}
-	s.audit(r, ledger.AuditEvent{Action: "release.approve", Todo: it.ID, Host: s.releaseHost(), OK: true, Detail: fmt.Sprintf("%s at %s (dry run %v)", it.Release.Version, it.Release.Commit, cfg.DryRun)})
+	s.audit(r, ledger.AuditEvent{Action: "release.approve", Todo: it.ID, Host: s.ro.releaseHost(), OK: true, Detail: fmt.Sprintf("%s at %s (dry run %v)", it.Release.Version, it.Release.Commit, cfg.DryRun)})
 	unlock = false
-	s.spawn(func() { s.tagRelease(it, by) })
+	s.spawn(func() { s.ro.tagRelease(asItem(it), by) })
 	cur, _ := s.todos.get(it.ID)
 	writeJSONStatus(w, http.StatusAccepted, map[string]any{"todo": s.todoGone(cur)})
 }
@@ -325,7 +340,7 @@ func (s *Server) handleUpgradeStatus(w http.ResponseWriter, r *http.Request) {
 	if !s.relGuard(w, r, false) {
 		return
 	}
-	writeJSON(w, s.upgradeStatus())
+	writeJSON(w, s.ro.upgradeStatus())
 }
 
 // handleUpgradeLocal: POST /api/release/upgrade {version, rollback?}. The
@@ -348,7 +363,7 @@ func (s *Server) handleUpgradeLocal(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid body", http.StatusBadRequest)
 		return
 	}
-	rec, code, msg := s.startUpgrade(s.by(r, ""), b.Version, b.Rollback)
+	rec, code, msg := s.ro.startUpgrade(s.by(r, ""), b.Version, b.Rollback)
 	if code != http.StatusAccepted {
 		relErr(w, code, msg[0], msg[1])
 		return
@@ -402,7 +417,7 @@ func (s *Server) handleHostUpgrade(w http.ResponseWriter, r *http.Request) {
 	{
 		ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 		defer cancel()
-		if bd, err := s.relBuild(ctx, it, 0); err != nil || bd.State != "success" {
+		if bd, err := s.ro.relBuild(ctx, asItem(it), 0); err != nil || bd.State != "success" {
 			why := "the release build is " + bd.State
 			if err != nil {
 				why = err.Error()
@@ -419,7 +434,7 @@ func (s *Server) handleHostUpgrade(w http.ResponseWriter, r *http.Request) {
 	by := s.by(r, "")
 	inner, _ := json.Marshal(upgradeBody{Version: b.Version, Rollback: b.Rollback})
 	if local {
-		rec, code, msg := s.startUpgrade(by, b.Version, b.Rollback)
+		rec, code, msg := s.ro.startUpgrade(by, b.Version, b.Rollback)
 		s.auditBy(ledger.AuditEvent{By: by, Action: "upgrade.request", Todo: it.ID, Host: host, OK: code == http.StatusAccepted, Detail: fmt.Sprintf("%s rollback=%v -> %d", b.Version, b.Rollback, code)})
 		if code != http.StatusAccepted {
 			relErr(w, code, msg[0], msg[1])
@@ -431,7 +446,7 @@ func (s *Server) handleHostUpgrade(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
 	code, body, err := s.fleet.CallHost(ctx, host, "release-upgrade", url.Values{}, inner)
-	s.dropRelHosts()
+	s.ro.dropRelHosts()
 	if err != nil {
 		s.auditBy(ledger.AuditEvent{By: by, Action: "upgrade.request", Todo: it.ID, Host: host, Detail: b.Version + ": " + oneLine(err.Error(), 200)})
 		relErr(w, http.StatusBadGateway, "peer_error", "could not reach "+host+": "+oneLine(err.Error(), 200))
@@ -453,10 +468,14 @@ func (s *Server) handleReleases(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 100*time.Second)
 	defer cancel()
-	hosts := s.relHosts(ctx)
-	s.sweepReleasesWith(hosts)
-	items := s.releaseItems()
-	cur, ok := s.pickCurrent(items, hosts, time.Now())
+	hosts := s.ro.relHosts(ctx)
+	s.ro.sweepReleasesWith(hosts)
+	items := s.ro.releaseItems()
+	pick, ok := s.ro.pickCurrent(items, hosts, time.Now())
+	var cur Todo
+	if ok {
+		cur, ok = s.todos.get(pick.ID)
+	}
 	var out map[string]any
 	if ok {
 		// pickCurrent marked the hosts for the newest tagged release; the view
@@ -470,15 +489,15 @@ func (s *Server) handleReleases(w http.ResponseWriter, r *http.Request) {
 		cfg := s.cfg.Release
 		out = map[string]any{
 			"current": false, "csrf": s.csrfToken(r), "can_tag": cfg.Tool != nil, "simulated": cfg.Simulated,
-			"release_host": s.releaseHost(), "dry_run": cfg.DryRun || s.remoteDry(), "hosts": hosts,
+			"release_host": s.ro.releaseHost(), "dry_run": cfg.DryRun || s.ro.remoteDry(), "hosts": hosts,
 			"needs_you": false, "needs_text": "",
 		}
 	}
-	out["history"] = s.releaseHistory(items, cur.ID)
+	out["history"] = s.ro.releaseHistory(items, cur.ID)
 	// A live job of another release (a stopped older one, say) is shown too,
 	// with its Retry and Cancel: otherwise nothing on the page could end it.
-	if s.rollout != nil {
-		if j, has := s.rollout.Get(); has && j.live() && (!ok || j.Todo != cur.ID) {
+	if s.ro.rollout != nil {
+		if j, has := s.ro.rollout.Get(); has && j.live() && (!ok || j.Todo != cur.ID) {
 			out["rollout_other"] = j
 			if j.State == roStopped || j.State == roPaused {
 				why := " is paused"
@@ -569,7 +588,7 @@ func (s *Server) handlePeerDeploy(w http.ResponseWriter, r *http.Request) {
 		relErr(w, http.StatusBadRequest, "bad_release", "the version is vMAJOR.MINOR.PATCH")
 		return
 	}
-	if !s.deployEnabled() {
+	if !s.ro.deployEnabled() {
 		relErr(w, http.StatusConflict, "deploy_disabled", "this host has no deploy command: start comebye with -release-deploy-cmd")
 		return
 	}
@@ -588,7 +607,7 @@ func (s *Server) handlePeerDeploy(w http.ResponseWriter, r *http.Request) {
 	if hub := oneLine(b.By, 80); hub != "" && !strings.EqualFold(hub, by) {
 		by = fmt.Sprintf("%s (hub says: by %s)", by, hub) // said once when both are the same person
 	}
-	rec, code, msg := s.startDeployLocal(by, b.Todo, b.Version)
+	rec, code, msg := s.ro.startDeployLocal(by, b.Todo, b.Version)
 	s.audit(r, ledger.AuditEvent{Action: "deploy.request", Todo: b.Todo, OK: code == http.StatusAccepted, Detail: fmt.Sprintf("%s -> %d", b.Version, code)})
 	if code != http.StatusAccepted {
 		relErr(w, code, msg[0], msg[1])
@@ -602,7 +621,7 @@ func (s *Server) handlePeerDeployStatus(w http.ResponseWriter, r *http.Request) 
 	if !s.peerRelGuard(w, r) {
 		return
 	}
-	writeJSON(w, s.deployStatusLocal())
+	writeJSON(w, s.ro.deployStatusLocal())
 }
 
 type deployBody struct {
@@ -645,7 +664,7 @@ func (s *Server) handleReleaseDeploy(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
-	if bd, err := s.relBuild(ctx, it, 0); err != nil || bd.State != "success" {
+	if bd, err := s.ro.relBuild(ctx, asItem(it), 0); err != nil || bd.State != "success" {
 		why := "the release build is " + bd.State
 		if err != nil {
 			why = err.Error()
@@ -660,8 +679,8 @@ func (s *Server) handleReleaseDeploy(w http.ResponseWriter, r *http.Request) {
 	}
 	by := s.by(r, "")
 	if cfg.Host == "" {
-		rec, code, msg := s.startDeployLocal(by, it.ID, b.Version)
-		s.auditBy(ledger.AuditEvent{By: by, Action: "deploy.request", Todo: it.ID, Host: s.releaseHost(), OK: code == http.StatusAccepted, Detail: fmt.Sprintf("%s -> %d", b.Version, code)})
+		rec, code, msg := s.ro.startDeployLocal(by, it.ID, b.Version)
+		s.auditBy(ledger.AuditEvent{By: by, Action: "deploy.request", Todo: it.ID, Host: s.ro.releaseHost(), OK: code == http.StatusAccepted, Detail: fmt.Sprintf("%s -> %d", b.Version, code)})
 		if code != http.StatusAccepted {
 			relErr(w, code, msg[0], msg[1])
 			return
@@ -671,7 +690,7 @@ func (s *Server) handleReleaseDeploy(w http.ResponseWriter, r *http.Request) {
 	}
 	inner, _ := json.Marshal(deployReq{Version: b.Version, Todo: it.ID, By: by})
 	code, body, err := s.fleet.CallHost(ctx, cfg.Host, "release-deploy", url.Values{}, inner)
-	s.dropRelHosts()
+	s.ro.dropRelHosts()
 	if err != nil {
 		s.auditBy(ledger.AuditEvent{By: by, Action: "deploy.request", Todo: it.ID, Host: cfg.Host, Detail: b.Version + ": " + oneLine(err.Error(), 200)})
 		relErr(w, http.StatusBadGateway, "peer_error", "could not reach "+cfg.Host+": "+oneLine(err.Error(), 200))
@@ -737,7 +756,7 @@ func (s *Server) handlePeerCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A check runs git fetch in the clone a tagging is using: not meanwhile.
-	if s.rel.peerTagging.Load() {
+	if s.ro.rel.peerTagging.Load() {
 		relErr(w, http.StatusConflict, "release_busy", "a release is being tagged here: wait for it to finish")
 		return
 	}
@@ -764,13 +783,13 @@ func (s *Server) handlePeerTag(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.rel.mu.TryLock() {
+	if !s.ro.rel.mu.TryLock() {
 		relErr(w, http.StatusConflict, "release_busy", "a release is being tagged here: wait for it to finish")
 		return
 	}
-	defer s.rel.mu.Unlock()
-	s.rel.peerTagging.Store(true)
-	defer s.rel.peerTagging.Store(false)
+	defer s.ro.rel.mu.Unlock()
+	s.ro.rel.peerTagging.Store(true)
+	defer s.ro.rel.peerTagging.Store(false)
 	cfg := s.cfg.Release
 	dry := cfg.DryRun || b.DryRun
 	claim := fmt.Sprintf("(hub says: todo %s, by %s)", oneLine(b.Todo, 40), oneLine(b.By, 80))

@@ -196,12 +196,12 @@ func TestHerdrlessPeerReportsItIsUpgradedWithTheHub(t *testing.T) {
 		t.Fatalf("status = %d %+v", code, st)
 	}
 	s.cfg.Release.Upgrade = true
-	if st = s.upgradeStatus(); st.WithHub || !st.Enabled {
+	if st = s.ro.upgradeStatus(); st.WithHub || !st.Enabled {
 		t.Fatalf("with -release-upgrade: %+v", st)
 	}
 	// An ordinary peer (it keeps no ledger, but has herdr) is not.
 	s.cfg.Release.Upgrade, s.cfg.HubOnly = false, false
-	if st = s.upgradeStatus(); st.WithHub {
+	if st = s.ro.upgradeStatus(); st.WithHub {
 		t.Fatalf("ordinary peer: %+v", st)
 	}
 }

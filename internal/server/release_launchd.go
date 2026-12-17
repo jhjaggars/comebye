@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jhjaggars/comebye/internal/textclip"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -161,7 +162,7 @@ func (l *launchdRunner) Start(ctx context.Context, rec upgrade.Record, path stri
 	}
 	if out, err := run(ctx, lc, "bootstrap", domain, plistPath); err != nil {
 		_ = os.Remove(plistPath)
-		return fmt.Errorf("launchctl bootstrap: %w: %s", err, oneLine(string(out), 200))
+		return fmt.Errorf("launchctl bootstrap: %w: %s", err, textclip.OneLine(string(out), 200))
 	}
 	return nil
 }

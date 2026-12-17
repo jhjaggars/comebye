@@ -528,8 +528,8 @@ func (s *Server) settingsView() settingsView {
 		v.Effective.MaxWorkersPerRepoSource = "setting"
 	}
 	v.SweepLoop = s.sweepLoopView()
-	v.AutoRollout.Enabled, v.AutoRollout.Hub = s.autoRolloutOn(), s.rollout != nil
-	v.Rollout = s.rolloutSettingsView()
+	v.AutoRollout.Enabled, v.AutoRollout.Hub = s.ro.autoRolloutOn(), s.ro.rollout != nil
+	v.Rollout = s.ro.rolloutSettingsView()
 	if v.Effective.AllowedKinds == nil {
 		v.Effective.AllowedKinds = []string{}
 	}

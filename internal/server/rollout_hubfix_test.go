@@ -173,22 +173,22 @@ func TestRolloutHubStopFilesATodo(t *testing.T) {
 	s, f, _, it, _ := rolloutRouteRig(t, "a")
 	f.hosts["hub"] = &relHost{Name: "hub", Status: "ok", Version: "v0.5.8", Hub: true, Local: true}
 	f.order = append(f.order, "hub")
-	s.rollout.onHubTrouble = s.alarmHubStep
+	s.ro.rollout.onHubTrouble = s.ro.alarmHubStep
 	f.deployErr = &peerFault{host: "relhost", code: "deploy_disabled", msg: "this host has no deploy command"}
 	plan, err := rolloutPlan(f.Hosts(context.Background(), "v0.5.9"), nil, "", true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.rollout.Start(it.ID, "v0.5.9", relSHA, "me", plan); err != nil {
+	if _, err := s.ro.rollout.Start(it.ID, "v0.5.9", relSHA, "me", plan); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	s.rollout.tick(ctx)
+	s.ro.rollout.tick(ctx)
 	f.finish("a", upgrade.RecOK, "v0.5.9")
 	for range 3 {
-		s.rollout.tick(ctx)
+		s.ro.rollout.tick(ctx)
 	}
-	if j, _ := s.rollout.Get(); j.State != roStopped || j.Stop.Host != "hub" {
+	if j, _ := s.ro.rollout.Get(); j.State != roStopped || j.Stop.Host != "hub" {
 		t.Fatalf("job = %s %+v", j.State, j.Stop)
 	}
 	var items []Todo
@@ -204,9 +204,9 @@ func TestRolloutHubStopFilesATodo(t *testing.T) {
 	s2, f2, _, it2, _ := rolloutRouteRig(t, "a")
 	f2.hosts["hub"] = &relHost{Name: "hub", Status: "ok", Version: "v0.5.8", Hub: true, Local: true}
 	f2.order = append(f2.order, "hub")
-	s2.rollout.onHubTrouble = s2.alarmHubStep
+	s2.ro.rollout.onHubTrouble = s2.ro.alarmHubStep
 	plan, _ = rolloutPlan(f2.Hosts(context.Background(), "v0.5.9"), nil, "", true, false)
-	if _, err := s2.rollout.Start(it2.ID, "v0.5.9", relSHA, "me", plan); err != nil {
+	if _, err := s2.ro.rollout.Start(it2.ID, "v0.5.9", relSHA, "me", plan); err != nil {
 		t.Fatal(err)
 	}
 	n := 0

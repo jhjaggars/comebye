@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/jhjaggars/comebye/internal/textclip"
 )
 
 // The canary and its soak (issue #141, slice 2).
@@ -104,34 +106,34 @@ type rolloutSettingsView struct {
 	SoakSet bool `json:"soak_set,omitempty"`
 }
 
-func (s *Server) rolloutSettingsView() rolloutSettingsView {
+func (s *Service) rolloutSettingsView() rolloutSettingsView {
 	c, from := s.rolloutCanary()
 	v := rolloutSettingsView{Hub: s.rollout != nil, Canary: c, CanaryFrom: from, SoakMinutes: int(rolloutSoakDefault / time.Minute)}
-	if r := s.settings.get().Rollout; r != nil && r.SoakMinutes != nil {
+	if r := s.settings().Rollout; r != nil && r.SoakMinutes != nil {
 		v.SoakMinutes, v.SoakSet = *r.SoakMinutes, true
 	}
 	return v
 }
 
 // rolloutCanary is the canary in force, and where it comes from.
-func (s *Server) rolloutCanary() (string, string) {
-	if r := s.settings.get().Rollout; r != nil && r.Canary != "" {
+func (s *Service) rolloutCanary() (string, string) {
+	if r := s.settings().Rollout; r != nil && r.Canary != "" {
 		if r.Canary == canaryNone {
 			return "", "none"
 		}
 		return r.Canary, "setting"
 	}
-	if c := s.cfg.Release.Canary; c != "" {
+	if c := s.cfg().Release.Canary; c != "" {
 		return c, "flag"
 	}
-	if h := s.cfg.Release.Host; h != "" {
+	if h := s.cfg().Release.Host; h != "" {
 		return h, "release host"
 	}
 	return "", "none"
 }
 
 // canaryName is rolloutCanary's name alone.
-func (s *Server) canaryName() string {
+func (s *Service) canaryName() string {
 	c, _ := s.rolloutCanary()
 	return c
 }
@@ -139,8 +141,8 @@ func (s *Server) canaryName() string {
 // rolloutSoakSetting is the soak the setting asks for; 0 when it says
 // nothing, and the engine then uses its own default (10 minutes, shorter
 // under -release-simulate and -test-mode).
-func (s *Server) rolloutSoakSetting() time.Duration {
-	if r := s.settings.get().Rollout; r != nil && r.SoakMinutes != nil {
+func (s *Service) rolloutSoakSetting() time.Duration {
+	if r := s.settings().Rollout; r != nil && r.SoakMinutes != nil {
 		return time.Duration(*r.SoakMinutes) * time.Minute
 	}
 	return 0
@@ -185,7 +187,7 @@ func (e *rolloutEngine) SkipSoak(by string) (Rollout, error) {
 			left = " with " + st.SoakUntil.Sub(now).Round(time.Second).String() + " left"
 		}
 		t := now
-		st.Phase, st.Done, st.Detail, st.SoakUntil = roOK, &t, "soak skipped by "+oneLine(by, 60)+left, nil
+		st.Phase, st.Done, st.Detail, st.SoakUntil = roOK, &t, "soak skipped by "+textclip.OneLine(by, 60)+left, nil
 		j.SoakSkipped = true
 		j.Note = "soak of " + st.Host + " skipped"
 		if j.PauseRequested && current(*j) >= 0 {
@@ -198,14 +200,14 @@ func (e *rolloutEngine) SkipSoak(by string) (Rollout, error) {
 // alarmSoak files the one To do for a canary whose soak failed. A run that
 // failed or rolled back (its own record) is filed by alarmUpgrade with its
 // output; at most one item is open per release and host either way.
-func (s *Server) alarmSoak(j Rollout, st RolloutStep) {
-	if s.todos == nil || j.Todo == "" {
+func (s *Service) alarmSoak(j Rollout, st RolloutStep) {
+	if s.todos() == nil || j.Todo == "" {
 		return
 	}
-	rel, ok := s.todos.get(j.Todo)
+	rel, ok := s.todos().Get(j.Todo)
 	if !ok || rel.Release == nil || rel.Release.Version != j.Version {
 		return
 	}
-	what := "The canary soak of " + mdSafe(st.Host) + " (the rollout stopped before any other host)"
+	what := "The canary soak of " + textclip.MDSafe(st.Host) + " (the rollout stopped before any other host)"
 	s.rolloutFailed(rel, st.Host, fmt.Sprintf("%s:soak:%d", j.ID, st.Attempt), what, "", st.Detail, st.Output)
 }

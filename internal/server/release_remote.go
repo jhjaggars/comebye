@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/release"
+	"github.com/jhjaggars/comebye/internal/textclip"
 )
 
 // Tagging on a peer.
@@ -66,7 +67,7 @@ type peerTagResp struct {
 // checked here (it is a peer's word): the commit must be the one asked
 // about, a dry run must not have pushed, and any link must be https.
 type remoteTool struct {
-	s    *Server
+	s    *Service
 	host string
 	// dry is the peer's last word on whether it is in dry-run mode, so the
 	// page can say so before the first tagging.
@@ -101,7 +102,7 @@ func (t *remoteTool) call(ctx context.Context, op string, q url.Values, body any
 	if body != nil {
 		raw, _ = json.Marshal(body)
 	}
-	code, data, err := t.s.fleet.CallHost(ctx, t.host, op, q, raw)
+	code, data, err := t.s.fleet().CallHost(ctx, t.host, op, q, raw)
 	if err != nil {
 		return err // unreachable, no answer in time, or the peer rejected the hub
 	}
@@ -111,7 +112,7 @@ func (t *remoteTool) call(ctx context.Context, op string, q url.Values, body any
 		if e.Message == "" {
 			e.Message = fmt.Sprintf("answered %d", code)
 		}
-		return &peerFault{host: t.host, code: e.Code, msg: oneLine(e.Message, 400)}
+		return &peerFault{host: t.host, code: e.Code, msg: textclip.OneLine(e.Message, 400)}
 	}
 	if err := json.Unmarshal(data, out); err != nil {
 		return fmt.Errorf("%s sent an answer that is not understood: %w", t.host, err)
