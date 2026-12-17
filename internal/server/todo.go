@@ -88,18 +88,21 @@ func (s *Server) mayManage(w http.ResponseWriter, r *http.Request) bool {
 	return s.scopeWriteTodo(w, r) // the waiting agent's project (scopewrites.go)
 }
 
-func todoErr(w http.ResponseWriter, err error) {
+func todoErr(w http.ResponseWriter, err error) { refused(w, todoRefusal(err)) }
+
+// todoRefusal is the API's answer to an error of the store.
+func todoRefusal(err error) *todo.Refusal {
 	switch {
 	case errors.Is(err, todo.ErrTodoFull):
-		writeJSONStatus(w, http.StatusTooManyRequests, map[string]string{"code": "todo_full", "message": fmt.Sprintf("%d items are open already: finish or drop some", todo.TodoMaxActive)})
+		return &todo.Refusal{Status: http.StatusTooManyRequests, Code: "todo_full", Message: fmt.Sprintf("%d items are open already: finish or drop some", todo.TodoMaxActive)}
 	case errors.Is(err, todo.ErrTodoRate):
-		writeJSONStatus(w, http.StatusTooManyRequests, map[string]string{"code": "todo_rate", "message": "adding too fast: wait a minute"})
+		return &todo.Refusal{Status: http.StatusTooManyRequests, Code: "todo_rate", Message: "adding too fast: wait a minute"}
 	case errors.Is(err, todo.ErrTodoNotFound):
-		writeJSONStatus(w, http.StatusNotFound, map[string]string{"code": "not_found", "message": "no such to-do item"})
+		return &todo.Refusal{Status: http.StatusNotFound, Code: "not_found", Message: "no such to-do item"}
 	case errors.Is(err, todo.ErrTodoClosed):
-		writeJSONStatus(w, http.StatusConflict, map[string]string{"code": "already_closed", "message": "that item is already done or dropped"})
+		return &todo.Refusal{Status: http.StatusConflict, Code: "already_closed", Message: "that item is already done or dropped"}
 	default:
-		writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"code": "todo_error", "message": err.Error()})
+		return &todo.Refusal{Status: http.StatusInternalServerError, Code: "todo_error", Message: err.Error()}
 	}
 }
 
@@ -397,7 +400,7 @@ func (s *Server) handleTodoAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	cur, found := s.todos.Get(r.PathValue("id"))
 	kind := todo.KindPlain
-	ans := todo.Answer{By: s.by(r, ""), Agent: callerOf(r).agent(), Origin: func() string { return s.agentOrigin(r) }}
+	ans := todo.Answer{Ctx: r.Context(), By: s.by(r, ""), Agent: callerOf(r).agent(), Origin: func() string { return s.agentOrigin(r) }}
 	if found {
 		kind = todo.KindOf(cur)
 		if ref := kind.MayAnswer(cur, ans); ref != nil {
@@ -437,9 +440,6 @@ func (s *Server) handleTodoAnswer(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, map[string]any{"todo": s.todoGone(out)})
 			return
 		}
-	}
-	if via == "app" && s.answerBlockedTodo(w, r, text) {
-		return
 	}
 	it, err := s.todos.Answer(r.PathValue("id"), todo.TodoAnswer{Text: text, Choice: choice, By: ans.By, Via: via})
 	if err != nil {

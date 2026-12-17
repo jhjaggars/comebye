@@ -49,6 +49,14 @@ var kindRows = []kindRow{
 		file: func(t *testing.T, s *Server) todo.Todo {
 			return addItem(t, s, todo.Todo{Question: "Review the plan", Kind: "review", Page: &todo.TodoPage{ID: "pg_1", Version: 1}})
 		}},
+	// The user's choice answers the dialog and closes it done; a gone or
+	// changed dialog drops it: TestTodoAnswerDrivesBlockedDialog,
+	// TestTodoAnswerDialogGone, TestTodoAnswerDialogChanged.
+	{kind: "dialog", coordinator: 200,
+		file: func(t *testing.T, s *Server) todo.Todo {
+			return addItem(t, s, todo.Todo{Question: "home is blocked", Kind: "action", Source: todo.SourceBlocked, CreatedBy: todo.AutoCreator,
+				Dialog: &todo.TodoDialog{Fingerprint: "f", Rows: []int{0, 1}}, Waiting: &todo.TodoAgent{ID: "desk/w2:p1"}})
+		}},
 	{kind: "approval", server: approvalServer, coordinator: 403, file: fileApprovalItem(`{"action":"gpg-unlock","subject":"k"}`),
 		closed: func(t *testing.T, s *Server, it todo.Todo) {
 			if st := approvalState(s, it.Approval.ID); st != todo.ApDenied {

@@ -23,6 +23,10 @@ func (h todoHub) ReleaseBehind(ctx context.Context, it todo.Todo) []rollout.RelH
 
 func (h todoHub) PendingLines(hosts []rollout.RelHost) []string { return h.s.ro.PendingLines(hosts) }
 
+func (h todoHub) AnswerDialog(ctx context.Context, it todo.Todo, text, by string) (todo.Todo, *todo.Refusal) {
+	return h.s.answerDialog(ctx, it, text, by)
+}
+
 func (h todoHub) NoteSkippedOffline(it todo.Todo, hosts, by string) todo.Todo {
 	if got := h.s.ro.NoteSkippedOffline(asItem(it), hosts, by); got.ID != "" {
 		if t, ok := h.s.todos.Get(got.ID); ok {

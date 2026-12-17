@@ -48,6 +48,7 @@ func (r *Refusal) Error() string { return r.Code + ": " + r.Message }
 
 // Answer is an answer about to be given to an item.
 type Answer struct {
+	Ctx  context.Context
 	Text string
 	By   string
 	// Agent: an agent records it (a coordinator relaying the user), not
@@ -90,6 +91,10 @@ type Hub interface {
 	// NoteSkippedOffline names on a release item closed done the offline
 	// hosts it left behind, and returns the item as it then stands.
 	NoteSkippedOffline(it Todo, hosts, by string) Todo
+	// AnswerDialog sends the user's choice on a dialog item to the dialog
+	// its agent sits at, and records and closes the item (or drops it when
+	// the dialog is gone); it returns the item as it then stands.
+	AnswerDialog(ctx context.Context, it Todo, text, by string) (Todo, *Refusal)
 }
 
 // KindPlain is an item that is none of the kinds: a decision, action or
@@ -121,13 +126,15 @@ func KindOf(it Todo) Kind {
 		return KindSet
 	case it.Kind == "review":
 		return KindReview
+	case it.Source == SourceBlocked && it.Dialog != nil:
+		return KindDialog
 	}
 	return KindPlain
 }
 
 // Kinds is the table: every kind, with who may close an item of it and
 // what closing it does.
-var Kinds = []Kind{KindPlain, KindSet, KindApproval, KindPush, KindRelease, KindReview}
+var Kinds = []Kind{KindPlain, KindSet, KindApproval, KindPush, KindRelease, KindReview, KindDialog}
 
 // refuse is a refusal with status, code and message.
 func refuse(status int, code, msg string) *Refusal {
