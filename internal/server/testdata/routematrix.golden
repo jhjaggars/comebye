@@ -1,0 +1,531 @@
+# Who may call what: see routematrix_test.go. A hub, then a peer with a hub.
+
+## hub
+
+route | none | user | login-in-pane | agent | agent-nopane | coordinator | peer-agent | peer-coord | chat-own | chat-other | tagged
+GET /api/recall/status | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/recall/facets | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/recall/search | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/recall/recent | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/recall/sessions/{host}/{kind}/{id} | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/recall/threads/{id} | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/recall/sessions | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/recall/produced | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/recall/sessions/{host}/{kind}/{id}/produced | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/recall/sessions/{host}/{kind}/{id}/hits | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/recall/query | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/usage | 401 | in | 403 agent_origin | in>403 agent_forbidden | in>403 agent_forbidden | in | in>403 agent_forbidden | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/usage/sessions | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/usage/limits | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/usage/prices | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+PUT /api/usage/prices | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/version | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+GET /api/test-mode | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/stt | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /stt/{version}/{path...} | in | in | in | in | in | in | in | in | in | in | in
+GET /api/whoami | 401 | in | 403 agent_origin | in | in | in | in | in | in | in | in
+GET /api/playbook | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+GET /api/agents | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+GET /api/agents/{target}/output | 401 | in | 403 agent_origin | in>panic | in>panic | in>panic | in>403 read_forbidden | in>panic | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/agents/{target}/transcript | 401 | in | 403 agent_origin | in>panic | in>panic | in>panic | in>403 read_forbidden | in>panic | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/agents/{target}/subagents/{sub}/transcript | 401 | in | 403 agent_origin | in>panic | in>panic | in>panic | in>403 read_forbidden | in>panic | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/agents/{target}/prompt | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in>403 prompt_forbidden
+POST /api/agents/{target}/model | 401 | in | 403 agent_origin | in>panic | in>panic | in>panic | in>panic | in>panic | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/hosts/{host}/agents/{target}/model | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/agents/{target}/context | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/agents/{target}/reset | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/agents/{target}/noticeseen | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/agents/{target}/keys | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/agents/{target}/seen | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/hosts/{host}/agents/{target}/seen | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/agents/{target}/dialog | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/agents/{target}/activity | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/agents/{target}/answer | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/agents/{target}/image | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/hosts | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+GET /api/peers | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/peers | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+DELETE /api/peers/{name} | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+PUT /api/peers/{name}/instance | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/peers/announce | 401 | in | 403 agent_origin | in>403 announce_tagged_only | in>403 announce_tagged_only | in>403 announce_tagged_only | in>403 announce_tagged_only | in>403 announce_tagged_only | 403 chat_role | 403 chat_role | in>403 self_register_off
+GET /api/hosts/{host}/agents/{target}/output | 401 | in | 403 agent_origin | in>403 read_forbidden | in>403 read_forbidden | in | in>403 read_forbidden | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/hosts/{host}/agents/{target}/transcript | 401 | in | 403 agent_origin | in>403 read_forbidden | in>403 read_forbidden | in | in>403 read_forbidden | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/hosts/{host}/agents/{target}/subagents/{sub}/transcript | 401 | in | 403 agent_origin | in>403 read_forbidden | in>403 read_forbidden | in | in>403 read_forbidden | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/hosts/{host}/agents/{target}/prompt | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in>403 prompt_forbidden
+POST /api/hosts/{host}/agents/{target}/keys | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/hosts/{host}/agents/{target}/dialog | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/hosts/{host}/agents/{target}/activity | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/hosts/{host}/agents/{target}/answer | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/hosts/{host}/agents/{target}/image | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/launch/options | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/launch/dirs | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/models | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/settings | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in>403 read_forbidden
+PUT /api/settings | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/hosts/{host}/settings | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in>403 read_forbidden
+PUT /api/hosts/{host}/settings | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/hosts/{host}/models | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/launch | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/hosts/{host}/launch/options | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/hosts/{host}/launch/dirs | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/hosts/{host}/launch | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/agents/{target}/diff | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/agents/{target}/file | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/hosts/{host}/agents/{target}/diff | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/hosts/{host}/agents/{target}/file | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/agents/{target}/panel/events | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/hosts/{host}/agents/{target}/panel/events | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/show | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/panel/diff | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/panel/file | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/repos | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/checks | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/probe | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/worker | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/remove | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/stale-branch | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/push | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/push/preview | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/push/run | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/scratch | 401 | in | 403 agent_origin | in>403 scratch_disabled | in>403 scratch_disabled | in>403 scratch_disabled | in>403 scratch_disabled | in>403 scratch_disabled | 403 chat_role | 403 chat_role | in>403 worker_forbidden
+POST /api/park | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/build-sweep | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/buildout/clear | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/hosts/{host}/build-sweep | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/resume | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/parked | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/hosts/{host}/park | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/hosts/{host}/resume | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/signin | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/signin/{id} | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/signin/{id}/code | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+DELETE /api/signin/{id} | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/hosts/{host}/signin | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/hosts/{host}/signin/{id} | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/hosts/{host}/signin/{id}/code | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+DELETE /api/hosts/{host}/signin/{id} | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/restart | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/hosts/{host}/restart | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/restart/bulk | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/hosts/{host}/restart/bulk | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/park/mark | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/park/pin | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/hosts/{host}/park/pin | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/parked/all | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/hosts/{host}/parked | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/hosts/{host}/repos | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/hosts/{host}/checks | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/test-runs/{id}/log | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/hosts/{host}/test-runs/{id}/log | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/ledger | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+GET /api/archived | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+POST /api/archived | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/archived/restore | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/inspect | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in>403 read_forbidden
+GET /api/ledger/{id}/hubcheck | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+POST /api/handoffs | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/handoffs/{id}/release | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/handoffs/{id}/cancel | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/handoffs/{id}/loop | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/handoffs/{id}/standing | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/report | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+POST /api/landings | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/upgrade/permit | in>401 | in | in | in>403 deploy_user_only | in>403 deploy_user_only | in>403 deploy_user_only | in>403 deploy_user_only | in>403 deploy_user_only | in>403 chat_role | in>403 chat_role | in>403 worker_forbidden
+POST /api/gpg/permit | 401 | in | 403 agent_origin | in>403 gpg_user_only | in>403 gpg_user_only | in>403 gpg_user_only | in>403 gpg_user_only | in>403 gpg_user_only | 403 chat_role | 403 chat_role | in>403 worker_forbidden
+GET /api/landings/queue | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/landings/queue | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/plans | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/plans | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/plans/{id} | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/plans/{id}/size | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/plans/{id}/issue | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/plans/{id}/cancel | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/queue | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+GET /api/queue | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+DELETE /api/queue/{id} | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in>403 worker_forbidden
+POST /api/queue/{id}/release | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/todos | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+POST /api/approvals | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+GET /api/passkeys | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+POST /api/approvals/{id}/withdraw | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+GET /api/approvals/{id} | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/approvals/{id}/respond | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/gpg/complete | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/passkeys/register/begin | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/passkeys/register/finish | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+PUT /api/passkeys/{id} | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+DELETE /api/passkeys/{id} | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/todos/from-last | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+GET /api/todos | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+GET /api/todos/{id} | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+POST /api/todos/{id}/answer | 401 | in | 403 agent_origin | in>403 coordinator_only | in>403 coordinator_only | in | in>403 coordinator_only | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+PUT /api/todos/{id}/draft | 401 | in | 403 agent_origin | in>403 coordinator_only | in>403 coordinator_only | in | in>403 coordinator_only | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/todos/{id}/decisions | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/todos/{id}/submit | 401 | in | 403 agent_origin | in>403 coordinator_only | in>403 coordinator_only | in | in>403 coordinator_only | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/todos/{id}/verdict | 401 | in | 403 agent_origin | in>403 coordinator_only | in>403 coordinator_only | in | in>403 coordinator_only | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/todos/{id}/undo | 401 | in | 403 agent_origin | in>403 coordinator_only | in>403 coordinator_only | in | in>403 coordinator_only | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/todos/{id}/done | 401 | in | 403 agent_origin | in>403 coordinator_only | in>403 coordinator_only | in | in>403 coordinator_only | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/todos/{id}/drop | 401 | in | 403 agent_origin | in>403 coordinator_only | in>403 coordinator_only | in | in>403 coordinator_only | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/todos/{id}/keep | 401 | in | 403 agent_origin | in>403 coordinator_only | in>403 coordinator_only | in | in>403 coordinator_only | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/todos/{id}/dismiss | 401 | in | 403 agent_origin | in>403 coordinator_only | in>403 coordinator_only | in | in>403 coordinator_only | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/release/upgrade | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/release/upgrade | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/release/check | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/release/tag | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/release/build | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/release/deploy | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/release/deploy | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/releases | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/board | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/log | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/release/{id} | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/release/{id}/approve | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/release/{id}/dismiss | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/release/{id}/deploy | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/hosts/{host}/release/upgrade | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/release/rollout | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/release/rollout/pause | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/release/rollout/resume | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/release/rollout/cancel | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/release/rollout/skip-soak | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/provisioner/preflight | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/provisioner/catalog | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/provision/nodes | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/provision/catalog | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/provision/refresh | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/provisioner/plan | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/provisioner/jobs | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/provisioner/job | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/provisioner/job/retry | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/provisioner/job/cleanup | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/provision/plan | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/provision | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/provision/jobs/{id} | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/provision/jobs/{id}/retry | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/provision/jobs/{id}/cleanup | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/provision/jobs/{id}/change | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/provisioner/hosts | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/provisioner/host/destroy | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/provisioner/host/hold | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/provisioner/host/fetch | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/provisioner/host/start | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/provisioner/host/stop | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/provision/hosts/{name}/start | 401 | in | 403 agent_origin | in>403 agent_forbidden | in>403 agent_forbidden | in | in>403 agent_forbidden | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/provision/hosts/{name}/stop | 401 | in | 403 agent_origin | in>403 agent_forbidden | in>403 agent_forbidden | in | in>403 agent_forbidden | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/provision/wake | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/provision/hosts | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/provision/hosts/{name}/destroy | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/pages | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+GET /api/pages | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+GET /api/pages/{id} | 401 | in | 403 agent_origin | in | in | in | in | in | in | 403 chat_role | in
+GET /api/pages/{id}/preview | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+PUT /api/pages/{id}/thumbs | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+GET /api/pages/{id}/thumb | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+DELETE /api/pages/{id} | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+POST /api/pages/{id}/chat | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/pages/{id}/chat-options | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/pages/{id}/note | 401 | in | 403 agent_origin | in | in | in | in | in | in | 403 chat_role | in
+POST /api/pages/{id}/edit | 401 | in | 403 agent_origin | in | in | in | in | in | in | 403 chat_role | in
+POST /api/pages/{id}/images | 401 | in | 403 agent_origin | in | in | in | in | in | in | 403 chat_role | in
+POST /api/pages/{id}/grant | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/pages/{id}/restore | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/pages/{id}/comments | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/pages/{id}/comments | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+DELETE /api/pages/{id}/comments/{cid} | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /p/_/{name} | in | in | in | in | in | in | in | in | in | in | in
+GET /p/{id} | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /p/{id}/{ver} | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /p/ | in | in | in | in | in | in | in | in | in | in | in
+POST /api/marks/reask | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/marks/cleanup | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/marks | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/marks/clear | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/deliveries | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/sweep | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/removals | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/removals/confirm | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/removals/undo | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/coordinator | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/coordinator/reset | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/roles | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
+GET /api/coordinators | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/roles | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/roles/scope | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/labels | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+PUT /api/labels | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+PUT /api/labels/rule | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+DELETE /api/labels | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/labels/propose | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/labels/confirm | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/labels/scopes | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/events | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/push/key | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/push/subscribe | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/push/unsubscribe | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/push/test | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/push/presence | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+
+## peer
+
+route | none | user | agent | agent-nopane | chat-own
+GET /api/recall/status | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/recall/facets | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/recall/search | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/recall/recent | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/recall/sessions/{host}/{kind}/{id} | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/recall/threads/{id} | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/recall/sessions | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/recall/produced | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/recall/sessions/{host}/{kind}/{id}/produced | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/recall/sessions/{host}/{kind}/{id}/hits | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/recall/query | 401 | in | fwd | fwd | 403 chat_role
+GET /api/usage | 401 | in | fwd | fwd | 403 chat_role
+GET /api/usage/sessions | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/usage/limits | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/usage/prices | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+PUT /api/usage/prices | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/version | 401 | in | in | in | 403 chat_role
+GET /api/test-mode | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/stt | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /stt/{version}/{path...} | in | in | in | in | in
+GET /api/whoami | 401 | in | in | in | in
+GET /api/playbook | 401 | in | in | in | 403 chat_role
+GET /api/agents | 401 | in | fwd | fwd | 403 chat_role
+GET /api/agents/{target}/output | 401 | in | fwd | fwd | 403 chat_role
+GET /api/agents/{target}/transcript | 401 | in | fwd | fwd | 403 chat_role
+GET /api/agents/{target}/subagents/{sub}/transcript | 401 | in | fwd | fwd | 403 chat_role
+POST /api/agents/{target}/prompt | 401 | in | fwd | fwd | 403 chat_role
+POST /api/agents/{target}/model | 401 | in | fwd | fwd | 403 chat_role
+POST /api/hosts/{host}/agents/{target}/model | 401 | in | fwd | fwd | 403 chat_role
+GET /api/agents/{target}/context | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/agents/{target}/reset | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/agents/{target}/noticeseen | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/agents/{target}/keys | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/agents/{target}/seen | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/hosts/{host}/agents/{target}/seen | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/agents/{target}/dialog | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/agents/{target}/activity | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/agents/{target}/answer | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/agents/{target}/image | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/hosts | 401 | in | fwd | fwd | 403 chat_role
+GET /api/peers | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/peers | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+DELETE /api/peers/{name} | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+PUT /api/peers/{name}/instance | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/peers/announce | 401 | in | in>403 announce_tagged_only | in>403 announce_tagged_only | 403 chat_role
+GET /api/hosts/{host}/agents/{target}/output | 401 | in | fwd | fwd | 403 chat_role
+GET /api/hosts/{host}/agents/{target}/transcript | 401 | in | fwd | fwd | 403 chat_role
+GET /api/hosts/{host}/agents/{target}/subagents/{sub}/transcript | 401 | in | fwd | fwd | 403 chat_role
+POST /api/hosts/{host}/agents/{target}/prompt | 401 | in | fwd | fwd | 403 chat_role
+POST /api/hosts/{host}/agents/{target}/keys | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/hosts/{host}/agents/{target}/dialog | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/hosts/{host}/agents/{target}/activity | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/hosts/{host}/agents/{target}/answer | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/hosts/{host}/agents/{target}/image | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/launch/options | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/launch/dirs | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/models | 401 | in | fwd | fwd | 403 chat_role
+GET /api/settings | 401 | in | fwd | fwd | 403 chat_role
+PUT /api/settings | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/hosts/{host}/settings | 401 | in | fwd | fwd | 403 chat_role
+PUT /api/hosts/{host}/settings | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/hosts/{host}/models | 401 | in | fwd | fwd | 403 chat_role
+POST /api/launch | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/hosts/{host}/launch/options | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/hosts/{host}/launch/dirs | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/hosts/{host}/launch | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/agents/{target}/diff | 401 | in | fwd | fwd | 403 chat_role
+GET /api/agents/{target}/file | 401 | in | fwd | fwd | 403 chat_role
+GET /api/hosts/{host}/agents/{target}/diff | 401 | in | fwd | fwd | 403 chat_role
+GET /api/hosts/{host}/agents/{target}/file | 401 | in | fwd | fwd | 403 chat_role
+GET /api/agents/{target}/panel/events | 401 | in | fwd | fwd | 403 chat_role
+GET /api/hosts/{host}/agents/{target}/panel/events | 401 | in | fwd | fwd | 403 chat_role
+POST /api/show | 401 | in | fwd | fwd | 403 chat_role
+GET /api/panel/diff | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/panel/file | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/repos | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/checks | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/probe | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/worker | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/remove | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/stale-branch | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/push | 401 | in | fwd | fwd | 403 chat_role
+POST /api/push/preview | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/push/run | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/scratch | 401 | in | in>403 scratch_disabled | in>403 scratch_disabled | 403 chat_role
+POST /api/park | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/build-sweep | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/buildout/clear | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/hosts/{host}/build-sweep | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/resume | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/parked | 401 | in | fwd | fwd | 403 chat_role
+POST /api/hosts/{host}/park | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/hosts/{host}/resume | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/signin | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/signin/{id} | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/signin/{id}/code | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+DELETE /api/signin/{id} | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/hosts/{host}/signin | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/hosts/{host}/signin/{id} | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/hosts/{host}/signin/{id}/code | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+DELETE /api/hosts/{host}/signin/{id} | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/restart | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/hosts/{host}/restart | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/restart/bulk | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/hosts/{host}/restart/bulk | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/park/mark | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/park/pin | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/hosts/{host}/park/pin | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/parked/all | 401 | in | fwd | fwd | 403 chat_role
+GET /api/hosts/{host}/parked | 401 | in | fwd | fwd | 403 chat_role
+GET /api/hosts/{host}/repos | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/hosts/{host}/checks | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/test-runs/{id}/log | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/hosts/{host}/test-runs/{id}/log | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/ledger | 401 | in | fwd | fwd | 403 chat_role
+GET /api/archived | 401 | in | fwd | fwd | 403 chat_role
+POST /api/archived | 401 | in | fwd | fwd | 403 chat_role
+POST /api/archived/restore | 401 | in | fwd | fwd | 403 chat_role
+GET /api/inspect | 401 | in | fwd | fwd | 403 chat_role
+GET /api/ledger/{id}/hubcheck | 401 | in | fwd | fwd | 403 chat_role
+POST /api/handoffs | 401 | in | fwd | fwd | 403 chat_role
+POST /api/handoffs/{id}/release | 401 | in | fwd | fwd | 403 chat_role
+POST /api/handoffs/{id}/cancel | 401 | in | fwd | fwd | 403 chat_role
+POST /api/handoffs/{id}/loop | 401 | in | fwd | fwd | 403 chat_role
+POST /api/handoffs/{id}/standing | 401 | in | fwd | fwd | 403 chat_role
+POST /api/report | 401 | in | fwd | fwd | 403 chat_role
+POST /api/landings | 401 | in | fwd | fwd | 403 chat_role
+POST /api/upgrade/permit | in>401 | in | in>403 deploy_user_only | in>403 deploy_user_only | in>403 chat_role
+POST /api/gpg/permit | 401 | in | in>403 gpg_user_only | in>403 gpg_user_only | 403 chat_role
+GET /api/landings/queue | 401 | in | fwd | fwd | 403 chat_role
+POST /api/landings/queue | 401 | in | fwd | fwd | 403 chat_role
+POST /api/plans | 401 | in | fwd | fwd | 403 chat_role
+GET /api/plans | 401 | in | fwd | fwd | 403 chat_role
+GET /api/plans/{id} | 401 | in | fwd | fwd | 403 chat_role
+POST /api/plans/{id}/size | 401 | in | fwd | fwd | 403 chat_role
+POST /api/plans/{id}/issue | 401 | in | fwd | fwd | 403 chat_role
+POST /api/plans/{id}/cancel | 401 | in | fwd | fwd | 403 chat_role
+POST /api/queue | 401 | in | fwd | fwd | 403 chat_role
+GET /api/queue | 401 | in | fwd | fwd | 403 chat_role
+DELETE /api/queue/{id} | 401 | in | fwd | fwd | 403 chat_role
+POST /api/queue/{id}/release | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/todos | 401 | in | fwd | fwd | 403 chat_role
+POST /api/approvals | 401 | in | fwd | fwd | 403 chat_role
+GET /api/passkeys | 401 | in | fwd | fwd | 403 chat_role
+POST /api/approvals/{id}/withdraw | 401 | in | fwd | fwd | 403 chat_role
+GET /api/approvals/{id} | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/approvals/{id}/respond | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/gpg/complete | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/passkeys/register/begin | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/passkeys/register/finish | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+PUT /api/passkeys/{id} | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+DELETE /api/passkeys/{id} | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/todos/from-last | 401 | in | fwd | fwd | 403 chat_role
+GET /api/todos | 401 | in | fwd | fwd | 403 chat_role
+GET /api/todos/{id} | 401 | in | fwd | fwd | 403 chat_role
+POST /api/todos/{id}/answer | 401 | in | fwd | fwd | 403 chat_role
+PUT /api/todos/{id}/draft | 401 | in | fwd | fwd | 403 chat_role
+POST /api/todos/{id}/decisions | 401 | in | fwd | fwd | 403 chat_role
+POST /api/todos/{id}/submit | 401 | in | fwd | fwd | 403 chat_role
+POST /api/todos/{id}/verdict | 401 | in | fwd | fwd | 403 chat_role
+POST /api/todos/{id}/undo | 401 | in | fwd | fwd | 403 chat_role
+POST /api/todos/{id}/done | 401 | in | fwd | fwd | 403 chat_role
+POST /api/todos/{id}/drop | 401 | in | fwd | fwd | 403 chat_role
+POST /api/todos/{id}/keep | 401 | in | fwd | fwd | 403 chat_role
+POST /api/todos/{id}/dismiss | 401 | in | fwd | fwd | 403 chat_role
+GET /api/release/upgrade | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/release/upgrade | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/release/check | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/release/tag | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/release/build | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/release/deploy | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/release/deploy | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/releases | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/board | 401 | in | fwd | fwd | 403 chat_role
+GET /api/log | 401 | in | fwd | fwd | 403 chat_role
+GET /api/release/{id} | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/release/{id}/approve | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/release/{id}/dismiss | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/release/{id}/deploy | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/hosts/{host}/release/upgrade | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/release/rollout | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/release/rollout/pause | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/release/rollout/resume | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/release/rollout/cancel | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/release/rollout/skip-soak | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/provisioner/preflight | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/provisioner/catalog | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/provision/nodes | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/provision/catalog | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/provision/refresh | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/provisioner/plan | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/provisioner/jobs | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/provisioner/job | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/provisioner/job/retry | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/provisioner/job/cleanup | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/provision/plan | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/provision | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/provision/jobs/{id} | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/provision/jobs/{id}/retry | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/provision/jobs/{id}/cleanup | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/provision/jobs/{id}/change | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/provisioner/hosts | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/provisioner/host/destroy | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/provisioner/host/hold | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/provisioner/host/fetch | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/provisioner/host/start | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/provisioner/host/stop | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/provision/hosts/{name}/start | 401 | in | fwd | fwd | 403 chat_role
+POST /api/provision/hosts/{name}/stop | 401 | in | fwd | fwd | 403 chat_role
+GET /api/provision/wake | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/provision/hosts | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/provision/hosts/{name}/destroy | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/pages | 401 | in | fwd | fwd | 403 chat_role
+GET /api/pages | 401 | in | fwd | fwd | 403 chat_role
+GET /api/pages/{id} | 401 | in | fwd | fwd | fwd
+GET /api/pages/{id}/preview | 401 | in | fwd | fwd | 403 chat_role
+PUT /api/pages/{id}/thumbs | 401 | in | fwd | fwd | 403 chat_role
+GET /api/pages/{id}/thumb | 401 | in | fwd | fwd | 403 chat_role
+DELETE /api/pages/{id} | 401 | in | fwd | fwd | 403 chat_role
+POST /api/pages/{id}/chat | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/pages/{id}/chat-options | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/pages/{id}/note | 401 | in | fwd | fwd | fwd
+POST /api/pages/{id}/edit | 401 | in | fwd | fwd | fwd
+POST /api/pages/{id}/images | 401 | in | fwd | fwd | fwd
+POST /api/pages/{id}/grant | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/pages/{id}/restore | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/pages/{id}/comments | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/pages/{id}/comments | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+DELETE /api/pages/{id}/comments/{cid} | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /p/_/{name} | in | in | in | in | in
+GET /p/{id} | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /p/{id}/{ver} | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /p/ | in | in | in | in | in
+POST /api/marks/reask | 401 | in | fwd | fwd | 403 chat_role
+POST /api/marks/cleanup | 401 | in | fwd | fwd | 403 chat_role
+POST /api/marks | 401 | in | fwd | fwd | 403 chat_role
+POST /api/marks/clear | 401 | in | fwd | fwd | 403 chat_role
+POST /api/deliveries | 401 | in | fwd | fwd | 403 chat_role
+POST /api/sweep | 401 | in | fwd | fwd | 403 chat_role
+GET /api/removals | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/removals/confirm | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/removals/undo | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/coordinator | 401 | in | fwd | fwd | 403 chat_role
+POST /api/coordinator/reset | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/roles | 401 | in | fwd | fwd | 403 chat_role
+GET /api/coordinators | 401 | in | fwd | fwd | 403 chat_role
+POST /api/roles | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/roles/scope | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/labels | 401 | in | fwd | fwd | 403 chat_role
+PUT /api/labels | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+PUT /api/labels/rule | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+DELETE /api/labels | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/labels/propose | 401 | in | fwd | fwd | 403 chat_role
+POST /api/labels/confirm | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/labels/scopes | 401 | in | fwd | fwd | 403 chat_role
+GET /api/events | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/push/key | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/push/subscribe | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/push/unsubscribe | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/push/test | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/push/presence | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
