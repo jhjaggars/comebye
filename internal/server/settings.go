@@ -126,10 +126,14 @@ type hostSettings struct {
 	// ReportCheck is the hub refusing a worker's report that is not in the
 	// handoff's format when the request asks it to check (report_check.go):
 	// "" is on, "off" records every report as it comes.
-	ReportCheck string     `json:"report_check,omitempty"`
-	Rev         int        `json:"rev"`
-	UpdatedBy   string     `json:"updated_by,omitempty"`
-	UpdatedAt   *time.Time `json:"updated_at,omitempty"`
+	ReportCheck string `json:"report_check,omitempty"`
+	// SessionDecider is how the session decision runs (shadow.go): "" or
+	// "shadow" asks internal/lifecycle beside the rules in force and logs
+	// any difference; "old" asks only the rules in force.
+	SessionDecider string     `json:"session_decider,omitempty"`
+	Rev            int        `json:"rev"`
+	UpdatedBy      string     `json:"updated_by,omitempty"`
+	UpdatedAt      *time.Time `json:"updated_at,omitempty"`
 }
 
 // settingsStore keeps settings.json. Safe for concurrent use; a nil store
@@ -191,6 +195,9 @@ func normalizeSettings(h hostSettings) hostSettings {
 	h.PushlessFetch = normalizePushless(h.PushlessFetch)
 	h.Rollout = normalizeRolloutSettings(h.Rollout)
 	h.ReportCheck = normalizeReportCheck(h.ReportCheck)
+	if h.SessionDecider = strings.ToLower(strings.TrimSpace(h.SessionDecider)); h.SessionDecider == DeciderShadow {
+		h.SessionDecider = "" // the default
+	}
 	h.Kinds = nil
 	if len(kinds) > 0 {
 		h.Kinds = kinds
@@ -594,6 +601,8 @@ type settingsBody struct {
 	Rollout *rolloutSettings `json:"rollout"`
 	// ReportCheck: absent keeps what is set; "on" or "off" sets it.
 	ReportCheck *string `json:"report_check"`
+	// SessionDecider: absent keeps what is set; "shadow" or "old".
+	SessionDecider *string `json:"session_decider"`
 	// Rev, when given, must be the revision read; a later one is a 409.
 	Rev *int `json:"rev"`
 }
@@ -644,6 +653,14 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		roll = b.Rollout
 	}
+	decider := s.settings.get().SessionDecider
+	if b.SessionDecider != nil {
+		decider = strings.ToLower(strings.TrimSpace(*b.SessionDecider))
+		if !slices.Contains(sessionDeciders, decider) {
+			badSettings(w, "session_decider: want "+strings.Join(sessionDeciders[1:], " or "))
+			return
+		}
+	}
 	reportCheck := s.settings.get().ReportCheck
 	if b.ReportCheck != nil {
 		if v := strings.ToLower(strings.TrimSpace(*b.ReportCheck)); v != "on" && v != "off" {
@@ -652,7 +669,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		reportCheck = *b.ReportCheck
 	}
-	n := normalizeSettings(hostSettings{DefaultKind: b.DefaultKind, AllowedKinds: b.AllowedKinds, Kinds: b.Kinds, MaxWorkersPerRepo: b.MaxWorkersPerRepo, SweepLoop: sweepLoop, PushlessFetch: pushless, AutoRollout: autoRollout, PushHook: pushHook, Rollout: roll, ReportCheck: reportCheck})
+	n := normalizeSettings(hostSettings{DefaultKind: b.DefaultKind, AllowedKinds: b.AllowedKinds, Kinds: b.Kinds, MaxWorkersPerRepo: b.MaxWorkersPerRepo, SweepLoop: sweepLoop, PushlessFetch: pushless, AutoRollout: autoRollout, PushHook: pushHook, Rollout: roll, ReportCheck: reportCheck, SessionDecider: decider})
 	if b.SweepLoop != nil && b.SweepLoop.EveryMinutes != nil && (*b.SweepLoop.EveryMinutes < int(minSweepEvery/time.Minute) || *b.SweepLoop.EveryMinutes > int(maxSweepEvery/time.Minute)) {
 		badSettings(w, fmt.Sprintf("sweep_loop.every_minutes: want %d to %d", int(minSweepEvery/time.Minute), int(maxSweepEvery/time.Minute)))
 		return

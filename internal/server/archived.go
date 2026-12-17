@@ -17,6 +17,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/buildout"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/lifecycle"
 	"github.com/jhjaggars/comebye/internal/park"
 )
 
@@ -328,7 +329,9 @@ func (s *Server) archiveStep(ctx context.Context, now time.Time) []sweepDone {
 				f.left, f.reasksOut = leftOnlyOwed(s.askReviewOf(ctx, it))
 			}
 		}
-		if why := archiveBlock(e, f, now, plain, delivered); why != "" {
+		block := archiveBlock(e, f, now, plain, delivered)
+		s.shadow(siteArchive, e.ID, e.AgentName, stepIf(block == "", lifecycle.Archive, block), archiveShadowFacts(e, f, plain, delivered), now)
+		if block != "" {
 			continue
 		}
 		why := archiveWhy(e, plain, delivered)
@@ -345,6 +348,15 @@ func (s *Server) archiveStep(ctx context.Context, now time.Time) []sweepDone {
 	s.archiveRecheckAll(ctx, now)
 	s.holdDestroys(ctx, now)
 	return done
+}
+
+// archiveShadowFacts are archiveBlock's facts for lifecycle.Decide.
+func archiveShadowFacts(e ledger.Entry, f archiveFacts, plain, delivered time.Duration) lifecycle.Facts {
+	a := agentFacts(f.live)
+	a.Coordinator = f.coordinator
+	return lifecycle.Facts{Stage: lifecycle.StageArchive, Entry: e, Agent: a, Hold: holdReason(e, f.holds), KnownHost: f.knownHost,
+		Pinned: f.pinned, PlanWaiting: f.planWaiting, Tree: treeFacts(nil, ""), Answer: lifecycle.Answer{ReasksOut: f.reasksOut},
+		Switches: lifecycle.Switches{ArchivePlain: plain, ArchiveDelivered: delivered}}
 }
 
 func archivedDone(e ledger.Entry, now time.Time) sweepDone {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/lifecycle"
 )
 
 // Auto cleanup. A handoff whose work is landed, whose CI on the landed
@@ -92,11 +93,20 @@ func (s *Server) autoCleanOne(e ledger.Entry) {
 		base = e.Approval.Base
 	}
 	c, lerr := s.checksOn(ctx, e.Host, e.Worktree, landBranch(e), base, opts)
+	// The session decision, in shadow (shadow.go): the same facts, asked of
+	// lifecycle.Decide once this rule has answered.
+	old := lifecycle.Decision{Do: lifecycle.Keep, Why: "not landed and clean"}
+	f := lifecycle.Facts{Stage: lifecycle.StageMarkLanded, Entry: e, KnownHost: true, Tree: treeFacts(c, lerrText(lerr))}
+	defer func() { s.shadow(siteAutoclean, e.ID, e.AgentName, old, f, time.Now()) }()
 	if lerr != nil || !autoCleanOK(c) || !autoCleanOwn(e, c) {
 		return
 	}
 	// The entry may have changed while the checks ran.
-	if cur, ok := s.ledger.Get(e.ID); !ok || !autoCleanCandidate(cur, time.Now()) {
+	cur, ok := s.ledger.Get(e.ID)
+	if ok {
+		f.Entry = cur
+	}
+	if !ok || !autoCleanCandidate(cur, time.Now()) {
 		return
 	}
 	var agent *herdr.AgentInfo
@@ -106,9 +116,17 @@ func (s *Server) autoCleanOne(e ledger.Entry) {
 			agent = &a
 		}
 	}
-	if s.holdOf(ctx, e, agent, holdOpts{wait: true}) != "" {
+	f.Agent = agentFacts(agent)
+	name := e.AgentName
+	if agent != nil {
+		name = agent.Name
+	}
+	f.Agent.Coordinator = s.isCoordinator(e.AgentID, name)
+	if f.Hold = s.holdOf(ctx, e, agent, holdOpts{wait: true}); f.Hold != "" {
+		old.Why = f.Hold
 		return // held (a CI watch, a wakeup, a cron, a to-do waiting on it…): the ask would interrupt it
 	}
+	old = lifecycle.Decision{Do: lifecycle.Mark, By: lifecycle.Hub, Why: autoCleanReason}
 	m := ledger.Mark{AgentID: e.AgentID, By: AutoCreator, Reason: autoCleanReason}
 	if _, _, err := s.applyMark(m, agent, true); err != nil {
 		log.Printf("auto cleanup of %s: %v", e.ID, err)

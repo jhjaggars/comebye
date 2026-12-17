@@ -54,7 +54,7 @@ type logOpts struct {
 
 func (o *logOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.since, "since", "24h", "how far back: a duration such as 90m, 24h or 2d")
-	fs.StringVar(&o.kind, "kind", "", "only these kinds, comma separated: landed, park, autoremove, cleanup, sweep, blocked, unblocked, held, relay, relay-failed")
+	fs.StringVar(&o.kind, "kind", "", "only these kinds, comma separated: "+strings.Join(vocab.EventKinds, ", "))
 	fs.BoolVar(&o.asJSON, "json", false, "machine-readable output")
 	o.bindOut(fs)
 }

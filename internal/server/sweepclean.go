@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/lifecycle"
 	"github.com/jhjaggars/comebye/internal/park"
 )
 
@@ -27,11 +28,7 @@ const sweepCleanReason = "nothing to lose: clean, every commit in the default br
 func (s *Server) sweepCleanPrefilter(now time.Time) []*removal {
 	var out []*removal
 	for _, it := range s.marked() {
-		m := it.Mark
-		if it.EntryID == "" || it.Coordinator || m.Discard || now.Sub(m.At) < s.sweeps.grace {
-			continue
-		}
-		if m.Ask != nil && m.Ask.State == ledger.AskAsking {
+		if !sweepCleanEligible(it, now, s.sweeps.grace) {
 			continue
 		}
 		if s.fleet.PeerDown(it.Host) != "" {
@@ -40,6 +37,16 @@ func (s *Server) sweepCleanPrefilter(now time.Time) []*removal {
 		out = append(out, it)
 	}
 	return out
+}
+
+// sweepCleanEligible is the prefilter's rule for one marked session. It is
+// pure.
+func sweepCleanEligible(it *removal, now time.Time, grace time.Duration) bool {
+	m := it.Mark
+	if it.EntryID == "" || it.Coordinator || m.Discard || now.Sub(m.At) < grace {
+		return false
+	}
+	return m.Ask == nil || m.Ask.State != ledger.AskAsking
 }
 
 // sweepCleanVerdict says whether a reviewed session (review has run, with the
@@ -131,7 +138,11 @@ func (s *Server) sweepCleanOne(ctx context.Context, it *removal, now time.Time) 
 	// In a janitor pass, the automatic removal may have reviewed it a moment
 	// ago: one host review per candidate per pass.
 	it = s.reviewOnce(ctx, it)
-	if ok, _ := sweepCleanVerdict(it, s.autoFactsOf(ctx, it)); !ok {
+	f := s.autoFactsOf(ctx, it)
+	ok, why := sweepCleanVerdict(it, f)
+	s.shadow(siteSweepclean, orDefault(it.EntryID, it.ID), it.Name, stepIf(ok, lifecycle.Remove, why),
+		removalFacts(lifecycle.StageRemoveSweep, it, f, s.removalSwitches()), now)
+	if !ok {
 		return nil
 	}
 	// The mark may have been withdrawn or replaced while the checks ran.

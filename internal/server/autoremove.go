@@ -12,6 +12,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/lifecycle"
 	"github.com/jhjaggars/comebye/internal/park"
 )
 
@@ -292,7 +293,10 @@ func (s *Server) autoRemoveOne(ctx context.Context, it *removal) bool {
 	defer cancel()
 	it = s.reviewOnce(ctx, it) // shared with sweep-clean in a janitor pass
 	f := s.autoFactsOf(ctx, it)
-	if ok, _ := autoRemoveVerdict(it, f); !ok {
+	ok, why := autoRemoveVerdict(it, f)
+	s.shadow(siteAutoremove, orDefault(it.EntryID, it.ID), it.Name, stepIf(ok, lifecycle.Remove, why),
+		removalFacts(lifecycle.StageRemove, it, f, s.removalSwitches()), f.Now)
+	if !ok {
 		if s.ttlReaskDue(it, f) {
 			if err := s.reask(it.Mark, true, ""); err != nil {
 				log.Printf("auto remove: re-ask %s: %v", it.ID, err)

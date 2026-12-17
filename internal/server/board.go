@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -278,6 +279,7 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 // nothing, so a quiet day shows no lane.
 func (s *Server) hubDidLane(now time.Time, rs *readScope) *BoardLane {
 	evs := rs.events(s.events.query(now.Add(-hubDidWindow), nil, 0))
+	evs = slices.DeleteFunc(evs, func(ev Event) bool { return ev.Kind == evDecisionDiff }) // nothing the hub did: `comebye log` lists them
 	line, lineAt, haveLine := "", time.Time{}, false
 	if s.sweeps != nil && s.ledger != nil && rs.project("") { // the sweep's line names sessions of every project
 		line, lineAt, haveLine = s.sweepBoardLine()

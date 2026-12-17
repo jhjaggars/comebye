@@ -40,18 +40,19 @@ const (
 // --kind filter reads too; events_test.go holds every logEvent and
 // queueLine call to one of these.
 const (
-	evLanded      = vocab.EventLanded
-	evPark        = vocab.EventPark
-	evAutoremove  = vocab.EventAutoremove
-	evCleanup     = vocab.EventCleanup
-	evSweep       = vocab.EventSweep
-	evBlocked     = vocab.EventBlocked
-	evUnblocked   = vocab.EventUnblocked
-	evHeld        = vocab.EventHeld
-	evRelay       = vocab.EventRelay
-	evRelayFailed = vocab.EventRelayFailed
-	evArchive     = vocab.EventArchive
-	evPushFetch   = vocab.EventPushFetch
+	evLanded       = vocab.EventLanded
+	evPark         = vocab.EventPark
+	evAutoremove   = vocab.EventAutoremove
+	evCleanup      = vocab.EventCleanup
+	evSweep        = vocab.EventSweep
+	evBlocked      = vocab.EventBlocked
+	evUnblocked    = vocab.EventUnblocked
+	evHeld         = vocab.EventHeld
+	evRelay        = vocab.EventRelay
+	evRelayFailed  = vocab.EventRelayFailed
+	evArchive      = vocab.EventArchive
+	evPushFetch    = vocab.EventPushFetch
+	evDecisionDiff = vocab.EventDecisionDiff
 )
 
 // Event is one thing the hub handled.
@@ -114,6 +115,25 @@ func (e *eventStore) pruneLocked() {
 		i++
 	}
 	e.list = e.list[i:]
+	// The shadow decider's differences (shadow.go) have their own cap, so
+	// they never push what the hub did out of the log.
+	n := 0
+	for _, ev := range e.list {
+		if ev.Kind == evDecisionDiff {
+			n++
+		}
+	}
+	if n > decisionDiffMax {
+		kept := e.list[:0]
+		for _, ev := range e.list {
+			if ev.Kind == evDecisionDiff && n > decisionDiffMax {
+				n--
+				continue
+			}
+			kept = append(kept, ev)
+		}
+		e.list = kept
+	}
 	if len(e.list) > eventMax {
 		e.list = e.list[len(e.list)-eventMax:]
 	}

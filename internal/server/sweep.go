@@ -12,6 +12,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/lifecycle"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
@@ -401,6 +402,14 @@ func sweepHold(e ledger.Entry, live *herdr.AgentInfo, h holdFacts, idleAfter tim
 	return ""
 }
 
+// sweepHoldOnly is the part of sweepHold that is the hold set.
+func sweepHoldOnly(e ledger.Entry, live *herdr.AgentInfo, h holdFacts) string {
+	if live == nil {
+		h.Background, h.Cron = nil, false
+	}
+	return holdReason(e, h)
+}
+
 // unreportedTurn: the entry was finished by its agent going idle, not by
 // its own report (none, or one older than the turn that ended).
 func unreportedTurn(e ledger.Entry) bool {
@@ -509,8 +518,12 @@ func (s *Server) sweep(ctx context.Context, b sweepBody, self, by string) sweepR
 				return
 			}
 			h := s.holdFactsOf(ctx, e, c.agent, holdOpts{wait: true, todos: todos})
+			// The session decision, in shadow (shadow.go).
+			f := lifecycle.Facts{Stage: lifecycle.StageSweep, Entry: e, Agent: agentFacts(c.agent), KnownHost: true,
+				Hold: sweepHoldOnly(e, c.agent, h), Tree: treeFacts(nil, ""), Switches: lifecycle.Switches{SweepIdle: idle}}
 			if why := sweepHold(e, c.agent, h, idle, time.Now()); why != "" {
 				items[i] = sweepItem{ID: e.AgentID, EntryID: e.ID, Host: e.Host, Name: e.AgentName, Repo: e.RepoName, Branch: e.Branch, Class: SweepSkip, Reason: why, AdHoc: c.adHoc}
+				s.shadow(siteSweep, orDefault(e.ID, e.AgentID), e.AgentName, sweepDecision(SweepSkip, why), f, time.Now())
 				return
 			}
 			// The host's checks fetch origin first, so a branch merged
@@ -527,6 +540,8 @@ func (s *Server) sweep(ctx context.Context, b sweepBody, self, by string) sweepR
 				}
 			}
 			class, reason := sweepClassify(e, c.agent, chk, msg)
+			f.Tree = treeFacts(chk, msg)
+			s.shadow(siteSweep, orDefault(e.ID, e.AgentID), e.AgentName, sweepDecision(class, reason), f, time.Now())
 			items[i] = sweepItem{ID: e.AgentID, EntryID: e.ID, Host: e.Host, Name: e.AgentName, Repo: e.RepoName, Branch: e.Branch, Class: class, Reason: reason, AdHoc: c.adHoc}
 		}()
 	}

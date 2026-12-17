@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/lifecycle"
 	"github.com/jhjaggars/comebye/internal/park"
 	"github.com/jhjaggars/comebye/internal/state"
 )
@@ -159,6 +161,28 @@ func (s *Server) stampPark(agents []herdr.AgentInfo) {
 // holds.go): a Keep, standing, a loop, a background task or wakeup, a cron, a
 // to-do, a queued prompt. Parking by hand does not ask it.
 func (s *Server) parkBlock(ctx context.Context, a herdr.AgentInfo, after time.Duration, now time.Time, o holdOpts) string {
+	if why := parkGuard(a, s.parkGuardsOf(a), after, now); why != "" {
+		return why
+	}
+	return s.holdOf(ctx, s.holdEntry(a), &a, o)
+}
+
+// parkGuards are the hub's facts parkGuard reads.
+type parkGuards struct {
+	coordinator, chatHelper, typing bool
+}
+
+func (s *Server) parkGuardsOf(a herdr.AgentInfo) parkGuards {
+	return parkGuards{
+		coordinator: s.isCoordinator(a.ID, a.Name),
+		chatHelper:  s.isChatHelper(a),
+		typing:      s.typing != nil && s.typing.recentlyBusy(a.PaneID, 10*time.Minute),
+	}
+}
+
+// parkGuard is parkBlock's part that is only about parking ("" when a passes).
+// It is pure.
+func parkGuard(a herdr.AgentInfo, g parkGuards, after time.Duration, now time.Time) string {
 	switch {
 	case !park.Supported(a.Agent):
 		return "its kind cannot be parked"
@@ -166,14 +190,30 @@ func (s *Server) parkBlock(ctx context.Context, a herdr.AgentInfo, after time.Du
 		return "no name to resume it under"
 	case !idleLongEnough(&a, after, now):
 		return "not idle for long enough"
-	case s.isCoordinator(a.ID, a.Name):
+	case g.coordinator:
 		return "a coordinator"
-	case !s.isChatHelper(a) && (a.Worktree == nil || !a.Worktree.IsLinked):
+	case !g.chatHelper && (a.Worktree == nil || !a.Worktree.IsLinked):
 		return "not in its own worktree (a home session)"
-	case s.typing != nil && s.typing.recentlyBusy(a.PaneID, 10*time.Minute):
+	case g.typing:
 		return "someone is typing in its input box"
 	}
-	return s.holdOf(ctx, s.holdEntry(a), &a, o)
+	return ""
+}
+
+// parkShadowFacts are parkBlock's facts about a, for lifecycle.Decide; the
+// hold and the worktree are filled in when known.
+func parkShadowFacts(a herdr.AgentInfo, g parkGuards, after time.Duration) lifecycle.Facts {
+	ag := agentFacts(&a)
+	ag.Parkable, ag.Named = park.Supported(a.Agent), a.Name != ""
+	ag.Coordinator, ag.ChatHelper, ag.Typing = g.coordinator, g.chatHelper, g.typing
+	ag.OwnTree = a.Worktree != nil && a.Worktree.IsLinked
+	return lifecycle.Facts{Stage: lifecycle.StagePark, Agent: ag, KnownHost: true,
+		Tree: lifecycle.Tree{Unmerged: -1, Unpushed: -1, OwnCommits: -1}, Switches: lifecycle.Switches{ParkAfter: after}}
+}
+
+// parkTree is the park monitor's look at a worktree, as Decide reads it.
+func parkTree(known, clean bool) lifecycle.Tree {
+	return lifecycle.Tree{Checked: known, Exists: known, Dirty: !clean, Unmerged: -1, Unpushed: -1, OwnCommits: -1}
 }
 
 // isChatHelper: a is a "Chat about this" helper: the hub's role says so and it
@@ -217,7 +257,14 @@ func (s *Server) parkSuggestStep(ctx context.Context, agents []herdr.AgentInfo, 
 		p.mu.Lock()
 		st := p.m[key]
 		p.mu.Unlock()
+		// The session decision, in shadow (shadow.go): the guards' facts here,
+		// the worktree's below.
+		sf := parkShadowFacts(a, s.parkGuardsOf(a), p.after)
 		if why := s.parkBlock(ctx, a, p.after, now, holdOpts{todos: todos}); why != "" {
+			if strings.HasPrefix(why, "held: ") {
+				sf.Hold = why
+			}
+			s.shadow(sitePark, a.ID, a.Name, stepIf(false, lifecycle.Park, why), sf, now)
 			if st != nil {
 				p.mu.Lock()
 				delete(p.m, key)
@@ -255,7 +302,10 @@ func (s *Server) parkSuggestStep(ctx context.Context, agents []herdr.AgentInfo, 
 		if since != nil {
 			st.since = *since
 		}
+		ok, known, clean := st.ok, st.known, st.clean
 		p.mu.Unlock()
+		sf.Tree = parkTree(known, clean)
+		s.shadow(sitePark, a.ID, a.Name, stepIf(ok, lifecycle.Park, "its worktree is not known to be clean"), sf, now)
 	}
 	p.mu.Lock()
 	for k := range p.m {

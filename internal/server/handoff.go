@@ -19,6 +19,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/lifecycle"
 	"github.com/jhjaggars/comebye/internal/state"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
@@ -1437,6 +1438,11 @@ func (s *Server) handleRemovals(w http.ResponseWriter, r *http.Request) {
 				// The sweep's verdict is the automatic removal's for a live
 				// session, and the clean-up's for one whose agent is gone.
 				v.OK, v.Why = sweepCleanVerdict(it, f)
+				// The session decision, in shadow (shadow.go). The review asks
+				// what the clean-up would decide, the switches and the mark's
+				// grace aside.
+				s.shadow(siteReview, orDefault(it.EntryID, it.ID), it.Name, stepIf(v.OK, lifecycle.Remove, v.Why),
+					removalFacts(lifecycle.StageRemoveSweep, it, f, lifecycle.Switches{CleanUp: true, AutoRemove: true}), f.Now)
 				v.Reask = !v.OK && s.ttlReaskDue(it, f)
 				it.AutoVerdict = v
 			}
