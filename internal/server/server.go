@@ -536,6 +536,7 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 			s.events = openEvents(eventsPath(cfg.StateDir))
 			s.sent = openSent(sentPath(cfg.StateDir))
 			s.outbox = outbox.Open(outboxPath(cfg.StateDir))
+			s.sent.importTo(s.outbox)
 			s.sent.shadow = s.outbox
 			s.typed = openTyped(typedPath(cfg.StateDir))
 			s.autoRemove = cfg.AutoRemove

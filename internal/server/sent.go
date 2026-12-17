@@ -139,6 +139,37 @@ func (s *sentStore) claim(subject, to string) bool {
 	return true
 }
 
+// record writes that subject was sent to to, for a notice the outbox sent
+// (the outbox is not told again).
+func (s *sentStore) record(subject, to string) {
+	if s == nil || subject == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.recs[subject]; ok {
+		return
+	}
+	s.recs[subject] = sentRec{Subject: subject, To: to, At: s.now().UTC()}
+	s.pruneLocked()
+	s.saveLocked()
+}
+
+// importTo copies each sent subject the outbox has no record of into it,
+// as sent: notices sent before the outbox kept its own record.
+func (s *sentStore) importTo(b *outbox.Box) {
+	if s == nil || b == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, r := range s.recs {
+		if _, ok := b.Get(k); !ok {
+			b.Mirror(k, r.To, outbox.Sent, outbox.ProofEarlier)
+		}
+	}
+}
+
 // release gives a claim back after a failed send.
 func (s *sentStore) release(subject string) {
 	if s == nil || subject == "" {

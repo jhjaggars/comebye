@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/outbox"
 )
 
@@ -27,6 +27,8 @@ type restartRig struct {
 	client     *herdr.Client
 	transcript string
 	mu         sync.Mutex
+	// before and after, when set, are called around each text typed.
+	before, after func()
 }
 
 func newRestartRig(t *testing.T) *restartRig {
@@ -38,6 +40,16 @@ func newRestartRig(t *testing.T) *restartRig {
 		f.agents = []herdr.AgentInfo{
 			{Name: "coordinator", PaneID: "w1:p1", Agent: "claude", Status: herdr.StatusIdle, AgentSession: &herdr.AgentSessionInfo{Kind: "path", Value: r.transcript}},
 			{Name: "home", PaneID: "w2:p1", Agent: "pi", Status: herdr.StatusIdle},
+		}
+		// herdr types the prompt: the harness writes it to the session
+		// transcript, and the agent stays idle.
+		f.hook = func(method string, p map[string]any) (any, *herdr.Error, bool) {
+			if method != "agent.prompt" {
+				return nil, nil, false
+			}
+			text, _ := p["text"].(string)
+			r.typeText(text)
+			return map[string]any{"type": "agent_prompted", "agent": f.agents[0]}, nil, true
 		}
 	})
 	return r
@@ -55,18 +67,28 @@ func (r *restartRig) hub(t *testing.T, dir string) *Server {
 	if err := s.recordRole("desk/w1:p1", "coordinator", RoleCoordinator, "me"); err != nil {
 		t.Fatal(err)
 	}
-	s.todos.send = r.send
-	s.todos.relaySend = r.send
 	return s
 }
 
-func (r *restartRig) send(ctx context.Context, a herdr.AgentInfo, text string) error {
+// typeText is the pane taking a prompt: before and after are the moments
+// just before and just after the text is in the transcript.
+func (r *restartRig) typeText(text string) {
+	r.mu.Lock()
+	before, after := r.before, r.after
+	r.mu.Unlock()
+	if before != nil {
+		before()
+	}
+	defer func() {
+		if after != nil {
+			after()
+		}
+	}()
 	r.mu.Lock()
 	fp, _ := os.OpenFile(r.transcript, os.O_APPEND|os.O_WRONLY, 0o600)
-	fp.WriteString(`{"type":"user","message":{"content":` + quoteJSON(a.ID+": "+text) + `}}` + "\n")
+	fp.WriteString(`{"type":"user","message":{"content":` + quoteJSON(text) + `}}` + "\n")
 	fp.Close()
 	r.mu.Unlock()
-	return nil
 }
 
 func quoteJSON(s string) string {
@@ -105,28 +127,56 @@ func snapState(t *testing.T, dir string) string {
 var stopSteps = []string{"sending", "typed", "sent"}
 
 // stopAt copies dir the first time a send reaches step: the state a hub
-// killed there leaves. It returns the copy's directory once taken.
-func stopAt(t *testing.T, dir, step string) func() string {
+// killed there leaves. "sending" and "typed" are taken around the rig's
+// send, "sent" when the outbox recorded it. It returns the copy's
+// directory once taken.
+func (r *restartRig) stopAt(t *testing.T, dir, step string) func() string {
 	t.Helper()
 	var mu sync.Mutex
 	var once sync.Once
 	got := ""
-	outbox.SetHook(func(_, s string) {
-		if s != step {
-			return
-		}
+	take := func() {
 		once.Do(func() {
 			d := snapState(t, dir)
 			mu.Lock()
 			got = d
 			mu.Unlock()
 		})
-	})
+	}
+	r.mu.Lock()
+	switch step {
+	case "sending":
+		r.before = take
+	case "typed":
+		r.after = take
+	}
+	r.mu.Unlock()
+	if step == "sent" {
+		outbox.SetHook(func(_, s string) {
+			if s == "sent" {
+				take()
+			}
+		})
+	}
 	t.Cleanup(func() { outbox.SetHook(nil) })
 	return func() string {
 		mu.Lock()
 		defer mu.Unlock()
 		return got
+	}
+}
+
+// stopped ends the first hub's part: the hooks go, and for a stop before
+// typing, the text it typed afterwards is taken out of the transcript
+// again (that hub never got to type it).
+func (r *restartRig) stopped(step string) {
+	outbox.SetHook(nil)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.before, r.after = nil, nil
+	if step == "sending" {
+		b, _ := os.ReadFile(r.transcript)
+		os.WriteFile(r.transcript, []byte(strings.SplitN(string(b), "\n", 2)[0]+"\n"), 0o600)
 	}
 }
 
@@ -138,23 +188,13 @@ func TestTodoNoticeStopAtEveryStepSendsOnce(t *testing.T) {
 			r := newRestartRig(t)
 			dir := t.TempDir()
 			s := r.hub(t, dir)
-			stopped := stopAt(t, dir, step)
+			stopped := r.stopAt(t, dir, step)
 			it := todoOf(t, do(s, "POST", "/api/todos", agentHdr("w2:p1"), `{"question":"which way?"}`).Body.Bytes())
 			do(s, "POST", "/api/todos/"+it.ID+"/answer", userHdr, `{"text":"merge it"}`)
 			waitFor(t, func() bool { return stopped() != "" })
 			s.waitBackground()
-			outbox.SetHook(nil)
-			// The hub stopped there: what it typed is in the transcript,
-			// what it wrote is in the copy.
+			r.stopped(step)
 			before := r.count("the user answered")
-			if step == "sending" {
-				// Stopped before typing: the text never reached the pane.
-				r.mu.Lock()
-				b, _ := os.ReadFile(r.transcript)
-				os.WriteFile(r.transcript, []byte(strings.Split(string(b), "\n")[0]+"\n"), 0o600)
-				r.mu.Unlock()
-				before = 0
-			}
 
 			s2 := r.hub(t, stopped())
 			for i := 0; i < 3; i++ {
@@ -169,6 +209,49 @@ func TestTodoNoticeStopAtEveryStepSendsOnce(t *testing.T) {
 			}
 			if g, _ := s2.todos.get(it.ID); g.Notice == nil || g.Notice.State != todoNoticeSent {
 				t.Fatalf("notice after restart = %+v", g.Notice)
+			}
+		})
+	}
+}
+
+// The "your worker finished" notice: wherever the hub stops in the send,
+// the hub started again neither sends it twice nor forgets it.
+func TestCallbackStopAtEveryStepSendsOnce(t *testing.T) {
+	for _, step := range stopSteps {
+		t.Run(step, func(t *testing.T) {
+			r := newRestartRig(t)
+			dir := t.TempDir()
+			s := r.hub(t, dir)
+			coord := func(s *Server) []herdr.AgentInfo {
+				for _, a := range s.fleet.Agents() {
+					if a.Name == "coordinator" {
+						return []herdr.AgentInfo{a}
+					}
+				}
+				t.Fatal("no coordinator in the fleet")
+				return nil
+			}
+			e := cbFinished(t, s, &ledger.Ref{AgentID: "desk/w1:p1", Name: "coordinator"}, coord(s)...)
+			stopped := r.stopAt(t, dir, step)
+			s.deliverCallbacks(coord(s))
+			waitFor(t, func() bool { return stopped() != "" })
+			s.waitBackground()
+			r.stopped(step)
+			before := r.count("finished. Read its report")
+
+			s2 := r.hub(t, stopped())
+			for i := 0; i < 3; i++ {
+				s2.coord.mu.Lock()
+				s2.coord.calling = map[string]time.Time{}
+				s2.coord.mu.Unlock()
+				s2.deliverCallbacks(coord(s2))
+				s2.waitBackground()
+			}
+			if n := r.count("finished. Read its report"); n != 1 {
+				t.Fatalf("notices in the transcript = %d (before the restart %d), want 1", n, before)
+			}
+			if g, _ := s2.ledger.Get(e.ID); g.Callback == nil || g.Callback.State != ledger.CallbackDelivered {
+				t.Fatalf("callback after restart = %+v", g.Callback)
 			}
 		})
 	}

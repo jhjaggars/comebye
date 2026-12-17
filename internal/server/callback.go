@@ -13,6 +13,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/outbox"
 	reportpkg "github.com/jhjaggars/comebye/internal/report"
 )
 
@@ -53,8 +54,8 @@ func (s *Server) replyRef(r *http.Request) *ledger.Ref {
 // creator of a plan.
 type cbJob struct {
 	key string
-	// subject names what the notice is about, not who gets it (sent.go):
-	// it is claimed before a send, so one subject goes out once.
+	// subject names what the notice is about, not who gets it: it is the
+	// notice's outbox key, so one subject goes out once.
 	subject string
 	replyTo *ledger.Ref
 	// project is what the notice is about: the fallback goes only to a
@@ -318,10 +319,11 @@ func (s *Server) sendCallback(j cbJob, target herdr.AgentInfo, standIn bool, gon
 	}
 	if j.routine != nil && s.isCoordinator(target.ID, target.Name) {
 		if kind, key, line, ok := j.routine(); ok {
-			if !s.sent.claim(j.subject, target.ID) {
+			if !s.outbox.Settle(j.subject, target.ID, outbox.ProofLog) {
 				s.settleSent(j, target.ID)
 				return
 			}
+			s.sent.record(j.subject, target.ID)
 			s.queueLine(kind, j.key, key, line)
 			j.done(ledger.CallbackDelivered, "log")
 			s.coord.mu.Lock()
@@ -346,15 +348,26 @@ func (s *Server) sendCallback(j cbJob, target herdr.AgentInfo, standIn bool, gon
 		}
 	}
 	text += goneNote(gone)
-	if !s.sent.claim(j.subject, target.ID) {
-		// Another send of this very notice (to the requester, or to the
-		// coordinator as its stand-in) went out or is going out.
-		log.Printf("callback for %s: already sent (%s), not sent again to %s", j.key, j.subject, target.ID)
-		s.settleSent(j, target.ID)
+	_, held := s.sent.get(j.subject)
+	shadowSays(s.outbox, "callback", j.subject, held)
+	// The outbox sends the notice once, whoever it goes to (the requester,
+	// or the coordinator as its stand-in), and across a restart: a send
+	// the hub was cut off in is looked for in the transcript first.
+	out, rec, err := s.deliverNotice(ctx, j.subject, target, text, nil, true)
+	switch out {
+	case outbox.Flying:
+		// Another send of this very notice is going out now: look again
+		// after callbackRetry.
+		s.coord.mu.Lock()
+		s.coord.calling[j.key] = time.Now()
+		s.coord.mu.Unlock()
 		return
-	}
-	if err := s.promptNotice(ctx, target, text); err != nil {
-		s.sent.release(j.subject)
+	case outbox.Already, outbox.QueuedNow:
+		log.Printf("callback for %s: already sent (%s), not sent again to %s", j.key, j.subject, target.ID)
+		s.sent.record(j.subject, rec.To)
+		s.settleSent(j, rec.To)
+		return
+	case outbox.Failed:
 		if isInputBusy(err) {
 			// The user is typing in that pane: hold the notice and try
 			// again once it clears (typing.go); not a failed attempt.
@@ -371,7 +384,7 @@ func (s *Server) sendCallback(j cbJob, target herdr.AgentInfo, standIn bool, gon
 		j.tried()
 		return
 	}
-	s.sent.confirm(j.subject)
+	s.sent.record(j.subject, target.ID)
 	if key != "" {
 		j.remember(key)
 	}
@@ -386,7 +399,7 @@ func (s *Server) sendCallback(j cbJob, target herdr.AgentInfo, standIn bool, gon
 
 // settleSent settles a callback whose notice was already sent.
 func (s *Server) settleSent(j cbJob, to string) {
-	if r, ok := s.sent.get(j.subject); ok && r.To != "" {
+	if r, ok := s.outbox.Get(j.subject); ok && r.To != "" {
 		to = r.To
 	}
 	j.done(ledger.CallbackDelivered, to)

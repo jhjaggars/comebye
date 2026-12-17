@@ -54,6 +54,7 @@ const (
 	ProofTranscript = "transcript" // its tag was found in the recipient's transcript
 	ProofQueue      = "queue"      // the prompt queue typed it
 	ProofLog        = "log"        // a routine line for the event log: nothing is typed
+	ProofEarlier    = "earlier"    // sent before the outbox kept a record of it
 )
 
 const (
@@ -198,7 +199,7 @@ func (b *Box) List() []Record {
 
 // Settle records key as sent to to, by a path that types nothing itself
 // (proof ProofLog or ProofQueue). It reports false when the notice was sent
-// already: then nothing changes.
+// already, or a send of it is going now: then nothing changes.
 func (b *Box) Settle(key, to, proof string) bool {
 	if b == nil || key == "" {
 		return true
@@ -206,7 +207,7 @@ func (b *Box) Settle(key, to, proof string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	r, ok := b.recs[key]
-	if ok && r.State == Sent {
+	if ok && (r.State == Sent || b.flying[key]) {
 		return false
 	}
 	if !ok {
