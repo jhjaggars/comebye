@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/pages"
 )
 
 func getPlanView(t *testing.T, s *Server, id string) planView {
@@ -80,7 +81,7 @@ func TestPlanLinksPlannerPageSetsAndPhase(t *testing.T) {
 			t.Fatalf("publish = %d %s", w.Code, w.Body)
 		}
 		var r struct {
-			Page Page `json:"page"`
+			Page pages.Page `json:"page"`
 		}
 		json.Unmarshal(w.Body.Bytes(), &r)
 		return r.Page.ID

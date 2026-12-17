@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/pages"
 	"github.com/jhjaggars/comebye/internal/report/reporttest"
 )
 
@@ -332,12 +333,12 @@ func TestReportDecisionContextAndDedupe(t *testing.T) {
 // stored report; ids that are not Pages are left out.
 func TestReportLinksPagesFirst(t *testing.T) {
 	s, e := decisionsServer(t)
-	s.pages = newPageStore(t.TempDir())
-	named, _, err := s.pages.publish(pageIn{Kind: "md", Title: "Review to-do UX", Body: []byte("# a")}, pageWho{user: true, by: "me"})
+	s.pages = pages.NewPageStore(t.TempDir())
+	named, _, err := s.pages.Publish(pages.PageIn{Kind: "md", Title: "Review to-do UX", Body: []byte("# a")}, pages.PageWho{User: true, By: "me"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, _, err := s.pages.publish(pageIn{Kind: "md", Title: "Worker demo", Body: []byte("# b"), Handoff: e.ID}, pageWho{user: true, by: "me"})
+	other, _, err := s.pages.Publish(pages.PageIn{Kind: "md", Title: "Worker demo", Body: []byte("# b"), Handoff: e.ID}, pages.PageWho{User: true, By: "me"})
 	if err != nil {
 		t.Fatal(err)
 	}

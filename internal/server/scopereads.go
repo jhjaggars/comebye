@@ -11,6 +11,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/archive"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/pages"
 	"github.com/jhjaggars/comebye/internal/park"
 )
 
@@ -281,7 +282,7 @@ func (rs *readScope) event(ev Event) bool {
 // page: the reader may read a Page: its own, or one about a project it reads
 // (a Page with no project, one published before Pages had one, only with
 // scope all).
-func (rs *readScope) page(p Page) bool {
+func (rs *readScope) page(p pages.Page) bool {
 	if rs == nil || (p.Agent != "" && rs.mine(p.Agent)) {
 		return true
 	}

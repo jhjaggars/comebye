@@ -414,7 +414,7 @@ func (s *Server) reportPageLinks(e ledger.Entry, text string) []TodoLink {
 	seen := map[string]bool{}
 	add := func(id string) {
 		if !seen[id] && len(ids) < reportMaxPages {
-			if _, ok := s.pages.get(id); ok {
+			if _, ok := s.pages.Get(id); ok {
 				seen[id] = true
 				ids = append(ids, id)
 			}
@@ -423,14 +423,14 @@ func (s *Server) reportPageLinks(e ledger.Entry, text string) []TodoLink {
 	for _, id := range reportPageRE.FindAllString(text, -1) {
 		add(id)
 	}
-	for _, p := range s.pages.list() {
+	for _, p := range s.pages.List() {
 		if p.Handoff == e.ID || (e.AgentID != "" && p.Agent == e.AgentID && !p.Created.Before(e.CreatedAt)) {
 			add(p.ID)
 		}
 	}
 	var out []TodoLink
 	for _, id := range ids {
-		p, _ := s.pages.get(id)
+		p, _ := s.pages.Get(id)
 		out = append(out, TodoLink{Label: "Page: " + oneLine(p.Title, 70), URL: "/#/pages/" + id})
 	}
 	return out

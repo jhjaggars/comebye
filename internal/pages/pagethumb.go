@@ -1,4 +1,4 @@
-package server
+package pages
 
 import (
 	"bytes"
@@ -23,29 +23,29 @@ import (
 //   - they count against the page quota.
 
 const (
-	thumbMaxBytes = 96 << 10
+	ThumbMaxBytes = 96 << 10
 	thumbMaxW     = 800
 	thumbMaxH     = 600
 )
 
 var thumbSchemes = []string{"light", "dark"}
 
-func (st *pageStore) thumbPath(id string, n int, scheme string) string {
-	return filepath.Join(st.dir, id, "v"+strconv.Itoa(n)+".thumb-"+scheme+".png")
+func (st *PageStore) ThumbPath(id string, n int, scheme string) string {
+	return filepath.Join(st.Dir, id, "v"+strconv.Itoa(n)+".thumb-"+scheme+".png")
 }
 
-func (st *pageStore) dropThumbs(id string, n int) {
+func (st *PageStore) dropThumbs(id string, n int) {
 	for _, sc := range thumbSchemes {
-		_ = os.Remove(st.thumbPath(id, n, sc))
+		_ = os.Remove(st.ThumbPath(id, n, sc))
 	}
 }
 
 var errThumbBad = errors.New("bad_thumb")
 
 // checkThumb: a PNG within the caps.
-func checkThumb(b []byte) error {
-	if len(b) == 0 || len(b) > thumbMaxBytes {
-		return fmt.Errorf("%w: a thumbnail is a PNG of at most %d KiB", errThumbBad, thumbMaxBytes>>10)
+func CheckThumb(b []byte) error {
+	if len(b) == 0 || len(b) > ThumbMaxBytes {
+		return fmt.Errorf("%w: a thumbnail is a PNG of at most %d KiB", errThumbBad, ThumbMaxBytes>>10)
 	}
 	cfg, err := png.DecodeConfig(bytes.NewReader(b))
 	if err != nil {
@@ -59,15 +59,15 @@ func checkThumb(b []byte) error {
 
 // putThumbs keeps the thumbnails of version n (scheme -> PNG) and records
 // them in the index.
-func (st *pageStore) putThumbs(id string, n int, imgs map[string][]byte, who pageWho) error {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	for i, p := range st.data.Pages {
+func (st *PageStore) PutThumbs(id string, n int, imgs map[string][]byte, who PageWho) error {
+	st.Mu.Lock()
+	defer st.Mu.Unlock()
+	for i, p := range st.Data.Pages {
 		if p.ID != id {
 			continue
 		}
-		if !who.mayChange(p) {
-			return errPageForbidden
+		if !who.MayChange(p) {
+			return ErrPageForbidden
 		}
 		hi := -1
 		for j, v := range p.History {
@@ -76,11 +76,11 @@ func (st *pageStore) putThumbs(id string, n int, imgs map[string][]byte, who pag
 			}
 		}
 		if hi < 0 {
-			return errPageNotFound
+			return ErrPageNotFound
 		}
 		v := p.History[hi]
 		var total int64
-		for _, q := range st.data.Pages {
+		for _, q := range st.Data.Pages {
 			for _, w := range q.History {
 				total += w.Size + w.ThumbSize
 			}
@@ -91,11 +91,11 @@ func (st *pageStore) putThumbs(id string, n int, imgs map[string][]byte, who pag
 			size += int64(len(b))
 		}
 		if total+size > st.quota {
-			return errPageQuota
+			return ErrPageQuota
 		}
-		if st.dir != "" {
+		if st.Dir != "" {
 			for sc, b := range imgs {
-				if err := writeBodyFile(st.thumbPath(id, n, sc), b); err != nil {
+				if err := writeBodyFile(st.ThumbPath(id, n, sc), b); err != nil {
 					return err
 				}
 			}
@@ -105,23 +105,23 @@ func (st *pageStore) putThumbs(id string, n int, imgs map[string][]byte, who pag
 			if b, ok := imgs[sc]; ok {
 				v.Thumbs = append(v.Thumbs, sc)
 				v.ThumbSize += int64(len(b))
-			} else if st.dir != "" {
-				if _, err := os.Stat(st.thumbPath(id, n, sc)); err == nil {
+			} else if st.Dir != "" {
+				if _, err := os.Stat(st.ThumbPath(id, n, sc)); err == nil {
 					v.Thumbs = append(v.Thumbs, sc)
 				}
 			}
 		}
-		prev := st.data
+		prev := st.Data
 		np := p
 		np.History = append([]PageVersion(nil), p.History...)
 		np.History[hi] = v
-		st.data.Pages = append([]Page(nil), prev.Pages...)
-		st.data.Pages[i] = np
+		st.Data.Pages = append([]Page(nil), prev.Pages...)
+		st.Data.Pages[i] = np
 		if err := st.saveLocked(); err != nil {
-			st.data = prev
+			st.Data = prev
 			return err
 		}
 		return nil
 	}
-	return errPageNotFound
+	return ErrPageNotFound
 }

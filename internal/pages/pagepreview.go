@@ -1,4 +1,4 @@
-package server
+package pages
 
 import (
 	"bytes"
@@ -287,30 +287,30 @@ func skeletonMarkdown(sk *pageSkeleton, src string) {
 
 // ---- store: one skeleton per version, kept beside its body ----
 
-func (st *pageStore) previewPath(id string, n int) string {
-	return filepath.Join(st.dir, id, "v"+strconv.Itoa(n)+".preview.json")
+func (st *PageStore) PreviewPath(id string, n int) string {
+	return filepath.Join(st.Dir, id, "v"+strconv.Itoa(n)+".preview.json")
 }
 
 // preview is the skeleton of a version (0 is the newest). It is read from the
 // file kept at publish; a version that has none (published before previews
 // existed) is made now and kept.
-func (st *pageStore) preview(id string, n int) (pageSkeleton, int, error) {
+func (st *PageStore) Preview(id string, n int) (pageSkeleton, int, error) {
 	if n == 0 {
-		p, ok := st.get(id)
+		p, ok := st.Get(id)
 		if !ok {
-			return pageSkeleton{}, 0, errPageNotFound
+			return pageSkeleton{}, 0, ErrPageNotFound
 		}
 		n = p.Version
 	}
-	if st.dir != "" {
-		if b, err := os.ReadFile(st.previewPath(id, n)); err == nil {
+	if st.Dir != "" {
+		if b, err := os.ReadFile(st.PreviewPath(id, n)); err == nil {
 			var sk pageSkeleton
 			if json.Unmarshal(b, &sk) == nil && sk.V == skelVersion {
 				return sk, n, nil
 			}
 		}
 	}
-	_, v, body, err := st.body(id, n)
+	_, v, body, err := st.Body(id, n)
 	if err != nil {
 		return pageSkeleton{}, n, err
 	}
@@ -319,13 +319,13 @@ func (st *pageStore) preview(id string, n int) (pageSkeleton, int, error) {
 	return sk, n, nil
 }
 
-func (st *pageStore) keepPreview(id string, n int, sk pageSkeleton) {
-	if st.dir == "" {
+func (st *PageStore) keepPreview(id string, n int, sk pageSkeleton) {
+	if st.Dir == "" {
 		return
 	}
 	b, err := json.Marshal(sk)
 	if err != nil || len(b) > skelMaxBytes {
 		return
 	}
-	_ = writeBodyFile(st.previewPath(id, n), b)
+	_ = writeBodyFile(st.PreviewPath(id, n), b)
 }

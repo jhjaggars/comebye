@@ -321,7 +321,7 @@ func (o *pagesOpts) bind(fs *flag.FlagSet) {
 }
 
 // pagesList is pages list's items: the hub's pages (pageMeta in
-// internal/server/pages.go), newest first.
+// internal/pages/pages.go), newest first.
 var pagesList = &listSpec{
 	cmd:      "pages list",
 	noun:     "pages",

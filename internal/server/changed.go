@@ -62,7 +62,7 @@ func (s *Server) wireChanged() {
 		s.approvals.onSave = func() { s.Changed(state.ChangedTodos) } // a to-do shows its approval's state
 	}
 	if s.pages != nil {
-		s.pages.onSave = func() { s.Changed(state.ChangedPages) }
+		s.pages.OnSave = func() { s.Changed(state.ChangedPages) }
 	}
 	if s.ro.Rollout != nil {
 		s.ro.Rollout.OnSave = func() { s.Changed(state.ChangedReleases) }

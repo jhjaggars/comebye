@@ -13,6 +13,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/pages"
 	"github.com/jhjaggars/comebye/internal/state"
 	"github.com/jhjaggars/comebye/internal/vocab"
 )
@@ -124,7 +125,7 @@ func chatVersionNote(page string, now, was int) string {
 
 // noteChatVersion queues the "Page is now vN" line for the helper when the
 // Page has a newer version than the record's, once: the record moves on.
-func (s *Server) noteChatVersion(p Page, rec ChatRec, agentID string) string {
+func (s *Server) noteChatVersion(p pages.Page, rec ChatRec, agentID string) string {
 	if p.Version <= rec.Version {
 		return ""
 	}
@@ -185,7 +186,7 @@ func (s *Server) findChat(rec ChatRec) chatReuse {
 // reuseChat answers a tap from the Page's recorded helper when there is one
 // to open or resume. It reports whether it answered; false means start a new
 // one (out then carries what to say about the one that is gone).
-func (s *Server) reuseChat(ctx context.Context, w http.ResponseWriter, p Page, rec ChatRec, out map[string]any) bool {
+func (s *Server) reuseChat(ctx context.Context, w http.ResponseWriter, p pages.Page, rec ChatRec, out map[string]any) bool {
 	f := s.findChat(rec)
 	switch f.state {
 	case "away":

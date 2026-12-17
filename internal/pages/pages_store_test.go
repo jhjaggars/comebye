@@ -1,4 +1,4 @@
-package server
+package pages
 
 import (
 	"encoding/json"
@@ -13,78 +13,78 @@ import (
 
 func TestPagesRetentionQuotaRate(t *testing.T) {
 	dir := t.TempDir()
-	st := newPageStore(dir)
-	user := pageWho{user: true, by: "me"}
+	st := NewPageStore(dir)
+	user := PageWho{User: true, By: "me"}
 	var id string
-	for i := 1; i <= pageMaxVersions+3; i++ {
+	for i := 1; i <= PageMaxVersions+3; i++ {
 		st.now = func() time.Time { return time.Unix(1000+int64(i)*100, 0) } // a fresh minute each time
-		p, _, err := st.publish(pageIn{ID: id, Kind: "md", Body: []byte("# v" + strings.Repeat("x", i))}, user)
+		p, _, err := st.Publish(PageIn{ID: id, Kind: "md", Body: []byte("# v" + strings.Repeat("x", i))}, user)
 		if err != nil {
 			t.Fatal(err)
 		}
 		id = p.ID
 	}
-	p, _ := st.get(id)
-	if p.Version != pageMaxVersions+3 || len(p.History) != pageMaxVersions || p.History[0].N != 4 {
+	p, _ := st.Get(id)
+	if p.Version != PageMaxVersions+3 || len(p.History) != PageMaxVersions || p.History[0].N != 4 {
 		t.Fatalf("history = %+v", p.History)
 	}
-	for n := 1; n <= pageMaxVersions+3; n++ {
+	for n := 1; n <= PageMaxVersions+3; n++ {
 		_, err := os.Stat(filepath.Join(dir, id, "v"+strconv.Itoa(n)+".md"))
 		if (n < 4) != os.IsNotExist(err) {
 			t.Errorf("v%d on disk: %v", n, err)
 		}
 	}
 	// The oldest kept version is still readable; a pruned one is gone.
-	if _, _, b, err := st.body(id, 4); err != nil || !strings.HasPrefix(string(b), "# vxxxx") {
+	if _, _, b, err := st.Body(id, 4); err != nil || !strings.HasPrefix(string(b), "# vxxxx") {
 		t.Errorf("v4: %v %q", err, b)
 	}
-	if _, _, _, err := st.body(id, 2); err == nil {
+	if _, _, _, err := st.Body(id, 2); err == nil {
 		t.Errorf("v2 should be gone")
 	}
 
 	// The quota counts the kept versions, not the ones dropped.
-	q := newPageStore(t.TempDir())
+	q := NewPageStore(t.TempDir())
 	q.quota = 100
-	a, _, err := q.publish(pageIn{Kind: "md", Body: []byte(strings.Repeat("a", 60))}, user)
+	a, _, err := q.Publish(PageIn{Kind: "md", Body: []byte(strings.Repeat("a", 60))}, user)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := q.publish(pageIn{Kind: "md", Body: []byte(strings.Repeat("b", 60))}, user); err != errPageQuota {
+	if _, _, err := q.Publish(PageIn{Kind: "md", Body: []byte(strings.Repeat("b", 60))}, user); err != ErrPageQuota {
 		t.Errorf("second page over the quota: %v", err)
 	}
-	if _, _, err := q.publish(pageIn{ID: a.ID, Kind: "md", Body: []byte(strings.Repeat("c", 40))}, user); err != nil {
+	if _, _, err := q.Publish(PageIn{ID: a.ID, Kind: "md", Body: []byte(strings.Repeat("c", 40))}, user); err != nil {
 		t.Errorf("a new version within the quota: %v", err)
 	}
-	if err := q.remove(a.ID, user); err != nil {
+	if err := q.Remove(a.ID, user); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := q.publish(pageIn{Kind: "md", Body: []byte(strings.Repeat("b", 60))}, user); err != nil {
+	if _, _, err := q.Publish(PageIn{Kind: "md", Body: []byte(strings.Repeat("b", 60))}, user); err != nil {
 		t.Errorf("after delete: %v", err)
 	}
 
 	// 20 a minute per publisher, and not for another one.
-	r := newPageStore("")
+	r := NewPageStore("")
 	now := time.Unix(5000, 0)
 	r.now = func() time.Time { return now }
 	for i := 0; i < pageRate; i++ {
-		if _, _, err := r.publish(pageIn{Kind: "md", Body: []byte("x")}, pageWho{agent: "desk/w2:p1", host: "desk"}); err != nil {
+		if _, _, err := r.Publish(PageIn{Kind: "md", Body: []byte("x")}, PageWho{Agent: "desk/w2:p1", Host: "desk"}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err := r.publish(pageIn{Kind: "md", Body: []byte("x")}, pageWho{agent: "desk/w2:p1", host: "desk"}); err != errPageRate {
+	if _, _, err := r.Publish(PageIn{Kind: "md", Body: []byte("x")}, PageWho{Agent: "desk/w2:p1", Host: "desk"}); err != ErrPageRate {
 		t.Errorf("21st: %v", err)
 	}
-	if _, _, err := r.publish(pageIn{Kind: "md", Body: []byte("x")}, pageWho{agent: "desk/w3:p1", host: "desk"}); err != nil {
+	if _, _, err := r.Publish(PageIn{Kind: "md", Body: []byte("x")}, PageWho{Agent: "desk/w3:p1", Host: "desk"}); err != nil {
 		t.Errorf("another agent: %v", err)
 	}
 	now = now.Add(time.Minute)
-	if _, _, err := r.publish(pageIn{Kind: "md", Body: []byte("x")}, pageWho{agent: "desk/w2:p1", host: "desk"}); err != nil {
+	if _, _, err := r.Publish(PageIn{Kind: "md", Body: []byte("x")}, PageWho{Agent: "desk/w2:p1", Host: "desk"}); err != nil {
 		t.Errorf("a minute later: %v", err)
 	}
 	// -test-mode lifts the limit.
-	r.noRate = true
+	r.NoRate = true
 	for i := 0; i < pageRate+5; i++ {
-		if _, _, err := r.publish(pageIn{Kind: "md", Body: []byte("x")}, pageWho{agent: "desk/w2:p1", host: "desk"}); err != nil {
+		if _, _, err := r.Publish(PageIn{Kind: "md", Body: []byte("x")}, PageWho{Agent: "desk/w2:p1", Host: "desk"}); err != nil {
 			t.Fatalf("test mode, publish %d: %v", i, err)
 		}
 	}
@@ -127,9 +127,9 @@ func TestPageHasScript(t *testing.T) {
 // A page kept before the flag existed gets it when the store opens, once.
 func TestPagesScriptBackfill(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "pages")
-	st := newPageStore(dir)
+	st := NewPageStore(dir)
 	for _, c := range []struct{ key, body string }{{"a", `<p>x</p><script>1</script>`}, {"b", `<p>x</p>`}} {
-		if _, _, err := st.publish(pageIn{Key: c.key, Kind: "html", Body: []byte(c.body)}, pageWho{user: true, by: "u"}); err != nil {
+		if _, _, err := st.Publish(PageIn{Key: c.key, Kind: "html", Body: []byte(c.body)}, PageWho{User: true, By: "u"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -145,12 +145,12 @@ func TestPagesScriptBackfill(t *testing.T) {
 	old, _ := json.Marshal(f)
 	os.WriteFile(filepath.Join(dir, "pages.json"), old, 0o600)
 
-	st2, err := openPageStore(dir)
+	st2, err := OpenPageStore(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := map[string]bool{}
-	for _, p := range st2.list() {
+	for _, p := range st2.List() {
 		got[p.Key] = p.Script
 	}
 	if !got["a"] || got["b"] {
@@ -167,11 +167,11 @@ func TestPagesScriptBackfill(t *testing.T) {
 }
 
 func TestApplyPageEdits(t *testing.T) {
-	got, err := applyPageEdits("a b c", []pageEdit{{"a", "x a"}, {"x a", "y"}, {"c", "z"}})
+	got, err := ApplyPageEdits("a b c", []PageEdit{{"a", "x a"}, {"x a", "y"}, {"c", "z"}})
 	if err != nil || got != "y b z" {
 		t.Fatalf("%q %v", got, err)
 	}
-	if _, err := applyPageEdits("a a", []pageEdit{{"a", "b"}}); err == nil || !strings.Contains(err.Error(), "edit 1") {
+	if _, err := ApplyPageEdits("a a", []PageEdit{{"a", "b"}}); err == nil || !strings.Contains(err.Error(), "edit 1") {
 		t.Fatalf("dup: %v", err)
 	}
 }

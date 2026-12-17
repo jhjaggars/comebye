@@ -1,4 +1,4 @@
-package server
+package pages
 
 import (
 	"crypto/rand"
@@ -31,12 +31,12 @@ import (
 // user's activation and the schema (web/app.js, docs/security.md).
 
 const (
-	commentMaxBatch  = 20 // comments in one batch
+	CommentMaxBatch  = 20 // comments in one batch
 	commentMaxQuote  = 500
 	commentMaxAround = 80 // the text before and after a quote
 	commentMaxNote   = 1000
-	commentBodyMax   = 64 << 10
-	commentRate      = 10 // batches per page per minute
+	CommentBodyMax   = 64 << 10
+	CommentRate      = 10 // batches per page per minute
 )
 
 // pageReporterJS runs in the page (an opaque origin, no network). It reports
@@ -70,7 +70,7 @@ else if(d.type==="comebye-reveal"&&typeof d.quote==="string"){try{var r=find(d.q
 
 // withReporter adds the reporter script to a page's HTML as it is served; the
 // stored page is untouched.
-func withReporter(body []byte) []byte {
+func WithReporter(body []byte) []byte {
 	tag := "<script>/* comebye: comment reporter */" + pageReporterJS + "</script>"
 	i := strings.LastIndex(strings.ToLower(string(body)), "</body>")
 	if i < 0 {
@@ -82,7 +82,7 @@ func withReporter(body []byte) []byte {
 	return append(out, body[i:]...)
 }
 
-type pageComment struct {
+type PageComment struct {
 	Quote  string `json:"quote"`
 	Before string `json:"before"`
 	After  string `json:"after"`
@@ -90,13 +90,13 @@ type pageComment struct {
 }
 
 // commentLimiter allows commentRate batches a minute per page.
-type commentLimiter struct {
+type CommentLimiter struct {
 	mu  sync.Mutex
 	at  map[string][]time.Time
 	now func() time.Time
 }
 
-func (l *commentLimiter) allow(id string) bool {
+func (l *CommentLimiter) Allow(id string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.at == nil {
@@ -112,7 +112,7 @@ func (l *commentLimiter) allow(id string) bool {
 			recent = append(recent, t)
 		}
 	}
-	if len(recent) >= commentRate {
+	if len(recent) >= CommentRate {
 		l.at[id] = recent
 		return false
 	}
@@ -124,14 +124,14 @@ var errBadComments = errors.New("bad_comments")
 
 // cleanComments checks and cleans a batch. Nothing in it may be HTML the app
 // would run: it is shown only as text, and it is cleaned of control characters.
-func cleanComments(in []pageComment) ([]pageComment, error) {
+func CleanComments(in []PageComment) ([]PageComment, error) {
 	if len(in) == 0 {
 		return nil, fmt.Errorf("%w: no comments", errBadComments)
 	}
-	if len(in) > commentMaxBatch {
-		return nil, fmt.Errorf("%w: at most %d comments in a batch", errBadComments, commentMaxBatch)
+	if len(in) > CommentMaxBatch {
+		return nil, fmt.Errorf("%w: at most %d comments in a batch", errBadComments, CommentMaxBatch)
 	}
-	out := make([]pageComment, 0, len(in))
+	out := make([]PageComment, 0, len(in))
 	for _, c := range in {
 		if len([]rune(c.Quote)) > commentMaxQuote || len([]rune(c.Before)) > commentMaxAround || len([]rune(c.After)) > commentMaxAround || len([]rune(c.Note)) > commentMaxNote {
 			return nil, fmt.Errorf("%w: a quote is up to %d characters, its context %d, a note %d", errBadComments, commentMaxQuote, commentMaxAround, commentMaxNote)
@@ -141,7 +141,7 @@ func cleanComments(in []pageComment) ([]pageComment, error) {
 		if q == "" || n == "" {
 			return nil, fmt.Errorf("%w: each comment needs the quoted text and a note", errBadComments)
 		}
-		out = append(out, pageComment{Quote: q, Before: textclip.OneLine(c.Before, commentMaxAround), After: textclip.OneLine(c.After, commentMaxAround), Note: n})
+		out = append(out, PageComment{Quote: q, Before: textclip.OneLine(c.Before, commentMaxAround), After: textclip.OneLine(c.After, commentMaxAround), Note: n})
 	}
 	return out, nil
 }
@@ -153,7 +153,7 @@ func mdQuote(s string) string {
 
 // commentsMarkdown is the batch for the to-do item (the full text, up to
 // the item's limit).
-func commentsMarkdown(cs []pageComment, limit int) string {
+func CommentsMarkdown(cs []PageComment, limit int) string {
 	var b strings.Builder
 	for i, c := range cs {
 		item := fmt.Sprintf("%d. %s\n\n%s\n\n", i+1, "On this text of the page:", mdQuote(c.Quote)) + c.Note + "\n\n"
@@ -166,7 +166,7 @@ func commentsMarkdown(cs []pageComment, limit int) string {
 	return strings.TrimSpace(b.String())
 }
 
-func publisherName(p Page) string {
+func PublisherName(p Page) string {
 	if p.By != "" {
 		return p.By
 	}
@@ -182,7 +182,7 @@ func publisherName(p Page) string {
 
 const commentKeep = 200 // sent comments kept per page (the oldest go first)
 
-type storedComment struct {
+type StoredComment struct {
 	ID      string    `json:"id"`
 	Version int       `json:"version"`
 	Quote   string    `json:"quote"`
@@ -193,22 +193,22 @@ type storedComment struct {
 	At      time.Time `json:"at"`
 }
 
-type commentStore struct {
-	mu   sync.Mutex
+type CommentStore struct {
+	Mu   sync.Mutex
 	dir  string // "" keeps nothing on disk
-	data map[string][]storedComment
-	// onSave is told of each write, with the lock held (changed.go).
-	onSave func()
+	data map[string][]StoredComment
+	// onSave is told of each write, with the lock held (server/changed.go).
+	OnSave func()
 }
 
-func openCommentStore(dir string) *commentStore {
-	cs := &commentStore{dir: dir, data: map[string][]storedComment{}}
+func OpenCommentStore(dir string) *CommentStore {
+	cs := &CommentStore{dir: dir, data: map[string][]StoredComment{}}
 	if dir == "" {
 		return cs
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, "comments.json")); err == nil {
 		var f struct {
-			Comments map[string][]storedComment `json:"comments"`
+			Comments map[string][]StoredComment `json:"comments"`
 		}
 		if json.Unmarshal(b, &f) == nil && f.Comments != nil {
 			cs.data = f.Comments
@@ -217,9 +217,9 @@ func openCommentStore(dir string) *commentStore {
 	return cs
 }
 
-func (cs *commentStore) saveLocked() error {
-	if cs.onSave != nil {
-		defer cs.onSave()
+func (cs *CommentStore) SaveLocked() error {
+	if cs.OnSave != nil {
+		defer cs.OnSave()
 	}
 	if cs.dir == "" {
 		return nil
@@ -227,41 +227,41 @@ func (cs *commentStore) saveLocked() error {
 	return writeFileAtomic(filepath.Join(cs.dir, "comments.json"), map[string]any{"version": 1, "comments": cs.data})
 }
 
-func (cs *commentStore) add(page string, items []storedComment) error {
-	cs.mu.Lock()
-	defer cs.mu.Unlock()
+func (cs *CommentStore) Add(page string, items []StoredComment) error {
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
 	prev := cs.data[page]
-	all := append(append([]storedComment(nil), prev...), items...)
+	all := append(append([]StoredComment(nil), prev...), items...)
 	if len(all) > commentKeep {
 		all = all[len(all)-commentKeep:]
 	}
 	cs.data[page] = all
-	if err := cs.saveLocked(); err != nil {
+	if err := cs.SaveLocked(); err != nil {
 		cs.data[page] = prev
 		return err
 	}
 	return nil
 }
 
-func (cs *commentStore) list(page string) []storedComment {
-	cs.mu.Lock()
-	defer cs.mu.Unlock()
-	return append([]storedComment(nil), cs.data[page]...)
+func (cs *CommentStore) List(page string) []StoredComment {
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
+	return append([]StoredComment(nil), cs.data[page]...)
 }
 
-func (cs *commentStore) drop(page, id string) bool {
-	cs.mu.Lock()
-	defer cs.mu.Unlock()
+func (cs *CommentStore) Drop(page, id string) bool {
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
 	prev := cs.data[page]
 	for i, c := range prev {
 		if c.ID != id {
 			continue
 		}
-		cs.data[page] = append(append([]storedComment(nil), prev[:i]...), prev[i+1:]...)
+		cs.data[page] = append(append([]StoredComment(nil), prev[:i]...), prev[i+1:]...)
 		if len(cs.data[page]) == 0 {
 			delete(cs.data, page)
 		}
-		if err := cs.saveLocked(); err != nil {
+		if err := cs.SaveLocked(); err != nil {
 			cs.data[page] = prev
 			return false
 		}
@@ -270,16 +270,16 @@ func (cs *commentStore) drop(page, id string) bool {
 	return false
 }
 
-func (cs *commentStore) dropPage(page string) {
-	cs.mu.Lock()
-	defer cs.mu.Unlock()
+func (cs *CommentStore) DropPage(page string) {
+	cs.Mu.Lock()
+	defer cs.Mu.Unlock()
 	if _, ok := cs.data[page]; ok {
 		delete(cs.data, page)
-		_ = cs.saveLocked()
+		_ = cs.SaveLocked()
 	}
 }
 
-func newCommentID() string {
+func NewCommentID() string {
 	var b [5]byte
 	_, _ = rand.Read(b[:])
 	return "c" + hex.EncodeToString(b[:])
@@ -287,7 +287,7 @@ func newCommentID() string {
 
 // commentStatus: "open" while the quoted text is still in the newest version
 // of the page; "addressed" once a newer version no longer has it.
-func commentStatus(c storedComment, latest int, latestText string) string {
+func CommentStatus(c StoredComment, latest int, latestText string) string {
 	if c.Version >= latest {
 		return "open"
 	}

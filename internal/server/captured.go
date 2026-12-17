@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"github.com/jhjaggars/comebye/internal/landed"
+	"github.com/jhjaggars/comebye/internal/pages"
 	"net/http"
 	"strings"
 
@@ -100,7 +101,7 @@ func (s *Server) handleDeliver(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		seen[id] = true
-		p, ok := s.pages.get(id)
+		p, ok := s.pages.Get(id)
 		if !ok {
 			writeDeliveryErr(w, http.StatusBadRequest, "page_not_found", id+": no such page")
 			return
@@ -124,7 +125,7 @@ func (s *Server) handleDeliver(w http.ResponseWriter, r *http.Request) {
 // or when it is filed under the agent's handoff and was published by the
 // user or a coordinator (a coordinator publishing for a worker whose pane
 // could not).
-func (s *Server) pageNotOf(p Page, agentID, entryID string) string {
+func (s *Server) pageNotOf(p pages.Page, agentID, entryID string) string {
 	if p.Agent == agentID {
 		return ""
 	}
@@ -196,7 +197,7 @@ func (s *Server) deliveryFor(it *removal) *ledger.Delivery {
 func (s *Server) deliveredPages(d *ledger.Delivery) []deliveredPage {
 	var out []deliveredPage
 	for _, ref := range d.Pages {
-		p, ok := s.pages.get(ref.ID)
+		p, ok := s.pages.Get(ref.ID)
 		if !ok {
 			continue
 		}

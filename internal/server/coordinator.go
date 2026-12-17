@@ -371,7 +371,7 @@ func (s *Server) handleSetRole(w http.ResponseWriter, r *http.Request) {
 			writeJSONStatus(w, http.StatusNotFound, map[string]string{"code": "page_not_found", "message": "no pages here"})
 			return
 		}
-		if _, ok := s.pages.get(b.Page); !ok {
+		if _, ok := s.pages.Get(b.Page); !ok {
 			writeJSONStatus(w, http.StatusNotFound, map[string]string{"code": "page_not_found", "message": "no such page"})
 			return
 		}

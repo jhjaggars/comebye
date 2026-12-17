@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"github.com/jhjaggars/comebye/internal/pages"
 	"strings"
 	"sync"
 	"testing"
@@ -9,24 +10,24 @@ import (
 )
 
 // reviewServer is todoServer with a Page published by the worker w2:p1.
-func reviewServer(t *testing.T, publisher string) (*Server, Page, *[]string, *sync.Mutex) {
+func reviewServer(t *testing.T, publisher string) (*Server, pages.Page, *[]string, *sync.Mutex) {
 	t.Helper()
 	s, sent, mu := todoServer(t)
 	if s.pages == nil {
 		t.Skip("pages off")
 	}
-	who := pageWho{by: "home", agent: publisher, host: "desk"}
+	who := pages.PageWho{By: "home", Agent: publisher, Host: "desk"}
 	if publisher == "" {
-		who = pageWho{by: "me", user: true}
+		who = pages.PageWho{By: "me", User: true}
 	}
-	p, _, err := s.pages.publish(pageIn{Title: "Slice 1 hub", Kind: "md", Body: []byte("# hi")}, who)
+	p, _, err := s.pages.Publish(pages.PageIn{Title: "Slice 1 hub", Kind: "md", Body: []byte("# hi")}, who)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s, p, sent, mu
 }
 
-func addReview(t *testing.T, s *Server, p Page, extra string) Todo {
+func addReview(t *testing.T, s *Server, p pages.Page, extra string) Todo {
 	t.Helper()
 	w := do(s, "POST", "/api/todos", agentHdr("w1:p1"), `{"question":"Review slice 1","kind":"review","context":"try it","page":{"id":"`+p.ID+`"}`+extra+`}`)
 	if w.Code != 201 {
@@ -74,9 +75,9 @@ func TestReviewThumbsExposed(t *testing.T) {
 	if it.Page.ThumbURL != "" {
 		t.Fatalf("no thumbs yet: %+v", it.Page)
 	}
-	s.pages.mu.Lock()
-	s.pages.data.Pages[0].History[0].Thumbs = []string{"light", "dark"}
-	s.pages.mu.Unlock()
+	s.pages.Mu.Lock()
+	s.pages.Data.Pages[0].History[0].Thumbs = []string{"light", "dark"}
+	s.pages.Mu.Unlock()
 	w := do(s, "GET", "/api/todos/"+it.ID, userHdr, "")
 	got := todoOf(t, w.Body.Bytes())
 	if len(got.Page.Thumbs) != 2 || !strings.Contains(got.Page.ThumbURL, "/api/pages/"+p.ID+"/thumb?v=1&scheme={scheme}") {

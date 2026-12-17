@@ -31,8 +31,8 @@ var chatRoutes = map[string]bool{
 	"GET /api/whoami":             false,
 	"GET /api/pages/{id}":         true, // `comebye pages show`
 	"POST /api/pages/{id}/note":   true, // `comebye pages note`
-	"POST /api/pages/{id}/edit":   true, // `comebye pages edit`, only while the user's grant is on (pageedit.go)
-	"POST /api/pages/{id}/images": true, // `comebye pages image`, the same grant (pageimage.go)
+	"POST /api/pages/{id}/edit":   true, // `comebye pages edit`, only while the user's grant is on (pages/pageedit.go)
+	"POST /api/pages/{id}/images": true, // `comebye pages image`, the same grant (pages/pageimage.go)
 }
 
 // chatScope reports whether the caller is a chat helper, and the Page it

@@ -262,13 +262,13 @@ func TestPageProjectAtPublish(t *testing.T) {
 	rg := newScopeReadRig(t, "work", true)
 	s := rg.s
 	for id, want := range map[string]string{rg.homePage: "home-proj", rg.workPage: "work-proj", rg.userPage: ""} {
-		p, ok := s.pages.get(id)
+		p, ok := s.pages.Get(id)
 		if !ok || p.Project != want {
 			t.Errorf("page %s project = %q, want %q", id, p.Project, want)
 		}
 	}
 	w := do(s, "POST", "/api/pages", userHdr, `{"id":"`+rg.homePage+`","body":"# home v2"}`)
-	if p, _ := s.pages.get(rg.homePage); w.Code != http.StatusOK || p.Project != "home-proj" {
+	if p, _ := s.pages.Get(rg.homePage); w.Code != http.StatusOK || p.Project != "home-proj" {
 		t.Errorf("update = %d %s, project %q", w.Code, w.Body, p.Project)
 	}
 	if w := do(s, "POST", "/api/pages", coordHdr, `{"id":"`+rg.homePage+`","body":"# mine now"}`); w.Code != http.StatusNotFound {

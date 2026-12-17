@@ -11,6 +11,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/agenttoken"
 	"github.com/jhjaggars/comebye/internal/fleet"
+	"github.com/jhjaggars/comebye/internal/pages"
 )
 
 // Agents as callers. The comebye CLI, run by an agent (a coordinator) on
@@ -280,7 +281,7 @@ func (s *Server) forwardToHub(w http.ResponseWriter, r *http.Request, c caller) 
 	case strings.HasSuffix(r.URL.Path, "/prompt"):
 		maxBody, timeout = 1<<20, 45*time.Second
 	case r.URL.Path == "/api/pages" || strings.HasPrefix(r.URL.Path, "/api/pages/"):
-		maxBody, timeout = pageMaxRequest, 60*time.Second
+		maxBody, timeout = pages.PageMaxRequest, 60*time.Second
 	case r.URL.Path == "/api/report":
 		maxBody = maxReportBody
 	case r.URL.Path == "/api/landings":

@@ -1,4 +1,4 @@
-package server
+package pages
 
 import (
 	"fmt"
@@ -24,39 +24,39 @@ import (
 
 // pageEdit is one replacement: Old must occur exactly once in the document as
 // it stands when this edit is applied.
-type pageEdit struct {
+type PageEdit struct {
 	Old string `json:"old"`
 	New string `json:"new"`
 }
 
 // pageEditMax bounds the number of edits in one call.
-const pageEditMax = 200
+const PageEditMax = 200
 
 // errEditFailed is one edit that does not apply.
-type errEditFailed struct {
-	n     int // 1-based
+type ErrEditFailed struct {
+	N     int // 1-based
 	count int
 	empty bool
 }
 
-func (e errEditFailed) Error() string {
+func (e ErrEditFailed) Error() string {
 	if e.empty {
-		return fmt.Sprintf("edit %d: its old text is empty", e.n)
+		return fmt.Sprintf("edit %d: its old text is empty", e.N)
 	}
 	if e.count == 0 {
-		return fmt.Sprintf("edit %d: its old text is not in the page (as it stands after the edits before it)", e.n)
+		return fmt.Sprintf("edit %d: its old text is not in the page (as it stands after the edits before it)", e.N)
 	}
-	return fmt.Sprintf("edit %d: its old text occurs %d times in the page; it must occur exactly once (add surrounding text)", e.n, e.count)
+	return fmt.Sprintf("edit %d: its old text occurs %d times in the page; it must occur exactly once (add surrounding text)", e.N, e.count)
 }
 
 // applyPageEdits applies edits to doc in order, all or nothing.
-func applyPageEdits(doc string, edits []pageEdit) (string, error) {
+func ApplyPageEdits(doc string, edits []PageEdit) (string, error) {
 	for i, e := range edits {
 		if e.Old == "" {
-			return "", errEditFailed{n: i + 1, empty: true}
+			return "", ErrEditFailed{N: i + 1, empty: true}
 		}
 		if c := strings.Count(doc, e.Old); c != 1 {
-			return "", errEditFailed{n: i + 1, count: c}
+			return "", ErrEditFailed{N: i + 1, count: c}
 		}
 		doc = strings.Replace(doc, e.Old, e.New, 1)
 	}
@@ -65,7 +65,7 @@ func applyPageEdits(doc string, edits []pageEdit) (string, error) {
 
 // versionMaker is a version's maker as the user reads it: the agent's name
 // without its "(host/pane)".
-func versionMaker(v PageVersion) string {
+func VersionMaker(v PageVersion) string {
 	by := v.By
 	if i := strings.Index(by, " ("); i > 0 {
 		by = by[:i]
@@ -78,6 +78,6 @@ func versionMaker(v PageVersion) string {
 
 // chatOverNote is what the Page's own publisher is told when its publish
 // replaces a version a chat made for the user.
-func chatOverNote(prev PageVersion) string {
-	return fmt.Sprintf("v%d was made by %s for the user: read it before replacing it", prev.N, versionMaker(prev))
+func ChatOverNote(prev PageVersion) string {
+	return fmt.Sprintf("v%d was made by %s for the user: read it before replacing it", prev.N, VersionMaker(prev))
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/pages"
 )
 
 // quietQueue gives the prompt queue a fake send and, at the end of the test,
@@ -29,7 +30,7 @@ func quietQueue(t *testing.T, s *Server) {
 	})
 }
 
-func commentsPage(t *testing.T, s *Server) Page {
+func commentsPage(t *testing.T, s *Server) pages.Page {
 	t.Helper()
 	w := do(s, "POST", "/api/pages", agentHdr("w2:p1"), pubJSON(map[string]any{"body": "<title>Plan</title><body><h1>hi</h1></body>"}))
 	if w.Code != http.StatusCreated {
@@ -126,7 +127,7 @@ func TestPageCommentsRate(t *testing.T) {
 	quietQueue(t, s)
 	p := commentsPage(t, s)
 	got := 0
-	for i := 0; i < commentRate+2; i++ {
+	for i := 0; i < pages.CommentRate+2; i++ {
 		body := `{"version":1,"comments":[{"quote":"q` + strings.Repeat("a", i) + `","note":"n"}]}`
 		if w := do(s, "POST", "/api/pages/"+p.ID+"/comments", userHdr, body); w.Code == http.StatusTooManyRequests {
 			got++
@@ -152,7 +153,7 @@ func TestPageServedWithReporter(t *testing.T) {
 		t.Fatal("the reporter was stored with the page")
 	}
 	// No </body>: appended. Markdown shell: present.
-	if got := string(withReporter([]byte("<h1>x</h1>"))); !strings.HasPrefix(got, "<h1>x</h1><script>") {
+	if got := string(pages.WithReporter([]byte("<h1>x</h1>"))); !strings.HasPrefix(got, "<h1>x</h1><script>") {
 		t.Fatalf("no body tag: %s", got)
 	}
 	md := do(s, "POST", "/api/pages", agentHdr("w2:p1"), pubJSON(map[string]any{"body": "# notes\ntext"}))
@@ -184,15 +185,15 @@ func TestPageReporterCatchesLinks(t *testing.T) {
 }
 
 func TestCommentsPromptFits(t *testing.T) {
-	var cs []pageComment
-	for i := 0; i < commentMaxBatch; i++ {
-		cs = append(cs, pageComment{Quote: strings.Repeat("q", 500), Note: strings.Repeat("n", 1000)})
+	var cs []pages.PageComment
+	for i := 0; i < pages.CommentMaxBatch; i++ {
+		cs = append(cs, pages.PageComment{Quote: strings.Repeat("q", 500), Note: strings.Repeat("n", 1000)})
 	}
-	got := commentsPrompt(Page{ID: "pg_1", Title: "T"}, 1, "http://x/p/pg_1/1", "t1", cs)
+	got := commentsPrompt(pages.Page{ID: "pg_1", Title: "T"}, 1, "http://x/p/pg_1/1", "t1", cs)
 	if len(got) > queueMaxText || !strings.Contains(got, "more in the to-do item") || !strings.Contains(got, "t1") {
 		t.Fatalf("prompt %d bytes: %.200s…", len(got), got)
 	}
-	if md := commentsMarkdown(cs, todoMaxContext-512); len(md) > todoMaxContext {
+	if md := pages.CommentsMarkdown(cs, todoMaxContext-512); len(md) > todoMaxContext {
 		t.Fatalf("markdown %d bytes", len(md))
 	}
 }
@@ -244,13 +245,13 @@ func TestPageCommentsKeptAndStatus(t *testing.T) {
 	if w := do(s, "DELETE", "/api/pages/"+p.ID+"/comments/"+got[1].ID, agentHdr("w2:p1"), ""); w.Code != http.StatusForbidden {
 		t.Fatalf("agent drop = %d", w.Code)
 	}
-	re := openCommentStore(s.pages.dir)
-	if l := re.list(p.ID); len(l) != 1 || l[0].Quote != "about 4 GB" {
+	re := pages.OpenCommentStore(s.pages.Dir)
+	if l := re.List(p.ID); len(l) != 1 || l[0].Quote != "about 4 GB" {
 		t.Fatalf("reopened = %+v", l)
 	}
 	// Deleting the page forgets its comments.
 	do(s, "DELETE", "/api/pages/"+p.ID, userHdr, "")
-	if l := openCommentStore(s.pages.dir).list(p.ID); len(l) != 0 {
+	if l := pages.OpenCommentStore(s.pages.Dir).List(p.ID); len(l) != 0 {
 		t.Fatalf("after delete = %+v", l)
 	}
 }

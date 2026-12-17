@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/base64"
+	"github.com/jhjaggars/comebye/internal/pages"
 	"image"
 	"image/color"
 	"image/png"
@@ -80,7 +81,7 @@ func TestPageThumbnails(t *testing.T) {
 		t.Errorf("anonymous put: %d", c)
 	}
 	// What is not a small PNG is refused.
-	big := append(thumbPNG(t, 400, 250), bytes.Repeat([]byte{0}, thumbMaxBytes)...)
+	big := append(thumbPNG(t, 400, 250), bytes.Repeat([]byte{0}, pages.ThumbMaxBytes)...)
 	for name, m := range map[string]map[string]any{
 		"not png":    {"version": 1, "light_b64": b64([]byte("<svg onload=alert(1)>"))},
 		"html":       {"version": 1, "light_b64": b64([]byte("<html><script>x</script>"))},

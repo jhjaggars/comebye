@@ -12,6 +12,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/pages"
 )
 
 // shepherdServer is afterServer with agent callers: the hub is desk, the
@@ -449,13 +450,13 @@ func TestShepherdPublishesPlanPage(t *testing.T) {
 		return do(s, "POST", "/api/pages", h, body)
 	}
 	var pg struct {
-		Page Page `json:"page"`
+		Page pages.Page `json:"page"`
 	}
 	w := publish(agentHdr("w3:p1"), `{"title":"Plan","kind":"md","body":"# v1"}`)
 	json.Unmarshal(w.Body.Bytes(), &pg)
 	other := publish(agentHdr("w3:p1"), `{"title":"Other","kind":"md","body":"# x"}`)
 	var og struct {
-		Page Page `json:"page"`
+		Page pages.Page `json:"page"`
 	}
 	json.Unmarshal(other.Body.Bytes(), &og)
 	if pg.Page.ID == "" || og.Page.ID == "" {

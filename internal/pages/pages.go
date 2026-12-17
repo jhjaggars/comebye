@@ -1,4 +1,4 @@
-package server
+package pages
 
 import (
 	"crypto/rand"
@@ -40,7 +40,7 @@ import (
 //     provenance bar naming who published it; a page opened directly has the
 //     header but no bar.
 //
-// Roles (see agentauth.go): any agent, a tagged node included, publishes and
+// Roles (see server/agentauth.go): any agent, a tagged node included, publishes and
 // lists. Updating (same id, or same key) and deleting is the user's, the
 // page's own publisher's or a recorded coordinator's. The publisher is taken
 // from the authenticated caller, never from the body. Reading a page is the
@@ -48,23 +48,23 @@ import (
 // /api/pages/{id}?body=1 under the same host rule as other agents' output.
 
 const (
-	pageMaxBytes    = 5 << 20 // one version's body
-	pageMaxRequest  = 7<<20 + 64<<10
-	pageMaxTitle    = 120
-	pageMaxVersions = 10
-	pageQuota       = 500 << 20 // all kept versions together
-	pageMaxPages    = 1000
+	PageMaxBytes    = 5 << 20 // one version's body
+	PageMaxRequest  = 7<<20 + 64<<10
+	PageMaxTitle    = 120
+	PageMaxVersions = 10
+	PageQuota       = 500 << 20 // all kept versions together
+	PageMaxPages    = 1000
 	pageRate        = 20 // publishes per publisher per minute
-	pageMaxKey      = 64
+	PageMaxKey      = 64
 )
 
 var (
-	pageIDRE   = regexp.MustCompile("^" + vocab.PageIDPattern + "$")
-	pageKeyRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+	PageIDRE   = regexp.MustCompile("^" + vocab.PageIDPattern + "$")
+	PageKeyRE  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	pageTitleR = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 )
 
-var pageKinds = map[string]string{"html": "html", "md": "md"}
+var PageKinds = map[string]string{"html": "html", "md": "md"}
 
 // PageVersion is one stored body.
 type PageVersion struct {
@@ -96,8 +96,8 @@ type PageVersion struct {
 
 // Ways a version was made (PageVersion.Via). A plain publish leaves it empty.
 const (
-	viaChat    = "chat"
-	viaRestore = "restore"
+	ViaChat    = "chat"
+	ViaRestore = "restore"
 )
 
 // ownedBy reports whether v was made by the Page's own publisher: a plain
@@ -161,10 +161,10 @@ type Page struct {
 	// handoff it names, else the publisher's worktree (its repository's
 	// name, as the ledger's RepoName): what scope filters Pages by. "" for a
 	// Page the user published, or one from before Pages had a project; only
-	// a reader with scope all reads those (scopereads.go).
+	// a reader with scope all reads those (server/scopereads.go).
 	Project string `json:"project,omitempty"`
 	// Origin is the git origin of the checkout Project was read from
-	// (origin.go), so a reader's check resolves the project under the
+	// (server/origin.go), so a reader's check resolves the project under the
 	// current labels: a Page from a same-named checkout of another
 	// repository is not the labelled project's. "" when not known (and on
 	// Pages from before origins: then the name alone, as before).
@@ -185,68 +185,68 @@ type pagesFile struct {
 }
 
 // pageWho is the caller of a page call.
-type pageWho struct {
-	by     string
-	agent  string // fleet id, "" for the user
-	host   string
-	tagged bool
-	user   bool
-	coord  bool
+type PageWho struct {
+	By     string
+	Agent  string // fleet id, "" for the user
+	Host   string
+	Tagged bool
+	User   bool
+	Coord  bool
 	// planPages are the Pages of the plans this caller is the running
 	// shepherd of: it may add versions to them (#151), not delete them.
-	planPages map[string]bool
+	PlanPages map[string]bool
 	// chatEdit is the Page the caller edits as its chat helper, on the
 	// user's grant: set only by the edit route, after it checked the grant.
-	chatEdit string
+	ChatEdit string
 }
 
-func (w pageWho) rateKey() string {
+func (w PageWho) RateKey() string {
 	switch {
-	case w.user:
+	case w.User:
 		return "user"
-	case w.agent != "":
-		return w.agent
+	case w.Agent != "":
+		return w.Agent
 	}
-	return "host:" + w.host
+	return "host:" + w.Host
 }
 
 // mayChange: the user, a coordinator, the page's publisher, or (for a tagged
 // node, whose pane is only claimed) any caller on the page's host; and on the
 // edit route, the Page's own chat helper while the user's grant is on.
-func (w pageWho) mayChange(p Page) bool {
+func (w PageWho) MayChange(p Page) bool {
 	switch {
-	case w.user || w.coord:
+	case w.User || w.Coord:
 		return true
-	case w.chatEdit != "" && w.chatEdit == p.ID:
+	case w.ChatEdit != "" && w.ChatEdit == p.ID:
 		return true
-	case w.tagged:
-		return sameHost(p.Host, w.host)
-	case w.agent != "":
-		return p.Agent == w.agent
+	case w.Tagged:
+		return sameHost(p.Host, w.Host)
+	case w.Agent != "":
+		return p.Agent == w.Agent
 	}
 	return false
 }
 
 // pageStore keeps the index and the version files.
-type pageStore struct {
-	mu  sync.Mutex
-	dir string // "" keeps nothing on disk (an unreadable index)
-	// onSave is told of each write, with the lock held (changed.go).
-	onSave func()
-	data   pagesFile
+type PageStore struct {
+	Mu  sync.Mutex
+	Dir string // "" keeps nothing on disk (an unreadable index)
+	// onSave is told of each write, with the lock held (server/changed.go).
+	OnSave func()
+	Data   pagesFile
 	now    func() time.Time
 	rate   map[string][]time.Time
 	quota  int64
 	// noRate lifts the per-publisher limit (-test-mode: a browser run publishes from one CLI faster than a person would).
-	noRate bool
+	NoRate bool
 }
 
-func newPageStore(dir string) *pageStore {
-	return &pageStore{dir: dir, data: pagesFile{Version: 1}, now: time.Now, rate: map[string][]time.Time{}, quota: pageQuota}
+func NewPageStore(dir string) *PageStore {
+	return &PageStore{Dir: dir, Data: pagesFile{Version: 1}, now: time.Now, rate: map[string][]time.Time{}, quota: PageQuota}
 }
 
-func openPageStore(dir string) (*pageStore, error) {
-	st := newPageStore(dir)
+func OpenPageStore(dir string) (*PageStore, error) {
+	st := NewPageStore(dir)
 	b, err := os.ReadFile(filepath.Join(dir, "pages.json"))
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -254,10 +254,10 @@ func openPageStore(dir string) (*pageStore, error) {
 	case err != nil:
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &st.data); err != nil {
+	if err := json.Unmarshal(b, &st.Data); err != nil {
 		return nil, fmt.Errorf("parse pages.json: %w", err)
 	}
-	st.data.Version = 1
+	st.Data.Version = 1
 	st.backfillScript()
 	return st, nil
 }
@@ -265,10 +265,10 @@ func openPageStore(dir string) (*pageStore, error) {
 // backfillScript sets the script flag of versions kept before it existed, from
 // their body files, once: the result is saved, so a later start finds none to do.
 // A body that cannot be read is left unflagged (false) and is not retried.
-func (st *pageStore) backfillScript() {
+func (st *PageStore) backfillScript() {
 	changed := false
-	for i := range st.data.Pages {
-		p := &st.data.Pages[i]
+	for i := range st.Data.Pages {
+		p := &st.Data.Pages[i]
 		for j := range p.History {
 			v := &p.History[j]
 			if v.Script != nil {
@@ -276,7 +276,7 @@ func (st *pageStore) backfillScript() {
 			}
 			f := false
 			if v.Kind == "html" {
-				if b, err := os.ReadFile(st.bodyPath(p.ID, v.N, v.Kind)); err == nil {
+				if b, err := os.ReadFile(st.BodyPath(p.ID, v.N, v.Kind)); err == nil {
 					f = pageHasScript(b)
 				}
 			}
@@ -312,18 +312,18 @@ func (p Page) withScript() Page {
 	return p
 }
 
-func (st *pageStore) saveLocked() error {
-	if st.onSave != nil {
-		defer st.onSave()
+func (st *PageStore) saveLocked() error {
+	if st.OnSave != nil {
+		defer st.OnSave()
 	}
-	if st.dir == "" {
+	if st.Dir == "" {
 		return nil
 	}
-	return writeFileAtomic(filepath.Join(st.dir, "pages.json"), &st.data)
+	return writeFileAtomic(filepath.Join(st.Dir, "pages.json"), &st.Data)
 }
 
-func (st *pageStore) bodyPath(id string, n int, kind string) string {
-	return filepath.Join(st.dir, id, "v"+strconv.Itoa(n)+"."+kind)
+func (st *PageStore) BodyPath(id string, n int, kind string) string {
+	return filepath.Join(st.Dir, id, "v"+strconv.Itoa(n)+"."+kind)
 }
 
 func newPageID() string {
@@ -333,17 +333,17 @@ func newPageID() string {
 }
 
 var (
-	errPageNotFound  = errors.New("not_found")
-	errPageForbidden = errors.New("page_forbidden")
-	errPageConflict  = errors.New("version_conflict")
-	errPageQuota     = errors.New("page_quota")
-	errPageFull      = errors.New("page_full")
-	errPageRate      = errors.New("page_rate")
-	errPageNoBody    = errors.New("body_gone")
+	ErrPageNotFound  = errors.New("not_found")
+	ErrPageForbidden = errors.New("page_forbidden")
+	ErrPageConflict  = errors.New("version_conflict")
+	ErrPageQuota     = errors.New("page_quota")
+	ErrPageFull      = errors.New("page_full")
+	ErrPageRate      = errors.New("page_rate")
+	ErrPageNoBody    = errors.New("body_gone")
 )
 
 // pageIn is one publish.
-type pageIn struct {
+type PageIn struct {
 	ID, Key, Title, Kind, Handoff string
 	// Project is the publisher's project; it is kept from the first publish.
 	Project   string
@@ -359,91 +359,91 @@ type pageIn struct {
 
 // publish stores a new page, or a new version of the page named by id or
 // key. created tells which.
-func (st *pageStore) publish(in pageIn, who pageWho) (out Page, created bool, err error) {
-	out, _, created, err = st.publishPrev(in, who)
+func (st *PageStore) Publish(in PageIn, who PageWho) (out Page, created bool, err error) {
+	out, _, created, err = st.PublishPrev(in, who)
 	return out, created, err
 }
 
 // publishPrev is publish, and also gives the version this one replaced as the
 // newest (zero for a new page).
-func (st *pageStore) publishPrev(in pageIn, who pageWho) (out Page, prev PageVersion, created bool, err error) {
+func (st *PageStore) PublishPrev(in PageIn, who PageWho) (out Page, prev PageVersion, created bool, err error) {
 	out, created, err = st.publishLocked(in, who, &prev)
 	return out, prev, created, err
 }
 
-func (st *pageStore) publishLocked(in pageIn, who pageWho, prevOut *PageVersion) (out Page, created bool, err error) {
-	st.mu.Lock()
-	defer st.mu.Unlock()
+func (st *PageStore) publishLocked(in PageIn, who PageWho, prevOut *PageVersion) (out Page, created bool, err error) {
+	st.Mu.Lock()
+	defer st.Mu.Unlock()
 	now := st.now()
 
 	idx := -1
-	for i, p := range st.data.Pages {
+	for i, p := range st.Data.Pages {
 		if (in.ID != "" && p.ID == in.ID) || (in.ID == "" && in.Key != "" && p.Key == in.Key) {
 			idx = i
 			break
 		}
 	}
 	if in.ID != "" && idx < 0 {
-		return Page{}, false, errPageNotFound
+		return Page{}, false, ErrPageNotFound
 	}
 	if idx >= 0 {
-		p := st.data.Pages[idx]
-		if !who.mayChange(p) && !who.planPages[p.ID] {
-			return Page{}, false, errPageForbidden
+		p := st.Data.Pages[idx]
+		if !who.MayChange(p) && !who.PlanPages[p.ID] {
+			return Page{}, false, ErrPageForbidden
 		}
 		if in.IfVersion != nil && *in.IfVersion != p.Version {
-			return p.withScript(), false, errPageConflict
+			return p.withScript(), false, ErrPageConflict
 		}
-	} else if len(st.data.Pages) >= pageMaxPages {
-		return Page{}, false, errPageFull
+	} else if len(st.Data.Pages) >= PageMaxPages {
+		return Page{}, false, ErrPageFull
 	}
 
-	recent := st.rate[who.rateKey()][:0]
-	for _, at := range st.rate[who.rateKey()] {
+	recent := st.rate[who.RateKey()][:0]
+	for _, at := range st.rate[who.RateKey()] {
 		if now.Sub(at) < time.Minute {
 			recent = append(recent, at)
 		}
 	}
-	if len(recent) >= pageRate && !st.noRate {
-		st.rate[who.rateKey()] = recent
-		return Page{}, false, errPageRate
+	if len(recent) >= pageRate && !st.NoRate {
+		st.rate[who.RateKey()] = recent
+		return Page{}, false, ErrPageRate
 	}
 
 	// The quota counts every kept version, less the ones this publish drops.
 	var total int64
-	for _, p := range st.data.Pages {
+	for _, p := range st.Data.Pages {
 		for _, v := range p.History {
 			total += v.Size + v.ThumbSize
 		}
 	}
 	hasScript := in.Kind == "html" && pageHasScript(in.Body)
-	nv := PageVersion{Kind: in.Kind, Size: int64(len(in.Body)), At: now, Session: in.Session, Script: &hasScript, By: who.by, Agent: who.agent, Via: in.Via, From: in.From}
+	nv := PageVersion{Kind: in.Kind, Size: int64(len(in.Body)), At: now, Session: in.Session, Script: &hasScript, By: who.By, Agent: who.Agent, Via: in.Via, From: in.From}
 	var drop, keep []PageVersion
 	if idx >= 0 {
-		old := st.data.Pages[idx]
+		old := st.Data.Pages[idx]
 		nv.N = old.Version + 1
 		for _, v := range old.History {
 			if v.N == old.Version {
 				*prevOut = v
 			}
 		}
-		keep, drop = pruneVersions(old, append(append([]PageVersion(nil), old.History...), nv), pageMaxVersions)
+		keep, drop = pruneVersions(old, append(append([]PageVersion(nil), old.History...), nv), PageMaxVersions)
 	}
 	for _, v := range drop {
 		total -= v.Size + v.ThumbSize
 	}
 	if total+int64(len(in.Body)) > st.quota {
-		return Page{}, false, errPageQuota
+		return Page{}, false, ErrPageQuota
 	}
-	st.rate[who.rateKey()] = append(recent, now)
+	st.rate[who.RateKey()] = append(recent, now)
 
 	var p Page
 	if idx >= 0 {
-		p = st.data.Pages[idx]
+		p = st.Data.Pages[idx]
 		p.History = append([]PageVersion(nil), p.History...)
 		p.History = keep
 	} else {
-		p = Page{ID: newPageID(), Key: in.Key, Created: now, By: who.by, Agent: who.agent, Host: who.host, Tagged: who.tagged}
+		p = Page{ID: newPageID(), Key: in.Key, Created: now, By: who.By, Agent: who.Agent, Host: who.Host, Tagged: who.Tagged}
 		created = true
 		nv.N = 1
 		p.History = []PageVersion{nv}
@@ -464,29 +464,29 @@ func (st *pageStore) publishLocked(in pageIn, who pageWho, prevOut *PageVersion)
 		p.Project, p.Origin = in.Project, in.Origin
 	}
 
-	if st.dir != "" {
-		if err := writeBodyFile(st.bodyPath(p.ID, p.Version, in.Kind), in.Body); err != nil {
+	if st.Dir != "" {
+		if err := writeBodyFile(st.BodyPath(p.ID, p.Version, in.Kind), in.Body); err != nil {
 			return Page{}, false, err
 		}
 	}
-	prev := st.data
+	prev := st.Data
 	if idx >= 0 {
-		st.data.Pages = append([]Page(nil), prev.Pages...)
-		st.data.Pages[idx] = p
+		st.Data.Pages = append([]Page(nil), prev.Pages...)
+		st.Data.Pages[idx] = p
 	} else {
-		st.data.Pages = append(append([]Page(nil), prev.Pages...), p)
+		st.Data.Pages = append(append([]Page(nil), prev.Pages...), p)
 	}
 	if err := st.saveLocked(); err != nil {
-		st.data = prev
-		if st.dir != "" {
-			_ = os.Remove(st.bodyPath(p.ID, p.Version, in.Kind))
+		st.Data = prev
+		if st.Dir != "" {
+			_ = os.Remove(st.BodyPath(p.ID, p.Version, in.Kind))
 		}
 		return Page{}, false, err
 	}
-	if st.dir != "" {
+	if st.Dir != "" {
 		for _, v := range drop {
-			_ = os.Remove(st.bodyPath(p.ID, v.N, v.Kind))
-			_ = os.Remove(st.previewPath(p.ID, v.N))
+			_ = os.Remove(st.BodyPath(p.ID, v.N, v.Kind))
+			_ = os.Remove(st.PreviewPath(p.ID, v.N))
 			st.dropThumbs(p.ID, v.N)
 		}
 	}
@@ -517,10 +517,10 @@ func writeBodyFile(path string, b []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-func (st *pageStore) get(id string) (Page, bool) {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	for _, p := range st.data.Pages {
+func (st *PageStore) Get(id string) (Page, bool) {
+	st.Mu.Lock()
+	defer st.Mu.Unlock()
+	for _, p := range st.Data.Pages {
 		if p.ID == id {
 			return p.withScript(), true
 		}
@@ -529,22 +529,22 @@ func (st *pageStore) get(id string) (Page, bool) {
 }
 
 // list returns the pages newest first.
-func (st *pageStore) list() []Page {
-	st.mu.Lock()
-	out := make([]Page, len(st.data.Pages))
-	for i, p := range st.data.Pages {
+func (st *PageStore) List() []Page {
+	st.Mu.Lock()
+	out := make([]Page, len(st.Data.Pages))
+	for i, p := range st.Data.Pages {
 		out[i] = p.withScript()
 	}
-	st.mu.Unlock()
+	st.Mu.Unlock()
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
 	return out
 }
 
 // body reads one version (0 is the newest).
-func (st *pageStore) body(id string, n int) (Page, PageVersion, []byte, error) {
-	p, ok := st.get(id)
+func (st *PageStore) Body(id string, n int) (Page, PageVersion, []byte, error) {
+	p, ok := st.Get(id)
 	if !ok {
-		return Page{}, PageVersion{}, nil, errPageNotFound
+		return Page{}, PageVersion{}, nil, ErrPageNotFound
 	}
 	if n == 0 {
 		n = p.Version
@@ -553,38 +553,38 @@ func (st *pageStore) body(id string, n int) (Page, PageVersion, []byte, error) {
 		if v.N != n {
 			continue
 		}
-		b, err := os.ReadFile(st.bodyPath(p.ID, v.N, v.Kind))
+		b, err := os.ReadFile(st.BodyPath(p.ID, v.N, v.Kind))
 		if err != nil {
-			return p, v, nil, errPageNoBody
+			return p, v, nil, ErrPageNoBody
 		}
 		return p, v, b, nil
 	}
-	return p, PageVersion{}, nil, errPageNotFound
+	return p, PageVersion{}, nil, ErrPageNotFound
 }
 
-func (st *pageStore) remove(id string, who pageWho) error {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	for i, p := range st.data.Pages {
+func (st *PageStore) Remove(id string, who PageWho) error {
+	st.Mu.Lock()
+	defer st.Mu.Unlock()
+	for i, p := range st.Data.Pages {
 		if p.ID != id {
 			continue
 		}
-		if !who.mayChange(p) {
-			return errPageForbidden
+		if !who.MayChange(p) {
+			return ErrPageForbidden
 		}
-		prev := st.data
-		st.data.Pages = append(append([]Page(nil), prev.Pages[:i]...), prev.Pages[i+1:]...)
+		prev := st.Data
+		st.Data.Pages = append(append([]Page(nil), prev.Pages[:i]...), prev.Pages[i+1:]...)
 		if err := st.saveLocked(); err != nil {
-			st.data = prev
+			st.Data = prev
 			return err
 		}
-		if st.dir != "" {
-			_ = os.RemoveAll(filepath.Join(st.dir, p.ID))
+		if st.Dir != "" {
+			_ = os.RemoveAll(filepath.Join(st.Dir, p.ID))
 		}
 		st.dropImages(p.ID)
 		return nil
 	}
-	return errPageNotFound
+	return ErrPageNotFound
 }
 
 // deriveTitle: the <title> of an HTML page or the first heading of a
@@ -608,14 +608,14 @@ func deriveTitle(kind string, body []byte) string {
 			}
 		}
 	}
-	if t = textclip.OneLine(t, pageMaxTitle); t == "" {
+	if t = textclip.OneLine(t, PageMaxTitle); t == "" {
 		return "Untitled"
 	}
 	return t
 }
 
 // sniffKind guesses when the publisher did not say: markup starts with '<'.
-func sniffKind(body []byte) string {
+func SniffKind(body []byte) string {
 	if s := strings.TrimLeft(string(body[:min(len(body), 512)]), " \t\r\n\ufeff"); strings.HasPrefix(s, "<") {
 		return "html"
 	}
@@ -623,14 +623,14 @@ func sniffKind(body []byte) string {
 }
 
 // mayOwn is "mine" in a listing: published by this caller.
-func (w pageWho) mayOwn(p Page) bool {
+func (w PageWho) MayOwn(p Page) bool {
 	switch {
-	case w.user:
+	case w.User:
 		return p.Agent == ""
-	case w.tagged:
-		return sameHost(p.Host, w.host)
+	case w.Tagged:
+		return sameHost(p.Host, w.Host)
 	}
-	return w.agent != "" && p.Agent == w.agent
+	return w.Agent != "" && p.Agent == w.Agent
 }
 
 // ---- serving a page ----
@@ -641,7 +641,7 @@ func (w pageWho) mayOwn(p Page) bool {
 // (pageReporterJS), which asks the app; the app shows "Leaving Comebye" and
 // opens the link itself, noopener, from the user's tap there (security
 // review F7: a popup that escaped the sandbox could keep a handle on the app).
-const pageSandbox = "sandbox allow-scripts"
+const PageSandbox = "sandbox allow-scripts"
 
 // The policy every /p/ response carries (errors too: see pagesHeaders).
 // sandbox without allow-same-origin gives the page an opaque origin;
@@ -649,16 +649,16 @@ const pageSandbox = "sandbox allow-scripts"
 // (connect-src, form-action), embedded (default-src 'none': no frames, no
 // objects) or loaded except images and fonts as data: URIs and scripts
 // inline or from cdnjs.
-const pageCSPBody = "default-src 'none'; base-uri 'none'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com; " +
+const PageCSPBody = "default-src 'none'; base-uri 'none'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com; " +
 	"style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; webrtc 'block'"
 
 // A Markdown page is shown by a fixed shell that renders it with the
 // vendored libraries, which it loads from this server: the one place
 // 'self' is allowed.
-const pageMDCSPBody = "default-src 'none'; base-uri 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; webrtc 'block'"
+const PageMDCSPBody = "default-src 'none'; base-uri 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; webrtc 'block'"
 
 // origin is scheme://host[:port] of a URL, "" when it is not one.
-func origin(u string) string {
+func Origin(u string) string {
 	p, err := url.Parse(strings.TrimSpace(u))
 	if err != nil || (p.Scheme != "https" && p.Scheme != "http") || p.Host == "" {
 		return ""
@@ -729,7 +729,7 @@ if(mm.length){var s2=document.createElement("script");s2.src="/p/_/mermaid.js";
 // markdownShell wraps Markdown source in a page that renders it. The source
 // travels as a JSON string in a data block (json.Marshal escapes <, > and &,
 // so it cannot close the block); the page's script does the rest.
-func markdownShell(md []byte) []byte {
+func MarkdownShell(md []byte) []byte {
 	j, _ := json.Marshal(string(md))
 	return []byte(mdShellHead + `<script type="application/json" id="src">` + string(j) + "</script>\n" + mdShellTail)
 }

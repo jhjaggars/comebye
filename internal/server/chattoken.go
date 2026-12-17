@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jhjaggars/comebye/internal/pages"
 	"io/fs"
 	"net/http"
 	"os"
@@ -190,7 +191,7 @@ func chatPageOf(r *http.Request) string {
 	if v == "" {
 		return ""
 	}
-	if !pageIDRE.MatchString(v) {
+	if !pages.PageIDRE.MatchString(v) {
 		return chatNoPage
 	}
 	return v

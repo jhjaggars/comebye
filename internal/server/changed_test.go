@@ -14,6 +14,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/pages"
 	"github.com/jhjaggars/comebye/internal/park"
 	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/provision"
@@ -68,6 +69,11 @@ var storeKinds = map[string]string{
 func keepsData(ty reflect.Type) bool {
 	if ty.Kind() == reflect.Pointer && ty.Elem().Kind() == reflect.Struct && ty.Elem().PkgPath() == reflect.TypeOf(rollout.Service{}).PkgPath() {
 		if f, ok := ty.Elem().FieldByName("Path"); ok && f.Type.Kind() == reflect.String {
+			return true
+		}
+	}
+	if ty.Kind() == reflect.Pointer && ty.Elem().Kind() == reflect.Struct && ty.Elem().PkgPath() == reflect.TypeOf(pages.Page{}).PkgPath() {
+		if f, ok := ty.Elem().FieldByName("Dir"); ok && f.Type.Kind() == reflect.String {
 			return true
 		}
 	}
@@ -214,14 +220,14 @@ func TestChangedWritesEmitKind(t *testing.T) {
 			return s.approvals.saveLocked()
 		}},
 		{"pages", state.ChangedPages, func() error {
-			_, _, err := s.pages.publish(pageIn{Kind: "md", Title: "A page", Body: []byte("# a")}, pageWho{user: true, by: "me"})
+			_, _, err := s.pages.Publish(pages.PageIn{Kind: "md", Title: "A page", Body: []byte("# a")}, pages.PageWho{User: true, By: "me"})
 			return err
 		}},
 		{"pageCmts", state.ChangedPages, func() error {
 			cs := s.commentsStore()
-			cs.mu.Lock()
-			defer cs.mu.Unlock()
-			return cs.saveLocked()
+			cs.Mu.Lock()
+			defer cs.Mu.Unlock()
+			return cs.SaveLocked()
 		}},
 		{"parks", state.ChangedParked, func() error {
 			return s.parkStore().Add(park.Record{ID: park.NewID(), Name: "w", Kind: "claude", Host: "kube", PaneID: "w5:p1", Worktree: "/wt/w", ParkedAt: time.Now()})

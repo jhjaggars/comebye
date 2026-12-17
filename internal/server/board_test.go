@@ -9,6 +9,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/pages"
 	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
@@ -198,9 +199,9 @@ func TestBoardReportsLane(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.pages.mu.Lock()
-	s.pages.data.Pages = append(s.pages.data.Pages, Page{ID: "pg_etcd", Title: "etcd lifecycle", Handoff: e.ID})
-	s.pages.mu.Unlock()
+	s.pages.Mu.Lock()
+	s.pages.Data.Pages = append(s.pages.Data.Pages, pages.Page{ID: "pg_etcd", Title: "etcd lifecycle", Handoff: e.ID})
+	s.pages.Mu.Unlock()
 	l := laneOf(t, getBoard(t, s, userHdr), laneReports)
 	if l.Count != 1 || len(l.Items) != 1 {
 		t.Fatalf("reports lane = %+v", l)

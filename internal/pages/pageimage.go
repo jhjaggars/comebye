@@ -1,4 +1,4 @@
-package server
+package pages
 
 import (
 	"bytes"
@@ -45,8 +45,8 @@ import (
 const (
 	pageImageMaxWidth  = 640
 	pageImageMaxHeight = 2048
-	pageImageMaxBytes  = 1 << 20 // one stored image, after the shrink
-	pageImageMaxCount  = 64      // images kept per Page
+	PageImageMaxBytes  = 1 << 20 // one stored image, after the shrink
+	PageImageMaxCount  = 64      // images kept per Page
 	pageImageRate      = 20      // images per caller per minute
 	pageImageQuality   = 75
 )
@@ -71,24 +71,24 @@ func (e errUnknownImage) Error() string {
 }
 
 // pageImageName is the name of a stored JPEG.
-func pageImageName(b []byte) string {
+func PageImageName(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:6])
 }
 
-func (st *pageStore) imageDir(id string) string { return filepath.Join(st.dir, id, "img") }
+func (st *PageStore) imageDir(id string) string { return filepath.Join(st.Dir, id, "img") }
 
 // imageMem keeps images for a store with no directory (tests, a hub with
 // no state directory).
 var imageMem = struct {
 	sync.Mutex
-	m map[*pageStore]map[string][]byte // "<id>/<name>"
-}{m: map[*pageStore]map[string][]byte{}}
+	m map[*PageStore]map[string][]byte // "<id>/<name>"
+}{m: map[*PageStore]map[string][]byte{}}
 
 // putImage keeps a JPEG with the Page and gives its name.
-func (st *pageStore) putImage(id string, b []byte) (string, error) {
-	name := pageImageName(b)
-	if st.dir == "" {
+func (st *PageStore) PutImage(id string, b []byte) (string, error) {
+	name := PageImageName(b)
+	if st.Dir == "" {
 		imageMem.Lock()
 		defer imageMem.Unlock()
 		m := imageMem.m[st]
@@ -102,8 +102,8 @@ func (st *pageStore) putImage(id string, b []byte) (string, error) {
 				n++
 			}
 		}
-		if _, ok := m[id+"/"+name]; !ok && n >= pageImageMaxCount {
-			return "", errPageFull
+		if _, ok := m[id+"/"+name]; !ok && n >= PageImageMaxCount {
+			return "", ErrPageFull
 		}
 		m[id+"/"+name] = b
 		return name, nil
@@ -113,8 +113,8 @@ func (st *pageStore) putImage(id string, b []byte) (string, error) {
 	if _, err := os.Stat(path); err == nil {
 		return name, nil
 	}
-	if ents, err := os.ReadDir(dir); err == nil && len(ents) >= pageImageMaxCount {
-		return "", errPageFull
+	if ents, err := os.ReadDir(dir); err == nil && len(ents) >= PageImageMaxCount {
+		return "", ErrPageFull
 	}
 	if err := writeBodyFile(path, b); err != nil {
 		return "", err
@@ -123,11 +123,11 @@ func (st *pageStore) putImage(id string, b []byte) (string, error) {
 }
 
 // image reads one stored image.
-func (st *pageStore) image(id, name string) ([]byte, bool) {
+func (st *PageStore) Image(id, name string) ([]byte, bool) {
 	if !pageImageNameRE.MatchString(name) {
 		return nil, false
 	}
-	if st.dir == "" {
+	if st.Dir == "" {
 		imageMem.Lock()
 		defer imageMem.Unlock()
 		b, ok := imageMem.m[st][id+"/"+name]
@@ -140,7 +140,7 @@ func (st *pageStore) image(id, name string) ([]byte, bool) {
 // inlineImages puts the data: URI of each stored image a document names
 // (cbimg:NAME as an image source) in place of the name. A name the Page has
 // no image for is an error, and nothing is stored.
-func (st *pageStore) inlineImages(id string, doc []byte) ([]byte, error) {
+func (st *PageStore) InlineImages(id string, doc []byte) ([]byte, error) {
 	if !bytes.Contains(doc, []byte("cbimg:")) {
 		return doc, nil
 	}
@@ -151,7 +151,7 @@ func (st *pageStore) inlineImages(id string, doc []byte) ([]byte, error) {
 		name := string(sm[2])
 		uri, ok := cache[name]
 		if !ok {
-			b, found := st.image(id, name)
+			b, found := st.Image(id, name)
 			if !found {
 				if bad == nil {
 					bad = errUnknownImage{name: name}
@@ -171,7 +171,7 @@ func (st *pageStore) inlineImages(id string, doc []byte) ([]byte, error) {
 
 // collapseImages is inlineImages backwards: each JPEG data: URI that is one
 // of the Page's stored images becomes cbimg:NAME again. Others stay.
-func (st *pageStore) collapseImages(id string, doc []byte) []byte {
+func (st *PageStore) CollapseImages(id string, doc []byte) []byte {
 	if !bytes.Contains(doc, []byte("data:image/jpeg;base64,")) {
 		return doc
 	}
@@ -180,8 +180,8 @@ func (st *pageStore) collapseImages(id string, doc []byte) []byte {
 		if err != nil {
 			return m
 		}
-		name := pageImageName(raw)
-		if b, ok := st.image(id, name); !ok || !bytes.Equal(b, raw) {
+		name := PageImageName(raw)
+		if b, ok := st.Image(id, name); !ok || !bytes.Equal(b, raw) {
 			return m
 		}
 		return []byte("cbimg:" + name)
@@ -190,8 +190,8 @@ func (st *pageStore) collapseImages(id string, doc []byte) []byte {
 
 // dropImages forgets a store's in-memory images (a removed Page's go with
 // its directory).
-func (st *pageStore) dropImages(id string) {
-	if st.dir != "" {
+func (st *PageStore) dropImages(id string) {
+	if st.Dir != "" {
 		return
 	}
 	imageMem.Lock()
@@ -205,7 +205,7 @@ func (st *pageStore) dropImages(id string) {
 
 // normalizeJPEG decodes a JPEG sent to the hub and encodes it again: what is
 // kept is a plain JPEG within the size limits, whatever the sender put in.
-func normalizeJPEG(b []byte) ([]byte, image.Point, error) {
+func NormalizeJPEG(b []byte) ([]byte, image.Point, error) {
 	cfg, err := jpeg.DecodeConfig(bytes.NewReader(b))
 	if err != nil {
 		return nil, image.Point{}, errors.New("not a JPEG: comebye pages image sends one")
@@ -221,19 +221,19 @@ func normalizeJPEG(b []byte) ([]byte, image.Point, error) {
 	if err := jpeg.Encode(&out, img, &jpeg.Options{Quality: pageImageQuality}); err != nil {
 		return nil, image.Point{}, err
 	}
-	if out.Len() > pageImageMaxBytes {
-		return nil, image.Point{}, fmt.Errorf("an image is at most %d KiB", pageImageMaxBytes>>10)
+	if out.Len() > PageImageMaxBytes {
+		return nil, image.Point{}, fmt.Errorf("an image is at most %d KiB", PageImageMaxBytes>>10)
 	}
 	return out.Bytes(), img.Bounds().Size(), nil
 }
 
 // imageLimiter allows pageImageRate images a minute per caller.
-type imageLimiter struct {
+type ImageLimiter struct {
 	mu sync.Mutex
 	at map[string][]time.Time
 }
 
-func (l *imageLimiter) allow(key string, now time.Time) bool {
+func (l *ImageLimiter) Allow(key string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.at == nil {
@@ -254,9 +254,9 @@ func (l *imageLimiter) allow(key string, now time.Time) bool {
 }
 
 // pageImageNames lists a Page's stored images (for tests and the API).
-func (st *pageStore) imageNames(id string) []string {
+func (st *PageStore) ImageNames(id string) []string {
 	var out []string
-	if st.dir == "" {
+	if st.Dir == "" {
 		imageMem.Lock()
 		for k := range imageMem.m[st] {
 			if n, ok := strings.CutPrefix(k, id+"/"); ok {

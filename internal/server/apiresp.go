@@ -1,6 +1,9 @@
 package server
 
-import "github.com/jhjaggars/comebye/internal/ledger"
+import (
+	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/pages"
+)
 
 // The answers of the read routes, as named types: `comebye api` generates
 // its Python records from them (apitypes_test.go), so a field added here
@@ -52,23 +55,23 @@ type queueView struct {
 // pageListView answers GET /api/pages. Matches and Partial come with ?q=
 // (and then always, an empty list included: the app reads them).
 type pageListView struct {
-	Pages     []Page       `json:"pages"`
-	PublicURL string       `json:"public_url"`
-	PagesURL  string       `json:"pages_url"`
-	Matches   *[]PageMatch `json:"matches,omitempty"`
-	Partial   *bool        `json:"partial,omitempty"`
+	Pages     []pages.Page       `json:"pages"`
+	PublicURL string             `json:"public_url"`
+	PagesURL  string             `json:"pages_url"`
+	Matches   *[]pages.PageMatch `json:"matches,omitempty"`
+	Partial   *bool              `json:"partial,omitempty"`
 }
 
 // pageView is a page as the API shows it: GET /api/pages/{id} (with the
 // body on ?body=1) and the answer to a publish (with Created).
 type pageView struct {
-	Page        Page    `json:"page"`
-	Path        string  `json:"path"`
-	URL         string  `json:"url,omitempty"`
-	Body        *string `json:"body,omitempty"`
-	BodyVersion int     `json:"body_version,omitempty"`
-	BodyKind    string  `json:"body_kind,omitempty"`
-	Created     *bool   `json:"created,omitempty"`
+	Page        pages.Page `json:"page"`
+	Path        string     `json:"path"`
+	URL         string     `json:"url,omitempty"`
+	Body        *string    `json:"body,omitempty"`
+	BodyVersion int        `json:"body_version,omitempty"`
+	BodyKind    string     `json:"body_kind,omitempty"`
+	Created     *bool      `json:"created,omitempty"`
 	// Note is said to the publisher: its publish replaced a version a chat
 	// made for the user.
 	Note string `json:"note,omitempty"`

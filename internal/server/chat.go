@@ -20,6 +20,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/pages"
 	"github.com/jhjaggars/comebye/internal/state"
 )
 
@@ -185,7 +186,7 @@ func (l *chatLimiter) allow(now time.Time) bool {
 // reading its Page, `comebye pages note`, which can only file a to-do
 // linking that Page (pagenote.go), `comebye pages edit` and `comebye pages
 // image`, which the hub refuses unless the user has let this chat edit its
-// Page (pageedit.go, pageimage.go), the file tools (kept to its scratch
+// Page (pages/pageedit.go, pages/pageimage.go), the file tools (kept to its scratch
 // directory by --restricted) and web search and fetch (kept off private
 // addresses by chatSettings). It cannot read another agent's transcript or
 // the ledger (`comebye read`, `comebye ledger`): with the web on it could
@@ -555,7 +556,7 @@ func (s *Server) canStartAgents(ctx context.Context, host string) (bool, string)
 // chatHost picks where the helper runs: the Page's own host when it starts
 // agents (that is where the repo it may want to read is), else this host,
 // else the first other one that does.
-func (s *Server) chatHost(ctx context.Context, p Page, want string) (string, string) {
+func (s *Server) chatHost(ctx context.Context, p pages.Page, want string) (string, string) {
 	local := s.fleet.LocalName()
 	if want != "" {
 		if want != local && !s.fleet.HasPeer(want) {
@@ -604,7 +605,7 @@ func (s *Server) chatHost(ctx context.Context, p Page, want string) (string, str
 }
 
 // chatBriefFor gathers what the brief says about p.
-func (s *Server) chatBriefFor(p Page) chatBriefIn {
+func (s *Server) chatBriefFor(p pages.Page) chatBriefIn {
 	in := chatBriefIn{Page: p.ID, Version: p.Version, Title: p.Title, By: p.By}
 	if p.Handoff != "" && s.ledger != nil {
 		if e, ok := s.ledger.Get(p.Handoff); ok {
@@ -643,9 +644,9 @@ func (s *Server) handlePageChat(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "chat_override_user_only", "message": "only the user can start a helper that is not read-only"})
 		return
 	}
-	p, ok := s.pages.get(r.PathValue("id"))
+	p, ok := s.pages.Get(r.PathValue("id"))
 	if !ok {
-		pageErr(w, errPageNotFound)
+		pageErr(w, pages.ErrPageNotFound)
 		return
 	}
 	if s.chats == nil {
@@ -860,9 +861,9 @@ func (s *Server) handlePageChatOptions(w http.ResponseWriter, r *http.Request) {
 	if s.pagesOff(w, r) {
 		return
 	}
-	p, ok := s.pages.get(r.PathValue("id"))
+	p, ok := s.pages.Get(r.PathValue("id"))
 	if !ok {
-		pageErr(w, errPageNotFound)
+		pageErr(w, pages.ErrPageNotFound)
 		return
 	}
 	out := map[string]any{"ok": true}

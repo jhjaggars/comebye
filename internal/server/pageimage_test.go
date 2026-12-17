@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/jhjaggars/comebye/internal/pages"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -63,7 +64,7 @@ func TestPageImageNeedsTheGrant(t *testing.T) {
 	if w := imagePost(s, page, helper, jpg); w.Code != http.StatusForbidden || !strings.Contains(w.Body, "edit_not_granted") {
 		t.Fatalf("no grant: %d %s", w.Code, w.Body)
 	}
-	if n := s.pages.imageNames(page); len(n) != 0 {
+	if n := s.pages.ImageNames(page); len(n) != 0 {
 		t.Fatalf("a refused image was kept: %v", n)
 	}
 	grantPost(s, page, true)
@@ -72,7 +73,7 @@ func TestPageImageNeedsTheGrant(t *testing.T) {
 		t.Fatalf("granted: %d %s", w.Code, w.Body)
 	}
 	name := imageName(t, w)
-	if n := s.pages.imageNames(page); len(n) != 1 || "cbimg:"+n[0] != name {
+	if n := s.pages.ImageNames(page); len(n) != 1 || "cbimg:"+n[0] != name {
 		t.Fatalf("kept %v, answered %s", n, name)
 	}
 	// Another Page, and another agent: refused.
@@ -105,7 +106,7 @@ func TestPageImageChecksWhatItKeeps(t *testing.T) {
 	if w := imagePost(s, page, helper, testJPEG(t, 641, 10, color.RGBA{A: 255})); w.Code != http.StatusBadRequest {
 		t.Errorf("641 px wide: %d %s", w.Code, w.Body)
 	}
-	if w := imagePost(s, page, helper, bytes.Repeat([]byte{0xff}, pageImageMaxBytes+10)); w.Code != http.StatusRequestEntityTooLarge {
+	if w := imagePost(s, page, helper, bytes.Repeat([]byte{0xff}, pages.PageImageMaxBytes+10)); w.Code != http.StatusRequestEntityTooLarge {
 		t.Errorf("over the size: %d %s", w.Code, w.Body)
 	}
 	// What is kept is encoded again by the hub: a JPEG, with no extra bytes.
@@ -116,8 +117,8 @@ func TestPageImageChecksWhatItKeeps(t *testing.T) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 	name := strings.TrimPrefix(imageName(t, w), "cbimg:")
-	b, ok := s.pages.image(page, name)
-	if !ok || bytes.Contains(b, []byte("TRAILING-PAYLOAD")) || pageImageName(b) != name {
+	b, ok := s.pages.Image(page, name)
+	if !ok || bytes.Contains(b, []byte("TRAILING-PAYLOAD")) || pages.PageImageName(b) != name {
 		t.Fatalf("kept %d bytes, ok=%v", len(b), ok)
 	}
 	if cfg, err := jpeg.DecodeConfig(bytes.NewReader(b)); err != nil || cfg.Width != 40 {
@@ -143,11 +144,11 @@ func TestPageEditInlinesImagesAndFailsAnUnknownOne(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("edit: %d %s", w.Code, w.Body)
 	}
-	_, _, body, err := s.pages.body(page, 2)
+	_, _, body, err := s.pages.Body(page, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
-	stored, _ := s.pages.image(page, strings.TrimPrefix(name, "cbimg:"))
+	stored, _ := s.pages.Image(page, strings.TrimPrefix(name, "cbimg:"))
 	if !bytes.Contains(body, []byte(`<img src="data:image/jpeg;base64,`+base64.StdEncoding.EncodeToString(stored)+`" alt="A blue board"`)) || bytes.Contains(body, []byte("cbimg:")) {
 		t.Fatalf("v2 body:\n%.400s", body)
 	}
@@ -167,7 +168,7 @@ func TestPageEditInlinesImagesAndFailsAnUnknownOne(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("edit by name: %d %s", w.Code, w.Body)
 	}
-	_, _, body, _ = s.pages.body(page, 3)
+	_, _, body, _ = s.pages.Body(page, 3)
 	if !bytes.Contains(body, []byte(`width="48"`)) || bytes.Contains(body, []byte("cbimg:")) || !bytes.Contains(body, []byte("data:image/jpeg;base64,")) {
 		t.Fatalf("v3 body:\n%.400s", body)
 	}
@@ -182,12 +183,12 @@ func TestPageImageCapAppliesAfterInlining(t *testing.T) {
 	s, page, _, helper := chatWithPage(t)
 	grantPost(s, page, true)
 	name := imageName(t, imagePost(s, page, helper, testJPEG(t, 8, 8, color.RGBA{1, 2, 3, 255})))
-	b, _ := s.pages.image(page, strings.TrimPrefix(name, "cbimg:"))
+	b, _ := s.pages.Image(page, strings.TrimPrefix(name, "cbimg:"))
 	uri := len(base64.StdEncoding.EncodeToString(b))
 	// Enough references that the names fit the cap and the inlined page does not.
-	n := pageMaxBytes/uri + 1
+	n := pages.PageMaxBytes/uri + 1
 	ref := `<img src="` + name + `" alt="x">`
-	if n*len(ref) > pageMaxBytes {
+	if n*len(ref) > pages.PageMaxBytes {
 		t.Skip("the image is too small to show this")
 	}
 	body := "<title>t</title>" + strings.Repeat(ref, n)
@@ -205,7 +206,7 @@ func TestPublishInlinesTheirOwnPagesImages(t *testing.T) {
 	if w.Code != 200 && w.Code != 201 {
 		t.Fatalf("publish: %d %s", w.Code, w.Body)
 	}
-	_, _, body, _ := s.pages.body(page, 0)
+	_, _, body, _ := s.pages.Body(page, 0)
 	if !bytes.Contains(body, []byte("data:image/jpeg;base64,")) {
 		t.Fatalf("not inlined: %s", body)
 	}

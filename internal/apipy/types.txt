@@ -529,7 +529,7 @@ OriginCheck  (server.originCheck)  Compares a branch with origin's copy of the r
   why str               Says what stopped the comparison.
   records bool          This host leaves a park record when asked to (a removal with record_park); an older host does not, and the hub then removes nothing by itself there.
 
-Page  (server.Page)  One published page and its kept versions.
+Page  (pages.Page)  One published page and its kept versions.
   id str
   key str
   title str
@@ -548,18 +548,18 @@ Page  (server.Page)  One published page and its kept versions.
   size int                Of the newest
   versions [PageVersion]
 
-PageMatch  (server.PageMatch)  Where a search words appear in one page.
+PageMatch  (pages.PageMatch)  Where a search words appear in one page.
   id str
   version int
   count int
   snippet str
 
-PageSession  (server.PageSession)  Names a session as the transcript index does.
+PageSession  (pages.PageSession)  Names a session as the transcript index does.
   host str
   kind str
   id str
 
-PageVersion  (server.PageVersion)  One stored body.
+PageVersion  (pages.PageVersion)  One stored body.
   n int
   kind str
   size int

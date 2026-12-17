@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"github.com/jhjaggars/comebye/internal/pages"
 	"net/http"
 	"strings"
 	"testing"
@@ -9,7 +10,7 @@ import (
 
 func TestPagesScriptFlagAndSearch(t *testing.T) {
 	s, _, _ := todoServer(t)
-	pub := func(m map[string]any) Page {
+	pub := func(m map[string]any) pages.Page {
 		w := do(s, "POST", "/api/pages", agentHdr("w2:p1"), pubJSON(m))
 		if w.Code != http.StatusCreated && w.Code != http.StatusOK {
 			t.Fatalf("publish = %d %s", w.Code, w.Body)
@@ -21,7 +22,7 @@ func TestPagesScriptFlagAndSearch(t *testing.T) {
 	plain := pub(map[string]any{"body": `<title>Plain</title><p>A chart with no code. <noscript>script off</noscript></p>`})
 	md := pub(map[string]any{"body": "# Notes\n\nA chart and <script>x</script> in markdown.", "kind": "md"})
 	for _, c := range []struct {
-		p    Page
+		p    pages.Page
 		want bool
 	}{{chart, true}, {ext, true}, {plain, false}, {md, false}} {
 		if c.p.Script != c.want {
@@ -30,8 +31,8 @@ func TestPagesScriptFlagAndSearch(t *testing.T) {
 	}
 
 	type resp struct {
-		Pages   []Page      `json:"pages"`
-		Matches []PageMatch `json:"matches"`
+		Pages   []pages.Page      `json:"pages"`
+		Matches []pages.PageMatch `json:"matches"`
 	}
 	get := func(url string) (int, resp, string) {
 		w := do(s, "GET", url, userHdr, "")

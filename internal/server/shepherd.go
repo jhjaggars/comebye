@@ -144,7 +144,7 @@ func (s *Server) planPageLine(p ledger.Plan) string {
 		return ""
 	}
 	if s.pages != nil {
-		if pg, ok := s.pages.get(p.Page); ok {
+		if pg, ok := s.pages.Get(p.Page); ok {
 			return fmt.Sprintf("%s, version %d (`comebye pages show %s`)", safeText(pg.ID), pg.Version, safeText(pg.ID))
 		}
 	}

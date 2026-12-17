@@ -20,6 +20,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/pages"
 	"github.com/jhjaggars/comebye/internal/playbook"
 	"github.com/jhjaggars/comebye/internal/state"
 	"github.com/jhjaggars/comebye/internal/statusline"
@@ -556,7 +557,7 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 	var dir string
 	switch {
 	case body.Chat != "":
-		if !pageIDRE.MatchString(body.Chat) || body.Coordinator {
+		if !pages.PageIDRE.MatchString(body.Chat) || body.Coordinator {
 			writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_chat", "message": "chat takes a Page id"})
 			return
 		}

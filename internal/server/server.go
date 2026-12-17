@@ -23,6 +23,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/archive"
 	"github.com/jhjaggars/comebye/internal/gitfetch"
+	"github.com/jhjaggars/comebye/internal/pages"
 	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/rollout"
 
@@ -392,14 +393,14 @@ type Server struct {
 	wake           *wakeBook           // on a hub: stopped workers it is starting (wake.json)
 	pushless       pushlessState       // on a hub: fetches from push-less hosts under way
 	peerStatusHook func(string) string // tests: what a peer's status is
-	pages          *pageStore
+	pages          *pages.PageStore
 	chats          *chatStore  // Page -> its chat helper (chat.go)
 	chatTokens     *chatTokens // the chat helpers started here (chattoken.go)
 	chatRate       chatLimiter
-	imageRate      imageLimiter // POST /api/pages/{id}/images (pageimage.go)
-	commentLim     commentLimiter
+	imageRate      pages.ImageLimiter // POST /api/pages/{id}/images (pages/pageimage.go)
+	commentLim     pages.CommentLimiter
 	cmtOnce        sync.Once
-	pageCmts       *commentStore
+	pageCmts       *pages.CommentStore
 	resets         *resetStore
 	// resetPoll and resetWait pace a reset's wait for the new session
 	// (tests shrink them).
@@ -579,11 +580,11 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 			s.initBlockedRelay(cfg.RelayBlocked)
 			s.initQuiet(cfg.QuietAfter)
 			s.initLoopNudge(cfg.LoopNudgeAfter, cfg.LoopNudgeAgain)
-			if s.pages, err = openPageStore(filepath.Join(cfg.StateDir, "pages")); err != nil {
+			if s.pages, err = pages.OpenPageStore(filepath.Join(cfg.StateDir, "pages")); err != nil {
 				log.Printf("pages: %v (published pages are off)", err)
 				s.pages = nil // never overwrite the unreadable index
 			} else if cfg.TestMode {
-				s.pages.noRate = true // the browser tests publish many pages a minute from one CLI
+				s.pages.NoRate = true // the browser tests publish many pages a minute from one CLI
 			}
 			if s.chats, err = openChats(filepath.Join(cfg.StateDir, "chats.json")); err != nil {
 				log.Printf("chats: %v (starting empty)", err)

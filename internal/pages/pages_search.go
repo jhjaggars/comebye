@@ -1,4 +1,4 @@
-package server
+package pages
 
 import (
 	"html"
@@ -17,12 +17,12 @@ import (
 // is searched, so the work is one file per page.
 
 const (
-	pageSearchMaxQ       = 200             // bytes of query text
+	PageSearchMaxQ       = 200             // bytes of query text
 	pageSearchMaxWords   = 8               // words that must all appear
 	pageSearchScan       = 1 << 20         // bytes of one body that are searched
 	pageSearchBudget     = 3 * time.Second // wall time for all the bodies
 	pageSearchMaxResults = 50
-	pageSearchRate       = 30 // searches per minute
+	PageSearchRate       = 30 // searches per minute
 	pageSnipRunes        = 160
 )
 
@@ -41,7 +41,7 @@ type PageMatch struct {
 
 // pageText is what a reader sees of a body: for HTML, its text without markup,
 // scripts and styles.
-func pageText(kind string, b []byte) string {
+func PageText(kind string, b []byte) string {
 	s := string(b)
 	if !utf8.ValidString(s) {
 		s = strings.ToValidUTF8(s, "")
@@ -57,7 +57,7 @@ func pageText(kind string, b []byte) string {
 // pageSearchWords splits a query into the lowercase words that must all appear.
 // The term has:script is not a word: script reports whether it was there, and
 // it limits the search to the pages that run JavaScript.
-func pageSearchWords(q string) (out []string, script bool) {
+func PageSearchWords(q string) (out []string, script bool) {
 	seen := map[string]bool{}
 	for _, w := range strings.Fields(strings.ToLower(q)) {
 		w = strings.Trim(w, `"'`)
@@ -150,9 +150,9 @@ func matchPageText(text string, words []string) (count int, snippet string, ok b
 }
 
 // searchRateOK counts one body search against the minute's allowance.
-func (st *pageStore) searchRateOK() bool {
-	st.mu.Lock()
-	defer st.mu.Unlock()
+func (st *PageStore) SearchRateOK() bool {
+	st.Mu.Lock()
+	defer st.Mu.Unlock()
 	now := st.now()
 	recent := st.rate["search"][:0]
 	for _, at := range st.rate["search"] {
@@ -160,7 +160,7 @@ func (st *pageStore) searchRateOK() bool {
 			recent = append(recent, at)
 		}
 	}
-	if len(recent) >= pageSearchRate {
+	if len(recent) >= PageSearchRate {
 		st.rate["search"] = recent
 		return false
 	}
@@ -170,7 +170,7 @@ func (st *pageStore) searchRateOK() bool {
 
 // search reads the newest version of each of the pages and returns those whose text
 // holds every word, newest first. partial is true if it ran out of time or results.
-func (st *pageStore) search(pages []Page, words []string) (matches []PageMatch, partial bool) {
+func (st *PageStore) Search(pages []Page, words []string) (matches []PageMatch, partial bool) {
 	matches = []PageMatch{}
 	deadline := time.Now().Add(pageSearchBudget)
 	for _, p := range pages {
@@ -186,13 +186,13 @@ func (st *pageStore) search(pages []Page, words []string) (matches []PageMatch, 
 		if v == nil {
 			continue
 		}
-		f, err := os.Open(st.bodyPath(p.ID, v.N, v.Kind))
+		f, err := os.Open(st.BodyPath(p.ID, v.N, v.Kind))
 		if err != nil {
 			continue
 		}
 		b, _ := io.ReadAll(io.LimitReader(f, pageSearchScan))
 		f.Close()
-		if n, snip, ok := matchPageText(pageText(v.Kind, b), words); ok {
+		if n, snip, ok := matchPageText(PageText(v.Kind, b), words); ok {
 			if len(matches) == pageSearchMaxResults {
 				return matches, true
 			}

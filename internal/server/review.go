@@ -14,6 +14,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/outbox"
+	"github.com/jhjaggars/comebye/internal/pages"
 )
 
 // Review items (issue #17, slice 1). Any item can name the Page (id and
@@ -103,14 +104,14 @@ func (s *Server) pageFor(id string, v int) (*TodoPage, error) {
 	if s.pages == nil {
 		return nil, fmt.Errorf("pages are off")
 	}
-	p, ok := s.pages.get(id)
+	p, ok := s.pages.Get(id)
 	if !ok {
 		return nil, fmt.Errorf("no such Page %s", id)
 	}
 	if v == 0 {
 		v = p.Version
 	}
-	if !slices.ContainsFunc(p.History, func(h PageVersion) bool { return h.N == v }) {
+	if !slices.ContainsFunc(p.History, func(h pages.PageVersion) bool { return h.N == v }) {
 		return nil, fmt.Errorf("Page %s has no version %d (newest is %d)", id, v, p.Version)
 	}
 	return &TodoPage{ID: p.ID, Version: v, Title: oneLine(p.Title, 120), Agent: p.Agent, By: oneLine(p.By, 60),
@@ -122,7 +123,7 @@ func (s *Server) withPageThumbs(it Todo) Todo {
 	if it.Page == nil || s.pages == nil {
 		return it
 	}
-	p, ok := s.pages.get(it.Page.ID)
+	p, ok := s.pages.Get(it.Page.ID)
 	if !ok {
 		return it
 	}

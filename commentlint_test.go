@@ -25,7 +25,7 @@ import (
 // reword the comment instead.
 
 // commentLintRoots are the files and directories (not recursive) linted.
-var commentLintRoots = []string{"main.go", "internal/server", "internal/rollout", "internal/provhub", "internal/textclip", "web/app.js", "tools/uitest/run.sh"}
+var commentLintRoots = []string{"main.go", "internal/server", "internal/rollout", "internal/provhub", "internal/pages", "internal/textclip", "web/app.js", "tools/uitest/run.sh"}
 
 // commentLintAllow: "path: the comment line, trimmed".
 var commentLintAllow = []string{
@@ -53,8 +53,8 @@ var commentLintAllow = []string{
 	"internal/server/landed_test.go: no longer exists",
 	"internal/server/landed_test.go: with no such sibling, say the recorded repository no longer exists.",
 	"internal/server/markask.go: otherwise answer from its memory of SHAs that no longer exist there. It",
-	"internal/server/pagecomments.go: comment is \"addressed\" once a newer version of the page no longer contains",
-	"internal/server/pagecomments.go: of the page; \"addressed\" once a newer version no longer has it.",
+	"internal/pages/pagecomments.go: comment is \"addressed\" once a newer version of the page no longer contains",
+	"internal/pages/pagecomments.go: of the page; \"addressed\" once a newer version no longer has it.",
 	"internal/server/park_queue_test.go: After the resume the item points at the new pane and is no longer parked.",
 	"internal/server/promptq.go: setHeld marks pending id as held for typing (why \"\") or no longer, and",
 	"internal/server/proposer.go: Gone is computed when the item is served: the agent is no longer in",

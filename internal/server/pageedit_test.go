@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"github.com/jhjaggars/comebye/internal/pages"
 	"net/http"
 	"os"
 	"strings"
@@ -22,9 +23,9 @@ func grantPost(s *Server, page string, edit bool) *httpRec {
 }
 
 func editJSON(ifv int, edits ...string) string {
-	var es []pageEdit
+	var es []pages.PageEdit
 	for i := 0; i+1 < len(edits); i += 2 {
-		es = append(es, pageEdit{Old: edits[i], New: edits[i+1]})
+		es = append(es, pages.PageEdit{Old: edits[i], New: edits[i+1]})
 	}
 	b, _ := json.Marshal(map[string]any{"if_version": ifv, "edits": es})
 	return string(b)
@@ -40,9 +41,9 @@ func chatWithPage(t *testing.T) (s *Server, page, userPage string, helper map[st
 	return s, page, userPage, agentHdr("w9:p1")
 }
 
-func pageVersion(t *testing.T, s *Server, id string) Page {
+func pageVersion(t *testing.T, s *Server, id string) pages.Page {
 	t.Helper()
-	p, ok := s.pages.get(id)
+	p, ok := s.pages.Get(id)
 	if !ok {
 		t.Fatalf("no page %s", id)
 	}
@@ -74,13 +75,13 @@ func TestPageEditByTheChatNeedsTheUsersGrant(t *testing.T) {
 	}
 	p := pageVersion(t, s, page)
 	v := p.History[len(p.History)-1]
-	if p.Version != 2 || v.N != 2 || v.Via != viaChat || v.Agent != "desk/w9:p1" || !strings.Contains(v.By, "chat-garage-failover") {
+	if p.Version != 2 || v.N != 2 || v.Via != pages.ViaChat || v.Agent != "desk/w9:p1" || !strings.Contains(v.By, "chat-garage-failover") {
 		t.Fatalf("v2 = %+v (page v%d)", v, p.Version)
 	}
 	if p.Agent != "desk/w2:p1" || !strings.HasPrefix(p.By, "home") {
 		t.Fatalf("the Page's publisher changed: %q %q", p.Agent, p.By)
 	}
-	_, _, body, _ := s.pages.body(page, 0)
+	_, _, body, _ := s.pages.Body(page, 0)
 	if !strings.Contains(string(body), "Visible heading, edited") || !strings.Contains(string(body), "SECRET-BODY-MARKER") {
 		t.Fatalf("body = %s", body)
 	}
@@ -170,11 +171,11 @@ func TestPageEditIsAllOrNothing(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("body: %d %s", w.Code, w.Body)
 	}
-	if _, _, b, _ := s.pages.body(page, 0); string(b) != "<title>Garage failover</title><h1>New</h1>" {
+	if _, _, b, _ := s.pages.Body(page, 0); string(b) != "<title>Garage failover</title><h1>New</h1>" {
 		t.Fatalf("body = %s", b)
 	}
 	// Too large.
-	big, _ := json.Marshal(map[string]any{"if_version": 2, "body": strings.Repeat("x", pageMaxBytes+1)})
+	big, _ := json.Marshal(map[string]any{"if_version": 2, "body": strings.Repeat("x", pages.PageMaxBytes+1)})
 	if w := editPost(s, page, helper, string(big)); w.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("big: %d %s", w.Code, w.Body)
 	}
@@ -186,7 +187,7 @@ func TestPageRestoreIsANewVersionAndTheUsersAlone(t *testing.T) {
 	if w := editPost(s, page, helper, editJSON(1, "Visible heading", "Changed by chat")); w.Code != 200 {
 		t.Fatal(w.Body)
 	}
-	_, _, v1, _ := s.pages.body(page, 1)
+	_, _, v1, _ := s.pages.Body(page, 1)
 	// Agents may not restore or grant: the helper, the publisher, a coordinator.
 	for _, h := range []map[string]string{helper, agentHdr("w2:p1"), agentHdr("w1:p1")} {
 		for _, path := range []string{"/restore", "/grant"} {
@@ -202,10 +203,10 @@ func TestPageRestoreIsANewVersionAndTheUsersAlone(t *testing.T) {
 	}
 	p := pageVersion(t, s, page)
 	v := p.History[len(p.History)-1]
-	if p.Version != 3 || v.Via != viaRestore || v.From != 1 || v.Agent != "" {
+	if p.Version != 3 || v.Via != pages.ViaRestore || v.From != 1 || v.Agent != "" {
 		t.Fatalf("v3 = %+v", v)
 	}
-	if _, _, b, _ := s.pages.body(page, 3); string(b) != string(v1) {
+	if _, _, b, _ := s.pages.Body(page, 3); string(b) != string(v1) {
 		t.Fatalf("v3 body differs from v1")
 	}
 	for _, b := range []string{`{"n":3}`, `{"n":0}`, `{"n":9}`} {
@@ -307,26 +308,26 @@ func TestPublishOverAChatVersionCarriesANote(t *testing.T) {
 func TestPrunePinsThePublishersNewest(t *testing.T) {
 	s, page, _, helper := chatWithPage(t)
 	grantPost(s, page, true)
-	s.pages.noRate = true
-	for i := 1; i <= pageMaxVersions+3; i++ {
+	s.pages.NoRate = true
+	for i := 1; i <= pages.PageMaxVersions+3; i++ {
 		b, _ := json.Marshal(map[string]any{"if_version": i, "body": "<h1>chat " + string(rune('a'+i)) + "</h1>"})
 		if w := editPost(s, page, helper, string(b)); w.Code != 200 {
 			t.Fatalf("edit %d: %d %s", i, w.Code, w.Body)
 		}
 	}
 	p := pageVersion(t, s, page)
-	if len(p.History) != pageMaxVersions || p.History[0].N != 1 || p.History[1].N != p.Version-pageMaxVersions+2 {
+	if len(p.History) != pages.PageMaxVersions || p.History[0].N != 1 || p.History[1].N != p.Version-pages.PageMaxVersions+2 {
 		ns := []int{}
 		for _, v := range p.History {
 			ns = append(ns, v.N)
 		}
 		t.Fatalf("kept %v (v%d)", ns, p.Version)
 	}
-	if _, _, b, err := s.pages.body(page, 1); err != nil || !strings.Contains(string(b), "SECRET-BODY-MARKER") {
+	if _, _, b, err := s.pages.Body(page, 1); err != nil || !strings.Contains(string(b), "SECRET-BODY-MARKER") {
 		t.Fatalf("v1's body: %v", err)
 	}
 	// Dropped versions lose their files.
-	if _, err := os.Stat(s.pages.bodyPath(page, 2, "html")); !os.IsNotExist(err) {
+	if _, err := os.Stat(s.pages.BodyPath(page, 2, "html")); !os.IsNotExist(err) {
 		t.Fatalf("v2's file is still there: %v", err)
 	}
 }

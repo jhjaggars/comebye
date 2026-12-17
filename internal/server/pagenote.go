@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/jhjaggars/comebye/internal/pages"
 	"github.com/jhjaggars/comebye/internal/vocab"
 )
 
@@ -58,12 +59,12 @@ func (s *Server) handlePageNote(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": code, "message": msg})
 	}
 	who := s.pageCaller(r)
-	p, ok := s.pages.get(r.PathValue("id"))
+	p, ok := s.pages.Get(r.PathValue("id"))
 	if !ok || !who.sees(p) {
-		pageErr(w, errPageNotFound)
+		pageErr(w, pages.ErrPageNotFound)
 		return
 	}
-	if !who.user && !s.chats.helperOf(p.ID, who.agent) {
+	if !who.User && !s.chats.helperOf(p.ID, who.Agent) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "not_the_helper", "message": "only the chat helper of this Page can file a note about it"})
 		return
 	}

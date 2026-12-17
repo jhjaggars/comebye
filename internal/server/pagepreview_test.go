@@ -16,7 +16,7 @@ func TestPagesPreviewAtPublishAndOnDemand(t *testing.T) {
 		t.Fatalf("publish = %d %s", w.Code, w.Body)
 	}
 	p := pageOf(t, w.Body.Bytes())
-	file := s.pages.previewPath(p.ID, 1)
+	file := s.pages.PreviewPath(p.ID, 1)
 	if _, err := os.Stat(file); err != nil {
 		t.Fatalf("the preview is not kept at publish: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestPagesPreviewAtPublishAndOnDemand(t *testing.T) {
 	if d := do(s, "DELETE", "/api/pages/"+p.ID, userHdr, ""); d.Code != 200 && d.Code != 204 {
 		t.Fatalf("delete = %d %s", d.Code, d.Body)
 	}
-	if _, err := os.Stat(s.pages.previewPath(p.ID, 2)); !os.IsNotExist(err) {
+	if _, err := os.Stat(s.pages.PreviewPath(p.ID, 2)); !os.IsNotExist(err) {
 		t.Fatalf("a deleted page keeps its preview: %v", err)
 	}
 	_ = dir

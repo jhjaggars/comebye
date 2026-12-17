@@ -132,7 +132,7 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 	}
 	pagesOf := map[string][]PageRef{}
 	if s.pages != nil {
-		for _, p := range s.pages.list() {
+		for _, p := range s.pages.List() {
 			if p.Handoff != "" && rs.page(p) {
 				pagesOf[p.Handoff] = append(pagesOf[p.Handoff], PageRef{ID: p.ID, Title: p.Title})
 			}

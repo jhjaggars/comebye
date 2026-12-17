@@ -784,8 +784,8 @@ class OriginCheck(Record):
 
 
 class Page(Record):
-    "One published page and its kept versions. (Go: server.Page)"
-    _go = "server.Page"
+    "One published page and its kept versions. (Go: pages.Page)"
+    _go = "pages.Page"
     _fields = {
         "id": ("id", "str"),
         "key": ("key", "str"),
@@ -808,8 +808,8 @@ class Page(Record):
 
 
 class PageMatch(Record):
-    "Where a search words appear in one page. (Go: server.PageMatch)"
-    _go = "server.PageMatch"
+    "Where a search words appear in one page. (Go: pages.PageMatch)"
+    _go = "pages.PageMatch"
     _fields = {
         "id": ("id", "str"),
         "version": ("version", "int"),
@@ -819,8 +819,8 @@ class PageMatch(Record):
 
 
 class PageSession(Record):
-    "Names a session as the transcript index does. (Go: server.PageSession)"
-    _go = "server.PageSession"
+    "Names a session as the transcript index does. (Go: pages.PageSession)"
+    _go = "pages.PageSession"
     _fields = {
         "host": ("host", "str"),
         "kind": ("kind", "str"),
@@ -829,8 +829,8 @@ class PageSession(Record):
 
 
 class PageVersion(Record):
-    "One stored body. (Go: server.PageVersion)"
-    _go = "server.PageVersion"
+    "One stored body. (Go: pages.PageVersion)"
+    _go = "pages.PageVersion"
     _fields = {
         "n": ("n", "int"),
         "kind": ("kind", "str"),

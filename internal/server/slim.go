@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/jhjaggars/comebye/internal/pages"
 	"github.com/jhjaggars/comebye/internal/scratch"
 	"time"
 
@@ -80,8 +81,8 @@ type chatEdited struct {
 }
 
 // chatEditedOf is p's newest version when the helper agent made it.
-func chatEditedOf(p Page, agent string) *chatEdited {
-	var cur *PageVersion
+func chatEditedOf(p pages.Page, agent string) *chatEdited {
+	var cur *pages.PageVersion
 	prev := 0
 	for i := range p.History {
 		v := &p.History[i]
@@ -91,10 +92,10 @@ func chatEditedOf(p Page, agent string) *chatEdited {
 			prev = v.N
 		}
 	}
-	if cur == nil || cur.Via != viaChat || cur.Agent != agent {
+	if cur == nil || cur.Via != pages.ViaChat || cur.Agent != agent {
 		return nil
 	}
-	return &chatEdited{N: cur.N, Prev: prev, By: versionMaker(*cur)}
+	return &chatEdited{N: cur.N, Prev: prev, By: pages.VersionMaker(*cur)}
 }
 
 // chatMarkOf is the chat marker of a, from the hub's roles (nil when a is no
@@ -105,9 +106,9 @@ func (s *Server) chatMarkOf(a herdr.AgentInfo, roles map[string]Role) *chatMark 
 		return nil
 	}
 	m := &chatMark{Page: r.Page}
-	var page *Page
+	var page *pages.Page
 	if s.pages != nil {
-		if p, ok := s.pages.get(r.Page); ok {
+		if p, ok := s.pages.Get(r.Page); ok {
 			m.Title = p.Title
 			page = &p
 		}

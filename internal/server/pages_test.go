@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/pages"
 )
 
 // served runs the full handler (host check, CSRF, and the page headers),
@@ -31,10 +32,10 @@ func served(s *Server, method, path string, hdr map[string]string, body string) 
 	return w
 }
 
-func pageOf(t *testing.T, body []byte) Page {
+func pageOf(t *testing.T, body []byte) pages.Page {
 	t.Helper()
 	var r struct {
-		Page Page `json:"page"`
+		Page pages.Page `json:"page"`
 	}
 	if err := json.Unmarshal(body, &r); err != nil {
 		t.Fatalf("%v: %s", err, body)
@@ -55,7 +56,7 @@ func TestPagesPublishUpdateListDelete(t *testing.T) {
 		t.Fatalf("publish = %d %s", w.Code, w.Body)
 	}
 	p := pageOf(t, w.Body.Bytes())
-	if !pageIDRE.MatchString(p.ID) || p.Kind != "html" || p.Title != "Failover & test" || p.Version != 1 || p.Agent != "desk/w2:p1" || p.Host != "desk" || p.Handoff != "h1" {
+	if !pages.PageIDRE.MatchString(p.ID) || p.Kind != "html" || p.Title != "Failover & test" || p.Version != 1 || p.Agent != "desk/w2:p1" || p.Host != "desk" || p.Handoff != "h1" {
 		t.Fatalf("page = %+v", p)
 	}
 	if !strings.Contains(w.Body.String(), `"path":"/p/`+p.ID+`"`) {
@@ -90,7 +91,7 @@ func TestPagesPublishUpdateListDelete(t *testing.T) {
 		t.Fatalf("v2.html: %v %v", st, err)
 	}
 	// List, mine, handoff filter.
-	var l struct{ Pages []Page }
+	var l struct{ Pages []pages.Page }
 	json.Unmarshal(do(s, "GET", "/api/pages", agentHdr("w2:p1"), "").Body.Bytes(), &l)
 	if len(l.Pages) != 3 {
 		t.Fatalf("list = %+v", l.Pages)
@@ -114,9 +115,9 @@ func TestPagesPublishUpdateListDelete(t *testing.T) {
 		t.Fatalf("deleted page = %d", w.Code)
 	}
 	// The index survives a restart.
-	st2, err := openPageStore(filepath.Join(dir, "pages"))
-	if err != nil || len(st2.list()) != 2 {
-		t.Fatalf("reopen: %v %d", err, len(st2.list()))
+	st2, err := pages.OpenPageStore(filepath.Join(dir, "pages"))
+	if err != nil || len(st2.List()) != 2 {
+		t.Fatalf("reopen: %v %d", err, len(st2.List()))
 	}
 }
 
@@ -185,7 +186,7 @@ func TestPagesRejectBadInput(t *testing.T) {
 		{"id", map[string]any{"body": "x", "id": "../../etc"}, 400, "bad_id"},
 		{"handoff", map[string]any{"body": "x", "handoff": "a b"}, 400, "bad_handoff"},
 		{"no such id", map[string]any{"body": "x", "id": "pg_0123456789"}, 404, "not_found"},
-		{"too big", map[string]any{"body": strings.Repeat("a", pageMaxBytes+1)}, 413, "page_too_large"},
+		{"too big", map[string]any{"body": strings.Repeat("a", pages.PageMaxBytes+1)}, 413, "page_too_large"},
 	}
 	for _, c := range cases {
 		w := do(s, "POST", "/api/pages", agentHdr("w2:p1"), pubJSON(c.body))
@@ -194,15 +195,15 @@ func TestPagesRejectBadInput(t *testing.T) {
 		}
 	}
 	// Exactly the limit is fine; a long title is cut; base64 works.
-	if w := do(s, "POST", "/api/pages", agentHdr("w2:p1"), pubJSON(map[string]any{"body": strings.Repeat("a", pageMaxBytes), "kind": "md"})); w.Code != 201 {
+	if w := do(s, "POST", "/api/pages", agentHdr("w2:p1"), pubJSON(map[string]any{"body": strings.Repeat("a", pages.PageMaxBytes), "kind": "md"})); w.Code != 201 {
 		t.Errorf("at the limit: %d %.100s", w.Code, w.Body)
 	}
 	w := do(s, "POST", "/api/pages", agentHdr("w2:p1"), pubJSON(map[string]any{"title": strings.Repeat("é", 300), "body_b64": base64.StdEncoding.EncodeToString([]byte("<p>ok"))}))
-	if p := pageOf(t, w.Body.Bytes()); w.Code != 201 || utf8.RuneCountInString(p.Title) > pageMaxTitle || !strings.HasPrefix(p.Title, "é") {
+	if p := pageOf(t, w.Body.Bytes()); w.Code != 201 || utf8.RuneCountInString(p.Title) > pages.PageMaxTitle || !strings.HasPrefix(p.Title, "é") {
 		t.Errorf("title: %d %q", w.Code, p.Title)
 	}
 	// A request body past the cap is refused before it is read in full.
-	w = do(s, "POST", "/api/pages", agentHdr("w2:p1"), `{"body":"`+strings.Repeat("a", pageMaxRequest)+`"}`)
+	w = do(s, "POST", "/api/pages", agentHdr("w2:p1"), `{"body":"`+strings.Repeat("a", pages.PageMaxRequest)+`"}`)
 	if w.Code != 413 {
 		t.Errorf("huge request: %d", w.Code)
 	}
@@ -279,7 +280,7 @@ func TestPagesEveryResponseIsSandboxed(t *testing.T) {
 	}
 	// The HTML is served as the agent wrote it, plus the comment reporter; the Markdown through the
 	// shell, whose source block cannot be closed by the page text.
-	if w := served(s, "GET", "/p/"+p.ID, userHdr, ""); w.Body.String() != string(withReporter([]byte("<script>1</script>"))) {
+	if w := served(s, "GET", "/p/"+p.ID, userHdr, ""); w.Body.String() != string(pages.WithReporter([]byte("<script>1</script>"))) {
 		t.Errorf("html body = %q", w.Body)
 	}
 	w := served(s, "GET", "/p/"+md.ID, userHdr, "")
@@ -302,10 +303,10 @@ func TestPagesEveryResponseIsSandboxed(t *testing.T) {
 	}
 	// An old version stays addressable after an update.
 	do(s, "POST", "/api/pages", agentHdr("w2:p1"), pubJSON(map[string]any{"id": p.ID, "body": "<p>new"}))
-	if w := served(s, "GET", "/p/"+p.ID+"/v1", userHdr, ""); w.Body.String() != string(withReporter([]byte("<script>1</script>"))) {
+	if w := served(s, "GET", "/p/"+p.ID+"/v1", userHdr, ""); w.Body.String() != string(pages.WithReporter([]byte("<script>1</script>"))) {
 		t.Errorf("v1 = %q", w.Body)
 	}
-	if w := served(s, "GET", "/p/"+p.ID, userHdr, ""); w.Body.String() != string(withReporter([]byte("<p>new"))) {
+	if w := served(s, "GET", "/p/"+p.ID, userHdr, ""); w.Body.String() != string(pages.WithReporter([]byte("<p>new"))) {
 		t.Errorf("latest = %q", w.Body)
 	}
 	// And a page with CORS asked for gets none.
@@ -353,7 +354,7 @@ func TestPagesTaggedNodeSeesOnlyItsOwnHost(t *testing.T) {
 		t.Fatalf("user publish: %d %s", code, body)
 	}
 	theirs := pageOf(t, []byte(body))
-	var l struct{ Pages []Page }
+	var l struct{ Pages []pages.Page }
 	_, body = r.serve("GET", "/api/pages", "", nil)
 	json.Unmarshal([]byte(body), &l)
 	if len(l.Pages) != 1 || l.Pages[0].ID != mine.ID {
@@ -399,7 +400,7 @@ func TestPagesListenerServesOnlyPages(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
-	if w := get("GET", "/p/"+p.ID, userHdr, "hub.t.ts.net:8443"); w.Code != 200 || w.Body.String() != string(withReporter([]byte("<p>hi"))) {
+	if w := get("GET", "/p/"+p.ID, userHdr, "hub.t.ts.net:8443"); w.Code != 200 || w.Body.String() != string(pages.WithReporter([]byte("<p>hi"))) {
 		t.Fatalf("page = %d %q", w.Code, w.Body)
 	}
 	for _, c := range []struct{ method, path string }{
@@ -455,7 +456,7 @@ func TestPagesListenerServesOnlyPages(t *testing.T) {
 
 func TestPagesBodySearch(t *testing.T) {
 	s, _, _ := todoServer(t)
-	pub := func(m map[string]any) Page {
+	pub := func(m map[string]any) pages.Page {
 		w := do(s, "POST", "/api/pages", agentHdr("w2:p1"), pubJSON(m))
 		if w.Code != http.StatusCreated && w.Code != http.StatusOK {
 			t.Fatalf("publish = %d %s", w.Code, w.Body)
@@ -471,9 +472,9 @@ func TestPagesBodySearch(t *testing.T) {
 		t.Fatalf("update %d %s", w.Code, w.Body)
 	}
 	type resp struct {
-		Pages   []Page      `json:"pages"`
-		Matches []PageMatch `json:"matches"`
-		Partial bool        `json:"partial"`
+		Pages   []pages.Page      `json:"pages"`
+		Matches []pages.PageMatch `json:"matches"`
+		Partial bool              `json:"partial"`
 	}
 	search := func(q string, hdr map[string]string) (int, resp) {
 		w := do(s, "GET", "/api/pages?q="+q, hdr, "")
@@ -511,7 +512,7 @@ func TestPagesBodySearch(t *testing.T) {
 		t.Errorf("long q = %d", code)
 	}
 	var last int
-	for i := 0; i < pageSearchRate+2; i++ {
+	for i := 0; i < pages.PageSearchRate+2; i++ {
 		last, _ = search("zebra", userHdr)
 	}
 	if last != http.StatusTooManyRequests {
@@ -528,10 +529,10 @@ func TestPageSessionStamp(t *testing.T) {
 	cases := []struct {
 		name string
 		a    herdr.AgentInfo
-		want *PageSession
+		want *pages.PageSession
 	}{
-		{"claude id", herdr.AgentInfo{Agent: "claude", AgentSession: &herdr.AgentSessionInfo{Kind: "id", Value: "9f1c2d3e-aaaa-bbbb-cccc-0123456789ab"}}, &PageSession{Host: "desk", Kind: "claude", ID: "9f1c2d3e-aaaa-bbbb-cccc-0123456789ab"}},
-		{"pi path", herdr.AgentInfo{Agent: "pi", AgentSession: &herdr.AgentSessionInfo{Kind: "path", Value: "/home/u/.pi/agent/sessions/x/2026_abc.jsonl"}}, &PageSession{Host: "desk", Kind: "pi", ID: "2026_abc"}},
+		{"claude id", herdr.AgentInfo{Agent: "claude", AgentSession: &herdr.AgentSessionInfo{Kind: "id", Value: "9f1c2d3e-aaaa-bbbb-cccc-0123456789ab"}}, &pages.PageSession{Host: "desk", Kind: "claude", ID: "9f1c2d3e-aaaa-bbbb-cccc-0123456789ab"}},
+		{"pi path", herdr.AgentInfo{Agent: "pi", AgentSession: &herdr.AgentSessionInfo{Kind: "path", Value: "/home/u/.pi/agent/sessions/x/2026_abc.jsonl"}}, &pages.PageSession{Host: "desk", Kind: "pi", ID: "2026_abc"}},
 		{"no session", herdr.AgentInfo{Agent: "claude"}, nil},
 		{"other agent", herdr.AgentInfo{Agent: "codex", AgentSession: &herdr.AgentSessionInfo{Kind: "id", Value: "abc"}}, nil},
 		{"odd id", herdr.AgentInfo{Agent: "claude", AgentSession: &herdr.AgentSessionInfo{Kind: "id", Value: "a b/../c"}}, nil},
@@ -558,7 +559,7 @@ func TestPagePublishStampsTheCallersSession(t *testing.T) {
 	if s.pages == nil {
 		t.Skip("pages off")
 	}
-	last := func(w *httptest.ResponseRecorder) *PageSession {
+	last := func(w *httptest.ResponseRecorder) *pages.PageSession {
 		if w.Code != http.StatusCreated {
 			t.Fatalf("%d %s", w.Code, w.Body)
 		}
@@ -566,7 +567,7 @@ func TestPagePublishStampsTheCallersSession(t *testing.T) {
 		return p.History[len(p.History)-1].Session
 	}
 	body := pubJSON(map[string]any{"body": "# hi", "kind": "md"})
-	if got := last(served(s, "POST", "/api/pages", agentHdr("w2:p1"), body)); got == nil || *got != (PageSession{Host: "desk", Kind: "claude", ID: "sess-1"}) {
+	if got := last(served(s, "POST", "/api/pages", agentHdr("w2:p1"), body)); got == nil || *got != (pages.PageSession{Host: "desk", Kind: "claude", ID: "sess-1"}) {
 		t.Fatalf("agent: %+v", got)
 	}
 	if got := last(served(s, "POST", "/api/pages", agentHdr("w3:p1"), body)); got != nil {
