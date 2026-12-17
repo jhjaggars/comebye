@@ -170,7 +170,7 @@ Pick the strongest kind that fits:
      example.
 2. **Before and after.** Show a real screenshot of today's screen next to the
    mockup of the change.
-   - In the comebye repo: `tools/uitest/dev.sh start`, then
+   - In the comebye repo: `env -i HOME="$HOME" PATH="$PATH" tools/uitest/dev.sh start`, then
      `node tools/uitest/shot.mjs '#/pages' --width 1280 --dark --out x.png`,
      then `magick x.png -resize 960x -quality 72 x.webp`.
    - Inline the WebP as a `data:image/webp;base64,...` URI.

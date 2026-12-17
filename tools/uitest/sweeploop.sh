@@ -20,6 +20,9 @@
 #   tools/uitest/sweeploop.sh [OUT_DIR]      (needs go, node, git, google-chrome)
 set -Eeuo pipefail
 [ -n "${COMEBYE_CAPPED:-}" ] || exec "$(dirname "${BASH_SOURCE[0]}")/../ci/capped.sh" "${BASH_SOURCE[0]}" "$@"
+# Never from a real agent's environment: the throwaway hubs and their agents must not reach the real hub (tools/throwaway.sh).
+. "$(dirname "${BASH_SOURCE[0]}")/../throwaway.sh"
+throwaway_guard "$@"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 out="${1:-$(mktemp -d)}"; mkdir -p "$out"
@@ -29,6 +32,7 @@ cleanup() { for p in "${pids[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null || 
 trap cleanup EXIT
 (cd "$here" && [ -d node_modules/playwright-core ] || npm ci --no-audit --no-fund --silent)
 (cd "$root" && go build -o "$d/fake-herdr" ./tools/devserver && go build -o "$d/comebye" .)
+throwaway_env "$d" # HOME=$d/home, nothing inherited from the real environment
 
 # gh is not available (and must not be asked about real PRs): a stub that says no pull request is open.
 mkdir -p "$d/bin"; printf '#!/bin/sh\necho "[]"\n' >"$d/bin/gh"; chmod +x "$d/bin/gh"
@@ -127,7 +131,7 @@ port="$(free_port)"
 export COMEBYE_SCRATCH_DIR="$d/scratch"; mkdir -p "$COMEBYE_SCRATCH_DIR"
 setsid "$d/fake-herdr" -sock "$d/h.sock" -dir "$d/tx" >"$d/herdr.log" 2>&1 & pids+=("$!")
 for _ in $(seq 100); do [ -S "$d/h.sock" ] && break; sleep 0.1; done
-COMEBYE_DEV_WEB_DIR="$root/web" setsid "$d/comebye" serve -sock "$d/h.sock" -addr "127.0.0.1:$port" -insecure-no-auth -test-mode -push=false \
+COMEBYE_DEV_WEB_DIR="$root/web" setsid "$d/comebye" serve -throwaway "$d" -sock "$d/h.sock" -addr "127.0.0.1:$port" -insecure-no-auth -test-mode -push=false \
   -state-dir "$state" -host-name devbox -auto-remove=false -launch-root "$d" -worktree-root "$d/worktrees" >"$d/comebye.log" 2>&1 & pids+=("$!")
 for _ in $(seq 100); do curl -sf "http://127.0.0.1:$port/api/agents" >/dev/null && break; sleep 0.1; done
 rc=0
@@ -161,7 +165,7 @@ JS
 port="$(free_port)"
 setsid "$d/fake-herdr" -sock "$d/h2.sock" -dir "$d/tx2" >"$d/herdr2.log" 2>&1 & pids+=("$!")
 for _ in $(seq 100); do [ -S "$d/h2.sock" ] && break; sleep 0.1; done
-setsid "$d/comebye" serve -sock "$d/h2.sock" -addr "127.0.0.1:$port" -insecure-no-auth -test-mode -push=false \
+setsid "$d/comebye" serve -throwaway "$d" -sock "$d/h2.sock" -addr "127.0.0.1:$port" -insecure-no-auth -test-mode -push=false \
   -state-dir "$state2" -host-name devbox -auto-remove=true -launch-root "$d" -worktree-root "$d/worktrees" >"$d/comebye2.log" 2>&1 & pids+=("$!")
 for _ in $(seq 100); do curl -sf "http://127.0.0.1:$port/api/agents" >/dev/null && break; sleep 0.1; done
 statuses() { node -e 'const l=require(process.argv[1]); console.log(["h00000000101","h00000000102"].map(i=>l.entries.find(e=>e.id===i).status).join(" "))' "$state2/ledger.json"; }

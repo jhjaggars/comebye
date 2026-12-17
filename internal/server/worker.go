@@ -874,6 +874,8 @@ func (s *Server) removeSession(ctx context.Context, b removeBody) (*removeResult
 	case wt == "":
 	case !b.RemoveWorktree:
 		res.Kept = "removing the worktree was not asked for"
+	case !s.mayTouch(wt):
+		res.Kept = "outside the throwaway root " + s.cfg.Throwaway
 	case b.Discard:
 		closedWS := ""
 		if res.Closed == "workspace" {

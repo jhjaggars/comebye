@@ -11,6 +11,9 @@
 # and network logs land in OUT_DIR (default: a temp dir). Exit 1 on failure.
 set -euo pipefail
 [ -n "${COMEBYE_CAPPED:-}" ] || exec "$(dirname "${BASH_SOURCE[0]}")/../ci/capped.sh" "${BASH_SOURCE[0]}" "$@"
+# Never from a real agent's environment: the throwaway hubs and their agents must not reach the real hub (tools/throwaway.sh).
+. "$(dirname "${BASH_SOURCE[0]}")/../throwaway.sh"
+throwaway_guard "$@"
 
 # SCHEME=dark|light picks the emulated prefers-color-scheme (CI runs one per
 # job; dark also serves pages from a second listener unless PAGES_LISTENER
@@ -56,6 +59,7 @@ app="$(cd "${1:-$root}" && pwd)"
 out="${2:-$(mktemp -d)}"
 port="${PORT:-18741}"
 tmp="$(mktemp -d)"
+throwaway_env "$tmp" # HOME=$tmp/home, nothing inherited from the real environment
 # The servers started here must never prune the real /tmp (their fake herdr has no live agents).
 export COMEBYE_SCRATCH_DIR="$tmp/scratch"; mkdir -p "$COMEBYE_SCRATCH_DIR"
 mkdir -p "$out"
@@ -106,7 +110,7 @@ if [ "${PAGES_LISTENER:-0}" = 1 ]; then
   pages_url="http://127.0.0.1:$pport"
   pages_args=(-pages-listen "127.0.0.1:$pport" -pages-url "$pages_url" -public-url "http://127.0.0.1:$port")
 fi
-"$tmp/comebye" serve -sock "$tmp/h.sock" -addr "127.0.0.1:$port" -insecure-no-auth -test-mode -push=false "${pages_args[@]}" \
+"$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/h.sock" -addr "127.0.0.1:$port" -insecure-no-auth -test-mode -push=false "${pages_args[@]}" \
   -state-dir "$tmp/state" -host-name uitest -recall-index "$tmp/recall.db" -release-simulate >"$out/comebye.log" 2>&1 &
 serve_pid=$!
 # Ready means this run's hub answers. Another run that took the port after the check above would answer the curl
@@ -148,7 +152,7 @@ if [ -n "${STT_DATA:-}" ]; then
   mkdir -p "$tmp/state-stt"
   ln -s "$STT_DATA/stt" "$tmp/state-stt/stt"
   iport=$((port + 100))
-  "$tmp/comebye" serve -sock "$tmp/h.sock" -addr "127.0.0.1:$iport" -insecure-no-auth -test-mode -push=false \
+  "$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/h.sock" -addr "127.0.0.1:$iport" -insecure-no-auth -test-mode -push=false \
     -state-dir "$tmp/state-stt" -host-name uitest -recall-index "$tmp/recall.db" >"$out/comebye-stt.log" 2>&1 &
   for _ in $(seq 300); do curl -sf "http://127.0.0.1:$iport/api/agents" >/dev/null && break; sleep 0.1; done
   inst="http://127.0.0.1:$iport"
@@ -210,7 +214,7 @@ fixture_hub() { # fixture_hub NAME PORT_OFFSET [FAKE_HERDR_FLAG...]
   "$tmp/fake-herdr" -sock "$tmp/$1.sock" -dir "$tmp/$1" -fixtures "${@:3}" >"$out/fake-herdr-$1.log" 2>&1 &
   for _ in $(seq 300); do [ -S "$tmp/$1.sock" ] && break; sleep 0.1; done
   fxport=$((port + $2))
-  "$tmp/comebye" serve -sock "$tmp/$1.sock" -addr "127.0.0.1:$fxport" -insecure-no-auth -test-mode -push=false \
+  "$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/$1.sock" -addr "127.0.0.1:$fxport" -insecure-no-auth -test-mode -push=false \
     -state-dir "$tmp/state-$1" -host-name uitest >"$out/comebye-$1.log" 2>&1 &
   for _ in $(seq 300); do curl -sf "http://127.0.0.1:$fxport/api/agents" >/dev/null && break; sleep 0.1; done
 }
@@ -306,7 +310,7 @@ if [ -z "${SCRIPTS:-}" ] || [[ " $SCRIPTS " == *" chatedit "* ]]; then
   "$tmp/fake-herdr" -sock "$tmp/ce.sock" -dir "$tmp/ce" -fixtures >"$out/fake-herdr-ce.log" 2>&1 &
   for _ in $(seq 300); do [ -S "$tmp/ce.sock" ] && break; sleep 0.1; done
   ceport=$((port + 410)); mkdir -p "$tmp/ce-root"
-  "$tmp/comebye" serve -sock "$tmp/ce.sock" -addr "127.0.0.1:$ceport" -insecure-no-auth -test-mode -push=false \
+  "$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/ce.sock" -addr "127.0.0.1:$ceport" -insecure-no-auth -test-mode -push=false \
     -launch-root "$tmp/ce-root" -state-dir "$tmp/state-ce" -host-name uitest >"$out/comebye-ce.log" 2>&1 &
   for _ in $(seq 300); do curl -sf "http://127.0.0.1:$ceport/api/agents" >/dev/null && break; sleep 0.1; done
 fi
@@ -320,7 +324,7 @@ if [ -z "${SCRIPTS:-}" ] || [[ " $SCRIPTS " == *" openclaw "* ]]; then
   mkdir -p "$tmp/state-oc" && (umask 077; printf uitest-token >"$tmp/state-oc/openclaw-token")
   printf '{"gateways":[{"name":"lab","url":"ws://127.0.0.1:%s","token_file":"%s"}]}\n' "$ocgw" "$tmp/state-oc/openclaw-token" >"$tmp/state-oc/openclaw.json"
   ocport=$((port + 420))
-  "$tmp/comebye" serve -sock "$tmp/h.sock" -addr "127.0.0.1:$ocport" -insecure-no-auth -test-mode -push=false \
+  "$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/h.sock" -addr "127.0.0.1:$ocport" -insecure-no-auth -test-mode -push=false \
     -state-dir "$tmp/state-oc" -host-name uitest >"$out/comebye-oc.log" 2>&1 &
   for _ in $(seq 300); do curl -sf "http://127.0.0.1:$ocport/api/agents" | grep -q '"lab-main"' && break; sleep 0.1; done
 fi
@@ -334,7 +338,7 @@ fi
 "$tmp/fake-herdr" -sock "$tmp/fb.sock" -dir "$tmp/fb" -false-blocked >"$out/fake-herdr-fb.log" 2>&1 &
 for _ in $(seq 300); do [ -S "$tmp/fb.sock" ] && break; sleep 0.1; done
 fport=$((port + 200))
-"$tmp/comebye" serve -sock "$tmp/fb.sock" -addr "127.0.0.1:$fport" -insecure-no-auth -test-mode -push=false \
+"$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/fb.sock" -addr "127.0.0.1:$fport" -insecure-no-auth -test-mode -push=false \
   -state-dir "$tmp/state-fb" -host-name uitest >"$out/comebye-fb.log" 2>&1 &
 for _ in $(seq 300); do curl -sf "http://127.0.0.1:$fport/api/agents" >/dev/null && break; sleep 0.1; done
 if want falseblocked; then node falseblocked.mjs "http://127.0.0.1:$fport" "$out" || rc=1 ; fi
@@ -344,7 +348,7 @@ echo '{"providers":{"fixture":{"models":[{"id":"m1","contextWindow":128000}]}}}'
 "$tmp/fake-herdr" -sock "$tmp/cx.sock" -dir "$tmp/cx" -context >"$out/fake-herdr-cx.log" 2>&1 &
 for _ in $(seq 300); do [ -S "$tmp/cx.sock" ] && break; sleep 0.1; done
 cxport=$((port + 270))
-COMEBYE_CTX_CONFIG_HOME="$tmp/ctxhome" "$tmp/comebye" serve -sock "$tmp/cx.sock" -addr "127.0.0.1:$cxport" -insecure-no-auth -test-mode -push=false \
+COMEBYE_CTX_CONFIG_HOME="$tmp/ctxhome" "$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/cx.sock" -addr "127.0.0.1:$cxport" -insecure-no-auth -test-mode -push=false \
   -state-dir "$tmp/state-cx" -host-name uitest >"$out/comebye-cx.log" 2>&1 &
 for _ in $(seq 300); do curl -sf "http://127.0.0.1:$cxport/api/agents" >/dev/null && break; sleep 0.1; done
 if want ctxchip; then node ctxchip.mjs "http://127.0.0.1:$cxport" "$out" || rc=1 ; fi
@@ -358,7 +362,7 @@ if want slimheader; then node slimheader.mjs "http://127.0.0.1:$cxport" "$out" |
 "$tmp/fake-herdr" -sock "$tmp/ab.sock" -dir "$tmp/ab" -autoblock >"$out/fake-herdr-ab.log" 2>&1 &
 for _ in $(seq 300); do [ -S "$tmp/ab.sock" ] && break; sleep 0.1; done
 abport=$((port + 250))
-"$tmp/comebye" serve -sock "$tmp/ab.sock" -addr "127.0.0.1:$abport" -insecure-no-auth -test-mode -push=false \
+"$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/ab.sock" -addr "127.0.0.1:$abport" -insecure-no-auth -test-mode -push=false \
   -state-dir "$tmp/state-ab" -host-name uitest >"$out/comebye-ab.log" 2>&1 &
 for _ in $(seq 300); do curl -sf "http://127.0.0.1:$abport/api/agents" >/dev/null && break; sleep 0.1; done
 if want autoblock; then node autoblock.mjs "http://127.0.0.1:$abport" "$out" || rc=1 ; fi
@@ -366,7 +370,7 @@ if want autoblock; then node autoblock.mjs "http://127.0.0.1:$abport" "$out" || 
 "$tmp/fake-herdr" -sock "$tmp/ta.sock" -dir "$tmp/ta" -autoblock >"$out/fake-herdr-ta.log" 2>&1 &
 for _ in $(seq 300); do [ -S "$tmp/ta.sock" ] && break; sleep 0.1; done
 taport=$((port + 260))
-"$tmp/comebye" serve -sock "$tmp/ta.sock" -addr "127.0.0.1:$taport" -insecure-no-auth -test-mode -push=false -auto-todo-blocked-after 2s \
+"$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/ta.sock" -addr "127.0.0.1:$taport" -insecure-no-auth -test-mode -push=false -auto-todo-blocked-after 2s \
   -state-dir "$tmp/state-ta" -host-name uitest >"$out/comebye-ta.log" 2>&1 &
 for _ in $(seq 300); do curl -sf "http://127.0.0.1:$taport/api/agents" >/dev/null && break; sleep 0.1; done
 if want todoanswer; then COMEBYE_BIN="$tmp/comebye" COMEBYE_STATE_DIR="$tmp/state-ta" node todoanswer.mjs "http://127.0.0.1:$taport" "$out" || rc=1 ; fi
@@ -376,7 +380,7 @@ pdir="$tmp/phome"; mkdir -p "$pdir"
 "$tmp/fake-herdr" -sock "$tmp/fp.sock" -dir "$tmp/fp" -panel-dir "$pdir/.worktrees/proj/feat" >"$out/fake-herdr-panel.log" 2>&1 &
 for _ in $(seq 300); do [ -S "$tmp/fp.sock" ] && break; sleep 0.1; done
 pport=$((port + 350))
-HOME="$pdir" "$tmp/comebye" serve -sock "$tmp/fp.sock" -addr "127.0.0.1:$pport" -insecure-no-auth -test-mode -push=false \
+HOME="$pdir" "$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/fp.sock" -addr "127.0.0.1:$pport" -insecure-no-auth -test-mode -push=false \
   -state-dir "$tmp/state-panel" -host-name uitest >"$out/comebye-panel.log" 2>&1 &
 for _ in $(seq 300); do curl -sf "http://127.0.0.1:$pport/api/agents" >/dev/null && break; sleep 0.1; done
 # The side panel, one journey (#139 slice 6) on that hub: Status as its third tab (statussplit), the agent's Pages as its
@@ -386,7 +390,7 @@ if want paneljourney; then PANEL_HOME="$pdir" COMEBYE_BIN="$tmp/comebye" COMEBYE
 "$tmp/fake-herdr" -sock "$tmp/gt.sock" -dir "$tmp/gt" -fixtures >"$out/fake-herdr-gt.log" 2>&1 &
 for _ in $(seq 300); do [ -S "$tmp/gt.sock" ] && break; sleep 0.1; done
 gtport=$((port + 380))
-COMEBYE_TEST_INSECURE_PEERS=1 "$tmp/comebye" serve -sock "$tmp/gt.sock" -addr "127.0.0.1:$gtport" -insecure-no-auth -test-mode -push=false \
+COMEBYE_TEST_INSECURE_PEERS=1 "$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/gt.sock" -addr "127.0.0.1:$gtport" -insecure-no-auth -test-mode -push=false \
   -hub-mode -launch-root "$tmp" -passkey-gate peer-add,peer-remove,remove -state-dir "$tmp/state-gt" -host-name uitest >"$out/comebye-gt.log" 2>&1 &
 for _ in $(seq 300); do curl -sf "http://127.0.0.1:$gtport/api/agents" >/dev/null && break; sleep 0.1; done
 if want passkeygate; then COMEBYE_BIN="$tmp/comebye" node passkeygate.mjs "http://127.0.0.1:$gtport" "$out" || rc=1 ; fi
@@ -397,7 +401,7 @@ if want passkeygate; then COMEBYE_BIN="$tmp/comebye" node passkeygate.mjs "http:
 for _ in $(seq 300); do [ -S "$tmp/pc.sock" ] && break; sleep 0.1; done
 pcport=$((port + 390)); mkdir -p "$tmp/state-pc"
 node pushfix.mjs "$tmp/pushfix" "$tmp/state-pc/ledger.json" uitest >/dev/null
-"$tmp/comebye" serve -sock "$tmp/pc.sock" -addr "127.0.0.1:$pcport" -insecure-no-auth -test-mode -push=false \
+"$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/pc.sock" -addr "127.0.0.1:$pcport" -insecure-no-auth -test-mode -push=false \
   -launch-root "$tmp/pushfix" -passkey-gate push -state-dir "$tmp/state-pc" -host-name uitest >"$out/comebye-pc.log" 2>&1 &
 for _ in $(seq 300); do curl -sf "http://127.0.0.1:$pcport/api/agents" >/dev/null && break; sleep 0.1; done
 if [ "$SCHEME" != light ] && want pushcard; then PUSH_DIR="$tmp/pushfix" PUSH_HOST=uitest node pushcard.mjs "http://127.0.0.1:$pcport" "$out" || rc=1 ; fi

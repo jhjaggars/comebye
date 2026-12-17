@@ -80,7 +80,7 @@ func (s *Server) chatDirOf(p string) (string, bool) {
 // path that is not a direct <state>/chats/<page>-<n> child is left alone.
 func (s *Server) removeChatDir(p string) (bool, error) {
 	dir, ok := s.chatDirOf(p)
-	if !ok {
+	if !ok || !s.mayTouch(dir) {
 		return false, nil
 	}
 	return true, os.RemoveAll(dir)

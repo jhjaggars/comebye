@@ -13,6 +13,9 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
+# Never from a real agent's environment: the throwaway hub and its agents must not reach the real hub (tools/throwaway.sh).
+. "$root/tools/throwaway.sh"
+throwaway_guard "$@"
 out="${1:-$(mktemp -d)}"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
@@ -38,10 +41,9 @@ port="${PORT:-$(free_port)}"; pport="$(free_port)"
 "$tmp/devserver" -recall-fixture "$tmp/recall.db" 2>"$out/recall-fixture.log" # the app asks the transcript index about a page's sessions
 
 # The throwaway world: HOME (git identity, agents' session files), the hub's state, GnuPG, a bare origin, a repository.
-export HOME="$tmp/home"; mkdir -p "$HOME"
+throwaway_env "$tmp" # HOME=$tmp/home, nothing inherited from the real environment
 export COMEBYE_STATE_DIR="$tmp/state"
 export COMEBYE_SCRATCH_DIR="$tmp/scratch"; mkdir -p "$COMEBYE_SCRATCH_DIR"
-unset XDG_CONFIG_HOME XDG_STATE_HOME HERDR_PANE_ID HERDR_SOCKET_PATH
 export GIT_CONFIG_GLOBAL="$HOME/.gitconfig" GIT_CONFIG_SYSTEM=/dev/null
 git config --global user.name "Smoke Test"; git config --global user.email "smoke@example.invalid"
 git config --global init.defaultBranch main; git config --global commit.gpgsign false
@@ -57,7 +59,7 @@ ln -s "$here/stubs/agent" "$tmp/bin/claude"; ln -s "$here/stubs/agent" "$tmp/bin
 "$tmp/fakeherdr" -sock "$tmp/h.sock" -home "$HOME" >"$out/fakeherdr.log" 2>&1 &
 for _ in $(seq 100); do [ -S "$tmp/h.sock" ] && break; sleep 0.1; done
 
-PATH="$tmp/bin:$PATH" "$tmp/comebye" serve -sock "$tmp/h.sock" -addr "127.0.0.1:$port" -insecure-no-auth -test-mode -push=false \
+PATH="$tmp/bin:$PATH" "$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/h.sock" -addr "127.0.0.1:$port" -insecure-no-auth -test-mode -push=false \
   -pages-listen "127.0.0.1:$pport" -pages-url "http://localhost:$pport" -public-url "http://localhost:$port" \
   -recall-index "$tmp/recall.db" -state-dir "$tmp/state" -host-name smoke -launch-root "$tmp/code" -worktree-root "$tmp/worktrees" \
   -auto-todo off -park-mode off -auto-remove=false >"$out/comebye.log" 2>&1 &

@@ -58,6 +58,15 @@ type Options struct {
 	// StopWait is how long a process gets after SIGTERM before SIGKILL.
 	StopWait time.Duration
 	Logf     func(format string, args ...any)
+	// Confine, when set (a throwaway hub's root), is the only place
+	// anything may be removed or any process stopped: a path outside it is
+	// kept, whatever else says it may go.
+	Confine string
+}
+
+// confined reports whether path may be touched under o.Confine.
+func (o Options) confined(path string) bool {
+	return o.Confine == "" || (o.Confine != "/" && Within(path, o.Confine))
 }
 
 func (o *Options) fill() {
@@ -177,6 +186,10 @@ func CleanWorktree(o Options, worktree string, live []string) Report {
 	if worktree == "" || !filepath.IsAbs(worktree) || filepath.Clean(worktree) == "/" {
 		return rep
 	}
+	if !o.confined(worktree) {
+		rep.Kept = append(rep.Kept, Item{Path: worktree, Reason: "outside the throwaway root " + o.Confine})
+		return rep
+	}
 	for _, l := range live {
 		if Within(l, worktree) {
 			rep.Kept = append(rep.Kept, Item{Path: worktree, Reason: "a live agent works there"})
@@ -281,6 +294,10 @@ func Prune(o Options, p PruneParams) Report {
 // pruneEntry removes path unless a protected process sits in it; other
 // processes in it are stopped first.
 func pruneEntry(o Options, rep *Report, procs []procInfo, path string, size int64, why string) {
+	if !o.confined(path) {
+		rep.Kept = append(rep.Kept, Item{Path: path, Bytes: size, Reason: "outside the throwaway root " + o.Confine})
+		return
+	}
 	var inside []procInfo
 	for _, pr := range procs {
 		if pr.in(path) {
@@ -302,6 +319,10 @@ func pruneEntry(o Options, rep *Report, procs []procInfo, path string, size int6
 }
 
 func removeTree(o Options, rep *Report, path, why string) {
+	if !o.confined(path) {
+		rep.Kept = append(rep.Kept, Item{Path: path, Reason: "outside the throwaway root " + o.Confine})
+		return
+	}
 	size, _ := scan(path)
 	rep.Removed = append(rep.Removed, Item{Path: path, Bytes: size, Reason: why})
 	rep.Bytes += size
@@ -467,7 +488,7 @@ func ppidOf(o Options, pid int) int {
 func stopProcs(o Options, rep *Report, procs []procInfo, why string) {
 	var sent []procInfo
 	for _, p := range procs {
-		if protectedComm[p.name] {
+		if protectedComm[p.name] || !o.confined(p.cwd) {
 			continue
 		}
 		rep.Stopped = append(rep.Stopped, Proc{PID: p.pid, Name: p.name, CWD: p.cwd, Reason: why})

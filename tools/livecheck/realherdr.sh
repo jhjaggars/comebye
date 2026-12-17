@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# A live check against a real herdr, on a throwaway hub that can never reach the real hub or the real host's state.
+#
+#   env -i HOME="$HOME" PATH="$PATH" tools/livecheck/realherdr.sh start    build, then start a herdr session and a hub
+#   tools/livecheck/realherdr.sh check [--answer]       hand off a real Claude worker, prompt it, read it, (answer a
+#                                                        permission,) interrupt it and remove it, through the hub's API
+#   tools/livecheck/realherdr.sh env | url | logs | stop
+#
+# Everything lives under one throwaway root (mktemp), recorded in tools/livecheck/.run (git-ignored):
+#   - start refuses an environment that belongs to a real agent or hub (an agent pane's HERDR_*, COMEBYE_URL,
+#     COMEBYE_STATE_DIR, a token: tools/throwaway.sh), so run it under env -i as above;
+#   - the herdr session, the hub and every agent run with HOME=<root>/home, TMPDIR=<root>/tmp and no inherited
+#     COMEBYE_* or HERDR_*; the agents' comebye CLI is pointed at the throwaway hub (COMEBYE_URL, and
+#     COMEBYE_STATE_DIR=<root>/state for its agent token), never the real one;
+#   - the hub runs as comebye serve -throwaway <root>, which checks all of that again, refuses the real hub's
+#     address, and keeps every clean-up (the scratch prune, worktree removal) under the root;
+#   - the only thing copied in from the real home is Claude's sign-in (~/.claude/.credentials.json) and its
+#     first-run answers, so the worker is a real, signed-in Claude; stop removes the whole root.
+# Needs go, git, python3, curl and herdr (0.9.5 or later).
+set -Eeuo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+rec="$here/.run"
+session=livecheck
+. "$repo/tools/throwaway.sh"
+
+run_root() { [ -f "$rec" ] && cat "$rec" || true; }
+need_root() { r="$(run_root)"; [ -n "$r" ] && [ -d "$r" ] || { echo "realherdr: not running (start first)" >&2; exit 1; }; }
+free_port() { python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])'; }
+
+do_stop() {
+  local r; r="$(run_root)"
+  [ -n "$r" ] && [ -d "$r" ] || { rm -f "$rec"; return 0; }
+  # The session's own HOME, so this names the throwaway herdr session and never a real one.
+  env -i HOME="$r/home" PATH="$PATH" herdr --session "$session" server stop >/dev/null 2>&1 || true
+  if [ -f "$r/pids" ]; then
+    # shellcheck disable=SC2046
+    kill $(cat "$r/pids") 2>/dev/null || true
+    sleep 1
+    # shellcheck disable=SC2046
+    kill -9 $(cat "$r/pids") 2>/dev/null || true
+  fi
+  if [ -n "${KEEP:-}" ]; then echo "kept $r"; else rm -rf "$r"; fi
+  rm -f "$rec"
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+start)
+  throwaway_guard start "$@"
+  [ -z "$(run_root)" ] || { echo "realherdr: already running in $(run_root) (stop first)" >&2; exit 1; }
+  real_home="$(getent passwd "$(id -un)" | cut -d: -f6)"
+  r="$(mktemp -d -t comebye-livecheck.XXXXXX)"
+  echo "$r" >"$rec"
+  trap 'do_stop' EXIT # a start that fails part-way leaves nothing behind
+  (cd "$repo" && go build -o "$r/comebye" .)
+  throwaway_env "$r" # HOME=$r/home, nothing inherited from the real environment
+  mkdir -p "$r/tmp" "$r/state" "$r/code" "$HOME/.claude"
+  chmod 700 "$r" "$HOME"
+  # Claude's sign-in and first-run answers, nothing else (no settings, no history, no hooks, no MCP servers).
+  if [ -f "$real_home/.claude/.credentials.json" ]; then
+    install -m 600 "$real_home/.claude/.credentials.json" "$HOME/.claude/.credentials.json"
+  fi
+  python3 - "$real_home/.claude.json" "$HOME/.claude.json" <<'PY'
+import json, sys
+keep = ("hasCompletedOnboarding", "lastOnboardingVersion", "lastReleaseNotesSeen")
+try:
+    src = json.load(open(sys.argv[1]))
+except Exception:
+    src = {}
+out = {k: src[k] for k in keep if k in src}
+out.setdefault("hasCompletedOnboarding", True)
+json.dump(out, open(sys.argv[2], "w"))
+PY
+  chmod 600 "$HOME/.claude.json"
+  # Ask before tools run (the account may default to auto mode), so check --answer has a permission to answer.
+  echo '{"permissions":{"defaultMode":"default"}}' >"$HOME/.claude/settings.json"
+  git config --global user.name "Live Check"; git config --global user.email "livecheck@example.invalid"
+  git config --global init.defaultBranch main; git config --global commit.gpgsign false
+  git init -q "$r/code/proj" && (cd "$r/code/proj" && printf '# proj\n' >README.md && git add README.md && git commit -qm initial)
+
+  port="${PORT:-$(free_port)}"
+  [ "$port" != 8741 ] || { echo "realherdr: 8741 is the real hub's port" >&2; exit 2; }
+  url="http://127.0.0.1:$port"
+  echo "$url" >"$r/url"; : >"$r/pids"
+  sock="$HOME/.config/herdr/sessions/$session/herdr.sock"
+  # herdr's server is started by its client, which needs a terminal: a pty kept attached in the background. The
+  # session's environment is what every agent in it inherits.
+  setsid nohup env HOME="$HOME" PATH="$PATH" TMPDIR="$r/tmp" TERM=xterm-256color \
+    COMEBYE_URL="$url" COMEBYE_STATE_DIR="$r/state" \
+    python3 -I "$here/attach.py" herdr --session "$session" >"$r/herdr-client.log" 2>&1 </dev/null &
+  echo "$!" >>"$r/pids"
+  for _ in $(seq 100); do [ -S "$sock" ] && break; sleep 0.1; done
+  [ -S "$sock" ] || { echo "realherdr: herdr did not start (logs in $r)" >&2; exit 1; }
+  setsid nohup env TMPDIR="$r/tmp" "$r/comebye" serve -throwaway "$r" -sock "$sock" -addr "127.0.0.1:$port" \
+    -insecure-no-auth -test-mode -push=false -host-name livecheck -launch-root "$r/code" >"$r/hub.log" 2>&1 </dev/null &
+  echo "$!" >>"$r/pids"
+  for _ in $(seq 150); do curl -sf "$url/api/agents" >/dev/null && break; sleep 0.2; done
+  curl -sf "$url/api/agents" >/dev/null || { echo "realherdr: the hub did not start:" >&2; tail -20 "$r/hub.log" >&2; exit 1; }
+  trap - EXIT
+  echo "throwaway hub: $url   herdr session: $session (socket $sock)"
+  echo "  root: $r   logs: $r/*.log   check: $0 check   stop: $0 stop"
+  ;;
+check) need_root; python3 -I "$here/check.py" "$(cat "$r/url")" "$r/code/proj" "$@" ;;
+env) need_root; echo "export HOME=$r/home TMPDIR=$r/tmp COMEBYE_URL=$(cat "$r/url") COMEBYE_STATE_DIR=$r/state" ;;
+url) need_root; cat "$r/url" ;;
+logs) need_root; tail -n 40 "$r"/*.log ;;
+stop) do_stop; echo stopped ;;
+*) echo "usage: realherdr.sh start | check [--answer] | env | url | logs | stop" >&2; exit 2 ;;
+esac

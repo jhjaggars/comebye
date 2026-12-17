@@ -196,6 +196,30 @@ func TestPruneNeverTouchesOtherUsers(t *testing.T) {
 	}
 }
 
+// A throwaway hub's prune (Options.Confine, its root) leaves everything
+// outside the root alone, even what would otherwise be pruned: another
+// worktree's scratchpad, an old tmp.* directory, a process in either.
+func TestPruneLeavesPathsOutsideTheThrowawayRootAlone(t *testing.T) {
+	f := newFx(t)
+	gone := f.scratchpad("/work/gone/wt", 700, 100*time.Hour)
+	old := f.file(filepath.Join(f.tmp, "tmp.old", "x"), 300, 100*time.Hour)
+	f.process(701, "devserver", gone)
+	f.o.Confine = t.TempDir() // the throwaway root, which f.tmp is not under
+	rep := Prune(f.o, PruneParams{})
+	if !exists(gone) || !exists(old) || len(f.kill) != 0 || len(rep.Removed) != 0 || len(rep.Stopped) != 0 {
+		t.Fatalf("a confined prune touched the real temporary directory: %+v, killed %v", rep, f.kill)
+	}
+	if rep := CleanWorktree(f.o, "/work/gone/wt", nil); !exists(gone) || len(rep.Removed) != 0 || len(f.kill) != 0 {
+		t.Fatalf("a confined worktree clean-up touched a path outside the root: %+v", rep)
+	}
+	// Under the root, it prunes as before.
+	f.o.Confine = f.tmp
+	Prune(f.o, PruneParams{})
+	if exists(gone) || exists(old) {
+		t.Fatal("a prune confined to its own directory did not prune it")
+	}
+}
+
 func TestUsageOf(t *testing.T) {
 	u := UsageOf(t.TempDir())
 	if u == nil || u.Total <= 0 || u.UsedPct < 0 || u.UsedPct > 100 {

@@ -16,6 +16,9 @@
 #   tools/uitest/archived.sh      (needs go, git, python3, jq)
 set -Eeuo pipefail
 [ -n "${COMEBYE_CAPPED:-}" ] || exec "$(dirname "${BASH_SOURCE[0]}")/../ci/capped.sh" "${BASH_SOURCE[0]}" "$@"
+# Never from a real agent's environment: the throwaway hubs and their agents must not reach the real hub (tools/throwaway.sh).
+. "$(dirname "${BASH_SOURCE[0]}")/../throwaway.sh"
+throwaway_guard "$@"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 d="$(mktemp -d -t comebye-archived.XXXXXX)"
@@ -23,6 +26,7 @@ pids=()
 cleanup() { for p in "${pids[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done; sleep 0.3; rm -rf "$d"; }
 trap cleanup EXIT
 (cd "$root" && go build -o "$d/fake-herdr" ./tools/devserver && go build -o "$d/comebye" .)
+throwaway_env "$d" # HOME=$d/home, nothing inherited from the real environment
 mkdir -p "$d/bin"; printf '#!/bin/sh\necho "[]"\n' >"$d/bin/gh"; chmod +x "$d/bin/gh"
 export PATH="$d/bin:$PATH"
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -78,7 +82,7 @@ port="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));prin
 export COMEBYE_SCRATCH_DIR="$d/scratch"; mkdir -p "$COMEBYE_SCRATCH_DIR"
 setsid "$d/fake-herdr" -sock "$d/h.sock" -dir "$d/tx" -pi-dir "$wt/a,$wt/b,$wt/c,$wt/d" >"$d/herdr.log" 2>&1 & pids+=("$!")
 for _ in $(seq 100); do [ -S "$d/h.sock" ] && break; sleep 0.1; done
-COMEBYE_DEV_WEB_DIR="$root/web" setsid "$d/comebye" serve -sock "$d/h.sock" -addr "127.0.0.1:$port" -insecure-no-auth -test-mode -test-archive-after 3s -push=false \
+COMEBYE_DEV_WEB_DIR="$root/web" setsid "$d/comebye" serve -throwaway "$d" -sock "$d/h.sock" -addr "127.0.0.1:$port" -insecure-no-auth -test-mode -test-archive-after 3s -push=false \
   -state-dir "$state" -host-name devbox -auto-remove=false -park-mode off -launch-root "$d" -worktree-root "$d/worktrees" >"$d/comebye.log" 2>&1 & pids+=("$!")
 for _ in $(seq 100); do curl -sf "http://127.0.0.1:$port/api/agents" >/dev/null && break; sleep 0.1; done
 

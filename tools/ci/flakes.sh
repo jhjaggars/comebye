@@ -8,6 +8,7 @@
 #
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$here/../throwaway.sh" # run.sh refuses an agent pane's environment: throwaway_run starts it without it, on purpose
 # ports_free P: nothing listens on any of the ports a run.sh with PORT=P uses.
 ports_free() { local p; for p in 0 1 100 200 250 270 400 500; do (exec 3<>"/dev/tcp/127.0.0.1/$(($1 + p))") 2>/dev/null && return 1; done; return 0; }
 
@@ -38,7 +39,7 @@ case "$cmd" in
         # base+1000*slot whose ports nothing listens on (a developer's machine has a syncthing on 22000).
         port=$((base + 1000 * free))
         while ! ports_free "$port"; do port=$((port + 10)); done
-        ( SCRIPTS="$script" SCHEME="$scheme" PORT=$port "$here/../uitest/run.sh" "$app" "$out/$script-$i" > "$out/$script-$i.log" 2>&1
+        ( SCRIPTS="$script" SCHEME="$scheme" PORT=$port throwaway_run "$here/../uitest/run.sh" "$app" "$out/$script-$i" > "$out/$script-$i.log" 2>&1
           echo $? > "$out/$script-$i.rc" ) &
         slot[$free]=$!
       done

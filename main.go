@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"os/user"
 	"path/filepath"
 	"runtime/debug"
 	"slices"
@@ -46,6 +47,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/server"
 	"github.com/jhjaggars/comebye/internal/state"
 	"github.com/jhjaggars/comebye/internal/testruns"
+	"github.com/jhjaggars/comebye/internal/throwaway"
 	"github.com/jhjaggars/comebye/internal/transcript"
 	"github.com/jhjaggars/comebye/internal/tsauth"
 	"github.com/jhjaggars/comebye/internal/usage"
@@ -139,6 +141,7 @@ func serverMain(args []string, bare bool) {
 		usageEvery     = flag.Duration("usage-interval", envDuration("COMEBYE_USAGE_INTERVAL", 2*time.Minute), "how often to scan the session files for token counts (and, on a hub, to gather the peers')")
 		archiveWorkers = flag.Bool("archive-workers", envBool("COMEBYE_ARCHIVE_WORKERS", false), "with an archive set up: also pull the worker VMs' sessions into it hourly (comebye-worker archive --all; the machine that runs the workers, since a worker holds no archive key)")
 		recallIndex    = flag.String("recall-index", getenv("COMEBYE_RECALL_INDEX"), "the transcript index the app searches, read-only (default ~/.local/state/comebye/recall/index.db; see `comebye archive index`)")
+		throwawayRoot  = flag.String("throwaway", "", "run as a throwaway hub (a live check, a browser check, the dev harness) rooted at this directory: it refuses to start if it could reach the real hub or the real host's state (its HOME, every path it uses and its agents' CLI state must lie under the root; no HERDR_* and no COMEBYE_* that names a hub, a credential or a path outside the root; not on the real hub's address), the scratch directory defaults to <root>/tmp, and every clean-up stays under the root (internal/throwaway)")
 		openclawConf   = flag.String("openclaw-config", getenv("COMEBYE_OPENCLAW_CONFIG"), "a JSON file listing OpenClaw gateways whose sessions this host shows as agents (see docs/openclaw.md); default <state-dir>/openclaw.json when it exists")
 		releaseRepo    = flag.String("release-repo", getenv("COMEBYE_RELEASE_REPO"), "a dedicated comebye clone this host tags releases from, with its own git and gh credentials (see docs/security.md). On a hub it backs the app's \"Approve release\" button; on a peer (-hub) it lets the hub tag through this host (-release-host there); empty: off")
 		releaseHost    = flag.String("release-host", getenv("COMEBYE_RELEASE_HOST"), "on the hub: the peer whose -release-repo the \"Approve release\" button tags through (the hub asks it to check, tag and report the build; it keeps no clone or credentials of its own); not with -release-repo")
@@ -205,6 +208,43 @@ func serverMain(args []string, bare bool) {
 	case server.LayoutName, server.LayoutOrigin:
 	default:
 		log.Fatalf("-worktree-layout must be name or origin, not %q", *worktreeLayout)
+	}
+	if *throwawayRoot != "" {
+		explicit := map[string]bool{}
+		flag.Visit(func(f *flag.Flag) { explicit[f.Name] = true })
+		root, err := filepath.Abs(expandHome(*throwawayRoot))
+		if err != nil {
+			log.Fatalf("-throwaway: %v", err)
+		}
+		*throwawayRoot = root
+		if !explicit["scratch-dir"] && os.Getenv("COMEBYE_SCRATCH_DIR") == "" {
+			// The shared /tmp holds the real host's scratchpads: a throwaway
+			// hub prunes only its own.
+			*scratchDir = filepath.Join(root, "tmp")
+			_ = os.MkdirAll(*scratchDir, 0o700)
+		}
+		paths := map[string]string{
+			"state-dir": expandHome(*stateDir), "sock": expandHome(*sock), "scratch-dir": *scratchDir,
+			"worktree-root": expandHome(*worktreeRoot), "coordinator-dir": expandHome(*coordDir),
+			"archive-dir": expandHome(*archiveDir), "recall-index": expandHome(*recallIndex), "openclaw-config": expandHome(*openclawConf),
+		}
+		for i, r := range launchRootList(true, launchRoots) {
+			paths[fmt.Sprintf("launch-root[%d]", i)] = expandHome(r)
+		}
+		if *hubOnly {
+			delete(paths, "sock")
+		}
+		problems := throwaway.Check(throwaway.Facts{Root: root, Env: os.Environ(), AccountHome: accountHome(), Paths: paths,
+			Addr: *addr, RealAddrs: []string{"127.0.0.1:8741", "localhost:8741", "[::1]:8741"}})
+		if len(problems) > 0 {
+			fmt.Fprintf(os.Stderr, "comebye serve -throwaway %s: refusing to start: it could reach the real hub or the real host's state:\n", root)
+			for _, p := range problems {
+				fmt.Fprintf(os.Stderr, "  - %s\n", p)
+			}
+			fmt.Fprintf(os.Stderr, "Start it from a clean environment with a home of its own, e.g.\n  env -i PATH=\"$PATH\" HOME=%s/home comebye serve -throwaway %s ...\n(tools/throwaway.sh does this for the repository's harnesses.)\n", root, root)
+			os.Exit(2)
+		}
+		log.Printf("throwaway hub: rooted at %s; everything it uses and cleans up lies under it", root)
 	}
 	if *showVersion {
 		fmt.Println("comebye", buildVersion())
@@ -581,6 +621,7 @@ func serverMain(args []string, bare bool) {
 		OpencodeDir:    acfg.OpencodeDir,
 		GooseDir:       acfg.GooseDir,
 		Drivers:        drivers,
+		Throwaway:      *throwawayRoot,
 		Usage: server.UsageConfig{Off: !*usageOn, Interval: *usageEvery, Sources: usageSources(acfg.Sources()),
 			// Codex's plan limits, read only where codex is installed.
 			LimitReaders: []server.LimitReader{&codexlimits.Reader{}}},
@@ -820,6 +861,15 @@ func splitLogins(s string) []string {
 		}
 	}
 	return out
+}
+
+// accountHome is the account's home directory from the password database,
+// whatever $HOME says ("" when it cannot be read).
+func accountHome() string {
+	if u, err := user.Current(); err == nil {
+		return u.HomeDir
+	}
+	return ""
 }
 
 func expandHome(p string) string {

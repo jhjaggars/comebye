@@ -37,6 +37,8 @@ set -Eeuo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 rec="$here/.dev-run"
+# The dev hub and its agents never reach the real hub or the host's state (tools/throwaway.sh, -throwaway).
+. "$root/tools/throwaway.sh"
 
 run_dir() { [ -f "$rec" ] && cat "$rec" || true; }
 alive() { [ -n "${1:-}" ] && kill -0 "$1" 2>/dev/null; }
@@ -104,7 +106,7 @@ start_servers() { # uses $d, $port, $peerport
   # The peer host first, so the hub can reach it.
   spawn peer-herdr "$d/peer-herdr.log" "$d/fake-herdr" -sock "$d/peer.sock" -dir "$d/peer" -fixtures -fixture-host peerbox ${herdrflags[@]+"${herdrflags[@]}"}
   wait_for "the peer's fake herdr" test -S "$d/peer.sock"
-  COMEBYE_ARCHIVE_CLAUDE_DIR="$d/usage/peer/claude" COMEBYE_ARCHIVE_PI_DIR="$d/usage/peer/pi" COMEBYE_USAGE_INTERVAL=5s COMEBYE_DEV_WEB_DIR="$web" spawn peer "$d/peer.log" env ${peerenv[@]+"${peerenv[@]}"} "$d/comebye" serve -sock "$d/peer.sock" -addr "127.0.0.1:$peerport" \
+  COMEBYE_ARCHIVE_CLAUDE_DIR="$d/usage/peer/claude" COMEBYE_ARCHIVE_PI_DIR="$d/usage/peer/pi" COMEBYE_USAGE_INTERVAL=5s COMEBYE_DEV_WEB_DIR="$web" spawn peer "$d/peer.log" env ${peerenv[@]+"${peerenv[@]}"} "$d/comebye" serve -throwaway "$d" -sock "$d/peer.sock" -addr "127.0.0.1:$peerport" \
     -insecure-no-auth -test-mode -push=false -state-dir "$d/peer-state" -host-name peerbox -ledger=false ${peerflags[@]+"${peerflags[@]}"}
   wait_for "the peer" curl -sf "$peer_url/api/agents"
   # A synthetic transcript index, for the Transcripts screen. Needs sqlite3.
@@ -120,6 +122,8 @@ start_servers() { # uses $d, $port, $peerport
   fi
   # --openclaw: a fake OpenClaw gateway (tools/devserver -openclaw-fake) whose sessions the hub shows as agents.
   local occonf="${DEV_OPENCLAW_CONFIG:-}"
+  # A real gateway's config is copied in: a throwaway hub reads only files under its own root.
+  if [ -n "$occonf" ]; then cp "$occonf" "$d/openclaw-real.json"; occonf="$d/openclaw-real.json"; fi
   if [ -z "$occonf" ] && [ -f "$d/openclaw-on" ]; then
     local ocport; ocport="$(free_port)"
     spawn openclaw "$d/openclaw.log" "$d/fake-herdr" -openclaw-fake "127.0.0.1:$ocport" -openclaw-token devtoken
@@ -129,7 +133,7 @@ start_servers() { # uses $d, $port, $peerport
     printf '{"gateways":[{"name":"lab","url":"ws://127.0.0.1:%s","token_file":"%s"}]}\n' "$ocport" "$d/openclaw-token" >"$occonf"
     echo "http://127.0.0.1:$ocport" >"$d/openclaw-url"
   fi
-  COMEBYE_ARCHIVE_CLAUDE_DIR="$d/usage/hub/claude" COMEBYE_ARCHIVE_PI_DIR="$d/usage/hub/pi" COMEBYE_USAGE_INTERVAL=5s COMEBYE_DEV_WEB_DIR="$web" COMEBYE_TEST_INSECURE_PEERS=1 spawn comebye "$d/comebye.log" env "${hubenv[@]}" "$d/comebye" serve -sock "$d/h.sock" \
+  COMEBYE_ARCHIVE_CLAUDE_DIR="$d/usage/hub/claude" COMEBYE_ARCHIVE_PI_DIR="$d/usage/hub/pi" COMEBYE_USAGE_INTERVAL=5s COMEBYE_DEV_WEB_DIR="$web" COMEBYE_TEST_INSECURE_PEERS=1 spawn comebye "$d/comebye.log" env "${hubenv[@]}" "$d/comebye" serve -throwaway "$d" -sock "$d/h.sock" \
     -addr "127.0.0.1:$port" -insecure-no-auth -test-mode -push=false -state-dir "$d/state" -host-name devbox -peers "peerbox=$peer_url" -recall-index "$d/recall.db" -release-simulate \
     ${occonf:+-openclaw-config "$occonf"}
   wait_for "comebye" curl -sf "http://127.0.0.1:$port/api/agents"
@@ -163,6 +167,7 @@ do_stop() {
 cmd="${1:-start}"; shift || true
 case "$cmd" in
 start|restart)
+  throwaway_guard "$cmd" "$@"
   port=""; push=0; openclaw=0; tagged=0; signedout=0
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -189,6 +194,7 @@ start|restart)
   echo "$d" >"$rec"
   trap 'do_stop' ERR
   build
+  throwaway_env "$d" # from here on: HOME=$d/home, nothing inherited from the real environment
   port="${port:-$(free_port)}"; peerport="$(free_port)"
   echo "$port" >"$d/port"
   if [ "$push" = 1 ]; then : >"$d/push-on"; fi

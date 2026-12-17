@@ -6,7 +6,7 @@ that makes normal use hard fails here first. Every hardening slice must keep it 
 and takes about 15 seconds after the build.
 
 ```sh
-tools/smoke/run.sh [OUT_DIR]      # needs go, node, npm, git, gpg and google-chrome (CHROME=/path to override)
+env -i HOME="$HOME" PATH="$PATH" tools/smoke/run.sh [OUT_DIR]   # from an agent pane: see below; needs go, node, npm, git, gpg and google-chrome (CHROME=/path to override)
 SMOKE_HOLD=1 tools/smoke/run.sh   # leave the world up and print how to talk to it (for debugging a step by hand)
 ```
 

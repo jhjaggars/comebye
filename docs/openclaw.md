@@ -115,9 +115,9 @@ panes, and the menus leave them out for an OpenClaw card.
 - A gateway behind a sign-in proxy (OIDC forward-auth) refuses comebye.
   Point comebye at an address that reaches the gateway directly, such as its
   LAN or tailnet address.
-- To try it without a gateway, run `tools/uitest/dev.sh start --openclaw`.
+- To try it without a gateway, run `env -i HOME="$HOME" PATH="$PATH" tools/uitest/dev.sh start --openclaw`.
   This starts a fake gateway, `lab`, with two sessions. Posting to
   `<openclaw-url>/control/approval` or `/control/ask` raises an approval or a
   question. The URL is in the dev directory's `openclaw-url`.
-  `DEV_OPENCLAW_CONFIG=FILE tools/uitest/dev.sh start` uses a real gateway's
+  `env -i HOME="$HOME" PATH="$PATH" DEV_OPENCLAW_CONFIG=FILE tools/uitest/dev.sh start` uses a real gateway's
   config instead.

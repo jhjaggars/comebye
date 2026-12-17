@@ -13,6 +13,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/scratch"
+	"github.com/jhjaggars/comebye/internal/throwaway"
 )
 
 // Scratch space: what agent sessions leave in the host's temporary directory
@@ -26,7 +27,13 @@ const (
 )
 
 func (s *Server) scratchOpts(dry bool) scratch.Options {
-	return scratch.Options{TmpDir: s.cfg.ScratchDir, DryRun: dry, Logf: log.Printf}
+	return scratch.Options{TmpDir: s.cfg.ScratchDir, DryRun: dry, Logf: log.Printf, Confine: s.cfg.Throwaway}
+}
+
+// mayTouch says whether a clean-up may remove path: anything, except on a
+// throwaway hub, whose clean-ups stay under its root (-throwaway).
+func (s *Server) mayTouch(path string) bool {
+	return s.cfg.Throwaway == "" || throwaway.Under(s.cfg.Throwaway, path)
 }
 
 // TmpUsage reports how full the temporary directory is, for the host status.

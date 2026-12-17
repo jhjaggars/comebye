@@ -104,7 +104,7 @@ user's.
      constraints, **out of scope**, and the definition of done: the checks
      that must pass and what to commit.
    - For a change to the phone app's UI (`web/`), the definition of done
-     includes seeing it: `tools/uitest/dev.sh start`, before and after
+     includes seeing it: `env -i HOME="$HOME" PATH="$PATH" tools/uitest/dev.sh start`, before and after
      screenshots with `tools/uitest/shot.mjs` at 390px and 1280 in both
      themes (`--dark`, `--light`), opened and listed in the report.
    - Never tell a worker to use `tmux`: name a pty script instead.

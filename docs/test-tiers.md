@@ -65,12 +65,12 @@ tools/ci/browser.sh rest dark "" 2/7  # part 2 of 7 of the rest scripts (what on
 tools/ci/browser.sh parts rest 7      # which scripts each of those parts runs (runs nothing)
 tools/ci/browser.sh full         # everything, one scheme (tools/uitest/run.sh runs both)
 tools/ci/gotest.sh --shard 1/3   # a third of the Go work (CI's part 1: half of internal/server)
-SCRIPTS="sidepanel peers" tools/uitest/run.sh   # just these scripts
-SHOTS=1 tools/uitest/run.sh      # a screenshot after every drive.mjs check (otherwise only failed ones)
+env -i HOME="$HOME" PATH="$PATH" SCRIPTS="sidepanel peers" tools/uitest/run.sh   # just these scripts (env -i: see below)
+env -i HOME="$HOME" PATH="$PATH" SHOTS=1 tools/uitest/run.sh   # a screenshot after every drive.mjs check (otherwise only failed ones)
 UITEST_PROFILE=/tmp/p.txt tools/ci/browser.sh rest  # also log each Chrome start, for profiling
 ```
 
-Several suites on one machine need different bases: `PORT=24741 tools/uitest/run.sh`.
+Several suites on one machine need different bases: `env -i HOME="$HOME" PATH="$PATH" PORT=24741 tools/uitest/run.sh`.
 
 `tools/ci/prelanding.sh` runs the **changed tier** for the branch against `BASE` (default `origin/main`), from what
 `select.sh` says for its changed paths (committed or not): gofmt, `go vet ./...`, `node --check` and the static checks
@@ -118,6 +118,31 @@ Where the time went, and the rules that keep it from coming back:
 (each script's seconds; an unlisted script counts 30), so a new script lands in some part with no list to edit.
 Every script prints `== script NAME: N s` when the next one starts: when the parts drift apart, copy those numbers
 from a CI log into the file. `ci-status` is still the one required check; it waits for all the parts.
+
+## Throwaway hubs never reach the real one
+
+Every harness here that starts a hub (`tools/uitest/run.sh`, `dev.sh`, `archived.sh`, `sweeploop.sh`,
+`tools/smoke/run.sh`, `tools/livecheck/realherdr.sh`) runs a throwaway hub, and that is enforced by code, not by
+instructions, in three places:
+
+- **The scripts** (`tools/throwaway.sh`) refuse to start from an environment that belongs to a real agent or hub: an
+  agent pane's `HERDR_*`, `COMEBYE_URL`, `COMEBYE_STATE_DIR`, a token. Start one under
+  `env -i HOME="$HOME" PATH="$PATH" ...`; `tools/ci/browser.sh`, `flakes.sh` and `prelanding.sh` start `run.sh` that
+  way themselves (`throwaway_run`). Once started, a harness gives everything it runs a `HOME` of its own under its
+  temp directory and drops every inherited `COMEBYE_*` and `HERDR_*`.
+- **The hub** runs as `comebye serve -throwaway ROOT` (`internal/throwaway`). It refuses to start, listing why, when
+  `HOME` is the account's real home or outside `ROOT`, a `HERDR_*` variable is set, a `COMEBYE_*` variable names a
+  hub, a login or a credential, or a path outside `ROOT`, a real agent token is visible to its agents' CLI, a path flag
+  (`-state-dir`, `-sock`, `-scratch-dir`, `-worktree-root`, `-coordinator-dir`, `-launch-root`, ...) lies outside
+  `ROOT`, or it would listen on the real hub's address.
+- **Its clean-ups** stay under `ROOT`: the scratch directory defaults to `ROOT/tmp`, and the scratch prune, a
+  worktree's removal and the deletion of a chat's or a parked pane's scratchpad leave every path outside `ROOT` alone
+  (`scratch.Options.Confine`, `Server.mayTouch`).
+
+A check against a **real herdr** (hand off a real Claude worker, prompt, read, answer a permission, interrupt,
+remove) has its own harness: `env -i HOME="$HOME" PATH="$PATH" tools/livecheck/realherdr.sh start`, then
+`tools/livecheck/realherdr.sh check --answer` and `stop`. Its herdr session, hub and agents all live under one temp
+root; the agents' `comebye` CLI is pointed at the throwaway hub; only Claude's sign-in is copied in.
 
 ## Heavy local runs are capped
 

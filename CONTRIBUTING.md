@@ -49,9 +49,14 @@ both themes, **look at them** (open the PNG with your file-reading tool; it
 shows images, or read the printed geometry) and list the screenshots in your
 report. A passing `run.sh` does not tell you the UI looks right.
 
-    tools/uitest/dev.sh start [--port P]   # prints the URL; runs in the background
+    env -i HOME="$HOME" PATH="$PATH" tools/uitest/dev.sh start [--port P]   # prints the URL; runs in the background
     node tools/uitest/shot.mjs ROUTE [options]
     tools/uitest/dev.sh stop               # always stop it when you are done
+
+`dev.sh`, `run.sh` and `tools/smoke/run.sh` start throwaway hubs and refuse an agent pane's environment (its
+`HERDR_*`, `COMEBYE_URL`, `COMEBYE_STATE_DIR`): a throwaway hub or its agents must never reach the real hub. Start them
+under `env -i` as above; `tools/ci/browser.sh` and `prelanding.sh` do that themselves. See
+[docs/test-tiers.md](docs/test-tiers.md#throwaway-hubs-never-reach-the-real-one).
 
 `dev.sh` starts the fake herdr with fixture agents (a worker, a coordinator,
 home agents, one blocked on a dialog, one marked ready to remove, long

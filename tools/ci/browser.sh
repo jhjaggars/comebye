@@ -112,5 +112,6 @@ fi
 
 mkdir -p "$out"
 # Each suite's servers take their ports from the base: two suites on one machine need different PORT values.
-SCRIPTS="$scripts" SCHEME="$scheme" "$here/../uitest/run.sh" "${APP_DIR:-$here/../..}" "$out" 2>&1 | tee "$out/run.log"
+. "$here/../throwaway.sh" # run.sh refuses an agent pane's environment: start it without it, on purpose
+SCRIPTS="$scripts" SCHEME="$scheme" throwaway_run "$here/../uitest/run.sh" "${APP_DIR:-$here/../..}" "$out" 2>&1 | tee "$out/run.log"
 exit "${PIPESTATUS[0]}"

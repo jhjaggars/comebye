@@ -810,7 +810,7 @@ func (s *Server) dropParkedScratch(r park.Record) {
 		return
 	}
 	root := filepath.Join(s.cfg.StateDir, "parked-scratch")
-	if !within(filepath.Clean(r.ScratchTo), root) || filepath.Clean(r.ScratchTo) == root {
+	if !within(filepath.Clean(r.ScratchTo), root) || filepath.Clean(r.ScratchTo) == root || !s.mayTouch(r.ScratchTo) {
 		return
 	}
 	if err := os.RemoveAll(r.ScratchTo); err != nil {

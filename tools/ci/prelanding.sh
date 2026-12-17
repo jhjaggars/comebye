@@ -24,6 +24,7 @@
 # Chrome, say) is visible in the report. Exit 1 if anything failed. Needs go, node and Chrome (CHROME=/path to override).
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$here/../throwaway.sh" # run.sh refuses an agent pane's environment: throwaway_run starts it without it, on purpose
 # On the test VM when one is configured and answers (tools/ci/prefer-vm.sh; TEST_VM=local keeps it here).
 . "$here/prefer-vm.sh"; prefer_vm prelanding "$@"
 full=""; [ "${1:-}" = --full ] && { full=1; shift; }
@@ -96,7 +97,7 @@ step "node --check web/*.js" node_check
 step "static checks" node tools/ci/static.mjs
 if [ -n "$full" ]; then
   step "go test -race ./..." go test -race ./...
-  step "browser checks, both themes" tools/uitest/run.sh "$root" "$out/uitest"
+  step "browser checks, both themes" throwaway_run tools/uitest/run.sh "$root" "$out/uitest"
 else
   if grep -q '^tools/ci/' <<< "$changed"; then
     # As CI runs them: without the settings remote.sh forwards (remote_test.sh checks how they are forwarded).

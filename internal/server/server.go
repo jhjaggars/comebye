@@ -69,6 +69,12 @@ type Config struct {
 	// OpenClaw gateway's sessions; internal/driver). The first that owns an
 	// agent drives it; herdr drives the rest.
 	Drivers []driver.Driver
+	// Throwaway is a throwaway hub's root (-throwaway): main refused to
+	// start unless everything it uses lies under it, and every clean-up
+	// (the scratch prune, a worktree's removal, a chat's or parked
+	// scratchpad's deletion) leaves paths outside it alone. Empty on a real
+	// hub.
+	Throwaway string
 
 	// Version is the binary's release version (comebye -version); every
 	// API response carries it in X-Comebye-Version, so `comebye upgrade`
