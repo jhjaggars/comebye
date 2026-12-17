@@ -53,7 +53,8 @@ type BoardItem struct {
 	// declared role, else its loop): the board shows a "standing" chip.
 	Standing string `json:"standing,omitempty"`
 	// Report is true when the handoff has a final report to read (set in the
-	// Reports, Failed and Landed lanes); Pages are the Pages published for it
+	// Reports, Failed and Landed lanes, and on finished work under Ready to
+	// land); Pages are the Pages published for it
 	// (the Reports lane links them).
 	Report bool      `json:"report,omitempty"`
 	Pages  []PageRef `json:"pages,omitempty"`
@@ -241,6 +242,7 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 				it.Kind = ledger.EffectivePurpose(e)
 				add(reports, it)
 			default:
+				it.Report = e.FinalReport != ""
 				add(landing, it)
 			}
 		case ledger.Failed:

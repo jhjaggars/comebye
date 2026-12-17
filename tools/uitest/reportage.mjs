@@ -33,9 +33,25 @@ await page.route(/\/api\/ledger$/, async (r) => {
   r.fulfill({ json: j });
 });
 
+// Status draws the board (GET /api/board): both are fixes still to land, under Ready to land, with their reports.
+await page.route(/\/api\/board$/, async (r) => {
+  try {
+    const j = await (await r.fetch()).json();
+    const l = (j.lanes || []).find((x) => x.key === "landing");
+    if (l) {
+      l.items = [...[STALE, OLD].map((e) => ({ id: e.id, type: "handoff", title: e.agent_name, project: "comebye", state: "finished", since: e.finished_at, report: true })), ...l.items];
+      l.count += 2;
+    }
+    await r.fulfill({ json: j });
+  } catch { /* a navigation can cancel the request while the hub answers it */ }
+});
+
 async function statusRow(id) {
   await page.goto("about:blank");
   await page.goto(base + "/#/status", { waitUntil: "load" });
+  const lane = page.locator('#ps-body details.bd-lane[data-lane="landing"]');
+  await lane.waitFor();
+  if (!(await lane.evaluate((d) => d.open))) await lane.locator("> summary").click();
   const d = page.locator(`#ps-body details[data-id="${id}"]`);
   await d.locator("summary").waitFor();
   if (!(await d.evaluate((x) => x.open))) await d.locator("summary").click();

@@ -282,6 +282,7 @@ func TestBoardRowsForStatus(t *testing.T) {
 	landedToday := add(ledger.Entry{AgentName: "w-landed-today", Status: ledger.Landed, FinishedAt: &fourDays,
 		LandCheck: &ledger.LandCheck{At: hourAgo, OK: true, State: ledger.LandLanded}})
 	finishedOld := add(ledger.Entry{AgentName: "w-finished-old", Status: ledger.Finished, FinishedAt: &fiveDays})
+	finishedRep := add(ledger.Entry{AgentName: "w-finished-rep", Status: ledger.Finished, FinishedAt: &hourAgo, FinalReport: "## Summary\nFixed."})
 	held := add(ledger.Entry{AgentName: "w-held", Status: ledger.Waiting, WaitKind: waitNotReady, WaitNote: "held until its host's agent is signed in"})
 	rel, _, err := s.todos.add(Todo{Question: "release v1.2.4", Kind: "release", CreatedBy: "agent", Release: &rollout.TodoRelease{Version: "v1.2.4", Commit: "abc1234", State: rollout.RelTagged}})
 	if err != nil {
@@ -305,6 +306,7 @@ func TestBoardRowsForStatus(t *testing.T) {
 		{"failed five days ago", failedOld, ""},
 		{"finished four days ago, landed today", landedToday, laneLanded},
 		{"finished five days ago, not landed", finishedOld, laneLanding},
+		{"finished with a report, to land", finishedRep, laneLanding},
 		{"held for sign-in", held, laneWaiting},
 		{"a release rolling out", rel.ID, laneWaiting},
 	} {
@@ -314,6 +316,13 @@ func TestBoardRowsForStatus(t *testing.T) {
 	}
 	if _, it := where(failed); it.Detail != "the worker never started" || it.State != "failed" {
 		t.Errorf("failed item = %+v", it)
+	}
+	// A fix still to land keeps its report readable on the board, as Status showed it before.
+	if _, it := where(finishedRep); !it.Report {
+		t.Errorf("finished item with a report has report=false: %+v", it)
+	}
+	if _, it := where(finishedOld); it.Report {
+		t.Errorf("finished item with no report has report=true: %+v", it)
 	}
 	if _, it := where(held); it.Detail != "held until its host's agent is signed in" {
 		t.Errorf("held item detail = %q", it.Detail)

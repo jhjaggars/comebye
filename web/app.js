@@ -10938,7 +10938,7 @@ function boardItemHtml(it, laneKey, showLane) {
   }
   const pages = (it.pages || []).map((p) => `<a class="rv-page" href="${pageHash(p.id)}">${esc(p.title || p.id)}</a>`).join(" · ");
   let rep = "";
-  if (it.type === "handoff" && (laneKey === "reports" || ((laneKey === "landed" || laneKey === "failed") && it.report))) {
+  if (it.type === "handoff" && (laneKey === "reports" || ((laneKey === "landing" || laneKey === "landed" || laneKey === "failed") && it.report))) {
     const e = it.report ? ledger.entries.find((x) => x && x.id === it.id) : null;
     const op = statusUi.open.has(it.id);
     const rpt = e && e.final_report

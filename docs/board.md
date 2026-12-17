@@ -20,7 +20,7 @@ Every item is in at most one lane, and the lane is the whole rule.
 | **Needs you** (`needs_you`) | an open to-do item, other than a tagged release (below); or a ledger entry in state `running` or `landing` whose agent is, right now, blocked on a dialog (`herdr` status `blocked`), shown as type `dialog` (its `state` says which). Oldest first. An `answered` item is the coordinator's to relay, so it is not here. |
 | **Running** (`running`) | a ledger entry in state `running` whose agent is not blocked on a dialog. |
 | **Waiting on others** (`waiting`) | a ledger entry in state `waiting` (queued behind earlier steps, and the detail names them; else the detail says why it waits, such as a free slot or a host's sign-in), or an open release item in state `tagged` that is not dismissed (the tag is out and the hosts are upgrading; the Releases tab says what is next). |
-| **Ready to land, or landing** (`landing`) | a ledger entry in state `landing` whose agent is not blocked on a dialog; or in state `finished` with no report-only purpose (`research`, `plan`, `review`, `spike`, `poc`, `eval` or `test`, declared or from the branch prefix; `docs/` is work to land) and no mark: work that is meant to merge and has not. |
+| **Ready to land, or landing** (`landing`) | a ledger entry in state `landing` whose agent is not blocked on a dialog; or in state `finished` with no report-only purpose (`research`, `plan`, `review`, `spike`, `poc`, `eval` or `test`, declared or from the branch prefix; `docs/` is work to land) and no mark: work that is meant to merge and has not. A finished one has `report` when a report was captured. |
 | **Reports to read** (`reports`) | a ledger entry in state `finished` with a report-only purpose (declared at handoff, else from the branch prefix: `research/`, `plan/`, `poc/`, `eval/`, `test/` and the rest, see the sweep in [agents](agents.md)) and no mark: its work is the report, so it is a card with its purpose (`kind`), `report` (a final report was captured) and the `pages` published for it. The app opens the report in place and links each Page. Newest first. |
 | **Failed, recent** (`failed`) | a ledger entry in state `failed` (the worker never started, or was lost before it reported) whose finish time (else creation) is within 48 hours. The detail is its error; `report` says a report was captured. |
 | **Landed, recent** (`landed`) | a ledger entry in state `landed`, or `ready_to_remove` after it had landed (`marked_from`), whose landing check (else finish time) is within 48 hours, so work that finished days ago and landed today is here. `report` says a report was captured. |
@@ -53,6 +53,6 @@ a to-do's project is that of the agent waiting on it, else "Not tied to a
 project"); the choice is remembered in the browser. By project, each project
 is a card with its items under the lane headings; *Finished recently* holds
 the Failed and Landed lanes (48 hours), and finished work still to land stays
-under *Ready to land, or landing*. A landed, failed or report card with a
-captured report opens it in place. A Needs you item opens its
+under *Ready to land, or landing*. A finished, landed, failed or report card
+with a captured report opens it in place. A Needs you item opens its
 to-do on the To do page (desktop) or the To do card (phone).

@@ -267,6 +267,21 @@ await dcheck("the To do detail has no item id; an inline path copies", async (pg
   same(await dclip(), "/tmp/shots/shot-390.png", "path");
 });
 
+// The board (GET /api/board) is what Status draws: a fix still to land is under Ready to land, with its report.
+const boardWith = (id, title) => async (r) => {
+  try {
+    const j = await (await r.fetch()).json();
+    const l = (j.lanes || []).find((x) => x.key === "landing");
+    if (l) { l.items = [{ id, type: "handoff", title, project: "comebye", state: "finished", since: new Date(Date.now() - 600e3).toISOString(), report: true }, ...l.items]; l.count++; }
+    await r.fulfill({ json: j });
+  } catch { /* a navigation can cancel the request while the hub answers it */ }
+};
+async function openLanding(pg) {
+  const lane = pg.locator('#ps-body details.bd-lane[data-lane="landing"]');
+  await lane.waitFor();
+  if (!(await lane.evaluate((d) => d.open))) await lane.locator("> summary").click();
+}
+
 const REPORT = "## Summary\nFixed the **rail dot**.\n\n```sh\ngo test ./...\n```\n\nCommit `0badc0de1`.";
 await dcheck("the hub-check block copies its lines", async (pg) => {
   await pg.route(/\/api\/ledger$/, async (r) => {
@@ -278,8 +293,10 @@ await dcheck("the hub-check block copies its lines", async (pg) => {
   await pg.route(/\/api\/ledger\/cpfx\/hubcheck$/, (r) => r.fulfill({ json: { id: "cpfx", contradictions: 1, items: [
     { kind: "pushed", state: "bad", text: "the report says pushed, but 2 commit(s) are on no remote" },
     { kind: "ci", state: "ok", text: "CI is green for the head 9f3c2a1d7e4b" }] } }));
+  await pg.route(/\/api\/board$/, boardWith("cpfx", "fix-rail-dot"));
   await pg.goto("about:blank");
   await pg.goto(base + "/#/status", { waitUntil: "load" });
+  await openLanding(pg);
   await pg.locator('#ps-body details[data-id="cpfx"] summary').click();
   const b = pg.locator('#ps-body details[data-id="cpfx"] .hubchk .cpb');
   await b.waitFor();
@@ -287,7 +304,7 @@ await dcheck("the hub-check block copies its lines", async (pg) => {
   await b.click(); 
   const got = await dclip();
   if (!/1 claim in the report contradicts what the hub found\n/.test(got) || !/the report says pushed, but 2 commit\(s\) are on no remote\n/.test(got) || !/CI is green/.test(got) || /Copy|[✓✗]/.test(got)) throw new Error("hub check text: " + JSON.stringify(got));
-  await pg.unroute(/\/api\/ledger$/); await pg.unroute(/\/api\/ledger\/cpfx\/hubcheck$/);
+  await pg.unroute(/\/api\/ledger$/); await pg.unroute(/\/api\/ledger\/cpfx\/hubcheck$/); await pg.unroute(/\/api\/board$/);
 });
 
 await dcheck("a Status report has Copy report that copies its Markdown", async (pg) => {
@@ -297,8 +314,10 @@ await dcheck("a Status report has Copy report that copies its Markdown", async (
       created_at: new Date(Date.now() - 3600e3).toISOString(), finished_at: new Date(Date.now() - 600e3).toISOString(), final_report: REPORT, live: { present: false } }];
     r.fulfill({ json: j });
   });
+  await pg.route(/\/api\/board$/, boardWith("cpfx", "fix-rail-dot"));
   await pg.goto("about:blank");
   await pg.goto(base + "/#/status", { waitUntil: "load" });
+  await openLanding(pg);
   const sm = pg.locator('#ps-body details[data-id="cpfx"] summary');
   await sm.waitFor();
   if (!(await pg.locator('#ps-body details[data-id="cpfx"]').evaluate((d) => d.open))) await sm.click();
@@ -310,7 +329,7 @@ await dcheck("a Status report has Copy report that copies its Markdown", async (
   await b.click(); 
   same(await dclip(), REPORT, "report source");
   same(await pg.locator('#ps-body details[data-id="cpfx"]').evaluate((d) => d.open), true, "report stays open after Copy");
-  await pg.unroute(/\/api\/ledger$/);
+  await pg.unroute(/\/api\/ledger$/); await pg.unroute(/\/api\/board$/);
 });
 
 // ---- the plain terminal view (an agent with no chat transcript) ----
