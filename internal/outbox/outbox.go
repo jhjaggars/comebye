@@ -29,6 +29,7 @@ import (
 	"os"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -325,14 +326,23 @@ func (o Outcome) String() string {
 	return [...]string{"delivered", "already", "failed", "flying", "queued", "unknown"}[o]
 }
 
-// Hook, when set, is called after each step of a send with the step's name
-// ("sending", "typed", "sent"); a test stops the send there to stand in for
-// a hub that stopped.
-var Hook func(key, step string)
+// hookFn, when set (SetHook), is called after each step of a send.
+var hookFn atomic.Pointer[func(key, step string)]
+
+// SetHook makes f be called after each step of a send with the step's name
+// ("sending", "typed", "sent"); a test stops the send there, or copies the
+// state, to stand in for a hub that stopped. nil removes it.
+func SetHook(f func(key, step string)) {
+	if f == nil {
+		hookFn.Store(nil)
+		return
+	}
+	hookFn.Store(&f)
+}
 
 func hook(key, step string) {
-	if Hook != nil {
-		Hook(key, step)
+	if f := hookFn.Load(); f != nil {
+		(*f)(key, step)
 	}
 }
 

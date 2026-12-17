@@ -44,13 +44,13 @@ type stop struct{}
 
 func deliverUntil(t *testing.T, b *Box, sd Send, step string) (stopped bool) {
 	t.Helper()
-	Hook = func(key, s string) {
+	SetHook(func(key, s string) {
 		if s == step {
 			panic(stop{})
 		}
-	}
+	})
 	defer func() {
-		Hook = nil
+		SetHook(nil)
 		if r := recover(); r != nil {
 			if _, ok := r.(stop); !ok {
 				panic(r)

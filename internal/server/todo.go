@@ -22,6 +22,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/outbox"
 	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/textclip"
 	"github.com/jhjaggars/comebye/internal/vocab"
@@ -256,8 +257,8 @@ type todoStore struct {
 	rate   map[string][]time.Time
 	// rateMax is the adds per creator per minute (todoRate); 0 here means the default, -1 no limit (test mode).
 	rateMax int
-	// last and sending pace the coordinator notice; send delivers it
-	// (default Server.promptAgent; tests replace it).
+	// last and sending pace the coordinator notice; send types it for the
+	// outbox (default Server.promptAgent; tests replace it).
 	last    time.Time
 	sending bool
 	send    func(ctx context.Context, a herdr.AgentInfo, text string) error
@@ -1207,6 +1208,15 @@ type todoGroup struct {
 	answered []string
 	early    []string // notes for sets settled ahead of Submit
 	parked   string
+	// notes names each item's notice (its id and when it was answered),
+	// for the outbox key of the note.
+	notes []string
+}
+
+// key is the group's outbox key: the coordinator and the notices it tells
+// of, so the same note is sent once, also across a restart.
+func (g *todoGroup) key() string {
+	return "todo/" + strings.Join(g.ids, ",") + "/" + keyHash(append([]string{g.target.ID}, g.notes...)...)
 }
 
 // deliverTodoNotices runs on every fleet update: one note to the coordinator
@@ -1271,6 +1281,7 @@ func (s *Server) deliverTodoNotices(agents []herdr.AgentInfo) {
 			order = append(order, rt.Agent.ID)
 		}
 		g.ids = append(g.ids, it.ID)
+		g.notes = append(g.notes, it.ID+"@"+it.Notice.At.UTC().Format(time.RFC3339Nano))
 		if it.earlyPending() {
 			g.early = append(g.early, earlyNoticeText(it)+relayNote(it))
 			continue
@@ -1304,10 +1315,6 @@ func (s *Server) deliverTodoNotices(agents []herdr.AgentInfo) {
 			t.sending = false
 			t.mu.Unlock()
 		}()
-		send := t.send
-		if send == nil {
-			send = s.promptNotice
-		}
 		for _, key := range order {
 			g := groups[key]
 			ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
@@ -1316,9 +1323,13 @@ func (s *Server) deliverTodoNotices(agents []herdr.AgentInfo) {
 				texts = append(texts, todoNoticeText(g.answered)+g.parked)
 			}
 			texts = append(texts, g.early...)
-			err := send(ctx, g.target, strings.Join(texts, "\n\n")+goneNote(g.gone))
+			// The outbox sends the note once: a hub that stopped after
+			// typing it finds it in the transcript and only settles it.
+			shadowSays(s.outbox, "todo", g.key(), false)
+			out, _, err := s.deliverNotice(ctx, g.key(), g.target, strings.Join(texts, "\n\n")+goneNote(g.gone), t.send, true)
 			cancel()
 			switch {
+			case out == outbox.Flying:
 			case s.heldFor(err, g.target.ID, senderLedger):
 				// The user is typing in that pane: not a failed try, and
 				// sent once the box clears (typing.go), not after
