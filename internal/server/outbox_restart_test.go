@@ -39,7 +39,7 @@ func newRestartRig(t *testing.T) *restartRig {
 	fh.set(func(f *fakeLaunchHerdr) {
 		f.agents = []herdr.AgentInfo{
 			{Name: "coordinator", PaneID: "w1:p1", Agent: "claude", Status: herdr.StatusIdle, AgentSession: &herdr.AgentSessionInfo{Kind: "path", Value: r.transcript}},
-			{Name: "home", PaneID: "w2:p1", Agent: "pi", Status: herdr.StatusIdle},
+			{Name: "home", PaneID: "w2:p1", Agent: "claude", Status: herdr.StatusIdle, AgentSession: &herdr.AgentSessionInfo{Kind: "path", Value: r.transcript}},
 		}
 		// herdr types the prompt: the harness writes it to the session
 		// transcript, and the agent stays idle.
@@ -252,6 +252,45 @@ func TestCallbackStopAtEveryStepSendsOnce(t *testing.T) {
 			}
 			if g, _ := s2.ledger.Get(e.ID); g.Callback == nil || g.Callback.State != ledger.CallbackDelivered {
 				t.Fatalf("callback after restart = %+v", g.Callback)
+			}
+		})
+	}
+}
+
+// The relay of the user's answer to the agent waiting on it: wherever the
+// hub stops in the send, the hub started again types the answer once and
+// closes the item (it does not hand it to the coordinator to relay again).
+func TestRelayStopAtEveryStepSendsOnce(t *testing.T) {
+	for _, step := range stopSteps {
+		t.Run(step, func(t *testing.T) {
+			r := newRestartRig(t)
+			dir := t.TempDir()
+			s := r.hub(t, dir)
+			stopped := r.stopAt(t, dir, step)
+			it := todoOf(t, do(s, "POST", "/api/todos", agentHdr("w2:p1"), `{"question":"which colour?"}`).Body.Bytes())
+			do(s, "POST", "/api/todos/"+it.ID+"/answer", userHdr, `{"text":"the blue one"}`)
+			waitFor(t, func() bool { return stopped() != "" })
+			s.waitBackground()
+			r.stopped(step)
+			before := r.count("Comebye (hub relay)")
+
+			s2 := r.hub(t, stopped())
+			for i := 0; i < 3; i++ {
+				s2.todos.mu.Lock()
+				s2.todos.relayFail = map[string]time.Time{}
+				s2.todos.last = time.Time{}
+				s2.todos.mu.Unlock()
+				s2.deliverTodoNotices(s2.fleet.Agents())
+				s2.waitBackground()
+			}
+			if n := r.count("Comebye (hub relay)"); n != 1 {
+				t.Fatalf("relays in the transcript = %d (before the restart %d), want 1", n, before)
+			}
+			if n := r.count("the user answered to-do item"); n != 0 {
+				t.Fatalf("the coordinator was told to relay it by hand (%d notes)", n)
+			}
+			if g, _ := s2.todos.get(it.ID); g.State != TodoDone || g.Relay == nil || g.Relay.State != relayDelivered {
+				t.Fatalf("item after restart = %s %+v", g.State, g.Relay)
 			}
 		})
 	}

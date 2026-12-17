@@ -13,6 +13,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/outbox"
 )
 
 // The answer relay. When the user answers a to-do in the app, the hub
@@ -50,8 +51,8 @@ import (
 //     the coordinator gets the usual "the user answered" note, with the
 //     reason, so it relays by hand.
 //
-// A relay claims its subject in the sent record before it sends, so the
-// answer is typed once, however many fleet updates or restarts pass.
+// A relay is sent through the outbox under its subject, so the answer is
+// typed once, however many fleet updates or restarts pass.
 
 const (
 	relayMaxTries = 3
@@ -392,40 +393,49 @@ func (s *Server) relayOne(it Todo, agents []herdr.AgentInfo) bool {
 	if w.Gone {
 		return s.relayGiveUp(it, subject, "the waiting agent is gone")
 	}
-	if !s.sent.claim(subject, w.ID) {
-		// Claimed before and the item is still not closed: the send, or
-		// the closing, was cut short (a restart). It may have arrived.
-		return s.relayGiveUp(it, subject, "an earlier relay of this answer was started and may or may not have arrived")
-	}
 	text := relayText(it)
+	ob, known := s.outbox.Get(subject)
+	_, held := s.sent.get(subject)
+	shadowSays(s.outbox, "relay", subject, held)
+	switch {
+	case known && ob.State == outbox.Sent:
+		s.relayDone(it, subject, name, ob.Tag)
+		return false
+	case known && ob.State == outbox.Queued:
+		return s.relayQueued(it, subject, ob.Ref)
+	}
 	if w.Parked {
+		if known && ob.State == outbox.Sending {
+			return s.relayGiveUp(it, subject, "an earlier relay of this answer was started and may or may not have arrived")
+		}
 		return s.relayEnqueue(it, subject, *w, text)
 	}
 	a, replaced := findAgent(agents, w.ID, w.Name)
 	if a == nil || replaced {
-		s.sent.release(subject)
 		return s.relayGiveUp(it, subject, "the waiting agent is not in the fleet any more")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
 	defer cancel()
-	send := s.todos.relaySend
-	if send == nil {
-		send = s.promptNotice
-	}
-	err := send(ctx, *a, text)
-	switch {
-	case err == nil:
-		s.relayDone(it, subject, name, noticeID(text))
+	// The outbox types the answer once: a send the hub was cut off in is
+	// looked for in the agent's transcript first. Where that cannot be
+	// read the hub does not type it again, and the coordinator relays it.
+	out, rec, err := s.deliverNotice(ctx, subject, *a, text, s.todos.relaySend, false)
+	switch out {
+	case outbox.Delivered, outbox.Already:
+		s.relayDone(it, subject, name, rec.Tag)
 		return false
-	case isDialogErr(err):
+	case outbox.QueuedNow:
+		return s.relayQueued(it, subject, rec.Ref)
+	case outbox.Flying:
+		return false
+	case outbox.Unknown:
+		return s.relayGiveUp(it, subject, "an earlier relay of this answer was started and may or may not have arrived")
+	}
+	if isDialogErr(err) {
 		// A dialog: type nothing over it; the queue sends when it is answered.
 		return s.relayEnqueue(it, subject, *w, text)
 	}
-	s.sent.release(subject) // a retry may send
-	tries := 1
-	if rel != nil {
-		tries = rel.Tries + 1
-	}
+	tries := rec.Tries
 	log.Printf("relay of %s to %s: %v", it.ID, name, err)
 	if tries >= relayMaxTries {
 		return s.relayGiveUp(it, subject, fmt.Sprintf("%d sends failed: %v", tries, err))
@@ -450,14 +460,13 @@ func isDialogErr(err error) bool {
 // agent is parked) and records the queue id on the item.
 func (s *Server) relayEnqueue(it Todo, subject string, w TodoAgent, text string) bool {
 	if s.pq == nil {
-		s.sent.release(subject)
 		return s.relayGiveUp(it, subject, "the agent cannot take it now and there is no prompt queue")
 	}
 	p, _, err := s.pq.add(QueuedPrompt{Agent: w.ID, Name: w.Name, Text: text, From: "comebye"})
 	if err != nil {
-		s.sent.release(subject)
 		return s.relayGiveUp(it, subject, "the agent cannot take it now and it could not be queued: "+err.Error())
 	}
+	s.outbox.Queue(subject, w.ID, p.ID)
 	s.todos.mutate(it.ID, func(x *Todo) error {
 		x.Relay = &TodoRelay{Subject: subject, State: relayQueued, QueueID: p.ID, At: time.Now()}
 		return nil
@@ -516,7 +525,12 @@ func (s *Server) relayQueued(it Todo, subject, qid string) bool {
 // it told), and the event is logged. notice is the tag the send carried
 // into the transcript, "" when the prompt queue typed it.
 func (s *Server) relayDone(it Todo, subject, name, notice string) {
-	s.sent.confirm(subject)
+	to := ""
+	if it.Waiting != nil {
+		to = it.Waiting.ID
+	}
+	s.outbox.Settle(subject, to, outbox.ProofQueue) // a queued relay; one the outbox typed is sent already
+	s.sent.record(subject, to)
 	line := ""
 	if it.earlyPending() {
 		told := it.Set.EarlyPending
@@ -558,6 +572,9 @@ func (s *Server) relayDone(it Todo, subject, name, notice string) {
 // relayGiveUp stops the hub's own relay of this answer: the item stays
 // answered and the coordinator is told, with the reason.
 func (s *Server) relayGiveUp(it Todo, subject, why string) bool {
+	if r, ok := s.outbox.Get(subject); ok && r.State == outbox.Queued {
+		s.outbox.Drop(subject) // the queue did not deliver it
+	}
 	name := ""
 	if it.Waiting != nil {
 		name = it.Waiting.Name

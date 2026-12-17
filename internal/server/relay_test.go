@@ -172,8 +172,9 @@ func TestRelayLeavesADeliveredRecord(t *testing.T) {
 	}
 	got := r.relays()[0]
 	text := strings.TrimPrefix(got, "desk/w2:p1: ")
-	if rl.Notice == "" || rl.Notice != noticeID(text) {
-		t.Fatalf("notice = %q, want %q", rl.Notice, noticeID(text))
+	// The relay carries its tag into the transcript, and the record names it.
+	if rl.Notice == "" || !strings.HasSuffix(text, noticeTag(rl.Notice)) || rl.Notice != noticeID(strings.TrimSuffix(text, noticeTag(rl.Notice))) {
+		t.Fatalf("notice = %q, text %q", rl.Notice, text)
 	}
 	// The API hands the record out, so todo show can print it.
 	if b := do(r.s, "GET", "/api/todos/"+it.ID, userHdr, "").Body.String(); !strings.Contains(b, `"state":"delivered"`) || !strings.Contains(b, `"to":"home"`) {

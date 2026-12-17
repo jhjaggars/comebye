@@ -12,6 +12,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/outbox"
 	"github.com/jhjaggars/comebye/internal/state"
 )
 
@@ -152,7 +153,7 @@ func (s *Server) initBlockedRelay(delay time.Duration) {
 	s.relay = &blockedRelay{
 		delay: delay, escalate: relayEscalate, dialogs: map[string]*dlgState{}, eps: map[string]*relayEp{}, lastOpen: map[string]time.Time{},
 		readDialog: s.autoReadDialog,
-		send:       s.promptNotice,
+		send:       s.promptAgent,
 		changed:    func() { s.fleet.Changed() },
 	}
 }
@@ -472,10 +473,19 @@ func (s *Server) relaySend(ep *relayEp, to herdr.AgentInfo, text string, clearin
 	r := s.relay
 	ctx, cancel := context.WithTimeout(context.Background(), sendTimeout)
 	defer cancel()
-	err := r.send(ctx, to, text)
+	kind := "open"
+	if clearing {
+		kind = "clear"
+	}
+	// The outbox sends each notice of an episode once: a send that errored
+	// after its text arrived is found in the transcript, not sent again.
+	out, _, err := s.deliverNotice(ctx, "blocked/"+ep.id+"/"+itoa(int(ep.since.Unix()))+"/"+kind, to, text, r.send, true)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	ep.inFlight = false
+	if out == outbox.Flying {
+		return
+	}
 	if s.heldFor(err, to.ID, senderRelay) {
 		// The user is typing in the coordinator's box: tried again once it
 		// clears (typing.go), not after relayRetry.

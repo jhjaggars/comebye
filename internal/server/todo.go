@@ -269,7 +269,7 @@ type todoStore struct {
 	relaying  map[string]bool
 	relayFail map[string]time.Time
 	// relaySend delivers a relay to the waiting agent (default
-	// Server.promptNotice; tests replace it).
+	// Server.promptAgent, typed for the outbox; tests replace it).
 	relaySend func(ctx context.Context, a herdr.AgentInfo, text string) error
 }
 
