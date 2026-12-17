@@ -44,7 +44,7 @@ const maxLandNote = 500
 // landerOK: a landing, its cancelling and its queue are the user's or a
 // recorded coordinator's. A caller with no pane header is no coordinator.
 func (s *Server) landerOK(w http.ResponseWriter, r *http.Request) bool {
-	if c := callerOf(r); c.agent() && !s.callerIsCoordinator(c) {
+	if !s.ownerOrCoord(callerOf(r)) {
 		writeJSONStatus(w, http.StatusForbidden, apiErr("coordinator_only", "only the user or a coordinator can land work or change the landing queue"))
 		return false
 	}

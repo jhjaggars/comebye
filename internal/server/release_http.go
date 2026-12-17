@@ -96,7 +96,7 @@ func (s *Server) releaseFromAdd(w http.ResponseWriter, r *http.Request, b *todoA
 	}
 	// Only the user or a recorded coordinator proposes a release; a tagged
 	// worker or any other agent may not.
-	if c := callerOf(r); c.agent() && (c.tagged || !s.callerIsCoordinator(c)) {
+	if c := callerOf(r); !s.ownerOrCoord(c) {
 		code := "coordinator_only"
 		if c.tagged {
 			code = "worker_forbidden"

@@ -80,7 +80,7 @@ func (s *Server) wakeAuto(ctx context.Context, host, why, by, todo, veto, refuse
 // wakeVetoFor is the refusal for a caller that may not wake a worker: any
 // agent but the coordinator. "" when it may.
 func (s *Server) wakeVetoFor(c caller, host string) string {
-	if c.agent() && !s.callerIsCoordinator(c) {
+	if !s.ownerOrCoord(c) {
 		return host + " is stopped; ask the coordinator (or the user) to start it"
 	}
 	return ""
@@ -303,7 +303,7 @@ func (s *Server) queueForStopped(w http.ResponseWriter, r *http.Request, b queue
 		return false
 	}
 	c := callerOf(r)
-	if c.tagged && !sameHost(host, c.host) && !s.isCoordinator(b.Agent, b.Name) {
+	if !c.mayTouch(host) && !s.isCoordinator(b.Agent, b.Name) {
 		promptForbidden(w)
 		return true
 	}

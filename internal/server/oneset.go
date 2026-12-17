@@ -100,13 +100,9 @@ func (s *Server) handleSetAddDecision(w http.ResponseWriter, r *http.Request) {
 		todoErr(w, todo.ErrTodoNotFound)
 		return
 	}
-	if c := callerOf(r); c.agent() && !s.callerIsCoordinator(c) {
-		me := s.replyID(c)
-		owner := cur.CreatedByID == me || (cur.Source == todo.SourceReport && cur.Waiting != nil && cur.Waiting.ID == me)
-		if !owner {
-			writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "not_your_set", "message": "an agent adds decisions only to a set it filed"})
-			return
-		}
+	if !s.selfOrCoord(callerOf(r), setFilers(cur)...) {
+		writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "not_your_set", "message": "an agent adds decisions only to a set it filed"})
+		return
 	}
 	out, err := s.todos.Mutate(id, func(it *todo.Todo) error {
 		switch {

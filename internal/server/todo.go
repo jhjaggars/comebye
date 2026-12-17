@@ -80,8 +80,7 @@ func (s *Server) waitingIsCoordinator(id string) bool {
 
 // mayManage: the user, or a coordinator.
 func (s *Server) mayManage(w http.ResponseWriter, r *http.Request) bool {
-	c := callerOf(r)
-	if c.agent() && !s.callerIsCoordinator(c) {
+	if !s.ownerOrCoord(callerOf(r)) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "coordinator_only", "message": "only the user or a coordinator can answer, finish or drop a to-do item; agents may add and list them"})
 		return false
 	}
@@ -251,7 +250,7 @@ func (s *Server) handleTodoAdd(w http.ResponseWriter, r *http.Request) {
 		// Whom an item waits on is who the hub later tells "the user answered".
 		// An agent may name itself or a coordinator; only the user or a
 		// coordinator may name anyone else.
-		if c.agent() && !s.callerIsCoordinator(c) && waiting != s.replyID(c) && !s.waitingIsCoordinator(waiting) {
+		if !s.selfOrCoord(c, waiting) && !s.waitingIsCoordinator(waiting) {
 			writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "waiting_forbidden", "message": "an agent can have a to-do wait on itself or on the coordinator only"})
 			return
 		}
@@ -279,7 +278,7 @@ func (s *Server) handleTodoAdd(w http.ResponseWriter, r *http.Request) {
 	// Two or more decisions for the user are one decision set (oneset.go).
 	// A coordinator relaying the user's or a worker's question is not held
 	// to it.
-	if c.agent() && !s.callerIsCoordinator(c) {
+	if !s.ownerOrCoord(c) {
 		if msg := s.oneSetRefusal(it, b.Context, len(opts) > 0); msg != "" {
 			writeJSONStatus(w, http.StatusConflict, map[string]string{"code": "use_a_set", "message": msg})
 			return

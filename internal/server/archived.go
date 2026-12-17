@@ -767,7 +767,7 @@ func (s *Server) handleArchived(w http.ResponseWriter, r *http.Request) {
 	}
 	v := s.archivedRows()
 	if c := callerOf(r); c.tagged {
-		v.Archived = slices.DeleteFunc(v.Archived, func(a archivedRow) bool { return !c.reaches(a.Host) })
+		v.Archived = slices.DeleteFunc(v.Archived, func(a archivedRow) bool { return !c.mayTouch(a.Host) })
 		v.Count, v.BuildFreed, v.WorktreeBytes = len(v.Archived), 0, 0
 		for _, a := range v.Archived {
 			v.BuildFreed += a.Archive.BuildFreed
@@ -812,7 +812,7 @@ func (s *Server) archiveAllowed(w http.ResponseWriter, r *http.Request, e ledger
 		writeJSONStatus(w, http.StatusConflict, apiErr("self", "an agent cannot archive itself"))
 		return false
 	}
-	if !s.callerIsCoordinator(c) {
+	if !s.ownerOrCoord(c) {
 		writeJSONStatus(w, http.StatusForbidden, apiErr("coordinator_only", "only the user or a coordinator can archive or restore a session"))
 		return false
 	}

@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
@@ -41,12 +40,9 @@ var inspectPeerWait = 25 * time.Second
 
 func (s *Server) handleInspect(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("agent")
-	if c := callerOf(r); c.tagged {
-		host, _, _ := strings.Cut(id, "/")
-		if !sameHost(host, c.host) {
-			readForbidden(w)
-			return
-		}
+	if !callerOf(r).mayTouch(idHost(id)) {
+		readForbidden(w)
+		return
 	}
 	var agent *herdr.AgentInfo
 	for _, a := range s.fleet.Agents() {

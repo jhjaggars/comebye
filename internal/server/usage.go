@@ -466,8 +466,7 @@ func parseSpan(v string) (time.Duration, bool) {
 
 // handleUsage answers GET /api/usage. The user, or a coordinator.
 func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
-	c := callerOf(r)
-	if c.agent() && !s.callerIsCoordinator(c) {
+	if !s.ownerOrCoord(callerOf(r)) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "agent_forbidden", "message": "only the user and coordinators can read token usage"})
 		return
 	}

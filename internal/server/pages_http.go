@@ -220,7 +220,7 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 		if ok {
 			e, ok = s.ledger.Get(in.Handoff)
 		}
-		if !ok || !c.reaches(e.Host) {
+		if !ok || !c.mayTouch(e.Host) {
 			workerForbidden(w, "a tagged worker files a Page only on its own host's handoffs")
 			return
 		}

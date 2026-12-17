@@ -360,7 +360,7 @@ func (s *Server) pickOwner(cands []hostOwner) (owner string, hv *provision.HostV
 func (s *Server) handleProvisionHostStart(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	switch {
-	case c.agent() && !s.callerIsCoordinator(c):
+	case !s.ownerOrCoord(c):
 		relErr(w, http.StatusForbidden, "agent_forbidden", "only the user or the coordinator may start a worker: ask the user to start it")
 		return
 	case !c.agent() && !s.csrfOK(r):

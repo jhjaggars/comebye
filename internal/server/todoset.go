@@ -45,11 +45,8 @@ func (s *Server) replaceSet(c caller, old todo.Todo, it *todo.Todo, explicitWait
 	case old.State != todo.TodoOpen || old.Set.SubmittedAt != nil:
 		return todo.ReqErr(http.StatusConflict, "set_closed", "the set to replace is already submitted or closed: file a new set without --replaces")
 	}
-	if c.agent() && !s.callerIsCoordinator(c) {
-		me := s.replyID(c)
-		if old.CreatedByID != me && !(old.Source == todo.SourceReport && old.Waiting != nil && old.Waiting.ID == me) {
-			return todo.ReqErr(http.StatusForbidden, "not_your_set", "an agent replaces only a set it filed")
-		}
+	if !s.selfOrCoord(c, setFilers(old)...) {
+		return todo.ReqErr(http.StatusForbidden, "not_your_set", "an agent replaces only a set it filed")
 	}
 	ts := it.Set
 	switch {

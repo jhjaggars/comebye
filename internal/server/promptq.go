@@ -809,7 +809,7 @@ func (s *Server) handleQueueAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := callerOf(r)
-	if c.tagged && !sameHost(target.Host, c.host) && !s.isCoordinator(target.ID, target.Name) {
+	if !c.mayTouch(target.Host) && !s.isCoordinator(target.ID, target.Name) {
 		promptForbidden(w)
 		return
 	}
@@ -919,7 +919,7 @@ func queuePath(dir string) string { return filepath.Join(dir, "queue.json") }
 // agent is resumed (to whatever pane it gets); the answer tells the sender so.
 func (s *Server) queueForParked(w http.ResponseWriter, r *http.Request, b queueBody, pr parkedRecord) {
 	c := callerOf(r)
-	if c.tagged && !sameHost(pr.Host, c.host) && !s.isCoordinator(pr.Host+"/"+pr.Rec.PaneID, pr.Rec.Name) {
+	if !c.mayTouch(pr.Host) && !s.isCoordinator(pr.Host+"/"+pr.Rec.PaneID, pr.Rec.Name) {
 		promptForbidden(w)
 		return
 	}

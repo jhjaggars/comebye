@@ -575,7 +575,7 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 // settingsGuard limits a tagged node to its own host's settings.
 func (s *Server) settingsGuard(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if c := callerOf(r); c.agent() && c.tagged && !sameHost(s.hostOf(r), c.host) {
+		if !callerOf(r).mayTouch(s.hostOf(r)) {
 			writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "read_forbidden", "message": "a tagged worker may read only its own host's settings"})
 			return
 		}

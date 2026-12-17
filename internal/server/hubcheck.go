@@ -308,7 +308,7 @@ func (s *Server) handleHubCheck(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusNotFound, map[string]string{"code": "no_handoff", "message": "no such handoff"})
 		return
 	}
-	if !callerOf(r).reaches(e.Host) {
+	if !callerOf(r).mayTouch(e.Host) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "read_forbidden", "message": "a tagged worker may check only its own host's entries"})
 		return
 	}

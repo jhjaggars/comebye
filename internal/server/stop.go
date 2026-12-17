@@ -32,7 +32,7 @@ type stopBody struct {
 func (s *Server) handleProvisionHostStop(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	switch {
-	case c.agent() && !s.callerIsCoordinator(c):
+	case !s.ownerOrCoord(c):
 		relErr(w, http.StatusForbidden, "agent_forbidden", "only the user or the coordinator may stop a worker: ask the user to stop it")
 		return
 	case !c.agent() && !s.csrfOK(r):
