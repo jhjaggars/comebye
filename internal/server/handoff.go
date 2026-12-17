@@ -355,8 +355,10 @@ type handoffBody struct {
 	Thinking string `json:"thinking"`
 	Brief    string `json:"brief"`
 	From     string `json:"from"`
-	// Plan joins the handoff to a plan made with POST /api/plans.
-	Plan string `json:"plan"`
+	// Plan joins the handoff to a plan made with POST /api/plans; Slice
+	// names the plan's slice it builds (the id on the plan's Page).
+	Plan  string `json:"plan"`
+	Slice string `json:"slice,omitempty"`
 	// Role "planner" makes the handoff the plan's planner (the agent that
 	// writes it) rather than a member: it does not count toward the size,
 	// and it starts even while the plan's decision set is open.
@@ -376,7 +378,7 @@ type handoffBody struct {
 var requestApplied = map[string]string{
 	"Purpose": "Purpose and PurposeSource", "Loop": "Loop", "LoopEvery": "LoopEveryMinutes",
 	"Standing": "Standing", "Name": "AgentName (until the agent starts)", "Model": "Model",
-	"Thinking": "Thinking", "Brief": "Brief", "Plan": "PlanID",
+	"Thinking": "Thinking", "Brief": "Brief", "Plan": "PlanID", "Slice": "Slice",
 }
 
 var requestNotOnEntry = map[string]string{
@@ -417,6 +419,9 @@ func applyRequest(e *ledger.Entry, b handoffBody, restart bool) {
 	e.Brief = strings.TrimSpace(b.Brief)
 	if !restart || b.Plan != "" {
 		e.PlanID = b.Plan
+	}
+	if sl := strings.TrimSpace(b.Slice); !restart || sl != "" {
+		e.Slice = sl
 	}
 }
 
@@ -550,6 +555,10 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 	}
 	if planner != "" {
 		defer func() { s.planSetPlanner(planner, plannerPayload) }()
+	}
+	if b.Slice = strings.TrimSpace(b.Slice); b.Slice != "" && (b.Plan == "" || !setIDRE.MatchString(b.Slice)) {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_slice", "message": "a slice is the id of a slice of the plan (a letter, then letters, digits, _ or -, up to 16), and goes with --plan"})
+		return
 	}
 	if b.Plan != "" {
 		if p, ok := s.ledger.GetPlan(b.Plan); !ok {

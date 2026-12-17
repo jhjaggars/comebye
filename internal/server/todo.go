@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -87,6 +88,40 @@ type TodoLink struct {
 type TodoOption struct {
 	Label  string `json:"label"`
 	Detail string `json:"detail,omitempty"`
+	OptionMarks
+}
+
+// OptionMarks say what choosing an option does, so the hub need not guess
+// from its words. StartsWork: true, the answer starts or approves work, so
+// the relay holds it for the coordinator; false, it does not, so the hub
+// relays it; nil, not said, so the relay matches the words as for a typed
+// answer. Lands lists the plan's slices (or "all") the user allows its
+// shepherd to land by choosing the option (ledger.LandPerm).
+type OptionMarks struct {
+	StartsWork *bool    `json:"starts_work,omitempty"`
+	Lands      []string `json:"lands,omitempty"`
+}
+
+// optMaxLands bounds the slices one option covers.
+const optMaxLands = 20
+
+// cleanMarks checks an option's marks: Lands are slice ids or "all".
+func cleanMarks(m OptionMarks) (OptionMarks, error) {
+	if len(m.Lands) > optMaxLands {
+		return m, fmt.Errorf("lands names %d slices, at most %d", len(m.Lands), optMaxLands)
+	}
+	var lands []string
+	for _, sl := range m.Lands {
+		sl = strings.TrimSpace(sl)
+		if !setIDRE.MatchString(sl) {
+			return m, fmt.Errorf("lands %q: a slice id (a letter, then letters, digits, _ or -, up to 16) or %q", oneLine(sl, 20), ledger.LandAll)
+		}
+		if !slices.Contains(lands, sl) {
+			lands = append(lands, sl)
+		}
+	}
+	m.Lands = lands
+	return m, nil
 }
 
 // TodoAgent is the agent waiting on an item.
@@ -115,10 +150,14 @@ type TodoDialog struct {
 // TodoAnswer is the answer to an item. Via is "app" (the user typed it in
 // the app) or "relay" (a coordinator recorded the user's words).
 type TodoAnswer struct {
-	Text string    `json:"text"`
-	By   string    `json:"by"`
-	Via  string    `json:"via"`
-	At   time.Time `json:"at"`
+	Text string `json:"text"`
+	// Choice is the options the answer chose (1-based, ascending) when it
+	// chose some: the app sends it with the text ("ok 2"), and an older
+	// client's "ok N" text is read into it. Nil for a typed answer.
+	Choice []int     `json:"choice,omitempty"`
+	By     string    `json:"by"`
+	Via    string    `json:"via"`
+	At     time.Time `json:"at"`
 }
 
 // TodoNotice tracks the hub's note to the coordinator about an answer
@@ -661,6 +700,11 @@ func cleanOptions(in []TodoOption, rec []int) ([]TodoOption, []int, error) {
 		if o.Label == "" {
 			return nil, nil, fmt.Errorf("option %d has no label", i+1)
 		}
+		m, err := cleanMarks(o.OptionMarks)
+		if err != nil {
+			return nil, nil, fmt.Errorf("option %d: %w", i+1, err)
+		}
+		o.OptionMarks = m
 		out = append(out, o)
 	}
 	var recs []int
@@ -1006,17 +1050,27 @@ func (s *Server) handleTodoAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var b struct {
-		Text string `json:"text"`
+		Text   string `json:"text"`
+		Choice []int  `json:"choice"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b); err != nil {
 		http.Error(w, "invalid body", http.StatusBadRequest)
 		return
 	}
-	if it, ok := s.todos.get(r.PathValue("id")); ok && it.Approval != nil {
+	cur, found := s.todos.get(r.PathValue("id"))
+	if found && cur.Approval != nil {
 		writeJSONStatus(w, http.StatusConflict, map[string]string{"code": "approval_item", "message": "an approval is given with the passkey in the app, not answered with text"})
 		return
 	}
 	text := block(b.Text, todoMaxAnswer)
+	var choice []int
+	if found {
+		var err error
+		if text, choice, err = answerChoice(cur, text, b.Choice); err != nil {
+			writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_choice", "message": err.Error()})
+			return
+		}
+	}
 	if text == "" {
 		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_answer", "message": "the answer is empty"})
 		return
@@ -1034,10 +1088,13 @@ func (s *Server) handleTodoAnswer(w http.ResponseWriter, r *http.Request) {
 	if via == "app" && s.answerBlockedTodo(w, r, text) {
 		return
 	}
-	it, err := s.todos.answer(r.PathValue("id"), TodoAnswer{Text: text, By: s.by(r, ""), Via: via})
+	it, err := s.todos.answer(r.PathValue("id"), TodoAnswer{Text: text, Choice: choice, By: s.by(r, ""), Via: via})
 	if err != nil {
 		todoErr(w, err)
 		return
+	}
+	if via == "app" {
+		s.grantLanding(it)
 	}
 	if via == "app" {
 		s.deliverTodoNotices(s.fleet.Agents())
@@ -1335,4 +1392,75 @@ func (s *Server) late(it Todo) (Todo, bool, error) {
 		}
 	}
 	return s.todos.add(it)
+}
+
+// answerChoice reads the options an answer chose. A choice sent with the
+// text must say what the text says ("ok 2" for [2]); a choice alone gets
+// that text; text alone that reads "ok N" gets that choice (an older
+// client). Only an item with options takes a choice.
+func answerChoice(it Todo, text string, choice []int) (string, []int, error) {
+	fromText := okChoice(text)
+	if len(choice) == 0 {
+		if len(it.Options) == 0 || fromText == nil {
+			return text, nil, nil
+		}
+		for _, n := range fromText {
+			if n < 1 || n > len(it.Options) {
+				return text, nil, nil // "ok 7" of three options is the user's words
+			}
+		}
+		return text, fromText, nil
+	}
+	if len(it.Options) == 0 {
+		return "", nil, errors.New("this item has no options to choose from: answer in words")
+	}
+	seen := map[int]bool{}
+	var out []int
+	for _, n := range choice {
+		if n < 1 || n > len(it.Options) {
+			return "", nil, fmt.Errorf("choice %d is not one of the %d options", n, len(it.Options))
+		}
+		if !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	sort.Ints(out)
+	ok := okText(out)
+	switch {
+	case text == "":
+		text = ok
+	case !slices.Equal(fromText, out):
+		return "", nil, fmt.Errorf("the choice %v and the text %q do not agree: send the text %q", out, oneLine(text, 40), ok)
+	}
+	return text, out, nil
+}
+
+// okChoice is the option numbers an "ok N" text names, ascending, nil
+// when the text is not of that form.
+func okChoice(text string) []int {
+	m := okNRE.FindStringSubmatch(text)
+	if m == nil {
+		return nil
+	}
+	seen := map[int]bool{}
+	var out []int
+	for _, f := range strings.Split(m[1], "+") {
+		n, _ := strconv.Atoi(strings.TrimSpace(f))
+		if !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	sort.Ints(out)
+	return out
+}
+
+// okText is the "ok 1+3" text of a choice.
+func okText(choice []int) string {
+	ns := make([]string, len(choice))
+	for i, n := range choice {
+		ns[i] = strconv.Itoa(n)
+	}
+	return "ok " + strings.Join(ns, "+")
 }

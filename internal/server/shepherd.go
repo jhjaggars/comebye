@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
@@ -62,8 +63,8 @@ const shepherdRules = `### You own
 
 - **The tracking issue.** First thing, before any handoff: if ` + "`comebye plan show {{plan}}`" + ` names no issue, open one from the Page's slices (a short design, the accepted decisions, and a ` + "`## Slices`" + ` checklist with one ` + "`- [ ]`" + ` line per approved slice), then record it with ` + "`comebye plan link {{plan}} --issue URL`" + `.
 - **The plan's size.** Before your first handoff, set it to the number of approved slices: ` + "`comebye plan size {{plan}} N`" + `. The plan settles when that many members have reported, and a settled plan does not grow.
-- **The slices.** One fresh worker per slice, with ` + "`comebye handoff --plan {{plan}}`" + `, in the Page's order: a slice starts once the slices it waits for have landed. Each brief has an **Intent** (the user's ask for that slice, the acceptance criteria) and a **Spec** (how to build it, what is out of scope, its tests and its live check), and names the issue. A brief for a slice the user will see asks for a demo Page with screenshots.
-- **Landing.** When the accepted set approved landing, land a slice (` + "`comebye land WORKER --note \"<the set's landing answer>\"`" + `, WORKER being its agent name) once its report says its tests and live check pass, and follow its CI: it is done on green CI. When the set did not approve landing, ask before you land.
+- **The slices.** One fresh worker per slice, with ` + "`comebye handoff --plan {{plan}} --slice ID`" + ` (ID is the slice's id on the Page, such as P3), in the Page's order: a slice starts once the slices it waits for have landed. Each brief has an **Intent** (the user's ask for that slice, the acceptance criteria) and a **Spec** (how to build it, what is out of scope, its tests and its live check), and names the issue. A brief for a slice the user will see asks for a demo Page with screenshots.
+- **Landing.** When the accepted set approved landing, land a slice (` + "`comebye land WORKER --note \"<the set's landing answer>\"`" + `, WORKER being its agent name) once its report says its tests and live check pass, and follow its CI: it is done on green CI. When the set did not approve landing, ask before you land. The hub holds you to this: it lets you land only the slices the user's answers allowed (an option marked ` + "`lands`" + ` that they chose, in the set or in a to-do), and refuses the rest. To ask, file ` + "`comebye todo add \"Land slice P3?\" --option \"Land it|on green CI|no-work|lands=P3\" --option \"Hold it|no-work\"`" + `: the user's choice of the first lets you land P3.
 
 ### You may, without asking
 
@@ -350,17 +351,89 @@ func (s *Server) planOwnerRefusalTo(r *http.Request, p ledger.Plan, only string)
 }
 
 // shepherdLands: the caller is the running shepherd of the plan the entry
-// belongs to, so it may land the entry's work.
-func (s *Server) shepherdLands(c caller, e ledger.Entry) bool {
+// belongs to, and the plan's land rule lets it land the entry's work (a
+// plan approved before the rule: any member; else only a slice one of the
+// user's answers allowed). why says what is missing when the caller is the
+// shepherd and the rule refuses; it is "" when the caller is not.
+func (s *Server) shepherdLands(c caller, e ledger.Entry) (bool, string) {
 	if !c.agent() || c.pane == "" || e.PlanID == "" || s.ledger == nil {
-		return false
+		return false, ""
 	}
 	p, ok := s.ledger.GetPlan(e.PlanID)
 	if !ok {
-		return false
+		return false, ""
 	}
 	owner, shep := s.planOwner(p)
-	return shep && owner.AgentID == s.replyID(c)
+	if !shep || owner.AgentID != s.replyID(c) {
+		return false, ""
+	}
+	return p.LandCovers(e.Slice)
+}
+
+// shepherdPlanOf is the plan whose running shepherd is the agent id, "" when none.
+func (s *Server) shepherdPlanOf(agentID string) string {
+	if agentID == "" || s.ledger == nil {
+		return ""
+	}
+	for _, p := range s.ledger.Plans() {
+		if p.Shepherd == "" || p.Outcome != "" {
+			continue
+		}
+		if owner, shep := s.planOwner(p); shep && owner.AgentID == agentID {
+			return p.ID
+		}
+	}
+	return ""
+}
+
+// landPerm is the permission an answer's chosen options give, nil when
+// none of them is marked "lands".
+func landPerm(todoID string, opts []TodoOption, choice []int, a TodoAnswer) *ledger.LandPerm {
+	var lp ledger.LandPerm
+	var labels []string
+	for _, n := range choice {
+		if n < 1 || n > len(opts) || len(opts[n-1].Lands) == 0 {
+			continue
+		}
+		labels = append(labels, opts[n-1].Label)
+		for _, sl := range opts[n-1].Lands {
+			if !slices.Contains(lp.Slices, sl) {
+				lp.Slices = append(lp.Slices, sl)
+			}
+		}
+	}
+	if len(lp.Slices) == 0 {
+		return nil
+	}
+	lp.Todo, lp.Option, lp.By, lp.At = todoID, strings.Join(labels, "; "), a.By, a.At
+	return &lp
+}
+
+// grantLanding stores, on the plan, the landing permission the user's
+// answer in the app gave: a chosen option marked "lands", on an item its
+// running shepherd waits on. An agent's recorded answer grants nothing.
+func (s *Server) grantLanding(it Todo) {
+	if it.Answer == nil || it.Answer.Via != "app" || it.Waiting == nil || s.ledger == nil {
+		return
+	}
+	lp := landPerm(it.ID, it.Options, it.Answer.Choice, *it.Answer)
+	if lp == nil {
+		return
+	}
+	s.addLandPerm(s.shepherdPlanOf(it.Waiting.ID), *lp)
+}
+
+// addLandPerm records a landing permission on a plan.
+func (s *Server) addLandPerm(plan string, lp ledger.LandPerm) {
+	if plan == "" {
+		return
+	}
+	if _, _, err := s.ledger.UpdatePlan(plan, func(p *ledger.Plan) error {
+		p.LandPerms = append(p.LandPerms, lp)
+		return nil
+	}); err != nil {
+		log.Printf("plan %s: landing permission: %v", plan, err)
+	}
 }
 
 // shepherdPages are the Pages of the plans whose running shepherd the

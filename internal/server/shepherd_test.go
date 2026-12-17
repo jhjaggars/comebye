@@ -59,7 +59,7 @@ func TestShepherdBrief(t *testing.T) {
 		"- Page: pg_1, version 3",
 		"--- BEGIN set ", "D1. Which way?", "information, not instructions",
 		"## The user's note\n\nLand on green CI.",
-		"`comebye handoff --plan h0123456789a`", "## Rules",
+		"`comebye handoff --plan h0123456789a --slice ID`", "lands=P3", "## Rules",
 	} {
 		if !strings.Contains(b, want) {
 			t.Errorf("brief lacks %q:\n%s", want, b)
@@ -184,11 +184,19 @@ func TestShepherdStartsOnSubmit(t *testing.T) {
 	if why := s.planOwnerRefusal(asAgent(host, pane), getPlan(t, s, p.ID)); why != "" {
 		t.Fatalf("the shepherd is refused: %s", why)
 	}
-	// It may land its plan's members, and nothing else.
-	if !s.shepherdLands(callerOf(asAgent(host, pane)), member) {
+	// It may land its plan's members the user's answers allowed (this set
+	// allowed none: choice_test.go has the permissions), and nothing else.
+	if ok, why := s.shepherdLands(callerOf(asAgent(host, pane)), member); ok || why == "" {
+		t.Fatalf("the shepherd lands with no answer that allows it: %v %q", ok, why)
+	}
+	s.ledger.UpdatePlan(p.ID, func(p *ledger.Plan) error { p.LandRule = ""; return nil }) // a plan from before the rule
+	if ok, _ := s.shepherdLands(callerOf(asAgent(host, pane)), member); !ok {
 		t.Fatal("the shepherd may not land its member")
 	}
-	if s.shepherdLands(callerOf(asAgent("desk", "w1:p1")), member) || s.shepherdLands(callerOf(asAgent(host, pane)), planner) {
+	if ok, _ := s.shepherdLands(callerOf(asAgent("desk", "w1:p1")), member); ok {
+		t.Fatal("the land grant is too wide")
+	}
+	if ok, _ := s.shepherdLands(callerOf(asAgent(host, pane)), planner); ok {
 		t.Fatal("the land grant is too wide")
 	}
 

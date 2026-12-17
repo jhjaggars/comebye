@@ -162,24 +162,54 @@ func (t apiTodo) from() string {
 
 var linkLabelRE = regexp.MustCompile(`^([^=]{1,40})=(https?://.*)$`)
 
-// parseAskOptions turns --option "label|detail" and --recommend N[,M]
-// into the request fields, checking what the hub checks so the mistake is
-// reported before anything is sent.
-func parseAskOptions(options, recommends []string) ([]map[string]string, []int, error) {
+// parseAskOptions turns --option "label|detail|mark..." and --recommend
+// N[,M] into the request fields, checking what the hub checks so the
+// mistake is reported before anything is sent. The marks, after the
+// detail: starts-work (choosing it starts work: the answer waits for the
+// coordinator), no-work (it does not: the hub relays it), and
+// lands=P3[,P4|all] (choosing it lets the plan's shepherd land those
+// slices). A trailing part that is not a mark stays in the detail.
+func parseAskOptions(options, recommends []string) ([]map[string]any, []int, error) {
 	if len(options) == 0 {
 		return nil, nil, usageErr("--recommend goes with --option")
 	}
 	if len(options) < 2 || len(options) > 9 {
 		return nil, nil, usageErr("a choice has 2 to 9 --option flags, got %d", len(options))
 	}
-	var opts []map[string]string
+	var opts []map[string]any
 	for i, o := range options {
-		label, detail, _ := strings.Cut(o, "|")
-		label, detail = strings.TrimSpace(label), strings.TrimSpace(detail)
+		parts := strings.Split(o, "|")
+		m := map[string]any{}
+		for len(parts) > 1 {
+			mark := strings.TrimSpace(parts[len(parts)-1])
+			switch {
+			case mark == "starts-work" || mark == "no-work":
+				if _, dup := m["starts_work"]; dup {
+					return nil, nil, usageErr("--option %d: say starts-work or no-work once", i+1)
+				}
+				m["starts_work"] = mark == "starts-work"
+			case strings.HasPrefix(mark, "lands="):
+				var lands []string
+				for _, sl := range strings.Split(strings.TrimPrefix(mark, "lands="), ",") {
+					if sl = strings.TrimSpace(sl); sl != "" {
+						lands = append(lands, sl)
+					}
+				}
+				if len(lands) == 0 {
+					return nil, nil, usageErr("--option %d: lands= names the slices it lets the shepherd land, such as lands=P3 or lands=all", i+1)
+				}
+				m["lands"] = lands
+			default:
+				goto label
+			}
+			parts = parts[:len(parts)-1]
+		}
+	label:
+		label, detail := strings.TrimSpace(parts[0]), strings.TrimSpace(strings.Join(parts[1:], "|"))
 		if label == "" {
 			return nil, nil, usageErr("--option %d has no label (want \"label|detail\")", i+1)
 		}
-		m := map[string]string{"label": label}
+		m["label"] = label
 		if detail != "" {
 			m["detail"] = detail
 		}
@@ -272,7 +302,7 @@ func (o *todoOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.ctxFile, "context", "", "add, set add: the context as plain Markdown (not JSON): a file, or - for stdin")
 	fs.StringVar(&o.waiting, "waiting", "", "add, set create: the agent waiting on this item (default: you, unless you are a coordinator)")
 	fs.BoolVar(&o.noWait, "no-wait", false, "add, set create: nobody is waiting on this item")
-	fs.Var(&o.options, "option", `add: one choice of the question, as "label" or "label|detail" (repeatable; 2 to 9)`)
+	fs.Var(&o.options, "option", `add: one choice of the question, as "label", "label|detail" or "label|detail|marks" (repeatable; 2 to 9). Marks: starts-work (the answer waits for the coordinator), no-work (the hub relays it to you), lands=P3[,P4|all] (choosing it lets the plan's shepherd land those slices)`)
 	fs.Var(&o.recommends, "recommend", "add: the option number(s) you recommend, e.g. 2 or 1,3 (needs --option)")
 	fs.Var(&o.links, "link", "add, set create: a PR, artifact or report URL, as URL or LABEL=URL (repeatable)")
 	fs.Var(&o.handoffs, "handoff", "add: a ledger handoff id this is about (repeatable)")
@@ -340,9 +370,9 @@ var todoSpec = &cmdSpec{
 		"state":     oneOf(vocab.TodoStates...),
 		"note-kind": oneOf(vocab.ReviewNoteKinds...),
 	},
-	placeholders: map[string]string{"fields": "a,b|all", "limit": "N", "context": "FILE|-", "from": "FILE|-", "page": "pg_ID[@vN]", "version": "vX.Y.Z", "commit": "REV", "option": `"LABEL[|DETAIL]"`, "recommend": "N[,N]", "link": "[LABEL=]URL", "handoff": "ID", "waiting": "AGENT", "login": "LOGIN", "replaces": "ID"},
+	placeholders: map[string]string{"fields": "a,b|all", "limit": "N", "context": "FILE|-", "from": "FILE|-", "page": "pg_ID[@vN]", "version": "vX.Y.Z", "commit": "REV", "option": `"LABEL[|DETAIL][|starts-work|no-work][|lands=ID,...]"`, "recommend": "N[,N]", "link": "[LABEL=]URL", "handoff": "ID", "waiting": "AGENT", "login": "LOGIN", "replaces": "ID"},
 	examples: []string{
-		`comebye todo add "Ship v0.6 today?" --option "yes|tag it now" --option "no|wait for the fix" --recommend 1`,
+		`comebye todo add "Which slice first?" --option "Start with the small one|P2|no-work" --option "Do both now|starts-work" --recommend 1`,
 		`comebye todo list --state answered`,
 		`comebye todo set create --from set.json`,
 	},

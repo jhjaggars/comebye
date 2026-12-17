@@ -408,19 +408,21 @@ func (s *Server) planAddSet(plan, todoID string) {
 
 // planSetSubmitted: the user submitted a set naming the plan. A plan made
 // without a size takes the number of handoffs queued on it so far (a
-// later `plan size` corrects it).
-func (s *Server) planSetSubmitted(plan string) {
+// later `plan size` corrects it). From then on the plan's shepherd lands
+// only what the user's answers allow: perms, the set's own, and those a
+// later answer gives (grantLanding).
+func (s *Server) planSetSubmitted(plan string, perms []ledger.LandPerm) {
 	if s.ledger == nil {
 		return
 	}
 	n := len(s.ledger.Members(plan))
-	if n == 0 {
-		return
-	}
 	if _, _, err := s.ledger.UpdatePlan(plan, func(p *ledger.Plan) error {
-		if p.Size == 0 {
+		if p.Size == 0 && n > 0 {
 			p.Size = min(n, maxPlanSize)
 		}
+		// From now on its shepherd lands only what the user's answers allow.
+		p.LandRule = ledger.LandRuleAnswers
+		p.LandPerms = append(p.LandPerms, perms...)
 		return nil
 	}); err != nil {
 		log.Printf("plan %s: %v", plan, err)

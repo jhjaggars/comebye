@@ -1702,6 +1702,7 @@ type handoffOpts struct {
 	thinking string
 	brief    string
 	plan     string
+	slice    string
 	role     string
 	after    stringList
 	approved string
@@ -1723,6 +1724,7 @@ func (o *handoffOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.thinking, "thinking", "", "pi's thinking level (default: pi's own)")
 	fs.StringVar(&o.brief, "brief", "", "the brief: a markdown file, or - for stdin")
 	fs.StringVar(&o.plan, "plan", "", "join this plan (from `comebye plan create`)")
+	fs.StringVar(&o.slice, "slice", "", "with --plan: the id of the plan's slice this worker builds (P3 on the plan's Page): the user's landing permissions name slices, and the hub checks them when the plan's shepherd lands")
 	fs.StringVar(&o.role, "role", "", "with --plan: planner makes this the agent that writes the plan (not a member: it does not count toward the size, and it starts while the plan is decided)")
 	fs.StringVar(&o.approved, "approved", "", "the to-do the hub filed when it refused this brief (needs_approval: it grants a force-push, or a kubectl delete over a label filter or all namespaces), once the user answered it ok in the app; it allows this exact brief once")
 	fs.Var(&o.after, "after", "wait for this earlier step of the plan (its id or branch; repeat or comma-separate) and start when it has reported")
@@ -1741,7 +1743,7 @@ var handoffSpec = &cmdSpec{
 		"role":     oneOf("planner"),
 	},
 	placeholders: map[string]string{
-		"host": "HOST", "repo": "PATH", "branch": "BRANCH", "base": "BRANCH", "brief": "FILE|-", "plan": "ID",
+		"host": "HOST", "repo": "PATH", "branch": "BRANCH", "base": "BRANCH", "brief": "FILE|-", "plan": "ID", "slice": "ID",
 		"after": "ID|BRANCH", "loop": "TEXT", "standing": "TEXT", "name": "NAME", "model": "MODEL", "approved": "TODO_ID",
 	},
 	examples: []string{
@@ -1772,6 +1774,8 @@ func cmdHandoff(e *Env, args []string) error {
 		return usageErr("--after needs --plan")
 	case o.role != "" && *plan == "":
 		return usageErr("--role needs --plan")
+	case o.slice != "" && *plan == "":
+		return usageErr("--slice needs --plan")
 	case o.role != "" && len(after) > 0:
 		return usageErr("a planner does not wait: leave out --after")
 	case *purpose != "" && !ledger.DisposablePurpose(*purpose):
@@ -1798,7 +1802,7 @@ func cmdHandoff(e *Env, args []string) error {
 	if len(after) > 0 {
 		body["after"] = []string(after)
 	}
-	for k, v := range map[string]string{"base": *base, "kind": *kind, "name": *name, "plan": *plan, "role": o.role, "model": *model, "thinking": *thinking, "purpose": *purpose, "loop": *loop, "standing": o.standing} {
+	for k, v := range map[string]string{"base": *base, "kind": *kind, "name": *name, "plan": *plan, "slice": o.slice, "role": o.role, "model": *model, "thinking": *thinking, "purpose": *purpose, "loop": *loop, "standing": o.standing} {
 		if v != "" {
 			body[k] = v
 		}

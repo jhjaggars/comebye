@@ -475,3 +475,38 @@ func TestTodoContextJSONObjectRefused(t *testing.T) {
 }
 
 func strconvQuote(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+// The marks after the detail: starts-work, no-work and lands=; a part
+// that is not a mark stays in the detail.
+func TestTodoAddOptionMarks(t *testing.T) {
+	f, e, _, errb := newFake(t)
+	f.answers["POST /api/todos"] = answer{code: 201, body: `{"todo":` + todoJSON + `}`}
+	code := run(e, "todo", "add", "Land slice P3?", "--option", "Land it|on green CI|no-work|lands=P3, P4", "--option", "Hold it|starts-work", "--option", "Other|a|b", "--no-wait")
+	if code != 0 {
+		t.Fatalf("add: %d %s", code, errb)
+	}
+	var body struct {
+		Options []struct {
+			Label      string   `json:"label"`
+			Detail     string   `json:"detail"`
+			StartsWork *bool    `json:"starts_work"`
+			Lands      []string `json:"lands"`
+		} `json:"options"`
+	}
+	json.Unmarshal([]byte(f.find("POST", "/api/todos").body), &body)
+	o := body.Options
+	if len(o) != 3 || o[0].Label != "Land it" || o[0].Detail != "on green CI" || o[0].StartsWork == nil || *o[0].StartsWork ||
+		strings.Join(o[0].Lands, ",") != "P3,P4" || o[1].Detail != "" || o[1].StartsWork == nil || !*o[1].StartsWork ||
+		o[2].Detail != "a|b" || o[2].StartsWork != nil || o[2].Lands != nil {
+		t.Fatalf("body = %s", f.find("POST", "/api/todos").body)
+	}
+	for name, args := range map[string][]string{
+		"two work marks": {"--option", "a|starts-work|no-work", "--option", "b"},
+		"empty lands":    {"--option", "a|lands=", "--option", "b"},
+	} {
+		n := len(f.reqs)
+		if code := run(e, append([]string{"todo", "add", "q"}, args...)...); code != 2 || len(f.reqs) != n {
+			t.Errorf("%s: code %d, calls %d->%d", name, code, n, len(f.reqs))
+		}
+	}
+}

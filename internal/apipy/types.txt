@@ -348,6 +348,7 @@ Entry  (server.entryView)  A ledger entry with live hints.
   wait_kind str                   And WaitNote say why a waiting handoff has not started beyond its After steps: "cap" is the host's limit on running workers in the repository (WaitNote is...
   wait_note str
   plan_id str                     The plan this handoff is a member of, if any.
+  slice str
   reply_to Ref?                   Who asked for the handoff, when it was an agent: the hub tells it when the worker finishes.
   callback Callback?
   report_seq int                  Counts the explicit reports (`comebye report`) the worker filed.
@@ -458,6 +459,13 @@ LandCheck  (ledger.LandCheck)  The hub's verdict on a landing: OK when the workt
   unpushed int
   stopped bool  The hub gave up re-checking (a landing open for too long).
   ci CI?        The state of the landed commit's CI runs, once landed.
+
+LandPerm  (ledger.LandPerm)  One landing permission: the user chose an option marked "lands" in a to-do (Todo, the option's label Option) and so allowed the plan's shepherd to land...
+  slices [str]
+  todo str
+  option str
+  by str
+  at time
 
 LandedCommit  (server.landedCommit)  A branch commit whose change is in the base: As is the base commit with the same patch-id ("" when it was not found, e.g.
   sha str
@@ -574,25 +582,27 @@ ParkHint  (herdr.ParkHint)  Says an agent can be parked: it has been idle since 
 PlanView  (server.planView)  A plan with its members, for the app and CLI.
   id str
   title str
-  size int              How many workers the change takes: 0 while it is not known yet (a plan being drafted), set when its decision set is submitted or with `comebye plan size`.
-  by str                Display string of the creator
-  reply_to Ref?         Creator, when an agent
+  size int               How many workers the change takes: 0 while it is not known yet (a plan being drafted), set when its decision set is submitted or with `comebye plan size`.
+  by str                 Display string of the creator
+  reply_to Ref?          Creator, when an agent
   created_at time
-  outcome str           "" while open, then PlanDone or PlanPartial.
+  outcome str            "" while open, then PlanDone or PlanPartial.
   settled_at time?
-  notified bool         The user was pushed for this settling.
+  notified bool          The user was pushed for this settling.
   callback Callback?
-  planner str           The handoff id of the agent that writes the plan (it is not a member: it does not count toward Size).
-  page str              The plan's Page id.
-  shepherd str          The handoff id of the worker that sees the plan through once it is building.
-  issue str             The plan's tracking issue (a URL).
-  cancelled str         Who cancelled the plan (`comebye plan cancel`): its queued members failed and it settled as partial, for good.
-  phase str             Drafting, deciding, building, done or partial
-  sets [str]            The to-do ids of the plan's decision sets, newest last ([] when it has none).
-  state str             Open, done or partial
-  done int              Members that finished, here or in the plan they moved to
-  moved int             Counts members whose slice moved to another plan.
-  landing int           And Working count members of a settled plan that are back at work.
+  planner str            The handoff id of the agent that writes the plan (it is not a member: it does not count toward Size).
+  page str               The plan's Page id.
+  shepherd str           The handoff id of the worker that sees the plan through once it is building.
+  issue str              The plan's tracking issue (a URL).
+  cancelled str          Who cancelled the plan (`comebye plan cancel`): its queued members failed and it settled as partial, for good.
+  land_rule str          Says what a running shepherd may land.
+  land_perms [LandPerm]
+  phase str              Drafting, deciding, building, done or partial
+  sets [str]             The to-do ids of the plan's decision sets, newest last ([] when it has none).
+  state str              Open, done or partial
+  done int               Members that finished, here or in the plan they moved to
+  moved int              Counts members whose slice moved to another plan.
+  landing int            And Working count members of a settled plan that are back at work.
   working int
   members [MemberView]
 
@@ -777,7 +787,9 @@ SetFix  (server.SetFix)  The one-click answer that clears a rule.
 SetOption  (server.SetOption)  One answer to a decision.
   label str
   detail str
-  short str   A few words for a summary line
+  short str          A few words for a summary line
+  starts_work bool?
+  lands [str]
 
 SetResult  (server.SetResult)  The structured answer a submit records.
   decisions {SetResultChoice}
@@ -883,6 +895,7 @@ TodoAgent  (server.TodoAgent)  The agent waiting on an item.
 
 TodoAnswer  (server.TodoAnswer)  The answer to an item.
   text str
+  choice [int]  The options the answer chose (1-based, ascending) when it chose some: the app sends it with the text ("ok 2"), and an older client's "ok N" text is read...
   by str
   via str
   at time
@@ -922,6 +935,8 @@ TodoNotice  (server.TodoNotice)  Tracks the hub's note to the coordinator about 
 TodoOption  (server.TodoOption)  One choice of a structured ask.
   label str
   detail str
+  starts_work bool?
+  lands [str]
 
 TodoPage  (server.TodoPage)  The Page version an item is about.
   id str

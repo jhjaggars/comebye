@@ -364,7 +364,7 @@ func TestSetTextAnswerCountsAndRelays(t *testing.T) {
 	if r.Text != "4 vCPU / 32 GiB" || r.Option != 0 || r.Label != r.Text || g.Set.Result.Note != "changed" {
 		t.Fatalf("result = %+v", g.Set.Result)
 	}
-	if got := setChoices(g, false); !strings.Contains(got, "4 vCPU / 32 GiB") {
+	if got, _ := setChoices(g, false); !strings.Contains(got, "4 vCPU / 32 GiB") {
 		t.Fatalf("relay choices = %q", got)
 	}
 }

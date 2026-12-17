@@ -66,9 +66,19 @@ func (s *Server) handleLanding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	e, ok := s.ledger.ByAgent(b.AgentID)
-	// A plan's running shepherd may land its own plan's members, and
-	// nothing else (shepherd.go).
-	if !(ok && s.shepherdLands(callerOf(r), e)) && !s.landerOK(w, r) {
+	// A plan's running shepherd may land its own plan's members that the
+	// user's answers allowed, and nothing else (shepherd.go).
+	shepOK, notCovered := false, ""
+	if ok {
+		shepOK, notCovered = s.shepherdLands(callerOf(r), e)
+	}
+	if notCovered != "" && b.Cancel {
+		shepOK = true // undoing a landing grants nothing
+	} else if notCovered != "" {
+		writeJSONStatus(w, http.StatusForbidden, apiErr("land_not_covered", notCovered+": ask the user first (comebye todo add with an option marked lands="+orDefault(e.Slice, ledger.LandAll)+")"))
+		return
+	}
+	if !shepOK && !s.landerOK(w, r) {
 		return
 	}
 	if !ok {

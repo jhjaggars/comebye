@@ -54,11 +54,62 @@ type Plan struct {
 	// Cancelled is who cancelled the plan (`comebye plan cancel`): its
 	// queued members failed and it settled as partial, for good.
 	Cancelled string `json:"cancelled,omitempty"`
+	// LandRule says what a running shepherd may land. LandRuleAnswers (set
+	// when the plan's decision set is submitted): only members whose slice
+	// one of LandPerms covers. Empty, a plan approved before the rule: any
+	// member, as the shepherd's brief allows.
+	LandRule  string     `json:"land_rule,omitempty"`
+	LandPerms []LandPerm `json:"land_perms,omitempty"`
+}
+
+// LandRuleAnswers: the plan's shepherd lands only what the user's answers
+// allowed (Plan.LandPerms).
+const LandRuleAnswers = "answers"
+
+// LandAll in a permission's Slices covers every slice of the plan.
+const LandAll = "all"
+
+// LandPerm is one landing permission: the user chose an option marked
+// "lands" in a to-do (Todo, the option's label Option) and so allowed the
+// plan's shepherd to land these slices.
+type LandPerm struct {
+	Slices []string  `json:"slices"`
+	Todo   string    `json:"todo"`
+	Option string    `json:"option,omitempty"`
+	By     string    `json:"by,omitempty"`
+	At     time.Time `json:"at"`
+}
+
+// LandCovers reports whether the plan's shepherd may land a member that
+// builds slice, and if not, why.
+func (p Plan) LandCovers(slice string) (bool, string) {
+	if p.LandRule != LandRuleAnswers {
+		return true, ""
+	}
+	for _, lp := range p.LandPerms {
+		for _, s := range lp.Slices {
+			if s == LandAll || (slice != "" && s == slice) {
+				return true, ""
+			}
+		}
+	}
+	if slice == "" {
+		return false, "the member names no slice, and no answer of the user's allowed landing every slice of plan " + p.ID
+	}
+	return false, "no answer of the user's allowed landing slice " + slice + " of plan " + p.ID
 }
 
 func copyPlan(p *Plan) Plan {
 	c := *p
 	c.Sets = append([]string(nil), p.Sets...)
+	c.LandPerms = make([]LandPerm, len(p.LandPerms))
+	for i, lp := range p.LandPerms {
+		lp.Slices = append([]string(nil), lp.Slices...)
+		c.LandPerms[i] = lp
+	}
+	if len(p.LandPerms) == 0 {
+		c.LandPerms = nil
+	}
 	if p.ReplyTo != nil {
 		r := *p.ReplyTo
 		c.ReplyTo = &r

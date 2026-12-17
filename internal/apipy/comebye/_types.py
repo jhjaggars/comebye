@@ -520,6 +520,7 @@ class Entry(Record):
         "wait_kind": ("wait_kind", "str"),
         "wait_note": ("wait_note", "str"),
         "plan_id": ("plan_id", "str"),
+        "slice": ("slice", "str"),
         "reply_to": ("reply_to", "Ref?"),
         "callback": ("callback", "Callback?"),
         "report_seq": ("report_seq", "int"),
@@ -665,6 +666,18 @@ class LandCheck(Record):
         "unpushed": ("unpushed", "int"),
         "stopped": ("stopped", "bool"),
         "ci": ("ci", "CI?"),
+    }
+
+
+class LandPerm(Record):
+    "One landing permission: the user chose an option marked \"lands\" in a to-do (Todo, the option's label Option) and so allowed the plan's shepherd to land... (Go: ledger.LandPerm)"
+    _go = "ledger.LandPerm"
+    _fields = {
+        "slices": ("slices", "[str]"),
+        "todo": ("todo", "str"),
+        "option": ("option", "str"),
+        "by": ("by", "str"),
+        "at": ("at", "time"),
     }
 
 
@@ -864,6 +877,8 @@ class PlanView(Record):
         "shepherd": ("shepherd", "str"),
         "issue": ("issue", "str"),
         "cancelled": ("cancelled", "str"),
+        "land_rule": ("land_rule", "str"),
+        "land_perms": ("land_perms", "[LandPerm]"),
         "phase": ("phase", "str"),
         "sets": ("sets", "[str]"),
         "state": ("state", "str"),
@@ -1160,6 +1175,8 @@ class SetOption(Record):
         "label": ("label", "str"),
         "detail": ("detail", "str"),
         "short": ("short", "str"),
+        "starts_work": ("starts_work", "bool?"),
+        "lands": ("lands", "[str]"),
     }
 
 
@@ -1310,6 +1327,7 @@ class TodoAnswer(Record):
     _go = "server.TodoAnswer"
     _fields = {
         "text": ("text", "str"),
+        "choice": ("choice", "[int]"),
         "by": ("by", "str"),
         "via": ("via", "str"),
         "at": ("at", "time"),
@@ -1379,6 +1397,8 @@ class TodoOption(Record):
     _fields = {
         "label": ("label", "str"),
         "detail": ("detail", "str"),
+        "starts_work": ("starts_work", "bool?"),
+        "lands": ("lands", "[str]"),
     }
 
 
@@ -1650,6 +1670,7 @@ RECORDS = {
     "ItemView": ItemView,
     "Kept": Kept,
     "LandCheck": LandCheck,
+    "LandPerm": LandPerm,
     "LandedCommit": LandedCommit,
     "Live": Live,
     "LoopNote": LoopNote,

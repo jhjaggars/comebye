@@ -206,8 +206,11 @@ type Entry struct {
 	// in the repository (WaitNote is the sentence the app and CLI show).
 	WaitKind string `json:"wait_kind,omitempty"`
 	WaitNote string `json:"wait_note,omitempty"`
-	// PlanID is the plan this handoff is a member of, if any.
+	// PlanID is the plan this handoff is a member of, if any. Slice is the
+	// id of the plan's slice it builds (the Page's "P3"), when the handoff
+	// named one: a shepherd's landing permission covers slices by this id.
 	PlanID string `json:"plan_id,omitempty"`
+	Slice  string `json:"slice,omitempty"`
 	// ReplyTo is who asked for the handoff, when it was an agent: the hub
 	// tells it when the worker finishes. Callback tracks that message.
 	ReplyTo  *Ref      `json:"reply_to,omitempty"`

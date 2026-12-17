@@ -24,8 +24,11 @@ import (
 //   - a release, approval or review item (they keep their own paths);
 //   - a decision set that carries a plan, and an item about a handoff the
 //     ledger shows as awaiting landing (the answer approves it);
-//   - an answer, or the option it chose, whose text says land, merge,
-//     push, approve, go ahead or start (it starts work).
+//   - a chosen option marked starts_work (TodoOption.StartsWork);
+//   - an answer, or a chosen option that is not marked, whose text says
+//     land, merge, push, approve, go ahead or start (it starts work). A
+//     choice whose options are all marked is judged by the marks alone,
+//     so "Start with the small one" marked as not starting work is relayed.
 //
 // An item nobody waits on is not relayed either. If in doubt it is a gate.
 //
@@ -98,23 +101,53 @@ func relaySubject(it Todo) string {
 	return ""
 }
 
+// chosen is the options an answer chose: the stored choice, else
+// the "ok N" of its text (an answer stored before the choice was).
+func (a *TodoAnswer) chosen() []int {
+	if a == nil {
+		return nil
+	}
+	if len(a.Choice) > 0 {
+		return a.Choice
+	}
+	return okChoice(a.Text)
+}
+
 // chosenOptions is the text of the options an answer picked ("ok 2").
 func chosenOptions(it Todo) string {
-	if it.Answer == nil {
-		return ""
-	}
-	m := okNRE.FindStringSubmatch(it.Answer.Text)
-	if m == nil {
-		return ""
-	}
 	var sb strings.Builder
-	for _, f := range strings.Split(m[1], "+") {
-		n, _ := strconv.Atoi(strings.TrimSpace(f))
+	for _, n := range it.Answer.chosen() {
 		if n >= 1 && n <= len(it.Options) {
 			sb.WriteString(it.Options[n-1].Label + " " + it.Options[n-1].Detail + "\n")
 		}
 	}
 	return sb.String()
+}
+
+// markedGate judges a choice by its options' starts_work marks: gate
+// says it starts work (a marked option does), decided that the marks
+// settled it. A choice with an unmarked option is decided only when a
+// marked one starts work; else its words decide, and unmarked is the text
+// of the unmarked options to match.
+func markedGate(opts []TodoOption, choice []int) (gate, decided bool, unmarked string) {
+	if len(choice) == 0 {
+		return false, false, ""
+	}
+	all := true
+	for _, n := range choice {
+		if n < 1 || n > len(opts) {
+			return false, false, ""
+		}
+		o := opts[n-1]
+		switch {
+		case o.StartsWork == nil:
+			all = false
+			unmarked += o.Label + " " + o.Detail + "\n"
+		case *o.StartsWork:
+			return true, true, ""
+		}
+	}
+	return false, all, unmarked
 }
 
 // contextChoices is the text of the numbered context lines an "ok N"
@@ -149,11 +182,13 @@ func contextChoices(it Todo) string {
 	return sb.String()
 }
 
-// setChoices is the text of the options a set's answers chose: the
-// decisions settled early when early is set, else all of them.
-func setChoices(it Todo, early bool) string {
+// setChoices is the text of the options a set's answers chose, to match
+// for gate words: the decisions settled early when early is set, else all
+// of them. An option marked starts_work sets starts; one marked as not
+// starting work adds no text.
+func setChoices(it Todo, early bool) (text string, starts bool) {
 	if it.Set == nil {
-		return ""
+		return "", false
 	}
 	var sb strings.Builder
 	for _, d := range it.Set.Decisions {
@@ -164,10 +199,16 @@ func setChoices(it Todo, early bool) string {
 		if c.Text != "" {
 			sb.WriteString(c.Text + "\n")
 		} else if c.Option >= 1 && c.Option <= len(d.Options) {
-			sb.WriteString(d.Options[c.Option-1].Label + " " + d.Options[c.Option-1].Detail + "\n")
+			o := d.Options[c.Option-1]
+			switch {
+			case o.StartsWork == nil:
+				sb.WriteString(o.Label + " " + o.Detail + "\n")
+			case *o.StartsWork:
+				starts = true
+			}
 		}
 	}
-	return sb.String()
+	return sb.String(), starts
 }
 
 // relayGate says why an answer is not the hub's to relay; "" means it is.
@@ -206,9 +247,39 @@ func (s *Server) relayGate(it Todo) string {
 	var text string
 	switch {
 	case it.earlyPending():
-		text = setChoices(it, true)
+		var starts bool
+		if text, starts = setChoices(it, true); starts {
+			return "the option chosen starts work"
+		}
 	case it.Set != nil:
-		text = it.Answer.Text + "\n" + setChoices(it, false)
+		// The submitted answer is the set's Markdown, words and all, so a
+		// mark can make it a gate but not take one away.
+		ct, starts := setChoices(it, false)
+		if starts {
+			return "the option chosen starts work"
+		}
+		text = it.Answer.Text + "\n" + ct
+	case len(it.Options) > 0 && len(it.Answer.chosen()) > 0:
+		gate, decided, unmarked := markedGate(it.Options, it.Answer.chosen())
+		if gate {
+			return "the option chosen starts work"
+		}
+		if decided {
+			// The marks say it starts nothing: only words the user typed
+			// beyond the choice count.
+			if okNRE.MatchString(it.Answer.Text) {
+				return ""
+			}
+			text = it.Answer.Text
+			break
+		}
+		if unmarked != chosenOptions(it) {
+			// Some options are marked (as not starting work): only the
+			// unmarked ones' words count.
+			text = it.Answer.Text + "\n" + unmarked
+			break
+		}
+		fallthrough
 	default:
 		chose := chosenOptions(it) + contextChoices(it)
 		text = it.Answer.Text + "\n" + chose
