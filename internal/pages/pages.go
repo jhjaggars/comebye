@@ -164,7 +164,7 @@ type Page struct {
 	// a reader with scope all reads those (server/scopereads.go).
 	Project string `json:"project,omitempty"`
 	// Origin is the git origin of the checkout Project was read from
-	// (server/origin.go), so a reader's check resolves the project under the
+	// (origin.go), so a reader's check resolves the project under the
 	// current labels: a Page from a same-named checkout of another
 	// repository is not the labelled project's. "" when not known (and on
 	// Pages from before origins: then the name alone, as before).
