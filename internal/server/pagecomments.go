@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jhjaggars/comebye/internal/textclip"
 )
 
 // Comments on a published page.
@@ -134,12 +136,12 @@ func cleanComments(in []pageComment) ([]pageComment, error) {
 		if len([]rune(c.Quote)) > commentMaxQuote || len([]rune(c.Before)) > commentMaxAround || len([]rune(c.After)) > commentMaxAround || len([]rune(c.Note)) > commentMaxNote {
 			return nil, fmt.Errorf("%w: a quote is up to %d characters, its context %d, a note %d", errBadComments, commentMaxQuote, commentMaxAround, commentMaxNote)
 		}
-		q := oneLine(c.Quote, commentMaxQuote)
-		n := block(c.Note, commentMaxNote)
+		q := textclip.OneLine(c.Quote, commentMaxQuote)
+		n := textclip.Block(c.Note, commentMaxNote)
 		if q == "" || n == "" {
 			return nil, fmt.Errorf("%w: each comment needs the quoted text and a note", errBadComments)
 		}
-		out = append(out, pageComment{Quote: q, Before: oneLine(c.Before, commentMaxAround), After: oneLine(c.After, commentMaxAround), Note: n})
+		out = append(out, pageComment{Quote: q, Before: textclip.OneLine(c.Before, commentMaxAround), After: textclip.OneLine(c.After, commentMaxAround), Note: n})
 	}
 	return out, nil
 }

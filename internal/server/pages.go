@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/textclip"
 	"github.com/jhjaggars/comebye/internal/vocab"
 )
 
@@ -191,8 +192,6 @@ type pageWho struct {
 	tagged bool
 	user   bool
 	coord  bool
-	// rs is what the caller may read under scope (nil: everything).
-	rs *readScope
 	// planPages are the Pages of the plans this caller is the running
 	// shepherd of: it may add versions to them (#151), not delete them.
 	planPages map[string]bool
@@ -609,7 +608,7 @@ func deriveTitle(kind string, body []byte) string {
 			}
 		}
 	}
-	if t = oneLine(t, pageMaxTitle); t == "" {
+	if t = textclip.OneLine(t, pageMaxTitle); t == "" {
 		return "Untitled"
 	}
 	return t

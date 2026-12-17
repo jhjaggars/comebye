@@ -100,18 +100,25 @@ func (s *Server) pagesOff(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
+// pageReader is the caller of a page route: who it is for the page rules
+// (pageWho), and what it may read under scope (rs, nil: everything).
+type pageReader struct {
+	pageWho
+	rs *readScope
+}
+
 // pageCaller describes the authenticated caller for the page rules.
-func (s *Server) pageCaller(r *http.Request) pageWho {
+func (s *Server) pageCaller(r *http.Request) pageReader {
 	c := callerOf(r)
 	if !c.agent() {
-		return pageWho{user: true, by: requester(r, "")}
+		return pageReader{pageWho: pageWho{user: true, by: requester(r, "")}}
 	}
 	host := c.host
 	if host == "" {
 		host = s.fleet.LocalName()
 	}
-	return pageWho{by: s.by(r, ""), agent: c.agentRef(), host: host, tagged: c.tagged, coord: !c.tagged && s.callerIsCoordinator(c), rs: s.readScopeOf(r),
-		planPages: s.shepherdPages(c)}
+	return pageReader{pageWho: pageWho{by: s.by(r, ""), agent: c.agentRef(), host: host, tagged: c.tagged, coord: !c.tagged && s.callerIsCoordinator(c),
+		planPages: s.shepherdPages(c)}, rs: s.readScopeOf(r)}
 }
 
 func pageErr(w http.ResponseWriter, err error) {
@@ -306,7 +313,7 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	who := s.pageCaller(r)
-	p, prev, created, err := s.pages.publishPrev(in, who)
+	p, prev, created, err := s.pages.publishPrev(in, who.pageWho)
 	if err != nil {
 		if errors.Is(err, errPageConflict) {
 			writeJSONStatus(w, http.StatusConflict, map[string]any{"code": "version_conflict", "message": "the page changed since that version: read it again", "page": p})
@@ -349,7 +356,7 @@ func (s *Server) pageOf(id string) (Page, bool) {
 // sees: the user and ordinary agents see every page's metadata; a tagged
 // node only its own host's; and under scope, an agent only the Pages of
 // projects it reads (scopereads.go).
-func (w pageWho) sees(p Page) bool { return (!w.tagged || sameHost(p.Host, w.host)) && w.rs.page(p) }
+func (w pageReader) sees(p Page) bool { return (!w.tagged || sameHost(p.Host, w.host)) && w.rs.page(p) }
 
 // handlePageList: GET /api/pages[?mine=1][&handoff=ID].
 func (s *Server) handlePageList(w http.ResponseWriter, r *http.Request) {
@@ -465,7 +472,7 @@ func (s *Server) handlePageDelete(w http.ResponseWriter, r *http.Request) {
 		pageErr(w, errPageNotFound)
 		return
 	}
-	if err := s.pages.remove(id, who); err != nil {
+	if err := s.pages.remove(id, who.pageWho); err != nil {
 		pageErr(w, err)
 		return
 	}
@@ -948,7 +955,7 @@ func (s *Server) handlePageEdit(w http.ResponseWriter, r *http.Request) {
 	if asChat {
 		in.Via = viaChat
 	}
-	np, _, err := s.pages.publish(in, who)
+	np, _, err := s.pages.publish(in, who.pageWho)
 	if err != nil {
 		if errors.Is(err, errPageConflict) {
 			writeJSONStatus(w, http.StatusConflict, map[string]any{"code": "version_conflict", "message": "the page changed since that version: read it again", "page": np})
@@ -1039,7 +1046,7 @@ func (s *Server) handlePageRestore(w http.ResponseWriter, r *http.Request) {
 		pageErr(w, err)
 		return
 	}
-	np, _, err := s.pages.publish(pageIn{ID: p.ID, Kind: v.Kind, Body: body, Via: viaRestore, From: b.N}, s.pageCaller(r))
+	np, _, err := s.pages.publish(pageIn{ID: p.ID, Kind: v.Kind, Body: body, Via: viaRestore, From: b.N}, s.pageCaller(r).pageWho)
 	if err != nil {
 		pageErr(w, err)
 		return
@@ -1201,7 +1208,7 @@ func (s *Server) handlePageThumbsPut(w http.ResponseWriter, r *http.Request) {
 		pageErr(w, errPageNotFound)
 		return
 	}
-	if err := s.pages.putThumbs(id, b.Version, imgs, who); err != nil {
+	if err := s.pages.putThumbs(id, b.Version, imgs, who.pageWho); err != nil {
 		pageErr(w, err)
 		return
 	}
