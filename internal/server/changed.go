@@ -71,14 +71,14 @@ func (s *Server) wireChanged() {
 		s.usage.store.OnSave(func() { s.Changed(state.ChangedUsage) })
 	}
 	job := func(id string) { s.Changed(state.ChangedJobPrefix + id) }
-	if s.pjobs != nil {
-		s.pjobs.onSave = job
+	if s.ph.pjobs != nil {
+		s.ph.pjobs.onSave = job
 	}
-	if s.hjobs != nil {
-		s.hjobs.onSave = job
+	if s.ph.hjobs != nil {
+		s.ph.hjobs.onSave = job
 	}
-	if s.phosts != nil {
-		s.phosts.OnSave(func() { job(provHostsJobID) }) // the hosts this provisioner built: the Peers screen's Hosts card
+	if s.ph.phosts != nil {
+		s.ph.phosts.OnSave(func() { job(provHostsJobID) }) // the hosts this provisioner built: the Peers screen's Hosts card
 	}
 	if s.wake != nil {
 		s.wake.onSave = func() { job(wakeJobID) } // the host starts the app follows
@@ -116,25 +116,25 @@ func (s *Server) peerChanged(host, kind string) {
 	if !ok {
 		return
 	}
-	if pid == provHostsJobID && s.prov != nil {
-		s.prov.mu.Lock()
-		if c := s.prov.hosts[host]; c != nil {
+	if pid == provHostsJobID && s.ph.prov != nil {
+		s.ph.prov.mu.Lock()
+		if c := s.ph.prov.hosts[host]; c != nil {
 			c.At, c.Forced = time.Time{}, time.Time{} // the next read asks the provisioner
 		}
-		s.prov.mu.Unlock()
+		s.ph.prov.mu.Unlock()
 		return
 	}
-	if s.hjobs == nil {
+	if s.ph.hjobs == nil {
 		return
 	}
 	var ids []string
-	s.hjobs.mu.Lock()
-	for _, j := range s.hjobs.jobs {
+	s.ph.hjobs.mu.Lock()
+	for _, j := range s.ph.hjobs.jobs {
 		if j.Via == host && j.PeerID == pid {
 			ids = append(ids, j.ID)
 		}
 	}
-	s.hjobs.mu.Unlock()
+	s.ph.hjobs.mu.Unlock()
 	for _, id := range ids {
 		s.refreshFromPeer(id)
 	}
@@ -144,7 +144,7 @@ func (s *Server) peerChanged(host, kind string) {
 // the provisioner said it changed again meanwhile, so the last change of a
 // burst is never lost to the read gap.
 func (s *Server) refreshFromPeer(id string) {
-	h := s.hjobs
+	h := s.ph.hjobs
 	h.mu.Lock()
 	if h.refreshing == nil {
 		h.refreshing = map[string]bool{}
@@ -170,7 +170,7 @@ func (s *Server) refreshFromPeer(id string) {
 			h.mu.Unlock()
 			if j != nil {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-				s.refreshJob(ctx, j)
+				s.ph.refreshJob(ctx, j)
 				cancel()
 				s.Changed(state.ChangedJobPrefix + id) // also when only "not answering" changed, which is not written
 			}

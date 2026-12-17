@@ -50,11 +50,11 @@ const (
 // config at a time. A config whose cloud cannot be asked (the login expired)
 // leaves its own hosts as they were and says why, for that config only; the
 // others are read all the same. It returns the configs that were read.
-func (s *Server) observeHosts(ctx context.Context) map[string]bool {
+func (s *provService) observeHosts(ctx context.Context) map[string]bool {
 	if s.phosts == nil {
 		return nil
 	}
-	tools := s.cfg.Provision.Tools()
+	tools := s.cfg().Provision.Tools()
 	ok := map[string]bool{}
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -74,7 +74,7 @@ func (s *Server) observeHosts(ctx context.Context) map[string]bool {
 }
 
 // observeTool reads one config's cloud into the book.
-func (s *Server) observeTool(ctx context.Context, t *provision.Tool, first bool) bool {
+func (s *provService) observeTool(ctx context.Context, t *provision.Tool, first bool) bool {
 	cctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	ws, err := t.Status(cctx)
@@ -100,8 +100,8 @@ func (s *Server) observeTool(ctx context.Context, t *provision.Tool, first bool)
 // phostStale is the per-config failures as one line. With one config it is the
 // bare reason (as it always was); with several each is named by its config.
 // The caller holds phostMu.
-func (s *Server) phostStale() string {
-	tools := s.cfg.Provision.Tools()
+func (s *provService) phostStale() string {
+	tools := s.cfg().Provision.Tools()
 	var parts []string
 	for _, t := range tools {
 		if e := s.phostErrs[t.Name]; e != "" {
@@ -121,7 +121,7 @@ type peerHostsAnswer struct {
 }
 
 // handlePeerHosts: GET /api/provisioner/hosts.
-func (s *Server) handlePeerHosts(w http.ResponseWriter, r *http.Request) {
+func (s *provService) handlePeerHosts(w http.ResponseWriter, r *http.Request) {
 	if !s.peerProvGuard(w, r) {
 		return
 	}
@@ -144,12 +144,12 @@ func (s *Server) handlePeerHosts(w http.ResponseWriter, r *http.Request) {
 // toolOfHost is the worker config that owns a host: the one that made it or
 // reported it. os.ErrNotExist when the book does not know the host; a host
 // whose config is no longer set here is an error too, never another config.
-func (s *Server) toolOfHost(name string) (*provision.Tool, error) {
+func (s *provService) toolOfHost(name string) (*provision.Tool, error) {
 	h, ok := s.phosts.Get(name)
 	if !ok {
 		return nil, os.ErrNotExist
 	}
-	if t := s.cfg.Provision.toolNamed(h.Owner); t != nil {
+	if t := s.cfg().Provision.toolNamed(h.Owner); t != nil {
 		return t, nil
 	}
 	return nil, provision.ErrNoTool
@@ -162,7 +162,7 @@ type peerDestroyReq struct {
 }
 
 // handlePeerHostDestroy: POST /api/provisioner/host/destroy.
-func (s *Server) handlePeerHostDestroy(w http.ResponseWriter, r *http.Request) {
+func (s *provService) handlePeerHostDestroy(w http.ResponseWriter, r *http.Request) {
 	if !s.peerProvGuard(w, r) {
 		return
 	}
@@ -204,7 +204,7 @@ type peerHoldReq struct {
 // handlePeerHostHold: POST /api/provisioner/host/hold. The hub holds a host's
 // destroy-after-stopped timer back (archive.go): an archived worktree there has
 // commits on no remote. Hours 0 lifts the hold.
-func (s *Server) handlePeerHostHold(w http.ResponseWriter, r *http.Request) {
+func (s *provService) handlePeerHostHold(w http.ResponseWriter, r *http.Request) {
 	if !s.peerProvGuard(w, r) {
 		return
 	}
@@ -241,14 +241,14 @@ func sessionsWord(lose bool) string {
 // it asks the cloud how its hosts are doing (so the ledger of what they cost
 // keeps up) and does what the safety timers say is due. On a hub it reads what
 // the provisioners recorded and raises to-dos (provwatch.go).
-func (s *Server) RunProvision(ctx context.Context) {
+func (s *provService) RunProvision(ctx context.Context) {
 	gap := s.provObserveGap
 	if gap <= 0 {
 		gap = provObserveGap
 	}
 	t := time.NewTicker(gap)
 	defer t.Stop()
-	s.wakeResume() // a hub restarted mid-wake follows its start job again
+	s.hub.WakeResume() // a hub restarted mid-wake follows its start job again
 	for {
 		select {
 		case <-ctx.Done():
@@ -277,12 +277,12 @@ type provHostsCache struct {
 // provisionerPeers lists the reachable peers that are provisioners. Each is
 // probed at most once per provTTL (a peer that is not one is remembered too),
 // and a peer that is down is not probed at all.
-func (s *Server) provisionerPeers() []string {
-	if s.fleet == nil {
+func (s *provService) provisionerPeers() []string {
+	if s.fleet() == nil {
 		return nil
 	}
 	var up []string
-	for _, h := range s.fleet.Hosts() {
+	for _, h := range s.fleet().Hosts() {
 		if !h.Local && h.Status == fleet.StatusOK && fleet.ValidName(h.Name) {
 			up = append(up, h.Name)
 		}
@@ -308,9 +308,9 @@ func (s *Server) provisionerPeers() []string {
 	return out
 }
 
-func (s *Server) hostsNodes() []string {
+func (s *provService) hostsNodes() []string {
 	set := map[string]bool{}
-	if d := s.cfg.Provision.Host; d != "" {
+	if d := s.cfg().Provision.Host; d != "" {
 		set[d] = true
 	}
 	s.hjobs.mu.Lock()
@@ -334,7 +334,7 @@ func (s *Server) hostsNodes() []string {
 	}
 	var out []string
 	for n := range set {
-		if fleet.ValidName(n) && s.fleet.HasPeer(n) {
+		if fleet.ValidName(n) && s.fleet().HasPeer(n) {
 			out = append(out, n)
 		}
 	}
@@ -343,7 +343,7 @@ func (s *Server) hostsNodes() []string {
 }
 
 // askHosts refreshes one node's hosts if its copy is old (or force).
-func (s *Server) askHosts(ctx context.Context, node string, force bool) {
+func (s *provService) askHosts(ctx context.Context, node string, force bool) {
 	now := s.prov.now()
 	s.prov.mu.Lock()
 	c := s.prov.hosts[node]
@@ -375,7 +375,7 @@ func (s *Server) askHosts(ctx context.Context, node string, force bool) {
 	if force {
 		q.Set("refresh", "1")
 	}
-	code, body, err := s.fleet.CallHost(ctx, node, "provision-hosts", q, nil)
+	code, body, err := s.fleet().CallHost(ctx, node, "provision-hosts", q, nil)
 	s.prov.mu.Lock()
 	defer s.prov.mu.Unlock()
 	switch {
@@ -416,7 +416,7 @@ type hostsNodeView struct {
 
 // hostsAnswer is what the app reads: every node's hosts, newest first, and the
 // totals across them.
-func (s *Server) hostsAnswer(r *http.Request) map[string]any {
+func (s *provService) hostsAnswer(r *http.Request) map[string]any {
 	now := s.prov.now()
 	var hosts []hubHostView
 	var nodes []hostsNodeView
@@ -446,12 +446,12 @@ func (s *Server) hostsAnswer(r *http.Request) map[string]any {
 	if hosts == nil {
 		hosts = []hubHostView{}
 	}
-	return map[string]any{"hosts": hosts, "nodes": nodes, "total": tot, "wakes": s.wake.views(), "csrf": s.csrfToken(r)}
+	return map[string]any{"hosts": hosts, "nodes": nodes, "total": tot, "wakes": s.hub.WakeViews(), "csrf": s.hub.CSRFToken(r)}
 }
 
 // handleProvisionHosts: GET /api/provision/hosts.
-func (s *Server) handleProvisionHosts(w http.ResponseWriter, r *http.Request) {
-	if !s.relGuard(w, r, false) {
+func (s *provService) handleProvisionHosts(w http.ResponseWriter, r *http.Request) {
+	if !s.hub.Guard(w, r, false) {
 		return
 	}
 	force := r.URL.Query().Get("refresh") == "1"
@@ -478,8 +478,8 @@ type destroyBody struct {
 // name typed in the confirm box must be the host's name; the node that built
 // the host does the work, saves the worker's sessions first and refuses if it
 // cannot (unless the user chose to lose them).
-func (s *Server) handleProvisionHostDestroy(w http.ResponseWriter, r *http.Request) {
-	if !s.relGuard(w, r, true) {
+func (s *provService) handleProvisionHostDestroy(w http.ResponseWriter, r *http.Request) {
+	if !s.hub.Guard(w, r, true) {
 		return
 	}
 	name := r.PathValue("name")
@@ -552,7 +552,7 @@ func (s *Server) handleProvisionHostDestroy(w http.ResponseWriter, r *http.Reque
 	var idb [8]byte
 	rand.Read(idb[:])
 	j := &hubJob{ID: "hj_" + hex.EncodeToString(idb[:]), Key: "d" + hex.EncodeToString(idb[:]), Via: owner, PeerID: pv.ID, Spec: pv.Spec, Region: pv.Spec.Zone, Op: opDestroy,
-		Created: s.hjobs.now(), By: s.by(r, "")}
+		Created: s.hjobs.now(), By: s.hub.By(r, "")}
 	applyPeerJob(j, pv)
 	s.hjobs.mu.Lock()
 	s.hjobs.jobs[j.ID] = j

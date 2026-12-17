@@ -381,7 +381,7 @@ func TestHubListsTheProvisioners(t *testing.T) {
 		t.Errorf("preflight asked %d and %d times, want 1 each", prov.asked("preflight"), other.asked("preflight"))
 	}
 	now := time.Now().Add(6 * time.Minute)
-	s.prov.now = func() time.Time { return now }
+	s.ph.prov.now = func() time.Time { return now }
 	getJSON(t, s, "/api/provision/nodes", userHdr, &n)
 	if prov.asked("preflight") != 2 {
 		t.Errorf("not asked again after the cache expired: %d", prov.asked("preflight"))
@@ -557,7 +557,7 @@ func TestHubServesAStaleCatalogWhenTheNodeFailsAndSaysWhy(t *testing.T) {
 	}
 	wk.set(t, "catalog.fail", `{"v":1,"error":{"class":"creds_expired","msg":"login expired"}}`)
 	now := time.Now().Add(7 * time.Minute)
-	s.prov.now = func() time.Time { return now }
+	s.ph.prov.now = func() time.Time { return now }
 	var st catResp
 	if code := getJSON(t, s, "/api/provision/catalog?kind=aws&region=us-east-1", userHdr, &st); code != 200 {
 		t.Fatalf("a stale answer should still be served: %d", code)
@@ -590,7 +590,7 @@ func TestHubDistrustsAProvisionersAnswer(t *testing.T) {
 	}
 	// garbage is refused, not passed on
 	wk.set(t, "catalog.json", `<html>oops</html>`)
-	s.prov.now = func() time.Time { return time.Now().Add(9 * time.Minute) }
+	s.ph.prov.now = func() time.Time { return time.Now().Add(9 * time.Minute) }
 	if rec := do(s, "GET", "/api/provision/catalog?kind=aws&region=us-east-1", userHdr, ""); strings.Contains(rec.Body.String(), "oops") {
 		t.Errorf("garbage relayed: %s", rec.Body)
 	}

@@ -74,7 +74,7 @@ func TestHubPlanRelaysThePlanAndCost(t *testing.T) {
 		t.Errorf("asked %v", prov.paths)
 	}
 	// nothing was started: a plan changes nothing
-	if len(s.hjobs.jobs) != 0 {
+	if len(s.ph.hjobs.jobs) != 0 {
 		t.Error("a plan created a job")
 	}
 }
@@ -260,11 +260,11 @@ func TestHubKeepsJobsAcrossARestartAndShowsAnOfflineNode(t *testing.T) {
 		t.Fatalf("after a hub restart: %+v", j)
 	}
 	// a job that is open while the node is unreachable keeps what it has
-	j := s.hjobs.jobs[v.ID]
-	s.hjobs.mu.Lock()
+	j := s.ph.hjobs.jobs[v.ID]
+	s.ph.hjobs.mu.Lock()
 	j.State = jobRunning
 	j.polled = time.Time{}
-	s.hjobs.mu.Unlock()
+	s.ph.hjobs.mu.Unlock()
 	prov.setHook(func(w http.ResponseWriter, r *http.Request) bool { // the node drops the connection
 		if strings.HasPrefix(r.URL.Path, "/api/provisioner/job") {
 			c, _, _ := w.(http.Hijacker).Hijack()
@@ -289,7 +289,7 @@ func TestHubGuardsForARealCreate(t *testing.T) {
 	s, prov, wk, hdr := hubSetup(t)
 	prov.peer.cfg.Provision.Tool.Real = true
 	prov.peer.cfg.Provision.Tool.MaxHosts = 1
-	s.probeNode(t.Context(), "prov", true) // the hub learns the node is not in dry-run mode
+	s.ph.probeNode(t.Context(), "prov", true) // the hub learns the node is not in dry-run mode
 	body := func(name, extra string) string {
 		return `{"spec":` + strings.Replace(okSpec, "demo1", name, 1) + `,` + extra + `}`
 	}

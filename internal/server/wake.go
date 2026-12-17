@@ -282,9 +282,9 @@ func (s *Server) peerStatus(name string) string {
 // provisioners drive, such as a workstation's worker config and the
 // in-cluster provisioner), pickOwner chooses; ambiguous only when it cannot.
 func (s *Server) ownerOf(ctx context.Context, name, via string) (owner string, hv *provision.HostView, ambiguous bool) {
-	for _, n := range s.hostsNodes() {
+	for _, n := range s.ph.hostsNodes() {
 		if via == "" || via == n {
-			s.askHosts(ctx, n, true)
+			s.ph.askHosts(ctx, n, true)
 		}
 	}
 	return s.pickOwner(s.ownersOf(name, via))
@@ -299,9 +299,9 @@ type hostOwner struct {
 // ownersOf lists the nodes whose cached books list the host (not destroyed),
 // sorted by node name. via, when set, keeps only that node.
 func (s *Server) ownersOf(name, via string) []hostOwner {
-	s.prov.mu.Lock()
+	s.ph.prov.mu.Lock()
 	var out []hostOwner
-	for n, c := range s.prov.hosts {
+	for n, c := range s.ph.prov.hosts {
 		if c.View == nil || (via != "" && via != n) {
 			continue
 		}
@@ -312,7 +312,7 @@ func (s *Server) ownersOf(name, via string) []hostOwner {
 			}
 		}
 	}
-	s.prov.mu.Unlock()
+	s.ph.prov.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].node < out[j].node })
 	return out
 }
@@ -342,7 +342,7 @@ func (s *Server) pickOwner(cands []hostOwner) (owner string, hv *provision.HostV
 	}
 	var ded []hostOwner
 	for _, c := range up {
-		if n := s.cachedNode(c.node); n != nil && n.Preflight != nil && n.Preflight.HubOnly {
+		if n := s.ph.cachedNode(c.node); n != nil && n.Preflight != nil && n.Preflight.HubOnly {
 			ded = append(ded, c)
 		}
 	}
@@ -471,17 +471,17 @@ func (s *Server) wakeRun(host, via string, confirmCap bool, by string, resumed b
 	// follow the job
 	deadline := time.Now().Add(wakeJobWait)
 	for {
-		s.hjobs.mu.Lock()
-		j := s.hjobs.jobs[jobID]
-		s.hjobs.mu.Unlock()
+		s.ph.hjobs.mu.Lock()
+		j := s.ph.hjobs.jobs[jobID]
+		s.ph.hjobs.mu.Unlock()
 		if j == nil {
 			b.fail(host, "the hub lost track of the start job")
 			return
 		}
-		s.refreshJob(ctx, j)
-		s.hjobs.mu.Lock()
+		s.ph.refreshJob(ctx, j)
+		s.ph.hjobs.mu.Lock()
 		st, msg, line, offline := j.State, j.Msg, lastLine(j.Items), j.offline
-		s.hjobs.mu.Unlock()
+		s.ph.hjobs.mu.Unlock()
 		if line != "" {
 			b.update(host, func(e *wakeEntry) { e.Step = line })
 		} else if offline != "" {
@@ -521,11 +521,11 @@ func (s *Server) wakeRun(host, via string, confirmCap bool, by string, resumed b
 	}
 	b.succeed(host)
 	s.afterWake(host)
-	s.prov.mu.Lock()
-	if c := s.prov.hosts[via]; c != nil {
+	s.ph.prov.mu.Lock()
+	if c := s.ph.prov.hosts[via]; c != nil {
 		c.At = time.Time{} // look again at once: it is running now
 	}
-	s.prov.mu.Unlock()
+	s.ph.prov.mu.Unlock()
 	s.auditBy(ledger.AuditEvent{Action: "provision.start_done", By: by, OK: true, Host: via, Detail: host + " is up"})
 }
 
@@ -544,7 +544,7 @@ func (s *Server) wakeAsk(ctx context.Context, host, via string, confirmCap bool,
 	b := s.wake
 	until := time.Now().Add(b.busyWait)
 	for {
-		code, body, err := s.callBody(ctx, via, "provision-host-start", map[string]any{"name": host, "confirm_cap": confirmCap, "why": "from the app: " + by})
+		code, body, err := s.ph.callBody(ctx, via, "provision-host-start", map[string]any{"name": host, "confirm_cap": confirmCap, "why": "from the app: " + by})
 		switch {
 		case err != nil:
 			return "", errors.New(oneLine(provision.Text(via+" did not answer: "+err.Error(), 160), 160))
@@ -555,12 +555,12 @@ func (s *Server) wakeAsk(ctx context.Context, host, via string, confirmCap bool,
 			}
 			var idb [8]byte
 			rand.Read(idb[:])
-			j := &hubJob{ID: "hj_" + hex.EncodeToString(idb[:]), Key: "s" + hex.EncodeToString(idb[:]), Via: via, PeerID: pv.ID, Spec: pv.Spec, Region: pv.Spec.Zone, Op: opStart, Created: s.hjobs.now(), By: by}
+			j := &hubJob{ID: "hj_" + hex.EncodeToString(idb[:]), Key: "s" + hex.EncodeToString(idb[:]), Via: via, PeerID: pv.ID, Spec: pv.Spec, Region: pv.Spec.Zone, Op: opStart, Created: s.ph.hjobs.now(), By: by}
 			applyPeerJob(j, pv)
-			s.hjobs.mu.Lock()
-			s.hjobs.jobs[j.ID] = j
-			s.hjobs.saveLocked()
-			s.hjobs.mu.Unlock()
+			s.ph.hjobs.mu.Lock()
+			s.ph.hjobs.jobs[j.ID] = j
+			s.ph.hjobs.saveLocked()
+			s.ph.hjobs.mu.Unlock()
 			b.update(host, func(e *wakeEntry) { e.Job, e.Step = j.ID, "starting "+host })
 			return j.ID, nil
 		case code == http.StatusConflict && strings.Contains(string(body), `"busy"`):
@@ -621,8 +621,8 @@ func (s *Server) markWakeable(ctx context.Context, hosts []rollout.RelHost) {
 	for _, h := range hosts {
 		if !h.Local && h.Status != "ok" {
 			// something is down: make sure the provisioners' books are not empty (a cached look is used when it is fresh)
-			for _, n := range s.hostsNodes() {
-				s.askHosts(ctx, n, false)
+			for _, n := range s.ph.hostsNodes() {
+				s.ph.askHosts(ctx, n, false)
 			}
 			break
 		}

@@ -171,7 +171,7 @@ type provPlanBody struct {
 	Ack    bool            `json:"ack"`
 }
 
-func (s *Server) decodeProvBody(w http.ResponseWriter, r *http.Request, needKey bool) (provPlanBody, provision.Spec, bool) {
+func (s *provService) decodeProvBody(w http.ResponseWriter, r *http.Request, needKey bool) (provPlanBody, provision.Spec, bool) {
 	var b provPlanBody
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
 	dec.DisallowUnknownFields()
@@ -180,10 +180,10 @@ func (s *Server) decodeProvBody(w http.ResponseWriter, r *http.Request, needKey 
 		return b, provision.Spec{}, false
 	}
 	if b.Via == "" {
-		b.Via = s.cfg.Provision.Host
+		b.Via = s.cfg().Provision.Host
 	}
 	switch {
-	case b.Via == "" || !fleet.ValidName(b.Via) || !s.fleet.HasPeer(b.Via):
+	case b.Via == "" || !fleet.ValidName(b.Via) || !s.fleet().HasPeer(b.Via):
 		relErr(w, http.StatusNotFound, "unknown_node", "no such provisioner")
 		return b, provision.Spec{}, false
 	case b.Region != "" && !provRegionRE.MatchString(b.Region):
@@ -231,9 +231,9 @@ func relayPeerError(w http.ResponseWriter, code int, body []byte) {
 	writeJSONStatus(w, status, out)
 }
 
-func (s *Server) callBody(ctx context.Context, via, op string, v any) (int, []byte, error) {
+func (s *provService) callBody(ctx context.Context, via, op string, v any) (int, []byte, error) {
 	b, _ := json.Marshal(v)
-	return s.fleet.CallHost(ctx, via, op, nil, b)
+	return s.fleet().CallHost(ctx, via, op, nil, b)
 }
 
 // credsOK reports whether the node holds what a real create of this kind needs:
@@ -291,8 +291,8 @@ type planAnswer struct {
 }
 
 // handleProvisionPlan: POST /api/provision/plan.
-func (s *Server) handleProvisionPlan(w http.ResponseWriter, r *http.Request) {
-	if !s.relGuard(w, r, true) {
+func (s *provService) handleProvisionPlan(w http.ResponseWriter, r *http.Request) {
+	if !s.hub.Guard(w, r, true) {
 		return
 	}
 	b, spec, ok := s.decodeProvBody(w, r, false)
@@ -335,7 +335,7 @@ func (s *Server) handleProvisionPlan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{
 		"ok": a.OK, "dry_run": a.DryRun, "via": b.Via, "region": b.Region, "plan": a.Plan, "cost": a.Cost, "spot_now": a.Plan.SpotNow, "warnings": a.Warnings,
 		"refused": a.Refused, "refused_code": a.RefusedCode, "spec": spec,
-		"ready": ready || a.DryRun, "missing": missing, "csrf": s.csrfToken(r),
+		"ready": ready || a.DryRun, "missing": missing, "csrf": s.hub.CSRFToken(r),
 	})
 }
 
@@ -386,10 +386,10 @@ type jobAlternatives struct {
 	OnDemand bool     `json:"on_demand,omitempty"`
 }
 
-func (s *Server) hubView(j *hubJob, after int, r *http.Request) hubJobView {
+func (s *provService) hubView(j *hubJob, after int, r *http.Request) hubJobView {
 	v := hubJobView{ID: j.ID, Via: j.Via, Name: j.Spec.Name, Op: j.Op, State: j.State, Dry: j.Dry, Attempt: j.Attempt, Class: j.Class, Zone: j.Zone, Msg: j.Msg,
 		Spec: j.Spec, Items: []provision.Item{}, Next: j.Next, Stages: provision.StagesFor(j.Spec.Kind), Offline: j.offline,
-		Created: j.Created.UTC().Format(time.RFC3339), Superseded: j.Superseded, CSRFRefresh: s.csrfToken(r)}
+		Created: j.Created.UTC().Format(time.RFC3339), Superseded: j.Superseded, CSRFRefresh: s.hub.CSRFToken(r)}
 	for _, it := range j.Items {
 		if it.Kind == "price" {
 			if it.Attempt == j.Attempt && spotPriced(j.Spec) {
@@ -428,8 +428,8 @@ func (s *Server) hubView(j *hubJob, after int, r *http.Request) hubJobView {
 }
 
 // handleProvisionCreate: POST /api/provision.
-func (s *Server) handleProvisionCreate(w http.ResponseWriter, r *http.Request) {
-	if !s.relGuard(w, r, true) {
+func (s *provService) handleProvisionCreate(w http.ResponseWriter, r *http.Request) {
+	if !s.hub.Guard(w, r, true) {
 		return
 	}
 	b, spec, ok := s.decodeProvBody(w, r, true)
@@ -463,7 +463,7 @@ func (s *Server) handleProvisionCreate(w http.ResponseWriter, r *http.Request) {
 
 // submitJob re-checks the node, asks it to start the job and records it. It
 // has written the error response when ok is false.
-func (s *Server) submitJob(w http.ResponseWriter, r *http.Request, via, region, key string, spec provision.Spec) (*hubJob, int, bool) {
+func (s *provService) submitJob(w http.ResponseWriter, r *http.Request, via, region, key string, spec provision.Spec) (*hubJob, int, bool) {
 	n := s.probeNode(r.Context(), via, true)
 	if !n.Role || n.Preflight == nil {
 		relErr(w, http.StatusConflict, "node_unavailable", via+" is not answering as a provisioner: "+oneLine(provision.Text(n.Err, 120), 120))
@@ -491,7 +491,7 @@ func (s *Server) submitJob(w http.ResponseWriter, r *http.Request, via, region, 
 	}
 	var idb [8]byte
 	rand.Read(idb[:])
-	j := &hubJob{ID: "hj_" + hex.EncodeToString(idb[:]), Key: key, Via: via, PeerID: pv.ID, Spec: spec, Region: region, Dry: pv.Dry, Created: s.hjobs.now(), By: s.by(r, "")}
+	j := &hubJob{ID: "hj_" + hex.EncodeToString(idb[:]), Key: key, Via: via, PeerID: pv.ID, Spec: spec, Region: region, Dry: pv.Dry, Created: s.hjobs.now(), By: s.hub.By(r, "")}
 	applyPeerJob(j, pv)
 	s.hjobs.mu.Lock()
 	s.hjobs.jobs[j.ID] = j
@@ -558,7 +558,7 @@ func applyPeerJob(j *hubJob, v *pjobView) {
 }
 
 // refreshJob asks the node for what is new while the job is open.
-func (s *Server) refreshJob(ctx context.Context, j *hubJob) {
+func (s *provService) refreshJob(ctx context.Context, j *hubJob) {
 	s.hjobs.mu.Lock()
 	if !open(j.State) || s.hjobs.now().Sub(j.polled) < hjPollGap {
 		s.hjobs.mu.Unlock()
@@ -567,7 +567,7 @@ func (s *Server) refreshJob(ctx context.Context, j *hubJob) {
 	j.polled = s.hjobs.now()
 	after, via, pid := j.Next, j.Via, j.PeerID
 	s.hjobs.mu.Unlock()
-	code, body, err := s.fleet.CallHost(ctx, via, "provision-job", map[string][]string{"id": {pid}, "after": {strconv.Itoa(after)}}, nil)
+	code, body, err := s.fleet().CallHost(ctx, via, "provision-job", map[string][]string{"id": {pid}, "after": {strconv.Itoa(after)}}, nil)
 	s.hjobs.mu.Lock()
 	defer s.hjobs.mu.Unlock()
 	switch {
@@ -595,7 +595,7 @@ func (s *Server) refreshJob(ctx context.Context, j *hubJob) {
 	}
 }
 
-func (s *Server) jobFromPath(w http.ResponseWriter, r *http.Request) (*hubJob, bool) {
+func (s *provService) jobFromPath(w http.ResponseWriter, r *http.Request) (*hubJob, bool) {
 	id := r.PathValue("id")
 	s.hjobs.mu.Lock()
 	j := s.hjobs.jobs[id]
@@ -608,8 +608,8 @@ func (s *Server) jobFromPath(w http.ResponseWriter, r *http.Request) (*hubJob, b
 }
 
 // handleProvisionJob: GET /api/provision/jobs/{id}?after=N.
-func (s *Server) handleProvisionJob(w http.ResponseWriter, r *http.Request) {
-	if !s.relGuard(w, r, false) {
+func (s *provService) handleProvisionJob(w http.ResponseWriter, r *http.Request) {
+	if !s.hub.Guard(w, r, false) {
 		return
 	}
 	j, ok := s.jobFromPath(w, r)
@@ -624,8 +624,8 @@ func (s *Server) handleProvisionJob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, v)
 }
 
-func (s *Server) jobAct(w http.ResponseWriter, r *http.Request, act string) {
-	if !s.relGuard(w, r, true) {
+func (s *provService) jobAct(w http.ResponseWriter, r *http.Request, act string) {
+	if !s.hub.Guard(w, r, true) {
 		return
 	}
 	j, ok := s.jobFromPath(w, r)
@@ -663,17 +663,17 @@ func (s *Server) jobAct(w http.ResponseWriter, r *http.Request, act string) {
 	writeJSON(w, v)
 }
 
-func (s *Server) handleProvisionJobRetry(w http.ResponseWriter, r *http.Request) {
+func (s *provService) handleProvisionJobRetry(w http.ResponseWriter, r *http.Request) {
 	s.jobAct(w, r, "retry")
 }
-func (s *Server) handleProvisionJobCleanup(w http.ResponseWriter, r *http.Request) {
+func (s *provService) handleProvisionJobCleanup(w http.ResponseWriter, r *http.Request) {
 	s.jobAct(w, r, "cleanup")
 }
 
 // handleProvisionJobChange: POST /api/provision/jobs/{id}/change {zone|type|spot}
 // starts a new job from a failed one with exactly one of those changed.
-func (s *Server) handleProvisionJobChange(w http.ResponseWriter, r *http.Request) {
-	if !s.relGuard(w, r, true) {
+func (s *provService) handleProvisionJobChange(w http.ResponseWriter, r *http.Request) {
+	if !s.hub.Guard(w, r, true) {
 		return
 	}
 	j, ok := s.jobFromPath(w, r)

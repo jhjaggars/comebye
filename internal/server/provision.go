@@ -133,15 +133,15 @@ func newProvState() *provState {
 // agent, a forwarded agent or a tagged node), the hub's own call (the marker no
 // browser forward carries), a host that keeps no ledger (a peer), and the role
 // switched on. The marker is a guard, not authentication (see peerRelGuard).
-func (s *Server) peerProvGuard(w http.ResponseWriter, r *http.Request) bool {
-	if !s.relGuard(w, r, false) {
+func (s *provService) peerProvGuard(w http.ResponseWriter, r *http.Request) bool {
+	if !s.hub.Guard(w, r, false) {
 		return false
 	}
-	if s.ledger != nil || r.Header.Get(fleet.HeaderHubCall) != "1" {
+	if s.ledger() != nil || r.Header.Get(fleet.HeaderHubCall) != "1" {
 		relErr(w, http.StatusForbidden, "hub_only", "this route is for a hub asking its provisioner; use the app")
 		return false
 	}
-	if s.cfg.Provision.Tool == nil {
+	if s.cfg().Provision.Tool == nil {
 		relErr(w, http.StatusNotFound, "not_provisioner", "this host is not a provisioner: start comebye with -provision-config <worker config>")
 		return false
 	}
@@ -149,11 +149,11 @@ func (s *Server) peerProvGuard(w http.ResponseWriter, r *http.Request) bool {
 }
 
 // handlePeerPreflight: GET /api/provisioner/preflight.
-func (s *Server) handlePeerPreflight(w http.ResponseWriter, r *http.Request) {
+func (s *provService) handlePeerPreflight(w http.ResponseWriter, r *http.Request) {
 	if !s.peerProvGuard(w, r) {
 		return
 	}
-	tool := s.cfg.Provision.preflightTool()
+	tool := s.cfg().Provision.preflightTool()
 	p, err := tool.Preflight(r.Context())
 	if err != nil {
 		s.audit(r, ledger.AuditEvent{Action: "provision.preflight_failed", Detail: oneLine(err.Error(), 300)})
@@ -165,12 +165,12 @@ func (s *Server) handlePeerPreflight(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.DryRun = !tool.Real
-	p.HubOnly = s.cfg.HubOnly
+	p.HubOnly = s.cfg().HubOnly
 	writeJSON(w, p)
 }
 
 // handlePeerCatalog: GET /api/provisioner/catalog.
-func (s *Server) handlePeerCatalog(w http.ResponseWriter, r *http.Request) {
+func (s *provService) handlePeerCatalog(w http.ResponseWriter, r *http.Request) {
 	if !s.peerProvGuard(w, r) {
 		return
 	}
@@ -187,7 +187,7 @@ func (s *Server) handlePeerCatalog(w http.ResponseWriter, r *http.Request) {
 		relErr(w, http.StatusBadRequest, "bad_region", "the region is like us-east-1")
 		return
 	}
-	c, err := s.cfg.Provision.toolForKind(req.Kind).Catalog(r.Context(), req)
+	c, err := s.cfg().Provision.toolForKind(req.Kind).Catalog(r.Context(), req)
 	if err != nil {
 		code, class := http.StatusBadGateway, "catalog_failed"
 		var ce *provision.CatalogError
@@ -228,8 +228,8 @@ func nodeRegion(pf *provision.Preflight, kind string) string {
 
 // provCall asks a peer one read-only question and returns its status and
 // body; an error is "no answer" (offline, timeout, rejected).
-func (s *Server) provCall(ctx context.Context, host, op string, q url.Values) (int, []byte, error) {
-	return s.fleet.CallHost(ctx, host, op, q, nil)
+func (s *provService) provCall(ctx context.Context, host, op string, q url.Values) (int, []byte, error) {
+	return s.fleet().CallHost(ctx, host, op, q, nil)
 }
 
 // kindView says whether a node can build one kind of host now, and why not.
@@ -277,7 +277,7 @@ type provNodeView struct {
 // probeNode asks one peer for its preflight and caches the answer, including
 // "this peer is not a provisioner" (so the other peers are not asked again for
 // five minutes).
-func (s *Server) probeNode(ctx context.Context, host string, force bool) *provNode {
+func (s *provService) probeNode(ctx context.Context, host string, force bool) *provNode {
 	now := s.prov.now()
 	s.prov.mu.Lock()
 	n := s.prov.nodes[host]
@@ -319,7 +319,7 @@ func (s *Server) probeNode(ctx context.Context, host string, force bool) *provNo
 	return nn
 }
 
-func (s *Server) cachedNode(host string) *provNode {
+func (s *provService) cachedNode(host string) *provNode {
 	s.prov.mu.Lock()
 	defer s.prov.mu.Unlock()
 	return s.prov.nodes[host]
@@ -342,11 +342,11 @@ func peerMessage(body []byte, code int) string {
 
 // provNodes lists the provisioners: the default (always, offline or not) and
 // every other reachable peer that answers a preflight.
-func (s *Server) provNodes(ctx context.Context, force bool) []provNodeView {
-	def := s.cfg.Provision.Host
+func (s *provService) provNodes(ctx context.Context, force bool) []provNodeView {
+	def := s.cfg().Provision.Host
 	var hosts []string
 	up := map[string]bool{}
-	for _, h := range s.fleet.Hosts() {
+	for _, h := range s.fleet().Hosts() {
 		if h.Local {
 			continue
 		}
@@ -405,20 +405,20 @@ func (s *Server) provNodes(ctx context.Context, force bool) []provNodeView {
 }
 
 // handleProvisionNodes: GET /api/provision/nodes.
-func (s *Server) handleProvisionNodes(w http.ResponseWriter, r *http.Request) {
-	if !s.relGuard(w, r, false) {
+func (s *provService) handleProvisionNodes(w http.ResponseWriter, r *http.Request) {
+	if !s.hub.Guard(w, r, false) {
 		return
 	}
 	s.writeNodes(w, r, false)
 }
 
-func (s *Server) writeNodes(w http.ResponseWriter, r *http.Request, force bool) {
+func (s *provService) writeNodes(w http.ResponseWriter, r *http.Request, force bool) {
 	nodes := s.provNodes(r.Context(), force)
 	writeJSON(w, map[string]any{
 		"enabled": len(nodes) > 0,
-		"default": s.cfg.Provision.Host,
+		"default": s.cfg().Provision.Host,
 		"nodes":   nodes,
-		"csrf":    s.csrfToken(r),
+		"csrf":    s.hub.CSRFToken(r),
 		"kinds":   []string{provision.KindAWS, provision.KindGCP, provision.KindOpenShell},
 	})
 }
@@ -443,16 +443,16 @@ func catKey(via, kind, region string) string {
 	return via + "|" + kind + "|" + region
 }
 
-func (s *Server) handleProvisionCatalog(w http.ResponseWriter, r *http.Request) {
-	if !s.relGuard(w, r, false) {
+func (s *provService) handleProvisionCatalog(w http.ResponseWriter, r *http.Request) {
+	if !s.hub.Guard(w, r, false) {
 		return
 	}
 	s.serveCatalog(w, r, r.URL.Query().Get("via"), r.URL.Query().Get("kind"), r.URL.Query().Get("region"), r.URL.Query().Get("small") == "1", false)
 }
 
-func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request, via, kind, region string, small, force bool) {
+func (s *provService) serveCatalog(w http.ResponseWriter, r *http.Request, via, kind, region string, small, force bool) {
 	if via == "" {
-		via = s.cfg.Provision.Host
+		via = s.cfg().Provision.Host
 	}
 	if kind == "" {
 		kind = "aws"
@@ -461,7 +461,7 @@ func (s *Server) serveCatalog(w http.ResponseWriter, r *http.Request, via, kind,
 	case kind != "aws" && kind != "gcp":
 		relErr(w, http.StatusBadRequest, "kind_unsupported", "only aws and gcp have a price list")
 		return
-	case via == "" || !fleet.ValidName(via) || !s.fleet.HasPeer(via):
+	case via == "" || !fleet.ValidName(via) || !s.fleet().HasPeer(via):
 		relErr(w, http.StatusNotFound, "unknown_node", "no such provisioner")
 		return
 	case region != "" && !provRegionRE.MatchString(region):
@@ -568,8 +568,8 @@ type provRefreshBody struct {
 // handleProvisionRefresh: POST /api/provision/refresh. It makes the hub (and,
 // for the catalog, the node) ask again now. It reads from the cloud only; it is
 // a POST with the CSRF token because it costs the node's calls.
-func (s *Server) handleProvisionRefresh(w http.ResponseWriter, r *http.Request) {
-	if !s.relGuard(w, r, true) {
+func (s *provService) handleProvisionRefresh(w http.ResponseWriter, r *http.Request) {
+	if !s.hub.Guard(w, r, true) {
 		return
 	}
 	var b provRefreshBody
@@ -584,7 +584,7 @@ func (s *Server) handleProvisionRefresh(w http.ResponseWriter, r *http.Request) 
 	case "catalog":
 		via := b.Via
 		if via == "" {
-			via = s.cfg.Provision.Host
+			via = s.cfg().Provision.Host
 		}
 		kind := b.Kind
 		if kind == "" {
@@ -603,43 +603,5 @@ func (s *Server) handleProvisionRefresh(w http.ResponseWriter, r *http.Request) 
 		s.serveCatalog(w, r, via, kind, b.Region, b.Small, true)
 	default:
 		relErr(w, http.StatusBadRequest, "bad_request", "what is nodes or catalog")
-	}
-}
-
-// provisionRouteTable is the peer's and the hub's routes. Every one is the
-// user role only (userOnly), but for starting and stopping a worker, which a
-// coordinator may do too: TestProvisionRoutesAreUserOnly keeps it so.
-func (s *Server) provisionRouteTable() []route {
-	return []route{
-		{"GET /api/provisioner/preflight", userOnly, s.handlePeerPreflight},
-		{"GET /api/provisioner/catalog", userOnly, s.handlePeerCatalog},
-		{"GET /api/provision/nodes", userOnly, s.handleProvisionNodes},
-		{"GET /api/provision/catalog", userOnly, s.handleProvisionCatalog},
-		{"POST /api/provision/refresh", userOnly, s.handleProvisionRefresh},
-		// slice 2: adding a host
-		{"POST /api/provisioner/plan", userOnly, s.handlePeerPlan},
-		{"POST /api/provisioner/jobs", userOnly, s.handlePeerJobCreate},
-		{"GET /api/provisioner/job", userOnly, s.handlePeerJob},
-		{"POST /api/provisioner/job/retry", userOnly, s.handlePeerJobRetry},
-		{"POST /api/provisioner/job/cleanup", userOnly, s.handlePeerJobCleanup},
-		{"POST /api/provision/plan", userOnly, s.handleProvisionPlan},
-		{"POST /api/provision", userOnly, s.handleProvisionCreate},
-		{"GET /api/provision/jobs/{id}", userOnly, s.handleProvisionJob},
-		{"POST /api/provision/jobs/{id}/retry", userOnly, s.handleProvisionJobRetry},
-		{"POST /api/provision/jobs/{id}/cleanup", userOnly, s.handleProvisionJobCleanup},
-		{"POST /api/provision/jobs/{id}/change", userOnly, s.handleProvisionJobChange},
-		// slice 3: the hosts built, their spend, and destroy
-		{"GET /api/provisioner/hosts", userOnly, s.handlePeerHosts},
-		{"POST /api/provisioner/host/destroy", userOnly, s.handlePeerHostDestroy},
-		{"POST /api/provisioner/host/hold", userOnly, s.handlePeerHostHold},
-		{"POST /api/provisioner/host/fetch", userOnly, s.handlePeerHostFetch},
-		// waking a stopped worker (issue #66)
-		{"POST /api/provisioner/host/start", userOnly, s.handlePeerHostStart},
-		{"POST /api/provisioner/host/stop", userOnly, s.handlePeerHostStop},
-		{"POST /api/provision/hosts/{name}/start", agentOK, s.handleProvisionHostStart},
-		{"POST /api/provision/hosts/{name}/stop", agentOK, s.handleProvisionHostStop},
-		{"GET /api/provision/wake", userOnly, s.handleProvisionWake},
-		{"GET /api/provision/hosts", userOnly, s.handleProvisionHosts},
-		{"POST /api/provision/hosts/{name}/destroy", userOnly, s.handleProvisionHostDestroy},
 	}
 }

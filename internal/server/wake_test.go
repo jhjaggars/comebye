@@ -179,7 +179,7 @@ func TestStartOfACapStoppedHostAsksForConfirmation(t *testing.T) {
 	s, prov, wk, hdr := stoppedHub(t)
 	var h hostsResp
 	getJSON(t, s, "/api/provision/hosts?refresh=1", userHdr, &h)
-	prov.peer.phosts.MarkStopped("demo1", true) // the watchdog stopped it at its cap
+	prov.peer.ph.phosts.MarkStopped("demo1", true) // the watchdog stopped it at its cap
 	tick(s)
 	rec := do(s, "POST", "/api/provision/hosts/demo1/start", hdr, `{}`)
 	var a map[string]any
@@ -224,7 +224,7 @@ func TestAStartWaitsWhileTheProvisionerIsBusyAndSaysSo(t *testing.T) {
 	s, prov, _, hdr := stoppedHub(t)
 	var h hostsResp
 	getJSON(t, s, "/api/provision/hosts?refresh=1", userHdr, &h)
-	release, ok := prov.peer.pjobs.hold()
+	release, ok := prov.peer.ph.pjobs.hold()
 	if !ok {
 		t.Fatal("could not hold the slot")
 	}
@@ -300,7 +300,7 @@ func TestWakeBookSurvivesARestartAndFollowsItsJob(t *testing.T) {
 		t.Error("a second begin did not join the running wake")
 	}
 	// resuming: the one without a job fails with the reason, the one with a job is followed
-	s := &Server{wake: b2, hjobs: openHubJobs("")}
+	s := &Server{wake: b2, ph: &provService{hjobs: openHubJobs("")}}
 	s.wakeResume() // demo1 has no hub job in this bare server: it ends failed, not stuck
 	waitUntil(t, "demo1 followed its job (which this server never had) and ended", func() bool {
 		v, _ := b2.get("demo1")
@@ -358,13 +358,13 @@ func TestPeerStartRouteRefusesWhatTheBookDoesNotAllow(t *testing.T) {
 	s.cfg.Provision.Tool.Real = true
 	w.set(t, "status.json", statusDoc("kv1", "STOPPED", ""))
 	// kv1 was made with the worker CLI: observing adopts it
-	if ok := s.observeHosts(context.Background()); len(ok) != 1 {
+	if ok := s.ph.observeHosts(context.Background()); len(ok) != 1 {
 		t.Fatal("not read")
 	}
-	if h, ok := s.phosts.Get("kv1"); !ok || !h.Adopted || h.State != "STOPPED" {
+	if h, ok := s.ph.phosts.Get("kv1"); !ok || !h.Adopted || h.State != "STOPPED" {
 		t.Fatalf("adoption: %+v %v", h, ok)
 	}
-	if _, err := s.pjobs.destroy(s.cfg.Provision.Tool, "kv1", destroyReq{}); err == nil || !strings.Contains(err.Error(), "worker tool") {
+	if _, err := s.ph.pjobs.destroy(s.cfg.Provision.Tool, "kv1", destroyReq{}); err == nil || !strings.Contains(err.Error(), "worker tool") {
 		t.Errorf("destroying an adopted host: %v", err)
 	}
 }
@@ -420,7 +420,7 @@ func TestRolloutWakeRefusesWhatItMustNotStart(t *testing.T) {
 		t.Errorf("rate limited = %+v", v)
 	}
 	// a budget cap is never woken automatically, rate limit or not
-	prov.peer.phosts.MarkStopped("demo1", true)
+	prov.peer.ph.phosts.MarkStopped("demo1", true)
 	tick(s)
 	if v := ops.Wake(ctx, rolloutJobFor(), "demo1"); v.Kind != rollout.WakeRefused || !strings.Contains(v.Reason, "budget cap") {
 		t.Errorf("cap-stopped = %+v", v)
@@ -455,9 +455,9 @@ func TestMarkWakeableSeparatesStoppedFromOffline(t *testing.T) {
 		t.Fatalf("stopped and wakeable: %+v", g)
 	}
 	edit := func(f func(v *provision.HostView)) {
-		s.prov.mu.Lock()
-		defer s.prov.mu.Unlock()
-		for _, c := range s.prov.hosts {
+		s.ph.prov.mu.Lock()
+		defer s.ph.prov.mu.Unlock()
+		for _, c := range s.ph.prov.hosts {
 			for i := range c.View.Hosts {
 				f(&c.View.Hosts[i])
 			}

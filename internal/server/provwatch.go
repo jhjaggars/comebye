@@ -31,8 +31,8 @@ import (
 // watchHosts does what is due for the node's hosts. One thing at a time; a
 // running job (a create, a destroy) holds the slot, and the check waits for the
 // next look.
-func (s *Server) watchHosts(ctx context.Context, read map[string]bool) {
-	if s.phosts == nil || s.cfg.Provision.Tool == nil {
+func (s *provService) watchHosts(ctx context.Context, read map[string]bool) {
+	if s.phosts == nil || s.cfg().Provision.Tool == nil {
 		return
 	}
 	for _, a := range s.phosts.Due() {
@@ -45,7 +45,7 @@ func (s *Server) watchHosts(ctx context.Context, read map[string]bool) {
 		switch a.Kind {
 		case provision.ActWarn:
 			s.phosts.MarkWarned(a.Name)
-			s.auditBy(ledger.AuditEvent{Action: "provision.budget_warn", By: "provisioner", OK: true, Host: a.Name, Detail: a.Why})
+			s.hub.Audit(ledger.AuditEvent{Action: "provision.budget_warn", By: "provisioner", OK: true, Host: a.Name, Detail: a.Why})
 		case provision.ActStop:
 			release, ok := s.pjobs.hold()
 			if !ok {
@@ -54,18 +54,18 @@ func (s *Server) watchHosts(ctx context.Context, read map[string]bool) {
 			err := tool.RunStop(ctx, a.Name)
 			release()
 			if err != nil {
-				s.auditBy(ledger.AuditEvent{Action: "provision.budget_stop", By: "provisioner", OK: false, Host: a.Name, Detail: a.Why + ": the stop failed: " + err.Error()})
+				s.hub.Audit(ledger.AuditEvent{Action: "provision.budget_stop", By: "provisioner", OK: false, Host: a.Name, Detail: a.Why + ": the stop failed: " + err.Error()})
 				continue
 			}
 			s.phosts.MarkStopped(a.Name, true)
-			s.auditBy(ledger.AuditEvent{Action: "provision.budget_stop", By: "provisioner", OK: true, Host: a.Name, Detail: a.Why + "; stopped, disks kept"})
+			s.hub.Audit(ledger.AuditEvent{Action: "provision.budget_stop", By: "provisioner", OK: true, Host: a.Name, Detail: a.Why + "; stopped, disks kept"})
 		case provision.ActDestroy:
 			j, err := s.pjobs.destroy(tool, a.Name, destroyReq{StartFirst: true, Why: a.Why})
 			if err != nil {
 				continue // busy: the next look tries again
 			}
 			s.phosts.MarkAutoDestroy(a.Name, a.Why)
-			s.auditBy(ledger.AuditEvent{Action: "provision.auto_destroy", By: "provisioner", OK: true, Host: a.Name, Detail: "job " + j.ID + ": " + a.Why})
+			s.hub.Audit(ledger.AuditEvent{Action: "provision.auto_destroy", By: "provisioner", OK: true, Host: a.Name, Detail: "job " + j.ID + ": " + a.Why})
 		}
 	}
 }
@@ -134,7 +134,7 @@ type provNote struct{ key, question, ctx, kind string }
 
 // provNotes are the to-dos the current picture calls for, each with a key that
 // names the event, so it is raised once.
-func (s *Server) provNotes(now time.Time) []provNote {
+func (s *provService) provNotes(now time.Time) []provNote {
 	var out []provNote
 	s.prov.mu.Lock()
 	nodes := make([]string, 0, len(s.prov.hosts))
@@ -187,8 +187,8 @@ func dataKeptNote(h provision.HostView) string {
 
 // hubProvisionStep reads each provisioner's hosts, notes how long one has been
 // silent, and raises the to-dos that are due.
-func (s *Server) hubProvisionStep(ctx context.Context) {
-	if s.todos == nil || s.pseen == nil || s.ledger == nil {
+func (s *provService) hubProvisionStep(ctx context.Context) {
+	if !s.hub.HasTodos() || s.pseen == nil || s.ledger() == nil {
 		return
 	}
 	nodes := s.hostsNodes()
@@ -205,7 +205,7 @@ func (s *Server) hubProvisionStep(ctx context.Context) {
 }
 
 // raiseProvTodos turns what the hub last read into to-dos, once each.
-func (s *Server) raiseProvTodos(nodes []string) {
+func (s *provService) raiseProvTodos(nodes []string) {
 	now := s.prov.now()
 	notes := s.provNotes(now)
 	// a provisioner with live hosts that does not answer
@@ -239,12 +239,12 @@ func (s *Server) raiseProvTodos(nodes []string) {
 		if !s.pseen.once(nt.key) {
 			continue
 		}
-		_, _, err := s.todos.add(Todo{Question: nt.question, Context: nt.ctx, Kind: nt.kind, CreatedBy: AutoCreator, Source: "hub-provision"})
+		err := s.hub.AddAutoTodo(nt.question, nt.ctx, nt.kind, "hub-provision")
 		if err != nil {
 			log.Printf("provision: to-do %q: %v", nt.question, err)
 			continue
 		}
-		s.auditBy(ledger.AuditEvent{Action: "provision.todo", By: "hub", OK: true, Detail: nt.question})
+		s.hub.Audit(ledger.AuditEvent{Action: "provision.todo", By: "hub", OK: true, Detail: nt.question})
 	}
 }
 

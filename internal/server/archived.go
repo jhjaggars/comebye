@@ -556,13 +556,13 @@ func holdWhy(names []string) string {
 // archived unpushed work, renewing the hold at every sweep, and lifts the holds
 // it asked for before that no longer apply.
 func (s *Server) holdDestroys(ctx context.Context, now time.Time) {
-	if s.sweeps == nil || s.prov == nil {
+	if s.sweeps == nil || s.ph.prov == nil {
 		return
 	}
 	want := s.archiveHolding()
 	owners := map[string]string{} // host -> provisioner node
-	s.prov.mu.Lock()
-	for node, c := range s.prov.hosts {
+	s.ph.prov.mu.Lock()
+	for node, c := range s.ph.prov.hosts {
 		if c == nil || c.View == nil {
 			continue
 		}
@@ -572,23 +572,23 @@ func (s *Server) holdDestroys(ctx context.Context, now time.Time) {
 			}
 		}
 	}
-	s.prov.mu.Unlock()
+	s.ph.prov.mu.Unlock()
 	l := s.sweeps
 	l.mu.Lock()
 	prev := append([]string(nil), l.st.Holds...)
 	l.mu.Unlock()
 	var held []string
 	send := func(host, why string, hours int) bool {
-		if s.phosts != nil {
-			if _, ok := s.phosts.Get(host); ok {
-				return s.phosts.Hold(host, why, time.Duration(hours)*time.Hour)
+		if s.ph.phosts != nil {
+			if _, ok := s.ph.phosts.Get(host); ok {
+				return s.ph.phosts.Hold(host, why, time.Duration(hours)*time.Hour)
 			}
 		}
 		node, ok := owners[host]
 		if !ok {
 			return false
 		}
-		code, body, err := s.callBody(ctx, node, "provision-host-hold", map[string]any{"name": host, "why": why, "hours": hours})
+		code, body, err := s.ph.callBody(ctx, node, "provision-host-hold", map[string]any{"name": host, "why": why, "hours": hours})
 		if err != nil || code != http.StatusOK {
 			log.Printf("archive: holding the destroy of %s on %s: %v %d %s", host, node, err, code, oneLine(string(body), 200))
 			return false

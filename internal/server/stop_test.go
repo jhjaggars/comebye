@@ -133,7 +133,7 @@ func TestPeerStopRouteRefusesWhatTheBookDoesNotAllow(t *testing.T) {
 	w := newFakeWorker(t)
 	w.set(t, "status.json", kvStatusDoc("STOPPED"))
 	p := herdrlessProvServer(t, w)
-	if ok := p.observeHosts(context.Background()); len(ok) != 1 { // kv1 was made with the worker CLI: observing adopts it
+	if ok := p.ph.observeHosts(context.Background()); len(ok) != 1 { // kv1 was made with the worker CLI: observing adopts it
 		t.Fatal("not read")
 	}
 	if rec := do(p, "POST", "/api/provisioner/host/stop", hubCall, `{"name":"kv1"}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "not_running") {
@@ -249,13 +249,13 @@ func TestAVMTwoProvisionersDriveStartsThroughTheOneThatIsUp(t *testing.T) {
 // Two that are up and neither dedicated: still the user's choice.
 func TestTwoOrdinaryProvisionersOfOneVMAreStillAmbiguous(t *testing.T) {
 	s, _, _, hdr := sharedVMHub(t, "STOPPED")
-	s.prov.mu.Lock()
-	if n := s.prov.nodes["kube"]; n != nil && n.Preflight != nil {
+	s.ph.prov.mu.Lock()
+	if n := s.ph.prov.nodes["kube"]; n != nil && n.Preflight != nil {
 		cp := *n.Preflight
 		cp.HubOnly = false
 		n.Preflight = &cp
 	}
-	s.prov.mu.Unlock()
+	s.ph.prov.mu.Unlock()
 	if rec := do(s, "POST", "/api/provision/hosts/kv1/start", hdr, `{}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "ambiguous") {
 		t.Errorf("start = %d %s", rec.Code, rec.Body)
 	}

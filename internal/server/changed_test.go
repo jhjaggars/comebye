@@ -21,7 +21,8 @@ import (
 )
 
 // storeKinds is every Server field that keeps data on disk (and every field
-// of the release side, Server.ro, as "ro.name"), with the
+// of the release side, Server.ro, as "ro.name", and of the provisioning
+// side, Server.ph, as "ph.name"), with the
 // "changed" kind its writes send (changed.go). A store the app never shows
 // says why instead, starting with "-". TestChangedEveryStoreHasAKind fails
 // for a new store missing here, so it is never silently left to a poll.
@@ -36,8 +37,8 @@ var storeKinds = map[string]string{
 	"parks":      state.ChangedParked,
 	"ro.Rollout": state.ChangedReleases, // the release side (Server.ro)
 	"usage":      state.ChangedUsage,
-	"pjobs":      state.ChangedJobPrefix + "*",
-	"hjobs":      state.ChangedJobPrefix + "*",
+	"ph.pjobs":   state.ChangedJobPrefix + "*",
+	"ph.hjobs":   state.ChangedJobPrefix + "*",
 
 	"health":     "-a probe file that checks the state directory is writable",
 	"pq":         "-the prompt queue: read when an agent's detail opens, not on a screen that stays open",
@@ -45,8 +46,8 @@ var storeKinds = map[string]string{
 	"typed":      "-marks on transcript lines; the transcript's own kind covers what it shows",
 	"sent":       "-the hub's memory of what it told whom",
 	"sweeps":     "-the sweep loop's schedule, read with the host's settings",
-	"pseen":      "-what the hub already filed about provisioned hosts",
-	"phosts":     state.ChangedJobPrefix + provHostsJobID,
+	"ph.pseen":   "-what the hub already filed about provisioned hosts",
+	"ph.phosts":  state.ChangedJobPrefix + provHostsJobID,
 	"wake":       state.ChangedJobPrefix + wakeJobID,
 	"chats":      "-a page's chat helper; the agent's own kinds cover what it shows",
 	"chatTokens": "-the chat helpers' credentials, which no screen shows",
@@ -97,10 +98,10 @@ func TestChangedEveryStoreHasAKind(t *testing.T) {
 	for i := 0; i < st.NumField(); i++ {
 		f := st.Field(i)
 		fields = append(fields, field{f.Name, f.Type})
-		if f.Name == "ro" {
+		if f.Name == "ro" || f.Name == "ph" {
 			rt := f.Type.Elem()
 			for j := 0; j < rt.NumField(); j++ {
-				fields = append(fields, field{"ro." + rt.Field(j).Name, rt.Field(j).Type})
+				fields = append(fields, field{f.Name + "." + rt.Field(j).Name, rt.Field(j).Type})
 			}
 		}
 	}
@@ -176,9 +177,9 @@ func (r *changedRecorder) want(t *testing.T, what, kind string) {
 func TestChangedWritesEmitKind(t *testing.T) {
 	dir := t.TempDir()
 	s := newServer(t, Config{ReadLines: 100, HostName: "kube", StateDir: dir}, nil, nil)
-	if s.pjobs == nil { // a provisioner's stores: this hub has no provision tool
-		s.pjobs = openProvJobs(dir)
-		s.phosts = provision.OpenHostBook(dir)
+	if s.ph.pjobs == nil { // a provisioner's stores: this hub has no provision tool
+		s.ph.pjobs = openProvJobs(dir)
+		s.ph.phosts = provision.OpenHostBook(dir)
 		s.wireChanged()
 	}
 	rec := recordChanged(t, s)
@@ -233,27 +234,27 @@ func TestChangedWritesEmitKind(t *testing.T) {
 			s.usage.store.PeerFailed("peer1", "down")
 			return s.usage.store.Save()
 		}},
-		{"pjobs", state.ChangedJobPrefix + "pj_1", func() error {
-			s.pjobs.mu.Lock()
-			defer s.pjobs.mu.Unlock()
+		{"ph.pjobs", state.ChangedJobPrefix + "pj_1", func() error {
+			s.ph.pjobs.mu.Lock()
+			defer s.ph.pjobs.mu.Unlock()
 			j := &pjob{ID: "pj_1", State: jobRunning}
-			s.pjobs.jobs[j.ID] = j
-			s.pjobs.saveLocked(j)
+			s.ph.pjobs.jobs[j.ID] = j
+			s.ph.pjobs.saveLocked(j)
 			return nil
 		}},
-		{"phosts", state.ChangedJobPrefix + provHostsJobID, func() error {
-			s.phosts.Add("vm9", "pj_1", provision.Spec{Name: "vm9"}, "us-east-1", nil, provision.Estimate{})
+		{"ph.phosts", state.ChangedJobPrefix + provHostsJobID, func() error {
+			s.ph.phosts.Add("vm9", "pj_1", provision.Spec{Name: "vm9"}, "us-east-1", nil, provision.Estimate{})
 			return nil
 		}},
 		{"wake", state.ChangedJobPrefix + wakeJobID, func() error {
 			s.wake.begin("vm1", "prov", "me", "tap")
 			return nil
 		}},
-		{"hjobs", state.ChangedJobPrefix + "hj_0123456789abcdef", func() error {
-			s.hjobs.mu.Lock()
-			defer s.hjobs.mu.Unlock()
-			s.hjobs.jobs["hj_0123456789abcdef"] = &hubJob{ID: "hj_0123456789abcdef", Via: "prov", PeerID: "pj_1", State: jobRunning}
-			s.hjobs.saveLocked()
+		{"ph.hjobs", state.ChangedJobPrefix + "hj_0123456789abcdef", func() error {
+			s.ph.hjobs.mu.Lock()
+			defer s.ph.hjobs.mu.Unlock()
+			s.ph.hjobs.jobs["hj_0123456789abcdef"] = &hubJob{ID: "hj_0123456789abcdef", Via: "prov", PeerID: "pj_1", State: jobRunning}
+			s.ph.hjobs.saveLocked()
 			return nil
 		}},
 	}

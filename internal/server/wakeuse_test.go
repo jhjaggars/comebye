@@ -219,7 +219,7 @@ func TestWakeOnUseObeysTheHourlyLimitAndTheBudgetCap(t *testing.T) {
 		t.Fatalf("rate limited = %d %s", w.Code, w.Body)
 	}
 	// the budget cap wins, rate limit or not
-	r.prov.peer.phosts.MarkStopped("demo1", true)
+	r.prov.peer.ph.phosts.MarkStopped("demo1", true)
 	tick(r.s)
 	w = do(r.s, "POST", promptURL, userHdr, `{"text":"hi"}`)
 	if w.Code != 409 || !strings.Contains(w.Body.String(), "needs_confirm") || !strings.Contains(w.Body.String(), "budget cap") {

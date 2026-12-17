@@ -37,10 +37,10 @@ func realHub(t *testing.T) (*Server, *provPeer, *fakeWorkerDir, map[string]strin
 
 // tick moves the hub's clock on, so that a refresh is not held back as a repeat.
 func tick(s *Server) {
-	s.prov.mu.Lock()
-	defer s.prov.mu.Unlock()
-	old := s.prov.now
-	s.prov.now = func() time.Time { return old().Add(3 * time.Second) }
+	s.ph.prov.mu.Lock()
+	defer s.ph.prov.mu.Unlock()
+	old := s.ph.prov.now
+	s.ph.prov.now = func() time.Time { return old().Add(3 * time.Second) }
 }
 
 type hostsResp struct {
@@ -217,12 +217,12 @@ func TestAProvisionerRefusesToDestroyWhatItDidNotBuild(t *testing.T) {
 func TestAProvisionerHoldsADestroyForItsHub(t *testing.T) {
 	w := newFakeWorker(t)
 	s := provPeerServer(t, w)
-	s.phosts.Add("demo1", "pj_0123456789abcdef", provision.DefaultSpec("demo1", "t3.small"), "us-east-1", nil, provision.Estimate{})
+	s.ph.phosts.Add("demo1", "pj_0123456789abcdef", provision.DefaultSpec("demo1", "t3.small"), "us-east-1", nil, provision.Estimate{})
 	rec := do(s, "POST", "/api/provisioner/host/hold", hubCall, `{"name":"demo1","why":"archived kv has 2 commits on no remote","hours":48}`)
 	if rec.Code != 200 {
 		t.Fatalf("hold = %d %s", rec.Code, rec.Body)
 	}
-	if h, _ := s.phosts.Get("demo1"); !h.Held(time.Now()) || !strings.Contains(h.HoldWhy, "archived kv") {
+	if h, _ := s.ph.phosts.Get("demo1"); !h.Held(time.Now()) || !strings.Contains(h.HoldWhy, "archived kv") {
 		t.Fatalf("host = %+v", h)
 	}
 	if rec := do(s, "POST", "/api/provisioner/host/hold", hubCall, `{"name":"someone-elses","hours":1}`); rec.Code != 404 {
@@ -231,7 +231,7 @@ func TestAProvisionerHoldsADestroyForItsHub(t *testing.T) {
 	if rec := do(s, "POST", "/api/provisioner/host/hold", hubCall, `{"name":"demo1","hours":0}`); rec.Code != 200 {
 		t.Fatalf("lift = %d %s", rec.Code, rec.Body)
 	}
-	if h, _ := s.phosts.Get("demo1"); h.Held(time.Now()) {
+	if h, _ := s.ph.phosts.Get("demo1"); h.Held(time.Now()) {
 		t.Fatal("not lifted")
 	}
 }
@@ -248,12 +248,12 @@ func TestACleanedUpFailedCreateEndsItsRecord(t *testing.T) {
 		t.Fatalf("create = %d", code)
 	}
 	waitJob(t, s, v.ID, jobFailed)
-	if h, ok := s.phosts.Get("demo1"); !ok || h.Destroyed != nil {
+	if h, ok := s.ph.phosts.Get("demo1"); !ok || h.Destroyed != nil {
 		t.Fatalf("the instance that exists is not on the books: %+v %v", h, ok)
 	}
 	do(s, "POST", "/api/provisioner/job/cleanup", hubCall, `{"id":"`+v.ID+`"}`)
 	waitJob(t, s, v.ID, jobCleaned)
-	waitUntil(t, "record ended", func() bool { h, _ := s.phosts.Get("demo1"); return h.Destroyed != nil })
+	waitUntil(t, "record ended", func() bool { h, _ := s.ph.phosts.Get("demo1"); return h.Destroyed != nil })
 }
 
 // ---- the OpenShell kind ----

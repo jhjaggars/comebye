@@ -23,7 +23,6 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/archive"
 	"github.com/jhjaggars/comebye/internal/gitfetch"
-	"github.com/jhjaggars/comebye/internal/provision"
 	"github.com/jhjaggars/comebye/internal/rollout"
 
 	"github.com/jhjaggars/comebye/internal/fleet"
@@ -372,29 +371,23 @@ type Server struct {
 	todos *todoStore
 	// passkeys, approvals and reg are the hub's passkey list, its pending
 	// approvals and the open registrations (passkeys.go, approvals.go).
-	passkeys       *passkey.Store
-	gpg            *gpgunlock.Host // this host's GPG unlock state (gpg.go)
-	gpgMu          sync.Mutex
-	gpgWake        chan struct{} // wakes the GPG watcher; nil while it is off (gpgwatch.go)
-	gpgActive      atomic.Bool   // some agent of this host is active, for the GPG watcher
-	approvals      *approvalStore
-	reg            regState
-	events         *eventStore // what the hub handled itself (events.go)
-	typed          *typedStore // what the hub typed into panes that is not the user's (typed.go)
-	sent           *sentStore  // what the hub already told whom (sent.go)
-	autoRemove     bool
-	sweeps         *sweepLoop // the scheduled sweep's state (sweeploop.go)
-	auto           *autoTodo
-	relay          *blockedRelay
-	prov           *provState
-	pjobs          *provJobs           // on a provisioner: the jobs it runs
-	phosts         *provision.HostBook // on a provisioner: the hosts it built and what they cost
-	phostMu        sync.Mutex          // guards phostErr, phostAt
-	phostErrs      map[string]string   // per worker config: why the cloud could not be asked last time
-	phostAt        time.Time           // when any config's cloud last was
-	pseen          *provSeen
-	provObserveGap time.Duration       // how often the provisioner asks (tests shorten it)
-	hjobs          *hubJobs            // on a hub: the jobs it has asked provisioners to run
+	passkeys   *passkey.Store
+	gpg        *gpgunlock.Host // this host's GPG unlock state (gpg.go)
+	gpgMu      sync.Mutex
+	gpgWake    chan struct{} // wakes the GPG watcher; nil while it is off (gpgwatch.go)
+	gpgActive  atomic.Bool   // some agent of this host is active, for the GPG watcher
+	approvals  *approvalStore
+	reg        regState
+	events     *eventStore // what the hub handled itself (events.go)
+	typed      *typedStore // what the hub typed into panes that is not the user's (typed.go)
+	sent       *sentStore  // what the hub already told whom (sent.go)
+	autoRemove bool
+	sweeps     *sweepLoop // the scheduled sweep's state (sweeploop.go)
+	auto       *autoTodo
+	relay      *blockedRelay
+	// ph is the provisioning side: the provisioner's jobs and hosts, the
+	// hub's view of them (provservice.go).
+	ph             *provService
 	wake           *wakeBook           // on a hub: stopped workers it is starting (wake.json)
 	pushless       pushlessState       // on a hub: fetches from push-less hosts under way
 	peerStatusHook func(string) string // tests: what a peer's status is
@@ -509,21 +502,8 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 	s.initParkMode(cfg.ParkSuggestAfter, cfg.ParkMode)
 	s.ro = &rollout.Service{Hub: serverHub{s}, Rel: rollout.NewRelState()}
 	s.viewerKey = openViewerKey(cfg.StateDir)
-	s.prov = newProvState()
-	if cfg.TestMode { // browser tests: a forced refresh may repeat after a moment, not after 20 s
-		s.prov.catGap, s.prov.hostsGap = time.Second, 300*time.Millisecond
-	}
-	if cfg.Provision.Tool != nil {
-		s.pjobs = openProvJobs(cfg.StateDir)
-		s.phosts = provision.OpenHostBook(cfg.StateDir)
-		s.pjobs.book = s.phosts
-		for _, name := range s.pjobs.interruptedDestroy {
-			s.phosts.EndDestroy(name, false, false, "the provisioner restarted while this was being destroyed: destroy it again")
-		}
-	}
-	s.hjobs = openHubJobs(cfg.StateDir)
+	s.ph = newProvService(provServerHub{s}, cfg.StateDir, cfg.Provision.Tool != nil, cfg.TestMode)
 	s.wake = openWakeBook(cfg.StateDir)
-	s.pseen = openProvSeen(cfg.StateDir)
 	switch rc := &s.cfg.Release; {
 	case rc.Host != "" && rc.Tool != nil:
 		log.Printf("release: both a local release tool and -release-host %s are set: tagging is off", rc.Host)

@@ -79,7 +79,7 @@ func (s *Server) handleProvisionHostStop(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	by := s.by(r, "")
-	code, body, err := s.callBody(r.Context(), owner, "provision-host-stop", map[string]any{"name": name, "why": "from the app: " + by})
+	code, body, err := s.ph.callBody(r.Context(), owner, "provision-host-stop", map[string]any{"name": name, "why": "from the app: " + by})
 	if err != nil {
 		relErr(w, http.StatusBadGateway, "node_unreachable", oneLine(provision.Text(owner+" did not answer: "+err.Error(), 200), 200))
 		return
@@ -96,20 +96,20 @@ func (s *Server) handleProvisionHostStop(w http.ResponseWriter, r *http.Request)
 	var idb [8]byte
 	rand.Read(idb[:])
 	j := &hubJob{ID: "hj_" + hex.EncodeToString(idb[:]), Key: "p" + hex.EncodeToString(idb[:]), Via: owner, PeerID: pv.ID, Spec: pv.Spec, Region: pv.Spec.Zone, Op: opStop,
-		Created: s.hjobs.now(), By: by}
+		Created: s.ph.hjobs.now(), By: by}
 	applyPeerJob(j, pv)
-	s.hjobs.mu.Lock()
-	s.hjobs.jobs[j.ID] = j
-	s.hjobs.saveLocked()
-	s.hjobs.mu.Unlock()
-	s.prov.mu.Lock()
-	if c := s.prov.hosts[owner]; c != nil {
+	s.ph.hjobs.mu.Lock()
+	s.ph.hjobs.jobs[j.ID] = j
+	s.ph.hjobs.saveLocked()
+	s.ph.hjobs.mu.Unlock()
+	s.ph.prov.mu.Lock()
+	if c := s.ph.prov.hosts[owner]; c != nil {
 		c.At = time.Time{} // look again at once: it is stopping now
 	}
-	s.prov.mu.Unlock()
+	s.ph.prov.mu.Unlock()
 	s.audit(r, ledger.AuditEvent{Action: "provision.stop", OK: true, Host: owner, Detail: name + " stopped from the app, " + j.ID})
-	s.hjobs.mu.Lock()
-	v := s.hubView(j, 0, r)
-	s.hjobs.mu.Unlock()
+	s.ph.hjobs.mu.Lock()
+	v := s.ph.hubView(j, 0, r)
+	s.ph.hjobs.mu.Unlock()
 	writeJSONStatus(w, http.StatusAccepted, v)
 }

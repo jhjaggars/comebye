@@ -425,7 +425,7 @@ func TestArchiveHoldsTheDestroy(t *testing.T) {
 	r := newArchiveRig(t, "feat/x")
 	book := provision.OpenHostBook("")
 	book.Add("kv1", "pj_0123456789abcdef", provision.DefaultSpec("kv1", "t3.small"), "us-east-1", nil, provision.Estimate{})
-	r.s.phosts = book
+	r.s.ph.phosts = book
 	e, _ := r.s.ledger.Add(ledger.Entry{Host: "kv1", Branch: "poc/x", Worktree: "/wt/x", AgentName: "kvpoc", Status: ledger.Finished})
 	r.s.ledger.Archive(e.ID, ledger.Archival{By: "hub", Unmerged: 3, Unpushed: 2})
 	r.s.holdDestroys(context.Background(), time.Now())

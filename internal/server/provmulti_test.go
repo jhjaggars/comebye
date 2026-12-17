@@ -65,7 +65,7 @@ func TestTwoConfigsStartRunsTheOwnersBinaryAndConfig(t *testing.T) {
 	if awsW.runs("start") != 0 {
 		t.Errorf("the aws tool was asked to start kv1: %v", awsW.argv())
 	}
-	if h, _ := prov.peer.phosts.Get("kv1"); h.Owner != "kubevirt" || !h.Adopted {
+	if h, _ := prov.peer.ph.phosts.Get("kv1"); h.Owner != "kubevirt" || !h.Adopted {
 		t.Errorf("record: %+v", h)
 	}
 }
@@ -105,10 +105,10 @@ func TestOneConfigIsUnchanged(t *testing.T) {
 	w := newFakeWorker(t)
 	s := provPeerServer(t, w)
 	w.set(t, "status.json", statusDoc("kv1", "STOPPED", ""))
-	if ok := s.observeHosts(t.Context()); len(ok) != 1 {
+	if ok := s.ph.observeHosts(t.Context()); len(ok) != 1 {
 		t.Fatalf("read: %v", ok)
 	}
-	if h, _ := s.phosts.Get("kv1"); h.State != "STOPPED" {
+	if h, _ := s.ph.phosts.Get("kv1"); h.State != "STOPPED" {
 		t.Fatalf("%+v", h)
 	}
 	s.cfg.Provision.Tool.Real = true

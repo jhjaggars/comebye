@@ -569,8 +569,8 @@ func specErr(w http.ResponseWriter, err error) {
 // provCeiling prices the spec from this node's own price list and holds it to
 // the ceiling. A price list that cannot be had is a warning in a dry run and a
 // refusal in a real one: a cost that cannot be checked is not allowed to spend.
-func (s *Server) provCeiling(ctx context.Context, spec provision.Spec, region string) (cost *provision.Cost, warn string, err error) {
-	tool := s.cfg.Provision.toolForKind(spec.Kind)
+func (s *provService) provCeiling(ctx context.Context, spec provision.Spec, region string) (cost *provision.Cost, warn string, err error) {
+	tool := s.cfg().Provision.toolForKind(spec.Kind)
 	if spec.Kind == provision.KindOpenShell {
 		return provision.SandboxCost(), "", nil // nothing here is priced, so no ceiling applies
 	}
@@ -611,7 +611,7 @@ type unpricedError struct{ why string }
 func (e *unpricedError) Error() string { return "the cost cannot be checked (" + e.why + ")" }
 
 // ceilingUnknown is an error only where something real would be created.
-func (s *Server) ceilingUnknown(tool *provision.Tool, why string) error {
+func (s *provService) ceilingUnknown(tool *provision.Tool, why string) error {
 	if !tool.Real {
 		return nil
 	}
@@ -619,7 +619,7 @@ func (s *Server) ceilingUnknown(tool *provision.Tool, why string) error {
 }
 
 // handlePeerPlan: POST /api/provisioner/plan.
-func (s *Server) handlePeerPlan(w http.ResponseWriter, r *http.Request) {
+func (s *provService) handlePeerPlan(w http.ResponseWriter, r *http.Request) {
 	if !s.peerProvGuard(w, r) {
 		return
 	}
@@ -627,7 +627,7 @@ func (s *Server) handlePeerPlan(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	tool := s.cfg.Provision.toolForKind(spec.Kind)
+	tool := s.cfg().Provision.toolForKind(spec.Kind)
 	plan, err := tool.PlanFor(r.Context(), spec)
 	if err != nil {
 		relErr(w, http.StatusUnprocessableEntity, "plan_refused", oneLine(err.Error(), 300))
@@ -653,7 +653,7 @@ func (s *Server) handlePeerPlan(w http.ResponseWriter, r *http.Request) {
 }
 
 // handlePeerJobCreate: POST /api/provisioner/jobs.
-func (s *Server) handlePeerJobCreate(w http.ResponseWriter, r *http.Request) {
+func (s *provService) handlePeerJobCreate(w http.ResponseWriter, r *http.Request) {
 	if !s.peerProvGuard(w, r) {
 		return
 	}
@@ -661,7 +661,7 @@ func (s *Server) handlePeerJobCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	tool := s.cfg.Provision.toolForKind(spec.Kind)
+	tool := s.cfg().Provision.toolForKind(spec.Kind)
 	// An old key returns its job without pricing or running anything again.
 	s.pjobs.mu.Lock()
 	old := s.pjobs.byKey(q.Key)
@@ -711,7 +711,7 @@ func dryWord(dry bool) string {
 }
 
 // handlePeerHostStart: POST /api/provisioner/host/start {name, confirm_cap}.
-func (s *Server) handlePeerHostStart(w http.ResponseWriter, r *http.Request) {
+func (s *provService) handlePeerHostStart(w http.ResponseWriter, r *http.Request) {
 	if !s.peerProvGuard(w, r) {
 		return
 	}
@@ -730,7 +730,7 @@ func (s *Server) handlePeerHostStart(w http.ResponseWriter, r *http.Request) {
 	// look is not started again.
 	tool, terr := s.toolOfHost(q.Name)
 	if terr == nil {
-		s.observeTool(r.Context(), tool, tool == s.cfg.Provision.Tool)
+		s.observeTool(r.Context(), tool, tool == s.cfg().Provision.Tool)
 	}
 	var j *pjob
 	var err error
@@ -763,7 +763,7 @@ func (s *Server) handlePeerHostStart(w http.ResponseWriter, r *http.Request) {
 }
 
 // handlePeerHostStop: POST /api/provisioner/host/stop {name, why}.
-func (s *Server) handlePeerHostStop(w http.ResponseWriter, r *http.Request) {
+func (s *provService) handlePeerHostStop(w http.ResponseWriter, r *http.Request) {
 	if !s.peerProvGuard(w, r) {
 		return
 	}
@@ -781,7 +781,7 @@ func (s *Server) handlePeerHostStop(w http.ResponseWriter, r *http.Request) {
 	// look is not stopped again.
 	tool, terr := s.toolOfHost(q.Name)
 	if terr == nil {
-		s.observeTool(r.Context(), tool, tool == s.cfg.Provision.Tool)
+		s.observeTool(r.Context(), tool, tool == s.cfg().Provision.Tool)
 	}
 	var j *pjob
 	var err error
@@ -818,7 +818,7 @@ func cleanWhy(w string) string {
 }
 
 // handlePeerJob: GET /api/provisioner/job?id&after.
-func (s *Server) handlePeerJob(w http.ResponseWriter, r *http.Request) {
+func (s *provService) handlePeerJob(w http.ResponseWriter, r *http.Request) {
 	if !s.peerProvGuard(w, r) {
 		return
 	}
@@ -836,7 +836,7 @@ func (s *Server) handlePeerJob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, v)
 }
 
-func (s *Server) peerJobAct(w http.ResponseWriter, r *http.Request, act string) {
+func (s *provService) peerJobAct(w http.ResponseWriter, r *http.Request, act string) {
 	if !s.peerProvGuard(w, r) {
 		return
 	}
@@ -872,16 +872,16 @@ func (s *Server) peerJobAct(w http.ResponseWriter, r *http.Request, act string) 
 	writeJSON(w, v)
 }
 
-func (s *Server) handlePeerJobRetry(w http.ResponseWriter, r *http.Request) {
+func (s *provService) handlePeerJobRetry(w http.ResponseWriter, r *http.Request) {
 	s.peerJobAct(w, r, "retry")
 }
-func (s *Server) handlePeerJobCleanup(w http.ResponseWriter, r *http.Request) {
+func (s *provService) handlePeerJobCleanup(w http.ResponseWriter, r *http.Request) {
 	s.peerJobAct(w, r, "cleanup")
 }
 
 // toolOfJob is the worker config a job ran through (the first when the job was
 // recorded before there were several, or its config is no longer set).
-func (s *Server) toolOfJob(id string) *provision.Tool {
+func (s *provService) toolOfJob(id string) *provision.Tool {
 	s.pjobs.mu.Lock()
 	var name string
 	var kind string
@@ -889,8 +889,8 @@ func (s *Server) toolOfJob(id string) *provision.Tool {
 		name, kind = j.Tool, j.Spec.Kind
 	}
 	s.pjobs.mu.Unlock()
-	if t := s.cfg.Provision.toolNamed(name); t != nil && name != "" {
+	if t := s.cfg().Provision.toolNamed(name); t != nil && name != "" {
 		return t
 	}
-	return s.cfg.Provision.toolForKind(kind)
+	return s.cfg().Provision.toolForKind(kind)
 }
