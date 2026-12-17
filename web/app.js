@@ -10865,7 +10865,10 @@ function openToSomething() {
 
 const BOARD_MODE_KEY = "comebye-board-mode";
 const board = { data: null, at: 0, inflight: false, mode: lsGet(BOARD_MODE_KEY) === "project" ? "project" : "status", open: new Set(["needs_you"]), projOpen: new Set() };
-const BOARD_LANE_LABEL = { running: "running", waiting: "waiting", landing: "to land", reports: "to read", landed: "landed", hub_did: "hub did" };
+const BOARD_LANE_LABEL = { running: "running", waiting: "waiting", landing: "to land", reports: "to read", failed: "failed", landed: "landed", hub_did: "hub did" };
+// By project, each project's items are grouped under these headings, in this order; finished work that landed or
+// failed (the board's 48-hour lanes) is "Finished recently", and finished work still to land stays under its lane.
+const BOARD_PROJ_GROUPS = [["Running", ["running"]], ["Waiting on others", ["waiting"]], ["Ready to land, or landing", ["landing"]], ["Reports to read", ["reports"]], ["Finished recently", ["failed", "landed"]], ["Hub did", ["hub_did"]]];
 
 // The "new" mark: this browser remembers which item was in which lane when the
 // board was last marked seen (BOARD_SEEN_KEY, {items: {id: lane}}). An item
@@ -10935,23 +10938,33 @@ function boardItemHtml(it, laneKey, showLane) {
   }
   const pages = (it.pages || []).map((p) => `<a class="rv-page" href="${pageHash(p.id)}">${esc(p.title || p.id)}</a>`).join(" · ");
   let rep = "";
-  if (it.type === "handoff" && laneKey === "reports") {
+  if (it.type === "handoff" && (laneKey === "reports" || ((laneKey === "landed" || laneKey === "failed") && it.report))) {
     const e = it.report ? ledger.entries.find((x) => x && x.id === it.id) : null;
     const op = statusUi.open.has(it.id);
     const rpt = e && e.final_report
-      ? `<details class="st-row bd-rep" data-id="${escAttr(it.id)}"${op ? " open" : ""}><summary>Read report${reportAgeHtml(e)}</summary>${op ? `<div class="st-rep">${copyBtnHtml("rep:" + it.id, e.final_report, "Copy report", "Copy report as Markdown", "cpb-rep")}</div><div class="md st-rep">${renderMarkdown(e.final_report, "board:" + it.id)}</div>${newerReplyHtml(e, "board:" + it.id)}` : ""}</details>`
+      ? `<details class="st-row bd-rep" data-id="${escAttr(it.id)}"${op ? " open" : ""}><summary>Read report${reportAgeHtml(e)}</summary>${op ? `<div class="st-rep">${copyBtnHtml("rep:" + it.id, e.final_report, "Copy report", "Copy report as Markdown", "cpb-rep")}</div><div class="md st-rep">${renderMarkdown(e.final_report, "board:" + it.id)}</div>${newerReplyHtml(e, "board:" + it.id)}<div class="hubchk st-rep" data-id="${escAttr(it.id)}" hidden></div>` : ""}</details>`
       : `<span class="bd-d">${it.report ? "report loading" : "no report captured"}</span>`;
-    rep = `<div class="bd-d">${esc(it.kind || "report")}${pages ? " · Page: " + pages : ""}</div>${rpt}`;
+    rep = laneKey === "reports" ? `<div class="bd-d">${esc(it.kind || "report")}${pages ? " · Page: " + pages : ""}</div>${rpt}` : rpt;
   }
   return `<li><div class="bd-line"><b class="bd-n">${esc(it.title)}</b>${mark}${lane}${standingChipHtml(it.standing)}${paused}${when}${open}</div>${it.detail ? `<div class="bd-d">${esc(it.detail)}</div>` : ""}${rep}</li>`;
 }
 
-function boardLaneHtml(key, name, count, items, open, showLane, extra) {
+// boardLaneHtml is one lane, or one project card when inner (its items under their lane headings) is given.
+function boardLaneHtml(key, name, count, items, open, showLane, extra, inner) {
   if (!count) return "";
   const names = items.slice(0, 3).map((i) => i.title).join(", ") + (count > 3 ? ", …" : "");
   const fresh = items.filter((i) => boardMark(i.id, i.lane || key)).length;
   return `<details class="bd-lane${key === "needs_you" ? " need" : ""}" data-lane="${escAttr(key)}"${open ? " open" : ""}><summary><span class="bd-chip">${count}</span><span class="bd-name">${esc(name)}</span>${fresh ? `<span class="bd-new">${fresh} new</span>` : ""}<span class="bd-names">${esc(names)}</span></summary>` +
-    `<ul>${items.map((i) => boardItemHtml(i, i.lane || key, showLane)).join("")}</ul>${count > items.length ? `<p class="bd-more">and ${count - items.length} older not shown</p>` : ""}${extra || ""}</details>`;
+    `${inner || `<ul>${items.map((i) => boardItemHtml(i, i.lane || key, showLane)).join("")}</ul>`}${count > items.length ? `<p class="bd-more">and ${count - items.length} older not shown</p>` : ""}${extra || ""}</details>`;
+}
+
+// boardProjGroupsHtml is a project card's body: its items under the headings of BOARD_PROJ_GROUPS. Only the
+// "Finished recently" group, which holds two lanes, tags each item with its lane.
+function boardProjGroupsHtml(items) {
+  return BOARD_PROJ_GROUPS.map(([name, keys]) => {
+    const its = items.filter((i) => keys.includes(i.lane));
+    return its.length ? `<div class="st-g bd-g">${esc(name)}</div><ul>${its.map((i) => boardItemHtml(i, i.lane, keys.length > 1)).join("")}</ul>` : "";
+  }).join("");
 }
 
 function boardHtml() {
@@ -10966,10 +10979,11 @@ function boardHtml() {
   if (board.mode === "status") {
     body = rest.map((l) => boardLaneHtml(l.key, l.name, l.count, l.items, board.open.has(l.key), false)).join("");
   } else {
+    // The project cards: the board's own items (each once), grouped by project and, inside, under the lane's heading.
     const by = new Map();
     for (const l of rest) for (const it of l.items) { if (!by.has(it.project)) by.set(it.project, []); by.get(it.project).push({ ...it, lane: l.key }); }
     body = [...by.entries()].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
-      .map(([p, items]) => boardLaneHtml("p:" + p, p, items.length, items, board.open.has("p:" + p), true)).join("");
+      .map(([p, items]) => boardLaneHtml("p:" + p, p, items.length, items, board.open.has("p:" + p), true, "", boardProjGroupsHtml(items))).join("");
   }
   const loose = d.loose || {};
   // The archived count links to the Archived screen: they are in no lane.
@@ -10996,83 +11010,40 @@ function boardGoTodo(id) {
   renderTodos(true);
 }
 
-/* ---------- Status: a page generated from the ledger, the to-do list and the agents ---------- */
+/* ---------- Status: the board, with what needs repair above it ---------- */
 //
-// Nothing here is written by anyone: it is the same data the list and the
-// To do page show, grouped by project, so it is as fresh as they are.
-//   in progress     running handoffs (worker, branch, age)
-//   blocked         a handoff queued behind earlier steps (ledger "waiting"),
-//                   or a running one whose agent is stuck on a dialog
-//   waiting on you  open to-do items, linked to the To do page
-//   finished        reported / landed / ready to remove / failed in the last
-//                   2 days, each with its report
-// There is no "Needs you" section: the To do page is that.
+// Every item on the page is the hub's board (GET /api/board, docs/board.md):
+// the app keeps no rules of its own about what is in progress, blocked or
+// finished, so the page and `comebye board` always agree, and each item is
+// shown once. By status it is the lanes; by project it is a card per project
+// with the lanes as headings.
 
-const STATUS_RECENT_MS = 2 * 24 * 3600 * 1000;
-const statusUi = { open: new Set() };
+const statusUi = { open: new Set() }; // the reports opened in place, by entry id
 
-function statusModel() {
-  const now = Date.now();
-  const projects = new Map();
-  const P = (name) => { if (!projects.has(name)) projects.set(name, { name, progress: [], blocked: [], todos: [], done: [] }); return projects.get(name); };
-  for (const e of ledger.entries) {
-    if (!e) continue;
-    const proj = P(e.repo_name || "Other");
-    const ag = e.agent_id ? agentById(e.agent_id) : null;
-    const at = Date.parse(e.finished_at || e.created_at);
-    if (e.status === "waiting") proj.blocked.push({ e, why: e.wait_kind === "cap" && !(e.after || []).length ? (e.wait_note || "waiting for a free slot") : `queued behind ${(e.after || []).length || "earlier"} step${(e.after || []).length === 1 ? "" : "s"}` });
-    else if (e.status === "running" || e.status === "landing") {
-      if (ag && ag.agent_status === "blocked") proj.blocked.push({ e, ag, why: "waiting on a dialog" });
-      else proj.progress.push({ e, ag });
-    } else if (["finished", "landed", "ready_to_remove", "failed"].includes(e.status) && !Number.isNaN(at) && now - at < STATUS_RECENT_MS) proj.done.push({ e, at, ag });
-  }
-  if (todos.on === true) {
-    for (const t of todos.items) {
-      if (t.state !== "open") continue;
-      const wa = t.waiting && agentById(t.waiting.id);
-      P(wa ? repoLabel(wa).repo || "Other" : "Not tied to a project").todos.push(t);
-    }
-  }
-  for (const p of projects.values()) p.done.sort((a, b) => b.at - a.at);
-  return [...projects.values()].filter((p) => p.progress.length + p.blocked.length + p.todos.length + p.done.length)
-    .sort((a, b) => (a.name === "Not tied to a project") - (b.name === "Not tied to a project") ||
-      (b.blocked.length + b.todos.length > 0) - (a.blocked.length + a.todos.length > 0) || a.name.localeCompare(b.name));
+// statusSum is the line at the top: repairs, and the board's own counts. It says nothing is waiting on you only
+// when the board's Needs you lane is empty.
+function statusSum(dmg) {
+  const d = board.data;
+  const count = (k) => ((d && d.lanes) || []).reduce((n, l) => n + (l.key === k ? l.count || 0 : 0), 0);
+  const nRun = count("running"), nYou = count("needs_you");
+  const parts = [dmg.length ? `${dmg.length} ${dmg.length === 1 ? "repository needs" : "repositories need"} repair` : "",
+    nRun ? `${nRun} in progress` : "", nYou ? `${nYou} waiting on you` : ""].filter(Boolean);
+  if (!d) return parts.join(" · ") || "Reading the board…";
+  return parts.join(" · ") || "Nothing in progress, and nothing is waiting on you.";
 }
 
-function statusWho(e) { return e.agent_name || e.branch || e.id; }
-
-function statusHTML(desktop) {
+function statusHTML() {
   if (ledger.on === false) return emptyHtml("Status is not available here", "It needs the hub's ledger, which this host does not keep.");
   if (ledger.on !== true) return srcWaitHtml(ledgerSrc);
-  const ps = statusModel();
-  const nProg = ps.reduce((n, p) => n + p.progress.length, 0), nBlk = ps.reduce((n, p) => n + p.blocked.length, 0), nYou = ps.reduce((n, p) => n + p.todos.length, 0);
   const dmg = repoDamageList();
-  const sum = [dmg.length ? `${dmg.length} ${dmg.length === 1 ? "repository needs" : "repositories need"} repair` : "", nProg ? `${nProg} in progress` : "", nBlk ? `${nBlk} blocked` : "", nYou ? `${nYou} waiting on you` : ""].filter(Boolean).join(" · ") || (todos.on == null ? "Nothing in progress." : "Nothing in progress, and nothing is waiting on you.");
-  const open = (a) => desktop && a ? ` <button type="button" class="st-link" data-agent="${escAttr(agentId(a))}">open</button>` : "";
-  const card = (p) => {
-    let h = "";
-    if (p.blocked.length) h += `<div class="st-g blocked">Blocked</div>` + p.blocked.map(({ e, ag, why }) =>
-      `<div class="st-row"><span class="st-n">${esc(statusWho(e))}</span><span class="st-m warn">${esc(why)}</span><span class="st-r">${esc(e.branch || "")}${usageChipHtml(e.id, true)}${open(ag)}</span></div>`).join("");
-    if (p.todos.length) h += `<div class="st-g you">Waiting on you</div>` + p.todos.map((t) =>
-      `<div class="st-row"><span class="td-kind">${esc(TODO_KIND[t.kind] || t.kind)}</span><span class="st-n">${esc(t.question)}</span>${desktop ? `<span class="st-r"><button type="button" class="st-link" data-go="todo">To do</button></span>` : ""}</div>`).join("");
-    if (p.progress.length) h += `<div class="st-g prog">In progress</div>` + p.progress.map(({ e, ag }) => {
-      const at = Date.parse(e.created_at);
-      return `<div class="st-row"><span class="st-n">${esc(statusWho(e))}</span>${e.branch ? `<span class="wt-chip cp" role="button" tabindex="0" aria-label="Copy branch" data-copy="${escAttr(e.branch)}">⑂ ${esc(e.branch)}</span>` : ""}<span class="st-m">${e.status === "landing" ? esc((landLabel(e, ag) || { text: "landing" }).text) : bgRunning(ag) ? "waiting on a background task" : quietMs(ag) ? "running · " + quietText(ag) : "running"}${Number.isNaN(at) ? "" : " " + esc(fmtAgo(at))}</span><span class="st-r">${usageChipHtml(e.id, true)}${open(ag)}</span>${noteHtml(ag).replace("pnote", "pnote st-note")}</div>`;
-    }).join("");
-    if (p.done.length) h += `<div class="st-g">Finished recently</div>` + p.done.map(({ e, at, ag }) => {
-      const chip = { finished: ["", "reported"], landed: ["landed", "landed"], ready_to_remove: ["rtr", "ready to remove"], failed: ["failed", "failed"] }[e.status];
-      const body = e.final_report ? `<div class="st-rep">${copyBtnHtml("rep:" + e.id, e.final_report, "Copy report", "Copy report as Markdown", "cpb-rep")}${reportAgeHtml(e)}</div><div class="md st-rep">${renderMarkdown(e.final_report, "status:" + e.id)}</div>${newerReplyHtml(e, "status:" + e.id)}<div class="hubchk st-rep" data-id="${escAttr(e.id)}" hidden></div>` : `<div class="st-m st-rep">${esc(e.error || "No report.")}</div>`;
-      return `<details class="st-row" data-id="${escAttr(e.id)}"${statusUi.open.has(e.id) ? " open" : ""}><summary><span class="st-n">${esc(statusWho(e))}</span><span class="lg-chip ${chip[0]}">${chip[1]}</span>${usageChipHtml(e.id, true)}<span class="st-r">${esc(fmtAgo(at))} ago</span></summary>${statusUi.open.has(e.id) ? body : ""}</details>`;
-    }).join("");
-    return `<section class="st-proj${p.blocked.length || p.todos.length ? " hot" : ""}" aria-label="${escAttr(p.name)}"><div class="st-ph">${esc(p.name)}</div>${h}</section>`;
-  };
+  const sum = statusSum(dmg);
   const repair = dmg.length ? `<section class="st-proj hot st-repair" aria-label="Repositories need repair"><div class="st-ph">Repositories need repair</div>${dmg.map(({ host, d }) => {
     const n = state.agents.filter((a) => repoDamageOf(a) === d).length;
     const since = Date.parse(d.since);
     return `<div class="st-row"><span class="st-n">${esc(multiHost() ? `${host} · ${d.repo}` : d.repo)}</span><span class="st-m warn">${esc(d.reason)}${d.ref ? ` at <code>${esc(d.ref)}</code>` : ""}</span><span class="st-r">${Number.isNaN(since) ? "" : "since " + esc(fmtAgo(since)) + " ago"}</span>` +
       `<div class="st-hint">${esc(d.hint)}</div><div class="st-m">${esc(d.path)} · found by ${esc(d.source)}${n ? ` · ${n} ${n === 1 ? "agent works" : "agents work"} in it` : ""}</div></div>`;
   }).join("")}</section>` : "";
-  return `<div class="st"><p class="st-sum">${esc(sum)}</p>${repair}${tmpCardHtml()}${idxCardHtml()}${boardHtml()}${ps.map(card).join("")}</div>`;
+  return `<div class="st"><p class="st-sum">${esc(sum)}</p>${repair}${tmpCardHtml()}${idxCardHtml()}${boardHtml()}</div>`;
 }
 
 /* ---------- hub-checked block beside a report ---------- */
@@ -11124,7 +11095,7 @@ function renderStatus() {
     else if (!desktop && !sts.open) continue;
     if (Date.now() - board.at > 20000) loadBoard();
     loadIdx();
-    const html = statusHTML(desktop);
+    const html = statusHTML();
     if (el._html === html) continue;
     el._html = html;
     const sc = el.closest(".page-body, .ss-body, .sp-body");

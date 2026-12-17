@@ -212,8 +212,9 @@ func TestAppShowsPeerFailureClass(t *testing.T) {
 }
 
 // The to-do panel: Drop asks first (the point of the list is not losing
-// follow-up work), Done is a single tap, agent text is escaped, and links
-// are only ever http(s).
+// follow-up work), Done is a single tap, agent text is escaped or sanitized
+// (the question goes through renderInline, with no links), and links are
+// only ever http(s).
 func TestAppTodoPanelWiring(t *testing.T) {
 	src, err := FS.ReadFile("app.js")
 	if err != nil {
@@ -223,7 +224,7 @@ func TestAppTodoPanelWiring(t *testing.T) {
 		`(?s)\.td-drop"\)\) \{\s*if \(!confirm\(`,
 		`\.td-done"\)\) \{\s*todoAct\(id, "done"\)`,
 		`(?s)function todoLinkHref\(u\) \{.*?/\^https\?:`,
-		`esc\(t\.question\)`,
+		`<span class="td-q">\$\{t\.push \? esc\(pcTitle\(t\)\) : renderInline\(t\.question\.replace\([^)]*\), false\)\}`,
 		`renderMarkdown\(t\.context,`,
 	} {
 		if !regexp.MustCompile(re).Match(src) {

@@ -30,8 +30,11 @@ export function boardView(todoId = "tf7e1b09b86", question = "Press Bump hub on 
         h("h121212121212", "etcd-op-lifecycle", "comebye", "finished", 20, { kind: "research", report: true, pages: [{ id: "pg_etcd1", title: "etcd operator lifecycle: findings" }], detail: "the operator's upgrade and restore paths" }),
         h("h131313131313", "helm-s0-spec", "comebye", "finished", 400, { kind: "plan", report: true }),
       ]),
+      lane("failed", "Failed, recent", [
+        h("h141414141414", "never-started", "comebye", "failed", 70, { detail: "the worker never started" }),
+      ]),
       lane("landed", "Landed, recent", [
-        h("h888888888888", "ci-speed", "comebye", "landed", 300, { detail: "main CI 7m34s" }),
+        h("h888888888888", "ci-speed", "comebye", "landed", 300, { detail: "main CI 7m34s", report: true }),
         h("h999999999999", "oce-setup", "oce-ocp-setup", "landed", 900, { detail: "PR #17 merged" }),
       ]),
     ],

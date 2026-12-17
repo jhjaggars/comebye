@@ -1401,6 +1401,7 @@ const SYN_LEDGER = { plans: [], marks: [], roles: {}, entries: [
   { id: "h4", repo_name: "ci-tools", branch: "feat/arm64", agent_name: "arm64", status: "landed", finished_at: ago(200), created_at: ago(400), final_report: "Added arm64.", brief: "x" },
   { id: "h5", repo_name: "ci-tools", branch: "fix/old", agent_name: "ancient", status: "finished", finished_at: ago(60 * 24 * 5), created_at: ago(60 * 24 * 6), final_report: "Too old to show.", brief: "x" },
   { id: "h6", repo_name: "webapp", branch: "fix/never", agent_name: "never", status: "failed", error: "the worker never started", created_at: ago(120), brief: "x" },
+  { id: "h888888888888", repo_name: "comebye", branch: "perf/ci-speed", agent_name: "ci-speed", status: "landed", finished_at: ago(60 * 24 * 4), created_at: ago(60 * 24 * 4), final_report: "Main CI is **7m34s**.", brief: "x" },
 ] };
 const SYN_TODOS = { open: 1, answered: 0, todos: [{ id: "t1", kind: "decision", question: "Keep old session cookies for 30 days?", state: "open", created_at: ago(25), updated_at: ago(25), waiting: { id: "uitest/fx1:p1", name: "fix-login" } }] };
 async function mockStatusData() {
@@ -1409,30 +1410,47 @@ async function mockStatusData() {
   await page.route(/\/api\/board$/, (r) => r.fulfill({ json: boardView("t1", "Keep old session cookies for 30 days?") }));
 }
 async function unmockStatusData() { await page.unroute(/\/api\/ledger$/); await page.unroute(/\/api\/todos$/); await page.unroute(/\/api\/board$/); }
-await check("status: the page groups the ledger, to-dos and agents by project, with reports and no Needs you section", async () => {
+// What the page shows of each board item: its title, once per item.
+const boardTitles = (box) => page.evaluate((b) => [...document.querySelectorAll(b + " .bd .bd-n, " + b + " .bd .bd-q")].map((x) => x.textContent), box);
+await check("status: the page is the board alone, each item once; by project, Finished recently follows the board", async () => {
   await mockStatusData();
   try {
+    await page.evaluate(() => { try { localStorage.removeItem("comebye-board-mode"); } catch {} });
     await desktopList(1280, "#/status");
-    await page.waitForSelector("#ps-body .st-proj", { timeout: 8000 });
+    await page.waitForSelector("#ps-body .bd .bd-lane", { timeout: 8000 });
+    // Nothing from the ledger or the to-do list that the board does not hold: they are only read for reports.
     const t = await page.locator("#ps-body").innerText();
-    for (const want of ["webapp", "ci-tools", "fix-login", "fix/login-timeout", "running 12m", "queued behind 1 step", "Keep old session cookies", "ready to remove", "landed", "failed"]) if (!t.includes(want)) throw new Error(`missing "${want}" in: ${t.slice(0, 400)}`);
-    if (t.includes("Too old to show") || t.includes("ancient")) throw new Error("an entry older than 2 days is shown");
-    const cards = await page.locator("#ps-body .st-proj").allInnerTexts();
-    if (cards.some((c) => /needs you/i.test(c))) throw new Error("a Needs you section in the project cards");
-    if (!(await page.locator("#ps-body .st-g.blocked").count()) || !(await page.locator("#ps-body .st-g.you").count()) || !(await page.locator("#ps-body .st-g.prog").count())) throw new Error("groups missing");
-    // A report opens in place and stays open across a re-render.
-    await page.locator('#ps-body details[data-id="h3"] summary').click();
+    for (const no of ["fix-login", "after-login", "old-worker", "ancient", "Too old to show"]) if (t.includes(no)) throw new Error(`"${no}" is not on the board but is on the page`);
+    const sum = await page.locator("#ps-body .st-sum").innerText();
+    if (sum !== "2 in progress · 3 waiting on you") throw new Error("summary " + sum);
+    // By project: a card per project, its items under the lane headings, every item once.
+    await page.locator('#ps-body [data-bd-mode="project"]').click();
+    await page.evaluate(() => { for (const d of document.querySelectorAll('#ps-body .bd-lane[data-lane^="p:"]')) board.open.add(d.dataset.lane); for (const el of [$("ps-body"), $("ss-body"), $("sp-st")]) if (el) el._html = ""; renderStatus(); });
+    const want = boardView("t1", "Keep old session cookies for 30 days?").lanes.flatMap((l) => l.items.map((i) => i.title));
+    const got = await boardTitles("#ps-body");
+    for (const w of want) if (got.filter((x) => x === w).length !== 1) throw new Error(`"${w}" shown ${got.filter((x) => x === w).length} times: ${got.join(", ")}`);
+    if (got.length !== want.length) throw new Error(`${got.length} items on the page, ${want.length} on the board`);
+    const groups = await page.evaluate(() => {
+      const card = document.querySelector('#ps-body .bd-lane[data-lane="p:comebye"]');
+      const out = {};
+      let cur = "";
+      for (const el of card.querySelectorAll(".bd-g, li")) {
+        if (el.classList.contains("bd-g")) { cur = el.textContent; out[cur] = []; } else out[cur].push(el.querySelector(".bd-n").textContent + (el.querySelector(".bd-tag") ? "/" + el.querySelector(".bd-tag").textContent : ""));
+      }
+      return out;
+    });
+    const g = JSON.stringify(groups);
+    if (!groups["Finished recently"] || groups["Finished recently"].join() !== "never-started/failed,ci-speed/landed") throw new Error("Finished recently " + g);
+    if (!(groups["Ready to land, or landing"] || []).includes("fresh-safety")) throw new Error("finished work to land left its lane: " + g);
+    if (!groups["Running"] || !groups["Reports to read"]) throw new Error("groups " + g);
+    // A landed card's report opens in place and stays open across a re-render.
+    await page.locator('#ps-body details.bd-rep[data-id="h888888888888"] summary').click();
     await page.waitForSelector("#ps-body .st-rep strong");
-    await page.evaluate(() => { todos.loadedAt = 0; return loadTodos(); });
-    if (!(await page.locator('#ps-body details[data-id="h3"]').evaluate((d) => d.open))) throw new Error("report closed by a re-render");
-    // The link: to-do goes to the To do page.
-    await page.locator('#ps-body [data-go="todo"]').click();
-    await page.waitForSelector("#p-todo", { state: "visible" });
+    await page.evaluate(() => { board.at = 0; todos.loadedAt = 0; return Promise.all([loadBoard(), loadTodos()]); });
+    if (!(await page.locator('#ps-body details.bd-rep[data-id="h888888888888"]').evaluate((d) => d.open))) throw new Error("report closed by a re-render");
     if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error("page scrolls horizontally");
-    await page.locator('#nav .nv[data-page="status"]').click();
     await page.screenshot({ path: `${out}/status-1280.png` });
-    await page.setViewportSize({ width: 1600, height: 800 });
-    await page.screenshot({ path: `${out}/status-1600.png` });
+    await page.locator('#ps-body [data-bd-mode="status"]').click();
   } finally { await unmockStatusData(); }
 });
 await check("status: readable on the phone, on the Status screen, with no sideways scroll", async () => {
@@ -1440,14 +1458,35 @@ await check("status: readable on the phone, on the Status screen, with no sidewa
   try {
     await desktopList(390);
     await page.goto(base + "/#/status", { waitUntil: "load" });
-    await page.waitForSelector("#ss-body .st-proj", { timeout: 8000 });
+    await page.waitForSelector("#ss-body .bd .bd-lane", { timeout: 8000 });
     const t = await page.locator("#ss-body").innerText();
-    if (!t.includes("fix-login") || !t.includes("queued behind")) throw new Error(t.slice(0, 300));
+    if (!t.includes("Keep old session cookies") || !t.includes("3 waiting on you")) throw new Error(t.slice(0, 300));
     if (await page.locator("#ss-body [data-go]").count()) throw new Error("desktop-only links on the phone");
     await noOverflow();
     await page.screenshot({ path: `${out}/status-390.png` });
   } finally { await unmockStatusData(); }
 });
+// The line at the top counts the board's own Needs you lane: a landing worker stuck on a dialog, and no to-do at all,
+// is still something waiting on you.
+for (const [width, box] of [[1280, "#ps-body"], [390, "#ss-body"]]) {
+  await check(`status: the top line never says nothing is waiting on you while Needs you has items, at ${width}px`, async () => {
+    const empty = (key, name) => ({ key, name, rule: "r", count: 0, items: [] });
+    await page.route(/\/api\/ledger$/, (r) => r.fulfill({ json: { plans: [], marks: [], roles: {}, entries: [] } }));
+    await page.route(/\/api\/todos$/, (r) => r.fulfill({ json: { open: 0, answered: 0, todos: [] } }));
+    await page.route(/\/api\/board$/, (r) => r.fulfill({ json: { at: ago(0), loose: {}, lanes: [
+      { key: "needs_you", name: "Needs you", rule: "r", count: 1, items: [{ id: "h1a2b3c4d5e6", type: "dialog", title: "lander", project: "webapp", state: "landing", since: ago(5), detail: "stuck on a dialog while landing: it needs an answer" }] },
+      empty("running", "Running"), empty("waiting", "Waiting on others"), empty("landing", "Ready to land, or landing"), empty("reports", "Reports to read"), empty("failed", "Failed, recent"), empty("landed", "Landed, recent"),
+    ] } }));
+    try {
+      await desktopList(width, "#/status");
+      if (width < 1100) await page.goto(base + "/#/status", { waitUntil: "load" });
+      await page.waitForSelector(`${box} .bd-lane[data-lane="needs_you"]`, { timeout: 8000 });
+      const sum = await page.locator(`${box} .st-sum`).innerText();
+      if (/nothing is waiting on you/i.test(sum) || !sum.includes("1 waiting on you")) throw new Error("summary " + sum);
+      if (!(await page.locator(`${box} .bd-lane[data-lane="needs_you"]`).innerText()).includes("lander")) throw new Error("the dialog is not under Needs you");
+    } finally { await unmockStatusData(); }
+  });
+}
 
 // ---- the board (mocked GET /api/board): lanes with counts, the switch, Needs you linking to its to-do ----
 const boardSummary = (box) => page.evaluate((b) => {
@@ -1470,7 +1509,7 @@ for (const [width, box, start] of [[1280, "#ps-body", "#/status"], [390, "#ss-bo
       if (width < 1100) await page.goto(base + start, { waitUntil: "load" });
       await page.waitForSelector(`${box} .bd .bd-lane`, { timeout: 8000 });
       let b = await boardSummary(box);
-      const want = ["needs_you:3", "running:2", "waiting:2", "landing:49", "reports:2", "landed:2"];
+      const want = ["needs_you:3", "running:2", "waiting:2", "landing:49", "reports:2", "failed:1", "landed:2"];
       if (b.lanes.map((l) => l.lane + ":" + l.count).join() !== want.join()) throw new Error("lanes " + JSON.stringify(b.lanes));
       if (!b.lanes[0].open || b.lanes.slice(1).some((l) => l.open)) throw new Error("only Needs you is open at first: " + JSON.stringify(b.lanes));
       if (b.pressed.join() !== "status" || b.wide) throw new Error(JSON.stringify(b));
@@ -1491,10 +1530,11 @@ for (const [width, box, start] of [[1280, "#ps-body", "#/status"], [390, "#ss-bo
       const keys = b.lanes.map((l) => l.lane);
       if (keys[0] !== "needs_you" || !keys.includes("p:comebye") || !keys.includes("p:openclaw-enterprise") || keys.includes("running")) throw new Error("projects " + keys);
       const comebye = b.lanes.find((l) => l.lane === "p:comebye");
-      if (comebye.count !== "7") throw new Error("comebye count " + comebye.count);
+      if (comebye.count !== "8") throw new Error("comebye count " + comebye.count);
       if (b.pressed.join() !== "project") throw new Error("pressed " + b.pressed);
-      await page.locator(`${box} .bd-lane[data-lane="p:comebye"] summary`).click();
-      if (!(await page.locator(`${box} .bd-lane[data-lane="p:comebye"] .bd-tag`).count())) throw new Error("no lane tags by project");
+      await page.locator(`${box} .bd-lane[data-lane="p:comebye"] > summary`).click();
+      const heads = (await page.locator(`${box} .bd-lane[data-lane="p:comebye"] .bd-g`).allInnerTexts()).join("|").toLowerCase();
+      if (heads !== "running|ready to land, or landing|reports to read|finished recently") throw new Error("lane headings by project: " + heads);
       await page.screenshot({ path: `${out}/board-project-${width}.png` });
       await page.reload({ waitUntil: "load" });
       await page.waitForSelector(`${box} .bd .bd-lane`, { timeout: 8000 });
@@ -1771,7 +1811,7 @@ for (const width of [1280, 390]) {
     try {
       await desktopList(width, "#/status");
       if (width < 1100) await page.goto(base + "/#/status", { waitUntil: "load" });
-      await page.waitForSelector(width >= 1100 ? "#ps-body .st-proj" : "#ss-body .st-proj", { timeout: 8000 });
+      await page.waitForSelector(width >= 1100 ? "#ps-body .bd" : "#ss-body .bd", { timeout: 8000 });
       const id = await injectRepoDamage();
       const box = width >= 1100 ? "#ps-body" : "#ss-body";
       const r = await page.evaluate(([box, id]) => {
@@ -3024,7 +3064,7 @@ for (const [width, box, start] of [[1280, "#ps-body", "#/status"], [390, "#ss-bo
       await page.route(/\/api\/recall\/status$/, route);
       await desktopList(width, start);
       if (width < 1100) await page.goto(base + start, { waitUntil: "load" });
-      await page.waitForSelector(`${box} .st-proj`, { timeout: 8000 });
+      await page.waitForSelector(`${box} .st-sum`, { timeout: 8000 });
     };
     const ago = (ms) => new Date(Date.now() - ms).toISOString();
     try {
