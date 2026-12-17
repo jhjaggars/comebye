@@ -1,5 +1,21 @@
 // Comebye, the agent list: its rows, filters and groups, the host picker, the ledger's chips and the board. One of the
 // app's plain scripts, loaded in web.Shell's order; see the top of core.js.
+// Names from the other app scripts (web/crossfile_test.go holds this list to the code):
+//   core: $ NAV_ICON Overlay UNAUTHORIZED_MSG activeMs afterInflight agentId agentsSrc api cacheCut cacheItem cacheMark
+//         closePop copyBtnHtml esc escAttr fmtAgo fmtTime frozenAt isSheet ledgerSrc listedHosts lsGet lsSet
+//         multiListed newerReplyHtml noteOf openPage patchHTML placePop popClosed popItems popOpened renderFleetMenu
+//         renderMarkdown renderNav repoLabel reportAgeHtml sinceMs srcFail srcOk srcStale srcWaitHtml state subLine
+//         todosSrc vtOpenAgent whyBlocked
+//   chat: openDetail openRowMenu renderDetailMenu renderDetailNote
+//   todo: TODO_KIND loadTodos openPlan planFocusChanged planPhase plansOfAgent renderPlans renderTodos todoRepSig todos
+//   removals: ARCHIVED_HASH arch archSrc bindParkedRows boardPark loadArchived openParkAll parkBannerHTML parked
+//             parkedEntries parkedSectionHTML parkedShown renderArchived
+//   pages: pageHash
+//   status: closeStatusScreen renderStatus statusUi testingHtml
+//   usage: loadUsageChips usageChipHtml
+//   peers: fmtWhen peersHostsChanged
+//   provisioning: wakeAction wakeChip wakeOf wakeWhat
+//   launch: launch renderLaunchForm
 "use strict";
 
 const STATUS_ORDER = { blocked: 0, working: 1, done: 2, idle: 3, unknown: 4 };

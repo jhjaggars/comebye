@@ -1,5 +1,12 @@
 // Comebye, releases: the Releases tab and the rolling rollout. One of the app's plain scripts, loaded in web.Shell's
 // order; see the top of core.js.
+// Names from the other app scripts (web/crossfile_test.go holds this list to the code):
+//   core: $ afterInflight api cacheCut cacheItem cpOut esc escAttr fmtAgo hubErrText multiHost patchHTML renderNav
+//         srcFail srcNew srcOk srcStart srcWaitHtml toast
+//   list: ledger
+//   todo: loadTodos todoLinkHref todos
+//   peers: prs renderPeers
+//   provisioning: ph
 "use strict";
 
 // ---- releases ----

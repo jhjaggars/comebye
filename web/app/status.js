@@ -1,5 +1,13 @@
 // Comebye, Status: the screen, the hub's checks, test runs and their logs. One of the app's plain scripts, loaded in
 // web.Shell's order; see the top of core.js.
+// Names from the other app scripts (web/crossfile_test.go holds this list to the code):
+//   core: $ UNAUTHORIZED_MSG agentHash agentId agentsSrc api clockAt cpOut esc escAttr fmtAgo hostStatus isLocal
+//         ledgerSrc lsSet multiHost openPage openPopName patchHTML ptrSync repoDamageList setUnauthorized srcStale
+//         srcWaitHtml state
+//   list: BOARD_MODE_KEY board boardGoTodo boardHtml boardMarkSeen emptyHtml isDesktop ledger loadBoard
+//   chat: openDetail
+//   removals: fmtBytes openParkSheet
+//   transcripts: rcLastSeen
 "use strict";
 
 // ---- Test runs (#138): a test VM reports its busy slots (tools/ci/remote.sh writes one record per run on the VM,

@@ -1,5 +1,9 @@
 // Comebye, Settings: passkeys, appearance (theme and font), vibration and Web Push. One of the app's plain scripts,
 // loaded in web.Shell's order; see the top of core.js.
+// Names from the other app scripts (web/crossfile_test.go holds this list to the code):
+//   core: $ POPS agentHash agentId api cache cacheBytes cacheForget closePop esc escAttr fleetAction fmtAgo lsGet lsSet
+//         patchHTML placePop popClosed popItems popOpened state toast vtLeave
+//   removals: agentById fmtBytes
 "use strict";
 
 /* ---------- theme: System or one of the themes in themes.js ---------- */

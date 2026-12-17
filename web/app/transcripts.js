@@ -1,5 +1,10 @@
 // Comebye, Transcripts: searching and reading archived sessions. One of the app's plain scripts, loaded in web.Shell's
 // order; see the top of core.js.
+// Names from the other app scripts (web/crossfile_test.go holds this list to the code):
+//   core: $ agentHash api fmtAgo renderMarkdown renderNav state toast vtLeave
+//   list: isDesktop ledger
+//   removals: agentById
+//   pages: pageHash
 "use strict";
 
 /* ---------- transcripts: search and read archived sessions ---------- */

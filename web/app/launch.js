@@ -1,6 +1,36 @@
 // Comebye, launching an agent (the + sheet, a Page's chat) and starting the app (the wiring that runs at
 // DOMContentLoaded). It loads last. One of the app's plain scripts, loaded in web.Shell's order; see the top of
 // core.js.
+// Names from the other app scripts (web/crossfile_test.go holds this list to the code):
+//   core: $ PAGE_HASH TEST_POLL_MS UNAUTHORIZED_MSG agentId agentsFailed api baseName cacheFlush cacheRestore
+//         cacheViewer connectEvents copySrc esc escAttr fleetAction fleetRefresh gate gateEnd hostStatus initPopovers
+//         listedHosts lsGet lsSet maybeReload multiListed noteVersion onNavClick patchHTML refreshAgents reportPresence
+//         resume route routedAgent setConn setView startSafetyPoll startWatchdog state stripSoon suspendEvents
+//         testReady toast toggleFleetMenu viewFromHash vt vtKey vtRoute vtRun
+//   list: LIST_COLLAPSED_KEY desktopMQ hostSel initHostPicker initListFilter isDesktop ledger loadLedger
+//         markSelectedRow onListArrow renderList setListCollapsed
+//   chat: activity attachImages closeDetail closeFresh closeMark closeRestart closeRowMenu closeSwitch ctxDetail
+//         detailTranscript hideSubview initChatPick loadChat normalizeComposer onComposerDrop onComposerPaste onToolKey
+//         openChatPick openDetail openFresh openRestart openSubview openSwitch outputAbort outputBusy
+//         pasteImageFromClipboard refreshOutput refreshView renderPlanStrip renderSwitch rowMenuMark rowMenuTranscript
+//         sendKeys sendPrompt showTerminal stopMode subagentTimer submitFresh submitMark submitRestart submitSwitch sw
+//         syncTermButton toggleAttachMenu toggleDetailMenu toggleKeypad toggleMark toggleRole unmarkAgent
+//         updateSendButton
+//   todo: RV_CHAT_TITLE initPlanScreen initPlans onTodoChange onTodoClick onTodoInput onTodoKey renderTodos rsActive
+//         rsPlace rsTeardown todos
+//   removals: closeParkAll closeParkSheet closeReview initArchived loadParked openReview parkAgentUI parkAll
+//             renderParkAll renderReview review reviewAction reviewOpenIds runSweep sendParkToRemoval submitParkAll
+//             submitResume sweep sweepAction togglePin
+//   pages: initPages pgs
+//   transcripts: initRecall
+//   status: closeRunLog initStatusScreen onStatusClick onStatusToggle openRunLog openStatusScreen runHistOpen
+//           syncStatusScreen
+//   usage: initUsage
+//   peers: initPeers
+//   provisioning: apiWake phEnsure wakeAction wakeOf
+//   releases: relBackground
+//   settings: applyFont applyTheme disablePush enablePush initFontPanel initPush initSettings initThemePanel testPush
+//             toggleNotifyPanel toggleThemePanel
 "use strict";
 
 /* ---------- launching a new agent ---------- */

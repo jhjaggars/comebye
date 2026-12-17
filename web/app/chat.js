@@ -1,6 +1,24 @@
 // Comebye, an agent's chat: the detail screen and its menu (mark, restart, start fresh), the transcript and its tool
 // runs, answering a dialog, the composer and sending, and choosing or switching an agent's model. One of the app's
 // plain scripts, loaded in web.Shell's order; see the top of core.js.
+// Names from the other app scripts (web/crossfile_test.go holds this list to the code):
+//   core: $ API_TIMEOUT_MS PAGE_ID_RE POLL_AFTER_SEND_MS SETTLE_MS UNAUTHORIZED_MSG agentHash agentId agentPath api
+//         connectEvents copyBtnHtml copySrc cpOut esc escAttr flash fmtAgo fmtClock fmtMs fmtTime hostOf hostStatus
+//         hubBlocked maybeReload mdOnOpen multiListed noteOf parseRoute pathFor pathForSend popClosed popItems
+//         popOpened refreshAgents renderMarkdown reportPresence setConn setUnauthorized setView sinceMs state
+//         syncScreens toast toastActions whyBlocked
+//   list: UNMARKED_NOTE_MS agentStatusCls bgRunning bgSinceMs bgTitle bgWhy isCoordinator isDesktop keptOf keptText
+//         ledger ledgerEntry ledgerOpt loadLedger markSelectedRow noteHtml quietMs quietText quietTitle redrawMarks
+//         unmarkedOf unmarkedText
+//   todo: planPhase planSetItem plansOfAgent setDone
+//   removals: agentById canPark
+//   pages: pagesLoad pgs
+//   transcripts: rcWorkHash
+//   usage: usageChipHtml
+//   peers: peerStatusOf
+//   provisioning: apiWake ph renderWakeBanner sessionGoneToast wakeOf
+//   settings: CT
+//   launch: THINKING_LEVELS fillModelList modelsBase pagesChat pgsChatInfo
 "use strict";
 
 /* ---------- marking a session ready to remove (detail view menu) ---------- */

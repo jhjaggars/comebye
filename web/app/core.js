@@ -3,6 +3,27 @@
 // with what every screen shares (the API, the hub's event stream, saved state, routing, the menus), then one script per
 // screen, and launch.js last. They share the page's global scope, so a name declared at the top level of one script is
 // seen by the others. Code that runs while a script loads uses only names from that script and the ones before it.
+// Names from the other app scripts (web/crossfile_test.go holds this list to the code):
+//   list: LIST_HASH WT_PATH_RE applyListHash board isDesktop ledger ledgerChip ledgerEntry loadLedger onListHash
+//         planChipHtml renderList scheduleLedger standingChipHtml standingOf syncListHash toggleGroupMenu
+//         toggleHostPicker
+//   chat: answer answerRefresh closeDetail closeRowMenu cp loadChat onTranscriptChanged openDetail openStoppedSession
+//         outputAbort outputBusy promptValue refreshOutput renderDetail retryTranscript stoppedSession sw syncChatPick
+//         syncFresh syncMark syncRestart syncSubview syncSwitch toggleDetailMenu
+//   todo: TODO_FOLDED_KEY loadTodos parsePlanRoute planRouteResolve plf renderTodos rsActive rsLeave syncPlanScreen
+//         syncSplit todoListEl todoRowIn todos
+//   removals: ARCHIVED_HASH agentById arch archCount archSrc loadArchived loadParked openReview parkHintTitle review
+//             syncArchived syncParkAll syncParkSheet syncReview
+//   pages: pagesLoad pagesSrc pgs pgsPop syncPages
+//   transcripts: openRecall rc syncRecall
+//   status: STATUS_HASH closeStatusScreen reducedMotion renderStatus repoDamageOf syncRunLog syncStatusScreen
+//   usage: loadUsageChips syncUsage uchip us usageChipHtml usageLoad usageSrc
+//   peers: peersHostsChanged peersLoadAll prs renderPeers syncPeers
+//   provisioning: launchHostSync loadProvHosts ph renderWakeBanner wakeOf
+//   releases: loadReleases relNeedsYou relWanted rls rlsSrc
+//   settings: CT applyTheme haptic pushState sx sxAssert sxLoad sxRow sxSupported syncSettings themeHint
+//             toggleNotifyPanel toggleThemePanel
+//   launch: launch syncLaunch
 "use strict";
 
 const $ = (id) => document.getElementById(id);

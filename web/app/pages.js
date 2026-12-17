@@ -1,5 +1,15 @@
 // Comebye, Pages: the list, one page in its sandboxed frame, its comments and its links. One of the app's plain
 // scripts, loaded in web.Shell's order; see the top of core.js.
+// Names from the other app scripts (web/crossfile_test.go holds this list to the code):
+//   core: $ PAGE_ID_PAT PAGE_ID_RE POPS agentId api cacheCut cacheItem copyText esc escAttr floatWatch fmtAgo
+//         hubErrText lsGet lsSet patchHTML placePop popClosed popItems popOpened route srcFail srcNew srcOk srcStart
+//         srcWaitHtml state stripSoon toast vtLeave
+//   list: LIST_COLLAPSED_KEY isDesktop ledger ledgerEntry setListCollapsed
+//   chat: openChatPick pageRestore pgsVerMaker
+//   todo: openPlan planFocusChanged planOfPage planPhase renderSplit rs rsNotesRefresh
+//   transcripts: rcSessionHash rcSessionURL
+//   settings: CT
+//   launch: pagesChat pgsChatGate
 "use strict";
 
 /* ---------- Pages: reports agents publish (comebye publish) ---------- */

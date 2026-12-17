@@ -1,5 +1,14 @@
 // Comebye, Peers: each host's status and agent settings, the model field, and signing an agent in. One of the app's
 // plain scripts, loaded in web.Shell's order; see the top of core.js.
+// Names from the other app scripts (web/crossfile_test.go holds this list to the code):
+//   core: $ PART_DOES agentsSrc api cacheCut cacheItem cacheMark copyText esc escAttr fmtAgo hostStatus listedHosts
+//         partLabel partsOf patchHTML srcWaitHtml state toast unwatchJob vtLeave watchJob
+//   list: isDesktop verSkewNote
+//   status: histHtml runTick runsHtml
+//   provisioning: az initAddHost initProvHosts initSizePicker loadProvHosts loadProvNodes ph phCard phHost phSpendText
+//                 phVia pz pzDefaultNode renderAddHost stopAction stopOf wakeAction wakeChip wakeOf wakeWhat
+//   releases: ADD_HASH OLD_PRICES_HASH RELEASES_HASH loadReleases relClick renderReleases rls
+//   launch: THINKING_LEVELS modelsBase
 "use strict";
 
 /* ---------- Peers: each host's status and agent settings ---------- */

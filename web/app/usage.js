@@ -1,5 +1,11 @@
 // Comebye, Usage: the screen and the token chips on agents. One of the app's plain scripts, loaded in web.Shell's
 // order; see the top of core.js.
+// Names from the other app scripts (web/crossfile_test.go holds this list to the code):
+//   core: $ afterInflight api cacheItem esc escAttr hubErrText settleHold srcFail srcNew srcOk srcStart srcWaitHtml
+//         state vtLeave
+//   list: ledger renderList
+//   chat: renderDetail
+//   status: renderStatus
 "use strict";
 
 /* ---------- Usage: tokens spent by agents ---------- */

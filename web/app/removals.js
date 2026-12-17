@@ -1,5 +1,15 @@
 // Comebye, removals: parked agents (Recently closed), Archived, the removals review and the sweep. One of the app's
 // plain scripts, loaded in web.Shell's order; see the top of core.js.
+// Names from the other app scripts (web/crossfile_test.go holds this list to the code):
+//   core: $ AGENT_STATUSES afterInflight agentId api baseName cacheCut cacheItem copyBtnHtml esc fmtAgo hubErrText
+//         maybeReload mdOnOpen multiListed newerReplyHtml refreshAgents renderNav reportAgeHtml srcFail srcNew srcOk
+//         srcWaitHtml state toast vtLeave
+//   list: board collapsed hostIn isCoordinator isDesktop ledger listQ listTab loadBoard loadLedger renderList
+//         wordsMatch
+//   pages: pageHash
+//   transcripts: rcWorkHash
+//   status: fillHubChecks
+//   provisioning: apiWake
 "use strict";
 
 /* ---------- Park and resume: "Recently closed" on the Agents screen ---------- */

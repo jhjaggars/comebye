@@ -1,5 +1,21 @@
 // Comebye, To do: the items, review cards and the split review, decision sets, plans, approvals, push cards and GPG
 // unlock. One of the app's plain scripts, loaded in web.Shell's order; see the top of core.js.
+// Names from the other app scripts (web/crossfile_test.go holds this list to the code):
+//   core: $ Overlay PAGE_ID_PAT TODO_ID_PAT TODO_ID_RE afterInflight agentHash agentId agentsSrc api cacheCut cacheItem
+//         copyBtnHtml copyText esc escAttr floatMq fmtAgo frozenAt hubBlocked ledgerSrc lsGet lsSet newerReplyHtml
+//         patchHTML pollMs renderInline renderMarkdown renderNav reportAgeHtml route setView srcDown srcFail srcOk
+//         srcQuietHtml srcStale srcWaitHtml state syncScreens toast toastAction todoDeepClean todoDeepResolve todosSrc
+//         vtLeave whyBlocked
+//   list: BOARD_STATUS emptyHtml isDesktop landLabel ledger progressNote quietMs quietTitle syncRail
+//   chat: closeDetail openChatPick openDetail renderPlanStrip
+//   removals: agentById
+//   pages: pageFrameHtml pageFrameWire pageHash pagesLoad pagesSrc pgc pgcItems pgcKey pgcOpen pgcRender pgs
+//          pgsMarkOpened pgsPlanSync pgsScheme
+//   transcripts: rcSearchHash rcWorkHash
+//   status: anotherLayerOpen hubChk renderStatus showHubChk
+//   releases: relPingHtml rls
+//   settings: SX_NO_PRF sx sxAssert sxB64 sxCall sxLoad sxSupported sxWebAuthnMsg
+//   launch: pagesChat pgsChatGate pgsChatOff
 "use strict";
 // renderPlans shows the plans (several workers, one change) that are open
 // or settled within the last day: how many workers finished and where each

@@ -100,7 +100,7 @@ while IFS= read -r f; do
     # The GPG unlock and passkey crypto: both scripts, the shell cache, and the Go interop test that runs it in Node.
     web/unlockcrypto.js) lint=true; smoke=true; add_script gpgunlock; add_script passkeys; add_script shell; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/gpgunlock ;;
     web/favicon.svg|web/icon-192.png|web/icon-512.png) lint=true; add_script shell; merge_browser=true; merge_go=true; add_pkg ./web ;;
-    web/app_test.go|web/assets_test.go) lint=true; merge_go=true; add_pkg ./web ;;
+    web/app_test.go|web/assets_test.go|web/crossfile_test.go) lint=true; merge_go=true; add_pkg ./web ;;
     # The shell cache's list and the files that define the app version (web.Shell, web.VersionFiles); web.Shell is also
     # the page's scripts, which internal/vocab's blocks test reads.
     web/assets.go) lint=true; smoke=true; add_script shell; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/vocab ;;

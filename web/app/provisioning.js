@@ -1,5 +1,12 @@
 // Comebye, provisioning: provisioners, provisioned hosts, waking and stopping workers, and the Add host wizard. One of
 // the app's plain scripts, loaded in web.Shell's order; see the top of core.js.
+// Names from the other app scripts (web/crossfile_test.go holds this list to the code):
+//   core: $ api esc escAttr fmtAgo hostOf hostStatus multiHost state toast toastActions unwatchJob watchJob
+//   list: ledger renderList
+//   chat: renderDetail
+//   removals: agentById
+//   peers: peerStatusOf prs renderPeers
+//   launch: launch launchHostStopped openLaunch renderLaunchHosts renderLaunchStopped setLaunchHost
 "use strict";
 
 
