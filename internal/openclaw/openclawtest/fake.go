@@ -379,6 +379,9 @@ func (g *Gateway) call(method string, raw json.RawMessage) (any, error) {
 	case "chat.abort":
 		if s := g.session(str("sessionKey")); s != nil {
 			s.Running = false
+			// The run ends, as a gateway announces it.
+			key := s.Key
+			go g.broadcast("sessions.changed", map[string]any{"sessionKey": key, "phase": "end"})
 		}
 		return map[string]any{"ok": true, "aborted": true}, nil
 	case "sessions.create":
