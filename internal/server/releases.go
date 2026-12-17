@@ -2,9 +2,7 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"regexp"
 	"sort"
 	"strings"
@@ -232,57 +230,6 @@ func (s *Server) pickCurrent(items []Todo, hosts []relHost, now time.Time) (Todo
 	return *cand, true
 }
 
-// handleReleases: GET /api/releases[?refresh=1]. The Releases tab: the current
-// release in the shape of GET /api/release/{id} (or none), the fleet's
-// versions, the history, and whether the user is needed. It also closes any
-// release item whose rollout has finished.
-func (s *Server) handleReleases(w http.ResponseWriter, r *http.Request) {
-	if !s.relReadGuard(w, r) {
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 100*time.Second)
-	defer cancel()
-	hosts := s.relHosts(ctx)
-	s.sweepReleasesWith(hosts)
-	items := s.releaseItems()
-	cur, ok := s.pickCurrent(items, hosts, time.Now())
-	var out map[string]any
-	if ok {
-		// pickCurrent marked the hosts for the newest tagged release; the view
-		// needs them marked for its own version.
-		if cur.Release.State == relTagged {
-			markRollout(hosts, cur.Release.Version)
-		}
-		out = s.releaseViewOf(ctx, r, cur, r.URL.Query().Get("refresh") == "1", hosts)
-		out["current"] = true
-	} else {
-		cfg := s.cfg.Release
-		out = map[string]any{
-			"current": false, "csrf": s.csrfToken(r), "can_tag": cfg.Tool != nil, "simulated": cfg.Simulated,
-			"release_host": s.releaseHost(), "dry_run": cfg.DryRun || s.remoteDry(), "hosts": hosts,
-			"needs_you": false, "needs_text": "",
-		}
-	}
-	out["history"] = s.releaseHistory(items, cur.ID)
-	// A live job of another release (a stopped older one, say) is shown too,
-	// with its Retry and Cancel: otherwise nothing on the page could end it.
-	if s.rollout != nil {
-		if j, has := s.rollout.Get(); has && j.live() && (!ok || j.Todo != cur.ID) {
-			out["rollout_other"] = j
-			if j.State == roStopped || j.State == roPaused {
-				why := " is paused"
-				if j.Stop != nil {
-					why = " stopped at " + j.Stop.Host + ": " + oneLine(j.Stop.Reason, 120)
-				} else if j.State == roStopped {
-					why = " stopped"
-				}
-				out["needs_you"], out["needs_text"] = true, "Rollout of "+j.Version+why
-			}
-		}
-	}
-	writeJSON(w, out)
-}
-
 // sweepReleasesWith closes every open tagged release item whose version the
 // whole fleet runs. The hosts must be a fresh relHosts answer.
 func (s *Server) sweepReleasesWith(hosts []relHost) {
@@ -389,62 +336,4 @@ func relS(n int) string {
 		return ""
 	}
 	return "s"
-}
-
-type dismissBody struct {
-	Version string `json:"version"`
-	Commit  string `json:"commit"`
-}
-
-// handleReleaseDismiss: POST /api/release/{id}/dismiss {version, commit}. The
-// user abandons a tagged release's rollout: the item is marked dismissed (and
-// closed as dropped if still open), the release leaves the tab, the badge and
-// the auto-close sweep, and the audit log says who did it. Nothing is undone on
-// any host. The user alone, with the page's CSRF token, naming what the page
-// showed.
-func (s *Server) handleReleaseDismiss(w http.ResponseWriter, r *http.Request) {
-	if !s.relGuard(w, r, true) || s.todoOff(w, r) {
-		return
-	}
-	var b dismissBody
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&b); err != nil {
-		http.Error(w, "invalid body", http.StatusBadRequest)
-		return
-	}
-	it, ok := s.releaseItem(w, r.PathValue("id"))
-	if !ok {
-		return
-	}
-	if it.Release.State != relTagged {
-		relErr(w, http.StatusConflict, "not_released", "only a tagged release can be dismissed; drop a proposal that was never tagged")
-		return
-	}
-	if it.Release.Dismissed {
-		relErr(w, http.StatusConflict, "already_dismissed", "this release is already dismissed")
-		return
-	}
-	if b.Version != it.Release.Version || strings.ToLower(b.Commit) != it.Release.Commit {
-		relErr(w, http.StatusConflict, "confirm_mismatch", "the version and commit you confirmed are not this item's: reload the page")
-		return
-	}
-	by := s.by(r, "")
-	now := time.Now().UTC()
-	out, err := s.todos.mutate(it.ID, func(t *Todo) error {
-		if t.Release == nil || t.Release.Dismissed {
-			return errTodoClosed
-		}
-		rel := *t.Release
-		rel.Dismissed, rel.DismissedBy, rel.DismissedAt = true, by, &now
-		t.Release = &rel
-		if t.active() {
-			t.State, t.ClosedBy, t.ClosedAt, t.DropReason, t.Notice = TodoDropped, by, &now, "release dismissed", nil
-		}
-		return nil
-	})
-	if err != nil {
-		todoErr(w, err)
-		return
-	}
-	s.audit(r, ledger.AuditEvent{Action: "release.dismiss", Todo: it.ID, OK: true, Detail: it.Release.Version + ": rollout abandoned by the user; nothing was changed on any host"})
-	writeJSON(w, map[string]any{"todo": s.todoGone(out)})
 }

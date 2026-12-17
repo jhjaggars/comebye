@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -265,59 +264,6 @@ func (s *Server) runDeploy(rec DeployRecord, argv []string) {
 
 // ---- the peer's side (the hub's call) ----
 
-// handlePeerDeploy: POST /api/release/deploy {version, todo?, by?}. Starts
-// the deploy command, after checking for itself that the version's Release
-// build passed: a forged call cannot deploy a version that was never built.
-func (s *Server) handlePeerDeploy(w http.ResponseWriter, r *http.Request) {
-	if !s.peerRelGuard(w, r) {
-		return
-	}
-	var b deployReq
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&b); err != nil {
-		http.Error(w, "invalid body", http.StatusBadRequest)
-		return
-	}
-	b.Version = strings.TrimSpace(b.Version)
-	if !release.VersionRE.MatchString(b.Version) {
-		relErr(w, http.StatusBadRequest, "bad_release", "the version is vMAJOR.MINOR.PATCH")
-		return
-	}
-	if !s.deployEnabled() {
-		relErr(w, http.StatusConflict, "deploy_disabled", "this host has no deploy command: start comebye with -release-deploy-cmd")
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 35*time.Second)
-	defer cancel()
-	if bd, err := s.cfg.Release.Tool.Build(ctx, b.Version); err != nil || bd.State != "success" {
-		why := "the release build is " + bd.State
-		if err != nil {
-			why = oneLine(err.Error(), 300)
-		}
-		s.audit(r, ledger.AuditEvent{Action: "deploy.refused", Todo: b.Todo, Detail: b.Version + ": " + why})
-		relErr(w, http.StatusConflict, "build_not_green", why)
-		return
-	}
-	by := s.by(r, "")
-	if hub := oneLine(b.By, 80); hub != "" && !strings.EqualFold(hub, by) {
-		by = fmt.Sprintf("%s (hub says: by %s)", by, hub) // said once when both are the same person
-	}
-	rec, code, msg := s.startDeployLocal(by, b.Todo, b.Version)
-	s.audit(r, ledger.AuditEvent{Action: "deploy.request", Todo: b.Todo, OK: code == http.StatusAccepted, Detail: fmt.Sprintf("%s -> %d", b.Version, code)})
-	if code != http.StatusAccepted {
-		relErr(w, code, msg[0], msg[1])
-		return
-	}
-	writeJSONStatus(w, http.StatusAccepted, map[string]any{"record": rec})
-}
-
-// handlePeerDeployStatus: GET /api/release/deploy.
-func (s *Server) handlePeerDeployStatus(w http.ResponseWriter, r *http.Request) {
-	if !s.peerRelGuard(w, r) {
-		return
-	}
-	writeJSON(w, s.deployStatusLocal())
-}
-
 // ---- the hub's side (the user's click) ----
 
 // deployStatusFor is the deploy status the page shows: this host's, or the
@@ -380,82 +326,4 @@ func (s *Server) settleDeployAudit(st deployStatus) {
 	}
 	s.auditBy(ledger.AuditEvent{By: "comebye", Todo: rec.Todo, Host: s.releaseHost(), Action: "deploy.result", OK: rec.State == depOK || rec.State == depDryRun, Detail: oneLine(detail, 400)})
 	s.alarmDeploy(*rec, st.Command) // a failure files the release's to-do, a success closes it (rollout_alarm.go)
-}
-
-type deployBody struct {
-	Version string `json:"version"`
-	Commit  string `json:"commit"`
-}
-
-// handleReleaseDeploy: POST /api/release/{id}/deploy {version, commit}.
-func (s *Server) handleReleaseDeploy(w http.ResponseWriter, r *http.Request) {
-	if !s.relGuard(w, r, true) || s.todoOff(w, r) {
-		return
-	}
-	cfg := s.cfg.Release
-	if cfg.Tool == nil {
-		relErr(w, http.StatusConflict, "release_disabled", "this hub cannot check the release build: start comebye with -release-repo or -release-host")
-		return
-	}
-	var b deployBody
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&b); err != nil {
-		http.Error(w, "invalid body", http.StatusBadRequest)
-		return
-	}
-	it, ok := s.releaseItem(w, r.PathValue("id"))
-	if !ok {
-		return
-	}
-	// A tagged release is deployed while it rolls out, whether or not its
-	// item is still open.
-	if it.Release.State != relTagged {
-		if !it.active() {
-			todoErr(w, errTodoClosed)
-			return
-		}
-		relErr(w, http.StatusConflict, "not_released", "this release has not been tagged")
-		return
-	}
-	if b.Version != it.Release.Version || strings.ToLower(b.Commit) != it.Release.Commit {
-		relErr(w, http.StatusConflict, "confirm_mismatch", "the version and commit you confirmed are not this item's: reload the page")
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
-	defer cancel()
-	if bd, err := s.relBuild(ctx, it, 0); err != nil || bd.State != "success" {
-		why := "the release build is " + bd.State
-		if err != nil {
-			why = err.Error()
-		}
-		s.audit(r, ledger.AuditEvent{Action: "deploy.refused", Todo: it.ID, Detail: b.Version + ": " + why})
-		relErr(w, http.StatusConflict, "build_not_green", why)
-		return
-	}
-	if s.rolloutLive() {
-		relErr(w, http.StatusConflict, "rollout_active", "a rollout is in progress and does the hub wave itself: pause or cancel it first")
-		return
-	}
-	by := s.by(r, "")
-	if cfg.Host == "" {
-		rec, code, msg := s.startDeployLocal(by, it.ID, b.Version)
-		s.auditBy(ledger.AuditEvent{By: by, Action: "deploy.request", Todo: it.ID, Host: s.releaseHost(), OK: code == http.StatusAccepted, Detail: fmt.Sprintf("%s -> %d", b.Version, code)})
-		if code != http.StatusAccepted {
-			relErr(w, code, msg[0], msg[1])
-			return
-		}
-		writeJSONStatus(w, http.StatusAccepted, map[string]any{"record": rec})
-		return
-	}
-	inner, _ := json.Marshal(deployReq{Version: b.Version, Todo: it.ID, By: by})
-	code, body, err := s.fleet.CallHost(ctx, cfg.Host, "release-deploy", url.Values{}, inner)
-	s.dropRelHosts()
-	if err != nil {
-		s.auditBy(ledger.AuditEvent{By: by, Action: "deploy.request", Todo: it.ID, Host: cfg.Host, Detail: b.Version + ": " + oneLine(err.Error(), 200)})
-		relErr(w, http.StatusBadGateway, "peer_error", "could not reach "+cfg.Host+": "+oneLine(err.Error(), 200))
-		return
-	}
-	s.auditBy(ledger.AuditEvent{By: by, Action: "deploy.request", Todo: it.ID, Host: cfg.Host, OK: code == http.StatusAccepted, Detail: fmt.Sprintf("%s -> %d", b.Version, code)})
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	_, _ = w.Write(body)
 }
