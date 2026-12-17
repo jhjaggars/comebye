@@ -16,7 +16,7 @@
 //   transcripts: rcWorkHash
 //   usage: usageChipHtml
 //   peers: peerStatusOf
-//   provisioning: apiWake ph renderWakeBanner sessionGoneToast wakeOf
+//   provisioning: apiWake provUnknown renderWakeBanner sessionGoneToast wakeOf
 //   settings: CT
 //   launch: THINKING_LEVELS fillModelList modelsBase pagesChat pgsChatInfo
 "use strict";
@@ -625,7 +625,7 @@ function renderDetailNote() {
 // opening it is a read, not a start: the header, a note, the Start banner and the composer.
 function stoppedSession(id) {
   const h = hostOf(id), st = h && hostStatus(h);
-  return !!id && !agentById(id) && !!st && !st.local && peerStatusOf(st) !== "ok" && (!!wakeOf(st) || (!ph.data && ph.asking)); // (until the provisioners are heard from, assume it)
+  return !!id && !agentById(id) && !!st && !st.local && peerStatusOf(st) !== "ok" && (!!wakeOf(st) || provUnknown()); // (until the provisioners are heard from, assume it)
 }
 
 function openStoppedSession(host, pane) {

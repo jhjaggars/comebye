@@ -209,9 +209,13 @@ function phVia(name) {
 }
 
 // phEnsure loads what the provisioners say about their hosts without the Peers screen being open, so that a
-// session on a host that is down can say it is stopped. Asked again after half a minute if it did not come.
-function phEnsure() {
-  if (ph.data || ph.asking || Date.now() - (ph.askedAt || 0) < 30000) return;
+// session on a host that is down can say it is stopped. Asked again after half a minute if it did not come; an ask
+// that ended with no answer (a failed or skipped nodes read, a failed hosts read) is asked again sooner, backing off
+// from 2 s to that half minute while a host is down, whether or not a session stays open.
+function phEnsure(retry) {
+  if (ph.data || ph.asking) return;
+  if (!retry && (ph.retryTimer || Date.now() - (ph.askedAt || 0) < 30000)) return;
+  clearTimeout(ph.retryTimer); ph.retryTimer = 0;
   ph.asking = true; ph.askedAt = Date.now();
   (async () => {
     try {
@@ -219,8 +223,22 @@ function phEnsure() {
       if (pz.nodes && pz.nodes.enabled) await loadProvHosts(false);
     } catch (e) { /* a plain "unreachable" then */ }
     ph.asking = false;
+    if (provUnknown() && state.hosts.some((h) => !h.local && h.status !== "ok")) {
+      ph.backoff = Math.min((ph.backoff || 1000) * 2, 30000);
+      ph.retryTimer = setTimeout(() => { ph.retryTimer = 0; phEnsure(true); }, ph.backoff);
+    } else ph.backoff = 0;
     wakeRedraw();
   })();
+}
+
+// provUnknown: the provisioners have not said yet whether a host that is down is one they can start: no hosts
+// answer yet, the nodes read failed, or it was skipped because the ledger had not loaded. False once they answered,
+// and when no answer can be had (no ledger, one host, or no provisioner set up).
+function provUnknown() {
+  if (ph.data) return false;
+  if (ph.asking) return true;
+  if (ledger.on === false || (ledger.on === true && !multiHost())) return false;
+  return pz.nodes ? !!pz.nodes.enabled : true;
 }
 
 async function loadProvHosts(force) {
@@ -436,7 +454,7 @@ function wakeRedraw() {
     renderLaunchHosts();
     launchHostSync();
   }
-  if (state.selected && !agentById(state.selected) && (ph.data || ph.asking)) renderDetail(); // a session of a host that is down: stopped, or not
+  if (state.selected && !agentById(state.selected) && (ph.data || ph.asking || !provUnknown())) renderDetail(); // a session of a host that is down: stopped, or not
   renderWakeBanner();
   if (typeof renderList === "function") renderList();
   if (prs.route) renderPeers();
