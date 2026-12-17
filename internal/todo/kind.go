@@ -74,11 +74,14 @@ type Hub interface {
 	// KickQueued runs the plans' queues again: a set's state holds or
 	// fails the handoffs of its plan that wait on it.
 	KickQueued()
+	// ApprovalNotNow denies the request waiting on an approval item the
+	// user closed without the passkey ("Not now").
+	ApprovalNotNow(it Todo)
 }
 
-// Plain is an item that is none of the kinds: a decision, action or
+// KindPlain is an item that is none of the kinds: a decision, action or
 // follow-up, which the user or a coordinator answers, finishes and drops.
-var Plain Kind = plainKind{}
+var KindPlain Kind = plainKind{}
 
 type plainKind struct{}
 
@@ -95,15 +98,17 @@ func (plainKind) Closed(_ Hub, it Todo, _ Close) Todo               { return it 
 // KindOf is the kind of it.
 func KindOf(it Todo) Kind {
 	switch {
+	case it.Approval != nil:
+		return KindApproval
 	case it.Set != nil:
-		return Set
+		return KindSet
 	}
-	return Plain
+	return KindPlain
 }
 
 // Kinds is the table: every kind, with who may close an item of it and
 // what closing it does.
-var Kinds = []Kind{Plain, Set}
+var Kinds = []Kind{KindPlain, KindSet, KindApproval}
 
 // refuse is a refusal with status, code and message.
 func refuse(status int, code, msg string) *Refusal {

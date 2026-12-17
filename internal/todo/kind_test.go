@@ -4,8 +4,9 @@ import "testing"
 
 // kindItems are items of each kind, as the hub files them.
 var kindItems = map[string]Todo{
-	"plain": {Question: "q", Kind: "decision"},
-	"set":   {Question: "q", Kind: "decision", Set: &TodoSet{Plan: "p1"}},
+	"plain":    {Question: "q", Kind: "decision"},
+	"set":      {Question: "q", Kind: "decision", Set: &TodoSet{Plan: "p1"}},
+	"approval": {Question: "Approve: x", Kind: "approval", Approval: &TodoApproval{ID: "ap1", Action: "gpg-unlock", State: ApPending}},
 }
 
 // TestKindOf: each item is the kind its fields say, and the table names

@@ -12,6 +12,8 @@ import (
 // closing it did.
 type kindRow struct {
 	kind string
+	// server makes the server (nil: todoServer's).
+	server func(t *testing.T) *Server
 	// file makes an item of the kind.
 	file func(t *testing.T, s *Server) todo.Todo
 	// coordinator is the status of a coordinator's drop; when it is
@@ -33,6 +35,40 @@ var kindRows = []kindRow{
 		file: func(t *testing.T, s *Server) todo.Todo {
 			return addItem(t, s, todo.Todo{Question: "q", Kind: "decision", Set: &todo.TodoSet{Decisions: []todo.SetDecision{{ID: "a", Title: "a?"}}}})
 		}},
+	{kind: "approval", server: approvalServer, coordinator: 403, file: fileApprovalItem(`{"action":"gpg-unlock","subject":"k"}`),
+		closed: func(t *testing.T, s *Server, it todo.Todo) {
+			if st := approvalState(s, it.Approval.ID); st != todo.ApDenied {
+				t.Fatalf("the user's Not now left the request %s", st)
+			}
+		}},
+}
+
+// approvalServer is a hub with passkeys, and a coordinator.
+func approvalServer(t *testing.T) *Server {
+	s, _, _ := passkeyServer(t)
+	if err := s.recordRole("desk/w1:p1", "coordinator", RoleCoordinator, "me"); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// fileApprovalItem has a host's agent ask for an approval with body.
+func fileApprovalItem(body string) func(t *testing.T, s *Server) todo.Todo {
+	return func(t *testing.T, s *Server) todo.Todo {
+		_, o := fileApproval(t, s, agentHdr("w2:p1"), body)
+		if o.Todo == nil {
+			t.Fatal("no item")
+		}
+		it, _ := s.todos.Get(o.Todo.ID)
+		return it
+	}
+}
+
+// approvalState is where approval id stands.
+func approvalState(s *Server, id string) string {
+	s.approvals.Mu.Lock()
+	defer s.approvals.Mu.Unlock()
+	return s.approvals.Find(id).State
 }
 
 // addItem files it straight into the store.
@@ -63,7 +99,12 @@ func TestTodoKindsTable(t *testing.T) {
 	}
 	for _, row := range kindRows {
 		t.Run(row.kind, func(t *testing.T) {
-			s, _, _ := todoServer(t)
+			var s *Server
+			if row.server != nil {
+				s = row.server(t)
+			} else {
+				s, _, _ = todoServer(t)
+			}
 			it := row.file(t, s)
 			if k := todo.KindOf(it).Rule().Kind; k != row.kind {
 				t.Fatalf("KindOf = %s", k)

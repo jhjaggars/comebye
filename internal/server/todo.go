@@ -397,7 +397,7 @@ func (s *Server) handleTodoAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cur, found := s.todos.Get(r.PathValue("id"))
-	kind := todo.Plain
+	kind := todo.KindPlain
 	ans := todo.Answer{By: s.by(r, ""), Agent: callerOf(r).agent(), Origin: func() string { return s.agentOrigin(r) }}
 	if found {
 		kind = todo.KindOf(cur)
@@ -405,10 +405,6 @@ func (s *Server) handleTodoAnswer(w http.ResponseWriter, r *http.Request) {
 			refused(w, ref)
 			return
 		}
-	}
-	if found && cur.Approval != nil {
-		writeJSONStatus(w, http.StatusConflict, map[string]string{"code": "approval_item", "message": "an approval is given with the passkey in the app, not answered with text"})
-		return
 	}
 	text := block(b.Text, todo.TodoMaxAnswer)
 	var choice []int
@@ -484,7 +480,7 @@ func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request, state string)
 	}
 	id := r.PathValue("id")
 	c := todo.Close{Ctx: r.Context(), State: state, By: s.by(r, ""), Agent: s.giverOf(r).Agent, SkipOffline: b.SkipOffline}
-	kind := todo.Plain
+	kind := todo.KindPlain
 	if cur, ok := s.todos.Get(id); ok {
 		kind = todo.KindOf(cur)
 		var ref *todo.Refusal
@@ -492,14 +488,6 @@ func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request, state string)
 			refused(w, ref)
 			return
 		}
-	}
-	// An approval item is the user's to approve or turn down: closing it
-	// ("Not now") denies the host's request, so an agent may not, and the
-	// request stays pending (attribution.go).
-	if it, ok := s.todos.Get(r.PathValue("id")); ok && it.Approval != nil && s.giverOf(r).Agent {
-		writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "approval_user_only",
-			"message": "an approval is approved or turned down by the user in the app; an agent cannot close it, and the request stays pending until the user answers or it expires"})
-		return
 	}
 	if it, ok := s.todos.Get(r.PathValue("id")); ok && it.Release != nil && it.Release.State == rollout.RelTagging && s.ro.TagInFlight(it.ID) {
 		writeJSONStatus(w, http.StatusConflict, map[string]string{"code": "release_busy", "message": "the tag is being pushed: wait for it to finish"})
@@ -547,7 +535,6 @@ func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request, state string)
 			}
 		}
 	}
-	s.approvalClosedByUser(it) // "Not now" denies a waiting approval
 	writeJSON(w, map[string]any{"todo": s.todoGone(it)})
 }
 
