@@ -633,35 +633,38 @@ func sniffKind(body []byte) string {
 
 // ---- API ----
 
-func (s *Server) pageRoutes() {
-	s.mux.HandleFunc("POST /api/pages", s.authWorker(s.handlePageCreate))
-	s.mux.HandleFunc("GET /api/pages", s.authWorker(s.handlePageList))
-	s.mux.HandleFunc("GET /api/pages/{id}", s.authWorker(s.handlePageGet))
-	s.mux.HandleFunc("GET /api/pages/{id}/preview", s.authWorker(s.handlePagePreview))
-	s.mux.HandleFunc("PUT /api/pages/{id}/thumbs", s.authWorker(s.handlePageThumbsPut))
-	s.mux.HandleFunc("GET /api/pages/{id}/thumb", s.authWorker(s.handlePageThumb))
-	s.mux.HandleFunc("DELETE /api/pages/{id}", s.authWorker(s.handlePageDelete))
-	s.mux.HandleFunc("POST /api/pages/{id}/chat", s.auth(s.handlePageChat))
-	s.mux.HandleFunc("GET /api/pages/{id}/chat-options", s.auth(s.handlePageChatOptions))
-	s.mux.HandleFunc("POST /api/pages/{id}/note", s.authWorker(s.handlePageNote))
-	s.mux.HandleFunc("POST /api/pages/{id}/edit", s.authWorker(s.handlePageEdit))
-	s.mux.HandleFunc("POST /api/pages/{id}/images", s.authWorker(s.handlePageImage))
-	s.mux.HandleFunc("POST /api/pages/{id}/grant", s.auth(s.handlePageGrant))
-	s.mux.HandleFunc("POST /api/pages/{id}/restore", s.auth(s.handlePageRestore))
-	s.mux.HandleFunc("POST /api/pages/{id}/comments", s.auth(s.handlePageComments))
-	s.mux.HandleFunc("GET /api/pages/{id}/comments", s.auth(s.handlePageCommentsList))
-	s.mux.HandleFunc("DELETE /api/pages/{id}/comments/{cid}", s.auth(s.handlePageCommentDrop))
-	s.pageViewRoutes(s.mux)
+func (s *Server) pageRouteTable() []route {
+	return append([]route{
+		{"POST /api/pages", workerOK, s.handlePageCreate},
+		{"GET /api/pages", workerOK, s.handlePageList},
+		{"GET /api/pages/{id}", workerOK, s.handlePageGet},
+		{"GET /api/pages/{id}/preview", workerOK, s.handlePagePreview},
+		{"PUT /api/pages/{id}/thumbs", workerOK, s.handlePageThumbsPut},
+		{"GET /api/pages/{id}/thumb", workerOK, s.handlePageThumb},
+		{"DELETE /api/pages/{id}", workerOK, s.handlePageDelete},
+		{"POST /api/pages/{id}/chat", userOnly, s.handlePageChat},
+		{"GET /api/pages/{id}/chat-options", userOnly, s.handlePageChatOptions},
+		{"POST /api/pages/{id}/note", workerOK, s.handlePageNote},
+		{"POST /api/pages/{id}/edit", workerOK, s.handlePageEdit},
+		{"POST /api/pages/{id}/images", workerOK, s.handlePageImage},
+		{"POST /api/pages/{id}/grant", userOnly, s.handlePageGrant},
+		{"POST /api/pages/{id}/restore", userOnly, s.handlePageRestore},
+		{"POST /api/pages/{id}/comments", userOnly, s.handlePageComments},
+		{"GET /api/pages/{id}/comments", userOnly, s.handlePageCommentsList},
+		{"DELETE /api/pages/{id}/comments/{cid}", userOnly, s.handlePageCommentDrop},
+	}, s.pageViewTable()...)
 }
 
-// pageViewRoutes serves the pages themselves: the user's alone. Every other
+// pageViewTable is the pages themselves: the user's alone. Every other
 // path under /p/ answers 404 with the same headers. The main mux has them,
 // and so does the pages listener's.
-func (s *Server) pageViewRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /p/_/{name}", s.handlePageLib)
-	mux.HandleFunc("GET /p/{id}", s.auth(s.handlePageView))
-	mux.HandleFunc("GET /p/{id}/{ver}", s.auth(s.handlePageView))
-	mux.HandleFunc("GET /p/", s.handlePageMissing)
+func (s *Server) pageViewTable() []route {
+	return []route{
+		{"GET /p/_/{name}", selfChecked, s.handlePageLib},
+		{"GET /p/{id}", userOnly, s.handlePageView},
+		{"GET /p/{id}/{ver}", userOnly, s.handlePageView},
+		{"GET /p/", selfChecked, s.handlePageMissing},
+	}
 }
 
 // PagesHandler is the handler of the pages listener (-pages-listen): only
@@ -671,7 +674,9 @@ func (s *Server) pageViewRoutes(mux *http.ServeMux) {
 // authentication apply.
 func (s *Server) PagesHandler() http.Handler {
 	mux := http.NewServeMux()
-	s.pageViewRoutes(mux)
+	for _, rt := range s.pageViewTable() {
+		mux.HandleFunc(rt.pattern, s.guarded(rt))
+	}
 	mux.HandleFunc("/", s.handlePageMissing)
 	return s.pagesHeaders(true, s.checkHost(mux))
 }

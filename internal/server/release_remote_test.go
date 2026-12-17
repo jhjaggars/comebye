@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -87,16 +86,13 @@ func TestPeerReleaseOpsRefuseTaggedNodes(t *testing.T) {
 }
 
 func TestPeerReleaseOpsAreOnlyEverRegisteredUserOnly(t *testing.T) {
-	src, err := os.ReadFile("server.go")
-	if err != nil {
-		t.Fatal(err)
-	}
 	n := 0
-	for _, line := range strings.Split(string(src), "\n") {
-		if strings.Contains(line, ` /api/release/check"`) || strings.Contains(line, ` /api/release/tag"`) || strings.Contains(line, ` /api/release/build"`) || strings.Contains(line, ` /api/release/deploy"`) {
+	for _, rt := range (&Server{}).routeTable(nil) {
+		switch strings.SplitN(rt.pattern, " ", 2)[1] {
+		case "/api/release/check", "/api/release/tag", "/api/release/build", "/api/release/deploy":
 			n++
-			if !strings.Contains(line, "s.auth(") || strings.Contains(line, "authAgent") {
-				t.Errorf("not user-only: %s", line)
+			if rt.who != userOnly {
+				t.Errorf("not user-only: %s", rt.pattern)
 			}
 		}
 	}

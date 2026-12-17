@@ -30,8 +30,10 @@ const (
 // recallQueryLimiter lets two questions run at once.
 var recallQueryLimiter = make(chan struct{}, 2)
 
-func (s *Server) recallQueryRoutes() {
-	s.mux.HandleFunc("POST /api/recall/query", s.authAgent(s.recallOnly(s.handleRecallQuery)))
+func (s *Server) recallQueryRouteTable() []route {
+	return []route{
+		{"POST /api/recall/query", agentOK, s.recallOnly(s.handleRecallQuery)},
+	}
 }
 
 func (s *Server) handleRecallQuery(w http.ResponseWriter, r *http.Request) {

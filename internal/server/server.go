@@ -682,254 +682,266 @@ func (s *Server) routes() {
 	}
 	s.version = static.version
 	static.csp = appCSP(s.pagesOrigin())
+	app := static.ServeHTTP
 	if dir := os.Getenv("COMEBYE_DEV_WEB_DIR"); dir != "" {
 		log.Printf("serving the app from %s (COMEBYE_DEV_WEB_DIR; edits show on reload)", dir)
-		s.mux.Handle("GET /", diskStatic{dir, appCSP(s.pagesOrigin())})
-	} else {
-		s.mux.Handle("GET /", static)
+		app = diskStatic{dir, appCSP(s.pagesOrigin())}.ServeHTTP
 	}
-	// Routes the agent role may use are wrapped in authAgent (forwarded to
-	// the hub on a peer with -hub), authWorker (the same, and open to a tagged
-	// node) or authAgentLocal; everything wrapped in auth is the user's alone
-	// (see agentauth.go).
-	s.recallRoutes()
-	s.recallQueryRoutes()
-	s.usageRoutes()
-	s.mux.HandleFunc("GET /api/version", s.authAgentLocal(s.handleVersion))
-	s.mux.HandleFunc("GET /api/test-mode", s.auth(s.handleTestMode))
-	s.mux.HandleFunc("GET /api/stt", s.auth(s.handleSTT))
-	s.mux.HandleFunc("GET /stt/{version}/{path...}", s.serveSTT)
-	s.mux.HandleFunc("GET /api/whoami", s.authAgentLocal(s.handleWhoami))
-	s.mux.HandleFunc("GET /api/playbook", s.authAgentLocal(s.handlePlaybook))
-	s.mux.HandleFunc("GET /api/agents", s.authWorker(s.handleAgents))
-	s.mux.HandleFunc("GET /api/agents/{target}/output", s.authAgent(s.readGuard(s.sideGuard(s.handleOutput))))
-	s.mux.HandleFunc("GET /api/agents/{target}/transcript", s.authAgent(s.readGuard(s.sideGuard(s.handleTranscript))))
-	s.mux.HandleFunc("GET /api/agents/{target}/subagents/{sub}/transcript", s.authAgent(s.readGuard(s.sideGuard(s.handleSubagentTranscript))))
-	s.mux.HandleFunc("POST /api/agents/{target}/prompt", s.authWorker(s.unmarkOnUserChat(s.selfGuard(s.promptGuard(s.sideGuard(s.labelAgentPrompt(s.noteAsker(s.handlePrompt))))))))
-	s.mux.HandleFunc("POST /api/agents/{target}/model", s.authAgent(s.selfGuard(s.sideGuard(s.handleSwitchModel))))
-	s.mux.HandleFunc("POST /api/hosts/{host}/agents/{target}/model", s.authAgent(s.selfGuard(s.sideGuard(s.handleSwitchModel))))
-	// The coordinator's context reset, on the agent's host: the hub's own
-	// calls (the user's identity), never an agent's.
-	s.mux.HandleFunc("GET /api/agents/{target}/context", s.auth(s.handleContext))
-	s.mux.HandleFunc("POST /api/agents/{target}/reset", s.auth(s.handleResetAgent))
-	s.mux.HandleFunc("POST /api/agents/{target}/noticeseen", s.auth(s.handleNoticeSeen))
-	s.mux.HandleFunc("POST /api/agents/{target}/keys", s.auth(s.handleKeys))
-	s.mux.HandleFunc("POST /api/agents/{target}/seen", s.auth(s.handleSeen))
-	s.mux.HandleFunc("POST /api/hosts/{host}/agents/{target}/seen", s.auth(s.handleSeen))
-	s.mux.HandleFunc("GET /api/agents/{target}/dialog", s.auth(s.handleDialog))
-	s.mux.HandleFunc("GET /api/agents/{target}/activity", s.auth(s.handleActivity))
-	s.mux.HandleFunc("POST /api/agents/{target}/answer", s.auth(s.handleAnswer))
-	s.mux.HandleFunc("POST /api/agents/{target}/image", s.auth(s.handleImage))
-	// Host-qualified routes: the local host is served directly, a peer's
-	// agents are proxied to that peer (hub only).
-	s.mux.HandleFunc("GET /api/hosts", s.authWorker(s.handleHosts))
-	s.mux.HandleFunc("GET /api/peers", s.auth(s.handlePeers))
-	s.mux.HandleFunc("POST /api/peers", s.auth(s.handleAddPeer))
-	s.mux.HandleFunc("DELETE /api/peers/{name}", s.auth(s.handleRemovePeer))
-	s.mux.HandleFunc("PUT /api/peers/{name}/instance", s.auth(s.handleSetInstance))
-	// Self-registration: answered only to a tagged node (capPeers).
-	s.mux.HandleFunc("POST /api/peers/announce", s.authAgentLocal(s.handleAnnounce))
-	s.mux.HandleFunc("GET /api/hosts/{host}/agents/{target}/output", s.authAgent(s.readGuard(s.sideGuard(s.onHost("output", s.handleOutput)))))
-	s.mux.HandleFunc("GET /api/hosts/{host}/agents/{target}/transcript", s.authAgent(s.readGuard(s.sideGuard(s.onHost("transcript", s.handleTranscript)))))
-	s.mux.HandleFunc("GET /api/hosts/{host}/agents/{target}/subagents/{sub}/transcript", s.authAgent(s.readGuard(s.sideGuard(s.onHost("subagent-transcript", s.handleSubagentTranscript)))))
-	s.mux.HandleFunc("POST /api/hosts/{host}/agents/{target}/prompt", s.authWorker(s.unmarkOnUserChat(s.selfGuard(s.promptGuard(s.sideGuard(s.labelAgentPrompt(s.noteAsker(s.typedForPeer(s.onHost("prompt", s.handlePrompt))))))))))
-	s.mux.HandleFunc("POST /api/hosts/{host}/agents/{target}/keys", s.auth(s.onHost("keys", s.handleKeys)))
-	s.mux.HandleFunc("GET /api/hosts/{host}/agents/{target}/dialog", s.auth(s.onHost("dialog", s.handleDialog)))
-	s.mux.HandleFunc("GET /api/hosts/{host}/agents/{target}/activity", s.auth(s.onHost("activity", s.handleActivity)))
-	s.mux.HandleFunc("POST /api/hosts/{host}/agents/{target}/answer", s.auth(s.onHost("answer", s.handleAnswer)))
-	s.mux.HandleFunc("POST /api/hosts/{host}/agents/{target}/image", s.auth(s.onHost("image", s.handleImage)))
-	s.mux.HandleFunc("GET /api/launch/options", s.auth(s.handleLaunchOptions))
-	s.mux.HandleFunc("GET /api/launch/dirs", s.auth(s.handleLaunchDirs))
-	s.mux.HandleFunc("GET /api/models", s.authAgent(s.handleModels))
-	// Host settings: read by the user, a coordinator (any host) and a tagged
-	// node (its own host); written by the user alone.
-	s.mux.HandleFunc("GET /api/settings", s.authWorker(s.settingsGuard(s.handleGetSettings)))
-	s.mux.HandleFunc("PUT /api/settings", s.auth(s.userGated("a host's settings", s.handlePutSettings)))
-	s.mux.HandleFunc("GET /api/hosts/{host}/settings", s.authWorker(s.settingsGuard(s.onHostLaunch("settings", s.handleGetSettings))))
-	s.mux.HandleFunc("PUT /api/hosts/{host}/settings", s.auth(s.userGated("a host's settings", s.onHostLaunch("settings-set", s.handlePutSettings))))
-	s.mux.HandleFunc("GET /api/hosts/{host}/models", s.authAgent(s.onHostLaunch("models", s.handleModels)))
-	s.mux.HandleFunc("POST /api/launch", s.auth(s.handleLocalLaunch))
-	s.mux.HandleFunc("GET /api/hosts/{host}/launch/options", s.auth(s.onHostLaunch("launch-options", s.handleLaunchOptions)))
-	s.mux.HandleFunc("GET /api/hosts/{host}/launch/dirs", s.auth(s.onHostLaunch("launch-dirs", s.handleLaunchDirs)))
-	s.mux.HandleFunc("POST /api/hosts/{host}/launch", s.auth(s.handleHostLaunch))
-	// The side panels (see panel.go): the user reads any agent's, an agent its
-	// own; the hub reads a peer's through fleet.CallHost (/api/panel/*).
-	s.mux.HandleFunc("GET /api/agents/{target}/diff", s.authAgent(s.sideGuard(s.handlePanelDiff)))
-	s.mux.HandleFunc("GET /api/agents/{target}/file", s.authAgent(s.sideGuard(s.handlePanelFile)))
-	s.mux.HandleFunc("GET /api/hosts/{host}/agents/{target}/diff", s.authAgent(s.sideGuard(s.handlePanelDiff)))
-	s.mux.HandleFunc("GET /api/hosts/{host}/agents/{target}/file", s.authAgent(s.sideGuard(s.handlePanelFile)))
-	s.mux.HandleFunc("GET /api/agents/{target}/panel/events", s.authAgent(s.sideGuard(s.handlePanelEvents)))
-	s.mux.HandleFunc("GET /api/hosts/{host}/agents/{target}/panel/events", s.authAgent(s.sideGuard(s.handlePanelEvents)))
-	s.mux.HandleFunc("POST /api/show", s.authAgent(s.handleShow))
-	s.mux.HandleFunc("GET /api/panel/diff", s.auth(s.handlePanelHost("diff")))
-	s.mux.HandleFunc("GET /api/panel/file", s.auth(s.handlePanelHost("file")))
-	// Workers, on this host: the hub calls a peer's through fleet.CallHost.
-	s.mux.HandleFunc("GET /api/repos", s.auth(s.handleRepos))
-	s.mux.HandleFunc("GET /api/checks", s.auth(s.handleChecks))
-	s.mux.HandleFunc("GET /api/probe", s.auth(s.handleProbe))
-	s.mux.HandleFunc("POST /api/worker", s.auth(s.handleWorker))
-	s.mux.HandleFunc("POST /api/remove", s.auth(s.handleRemove))
-	s.mux.HandleFunc("POST /api/stale-branch", s.auth(s.handleStaleBranch))
-	// Push approvals (pushgate.go): a worker asks, the user's passkey
-	// approves, the worktree's host pushes once.
-	s.mux.HandleFunc("POST /api/push", s.authAgent(s.handlePush))
-	s.mux.HandleFunc("POST /api/push/preview", s.auth(s.handlePushPreview))
-	s.mux.HandleFunc("POST /api/push/run", s.auth(s.handlePushRun))
-	s.mux.HandleFunc("POST /api/scratch", s.authAgentLocal(s.handleScratch))
-	// Park and resume (park.go): the user's alone. The host writes the record.
-	s.mux.HandleFunc("POST /api/park", s.auth(s.handlePark))
-	s.mux.HandleFunc("POST /api/build-sweep", s.auth(s.handleBuildSweep))
-	s.mux.HandleFunc("POST /api/buildout/clear", s.auth(s.handleBuildoutClear))
-	s.mux.HandleFunc("POST /api/hosts/{host}/build-sweep", s.auth(s.onHostLaunch("build-sweep", s.handleBuildSweep)))
-	s.mux.HandleFunc("POST /api/resume", s.auth(s.handleResume))
-	s.mux.HandleFunc("GET /api/parked", s.authAgent(s.handleParked))
-	s.mux.HandleFunc("POST /api/hosts/{host}/park", s.auth(s.onHostLaunch("park", s.handlePark)))
-	s.mux.HandleFunc("POST /api/hosts/{host}/resume", s.auth(s.onHostLaunch("resume", s.handleResume)))
-	// Restart in place (restart.go): the user's alone.
-	// Sign an agent in on this host (signin.go): the user's alone. Local host only for now.
-	// A peer's sign-in is relayed by the hub (fleet.ProxyHost, no state kept);
-	// the peer serves it on the host-less routes.
-	s.mux.HandleFunc("POST /api/signin", s.auth(s.handleSigninStart))
-	s.mux.HandleFunc("GET /api/signin/{id}", s.auth(s.handleSigninGet))
-	s.mux.HandleFunc("POST /api/signin/{id}/code", s.auth(s.handleSigninCode))
-	s.mux.HandleFunc("DELETE /api/signin/{id}", s.auth(s.handleSigninCancel))
-	s.mux.HandleFunc("POST /api/hosts/{host}/signin", s.auth(s.onHostLaunch("signin-start", s.handleSigninStart)))
-	s.mux.HandleFunc("GET /api/hosts/{host}/signin/{id}", s.auth(s.onHostLaunch("signin-get", s.handleSigninGet)))
-	s.mux.HandleFunc("POST /api/hosts/{host}/signin/{id}/code", s.auth(s.onHostLaunch("signin-code", s.handleSigninCode)))
-	s.mux.HandleFunc("DELETE /api/hosts/{host}/signin/{id}", s.auth(s.onHostLaunch("signin-cancel", s.handleSigninCancel)))
-	s.mux.HandleFunc("POST /api/restart", s.auth(s.handleRestart))
-	s.mux.HandleFunc("POST /api/hosts/{host}/restart", s.auth(s.onHostLaunch("restart", s.handleRestart)))
-	// Bulk: the hub restarts a host's eligible agents of one kind one by one
-	// (restartbulk.go); coordinators are skipped.
-	s.mux.HandleFunc("POST /api/restart/bulk", s.auth(s.handleRestartBulk))
-	s.mux.HandleFunc("POST /api/hosts/{host}/restart/bulk", s.auth(s.handleRestartBulk))
-	s.mux.HandleFunc("POST /api/park/mark", s.auth(s.handleParkMark))
-	s.mux.HandleFunc("POST /api/park/pin", s.auth(s.handleParkPin))
-	s.mux.HandleFunc("POST /api/hosts/{host}/park/pin", s.auth(s.onHostLaunch("park-pin", s.handleParkPin)))
-	s.mux.HandleFunc("GET /api/parked/all", s.authAgent(s.handleParkedAll))
-	s.mux.HandleFunc("GET /api/hosts/{host}/parked", s.authAgent(s.parkedOnHost(s.onHostLaunch("parked", s.handleParked))))
-	s.mux.HandleFunc("GET /api/hosts/{host}/repos", s.auth(s.onHostLaunch("repos", s.handleRepos)))
-	s.mux.HandleFunc("GET /api/hosts/{host}/checks", s.auth(s.onHostLaunch("checks", s.handleChecks)))
-	// A finished test run's log on a test VM (testrunlog.go): the user's, like the reads above.
-	s.mux.HandleFunc("GET /api/test-runs/{id}/log", s.auth(s.handleTestRunLog))
-	s.mux.HandleFunc("GET /api/hosts/{host}/test-runs/{id}/log", s.auth(s.onHostLaunch("test-run-log", s.handleTestRunLog)))
-	// The handoff ledger (hub side).
-	s.mux.HandleFunc("GET /api/ledger", s.authWorker(s.handleLedger))
-	// Archived sessions (archived.go): any reader lists them; archiving and
-	// restoring are the user's or a coordinator's.
-	s.mux.HandleFunc("GET /api/archived", s.authWorker(s.handleArchived))
-	s.mux.HandleFunc("POST /api/archived", s.authAgent(s.handleArchiveAdd))
-	s.mux.HandleFunc("POST /api/archived/restore", s.authAgent(s.handleArchiveRestore))
-	s.mux.HandleFunc("GET /api/inspect", s.authWorker(s.handleInspect))
-	s.mux.HandleFunc("GET /api/ledger/{id}/hubcheck", s.authWorker(s.handleHubCheck))
-	s.mux.HandleFunc("POST /api/handoffs", s.authAgent(s.handleHandoff))
-	s.mux.HandleFunc("POST /api/handoffs/{id}/release", s.authAgent(s.handleReleaseHandoff))
-	s.mux.HandleFunc("POST /api/handoffs/{id}/cancel", s.authAgent(s.handleCancelHandoff))
-	s.mux.HandleFunc("POST /api/handoffs/{id}/loop", s.authAgent(s.handleSetLoop))
-	s.mux.HandleFunc("POST /api/handoffs/{id}/standing", s.authAgent(s.handleSetStanding))
-	s.mux.HandleFunc("POST /api/report", s.authWorker(s.handleReport))
-	s.mux.HandleFunc("POST /api/landings", s.authAgent(s.handleLanding))
-	// comebye upgrade asks first: the user's alone, or a run this server
-	// started (deploygate.go). Answered here, never forwarded.
-	s.mux.HandleFunc("POST /api/upgrade/permit", s.handleUpgradePermit)
-	// comebye gpg lock, reset and remove-passkey ask first: the user's alone.
-	s.mux.HandleFunc("POST /api/gpg/permit", s.authAgentLocal(s.handleGPGPermit))
-	s.mux.HandleFunc("GET /api/landings/queue", s.authAgent(s.handleLandQueue))
-	s.mux.HandleFunc("POST /api/landings/queue", s.authAgent(s.handleLandQueueEdit))
-	s.mux.HandleFunc("POST /api/plans", s.authAgent(s.handleCreatePlan))
-	s.mux.HandleFunc("GET /api/plans", s.authAgent(s.handleListPlans))
-	s.mux.HandleFunc("GET /api/plans/{id}", s.authAgent(s.handleGetPlan))
-	s.mux.HandleFunc("POST /api/plans/{id}/size", s.authAgent(s.handlePlanSize))
-	s.mux.HandleFunc("POST /api/plans/{id}/issue", s.authAgent(s.handlePlanIssue))
-	s.mux.HandleFunc("POST /api/plans/{id}/cancel", s.authAgent(s.handlePlanCancel))
-	s.mux.HandleFunc("POST /api/queue", s.authWorker(s.handleQueueAdd))
-	s.mux.HandleFunc("GET /api/queue", s.authWorker(s.handleQueueList))
-	s.mux.HandleFunc("DELETE /api/queue/{id}", s.authWorker(s.handleQueueCancel))
-	s.mux.HandleFunc("POST /api/queue/{id}/release", s.auth(s.handleQueueRelease))
-	// The to-do list: any agent adds and reads; answering, finishing and
-	// dropping are the user's or a coordinator's (checked in the handler).
-	s.mux.HandleFunc("POST /api/todos", s.authWorker(s.handleTodoAdd))
-	// Passkeys and approvals (passkeys.go, approvals.go). Filing a request and
-	// reading the public keys are open to agents and hosts (an agent only for
-	// its own host); everything else is the user's, with the CSRF token.
-	s.mux.HandleFunc("POST /api/approvals", s.gpgNoted(s.authWorker(s.handleApprovalCreate)))
-	s.mux.HandleFunc("GET /api/passkeys", s.authWorker(s.handlePasskeyList))
-	s.mux.HandleFunc("POST /api/approvals/{id}/withdraw", s.gpgNoted(s.authWorker(s.handleApprovalWithdraw)))
-	s.mux.HandleFunc("GET /api/approvals/{id}", s.auth(s.handleApprovalGet))
-	s.mux.HandleFunc("POST /api/approvals/{id}/respond", s.auth(s.handleApprovalRespond))
-	// The hub relays an unlock answer to a peer host here (gpg.go).
-	s.mux.HandleFunc("POST /api/gpg/complete", s.auth(s.handleGPGComplete))
-	s.mux.HandleFunc("POST /api/passkeys/register/begin", s.auth(s.handlePasskeyBegin))
-	s.mux.HandleFunc("POST /api/passkeys/register/finish", s.auth(s.handlePasskeyFinish))
-	s.mux.HandleFunc("PUT /api/passkeys/{id}", s.auth(s.handlePasskeyRename))
-	s.mux.HandleFunc("DELETE /api/passkeys/{id}", s.auth(s.handlePasskeyRemove))
-	s.mux.HandleFunc("POST /api/todos/from-last", s.authWorker(s.handleTodoFromLast))
-	s.mux.HandleFunc("GET /api/todos", s.authWorker(s.handleTodoList))
-	s.mux.HandleFunc("GET /api/todos/{id}", s.authWorker(s.handleTodoGet))
-	s.mux.HandleFunc("POST /api/todos/{id}/answer", s.authAgent(s.handleTodoAnswer))
-	s.mux.HandleFunc("PUT /api/todos/{id}/draft", s.authAgent(s.handleTodoDraft))
-	s.mux.HandleFunc("POST /api/todos/{id}/decisions", s.authAgent(s.handleSetAddDecision))
-	s.mux.HandleFunc("POST /api/todos/{id}/submit", s.authAgent(s.handleTodoSubmit))
-	s.mux.HandleFunc("POST /api/todos/{id}/verdict", s.authAgent(s.handleTodoVerdict))
-	s.mux.HandleFunc("POST /api/todos/{id}/undo", s.authAgent(s.handleTodoUndo))
-	s.mux.HandleFunc("POST /api/todos/{id}/done", s.authAgent(s.handleTodoDone))
-	s.mux.HandleFunc("POST /api/todos/{id}/drop", s.authAgent(s.handleTodoDrop))
-	s.mux.HandleFunc("POST /api/todos/{id}/keep", s.authAgent(s.handleTodoKeep))
-	s.mux.HandleFunc("POST /api/todos/{id}/dismiss", s.authAgent(s.handleTodoDismiss))
-	// Releasing and upgrading: the user role only (s.auth), never an agent
-	// level; TestReleaseRoutesAreUserOnly keeps it so.
-	s.mux.HandleFunc("GET /api/release/upgrade", s.auth(s.handleUpgradeStatus))
-	s.mux.HandleFunc("POST /api/release/upgrade", s.auth(s.handleUpgradeLocal))
-	// A hub's tagging through this peer (-release-host there): hub calls only.
-	s.mux.HandleFunc("POST /api/release/check", s.auth(s.handlePeerCheck))
-	s.mux.HandleFunc("POST /api/release/tag", s.auth(s.handlePeerTag))
-	s.mux.HandleFunc("GET /api/release/build", s.auth(s.handlePeerBuild))
-	s.mux.HandleFunc("POST /api/release/deploy", s.auth(s.handlePeerDeploy))
-	s.mux.HandleFunc("GET /api/release/deploy", s.auth(s.handlePeerDeployStatus))
-	s.mux.HandleFunc("GET /api/releases", s.auth(s.handleReleases))
-	s.mux.HandleFunc("GET /api/board", s.authAgent(s.handleBoard))
-	s.mux.HandleFunc("GET /api/log", s.authAgent(s.handleLog))
-	s.mux.HandleFunc("GET /api/release/{id}", s.auth(s.handleReleaseView))
-	s.mux.HandleFunc("POST /api/release/{id}/approve", s.auth(s.handleReleaseApprove))
-	s.mux.HandleFunc("POST /api/release/{id}/dismiss", s.auth(s.handleReleaseDismiss))
-	s.mux.HandleFunc("POST /api/release/{id}/deploy", s.auth(s.handleReleaseDeploy))
-	s.mux.HandleFunc("POST /api/hosts/{host}/release/upgrade", s.auth(s.handleHostUpgrade))
-	s.mux.HandleFunc("POST /api/release/rollout", s.auth(s.handleRolloutStart))
-	for _, op := range []string{"pause", "resume", "cancel", "skip-soak"} {
-		s.mux.HandleFunc("POST /api/release/rollout/"+op, s.auth(s.handleRolloutControl(op)))
+	for _, rt := range s.routeTable(app) {
+		s.mux.HandleFunc(rt.pattern, s.guarded(rt))
 	}
-	s.provisionRoutes()
-	s.pageRoutes()
-	s.mux.HandleFunc("POST /api/marks/reask", s.authAgent(s.handleReask))
-	s.mux.HandleFunc("POST /api/marks/cleanup", s.authAgent(s.handleLetCleanup))
-	s.mux.HandleFunc("POST /api/marks", s.authAgent(s.handleMark))
-	s.mux.HandleFunc("POST /api/marks/clear", s.authAgent(s.handleUnmark))
-	s.mux.HandleFunc("POST /api/deliveries", s.authAgent(s.handleDeliver))
-	s.mux.HandleFunc("POST /api/sweep", s.authAgent(s.handleSweep))
-	s.mux.HandleFunc("GET /api/removals", s.auth(s.handleRemovals))
-	// Removal confirmation is the user's alone, always.
-	s.mux.HandleFunc("POST /api/removals/confirm", s.auth(s.handleConfirmRemovals))
-	s.mux.HandleFunc("POST /api/removals/undo", s.auth(s.handleUndoAutoRemove))
-	// The coordinator roles (hub side).
-	s.mux.HandleFunc("GET /api/coordinator", s.authAgent(s.handleCoordinator))
-	s.mux.HandleFunc("POST /api/coordinator/reset", s.auth(s.handleCoordinatorReset))
-	s.mux.HandleFunc("GET /api/roles", s.authWorker(s.handleRoles))
-	s.mux.HandleFunc("GET /api/coordinators", s.authAgent(s.handleCoordinators))
-	s.mux.HandleFunc("POST /api/roles", s.auth(s.handleSetRole))
-	s.mux.HandleFunc("POST /api/roles/scope", s.auth(s.handleSetScope))
-	s.mux.HandleFunc("GET /api/labels", s.authAgent(s.handleGetLabels))
-	s.mux.HandleFunc("PUT /api/labels", s.auth(s.handlePutLabels))
-	s.mux.HandleFunc("PUT /api/labels/rule", s.auth(s.handleSetRule))
-	s.mux.HandleFunc("DELETE /api/labels", s.auth(s.handleDeleteLabels))
-	s.mux.HandleFunc("POST /api/labels/propose", s.authAgent(s.handleProposeLabels))
-	s.mux.HandleFunc("POST /api/labels/confirm", s.auth(s.handleConfirmLabels))
-	s.mux.HandleFunc("GET /api/labels/scopes", s.authAgent(s.handleScopeOptions))
-	s.mux.HandleFunc("GET /api/events", s.auth(s.handleEvents))
-	s.mux.HandleFunc("GET /api/push/key", s.auth(s.handlePushKey))
-	s.mux.HandleFunc("POST /api/push/subscribe", s.auth(s.handlePushSubscribe))
-	s.mux.HandleFunc("POST /api/push/unsubscribe", s.auth(s.handlePushUnsubscribe))
-	s.mux.HandleFunc("POST /api/push/test", s.auth(s.handlePushTest))
-	s.mux.HandleFunc("POST /api/push/presence", s.auth(s.handlePresence))
+}
+
+// routeTable is every route of the main listener, with who may call it
+// (routetable.go). app serves the app's files at GET /.
+func (s *Server) routeTable(app http.HandlerFunc) []route {
+	t := []route{{"GET /", selfChecked, app}}
+	// Routes the agent role may use are agentOK (forwarded to the hub on a
+	// peer with -hub), workerOK (the same, and open to a tagged node) or
+	// agentLocal; every userOnly route is the user's alone (see agentauth.go).
+	t = append(t, s.recallRouteTable()...)
+	t = append(t, s.recallQueryRouteTable()...)
+	t = append(t, s.usageRouteTable()...)
+	t = append(t, []route{
+		{"GET /api/version", agentLocal, s.handleVersion},
+		{"GET /api/test-mode", userOnly, s.handleTestMode},
+		{"GET /api/stt", userOnly, s.handleSTT},
+		{"GET /stt/{version}/{path...}", selfChecked, s.serveSTT},
+		{"GET /api/whoami", agentLocal, s.handleWhoami},
+		{"GET /api/playbook", agentLocal, s.handlePlaybook},
+		{"GET /api/agents", workerOK, s.handleAgents},
+		{"GET /api/agents/{target}/output", agentOK, s.readGuard(s.sideGuard(s.handleOutput))},
+		{"GET /api/agents/{target}/transcript", agentOK, s.readGuard(s.sideGuard(s.handleTranscript))},
+		{"GET /api/agents/{target}/subagents/{sub}/transcript", agentOK, s.readGuard(s.sideGuard(s.handleSubagentTranscript))},
+		{"POST /api/agents/{target}/prompt", workerOK, s.unmarkOnUserChat(s.selfGuard(s.promptGuard(s.sideGuard(s.labelAgentPrompt(s.noteAsker(s.handlePrompt))))))},
+		{"POST /api/agents/{target}/model", agentOK, s.selfGuard(s.sideGuard(s.handleSwitchModel))},
+		{"POST /api/hosts/{host}/agents/{target}/model", agentOK, s.selfGuard(s.sideGuard(s.handleSwitchModel))},
+		// The coordinator's context reset, on the agent's host: the hub's own
+		// calls (the user's identity), never an agent's.
+		{"GET /api/agents/{target}/context", userOnly, s.handleContext},
+		{"POST /api/agents/{target}/reset", userOnly, s.handleResetAgent},
+		{"POST /api/agents/{target}/noticeseen", userOnly, s.handleNoticeSeen},
+		{"POST /api/agents/{target}/keys", userOnly, s.handleKeys},
+		{"POST /api/agents/{target}/seen", userOnly, s.handleSeen},
+		{"POST /api/hosts/{host}/agents/{target}/seen", userOnly, s.handleSeen},
+		{"GET /api/agents/{target}/dialog", userOnly, s.handleDialog},
+		{"GET /api/agents/{target}/activity", userOnly, s.handleActivity},
+		{"POST /api/agents/{target}/answer", userOnly, s.handleAnswer},
+		{"POST /api/agents/{target}/image", userOnly, s.handleImage},
+		// Host-qualified routes: the local host is served directly, a peer's
+		// agents are proxied to that peer (hub only).
+		{"GET /api/hosts", workerOK, s.handleHosts},
+		{"GET /api/peers", userOnly, s.handlePeers},
+		{"POST /api/peers", userOnly, s.handleAddPeer},
+		{"DELETE /api/peers/{name}", userOnly, s.handleRemovePeer},
+		{"PUT /api/peers/{name}/instance", userOnly, s.handleSetInstance},
+		// Self-registration: answered only to a tagged node (capPeers).
+		{"POST /api/peers/announce", agentLocal, s.handleAnnounce},
+		{"GET /api/hosts/{host}/agents/{target}/output", agentOK, s.readGuard(s.sideGuard(s.onHost("output", s.handleOutput)))},
+		{"GET /api/hosts/{host}/agents/{target}/transcript", agentOK, s.readGuard(s.sideGuard(s.onHost("transcript", s.handleTranscript)))},
+		{"GET /api/hosts/{host}/agents/{target}/subagents/{sub}/transcript", agentOK, s.readGuard(s.sideGuard(s.onHost("subagent-transcript", s.handleSubagentTranscript)))},
+		{"POST /api/hosts/{host}/agents/{target}/prompt", workerOK, s.unmarkOnUserChat(s.selfGuard(s.promptGuard(s.sideGuard(s.labelAgentPrompt(s.noteAsker(s.typedForPeer(s.onHost("prompt", s.handlePrompt))))))))},
+		{"POST /api/hosts/{host}/agents/{target}/keys", userOnly, s.onHost("keys", s.handleKeys)},
+		{"GET /api/hosts/{host}/agents/{target}/dialog", userOnly, s.onHost("dialog", s.handleDialog)},
+		{"GET /api/hosts/{host}/agents/{target}/activity", userOnly, s.onHost("activity", s.handleActivity)},
+		{"POST /api/hosts/{host}/agents/{target}/answer", userOnly, s.onHost("answer", s.handleAnswer)},
+		{"POST /api/hosts/{host}/agents/{target}/image", userOnly, s.onHost("image", s.handleImage)},
+		{"GET /api/launch/options", userOnly, s.handleLaunchOptions},
+		{"GET /api/launch/dirs", userOnly, s.handleLaunchDirs},
+		{"GET /api/models", agentOK, s.handleModels},
+		// Host settings: read by the user, a coordinator (any host) and a tagged
+		// node (its own host); written by the user alone.
+		{"GET /api/settings", workerOK, s.settingsGuard(s.handleGetSettings)},
+		{"PUT /api/settings", userOnly, s.userGated("a host's settings", s.handlePutSettings)},
+		{"GET /api/hosts/{host}/settings", workerOK, s.settingsGuard(s.onHostLaunch("settings", s.handleGetSettings))},
+		{"PUT /api/hosts/{host}/settings", userOnly, s.userGated("a host's settings", s.onHostLaunch("settings-set", s.handlePutSettings))},
+		{"GET /api/hosts/{host}/models", agentOK, s.onHostLaunch("models", s.handleModels)},
+		{"POST /api/launch", userOnly, s.handleLocalLaunch},
+		{"GET /api/hosts/{host}/launch/options", userOnly, s.onHostLaunch("launch-options", s.handleLaunchOptions)},
+		{"GET /api/hosts/{host}/launch/dirs", userOnly, s.onHostLaunch("launch-dirs", s.handleLaunchDirs)},
+		{"POST /api/hosts/{host}/launch", userOnly, s.handleHostLaunch},
+		// The side panels (see panel.go): the user reads any agent's, an agent its
+		// own; the hub reads a peer's through fleet.CallHost (/api/panel/*).
+		{"GET /api/agents/{target}/diff", agentOK, s.sideGuard(s.handlePanelDiff)},
+		{"GET /api/agents/{target}/file", agentOK, s.sideGuard(s.handlePanelFile)},
+		{"GET /api/hosts/{host}/agents/{target}/diff", agentOK, s.sideGuard(s.handlePanelDiff)},
+		{"GET /api/hosts/{host}/agents/{target}/file", agentOK, s.sideGuard(s.handlePanelFile)},
+		{"GET /api/agents/{target}/panel/events", agentOK, s.sideGuard(s.handlePanelEvents)},
+		{"GET /api/hosts/{host}/agents/{target}/panel/events", agentOK, s.sideGuard(s.handlePanelEvents)},
+		{"POST /api/show", agentOK, s.handleShow},
+		{"GET /api/panel/diff", userOnly, s.handlePanelHost("diff")},
+		{"GET /api/panel/file", userOnly, s.handlePanelHost("file")},
+		// Workers, on this host: the hub calls a peer's through fleet.CallHost.
+		{"GET /api/repos", userOnly, s.handleRepos},
+		{"GET /api/checks", userOnly, s.handleChecks},
+		{"GET /api/probe", userOnly, s.handleProbe},
+		{"POST /api/worker", userOnly, s.handleWorker},
+		{"POST /api/remove", userOnly, s.handleRemove},
+		{"POST /api/stale-branch", userOnly, s.handleStaleBranch},
+		// Push approvals (pushgate.go): a worker asks, the user's passkey
+		// approves, the worktree's host pushes once.
+		{"POST /api/push", agentOK, s.handlePush},
+		{"POST /api/push/preview", userOnly, s.handlePushPreview},
+		{"POST /api/push/run", userOnly, s.handlePushRun},
+		{"POST /api/scratch", agentLocal, s.handleScratch},
+		// Park and resume (park.go): the user's alone. The host writes the record.
+		{"POST /api/park", userOnly, s.handlePark},
+		{"POST /api/build-sweep", userOnly, s.handleBuildSweep},
+		{"POST /api/buildout/clear", userOnly, s.handleBuildoutClear},
+		{"POST /api/hosts/{host}/build-sweep", userOnly, s.onHostLaunch("build-sweep", s.handleBuildSweep)},
+		{"POST /api/resume", userOnly, s.handleResume},
+		{"GET /api/parked", agentOK, s.handleParked},
+		{"POST /api/hosts/{host}/park", userOnly, s.onHostLaunch("park", s.handlePark)},
+		{"POST /api/hosts/{host}/resume", userOnly, s.onHostLaunch("resume", s.handleResume)},
+		// Restart in place (restart.go): the user's alone.
+		// Sign an agent in on this host (signin.go): the user's alone. Local host only for now.
+		// A peer's sign-in is relayed by the hub (fleet.ProxyHost, no state kept);
+		// the peer serves it on the host-less routes.
+		{"POST /api/signin", userOnly, s.handleSigninStart},
+		{"GET /api/signin/{id}", userOnly, s.handleSigninGet},
+		{"POST /api/signin/{id}/code", userOnly, s.handleSigninCode},
+		{"DELETE /api/signin/{id}", userOnly, s.handleSigninCancel},
+		{"POST /api/hosts/{host}/signin", userOnly, s.onHostLaunch("signin-start", s.handleSigninStart)},
+		{"GET /api/hosts/{host}/signin/{id}", userOnly, s.onHostLaunch("signin-get", s.handleSigninGet)},
+		{"POST /api/hosts/{host}/signin/{id}/code", userOnly, s.onHostLaunch("signin-code", s.handleSigninCode)},
+		{"DELETE /api/hosts/{host}/signin/{id}", userOnly, s.onHostLaunch("signin-cancel", s.handleSigninCancel)},
+		{"POST /api/restart", userOnly, s.handleRestart},
+		{"POST /api/hosts/{host}/restart", userOnly, s.onHostLaunch("restart", s.handleRestart)},
+		// Bulk: the hub restarts a host's eligible agents of one kind one by one
+		// (restartbulk.go); coordinators are skipped.
+		{"POST /api/restart/bulk", userOnly, s.handleRestartBulk},
+		{"POST /api/hosts/{host}/restart/bulk", userOnly, s.handleRestartBulk},
+		{"POST /api/park/mark", userOnly, s.handleParkMark},
+		{"POST /api/park/pin", userOnly, s.handleParkPin},
+		{"POST /api/hosts/{host}/park/pin", userOnly, s.onHostLaunch("park-pin", s.handleParkPin)},
+		{"GET /api/parked/all", agentOK, s.handleParkedAll},
+		{"GET /api/hosts/{host}/parked", agentOK, s.parkedOnHost(s.onHostLaunch("parked", s.handleParked))},
+		{"GET /api/hosts/{host}/repos", userOnly, s.onHostLaunch("repos", s.handleRepos)},
+		{"GET /api/hosts/{host}/checks", userOnly, s.onHostLaunch("checks", s.handleChecks)},
+		// A finished test run's log on a test VM (testrunlog.go): the user's, like the reads above.
+		{"GET /api/test-runs/{id}/log", userOnly, s.handleTestRunLog},
+		{"GET /api/hosts/{host}/test-runs/{id}/log", userOnly, s.onHostLaunch("test-run-log", s.handleTestRunLog)},
+		// The handoff ledger (hub side).
+		{"GET /api/ledger", workerOK, s.handleLedger},
+		// Archived sessions (archived.go): any reader lists them; archiving and
+		// restoring are the user's or a coordinator's.
+		{"GET /api/archived", workerOK, s.handleArchived},
+		{"POST /api/archived", agentOK, s.handleArchiveAdd},
+		{"POST /api/archived/restore", agentOK, s.handleArchiveRestore},
+		{"GET /api/inspect", workerOK, s.handleInspect},
+		{"GET /api/ledger/{id}/hubcheck", workerOK, s.handleHubCheck},
+		{"POST /api/handoffs", agentOK, s.handleHandoff},
+		{"POST /api/handoffs/{id}/release", agentOK, s.handleReleaseHandoff},
+		{"POST /api/handoffs/{id}/cancel", agentOK, s.handleCancelHandoff},
+		{"POST /api/handoffs/{id}/loop", agentOK, s.handleSetLoop},
+		{"POST /api/handoffs/{id}/standing", agentOK, s.handleSetStanding},
+		{"POST /api/report", workerOK, s.handleReport},
+		{"POST /api/landings", agentOK, s.handleLanding},
+		// comebye upgrade asks first: the user's alone, or a run this server
+		// started (deploygate.go). Answered here, never forwarded.
+		{"POST /api/upgrade/permit", selfChecked, s.handleUpgradePermit},
+		// comebye gpg lock, reset and remove-passkey ask first: the user's alone.
+		{"POST /api/gpg/permit", agentLocal, s.handleGPGPermit},
+		{"GET /api/landings/queue", agentOK, s.handleLandQueue},
+		{"POST /api/landings/queue", agentOK, s.handleLandQueueEdit},
+		{"POST /api/plans", agentOK, s.handleCreatePlan},
+		{"GET /api/plans", agentOK, s.handleListPlans},
+		{"GET /api/plans/{id}", agentOK, s.handleGetPlan},
+		{"POST /api/plans/{id}/size", agentOK, s.handlePlanSize},
+		{"POST /api/plans/{id}/issue", agentOK, s.handlePlanIssue},
+		{"POST /api/plans/{id}/cancel", agentOK, s.handlePlanCancel},
+		{"POST /api/queue", workerOK, s.handleQueueAdd},
+		{"GET /api/queue", workerOK, s.handleQueueList},
+		{"DELETE /api/queue/{id}", workerOK, s.handleQueueCancel},
+		{"POST /api/queue/{id}/release", userOnly, s.handleQueueRelease},
+		// The to-do list: any agent adds and reads; answering, finishing and
+		// dropping are the user's or a coordinator's (checked in the handler).
+		{"POST /api/todos", workerOK, s.handleTodoAdd},
+		// Passkeys and approvals (passkeys.go, approvals.go). Filing a request and
+		// reading the public keys are open to agents and hosts (an agent only for
+		// its own host); everything else is the user's, with the CSRF token.
+		{"POST /api/approvals", workerOK | notesGPG, s.handleApprovalCreate},
+		{"GET /api/passkeys", workerOK, s.handlePasskeyList},
+		{"POST /api/approvals/{id}/withdraw", workerOK | notesGPG, s.handleApprovalWithdraw},
+		{"GET /api/approvals/{id}", userOnly, s.handleApprovalGet},
+		{"POST /api/approvals/{id}/respond", userOnly, s.handleApprovalRespond},
+		// The hub relays an unlock answer to a peer host here (gpg.go).
+		{"POST /api/gpg/complete", userOnly, s.handleGPGComplete},
+		{"POST /api/passkeys/register/begin", userOnly, s.handlePasskeyBegin},
+		{"POST /api/passkeys/register/finish", userOnly, s.handlePasskeyFinish},
+		{"PUT /api/passkeys/{id}", userOnly, s.handlePasskeyRename},
+		{"DELETE /api/passkeys/{id}", userOnly, s.handlePasskeyRemove},
+		{"POST /api/todos/from-last", workerOK, s.handleTodoFromLast},
+		{"GET /api/todos", workerOK, s.handleTodoList},
+		{"GET /api/todos/{id}", workerOK, s.handleTodoGet},
+		{"POST /api/todos/{id}/answer", agentOK, s.handleTodoAnswer},
+		{"PUT /api/todos/{id}/draft", agentOK, s.handleTodoDraft},
+		{"POST /api/todos/{id}/decisions", agentOK, s.handleSetAddDecision},
+		{"POST /api/todos/{id}/submit", agentOK, s.handleTodoSubmit},
+		{"POST /api/todos/{id}/verdict", agentOK, s.handleTodoVerdict},
+		{"POST /api/todos/{id}/undo", agentOK, s.handleTodoUndo},
+		{"POST /api/todos/{id}/done", agentOK, s.handleTodoDone},
+		{"POST /api/todos/{id}/drop", agentOK, s.handleTodoDrop},
+		{"POST /api/todos/{id}/keep", agentOK, s.handleTodoKeep},
+		{"POST /api/todos/{id}/dismiss", agentOK, s.handleTodoDismiss},
+		// Releasing and upgrading: the user role only (userOnly), never an agent
+		// level; TestReleaseRoutesAreUserOnly keeps it so.
+		{"GET /api/release/upgrade", userOnly, s.handleUpgradeStatus},
+		{"POST /api/release/upgrade", userOnly, s.handleUpgradeLocal},
+		// A hub's tagging through this peer (-release-host there): hub calls only.
+		{"POST /api/release/check", userOnly, s.handlePeerCheck},
+		{"POST /api/release/tag", userOnly, s.handlePeerTag},
+		{"GET /api/release/build", userOnly, s.handlePeerBuild},
+		{"POST /api/release/deploy", userOnly, s.handlePeerDeploy},
+		{"GET /api/release/deploy", userOnly, s.handlePeerDeployStatus},
+		{"GET /api/releases", userOnly, s.handleReleases},
+		{"GET /api/board", agentOK, s.handleBoard},
+		{"GET /api/log", agentOK, s.handleLog},
+		{"GET /api/release/{id}", userOnly, s.handleReleaseView},
+		{"POST /api/release/{id}/approve", userOnly, s.handleReleaseApprove},
+		{"POST /api/release/{id}/dismiss", userOnly, s.handleReleaseDismiss},
+		{"POST /api/release/{id}/deploy", userOnly, s.handleReleaseDeploy},
+		{"POST /api/hosts/{host}/release/upgrade", userOnly, s.handleHostUpgrade},
+		{"POST /api/release/rollout", userOnly, s.handleRolloutStart},
+		{"POST /api/release/rollout/pause", userOnly, s.handleRolloutControl("pause")},
+		{"POST /api/release/rollout/resume", userOnly, s.handleRolloutControl("resume")},
+		{"POST /api/release/rollout/cancel", userOnly, s.handleRolloutControl("cancel")},
+		{"POST /api/release/rollout/skip-soak", userOnly, s.handleRolloutControl("skip-soak")},
+	}...)
+	t = append(t, s.provisionRouteTable()...)
+	t = append(t, s.pageRouteTable()...)
+	return append(t, []route{
+		{"POST /api/marks/reask", agentOK, s.handleReask},
+		{"POST /api/marks/cleanup", agentOK, s.handleLetCleanup},
+		{"POST /api/marks", agentOK, s.handleMark},
+		{"POST /api/marks/clear", agentOK, s.handleUnmark},
+		{"POST /api/deliveries", agentOK, s.handleDeliver},
+		{"POST /api/sweep", agentOK, s.handleSweep},
+		{"GET /api/removals", userOnly, s.handleRemovals},
+		// Removal confirmation is the user's alone, always.
+		{"POST /api/removals/confirm", userOnly, s.handleConfirmRemovals},
+		{"POST /api/removals/undo", userOnly, s.handleUndoAutoRemove},
+		// The coordinator roles (hub side).
+		{"GET /api/coordinator", agentOK, s.handleCoordinator},
+		{"POST /api/coordinator/reset", userOnly, s.handleCoordinatorReset},
+		{"GET /api/roles", workerOK, s.handleRoles},
+		{"GET /api/coordinators", agentOK, s.handleCoordinators},
+		{"POST /api/roles", userOnly, s.handleSetRole},
+		{"POST /api/roles/scope", userOnly, s.handleSetScope},
+		{"GET /api/labels", agentOK, s.handleGetLabels},
+		{"PUT /api/labels", userOnly, s.handlePutLabels},
+		{"PUT /api/labels/rule", userOnly, s.handleSetRule},
+		{"DELETE /api/labels", userOnly, s.handleDeleteLabels},
+		{"POST /api/labels/propose", agentOK, s.handleProposeLabels},
+		{"POST /api/labels/confirm", userOnly, s.handleConfirmLabels},
+		{"GET /api/labels/scopes", agentOK, s.handleScopeOptions},
+		{"GET /api/events", userOnly, s.handleEvents},
+		{"GET /api/push/key", userOnly, s.handlePushKey},
+		{"POST /api/push/subscribe", userOnly, s.handlePushSubscribe},
+		{"POST /api/push/unsubscribe", userOnly, s.handlePushUnsubscribe},
+		{"POST /api/push/test", userOnly, s.handlePushTest},
+		{"POST /api/push/presence", userOnly, s.handlePresence},
+	}...)
 }
 
 // ListenAndServe runs until the listener fails.

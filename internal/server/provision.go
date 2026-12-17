@@ -606,37 +606,40 @@ func (s *Server) handleProvisionRefresh(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
-// provisionRoutes registers the peer's and the hub's routes. Every one is the
-// user role only (s.auth): TestProvisionRoutesAreUserOnly keeps it so.
-func (s *Server) provisionRoutes() {
-	s.mux.HandleFunc("GET /api/provisioner/preflight", s.auth(s.handlePeerPreflight))
-	s.mux.HandleFunc("GET /api/provisioner/catalog", s.auth(s.handlePeerCatalog))
-	s.mux.HandleFunc("GET /api/provision/nodes", s.auth(s.handleProvisionNodes))
-	s.mux.HandleFunc("GET /api/provision/catalog", s.auth(s.handleProvisionCatalog))
-	s.mux.HandleFunc("POST /api/provision/refresh", s.auth(s.handleProvisionRefresh))
-	// slice 2: adding a host
-	s.mux.HandleFunc("POST /api/provisioner/plan", s.auth(s.handlePeerPlan))
-	s.mux.HandleFunc("POST /api/provisioner/jobs", s.auth(s.handlePeerJobCreate))
-	s.mux.HandleFunc("GET /api/provisioner/job", s.auth(s.handlePeerJob))
-	s.mux.HandleFunc("POST /api/provisioner/job/retry", s.auth(s.handlePeerJobRetry))
-	s.mux.HandleFunc("POST /api/provisioner/job/cleanup", s.auth(s.handlePeerJobCleanup))
-	s.mux.HandleFunc("POST /api/provision/plan", s.auth(s.handleProvisionPlan))
-	s.mux.HandleFunc("POST /api/provision", s.auth(s.handleProvisionCreate))
-	s.mux.HandleFunc("GET /api/provision/jobs/{id}", s.auth(s.handleProvisionJob))
-	s.mux.HandleFunc("POST /api/provision/jobs/{id}/retry", s.auth(s.handleProvisionJobRetry))
-	s.mux.HandleFunc("POST /api/provision/jobs/{id}/cleanup", s.auth(s.handleProvisionJobCleanup))
-	s.mux.HandleFunc("POST /api/provision/jobs/{id}/change", s.auth(s.handleProvisionJobChange))
-	// slice 3: the hosts built, their spend, and destroy
-	s.mux.HandleFunc("GET /api/provisioner/hosts", s.auth(s.handlePeerHosts))
-	s.mux.HandleFunc("POST /api/provisioner/host/destroy", s.auth(s.handlePeerHostDestroy))
-	s.mux.HandleFunc("POST /api/provisioner/host/hold", s.auth(s.handlePeerHostHold))
-	s.mux.HandleFunc("POST /api/provisioner/host/fetch", s.auth(s.handlePeerHostFetch))
-	// waking a stopped worker (issue #66)
-	s.mux.HandleFunc("POST /api/provisioner/host/start", s.auth(s.handlePeerHostStart))
-	s.mux.HandleFunc("POST /api/provisioner/host/stop", s.auth(s.handlePeerHostStop))
-	s.mux.HandleFunc("POST /api/provision/hosts/{name}/start", s.authAgent(s.handleProvisionHostStart))
-	s.mux.HandleFunc("POST /api/provision/hosts/{name}/stop", s.authAgent(s.handleProvisionHostStop))
-	s.mux.HandleFunc("GET /api/provision/wake", s.auth(s.handleProvisionWake))
-	s.mux.HandleFunc("GET /api/provision/hosts", s.auth(s.handleProvisionHosts))
-	s.mux.HandleFunc("POST /api/provision/hosts/{name}/destroy", s.auth(s.handleProvisionHostDestroy))
+// provisionRouteTable is the peer's and the hub's routes. Every one is the
+// user role only (userOnly), but for starting and stopping a worker, which a
+// coordinator may do too: TestProvisionRoutesAreUserOnly keeps it so.
+func (s *Server) provisionRouteTable() []route {
+	return []route{
+		{"GET /api/provisioner/preflight", userOnly, s.handlePeerPreflight},
+		{"GET /api/provisioner/catalog", userOnly, s.handlePeerCatalog},
+		{"GET /api/provision/nodes", userOnly, s.handleProvisionNodes},
+		{"GET /api/provision/catalog", userOnly, s.handleProvisionCatalog},
+		{"POST /api/provision/refresh", userOnly, s.handleProvisionRefresh},
+		// slice 2: adding a host
+		{"POST /api/provisioner/plan", userOnly, s.handlePeerPlan},
+		{"POST /api/provisioner/jobs", userOnly, s.handlePeerJobCreate},
+		{"GET /api/provisioner/job", userOnly, s.handlePeerJob},
+		{"POST /api/provisioner/job/retry", userOnly, s.handlePeerJobRetry},
+		{"POST /api/provisioner/job/cleanup", userOnly, s.handlePeerJobCleanup},
+		{"POST /api/provision/plan", userOnly, s.handleProvisionPlan},
+		{"POST /api/provision", userOnly, s.handleProvisionCreate},
+		{"GET /api/provision/jobs/{id}", userOnly, s.handleProvisionJob},
+		{"POST /api/provision/jobs/{id}/retry", userOnly, s.handleProvisionJobRetry},
+		{"POST /api/provision/jobs/{id}/cleanup", userOnly, s.handleProvisionJobCleanup},
+		{"POST /api/provision/jobs/{id}/change", userOnly, s.handleProvisionJobChange},
+		// slice 3: the hosts built, their spend, and destroy
+		{"GET /api/provisioner/hosts", userOnly, s.handlePeerHosts},
+		{"POST /api/provisioner/host/destroy", userOnly, s.handlePeerHostDestroy},
+		{"POST /api/provisioner/host/hold", userOnly, s.handlePeerHostHold},
+		{"POST /api/provisioner/host/fetch", userOnly, s.handlePeerHostFetch},
+		// waking a stopped worker (issue #66)
+		{"POST /api/provisioner/host/start", userOnly, s.handlePeerHostStart},
+		{"POST /api/provisioner/host/stop", userOnly, s.handlePeerHostStop},
+		{"POST /api/provision/hosts/{name}/start", agentOK, s.handleProvisionHostStart},
+		{"POST /api/provision/hosts/{name}/stop", agentOK, s.handleProvisionHostStop},
+		{"GET /api/provision/wake", userOnly, s.handleProvisionWake},
+		{"GET /api/provision/hosts", userOnly, s.handleProvisionHosts},
+		{"POST /api/provision/hosts/{name}/destroy", userOnly, s.handleProvisionHostDestroy},
+	}
 }

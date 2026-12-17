@@ -691,13 +691,15 @@ func (s *Server) handlePutUsagePrices(w http.ResponseWriter, r *http.Request) {
 	s.handleGetUsagePrices(w, r)
 }
 
-func (s *Server) usageRoutes() {
-	// The user, or a coordinator (checked in the handler; a peer's request is
-	// forwarded to the hub).
-	s.mux.HandleFunc("GET /api/usage", s.authAgent(s.handleUsage))
-	// Hub gathering and prices: the user alone.
-	s.mux.HandleFunc("GET /api/usage/sessions", s.auth(s.handleUsageSessions))
-	s.mux.HandleFunc("GET /api/usage/limits", s.auth(s.handleUsageLimits))
-	s.mux.HandleFunc("GET /api/usage/prices", s.auth(s.handleGetUsagePrices))
-	s.mux.HandleFunc("PUT /api/usage/prices", s.auth(s.handlePutUsagePrices))
+func (s *Server) usageRouteTable() []route {
+	return []route{
+		// The user, or a coordinator (checked in the handler; a peer's request is
+		// forwarded to the hub).
+		{"GET /api/usage", agentOK, s.handleUsage},
+		// Hub gathering and prices: the user alone.
+		{"GET /api/usage/sessions", userOnly, s.handleUsageSessions},
+		{"GET /api/usage/limits", userOnly, s.handleUsageLimits},
+		{"GET /api/usage/prices", userOnly, s.handleGetUsagePrices},
+		{"PUT /api/usage/prices", userOnly, s.handlePutUsagePrices},
+	}
 }

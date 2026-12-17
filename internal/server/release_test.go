@@ -169,25 +169,22 @@ func actions(s *Server) []string {
 	return out
 }
 
-// Every route that mentions /release is registered with s.auth, the user
-// role alone. A new one added with another wrapper fails here.
+// Every route that mentions /release is in the route table as user-only.
+// A new one added with another guard fails here.
 func TestReleaseRoutesAreUserOnly(t *testing.T) {
-	src, err := os.ReadFile("server.go")
-	if err != nil {
-		t.Fatal(err)
-	}
+	re := regexp.MustCompile(`^[A-Z]+ /api/(release|hosts/\{host\}/release)`)
 	n := 0
-	for _, line := range strings.Split(string(src), "\n") {
-		if !regexp.MustCompile(`HandleFunc\("[A-Z]+ /api/(release|hosts/\{host\}/release)`).MatchString(line) {
+	for _, rt := range (&Server{}).routeTable(nil) {
+		if !re.MatchString(rt.pattern) {
 			continue
 		}
 		n++
-		if !strings.Contains(line, ", s.auth(s.") {
-			t.Errorf("a release route is not user-only: %s", strings.TrimSpace(line))
+		if rt.who != userOnly {
+			t.Errorf("a release route is not user-only: %s (%s)", rt.pattern, whoLabel(rt.who))
 		}
 	}
-	if n != 15 { // 8 for the page, the tab, deploy and upgrades, 5 hub-only peer ops (release_remote.go, release_deploy.go), 2 for the rollout (start; pause, resume and cancel in one loop line)
-		t.Fatalf("found %d release routes, want 15: update this test with the route", n)
+	if n != 18 { // 8 for the page, the tab, deploy and upgrades, 5 hub-only peer ops (release_remote.go, release_deploy.go), 5 for the rollout (start; pause, resume, cancel and skip-soak)
+		t.Fatalf("found %d release routes, want 18: update this test with the route", n)
 	}
 }
 

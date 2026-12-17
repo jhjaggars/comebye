@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -211,36 +212,31 @@ func TestProvisionRoutesAreUserOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	psrc, err := os.ReadFile("provision.go")
-	if err != nil {
-		t.Fatal(err)
-	}
 	n := 0
-	for _, line := range strings.Split(string(psrc), "\n") {
-		if strings.Contains(line, `HandleFunc("`) && strings.Contains(line, "/api/provision") {
-			n++
-			if strings.Contains(line, "/api/provision/hosts/{name}/start") {
-				// the one exception: the coordinator may start a worker too (the
-				// handler refuses any other agent itself, and TestStartNeedsTheUserOrTheCoordinator pins it)
-				if !strings.Contains(line, "s.authAgent(s.handleProvisionHostStart)") {
-					t.Errorf("the start route is not guarded as agreed: %s", strings.TrimSpace(line))
-				}
-				continue
+	for _, rt := range (&Server{}).provisionRouteTable() {
+		n++
+		switch rt.pattern {
+		case "POST /api/provision/hosts/{name}/start", "POST /api/provision/hosts/{name}/stop":
+			// the one exception: the coordinator may start or stop a worker too
+			// (the handler refuses any other agent itself;
+			// TestStartNeedsTheUserOrTheCoordinator and
+			// TestStopNeedsTheUserOrTheCoordinator pin it)
+			if rt.who != agentOK {
+				t.Errorf("%s is not guarded as agreed: %s", rt.pattern, whoLabel(rt.who))
 			}
-			if strings.Contains(line, "/api/provision/hosts/{name}/stop") {
-				// the same exception for a stop (TestStopNeedsTheUserOrTheCoordinator)
-				if !strings.Contains(line, "s.authAgent(s.handleProvisionHostStop)") {
-					t.Errorf("the stop route is not guarded as agreed: %s", strings.TrimSpace(line))
-				}
-				continue
-			}
-			if !strings.Contains(line, ", s.auth(s.") || strings.Contains(line, "authAgent") || strings.Contains(line, "authWorker") {
-				t.Errorf("a provisioning route is not user-only: %s", strings.TrimSpace(line))
+		default:
+			if rt.who != userOnly {
+				t.Errorf("a provisioning route is not user-only: %s (%s)", rt.pattern, whoLabel(rt.who))
 			}
 		}
 	}
 	if n != 27 {
 		t.Fatalf("found %d provisioning routes, want 27: update this test with the route", n)
+	}
+	for _, rt := range (&Server{}).routeTable(nil) {
+		if strings.Contains(rt.pattern, "/api/provision") && !slices.ContainsFunc((&Server{}).provisionRouteTable(), func(p route) bool { return p.pattern == rt.pattern }) {
+			t.Errorf("%s: provisioning routes belong in provision.go's table, where this test checks them", rt.pattern)
+		}
 	}
 	if strings.Contains(string(src), "/api/provision") {
 		t.Error("provisioning routes belong in provision.go, where this test checks them")

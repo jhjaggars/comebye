@@ -39,17 +39,19 @@ var (
 	recallDateRE = regexp.MustCompile(`^[0-9][0-9TZ:.+-]{3,34}$`)
 )
 
-func (s *Server) recallRoutes() {
-	s.mux.HandleFunc("GET /api/recall/status", s.auth(s.recallOnly(s.handleRecallStatus)))
-	s.mux.HandleFunc("GET /api/recall/facets", s.auth(s.recallOnly(s.handleRecallFacets)))
-	s.mux.HandleFunc("GET /api/recall/search", s.auth(s.recallOnly(s.handleRecallSearch)))
-	s.mux.HandleFunc("GET /api/recall/recent", s.auth(s.recallOnly(s.handleRecallRecent)))
-	s.mux.HandleFunc("GET /api/recall/sessions/{host}/{kind}/{id}", s.auth(s.recallOnly(s.handleRecallSession)))
-	s.mux.HandleFunc("GET /api/recall/threads/{id}", s.auth(s.recallOnly(s.handleRecallThread)))
-	s.mux.HandleFunc("GET /api/recall/sessions", s.auth(s.recallOnly(s.handleRecallLink)))
-	s.mux.HandleFunc("GET /api/recall/produced", s.auth(s.recallOnly(s.handleRecallProduced)))
-	s.mux.HandleFunc("GET /api/recall/sessions/{host}/{kind}/{id}/produced", s.auth(s.recallOnly(s.handleRecallSessionProduced)))
-	s.mux.HandleFunc("GET /api/recall/sessions/{host}/{kind}/{id}/hits", s.auth(s.recallOnly(s.handleRecallHits)))
+func (s *Server) recallRouteTable() []route {
+	return []route{
+		{"GET /api/recall/status", userOnly, s.recallOnly(s.handleRecallStatus)},
+		{"GET /api/recall/facets", userOnly, s.recallOnly(s.handleRecallFacets)},
+		{"GET /api/recall/search", userOnly, s.recallOnly(s.handleRecallSearch)},
+		{"GET /api/recall/recent", userOnly, s.recallOnly(s.handleRecallRecent)},
+		{"GET /api/recall/sessions/{host}/{kind}/{id}", userOnly, s.recallOnly(s.handleRecallSession)},
+		{"GET /api/recall/threads/{id}", userOnly, s.recallOnly(s.handleRecallThread)},
+		{"GET /api/recall/sessions", userOnly, s.recallOnly(s.handleRecallLink)},
+		{"GET /api/recall/produced", userOnly, s.recallOnly(s.handleRecallProduced)},
+		{"GET /api/recall/sessions/{host}/{kind}/{id}/produced", userOnly, s.recallOnly(s.handleRecallSessionProduced)},
+		{"GET /api/recall/sessions/{host}/{kind}/{id}/hits", userOnly, s.recallOnly(s.handleRecallHits)},
+	}
 }
 
 // recallOnly marks the answer as not to be stored anywhere, whatever it is.

@@ -2,45 +2,26 @@ package server
 
 import (
 	"net/http"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
 
-// registeredPatterns reads every pattern the server registers on its mux
-// from the package's source, so a new route joins the table below by itself.
+// registeredPatterns lists every pattern the server registers on its mux,
+// from its route table, so a new route joins the table below by itself.
 func registeredPatterns(t *testing.T) []string {
 	t.Helper()
-	files, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	re := regexp.MustCompile(`\bs\.mux\.Handle(?:Func)?\("([A-Z]+ /[^"]*)",`)
-	seen := map[string]bool{}
 	var out []string
-	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") {
+	for _, rt := range (&Server{}).routeTable(nil) {
+		// The page library's files and the /p/ catch-all are no API: open
+		// to anyone, as the app's files are.
+		if rt.pattern == "GET /p/_/{name}" || rt.pattern == "GET /p/" {
 			continue
 		}
-		b, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, m := range re.FindAllStringSubmatch(string(b), -1) {
-			if !seen[m[1]] {
-				seen[m[1]] = true
-				out = append(out, m[1])
-			}
-		}
-	}
-	// Registered in a loop over the operations (server.go).
-	for _, op := range []string{"pause", "resume", "cancel"} {
-		out = append(out, "POST /api/release/rollout/"+op)
+		out = append(out, rt.pattern)
 	}
 	if len(out) < 100 {
-		t.Fatalf("found only %d routes: the pattern scan is broken", len(out))
+		t.Fatalf("found only %d routes: the route table is broken", len(out))
 	}
 	return out
 }
