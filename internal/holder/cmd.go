@@ -110,6 +110,9 @@ func Main(args []string, stdout, stderr io.Writer, getenv func(string) string) i
 					c.Close()
 					break
 				}
+				if startedSince(*dir, s.ID, s.Created) { // and already ended
+					break
+				}
 				if time.Now().After(deadline) {
 					return fail(fmt.Errorf("%s: no holder answered in %s (see %s)", s.ID, *wait, path(*dir, s.ID, ".log")))
 				}
@@ -289,6 +292,20 @@ uses them yet but the fake agent):
   stop ID                    stop an agent for good
   fake-agent                 the agent the holder is tested with
 `)
+}
+
+// startedSince reports whether id's journal has a start since t.
+func startedSince(dir, id string, t time.Time) bool {
+	evs, _, _, err := ReadJournal(JournalPath(dir, id), 0)
+	if err != nil {
+		return false
+	}
+	for _, e := range evs {
+		if e.Kind == KindStart && !e.Time.Before(t) {
+			return true
+		}
+	}
+	return false
 }
 
 // Row is one held agent, as ls shows it.

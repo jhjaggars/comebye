@@ -483,6 +483,47 @@ func TestReadOnAfterRestarts(t *testing.T) {
 	}
 }
 
+// comebye holder start waits for the holder, and is content when the
+// agent already came and went.
+func TestStartCommand(t *testing.T) {
+	dir := shortDir(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		Daemon(ctx, DaemonOptions{Dir: dir, Exe: os.Args[0], Every: 50 * time.Millisecond, Logf: t.Logf})
+	}()
+	defer func() { cancel(); <-done }()
+	waitFor(t, "the daemon", 5*time.Second, func() bool { return DaemonRunning(dir) })
+	getenv := func(k string) string {
+		if k == "COMEBYE_HOLDERS_DIR" {
+			return dir
+		}
+		return os.Getenv(k)
+	}
+	var out, errb strings.Builder
+	if code := Main([]string{"start", "--", "/bin/sh", "-c", "echo quick"}, &out, &errb, getenv); code != 0 {
+		t.Fatalf("start a quick agent: %d %s", code, errb.String())
+	}
+	id := strings.TrimSpace(out.String())
+	waitFor(t, "its exit", 10*time.Second, func() bool {
+		s, _ := ReadSpec(dir, id)
+		return s.State == StateExited
+	})
+	if evs := journal(t, dir, id); !hasOut(evs, "quick") || evs[len(evs)-1].Kind != KindExit || evs[len(evs)-1].Data != "exited 0" {
+		t.Fatalf("journal: %v", evs)
+	}
+	// ls lists it, and tail reads its journal with no holder.
+	out.Reset()
+	if code := Main([]string{"ls"}, &out, &errb, getenv); code != 0 || !strings.Contains(out.String(), id) || !strings.Contains(out.String(), "exited") {
+		t.Fatalf("ls: %d %s %s", code, out.String(), errb.String())
+	}
+	out.Reset()
+	if code := Main([]string{"tail", id}, &out, &errb, getenv); code != 0 || !strings.Contains(out.String(), "\tout\tquick") {
+		t.Fatalf("tail: %d %s %s", code, out.String(), errb.String())
+	}
+}
+
 // ---- versions ----
 
 // oldHolder answers as a holder of an older protocol would: a lower version,
