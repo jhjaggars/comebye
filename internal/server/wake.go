@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/provision"
 	"github.com/jhjaggars/comebye/internal/rollout"
 )
@@ -282,9 +283,9 @@ func (s *Server) peerStatus(name string) string {
 // provisioners drive, such as a workstation's worker config and the
 // in-cluster provisioner), pickOwner chooses; ambiguous only when it cannot.
 func (s *Server) ownerOf(ctx context.Context, name, via string) (owner string, hv *provision.HostView, ambiguous bool) {
-	for _, n := range s.ph.hostsNodes() {
+	for _, n := range s.ph.HostsNodes() {
 		if via == "" || via == n {
-			s.ph.askHosts(ctx, n, true)
+			s.ph.AskHosts(ctx, n, true)
 		}
 	}
 	return s.pickOwner(s.ownersOf(name, via))
@@ -299,9 +300,9 @@ type hostOwner struct {
 // ownersOf lists the nodes whose cached books list the host (not destroyed),
 // sorted by node name. via, when set, keeps only that node.
 func (s *Server) ownersOf(name, via string) []hostOwner {
-	s.ph.prov.mu.Lock()
+	s.ph.Prov.Mu.Lock()
 	var out []hostOwner
-	for n, c := range s.ph.prov.hosts {
+	for n, c := range s.ph.Prov.Hosts {
 		if c.View == nil || (via != "" && via != n) {
 			continue
 		}
@@ -312,7 +313,7 @@ func (s *Server) ownersOf(name, via string) []hostOwner {
 			}
 		}
 	}
-	s.ph.prov.mu.Unlock()
+	s.ph.Prov.Mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].node < out[j].node })
 	return out
 }
@@ -342,7 +343,7 @@ func (s *Server) pickOwner(cands []hostOwner) (owner string, hv *provision.HostV
 	}
 	var ded []hostOwner
 	for _, c := range up {
-		if n := s.ph.cachedNode(c.node); n != nil && n.Preflight != nil && n.Preflight.HubOnly {
+		if n := s.ph.CachedNode(c.node); n != nil && n.Preflight != nil && n.Preflight.HubOnly {
 			ded = append(ded, c)
 		}
 	}
@@ -471,24 +472,24 @@ func (s *Server) wakeRun(host, via string, confirmCap bool, by string, resumed b
 	// follow the job
 	deadline := time.Now().Add(wakeJobWait)
 	for {
-		s.ph.hjobs.mu.Lock()
-		j := s.ph.hjobs.jobs[jobID]
-		s.ph.hjobs.mu.Unlock()
+		s.ph.Hjobs.Mu.Lock()
+		j := s.ph.Hjobs.Jobs[jobID]
+		s.ph.Hjobs.Mu.Unlock()
 		if j == nil {
 			b.fail(host, "the hub lost track of the start job")
 			return
 		}
-		s.ph.refreshJob(ctx, j)
-		s.ph.hjobs.mu.Lock()
-		st, msg, line, offline := j.State, j.Msg, lastLine(j.Items), j.offline
-		s.ph.hjobs.mu.Unlock()
+		s.ph.RefreshJob(ctx, j)
+		s.ph.Hjobs.Mu.Lock()
+		st, msg, line, offline := j.State, j.Msg, lastLine(j.Items), j.Offline
+		s.ph.Hjobs.Mu.Unlock()
 		if line != "" {
 			b.update(host, func(e *wakeEntry) { e.Step = line })
 		} else if offline != "" {
 			b.update(host, func(e *wakeEntry) { e.Step = offline })
 		}
-		if !open(st) {
-			if st != jobOK {
+		if !provhub.Open(st) {
+			if st != provhub.JobOK {
 				if msg == "" {
 					msg = "the start did not finish"
 				}
@@ -521,11 +522,11 @@ func (s *Server) wakeRun(host, via string, confirmCap bool, by string, resumed b
 	}
 	b.succeed(host)
 	s.afterWake(host)
-	s.ph.prov.mu.Lock()
-	if c := s.ph.prov.hosts[via]; c != nil {
+	s.ph.Prov.Mu.Lock()
+	if c := s.ph.Prov.Hosts[via]; c != nil {
 		c.At = time.Time{} // look again at once: it is running now
 	}
-	s.ph.prov.mu.Unlock()
+	s.ph.Prov.Mu.Unlock()
 	s.auditBy(ledger.AuditEvent{Action: "provision.start_done", By: by, OK: true, Host: via, Detail: host + " is up"})
 }
 
@@ -544,23 +545,23 @@ func (s *Server) wakeAsk(ctx context.Context, host, via string, confirmCap bool,
 	b := s.wake
 	until := time.Now().Add(b.busyWait)
 	for {
-		code, body, err := s.ph.callBody(ctx, via, "provision-host-start", map[string]any{"name": host, "confirm_cap": confirmCap, "why": "from the app: " + by})
+		code, body, err := s.ph.CallBody(ctx, via, "provision-host-start", map[string]any{"name": host, "confirm_cap": confirmCap, "why": "from the app: " + by})
 		switch {
 		case err != nil:
 			return "", errors.New(oneLine(provision.Text(via+" did not answer: "+err.Error(), 160), 160))
 		case code == http.StatusAccepted || code == http.StatusOK:
-			pv, ok := parsePeerJob(body)
+			pv, ok := provhub.ParsePeerJob(body)
 			if !ok {
 				return "", errors.New("the node's job was not understood")
 			}
 			var idb [8]byte
 			rand.Read(idb[:])
-			j := &hubJob{ID: "hj_" + hex.EncodeToString(idb[:]), Key: "s" + hex.EncodeToString(idb[:]), Via: via, PeerID: pv.ID, Spec: pv.Spec, Region: pv.Spec.Zone, Op: opStart, Created: s.ph.hjobs.now(), By: by}
-			applyPeerJob(j, pv)
-			s.ph.hjobs.mu.Lock()
-			s.ph.hjobs.jobs[j.ID] = j
-			s.ph.hjobs.saveLocked()
-			s.ph.hjobs.mu.Unlock()
+			j := &provhub.HubJob{ID: "hj_" + hex.EncodeToString(idb[:]), Key: "s" + hex.EncodeToString(idb[:]), Via: via, PeerID: pv.ID, Spec: pv.Spec, Region: pv.Spec.Zone, Op: provhub.OpStart, Created: s.ph.Hjobs.Now(), By: by}
+			provhub.ApplyPeerJob(j, pv)
+			s.ph.Hjobs.Mu.Lock()
+			s.ph.Hjobs.Jobs[j.ID] = j
+			s.ph.Hjobs.SaveLocked()
+			s.ph.Hjobs.Mu.Unlock()
 			b.update(host, func(e *wakeEntry) { e.Job, e.Step = j.ID, "starting "+host })
 			return j.ID, nil
 		case code == http.StatusConflict && strings.Contains(string(body), `"busy"`):
@@ -574,7 +575,7 @@ func (s *Server) wakeAsk(ctx context.Context, host, via string, confirmCap bool,
 			case <-time.After(b.retryGap):
 			}
 		default:
-			return "", errors.New(oneLine(peerMessage(body, code), 160))
+			return "", errors.New(oneLine(provhub.PeerMessage(body, code), 160))
 		}
 	}
 }
@@ -621,8 +622,8 @@ func (s *Server) markWakeable(ctx context.Context, hosts []rollout.RelHost) {
 	for _, h := range hosts {
 		if !h.Local && h.Status != "ok" {
 			// something is down: make sure the provisioners' books are not empty (a cached look is used when it is fresh)
-			for _, n := range s.ph.hostsNodes() {
-				s.ph.askHosts(ctx, n, false)
+			for _, n := range s.ph.HostsNodes() {
+				s.ph.AskHosts(ctx, n, false)
 			}
 			break
 		}

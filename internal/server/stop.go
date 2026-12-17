@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/provision"
 	"github.com/jhjaggars/comebye/internal/rollout"
 )
@@ -79,37 +80,37 @@ func (s *Server) handleProvisionHostStop(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	by := s.by(r, "")
-	code, body, err := s.ph.callBody(r.Context(), owner, "provision-host-stop", map[string]any{"name": name, "why": "from the app: " + by})
+	code, body, err := s.ph.CallBody(r.Context(), owner, "provision-host-stop", map[string]any{"name": name, "why": "from the app: " + by})
 	if err != nil {
 		relErr(w, http.StatusBadGateway, "node_unreachable", oneLine(provision.Text(owner+" did not answer: "+err.Error(), 200), 200))
 		return
 	}
 	if code != http.StatusAccepted && code != http.StatusOK {
-		relayPeerError(w, code, body)
+		provhub.RelayPeerError(w, code, body)
 		return
 	}
-	pv, ok := parsePeerJob(body)
+	pv, ok := provhub.ParsePeerJob(body)
 	if !ok {
 		relErr(w, http.StatusBadGateway, "bad_answer", "the node's job was not understood")
 		return
 	}
 	var idb [8]byte
 	rand.Read(idb[:])
-	j := &hubJob{ID: "hj_" + hex.EncodeToString(idb[:]), Key: "p" + hex.EncodeToString(idb[:]), Via: owner, PeerID: pv.ID, Spec: pv.Spec, Region: pv.Spec.Zone, Op: opStop,
-		Created: s.ph.hjobs.now(), By: by}
-	applyPeerJob(j, pv)
-	s.ph.hjobs.mu.Lock()
-	s.ph.hjobs.jobs[j.ID] = j
-	s.ph.hjobs.saveLocked()
-	s.ph.hjobs.mu.Unlock()
-	s.ph.prov.mu.Lock()
-	if c := s.ph.prov.hosts[owner]; c != nil {
+	j := &provhub.HubJob{ID: "hj_" + hex.EncodeToString(idb[:]), Key: "p" + hex.EncodeToString(idb[:]), Via: owner, PeerID: pv.ID, Spec: pv.Spec, Region: pv.Spec.Zone, Op: provhub.OpStop,
+		Created: s.ph.Hjobs.Now(), By: by}
+	provhub.ApplyPeerJob(j, pv)
+	s.ph.Hjobs.Mu.Lock()
+	s.ph.Hjobs.Jobs[j.ID] = j
+	s.ph.Hjobs.SaveLocked()
+	s.ph.Hjobs.Mu.Unlock()
+	s.ph.Prov.Mu.Lock()
+	if c := s.ph.Prov.Hosts[owner]; c != nil {
 		c.At = time.Time{} // look again at once: it is stopping now
 	}
-	s.ph.prov.mu.Unlock()
+	s.ph.Prov.Mu.Unlock()
 	s.audit(r, ledger.AuditEvent{Action: "provision.stop", OK: true, Host: owner, Detail: name + " stopped from the app, " + j.ID})
-	s.ph.hjobs.mu.Lock()
-	v := s.ph.hubView(j, 0, r)
-	s.ph.hjobs.mu.Unlock()
+	s.ph.Hjobs.Mu.Lock()
+	v := s.ph.HubView(j, 0, r)
+	s.ph.Hjobs.Mu.Unlock()
 	writeJSONStatus(w, http.StatusAccepted, v)
 }

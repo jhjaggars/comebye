@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/provision"
 )
 
@@ -31,16 +32,16 @@ func realHub(t *testing.T) (*Server, *provPeer, *fakeWorkerDir, map[string]strin
 	if rec.Code != 202 || v.Dry {
 		t.Fatalf("real create = %d %s", rec.Code, rec.Body)
 	}
-	hubWait(t, s, v.ID, jobOK)
+	hubWait(t, s, v.ID, provhub.JobOK)
 	return s, prov, wk, hdr, v.ID
 }
 
 // tick moves the hub's clock on, so that a refresh is not held back as a repeat.
 func tick(s *Server) {
-	s.ph.prov.mu.Lock()
-	defer s.ph.prov.mu.Unlock()
-	old := s.ph.prov.now
-	s.ph.prov.now = func() time.Time { return old().Add(3 * time.Second) }
+	s.ph.Prov.Mu.Lock()
+	defer s.ph.Prov.Mu.Unlock()
+	old := s.ph.Prov.Now
+	s.ph.Prov.Now = func() time.Time { return old().Add(3 * time.Second) }
 }
 
 type hostsResp struct {
@@ -49,9 +50,9 @@ type hostsResp struct {
 		Via  string `json:"via"`
 		AgeS int    `json:"age_s"`
 	} `json:"hosts"`
-	Nodes []hostsNodeView `json:"nodes"`
-	Total provision.Total `json:"total"`
-	CSRF  string          `json:"csrf"`
+	Nodes []provhub.HostsNodeView `json:"nodes"`
+	Total provision.Total         `json:"total"`
+	CSRF  string                  `json:"csrf"`
 }
 
 func TestHubShowsAHostAndItsSpend(t *testing.T) {
@@ -131,10 +132,10 @@ func TestHubDestroyRunsOnTheNodeThatBuiltItAndFreezesTheBill(t *testing.T) {
 		Op string `json:"op"`
 	}
 	json.Unmarshal(rec.Body.Bytes(), &j)
-	if rec.Code != 202 || j.Op != "destroy" || !hubJobIDRe.MatchString(j.ID) {
+	if rec.Code != 202 || j.Op != "destroy" || !provhub.HubJobIDRe.MatchString(j.ID) {
 		t.Fatalf("destroy = %d %s", rec.Code, rec.Body)
 	}
-	hubWait(t, s, j.ID, jobOK)
+	hubWait(t, s, j.ID, provhub.JobOK)
 	argv := strings.Join(wk.argvLines(), "\n")
 	if !strings.Contains(argv, "destroy demo1 --yes --events") || strings.Contains(argv, "--no-archive") || strings.Contains(argv, "--delete-data-disk") {
 		t.Errorf("argv: %s", argv)
@@ -167,7 +168,7 @@ func TestDestroyFlagsReachTheTool(t *testing.T) {
 	rec := do(s, "POST", "/api/provision/hosts/demo1/destroy", hdr, destroyBody2("demo1", "demo1", `,"delete_data_disk":true,"lose_sessions":true`))
 	var j hubJobResp
 	json.Unmarshal(rec.Body.Bytes(), &j)
-	hubWait(t, s, j.ID, jobOK)
+	hubWait(t, s, j.ID, provhub.JobOK)
 	if argv := strings.Join(wk.argvLines(), "\n"); !strings.Contains(argv, "destroy demo1 --yes --events --delete-data-disk --no-archive") {
 		t.Errorf("argv: %s", argv)
 	}
@@ -185,7 +186,7 @@ func TestAFailedDestroyLeavesTheHostAndSaysWhy(t *testing.T) {
 	rec := do(s, "POST", "/api/provision/hosts/demo1/destroy", hdr, destroyBody2("demo1", "demo1", ""))
 	var j hubJobResp
 	json.Unmarshal(rec.Body.Bytes(), &j)
-	hubWait(t, s, j.ID, jobFailed)
+	hubWait(t, s, j.ID, provhub.JobFailed)
 	getJSON(t, s, "/api/provision/hosts?refresh=1", userHdr, &h)
 	if h.Hosts[0].State != "running" || h.Hosts[0].Destroyed != "" || h.Hosts[0].Spend.Final {
 		t.Errorf("a failed destroy changed the host: %+v", h.Hosts[0])
@@ -197,7 +198,7 @@ func TestAFailedDestroyLeavesTheHostAndSaysWhy(t *testing.T) {
 	if rec.Code != 202 {
 		t.Fatalf("second try = %d %s", rec.Code, rec.Body)
 	}
-	hubWait(t, s, j.ID, jobOK)
+	hubWait(t, s, j.ID, provhub.JobOK)
 }
 
 func TestAProvisionerRefusesToDestroyWhatItDidNotBuild(t *testing.T) {
@@ -217,12 +218,12 @@ func TestAProvisionerRefusesToDestroyWhatItDidNotBuild(t *testing.T) {
 func TestAProvisionerHoldsADestroyForItsHub(t *testing.T) {
 	w := newFakeWorker(t)
 	s := provPeerServer(t, w)
-	s.ph.phosts.Add("demo1", "pj_0123456789abcdef", provision.DefaultSpec("demo1", "t3.small"), "us-east-1", nil, provision.Estimate{})
+	s.ph.Phosts.Add("demo1", "pj_0123456789abcdef", provision.DefaultSpec("demo1", "t3.small"), "us-east-1", nil, provision.Estimate{})
 	rec := do(s, "POST", "/api/provisioner/host/hold", hubCall, `{"name":"demo1","why":"archived kv has 2 commits on no remote","hours":48}`)
 	if rec.Code != 200 {
 		t.Fatalf("hold = %d %s", rec.Code, rec.Body)
 	}
-	if h, _ := s.ph.phosts.Get("demo1"); !h.Held(time.Now()) || !strings.Contains(h.HoldWhy, "archived kv") {
+	if h, _ := s.ph.Phosts.Get("demo1"); !h.Held(time.Now()) || !strings.Contains(h.HoldWhy, "archived kv") {
 		t.Fatalf("host = %+v", h)
 	}
 	if rec := do(s, "POST", "/api/provisioner/host/hold", hubCall, `{"name":"someone-elses","hours":1}`); rec.Code != 404 {
@@ -231,7 +232,7 @@ func TestAProvisionerHoldsADestroyForItsHub(t *testing.T) {
 	if rec := do(s, "POST", "/api/provisioner/host/hold", hubCall, `{"name":"demo1","hours":0}`); rec.Code != 200 {
 		t.Fatalf("lift = %d %s", rec.Code, rec.Body)
 	}
-	if h, _ := s.ph.phosts.Get("demo1"); h.Held(time.Now()) {
+	if h, _ := s.ph.Phosts.Get("demo1"); h.Held(time.Now()) {
 		t.Fatal("not lifted")
 	}
 }
@@ -247,13 +248,13 @@ func TestACleanedUpFailedCreateEndsItsRecord(t *testing.T) {
 	if code != 202 {
 		t.Fatalf("create = %d", code)
 	}
-	waitJob(t, s, v.ID, jobFailed)
-	if h, ok := s.ph.phosts.Get("demo1"); !ok || h.Destroyed != nil {
+	waitJob(t, s, v.ID, provhub.JobFailed)
+	if h, ok := s.ph.Phosts.Get("demo1"); !ok || h.Destroyed != nil {
 		t.Fatalf("the instance that exists is not on the books: %+v %v", h, ok)
 	}
 	do(s, "POST", "/api/provisioner/job/cleanup", hubCall, `{"id":"`+v.ID+`"}`)
-	waitJob(t, s, v.ID, jobCleaned)
-	waitUntil(t, "record ended", func() bool { h, _ := s.ph.phosts.Get("demo1"); return h.Destroyed != nil })
+	waitJob(t, s, v.ID, provhub.JobCleaned)
+	waitUntil(t, "record ended", func() bool { h, _ := s.ph.Phosts.Get("demo1"); return h.Destroyed != nil })
 }
 
 // ---- the OpenShell kind ----
@@ -284,7 +285,7 @@ func TestNodesOfferTheKindsTheirCredentialsAllow(t *testing.T) {
 	s, _, _, _ := sandboxHub(t, "ok")
 	var n nodesResp2
 	getJSON(t, s, "/api/provision/nodes", userHdr, &n)
-	got := map[string]kindView{}
+	got := map[string]provhub.KindView{}
 	for _, k := range n.Nodes[0].Kinds {
 		got[k.Kind] = k
 	}
@@ -303,7 +304,7 @@ func TestNodesOfferTheKindsTheirCredentialsAllow(t *testing.T) {
 type nodesResp2 struct {
 	Nodes []struct {
 		Name      string               `json:"name"`
-		Kinds     []kindView           `json:"kinds"`
+		Kinds     []provhub.KindView   `json:"kinds"`
 		Preflight *provision.Preflight `json:"preflight"`
 	} `json:"nodes"`
 }
@@ -337,7 +338,7 @@ func TestASandboxIsPlannedBuiltAndDestroyedThroughTheSamePath(t *testing.T) {
 	if strings.Join(stages.Stages, ",") != "sandbox,tailnet,settings,hub" {
 		t.Errorf("stages: %v", stages.Stages)
 	}
-	hubWait(t, s, v.ID, jobOK)
+	hubWait(t, s, v.ID, provhub.JobOK)
 	if in := string(mustRead(t, wk.dir+"/spec.in")); in != `{"destroy_after_hours":72,"idle_minutes":120,"kind":"openshell","name":"box1"}` {
 		t.Errorf("the tool read: %s", in)
 	}
@@ -353,7 +354,7 @@ func TestASandboxIsPlannedBuiltAndDestroyedThroughTheSamePath(t *testing.T) {
 	if rec.Code != 202 {
 		t.Fatalf("destroy = %d %s", rec.Code, rec.Body)
 	}
-	hubWait(t, s, j.ID, jobOK)
+	hubWait(t, s, j.ID, provhub.JobOK)
 	if !strings.Contains(strings.Join(wk.argvLines(), "\n"), "destroy box1 --yes --events") {
 		t.Errorf("argv: %v", wk.argvLines())
 	}
@@ -444,7 +445,7 @@ func TestAGCEHostIsPlannedBuiltAndPriced(t *testing.T) {
 	if rec.Code != 202 || v.Dry {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
-	hubWait(t, s, v.ID, jobOK)
+	hubWait(t, s, v.ID, provhub.JobOK)
 	var in provision.Spec
 	json.Unmarshal(mustRead(t, wk.dir+"/spec.in"), &in)
 	if in.Kind != "gcp" || in.Type != "e2-standard-4" || !in.Spot || in.Zone != "us-central1-b" {

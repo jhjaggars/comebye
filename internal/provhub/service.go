@@ -1,4 +1,4 @@
-package server
+package provhub
 
 import (
 	"net/http"
@@ -10,35 +10,35 @@ import (
 	"github.com/jhjaggars/comebye/internal/provision"
 )
 
-// provService is the provisioning side of a server: on a provisioner the jobs
+// Service is the provisioning side of a server: on a provisioner the jobs
 // it runs and the hosts it built; on a hub the nodes, price lists, host lists
 // and jobs it asks them for, and the to-dos it raises. It talks to the rest of
 // the server only through hub.
-type provService struct {
-	hub provServer
+type Service struct {
+	hub Hub
 
-	prov           *provState
-	pjobs          *provJobs           // on a provisioner: the jobs it runs
-	phosts         *provision.HostBook // on a provisioner: the hosts it built and what they cost
+	Prov           *provState
+	Pjobs          *provJobs           // on a provisioner: the jobs it runs
+	Phosts         *provision.HostBook // on a provisioner: the hosts it built and what they cost
 	phostMu        sync.Mutex          // guards phostErr, phostAt
 	phostErrs      map[string]string   // per worker config: why the cloud could not be asked last time
 	phostAt        time.Time           // when any config's cloud last was
 	pseen          *provSeen
 	provObserveGap time.Duration // how often the provisioner asks (tests shorten it)
-	hjobs          *hubJobs      // on a hub: the jobs it has asked provisioners to run
+	Hjobs          *hubJobs      // on a hub: the jobs it has asked provisioners to run
 }
 
-// provConfig is the part of the server's configuration the provisioning side
+// ServiceConfig is the part of the server's configuration the provisioning side
 // reads.
-type provConfig struct {
+type ServiceConfig struct {
 	Provision ProvisionConfig
 	HubOnly   bool
 }
 
-// provServer is what the provisioning side asks of the server.
-type provServer interface {
+// Hub is what the provisioning side asks of the server.
+type Hub interface {
 	// Config is the server's configuration, as it is now.
-	Config() provConfig
+	Config() ServiceConfig
 	Fleet() *fleet.Fleet
 	// Ledger is nil on a host that keeps none.
 	Ledger() *ledger.Store
@@ -60,32 +60,32 @@ type provServer interface {
 	AddAutoTodo(question, context, kind, source string) error
 }
 
-// newProvService opens the provisioning side's state under stateDir:
+// NewService opens the provisioning side's state under stateDir:
 // a provisioner's jobs and host book only when it has a tool.
-func newProvService(hub provServer, stateDir string, tool, testMode bool) *provService {
-	p := &provService{hub: hub, prov: newProvState()}
+func NewService(hub Hub, stateDir string, tool, testMode bool) *Service {
+	p := &Service{hub: hub, Prov: newProvState()}
 	if testMode { // browser tests: a forced refresh may repeat after a moment, not after 20 s
-		p.prov.catGap, p.prov.hostsGap = time.Second, 300*time.Millisecond
+		p.Prov.catGap, p.Prov.hostsGap = time.Second, 300*time.Millisecond
 	}
 	if tool {
-		p.pjobs = openProvJobs(stateDir)
-		p.phosts = provision.OpenHostBook(stateDir)
-		p.pjobs.book = p.phosts
-		for _, name := range p.pjobs.interruptedDestroy {
-			p.phosts.EndDestroy(name, false, false, "the provisioner restarted while this was being destroyed: destroy it again")
+		p.Pjobs = OpenProvJobs(stateDir)
+		p.Phosts = provision.OpenHostBook(stateDir)
+		p.Pjobs.book = p.Phosts
+		for _, name := range p.Pjobs.interruptedDestroy {
+			p.Phosts.EndDestroy(name, false, false, "the provisioner restarted while this was being destroyed: destroy it again")
 		}
 	}
-	p.hjobs = openHubJobs(stateDir)
+	p.Hjobs = OpenHubJobs(stateDir)
 	p.pseen = openProvSeen(stateDir)
 	return p
 }
 
-func (s *provService) cfg() provConfig      { return s.hub.Config() }
-func (s *provService) fleet() *fleet.Fleet   { return s.hub.Fleet() }
-func (s *provService) ledger() *ledger.Store { return s.hub.Ledger() }
+func (s *Service) cfg() ServiceConfig    { return s.hub.Config() }
+func (s *Service) fleet() *fleet.Fleet   { return s.hub.Fleet() }
+func (s *Service) ledger() *ledger.Store { return s.hub.Ledger() }
 
 // audit records an action of r's caller.
-func (s *provService) audit(r *http.Request, e ledger.AuditEvent) {
+func (s *Service) audit(r *http.Request, e ledger.AuditEvent) {
 	e.By = s.hub.By(r, "")
 	s.hub.Audit(e)
 }

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/provision"
 )
 
@@ -66,7 +67,7 @@ func TestHubJobRecordsTheSpotPriceOfItsLaunch(t *testing.T) {
 	rec := do(s, "POST", "/api/provision", hdr, `{"spec":`+okSpec+`,"region":"us-east-1","key":"spot-key-12345"}`)
 	var v hubJobResp
 	json.Unmarshal(rec.Body.Bytes(), &v)
-	hubWait(t, s, v.ID, jobOK)
+	hubWait(t, s, v.ID, provhub.JobOK)
 	var j struct {
 		SpotNow *provision.SpotNow `json:"spot_now"`
 		Items   []provision.Item   `json:"items"`

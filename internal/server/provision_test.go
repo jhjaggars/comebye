@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/fleet"
+	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/provision"
 )
 
@@ -105,7 +106,7 @@ func provPeerServer(t *testing.T, w *fakeWorkerDir) *Server {
 	t.Helper()
 	cfg := Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, HostName: "prov", StateDir: t.TempDir(), NoLedger: true, AgentToken: testToken}
 	if w != nil {
-		cfg.Provision = ProvisionConfig{Tool: &provision.Tool{Bin: w.bin, Config: "/etc/worker.conf"}}
+		cfg.Provision = provhub.ProvisionConfig{Tool: &provision.Tool{Bin: w.bin, Config: "/etc/worker.conf"}}
 	}
 	return newServer(t, cfg, nil, nil)
 }
@@ -314,7 +315,7 @@ func provHub(t *testing.T, def string, peers map[string]*provPeer) *Server {
 	t.Cleanup(cancel)
 	go fl.Run(ctx)
 	s := newServer(t, Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, Fleet: fl, AgentToken: testToken, StateDir: t.TempDir(),
-		Provision: ProvisionConfig{Host: def}}, nil, nil)
+		Provision: provhub.ProvisionConfig{Host: def}}, nil, nil)
 	for name, p := range peers {
 		b, _ := json.Marshal(map[string]any{"name": name, "urls": []string{p.srv.URL}})
 		if w := do(s, "POST", "/api/peers", userHdr, string(b)); w.Code != 201 {
@@ -381,7 +382,7 @@ func TestHubListsTheProvisioners(t *testing.T) {
 		t.Errorf("preflight asked %d and %d times, want 1 each", prov.asked("preflight"), other.asked("preflight"))
 	}
 	now := time.Now().Add(6 * time.Minute)
-	s.ph.prov.now = func() time.Time { return now }
+	s.ph.Prov.Now = func() time.Time { return now }
 	getJSON(t, s, "/api/provision/nodes", userHdr, &n)
 	if prov.asked("preflight") != 2 {
 		t.Errorf("not asked again after the cache expired: %d", prov.asked("preflight"))
@@ -557,7 +558,7 @@ func TestHubServesAStaleCatalogWhenTheNodeFailsAndSaysWhy(t *testing.T) {
 	}
 	wk.set(t, "catalog.fail", `{"v":1,"error":{"class":"creds_expired","msg":"login expired"}}`)
 	now := time.Now().Add(7 * time.Minute)
-	s.ph.prov.now = func() time.Time { return now }
+	s.ph.Prov.Now = func() time.Time { return now }
 	var st catResp
 	if code := getJSON(t, s, "/api/provision/catalog?kind=aws&region=us-east-1", userHdr, &st); code != 200 {
 		t.Fatalf("a stale answer should still be served: %d", code)
@@ -590,7 +591,7 @@ func TestHubDistrustsAProvisionersAnswer(t *testing.T) {
 	}
 	// garbage is refused, not passed on
 	wk.set(t, "catalog.json", `<html>oops</html>`)
-	s.ph.prov.now = func() time.Time { return time.Now().Add(9 * time.Minute) }
+	s.ph.Prov.Now = func() time.Time { return time.Now().Add(9 * time.Minute) }
 	if rec := do(s, "GET", "/api/provision/catalog?kind=aws&region=us-east-1", userHdr, ""); strings.Contains(rec.Body.String(), "oops") {
 		t.Errorf("garbage relayed: %s", rec.Body)
 	}
@@ -689,7 +690,7 @@ func TestProvisionHubRoutesRefuseAgentsAndTaggedNodes(t *testing.T) {
 }
 
 func TestProvisionRoutesRefuseTaggedNodes(t *testing.T) {
-	r := newRigWith(t, false, func(c *Config) { c.AllowCap = testCap; c.Provision = ProvisionConfig{Host: ""} })
+	r := newRigWith(t, false, func(c *Config) { c.AllowCap = testCap; c.Provision = provhub.ProvisionConfig{Host: ""} })
 	r.who.setHolder(r.node, "tag:worker")
 	r.addPeer("vm1", r.workerURL(), "tag:worker")
 	for _, c := range []struct{ method, path, body string }{

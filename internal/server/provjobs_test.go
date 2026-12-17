@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/provision"
 )
 
@@ -26,27 +27,27 @@ func plannedEvents() string {
 	return b.String()
 }
 
-func peerJob(t *testing.T, s *Server, id string, after int) pjobView {
+func peerJob(t *testing.T, s *Server, id string, after int) provhub.PjobView {
 	t.Helper()
 	rec := do(s, "GET", "/api/provisioner/job?id="+id+"&after="+string(rune('0'+after)), hubCall, "")
-	var v pjobView
+	var v provhub.PjobView
 	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &v) != nil {
 		t.Fatalf("job = %d %s", rec.Code, rec.Body)
 	}
 	return v
 }
 
-func waitJob(t *testing.T, s *Server, id, state string) pjobView {
+func waitJob(t *testing.T, s *Server, id, state string) provhub.PjobView {
 	t.Helper()
-	var v pjobView
+	var v provhub.PjobView
 	waitUntil(t, "job "+state, func() bool { v = peerJob(t, s, id, 0); return v.State == state })
 	return v
 }
 
-func startPeerJob(t *testing.T, s *Server, key string) (int, pjobView) {
+func startPeerJob(t *testing.T, s *Server, key string) (int, provhub.PjobView) {
 	t.Helper()
 	rec := do(s, "POST", "/api/provisioner/jobs", hubCall, jobBody(key))
-	var v pjobView
+	var v provhub.PjobView
 	json.Unmarshal(rec.Body.Bytes(), &v)
 	return rec.Code, v
 }
@@ -138,10 +139,10 @@ func TestPeerJobRunsDryJournalsAndIsIdempotent(t *testing.T) {
 	w.set(t, "create.stderr", "DRY RUN: nothing is created, no key is minted\n")
 	s := provPeerServer(t, w)
 	code, v := startPeerJob(t, s, "key-one-12345")
-	if code != http.StatusAccepted || !v.Dry || !jobIDRe.MatchString(v.ID) {
+	if code != http.StatusAccepted || !v.Dry || !provhub.JobIDRe.MatchString(v.ID) {
 		t.Fatalf("start = %d %+v", code, v)
 	}
-	done := waitJob(t, s, v.ID, jobOK)
+	done := waitJob(t, s, v.ID, provhub.JobOK)
 	events := 0
 	for _, it := range done.Items {
 		if it.Kind == "event" && it.State == "planned" {
@@ -173,7 +174,7 @@ func TestPeerWithoutTheRealSwitchNeverRunsARealCreate(t *testing.T) {
 	w.set(t, "create.events", plannedEvents())
 	s := provPeerServer(t, w)
 	_, v := startPeerJob(t, s, "key-dry-1234")
-	waitJob(t, s, v.ID, jobOK)
+	waitJob(t, s, v.ID, provhub.JobOK)
 	for _, l := range w.argvLines() {
 		if strings.Contains(l, " create ") && !strings.Contains(l, "--dry-run") {
 			t.Errorf("a create without --dry-run: %s", l)
@@ -183,9 +184,9 @@ func TestPeerWithoutTheRealSwitchNeverRunsARealCreate(t *testing.T) {
 	w.set(t, "create.exit", "1")
 	w.set(t, "create.events", `{"v":1,"seq":1,"stage":"network","step":"1/9","state":"failed","class":"quota","msg":"too many"}`+"\n")
 	_, f := startPeerJob(t, s, "key-fail-1234")
-	waitJob(t, s, f.ID, jobFailed)
+	waitJob(t, s, f.ID, provhub.JobFailed)
 	rec := do(s, "POST", "/api/provisioner/job/cleanup", hubCall, `{"id":"`+f.ID+`"}`)
-	if rec.Code != 200 || w.runs("destroy") != 0 || !strings.Contains(rec.Body.String(), jobCleaned) {
+	if rec.Code != 200 || w.runs("destroy") != 0 || !strings.Contains(rec.Body.String(), provhub.JobCleaned) {
 		t.Fatalf("cleanup = %d %s; destroy ran %d", rec.Code, rec.Body, w.runs("destroy"))
 	}
 }
@@ -197,7 +198,7 @@ func TestPeerRealSwitchRunsCreateWithoutDryRunAndCleanupDestroys(t *testing.T) {
 	s := provPeerServer(t, w)
 	s.cfg.Provision.Tool.Real = true
 	_, v := startPeerJob(t, s, "key-real-1234")
-	f := waitJob(t, s, v.ID, jobFailed)
+	f := waitJob(t, s, v.ID, provhub.JobFailed)
 	if f.Dry || f.Class != "spot_capacity" || f.Zone != "us-east-1b" {
 		t.Fatalf("failed job: %+v", f)
 	}
@@ -209,7 +210,7 @@ func TestPeerRealSwitchRunsCreateWithoutDryRunAndCleanupDestroys(t *testing.T) {
 	if rec.Code != 200 {
 		t.Fatalf("cleanup = %d %s", rec.Code, rec.Body)
 	}
-	waitJob(t, s, v.ID, jobCleaned)
+	waitJob(t, s, v.ID, provhub.JobCleaned)
 	if !strings.Contains(strings.Join(w.argvLines(), "\n"), "destroy demo1 --yes --no-archive --delete-data-disk --events") {
 		t.Errorf("argv: %v", w.argvLines())
 	}
@@ -222,7 +223,7 @@ func TestPeerJobFailureThenRetry(t *testing.T) {
 	w.set(t, "create.events", `{"v":1,"seq":1,"stage":"network","step":"1/9","state":"running"}`+"\n"+`{"v":1,"seq":2,"stage":"network","step":"1/9","state":"ok"}`+"\n"+`{"v":1,"seq":3,"stage":"instance","step":"4/9","state":"failed","class":"spot_capacity","zone":"us-east-1b","msg":"no capacity"}`+"\n")
 	s := provPeerServer(t, w)
 	_, v := startPeerJob(t, s, "key-retry-1234")
-	f := waitJob(t, s, v.ID, jobFailed)
+	f := waitJob(t, s, v.ID, provhub.JobFailed)
 	if f.Class != "spot_capacity" || f.Zone != "us-east-1b" || f.Attempt != 1 {
 		t.Fatalf("failed: %+v", f)
 	}
@@ -234,7 +235,7 @@ func TestPeerJobFailureThenRetry(t *testing.T) {
 	if rec := do(s, "POST", "/api/provisioner/job/retry", hubCall, `{"id":"`+v.ID+`"}`); rec.Code != 200 {
 		t.Fatalf("retry = %d %s", rec.Code, rec.Body)
 	}
-	ok := waitJob(t, s, v.ID, jobOK)
+	ok := waitJob(t, s, v.ID, provhub.JobOK)
 	if ok.Attempt != 2 || ok.Class != "" {
 		t.Errorf("after retry: %+v", ok)
 	}
@@ -254,13 +255,13 @@ func TestPeerRunsOneJobAtATime(t *testing.T) {
 	if code != http.StatusConflict {
 		t.Errorf("second job = %d, want 409", code)
 	}
-	waitJob(t, s, v.ID, jobOK)
+	waitJob(t, s, v.ID, provhub.JobOK)
 	code, third := startPeerJob(t, s, "key-third-1234")
 	if code != http.StatusAccepted {
 		t.Fatalf("job after the first finished = %d", code)
 	}
 	// it journals to the state dir after the response: let it finish before the temp dir goes
-	waitJob(t, s, third.ID, jobOK)
+	waitJob(t, s, third.ID, provhub.JobOK)
 }
 
 func TestPeerRestartMarksARunningJobInterrupted(t *testing.T) {
@@ -269,13 +270,13 @@ func TestPeerRestartMarksARunningJobInterrupted(t *testing.T) {
 	w.set(t, "create.sleep", "3")
 	dir := t.TempDir()
 	cfg := Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, HostName: "prov", StateDir: dir, NoLedger: true, AgentToken: testToken,
-		Provision: ProvisionConfig{Tool: &provision.Tool{Bin: w.bin, Config: "/etc/worker.conf"}}}
+		Provision: provhub.ProvisionConfig{Tool: &provision.Tool{Bin: w.bin, Config: "/etc/worker.conf"}}}
 	s := newServer(t, cfg, nil, nil)
 	_, v := startPeerJob(t, s, "key-restart-1234")
 	time.Sleep(200 * time.Millisecond)
 	s2 := newServer(t, cfg, nil, nil) // the same state directory, as after a restart
 	got := peerJob(t, s2, v.ID, 0)
-	if got.State != jobInterrupted || !strings.Contains(got.Msg, "restarted") {
+	if got.State != provhub.JobInterrupted || !strings.Contains(got.Msg, "restarted") {
 		t.Fatalf("after restart: %+v", got)
 	}
 	if fi, err := os.Stat(filepath.Join(dir, "provision", "jobs", v.ID+".json")); err != nil || fi.Mode().Perm() != 0o600 {
@@ -289,7 +290,7 @@ func TestPeerKeepsSecretsOutOfTheJournal(t *testing.T) {
 	w.set(t, "create.stderr", "using token=hunter2 now\n")
 	s := provPeerServer(t, w)
 	_, v := startPeerJob(t, s, "key-secret-1234")
-	done := waitJob(t, s, v.ID, jobOK)
+	done := waitJob(t, s, v.ID, provhub.JobOK)
 	b, _ := json.Marshal(done)
 	for _, bad := range []string{"tskey-auth-ABCDEF", "hunter2", "mystery"} {
 		if strings.Contains(string(b), bad) {

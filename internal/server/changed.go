@@ -71,14 +71,14 @@ func (s *Server) wireChanged() {
 		s.usage.store.OnSave(func() { s.Changed(state.ChangedUsage) })
 	}
 	job := func(id string) { s.Changed(state.ChangedJobPrefix + id) }
-	if s.ph.pjobs != nil {
-		s.ph.pjobs.onSave = job
+	if s.ph.Pjobs != nil {
+		s.ph.Pjobs.OnSave = job
 	}
-	if s.ph.hjobs != nil {
-		s.ph.hjobs.onSave = job
+	if s.ph.Hjobs != nil {
+		s.ph.Hjobs.OnSave = job
 	}
-	if s.ph.phosts != nil {
-		s.ph.phosts.OnSave(func() { job(provHostsJobID) }) // the hosts this provisioner built: the Peers screen's Hosts card
+	if s.ph.Phosts != nil {
+		s.ph.Phosts.OnSave(func() { job(provHostsJobID) }) // the hosts this provisioner built: the Peers screen's Hosts card
 	}
 	if s.wake != nil {
 		s.wake.onSave = func() { job(wakeJobID) } // the host starts the app follows
@@ -116,25 +116,25 @@ func (s *Server) peerChanged(host, kind string) {
 	if !ok {
 		return
 	}
-	if pid == provHostsJobID && s.ph.prov != nil {
-		s.ph.prov.mu.Lock()
-		if c := s.ph.prov.hosts[host]; c != nil {
+	if pid == provHostsJobID && s.ph.Prov != nil {
+		s.ph.Prov.Mu.Lock()
+		if c := s.ph.Prov.Hosts[host]; c != nil {
 			c.At, c.Forced = time.Time{}, time.Time{} // the next read asks the provisioner
 		}
-		s.ph.prov.mu.Unlock()
+		s.ph.Prov.Mu.Unlock()
 		return
 	}
-	if s.ph.hjobs == nil {
+	if s.ph.Hjobs == nil {
 		return
 	}
 	var ids []string
-	s.ph.hjobs.mu.Lock()
-	for _, j := range s.ph.hjobs.jobs {
+	s.ph.Hjobs.Mu.Lock()
+	for _, j := range s.ph.Hjobs.Jobs {
 		if j.Via == host && j.PeerID == pid {
 			ids = append(ids, j.ID)
 		}
 	}
-	s.ph.hjobs.mu.Unlock()
+	s.ph.Hjobs.Mu.Unlock()
 	for _, id := range ids {
 		s.refreshFromPeer(id)
 	}
@@ -144,45 +144,45 @@ func (s *Server) peerChanged(host, kind string) {
 // the provisioner said it changed again meanwhile, so the last change of a
 // burst is never lost to the read gap.
 func (s *Server) refreshFromPeer(id string) {
-	h := s.ph.hjobs
-	h.mu.Lock()
-	if h.refreshing == nil {
-		h.refreshing = map[string]bool{}
+	h := s.ph.Hjobs
+	h.Mu.Lock()
+	if h.Refreshing == nil {
+		h.Refreshing = map[string]bool{}
 	}
-	if busy, ok := h.refreshing[id]; ok {
+	if busy, ok := h.Refreshing[id]; ok {
 		if !busy {
-			h.refreshing[id] = true // read again when the one in flight ends
+			h.Refreshing[id] = true // read again when the one in flight ends
 		}
-		h.mu.Unlock()
+		h.Mu.Unlock()
 		return
 	}
-	h.refreshing[id] = false
-	h.mu.Unlock()
+	h.Refreshing[id] = false
+	h.Mu.Unlock()
 	s.bg.Add(1)
 	go func() {
 		defer s.bg.Done()
 		for {
-			h.mu.Lock()
-			j := h.jobs[id]
+			h.Mu.Lock()
+			j := h.Jobs[id]
 			if j != nil {
-				j.polled = time.Time{} // past the read gap
+				j.Polled = time.Time{} // past the read gap
 			}
-			h.mu.Unlock()
+			h.Mu.Unlock()
 			if j != nil {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-				s.ph.refreshJob(ctx, j)
+				s.ph.RefreshJob(ctx, j)
 				cancel()
 				s.Changed(state.ChangedJobPrefix + id) // also when only "not answering" changed, which is not written
 			}
-			h.mu.Lock()
-			again := h.refreshing[id]
+			h.Mu.Lock()
+			again := h.Refreshing[id]
 			if !again || j == nil {
-				delete(h.refreshing, id)
-				h.mu.Unlock()
+				delete(h.Refreshing, id)
+				h.Mu.Unlock()
 				return
 			}
-			h.refreshing[id] = false
-			h.mu.Unlock()
+			h.Refreshing[id] = false
+			h.Mu.Unlock()
 		}
 	}()
 }

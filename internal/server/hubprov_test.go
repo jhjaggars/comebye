@@ -8,6 +8,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/provision"
 	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/state"
@@ -23,7 +24,7 @@ func herdrlessProvServer(t *testing.T, w *fakeWorkerDir) *Server {
 	tool := &provision.Tool{Bin: w.bin, Config: "/etc/comebye-provisioner/config", Name: "kubevirt", Provider: "kubevirt", Real: true}
 	return newServer(t, Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, HostName: "provisioner", StateDir: t.TempDir(),
 		NoLedger: true, HubOnly: true, AgentToken: testToken, Fleet: f, Version: "v-test",
-		Provision: ProvisionConfig{Tool: tool}}, client, m)
+		Provision: provhub.ProvisionConfig{Tool: tool}}, client, m)
 }
 
 // The herdr-less peer answers the hub's provisioner calls, says it hosts no

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/provision"
 )
 
@@ -218,12 +219,12 @@ func (s *Server) runPushFetch(ctx context.Context, e ledger.Entry) ledger.PushFe
 	if !provision.ValidRepoName(e.RepoName) || !provision.ValidRepoName(remote) {
 		return note("the repository name " + plainText(e.RepoName, 60) + " cannot be fetched")
 	}
-	code, body, err := s.ph.callBody(ctx, owner, "provision-host-fetch", peerFetchReq{Name: e.Host, RepoName: e.RepoName, RemoteRepo: remote, Branch: e.Branch})
+	code, body, err := s.ph.CallBody(ctx, owner, "provision-host-fetch", peerFetchReq{Name: e.Host, RepoName: e.RepoName, RemoteRepo: remote, Branch: e.Branch})
 	if err != nil {
 		return note("could not ask " + owner + ": " + errMessage(err))
 	}
 	if code != http.StatusOK {
-		return note(owner + ": " + peerMessage(body, code))
+		return note(owner + ": " + provhub.PeerMessage(body, code))
 	}
 	var r provision.FetchResult
 	if json.Unmarshal(body, &r) != nil || r.Tip == "" || r.Branch != e.Branch {
@@ -243,7 +244,7 @@ type peerFetchReq struct {
 
 // handlePeerHostFetch: POST /api/provisioner/host/fetch, on the provisioner.
 func (s *Server) handlePeerHostFetch(w http.ResponseWriter, r *http.Request) {
-	if !s.ph.peerProvGuard(w, r) {
+	if !s.ph.PeerProvGuard(w, r) {
 		return
 	}
 	var q peerFetchReq
@@ -254,7 +255,7 @@ func (s *Server) handlePeerHostFetch(w http.ResponseWriter, r *http.Request) {
 		relErr(w, http.StatusBadRequest, "bad_request", "give the host, a work branch and the repository's names")
 		return
 	}
-	tool, terr := s.ph.toolOfHost(q.Name)
+	tool, terr := s.ph.ToolOfHost(q.Name)
 	if terr != nil {
 		relErr(w, http.StatusNotFound, "no_host", "this provisioner did not build "+q.Name+", so it will not fetch from it")
 		return

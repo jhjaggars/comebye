@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jhjaggars/comebye/internal/fleet"
+	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
@@ -26,11 +27,11 @@ func runningHub(t *testing.T) (*Server, *provPeer, *fakeWorkerDir, map[string]st
 	return s, prov, wk, hdr
 }
 
-func waitHubJob(t *testing.T, s *Server, id, state string) hubJobView {
+func waitHubJob(t *testing.T, s *Server, id, state string) provhub.HubJobView {
 	t.Helper()
-	var j hubJobView
+	var j provhub.HubJobView
 	waitUntil(t, "job "+state, func() bool {
-		j = hubJobView{}
+		j = provhub.HubJobView{}
 		getJSON(t, s, "/api/provision/jobs/"+id, userHdr, &j)
 		return j.State == state
 	})
@@ -41,12 +42,12 @@ func TestStopRunsTheToolOnTheProvisionerAndTheHostReadsStopped(t *testing.T) {
 	s, prov, wk, hdr := runningHub(t)
 	wk.set(t, "stop.out", "stopping demo1\ndemo1 stopped\n")
 	rec := do(s, "POST", "/api/provision/hosts/demo1/stop", hdr, `{}`)
-	var j hubJobView
+	var j provhub.HubJobView
 	json.Unmarshal(rec.Body.Bytes(), &j)
-	if rec.Code != http.StatusAccepted || j.Op != opStop || j.Via != "prov" || j.ID == "" {
+	if rec.Code != http.StatusAccepted || j.Op != provhub.OpStop || j.Via != "prov" || j.ID == "" {
 		t.Fatalf("stop = %d %s", rec.Code, rec.Body)
 	}
-	j = waitHubJob(t, s, j.ID, jobOK)
+	j = waitHubJob(t, s, j.ID, provhub.JobOK)
 	if len(j.Items) < 2 || !strings.Contains(j.Items[len(j.Items)-1].Msg, "demo1 stopped") {
 		t.Errorf("job items: %+v", j.Items)
 	}
@@ -109,21 +110,21 @@ func TestStopNeedsTheUserOrTheCoordinator(t *testing.T) {
 	waitUntil(t, "stop ran", func() bool { return wk.runs("stop demo1") == 1 })
 	// The job goes on writing its record under the provision folder after the tool ran: wait for it to finish, or
 	// TempDir's cleanup races it ("directory not empty").
-	var j hubJobView
+	var j provhub.HubJobView
 	json.Unmarshal(rec.Body.Bytes(), &j)
-	waitHubJob(t, s, j.ID, jobOK)
+	waitHubJob(t, s, j.ID, provhub.JobOK)
 }
 
 func TestAFailedStopSaysWhy(t *testing.T) {
 	s, _, wk, hdr := runningHub(t)
 	wk.set(t, "stop.fail", "1")
 	rec := do(s, "POST", "/api/provision/hosts/demo1/stop", hdr, `{}`)
-	var j hubJobView
+	var j provhub.HubJobView
 	json.Unmarshal(rec.Body.Bytes(), &j)
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("stop = %d %s", rec.Code, rec.Body)
 	}
-	j = waitHubJob(t, s, j.ID, jobFailed)
+	j = waitHubJob(t, s, j.ID, provhub.JobFailed)
 	if !strings.Contains(j.Msg, "would not stop") {
 		t.Errorf("msg = %q", j.Msg)
 	}
@@ -133,7 +134,7 @@ func TestPeerStopRouteRefusesWhatTheBookDoesNotAllow(t *testing.T) {
 	w := newFakeWorker(t)
 	w.set(t, "status.json", kvStatusDoc("STOPPED"))
 	p := herdrlessProvServer(t, w)
-	if ok := p.ph.observeHosts(context.Background()); len(ok) != 1 { // kv1 was made with the worker CLI: observing adopts it
+	if ok := p.ph.ObserveHosts(context.Background()); len(ok) != 1 { // kv1 was made with the worker CLI: observing adopts it
 		t.Fatal("not read")
 	}
 	if rec := do(p, "POST", "/api/provisioner/host/stop", hubCall, `{"name":"kv1"}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "not_running") {
@@ -194,12 +195,12 @@ func TestAVMTwoProvisionersDriveStartsThroughTheDedicatedOne(t *testing.T) {
 func TestAVMTwoProvisionersDriveStopsThroughTheDedicatedOneUnlessToldOtherwise(t *testing.T) {
 	s, deskW, kvW, hdr := sharedVMHub(t, "RUNNING")
 	rec := do(s, "POST", "/api/provision/hosts/kv1/stop", hdr, `{}`)
-	var j hubJobView
+	var j provhub.HubJobView
 	json.Unmarshal(rec.Body.Bytes(), &j)
 	if rec.Code != http.StatusAccepted || j.Via != "kube" {
 		t.Fatalf("stop = %d %s", rec.Code, rec.Body)
 	}
-	waitHubJob(t, s, j.ID, jobOK)
+	waitHubJob(t, s, j.ID, provhub.JobOK)
 	if kvW.runs("stop kv1") != 1 || deskW.runs("stop kv1") != 0 {
 		t.Errorf("kube %v; desk %v", kvW.argv(), deskW.argv())
 	}
@@ -208,12 +209,12 @@ func TestAVMTwoProvisionersDriveStopsThroughTheDedicatedOneUnlessToldOtherwise(t
 	deskW.set(t, "status.json", kvStatusDoc("RUNNING"))
 	tick(s)
 	rec = do(s, "POST", "/api/provision/hosts/kv1/stop", hdr, `{"via":"prov"}`)
-	j = hubJobView{}
+	j = provhub.HubJobView{}
 	json.Unmarshal(rec.Body.Bytes(), &j)
 	if rec.Code != http.StatusAccepted || j.Via != "prov" {
 		t.Fatalf("stop via prov = %d %s", rec.Code, rec.Body)
 	}
-	waitHubJob(t, s, j.ID, jobOK)
+	waitHubJob(t, s, j.ID, provhub.JobOK)
 	if deskW.runs("stop kv1") != 1 {
 		t.Errorf("desk %v", deskW.argv())
 	}
@@ -249,13 +250,13 @@ func TestAVMTwoProvisionersDriveStartsThroughTheOneThatIsUp(t *testing.T) {
 // Two that are up and neither dedicated: still the user's choice.
 func TestTwoOrdinaryProvisionersOfOneVMAreStillAmbiguous(t *testing.T) {
 	s, _, _, hdr := sharedVMHub(t, "STOPPED")
-	s.ph.prov.mu.Lock()
-	if n := s.ph.prov.nodes["kube"]; n != nil && n.Preflight != nil {
+	s.ph.Prov.Mu.Lock()
+	if n := s.ph.Prov.Nodes["kube"]; n != nil && n.Preflight != nil {
 		cp := *n.Preflight
 		cp.HubOnly = false
 		n.Preflight = &cp
 	}
-	s.ph.prov.mu.Unlock()
+	s.ph.Prov.Mu.Unlock()
 	if rec := do(s, "POST", "/api/provision/hosts/kv1/start", hdr, `{}`); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "ambiguous") {
 		t.Errorf("start = %d %s", rec.Code, rec.Body)
 	}

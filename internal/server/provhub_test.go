@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/provision"
 )
 
@@ -28,18 +29,18 @@ func hubSetup(t *testing.T) (*Server, *provPeer, *fakeWorkerDir, map[string]stri
 }
 
 type hubJobResp struct {
-	ID         string           `json:"id"`
-	State      string           `json:"state"`
-	Dry        bool             `json:"dry_run"`
-	Attempt    int              `json:"attempt"`
-	Class      string           `json:"class"`
-	Zone       string           `json:"zone"`
-	Next       int              `json:"next"`
-	Items      []provision.Item `json:"items"`
-	Alt        *jobAlternatives `json:"alternatives"`
-	CanRetry   bool             `json:"can_retry"`
-	Superseded string           `json:"superseded"`
-	Spec       provision.Spec   `json:"spec"`
+	ID         string                   `json:"id"`
+	State      string                   `json:"state"`
+	Dry        bool                     `json:"dry_run"`
+	Attempt    int                      `json:"attempt"`
+	Class      string                   `json:"class"`
+	Zone       string                   `json:"zone"`
+	Next       int                      `json:"next"`
+	Items      []provision.Item         `json:"items"`
+	Alt        *provhub.JobAlternatives `json:"alternatives"`
+	CanRetry   bool                     `json:"can_retry"`
+	Superseded string                   `json:"superseded"`
+	Spec       provision.Spec           `json:"spec"`
 }
 
 func hubWait(t *testing.T, s *Server, id, state string) hubJobResp {
@@ -74,7 +75,7 @@ func TestHubPlanRelaysThePlanAndCost(t *testing.T) {
 		t.Errorf("asked %v", prov.paths)
 	}
 	// nothing was started: a plan changes nothing
-	if len(s.ph.hjobs.jobs) != 0 {
+	if len(s.ph.Hjobs.Jobs) != 0 {
 		t.Error("a plan created a job")
 	}
 }
@@ -114,10 +115,10 @@ func TestHubCreateRunsADryRunEndToEndAndIsIdempotent(t *testing.T) {
 	rec := do(s, "POST", "/api/provision", hdr, body)
 	var v hubJobResp
 	json.Unmarshal(rec.Body.Bytes(), &v)
-	if rec.Code != http.StatusAccepted || !hubJobIDRe.MatchString(v.ID) || !v.Dry {
+	if rec.Code != http.StatusAccepted || !provhub.HubJobIDRe.MatchString(v.ID) || !v.Dry {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
-	done := hubWait(t, s, v.ID, jobOK)
+	done := hubWait(t, s, v.ID, provhub.JobOK)
 	planned := 0
 	for _, it := range done.Items {
 		if it.State == "planned" {
@@ -161,7 +162,7 @@ func TestHubRefusesARealCreateWhenCredentialsAreMissingButNotADryRun(t *testing.
 	// the job runs on after the response: let it finish before the temp dirs go
 	var dj hubJobResp
 	json.Unmarshal(rec.Body.Bytes(), &dj)
-	hubWait(t, s, dj.ID, jobOK)
+	hubWait(t, s, dj.ID, provhub.JobOK)
 	// a node with the real switch on does not accept it
 	prov.peer.cfg.Provision.Tool.Real = true
 	rec = do(s, "POST", "/api/provision", hdr, `{"spec":`+strings.Replace(okSpec, "demo1", "demo2", 1)+`,"region":"us-east-1","key":"hub-key-real"}`)
@@ -184,7 +185,7 @@ func TestHubFailureOffersAlternativesRetryAndChange(t *testing.T) {
 	rec := do(s, "POST", "/api/provision", hdr, body)
 	var v hubJobResp
 	json.Unmarshal(rec.Body.Bytes(), &v)
-	f := hubWait(t, s, v.ID, jobFailed)
+	f := hubWait(t, s, v.ID, provhub.JobFailed)
 	if f.Class != "spot_capacity" || f.Zone != "us-east-1b" || !f.CanRetry || f.Alt == nil || !f.Alt.OnDemand {
 		t.Fatalf("failed: %+v alt %+v", f, f.Alt)
 	}
@@ -205,7 +206,7 @@ func TestHubFailureOffersAlternativesRetryAndChange(t *testing.T) {
 	if rec.Code != http.StatusAccepted || nv.ID == v.ID || nv.Spec.Spot {
 		t.Fatalf("change = %d %s", rec.Code, rec.Body)
 	}
-	hubWait(t, s, nv.ID, jobOK)
+	hubWait(t, s, nv.ID, provhub.JobOK)
 	var old hubJobResp
 	getJSON(t, s, "/api/provision/jobs/"+v.ID, userHdr, &old)
 	if old.Superseded != nv.ID || old.CanRetry {
@@ -228,14 +229,14 @@ func TestHubRetryAndCleanupRelayToTheNode(t *testing.T) {
 	rec := do(s, "POST", "/api/provision", hdr, `{"spec":`+okSpec+`,"region":"us-east-1","key":"hub-key-retr1"}`)
 	var v hubJobResp
 	json.Unmarshal(rec.Body.Bytes(), &v)
-	hubWait(t, s, v.ID, jobFailed)
+	hubWait(t, s, v.ID, provhub.JobFailed)
 	wk.set(t, "create.exit", "0")
 	wk.set(t, "create.events", plannedEvents())
 	rec = do(s, "POST", "/api/provision/jobs/"+v.ID+"/retry", hdr, ``)
 	if rec.Code != 200 {
 		t.Fatalf("retry = %d %s", rec.Code, rec.Body)
 	}
-	ok := hubWait(t, s, v.ID, jobOK)
+	ok := hubWait(t, s, v.ID, provhub.JobOK)
 	if ok.Attempt != 2 {
 		t.Errorf("attempt %d", ok.Attempt)
 	}
@@ -254,17 +255,17 @@ func TestHubKeepsJobsAcrossARestartAndShowsAnOfflineNode(t *testing.T) {
 	rec := do(s, "POST", "/api/provision", hdr, `{"spec":`+okSpec+`,"region":"us-east-1","key":"hub-key-rest1"}`)
 	var v hubJobResp
 	json.Unmarshal(rec.Body.Bytes(), &v)
-	hubWait(t, s, v.ID, jobOK)
-	h2 := openHubJobs(s.cfg.StateDir)
-	if j := h2.jobs[v.ID]; j == nil || j.State != jobOK || len(j.Items) < 9 || j.Key != "hub-key-rest1" {
+	hubWait(t, s, v.ID, provhub.JobOK)
+	h2 := provhub.OpenHubJobs(s.cfg.StateDir)
+	if j := h2.Jobs[v.ID]; j == nil || j.State != provhub.JobOK || len(j.Items) < 9 || j.Key != "hub-key-rest1" {
 		t.Fatalf("after a hub restart: %+v", j)
 	}
 	// a job that is open while the node is unreachable keeps what it has
-	j := s.ph.hjobs.jobs[v.ID]
-	s.ph.hjobs.mu.Lock()
-	j.State = jobRunning
-	j.polled = time.Time{}
-	s.ph.hjobs.mu.Unlock()
+	j := s.ph.Hjobs.Jobs[v.ID]
+	s.ph.Hjobs.Mu.Lock()
+	j.State = provhub.JobRunning
+	j.Polled = time.Time{}
+	s.ph.Hjobs.Mu.Unlock()
 	prov.setHook(func(w http.ResponseWriter, r *http.Request) bool { // the node drops the connection
 		if strings.HasPrefix(r.URL.Path, "/api/provisioner/job") {
 			c, _, _ := w.(http.Hijacker).Hijack()
@@ -278,7 +279,7 @@ func TestHubKeepsJobsAcrossARestartAndShowsAnOfflineNode(t *testing.T) {
 		Offline string `json:"offline"`
 	}
 	getJSON(t, s, "/api/provision/jobs/"+v.ID, userHdr, &out)
-	if out.State != jobRunning || !strings.Contains(out.Offline, "not answering") {
+	if out.State != provhub.JobRunning || !strings.Contains(out.Offline, "not answering") {
 		t.Errorf("offline: %+v", out)
 	}
 }
@@ -289,7 +290,7 @@ func TestHubGuardsForARealCreate(t *testing.T) {
 	s, prov, wk, hdr := hubSetup(t)
 	prov.peer.cfg.Provision.Tool.Real = true
 	prov.peer.cfg.Provision.Tool.MaxHosts = 1
-	s.ph.probeNode(t.Context(), "prov", true) // the hub learns the node is not in dry-run mode
+	s.ph.ProbeNode(t.Context(), "prov", true) // the hub learns the node is not in dry-run mode
 	body := func(name, extra string) string {
 		return `{"spec":` + strings.Replace(okSpec, "demo1", name, 1) + `,` + extra + `}`
 	}
@@ -313,7 +314,7 @@ func TestHubGuardsForARealCreate(t *testing.T) {
 	if rec.Code != http.StatusAccepted || v.Dry {
 		t.Fatalf("real create = %d %s", rec.Code, rec.Body)
 	}
-	hubWait(t, s, v.ID, jobOK)
+	hubWait(t, s, v.ID, provhub.JobOK)
 	last := wk.argvLines()
 	if strings.Contains(last[len(last)-1], "--dry-run") || !strings.Contains(last[len(last)-1], "create --events --spec -") {
 		t.Errorf("argv: %v", last)

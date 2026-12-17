@@ -25,7 +25,7 @@ import (
 // reword the comment instead.
 
 // commentLintRoots are the files and directories (not recursive) linted.
-var commentLintRoots = []string{"main.go", "internal/server", "internal/rollout", "internal/textclip", "web/app.js", "tools/uitest/run.sh"}
+var commentLintRoots = []string{"main.go", "internal/server", "internal/rollout", "internal/provhub", "internal/textclip", "web/app.js", "tools/uitest/run.sh"}
 
 // commentLintAllow: "path: the comment line, trimmed".
 var commentLintAllow = []string{
@@ -58,8 +58,8 @@ var commentLintAllow = []string{
 	"internal/server/park_queue_test.go: After the resume the item points at the new pane and is no longer parked.",
 	"internal/server/promptq.go: setHeld marks pending id as held for typing (why \"\") or no longer, and",
 	"internal/server/proposer.go: Gone is computed when the item is served: the agent is no longer in",
-	"internal/server/provhosts.go: whose config is no longer set here is an error too, never another config.",
-	"internal/server/provjobs.go: recorded before there were several, or its config is no longer set).",
+	"internal/provhub/provhosts.go: whose config is no longer set here is an error too, never another config.",
+	"internal/provhub/provjobs.go: recorded before there were several, or its config is no longer set).",
 	"internal/server/pushgate.go: so a remote whose URL changed no longer matches the approval and nothing",
 	"internal/server/pushgate_test.go: and the push: the approval no longer matches and nothing runs.",
 	"internal/server/pushless_test.go: The worker moved on since: the push no longer settles it.",

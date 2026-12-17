@@ -13,6 +13,7 @@ import (
 // through another of this module's packages.
 var extractedPackages = []string{
 	"internal/rollout",
+	"internal/provhub",
 }
 
 const modulePath = "github.com/jhjaggars/comebye"

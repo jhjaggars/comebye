@@ -23,6 +23,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/archive"
 	"github.com/jhjaggars/comebye/internal/gitfetch"
+	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/rollout"
 
 	"github.com/jhjaggars/comebye/internal/fleet"
@@ -189,7 +190,7 @@ type Config struct {
 	Release rollout.ReleaseConfig
 	// Provision turns on adding hosts: on a peer, the provisioner role; on a hub,
 	// the default provisioner (provision.go).
-	Provision ProvisionConfig
+	Provision provhub.ProvisionConfig
 	// AgentToken is the local agent token (see agenttoken); requests that
 	// carry it get the agent role. Empty disables the agent role.
 	AgentToken string
@@ -386,8 +387,8 @@ type Server struct {
 	auto       *autoTodo
 	relay      *blockedRelay
 	// ph is the provisioning side: the provisioner's jobs and hosts, the
-	// hub's view of them (provservice.go).
-	ph             *provService
+	// hub's view of them (provhub.Service).
+	ph             *provhub.Service
 	wake           *wakeBook           // on a hub: stopped workers it is starting (wake.json)
 	pushless       pushlessState       // on a hub: fetches from push-less hosts under way
 	peerStatusHook func(string) string // tests: what a peer's status is
@@ -502,7 +503,7 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 	s.initParkMode(cfg.ParkSuggestAfter, cfg.ParkMode)
 	s.ro = &rollout.Service{Hub: serverHub{s}, Rel: rollout.NewRelState()}
 	s.viewerKey = openViewerKey(cfg.StateDir)
-	s.ph = newProvService(provServerHub{s}, cfg.StateDir, cfg.Provision.Tool != nil, cfg.TestMode)
+	s.ph = provhub.NewService(provServerHub{s}, cfg.StateDir, cfg.Provision.Tool != nil, cfg.TestMode)
 	s.wake = openWakeBook(cfg.StateDir)
 	switch rc := &s.cfg.Release; {
 	case rc.Host != "" && rc.Tool != nil:

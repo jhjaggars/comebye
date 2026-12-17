@@ -1,4 +1,4 @@
-package server
+package provhub
 
 import (
 	"context"
@@ -28,26 +28,26 @@ import (
 // On the hub (hubProvisionStep): it reads what the provisioners have recorded
 // and raises a to-do for each thing the user should know, once.
 
-// watchHosts does what is due for the node's hosts. One thing at a time; a
+// WatchHosts does what is due for the node's hosts. One thing at a time; a
 // running job (a create, a destroy) holds the slot, and the check waits for the
 // next look.
-func (s *provService) watchHosts(ctx context.Context, read map[string]bool) {
-	if s.phosts == nil || s.cfg().Provision.Tool == nil {
+func (s *Service) WatchHosts(ctx context.Context, read map[string]bool) {
+	if s.Phosts == nil || s.cfg().Provision.Tool == nil {
 		return
 	}
-	for _, a := range s.phosts.Due() {
+	for _, a := range s.Phosts.Due() {
 		// Each host is acted on through its own config, and only when that
 		// config's cloud was read just now: a failing config leaves its hosts be.
-		tool, err := s.toolOfHost(a.Name)
+		tool, err := s.ToolOfHost(a.Name)
 		if err != nil || !tool.Real || read != nil && !read[tool.Name] {
 			continue
 		}
 		switch a.Kind {
 		case provision.ActWarn:
-			s.phosts.MarkWarned(a.Name)
+			s.Phosts.MarkWarned(a.Name)
 			s.hub.Audit(ledger.AuditEvent{Action: "provision.budget_warn", By: "provisioner", OK: true, Host: a.Name, Detail: a.Why})
 		case provision.ActStop:
-			release, ok := s.pjobs.hold()
+			release, ok := s.Pjobs.Hold()
 			if !ok {
 				continue
 			}
@@ -57,14 +57,14 @@ func (s *provService) watchHosts(ctx context.Context, read map[string]bool) {
 				s.hub.Audit(ledger.AuditEvent{Action: "provision.budget_stop", By: "provisioner", OK: false, Host: a.Name, Detail: a.Why + ": the stop failed: " + err.Error()})
 				continue
 			}
-			s.phosts.MarkStopped(a.Name, true)
+			s.Phosts.MarkStopped(a.Name, true)
 			s.hub.Audit(ledger.AuditEvent{Action: "provision.budget_stop", By: "provisioner", OK: true, Host: a.Name, Detail: a.Why + "; stopped, disks kept"})
 		case provision.ActDestroy:
-			j, err := s.pjobs.destroy(tool, a.Name, destroyReq{StartFirst: true, Why: a.Why})
+			j, err := s.Pjobs.Destroy(tool, a.Name, DestroyReq{StartFirst: true, Why: a.Why})
 			if err != nil {
 				continue // busy: the next look tries again
 			}
-			s.phosts.MarkAutoDestroy(a.Name, a.Why)
+			s.Phosts.MarkAutoDestroy(a.Name, a.Why)
 			s.hub.Audit(ledger.AuditEvent{Action: "provision.auto_destroy", By: "provisioner", OK: true, Host: a.Name, Detail: "job " + j.ID + ": " + a.Why})
 		}
 	}
@@ -134,16 +134,16 @@ type provNote struct{ key, question, ctx, kind string }
 
 // provNotes are the to-dos the current picture calls for, each with a key that
 // names the event, so it is raised once.
-func (s *provService) provNotes(now time.Time) []provNote {
+func (s *Service) provNotes(now time.Time) []provNote {
 	var out []provNote
-	s.prov.mu.Lock()
-	nodes := make([]string, 0, len(s.prov.hosts))
-	for n := range s.prov.hosts {
+	s.Prov.Mu.Lock()
+	nodes := make([]string, 0, len(s.Prov.Hosts))
+	for n := range s.Prov.Hosts {
 		nodes = append(nodes, n)
 	}
 	sort.Strings(nodes)
 	for _, n := range nodes {
-		c := s.prov.hosts[n]
+		c := s.Prov.Hosts[n]
 		if c.View != nil {
 			for _, h := range c.View.Hosts {
 				if h.State == "destroyed" && h.AutoDestroy == "" {
@@ -174,7 +174,7 @@ func (s *provService) provNotes(now time.Time) []provNote {
 			}
 		}
 	}
-	s.prov.mu.Unlock()
+	s.Prov.Mu.Unlock()
 	return out
 }
 
@@ -187,31 +187,31 @@ func dataKeptNote(h provision.HostView) string {
 
 // hubProvisionStep reads each provisioner's hosts, notes how long one has been
 // silent, and raises the to-dos that are due.
-func (s *provService) hubProvisionStep(ctx context.Context) {
+func (s *Service) hubProvisionStep(ctx context.Context) {
 	if !s.hub.HasTodos() || s.pseen == nil || s.ledger() == nil {
 		return
 	}
-	nodes := s.hostsNodes()
+	nodes := s.HostsNodes()
 	if len(nodes) == 0 {
 		return
 	}
 	var wg sync.WaitGroup
 	for _, n := range nodes {
 		wg.Add(1)
-		go func(n string) { defer wg.Done(); s.askHosts(ctx, n, false) }(n)
+		go func(n string) { defer wg.Done(); s.AskHosts(ctx, n, false) }(n)
 	}
 	wg.Wait()
-	s.raiseProvTodos(nodes)
+	s.RaiseProvTodos(nodes)
 }
 
-// raiseProvTodos turns what the hub last read into to-dos, once each.
-func (s *provService) raiseProvTodos(nodes []string) {
-	now := s.prov.now()
+// RaiseProvTodos turns what the hub last read into to-dos, once each.
+func (s *Service) RaiseProvTodos(nodes []string) {
+	now := s.Prov.Now()
 	notes := s.provNotes(now)
 	// a provisioner with live hosts that does not answer
-	s.prov.mu.Lock()
+	s.Prov.Mu.Lock()
 	for _, n := range nodes {
-		c := s.prov.hosts[n]
+		c := s.Prov.Hosts[n]
 		if c == nil {
 			continue
 		}
@@ -234,7 +234,7 @@ func (s *provService) raiseProvTodos(nodes []string) {
 				ctx:      fmt.Sprintf("%s builds and watches these hosts. While it is offline only the hosts' own timers apply (stop after idle, the longest run, and the run the budget pays for at the on-demand rate); the exact budget check and the destroy-after-stopped clock wait for it to come back. Last answer from it: %s", n, c.Err)})
 		}
 	}
-	s.prov.mu.Unlock()
+	s.Prov.Mu.Unlock()
 	for _, nt := range notes {
 		if !s.pseen.once(nt.key) {
 			continue

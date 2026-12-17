@@ -27,6 +27,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/archive"
 	"github.com/jhjaggars/comebye/internal/gitfetch"
+	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/rollout"
 
 	"github.com/jhjaggars/comebye/internal/agenttoken"
@@ -483,7 +484,7 @@ func serverMain(args []string, bare bool) {
 	if err := provisionFlagError(*noAuth, provisionCfgs.String(), *provisionHost, *addr, !*ledgerOn, strings.TrimSpace(*hubURL) != "", insecureTestPeers); err != nil {
 		log.Fatal(err)
 	}
-	var provCfg server.ProvisionConfig
+	var provCfg provhub.ProvisionConfig
 	if len(provEntries) > 0 {
 		var tools []*provision.Tool
 		for _, e := range provEntries {

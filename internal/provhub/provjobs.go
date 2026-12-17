@@ -1,4 +1,4 @@
-package server
+package provhub
 
 import (
 	"context"
@@ -40,29 +40,29 @@ const (
 
 // Job states.
 const (
-	jobRunning     = "running"
-	jobOK          = "ok"
-	jobFailed      = "failed"
-	jobInterrupted = "interrupted"
+	JobRunning     = "running"
+	JobOK          = "ok"
+	JobFailed      = "failed"
+	JobInterrupted = "interrupted"
 	jobCleaning    = "cleaning"
-	jobCleaned     = "cleaned"
+	JobCleaned     = "cleaned"
 )
 
 const (
 	opDestroy = "destroy"
-	opStart   = "start"
-	opStop    = "stop"
+	OpStart   = "start"
+	OpStop    = "stop"
 )
 
 // hostOp says the job acts on a host that exists (destroy, start, stop),
 // not one being built: it is not retried, cleaned up or changed.
-func hostOp(op string) bool { return op == opDestroy || op == opStart || op == opStop }
+func hostOp(op string) bool { return op == opDestroy || op == OpStart || op == OpStop }
 
 var keyRe = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
-var jobIDRe = regexp.MustCompile(`^pj_[0-9a-f]{16}$`)
+var JobIDRe = regexp.MustCompile(`^pj_[0-9a-f]{16}$`)
 
-// pjob is one job on the provisioner, as it is journalled.
-type pjob struct {
+// Pjob is one job on the provisioner, as it is journalled.
+type Pjob struct {
 	ID      string           `json:"id"`
 	Key     string           `json:"key"`
 	Spec    provision.Spec   `json:"spec"`
@@ -71,7 +71,7 @@ type pjob struct {
 	Tool    string           `json:"tool,omitempty"` // the worker config (Tool.Name) the job runs through
 	Op      string           `json:"op,omitempty"`   // "" or create: build a host; destroy: remove one; start: power a stopped one on
 	Cost    *provision.Cost  `json:"cost,omitempty"`
-	Destroy *destroyReq      `json:"destroy,omitempty"`
+	Destroy *DestroyReq      `json:"destroy,omitempty"`
 	State   string           `json:"state"`
 	Attempt int              `json:"attempt"`
 	Class   string           `json:"class,omitempty"`
@@ -83,8 +83,8 @@ type pjob struct {
 	Items   []provision.Item `json:"items"`
 }
 
-// destroyReq is what a destroy job was asked to do.
-type destroyReq struct {
+// DestroyReq is what a destroy job was asked to do.
+type DestroyReq struct {
 	DeleteDataDisk bool   `json:"delete_data_disk"`
 	LoseSessions   bool   `json:"lose_sessions"`
 	StartFirst     bool   `json:"start_first,omitempty"` // a timer's destroy of a stopped host starts it to save its sessions
@@ -92,20 +92,20 @@ type destroyReq struct {
 }
 
 type provJobs struct {
-	// onSave is told of each write of a job, by id, with the lock held (changed.go).
-	onSave func(id string)
+	// OnSave is told of each write of a job, by id, with the lock held (changed.go).
+	OnSave func(id string)
 	book   *provision.HostBook // the hosts this node has built
-	mu     sync.Mutex
+	Mu     sync.Mutex
 	dir    string
-	jobs   map[string]*pjob
-	busy   string // the id of the job whose tool is running
+	Jobs   map[string]*Pjob
+	Busy   string // the id of the job whose tool is running
 	now    func() time.Time
 
 	interruptedDestroy []string // destroys a restart cut short: their hosts are marked at start-up
 }
 
-func openProvJobs(stateDir string) *provJobs {
-	m := &provJobs{jobs: map[string]*pjob{}, now: time.Now, book: provision.OpenHostBook("")}
+func OpenProvJobs(stateDir string) *provJobs {
+	m := &provJobs{Jobs: map[string]*Pjob{}, now: time.Now, book: provision.OpenHostBook("")}
 	if stateDir == "" {
 		return m
 	}
@@ -120,27 +120,27 @@ func openProvJobs(stateDir string) *provJobs {
 		if err != nil {
 			continue
 		}
-		var j pjob
-		if json.Unmarshal(b, &j) != nil || !jobIDRe.MatchString(j.ID) || j.Spec.Validate() != nil {
+		var j Pjob
+		if json.Unmarshal(b, &j) != nil || !JobIDRe.MatchString(j.ID) || j.Spec.Validate() != nil {
 			continue
 		}
-		if j.State == jobRunning || j.State == jobCleaning {
-			j.State = jobInterrupted
+		if j.State == JobRunning || j.State == jobCleaning {
+			j.State = JobInterrupted
 			j.Msg = "the provisioner restarted while this was running"
 			j.Ended = m.now()
-			m.saveLocked(&j)
+			m.SaveLocked(&j)
 			if j.Op == opDestroy {
 				m.interruptedDestroy = append(m.interruptedDestroy, j.Spec.Name)
 			}
 		}
-		m.jobs[j.ID] = &j
+		m.Jobs[j.ID] = &j
 	}
 	return m
 }
 
-func (m *provJobs) saveLocked(j *pjob) {
-	if m.onSave != nil {
-		defer m.onSave(j.ID)
+func (m *provJobs) SaveLocked(j *Pjob) {
+	if m.OnSave != nil {
+		defer m.OnSave(j.ID)
 	}
 	if m.dir == "" {
 		return
@@ -156,19 +156,19 @@ func (m *provJobs) saveLocked(j *pjob) {
 }
 
 func (m *provJobs) pruneLocked() {
-	if len(m.jobs) <= pjKeep {
+	if len(m.Jobs) <= pjKeep {
 		return
 	}
-	var all []*pjob
-	for _, j := range m.jobs {
+	var all []*Pjob
+	for _, j := range m.Jobs {
 		all = append(all, j)
 	}
 	sort.Slice(all, func(a, b int) bool { return all[a].Started.Before(all[b].Started) })
 	for _, j := range all[:len(all)-pjKeep] {
-		if j.State == jobRunning || j.State == jobCleaning {
+		if j.State == JobRunning || j.State == jobCleaning {
 			continue
 		}
-		delete(m.jobs, j.ID)
+		delete(m.Jobs, j.ID)
 		if m.dir != "" {
 			os.Remove(filepath.Join(m.dir, j.ID+".json"))
 		}
@@ -181,8 +181,8 @@ func newJobID() string {
 	return "pj_" + hex.EncodeToString(b[:])
 }
 
-func (m *provJobs) byKey(key string) *pjob {
-	for _, j := range m.jobs {
+func (m *provJobs) byKey(key string) *Pjob {
+	for _, j := range m.Jobs {
 		if j.Key == key {
 			return j
 		}
@@ -194,13 +194,13 @@ var errBusy = errors.New("another job is running on this provisioner")
 var errTooMany = errors.New("this provisioner has built as many hosts as it is allowed")
 
 // start adds a job and runs it. A key already seen returns that job (existing).
-func (m *provJobs) start(tool *provision.Tool, spec provision.Spec, key, region string, cost *provision.Cost) (j *pjob, existing bool, err error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *provJobs) start(tool *provision.Tool, spec provision.Spec, key, region string, cost *provision.Cost) (j *Pjob, existing bool, err error) {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
 	if old := m.byKey(key); old != nil {
 		return old, true, nil
 	}
-	if m.busy != "" {
+	if m.Busy != "" {
 		return nil, false, errBusy
 	}
 	if tool.Real {
@@ -208,8 +208,8 @@ func (m *provJobs) start(tool *provision.Tool, spec provision.Spec, key, region 
 		if max <= 0 {
 			max = 3
 		}
-		for _, o := range m.jobs {
-			if !o.Dry && o.State == jobOK && o.Op != opDestroy {
+		for _, o := range m.Jobs {
+			if !o.Dry && o.State == JobOK && o.Op != opDestroy {
 				if h, ok := m.book.Get(o.Spec.Name); ok && h.Destroyed != nil {
 					continue // destroyed since: its place is free again
 				}
@@ -220,125 +220,125 @@ func (m *provJobs) start(tool *provision.Tool, spec provision.Spec, key, region 
 			return nil, false, errTooMany
 		}
 	}
-	j = &pjob{ID: newJobID(), Key: key, Spec: spec, Region: region, Cost: cost, Tool: tool.Name, Dry: !tool.Real, State: jobRunning, Attempt: 1, Started: m.now()}
-	m.jobs[j.ID] = j
+	j = &Pjob{ID: newJobID(), Key: key, Spec: spec, Region: region, Cost: cost, Tool: tool.Name, Dry: !tool.Real, State: JobRunning, Attempt: 1, Started: m.now()}
+	m.Jobs[j.ID] = j
 	m.pruneLocked()
-	m.busy = j.ID
-	m.saveLocked(j)
+	m.Busy = j.ID
+	m.SaveLocked(j)
 	go m.run(tool, j, func(ctx context.Context, emit func(provision.Item)) provision.JobResult {
 		return tool.RunCreate(ctx, spec, j.Dry, emit)
-	}, jobOK)
+	}, JobOK)
 	return j, false, nil
 }
 
 // again runs a failed or interrupted job once more.
-func (m *provJobs) again(tool *provision.Tool, id string) (*pjob, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	j := m.jobs[id]
+func (m *provJobs) again(tool *provision.Tool, id string) (*Pjob, error) {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	j := m.Jobs[id]
 	switch {
 	case j == nil:
 		return nil, os.ErrNotExist
-	case m.busy != "":
+	case m.Busy != "":
 		return nil, errBusy
-	case j.State != jobFailed && j.State != jobInterrupted:
+	case j.State != JobFailed && j.State != JobInterrupted:
 		return nil, errors.New("only a failed or interrupted job can be retried")
 	case j.Op == opDestroy:
 		return nil, errors.New("a destroy is asked for again from the host, not retried")
-	case j.Op == opStart:
+	case j.Op == OpStart:
 		return nil, errors.New("a start is asked for again from the host (Start again), not retried")
-	case j.Op == opStop:
+	case j.Op == OpStop:
 		return nil, errors.New("a stop is asked for again from the host (Stop), not retried")
 	}
-	j.State, j.Class, j.Zone, j.Msg, j.Ended = jobRunning, "", "", "", time.Time{}
+	j.State, j.Class, j.Zone, j.Msg, j.Ended = JobRunning, "", "", "", time.Time{}
 	j.Attempt++
 	j.Dry = !tool.Real
-	m.busy = j.ID
-	m.saveLocked(j)
+	m.Busy = j.ID
+	m.SaveLocked(j)
 	spec := j.Spec
 	go m.run(tool, j, func(ctx context.Context, emit func(provision.Item)) provision.JobResult {
 		return tool.RunCreate(ctx, spec, j.Dry, emit)
-	}, jobOK)
+	}, JobOK)
 	return j, nil
 }
 
 // cleanup removes what a failed job made. In a dry run nothing was made, and
 // the job says so without running the tool.
-func (m *provJobs) cleanup(tool *provision.Tool, id string) (*pjob, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	j := m.jobs[id]
+func (m *provJobs) cleanup(tool *provision.Tool, id string) (*Pjob, error) {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	j := m.Jobs[id]
 	switch {
 	case j == nil:
 		return nil, os.ErrNotExist
-	case m.busy != "":
+	case m.Busy != "":
 		return nil, errBusy
-	case j.State != jobFailed && j.State != jobInterrupted:
+	case j.State != JobFailed && j.State != JobInterrupted:
 		return nil, errors.New("only a failed or interrupted job can be cleaned up")
 	case j.Op == opDestroy:
 		return nil, errors.New("a destroy has nothing to clean up")
-	case j.Op == opStart || j.Op == opStop:
+	case j.Op == OpStart || j.Op == OpStop:
 		return nil, errors.New("a " + j.Op + " has nothing to clean up")
 	}
 	if j.Dry {
 		j.Next++
 		j.Items = append(j.Items, provision.Item{Seq: j.Next, Attempt: j.Attempt, Kind: "log", Msg: "dry run: nothing was created, so there is nothing to clean up"})
-		j.State, j.Ended = jobCleaned, m.now()
-		m.saveLocked(j)
+		j.State, j.Ended = JobCleaned, m.now()
+		m.SaveLocked(j)
 		return j, nil
 	}
 	j.State, j.Ended = jobCleaning, time.Time{}
-	m.busy = j.ID
-	m.saveLocked(j)
+	m.Busy = j.ID
+	m.SaveLocked(j)
 	name := j.Spec.Name
 	go m.run(tool, j, func(ctx context.Context, emit func(provision.Item)) provision.JobResult {
 		return tool.RunCleanup(ctx, name, emit)
-	}, jobCleaned)
+	}, JobCleaned)
 	return j, nil
 }
 
-// hold takes the job slot for a short thing the node does by itself (a stop at
+// Hold takes the job slot for a short thing the node does by itself (a stop at
 // the cap); false when a job holds it.
-func (m *provJobs) hold() (release func(), ok bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.busy != "" {
+func (m *provJobs) Hold() (release func(), ok bool) {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	if m.Busy != "" {
 		return nil, false
 	}
-	m.busy = "watch"
+	m.Busy = "watch"
 	return func() {
-		m.mu.Lock()
-		if m.busy == "watch" {
-			m.busy = ""
+		m.Mu.Lock()
+		if m.Busy == "watch" {
+			m.Busy = ""
 		}
-		m.mu.Unlock()
+		m.Mu.Unlock()
 	}, true
 }
 
-// destroy starts the removal of a host this node built. One job at a time.
-func (m *provJobs) destroy(tool *provision.Tool, name string, req destroyReq) (*pjob, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+// Destroy starts the removal of a host this node built. One job at a time.
+func (m *provJobs) Destroy(tool *provision.Tool, name string, req DestroyReq) (*Pjob, error) {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
 	h, ok := m.book.Get(name)
 	switch {
 	case !ok:
 		return nil, os.ErrNotExist
-	case m.busy != "":
+	case m.Busy != "":
 		return nil, errBusy
 	case h.Destroyed != nil:
 		return nil, errors.New("this host is already destroyed")
 	case h.Adopted:
 		return nil, errors.New("this host was made with the worker tool, not from the app: destroy it with the tool")
 	}
-	j := &pjob{ID: newJobID(), Key: "d-" + newJobID(), Spec: h.Spec, Region: h.Region, Op: opDestroy, Tool: tool.Name, Destroy: &req, Dry: false, State: jobRunning, Attempt: 1, Started: m.now()}
-	m.jobs[j.ID] = j
+	j := &Pjob{ID: newJobID(), Key: "d-" + newJobID(), Spec: h.Spec, Region: h.Region, Op: opDestroy, Tool: tool.Name, Destroy: &req, Dry: false, State: JobRunning, Attempt: 1, Started: m.now()}
+	m.Jobs[j.ID] = j
 	m.pruneLocked()
-	m.busy = j.ID
+	m.Busy = j.ID
 	m.book.BeginDestroy(name, j.ID)
-	m.saveLocked(j)
+	m.SaveLocked(j)
 	go m.run(tool, j, func(ctx context.Context, emit func(provision.Item)) provision.JobResult {
 		return tool.RunDestroy(ctx, name, provision.DestroyOpts{DeleteDataDisk: req.DeleteDataDisk, LoseSessions: req.LoseSessions, StartFirst: req.StartFirst}, emit)
-	}, jobOK)
+	}, JobOK)
 	return j, nil
 }
 
@@ -354,16 +354,16 @@ func (e *errNotStopped) Error() string {
 // startHost starts a stopped host this node knows (built from the app or
 // adopted). One job at a time. A host the budget cap stopped, or one due to be
 // destroyed, starts only when the caller has confirmed that.
-func (m *provJobs) startHost(tool *provision.Tool, name string, confirmCap bool) (*pjob, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *provJobs) startHost(tool *provision.Tool, name string, confirmCap bool) (*Pjob, error) {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
 	h, ok := m.book.Get(name)
 	switch {
 	case !ok:
 		return nil, os.ErrNotExist
 	case h.Destroyed != nil || h.Destroying != "":
 		return nil, errors.New("this host is destroyed or being destroyed")
-	case m.busy != "":
+	case m.Busy != "":
 		return nil, errBusy
 	case h.State != "STOPPED":
 		return nil, &errNotStopped{state: stateWord(h.State)}
@@ -371,41 +371,41 @@ func (m *provJobs) startHost(tool *provision.Tool, name string, confirmCap bool)
 	if at, ok := h.DestroyDueAt(); (h.CapStopped != nil || ok && !m.now().Before(at)) && !confirmCap {
 		return nil, errNeedsConfirm
 	}
-	j := &pjob{ID: newJobID(), Key: "s-" + newJobID(), Spec: h.Spec, Region: h.Region, Op: opStart, Tool: tool.Name, Dry: false, State: jobRunning, Attempt: 1, Started: m.now()}
-	m.jobs[j.ID] = j
+	j := &Pjob{ID: newJobID(), Key: "s-" + newJobID(), Spec: h.Spec, Region: h.Region, Op: OpStart, Tool: tool.Name, Dry: false, State: JobRunning, Attempt: 1, Started: m.now()}
+	m.Jobs[j.ID] = j
 	m.pruneLocked()
-	m.busy = j.ID
-	m.saveLocked(j)
+	m.Busy = j.ID
+	m.SaveLocked(j)
 	go m.run(tool, j, func(ctx context.Context, emit func(provision.Item)) provision.JobResult {
 		return tool.RunStart(ctx, name, emit)
-	}, jobOK)
+	}, JobOK)
 	return j, nil
 }
 
 // stopHost stops a running host this node knows (built from the app or
 // adopted), disks kept. One job at a time.
-func (m *provJobs) stopHost(tool *provision.Tool, name string) (*pjob, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *provJobs) stopHost(tool *provision.Tool, name string) (*Pjob, error) {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
 	h, ok := m.book.Get(name)
 	switch {
 	case !ok:
 		return nil, os.ErrNotExist
 	case h.Destroyed != nil || h.Destroying != "":
 		return nil, errors.New("this host is destroyed or being destroyed")
-	case m.busy != "":
+	case m.Busy != "":
 		return nil, errBusy
 	case h.State != "RUNNING":
 		return nil, &errNotRunning{state: stateWord(h.State)}
 	}
-	j := &pjob{ID: newJobID(), Key: "p-" + newJobID(), Spec: h.Spec, Region: h.Region, Op: opStop, Tool: tool.Name, Dry: false, State: jobRunning, Attempt: 1, Started: m.now()}
-	m.jobs[j.ID] = j
+	j := &Pjob{ID: newJobID(), Key: "p-" + newJobID(), Spec: h.Spec, Region: h.Region, Op: OpStop, Tool: tool.Name, Dry: false, State: JobRunning, Attempt: 1, Started: m.now()}
+	m.Jobs[j.ID] = j
 	m.pruneLocked()
-	m.busy = j.ID
-	m.saveLocked(j)
+	m.Busy = j.ID
+	m.SaveLocked(j)
 	go m.run(tool, j, func(ctx context.Context, emit func(provision.Item)) provision.JobResult {
 		return tool.RunStopJob(ctx, name, emit)
-	}, jobOK)
+	}, JobOK)
 	return j, nil
 }
 
@@ -434,10 +434,10 @@ func stateWord(s string) string {
 
 // run executes one attempt and records how it ended; okState is the state a
 // clean exit leaves the job in.
-func (m *provJobs) run(tool *provision.Tool, j *pjob, f func(context.Context, func(provision.Item)) provision.JobResult, okState string) {
+func (m *provJobs) run(tool *provision.Tool, j *Pjob, f func(context.Context, func(provision.Item)) provision.JobResult, okState string) {
 	res := f(context.Background(), func(it provision.Item) {
-		m.mu.Lock()
-		defer m.mu.Unlock()
+		m.Mu.Lock()
+		defer m.Mu.Unlock()
 		j.Next++
 		it.Seq, it.Attempt = j.Next, j.Attempt
 		if !hostOp(j.Op) && !j.Dry && it.Kind == "event" && (it.Stage == "instance" || it.Stage == "sandbox") && it.State == "ok" {
@@ -454,38 +454,38 @@ func (m *provJobs) run(tool *provision.Tool, j *pjob, f func(context.Context, fu
 		if len(j.Items) > pjMaxItems {
 			j.Items = append([]provision.Item(nil), j.Items[len(j.Items)-pjMaxItems+100:]...)
 		}
-		m.saveLocked(j)
+		m.SaveLocked(j)
 	})
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
 	j.Ended = m.now()
 	if res.OK {
 		j.State = okState
 	} else {
-		j.State, j.Class, j.Zone, j.Msg = jobFailed, res.Class, res.Zone, res.Msg
+		j.State, j.Class, j.Zone, j.Msg = JobFailed, res.Class, res.Zone, res.Msg
 	}
 	switch {
-	case j.Op == opStart:
+	case j.Op == OpStart:
 		if res.OK { // the next look at the cloud fills in the rest
 			m.book.Update(j.Spec.Name, func(h *provision.Host) { h.State, h.StoppedAt, h.CapStopped = "RUNNING", nil, nil })
 		}
-	case j.Op == opStop:
+	case j.Op == OpStop:
 		if res.OK {
 			m.book.MarkStopped(j.Spec.Name, false)
 		}
 	case j.Op == opDestroy:
 		m.book.EndDestroy(j.Spec.Name, res.OK, res.OK && !j.Destroy.DeleteDataDisk, res.Msg)
-	case okState == jobCleaned && res.OK:
+	case okState == JobCleaned && res.OK:
 		m.book.EndDestroy(j.Spec.Name, true, false, "") // a failed create, cleaned up with its data disk
 	}
-	if m.busy == j.ID {
-		m.busy = ""
+	if m.Busy == j.ID {
+		m.Busy = ""
 	}
-	m.saveLocked(j)
+	m.SaveLocked(j)
 }
 
 // view is a job and the items after a cursor, as the hub reads it.
-type pjobView struct {
+type PjobView struct {
 	ID      string           `json:"id"`
 	Op      string           `json:"op,omitempty"`
 	State   string           `json:"state"`
@@ -501,18 +501,18 @@ type pjobView struct {
 	Items   []provision.Item `json:"items"`
 }
 
-func (m *provJobs) view(id string, after int) (*pjobView, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	j := m.jobs[id]
+func (m *provJobs) view(id string, after int) (*PjobView, bool) {
+	m.Mu.Lock()
+	defer m.Mu.Unlock()
+	j := m.Jobs[id]
 	if j == nil {
 		return nil, false
 	}
 	return m.viewLocked(j, after), true
 }
 
-func (m *provJobs) viewLocked(j *pjob, after int) *pjobView {
-	v := &pjobView{ID: j.ID, Op: j.Op, State: j.State, Dry: j.Dry, Attempt: j.Attempt, Class: j.Class, Zone: j.Zone, Msg: j.Msg, Spec: j.Spec,
+func (m *provJobs) viewLocked(j *Pjob, after int) *PjobView {
+	v := &PjobView{ID: j.ID, Op: j.Op, State: j.State, Dry: j.Dry, Attempt: j.Attempt, Class: j.Class, Zone: j.Zone, Msg: j.Msg, Spec: j.Spec,
 		Started: j.Started.UTC().Format(time.RFC3339), Next: j.Next, Items: []provision.Item{}}
 	if !j.Ended.IsZero() {
 		v.Ended = j.Ended.UTC().Format(time.RFC3339)
@@ -569,7 +569,7 @@ func specErr(w http.ResponseWriter, err error) {
 // provCeiling prices the spec from this node's own price list and holds it to
 // the ceiling. A price list that cannot be had is a warning in a dry run and a
 // refusal in a real one: a cost that cannot be checked is not allowed to spend.
-func (s *provService) provCeiling(ctx context.Context, spec provision.Spec, region string) (cost *provision.Cost, warn string, err error) {
+func (s *Service) provCeiling(ctx context.Context, spec provision.Spec, region string) (cost *provision.Cost, warn string, err error) {
 	tool := s.cfg().Provision.toolForKind(spec.Kind)
 	if spec.Kind == provision.KindOpenShell {
 		return provision.SandboxCost(), "", nil // nothing here is priced, so no ceiling applies
@@ -611,16 +611,16 @@ type unpricedError struct{ why string }
 func (e *unpricedError) Error() string { return "the cost cannot be checked (" + e.why + ")" }
 
 // ceilingUnknown is an error only where something real would be created.
-func (s *provService) ceilingUnknown(tool *provision.Tool, why string) error {
+func (s *Service) ceilingUnknown(tool *provision.Tool, why string) error {
 	if !tool.Real {
 		return nil
 	}
 	return &unpricedError{why: why}
 }
 
-// handlePeerPlan: POST /api/provisioner/plan.
-func (s *provService) handlePeerPlan(w http.ResponseWriter, r *http.Request) {
-	if !s.peerProvGuard(w, r) {
+// HandlePeerPlan: POST /api/provisioner/plan.
+func (s *Service) HandlePeerPlan(w http.ResponseWriter, r *http.Request) {
+	if !s.PeerProvGuard(w, r) {
 		return
 	}
 	spec, q, ok := decodePlanReq(w, r, false)
@@ -652,9 +652,9 @@ func (s *provService) handlePeerPlan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, resp)
 }
 
-// handlePeerJobCreate: POST /api/provisioner/jobs.
-func (s *provService) handlePeerJobCreate(w http.ResponseWriter, r *http.Request) {
-	if !s.peerProvGuard(w, r) {
+// HandlePeerJobCreate: POST /api/provisioner/jobs.
+func (s *Service) HandlePeerJobCreate(w http.ResponseWriter, r *http.Request) {
+	if !s.PeerProvGuard(w, r) {
 		return
 	}
 	spec, q, ok := decodePlanReq(w, r, true)
@@ -663,9 +663,9 @@ func (s *provService) handlePeerJobCreate(w http.ResponseWriter, r *http.Request
 	}
 	tool := s.cfg().Provision.toolForKind(spec.Kind)
 	// An old key returns its job without pricing or running anything again.
-	s.pjobs.mu.Lock()
-	old := s.pjobs.byKey(q.Key)
-	s.pjobs.mu.Unlock()
+	s.Pjobs.Mu.Lock()
+	old := s.Pjobs.byKey(q.Key)
+	s.Pjobs.Mu.Unlock()
 	var cost *provision.Cost
 	if old == nil {
 		var err error
@@ -679,7 +679,7 @@ func (s *provService) handlePeerJobCreate(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
-	j, existing, err := s.pjobs.start(tool, spec, q.Key, q.Region, cost)
+	j, existing, err := s.Pjobs.start(tool, spec, q.Key, q.Region, cost)
 	if errors.Is(err, errBusy) {
 		relErr(w, http.StatusConflict, "busy", "this provisioner is already building a host: wait for it to finish")
 		return
@@ -695,7 +695,7 @@ func (s *provService) handlePeerJobCreate(w http.ResponseWriter, r *http.Request
 	if !existing {
 		s.audit(r, ledger.AuditEvent{Action: "provision.job", OK: true, Detail: "job " + j.ID + " " + spec.Name + " " + spec.Type + dryWord(j.Dry)})
 	}
-	v, _ := s.pjobs.view(j.ID, 0)
+	v, _ := s.Pjobs.view(j.ID, 0)
 	st := http.StatusAccepted
 	if existing {
 		st = http.StatusOK
@@ -710,9 +710,9 @@ func dryWord(dry bool) string {
 	return ""
 }
 
-// handlePeerHostStart: POST /api/provisioner/host/start {name, confirm_cap}.
-func (s *provService) handlePeerHostStart(w http.ResponseWriter, r *http.Request) {
-	if !s.peerProvGuard(w, r) {
+// HandlePeerHostStart: POST /api/provisioner/host/start {name, confirm_cap}.
+func (s *Service) HandlePeerHostStart(w http.ResponseWriter, r *http.Request) {
+	if !s.PeerProvGuard(w, r) {
 		return
 	}
 	var q struct {
@@ -728,16 +728,16 @@ func (s *provService) handlePeerHostStart(w http.ResponseWriter, r *http.Request
 	}
 	// Look at the cloud first: a host that came up (or went) since the last
 	// look is not started again.
-	tool, terr := s.toolOfHost(q.Name)
+	tool, terr := s.ToolOfHost(q.Name)
 	if terr == nil {
 		s.observeTool(r.Context(), tool, tool == s.cfg().Provision.Tool)
 	}
-	var j *pjob
+	var j *Pjob
 	var err error
 	if terr != nil {
 		err = terr
 	} else {
-		j, err = s.pjobs.startHost(tool, q.Name, q.ConfirmCap)
+		j, err = s.Pjobs.startHost(tool, q.Name, q.ConfirmCap)
 	}
 	var ns *errNotStopped
 	switch {
@@ -758,13 +758,13 @@ func (s *provService) handlePeerHostStart(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.audit(r, ledger.AuditEvent{Action: "provision.start", OK: true, Host: q.Name, Detail: "job " + j.ID + cleanWhy(q.Why)})
-	v, _ := s.pjobs.view(j.ID, 0)
+	v, _ := s.Pjobs.view(j.ID, 0)
 	writeJSONStatus(w, http.StatusAccepted, v)
 }
 
-// handlePeerHostStop: POST /api/provisioner/host/stop {name, why}.
-func (s *provService) handlePeerHostStop(w http.ResponseWriter, r *http.Request) {
-	if !s.peerProvGuard(w, r) {
+// HandlePeerHostStop: POST /api/provisioner/host/stop {name, why}.
+func (s *Service) HandlePeerHostStop(w http.ResponseWriter, r *http.Request) {
+	if !s.PeerProvGuard(w, r) {
 		return
 	}
 	var q struct {
@@ -779,16 +779,16 @@ func (s *provService) handlePeerHostStop(w http.ResponseWriter, r *http.Request)
 	}
 	// Look at the cloud first: a host that stopped by itself since the last
 	// look is not stopped again.
-	tool, terr := s.toolOfHost(q.Name)
+	tool, terr := s.ToolOfHost(q.Name)
 	if terr == nil {
 		s.observeTool(r.Context(), tool, tool == s.cfg().Provision.Tool)
 	}
-	var j *pjob
+	var j *Pjob
 	var err error
 	if terr != nil {
 		err = terr
 	} else {
-		j, err = s.pjobs.stopHost(tool, q.Name)
+		j, err = s.Pjobs.stopHost(tool, q.Name)
 	}
 	var nr *errNotRunning
 	switch {
@@ -806,7 +806,7 @@ func (s *provService) handlePeerHostStop(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.audit(r, ledger.AuditEvent{Action: "provision.stop", OK: true, Host: q.Name, Detail: "job " + j.ID + cleanWhy(q.Why)})
-	v, _ := s.pjobs.view(j.ID, 0)
+	v, _ := s.Pjobs.view(j.ID, 0)
 	writeJSONStatus(w, http.StatusAccepted, v)
 }
 
@@ -817,18 +817,18 @@ func cleanWhy(w string) string {
 	return ""
 }
 
-// handlePeerJob: GET /api/provisioner/job?id&after.
-func (s *provService) handlePeerJob(w http.ResponseWriter, r *http.Request) {
-	if !s.peerProvGuard(w, r) {
+// HandlePeerJob: GET /api/provisioner/job?id&after.
+func (s *Service) HandlePeerJob(w http.ResponseWriter, r *http.Request) {
+	if !s.PeerProvGuard(w, r) {
 		return
 	}
 	id := r.URL.Query().Get("id")
 	after, _ := strconv.Atoi(r.URL.Query().Get("after"))
-	if !jobIDRe.MatchString(id) {
+	if !JobIDRe.MatchString(id) {
 		relErr(w, http.StatusBadRequest, "bad_id", "not a job id")
 		return
 	}
-	v, ok := s.pjobs.view(id, after)
+	v, ok := s.Pjobs.view(id, after)
 	if !ok {
 		relErr(w, http.StatusNotFound, "no_job", "no such job here")
 		return
@@ -836,8 +836,8 @@ func (s *provService) handlePeerJob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, v)
 }
 
-func (s *provService) peerJobAct(w http.ResponseWriter, r *http.Request, act string) {
-	if !s.peerProvGuard(w, r) {
+func (s *Service) peerJobAct(w http.ResponseWriter, r *http.Request, act string) {
+	if !s.PeerProvGuard(w, r) {
 		return
 	}
 	var b struct{ ID string }
@@ -845,16 +845,16 @@ func (s *provService) peerJobAct(w http.ResponseWriter, r *http.Request, act str
 	var raw struct {
 		ID string `json:"id"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&raw); err != nil || !jobIDRe.MatchString(raw.ID) {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&raw); err != nil || !JobIDRe.MatchString(raw.ID) {
 		relErr(w, http.StatusBadRequest, "bad_request", "give the job id")
 		return
 	}
 	tool := s.toolOfJob(raw.ID)
 	var err error
 	if act == "retry" {
-		_, err = s.pjobs.again(tool, raw.ID)
+		_, err = s.Pjobs.again(tool, raw.ID)
 	} else {
-		_, err = s.pjobs.cleanup(tool, raw.ID)
+		_, err = s.Pjobs.cleanup(tool, raw.ID)
 	}
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -868,27 +868,27 @@ func (s *provService) peerJobAct(w http.ResponseWriter, r *http.Request, act str
 		return
 	}
 	s.audit(r, ledger.AuditEvent{Action: "provision." + act, OK: true, Detail: "job " + raw.ID})
-	v, _ := s.pjobs.view(raw.ID, 0)
+	v, _ := s.Pjobs.view(raw.ID, 0)
 	writeJSON(w, v)
 }
 
-func (s *provService) handlePeerJobRetry(w http.ResponseWriter, r *http.Request) {
+func (s *Service) HandlePeerJobRetry(w http.ResponseWriter, r *http.Request) {
 	s.peerJobAct(w, r, "retry")
 }
-func (s *provService) handlePeerJobCleanup(w http.ResponseWriter, r *http.Request) {
+func (s *Service) HandlePeerJobCleanup(w http.ResponseWriter, r *http.Request) {
 	s.peerJobAct(w, r, "cleanup")
 }
 
 // toolOfJob is the worker config a job ran through (the first when the job was
 // recorded before there were several, or its config is no longer set).
-func (s *provService) toolOfJob(id string) *provision.Tool {
-	s.pjobs.mu.Lock()
+func (s *Service) toolOfJob(id string) *provision.Tool {
+	s.Pjobs.Mu.Lock()
 	var name string
 	var kind string
-	if j := s.pjobs.jobs[id]; j != nil {
+	if j := s.Pjobs.Jobs[id]; j != nil {
 		name, kind = j.Tool, j.Spec.Kind
 	}
-	s.pjobs.mu.Unlock()
+	s.Pjobs.Mu.Unlock()
 	if t := s.cfg().Provision.toolNamed(name); t != nil && name != "" {
 		return t
 	}

@@ -6,14 +6,15 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/provhub"
 )
 
 // provServerHub is the provisioning side's view of this server
-// (provService.hub).
+// (Service.Hub).
 type provServerHub struct{ s *Server }
 
-func (h provServerHub) Config() provConfig {
-	return provConfig{Provision: h.s.cfg.Provision, HubOnly: h.s.cfg.HubOnly}
+func (h provServerHub) Config() provhub.ServiceConfig {
+	return provhub.ServiceConfig{Provision: h.s.cfg.Provision, HubOnly: h.s.cfg.HubOnly}
 }
 
 func (h provServerHub) Fleet() *fleet.Fleet   { return h.s.fleet }
@@ -38,5 +39,5 @@ func (h provServerHub) AddAutoTodo(question, ctx, kind, source string) error {
 	return err
 }
 
-// RunProvision is the provisioning side's clock (provService.RunProvision).
+// RunProvision is the provisioning side's clock (Service.RunProvision).
 func (s *Server) RunProvision(ctx context.Context) { s.ph.RunProvision(ctx) }

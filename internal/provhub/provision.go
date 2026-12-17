@@ -1,4 +1,4 @@
-package server
+package provhub
 
 import (
 	"context"
@@ -113,27 +113,27 @@ type provCat struct {
 }
 
 type provState struct {
-	mu    sync.Mutex
-	nodes map[string]*provNode
+	Mu    sync.Mutex
+	Nodes map[string]*provNode
 	cats  map[string]*provCat
-	hosts map[string]*provHostsCache
-	now   func() time.Time
+	Hosts map[string]*ProvHostsCache
+	Now   func() time.Time
 	// The least time between two forced refreshes of a price list, and of a
 	// node's host list (-test-mode makes both short).
 	catGap, hostsGap time.Duration
 }
 
 func newProvState() *provState {
-	return &provState{nodes: map[string]*provNode{}, cats: map[string]*provCat{}, hosts: map[string]*provHostsCache{}, now: time.Now, catGap: provRefreshGap, hostsGap: 2 * time.Second}
+	return &provState{Nodes: map[string]*provNode{}, cats: map[string]*provCat{}, Hosts: map[string]*ProvHostsCache{}, Now: time.Now, catGap: provRefreshGap, hostsGap: 2 * time.Second}
 }
 
 // ---- the peer's side ----
 
-// peerProvGuard is the start of the peer routes: the user role (never an
+// PeerProvGuard is the start of the peer routes: the user role (never an
 // agent, a forwarded agent or a tagged node), the hub's own call (the marker no
 // browser forward carries), a host that keeps no ledger (a peer), and the role
 // switched on. The marker is a guard, not authentication (see peerRelGuard).
-func (s *provService) peerProvGuard(w http.ResponseWriter, r *http.Request) bool {
+func (s *Service) PeerProvGuard(w http.ResponseWriter, r *http.Request) bool {
 	if !s.hub.Guard(w, r, false) {
 		return false
 	}
@@ -148,9 +148,9 @@ func (s *provService) peerProvGuard(w http.ResponseWriter, r *http.Request) bool
 	return true
 }
 
-// handlePeerPreflight: GET /api/provisioner/preflight.
-func (s *provService) handlePeerPreflight(w http.ResponseWriter, r *http.Request) {
-	if !s.peerProvGuard(w, r) {
+// HandlePeerPreflight: GET /api/provisioner/preflight.
+func (s *Service) HandlePeerPreflight(w http.ResponseWriter, r *http.Request) {
+	if !s.PeerProvGuard(w, r) {
 		return
 	}
 	tool := s.cfg().Provision.preflightTool()
@@ -169,9 +169,9 @@ func (s *provService) handlePeerPreflight(w http.ResponseWriter, r *http.Request
 	writeJSON(w, p)
 }
 
-// handlePeerCatalog: GET /api/provisioner/catalog.
-func (s *provService) handlePeerCatalog(w http.ResponseWriter, r *http.Request) {
-	if !s.peerProvGuard(w, r) {
+// HandlePeerCatalog: GET /api/provisioner/catalog.
+func (s *Service) HandlePeerCatalog(w http.ResponseWriter, r *http.Request) {
+	if !s.PeerProvGuard(w, r) {
 		return
 	}
 	q := r.URL.Query()
@@ -228,12 +228,12 @@ func nodeRegion(pf *provision.Preflight, kind string) string {
 
 // provCall asks a peer one read-only question and returns its status and
 // body; an error is "no answer" (offline, timeout, rejected).
-func (s *provService) provCall(ctx context.Context, host, op string, q url.Values) (int, []byte, error) {
+func (s *Service) provCall(ctx context.Context, host, op string, q url.Values) (int, []byte, error) {
 	return s.fleet().CallHost(ctx, host, op, q, nil)
 }
 
-// kindView says whether a node can build one kind of host now, and why not.
-type kindView struct {
+// KindView says whether a node can build one kind of host now, and why not.
+type KindView struct {
 	Kind  string `json:"kind"`
 	Label string `json:"label"`
 	OK    bool   `json:"ok"`
@@ -243,18 +243,18 @@ type kindView struct {
 // nodeKinds is what a node can build, from its preflight: a kind is offered
 // when its own login and the tailnet client are present (a VM also needs its
 // ssh key); a dry-run node offers every kind it is set up for.
-func nodeKinds(pf *provision.Preflight) []kindView {
+func nodeKinds(pf *provision.Preflight) []KindView {
 	if pf == nil {
 		return nil
 	}
-	var out []kindView
+	var out []KindView
 	kinds := []struct{ kind, label string }{{provision.KindAWS, "AWS spot or on-demand VM"}, {provision.KindGCP, "Google Cloud VM (Spot or on-demand)"}, {provision.KindOpenShell, "OpenShell sandbox"}}
 	if pf.KubeVirt != nil { // offered only by a node that has a kubevirt config
 		kinds = append(kinds, struct{ kind, label string }{provision.KindKubeVirt, "KubeVirt VM (on the cluster)"})
 	}
 	for _, k := range kinds {
 		ok, miss := credsOK(pf, k.kind)
-		v := kindView{Kind: k.kind, Label: k.label, OK: ok || pf.DryRun}
+		v := KindView{Kind: k.kind, Label: k.label, OK: ok || pf.DryRun}
 		if !v.OK {
 			v.Why = strings.Join(miss, ", ")
 		}
@@ -265,7 +265,7 @@ func nodeKinds(pf *provision.Preflight) []kindView {
 
 type provNodeView struct {
 	Name      string               `json:"name"`
-	Kinds     []kindView           `json:"kinds,omitempty"`
+	Kinds     []KindView           `json:"kinds,omitempty"`
 	Default   bool                 `json:"default"`
 	State     string               `json:"state"` // ok, offline, error
 	Error     string               `json:"error,omitempty"`
@@ -274,24 +274,24 @@ type provNodeView struct {
 	AgeS      int                  `json:"age_s"`
 }
 
-// probeNode asks one peer for its preflight and caches the answer, including
+// ProbeNode asks one peer for its preflight and caches the answer, including
 // "this peer is not a provisioner" (so the other peers are not asked again for
 // five minutes).
-func (s *provService) probeNode(ctx context.Context, host string, force bool) *provNode {
-	now := s.prov.now()
-	s.prov.mu.Lock()
-	n := s.prov.nodes[host]
+func (s *Service) ProbeNode(ctx context.Context, host string, force bool) *provNode {
+	now := s.Prov.Now()
+	s.Prov.Mu.Lock()
+	n := s.Prov.Nodes[host]
 	if n != nil && !force && now.Sub(n.At) < provTTL {
-		s.prov.mu.Unlock()
+		s.Prov.Mu.Unlock()
 		return n
 	}
-	s.prov.mu.Unlock()
+	s.Prov.Mu.Unlock()
 	code, body, err := s.provCall(ctx, host, "provision-preflight", nil)
 	nn := &provNode{At: now}
 	switch {
 	case err != nil:
 		nn.Role, nn.Err = true, oneLine(provision.Text(err.Error(), 200), 200)
-		if old := s.cachedNode(host); old != nil && old.Role {
+		if old := s.CachedNode(host); old != nil && old.Role {
 			nn.Preflight = old.Preflight // keep the last good answer, marked by Err
 		} else if old != nil && !old.Role {
 			nn.Role = false
@@ -301,7 +301,7 @@ func (s *provService) probeNode(ctx context.Context, host string, force bool) *p
 		// peer of this hub's: either way it is not one to offer.
 		nn.Role = false
 	case code != http.StatusOK:
-		nn.Role, nn.Err = true, peerMessage(body, code)
+		nn.Role, nn.Err = true, PeerMessage(body, code)
 	default:
 		pf, perr := provision.ParsePreflight(body)
 		if perr != nil {
@@ -310,19 +310,19 @@ func (s *provService) probeNode(ctx context.Context, host string, force bool) *p
 			nn.Role, nn.Preflight = true, &pf
 		}
 	}
-	s.prov.mu.Lock()
-	if len(s.prov.nodes) > provMaxEntries {
-		s.prov.nodes = map[string]*provNode{}
+	s.Prov.Mu.Lock()
+	if len(s.Prov.Nodes) > provMaxEntries {
+		s.Prov.Nodes = map[string]*provNode{}
 	}
-	s.prov.nodes[host] = nn
-	s.prov.mu.Unlock()
+	s.Prov.Nodes[host] = nn
+	s.Prov.Mu.Unlock()
 	return nn
 }
 
-func (s *provService) cachedNode(host string) *provNode {
-	s.prov.mu.Lock()
-	defer s.prov.mu.Unlock()
-	return s.prov.nodes[host]
+func (s *Service) CachedNode(host string) *provNode {
+	s.Prov.Mu.Lock()
+	defer s.Prov.Mu.Unlock()
+	return s.Prov.Nodes[host]
 }
 
 func peerCode(body []byte) string {
@@ -331,7 +331,7 @@ func peerCode(body []byte) string {
 	return e.Code
 }
 
-func peerMessage(body []byte, code int) string {
+func PeerMessage(body []byte, code int) string {
 	var e struct{ Code, Message string }
 	_ = json.Unmarshal(body, &e)
 	if e.Message == "" {
@@ -342,7 +342,7 @@ func peerMessage(body []byte, code int) string {
 
 // provNodes lists the provisioners: the default (always, offline or not) and
 // every other reachable peer that answers a preflight.
-func (s *provService) provNodes(ctx context.Context, force bool) []provNodeView {
+func (s *Service) provNodes(ctx context.Context, force bool) []provNodeView {
 	def := s.cfg().Provision.Host
 	var hosts []string
 	up := map[string]bool{}
@@ -366,7 +366,7 @@ func (s *provService) provNodes(ctx context.Context, force bool) []provNodeView 
 				views[i] = v
 				return
 			}
-			n := s.probeNode(ctx, h, force)
+			n := s.ProbeNode(ctx, h, force)
 			if !n.Role {
 				v.State = "skip"
 				if h == def { // the default is always shown, with why it cannot be used
@@ -389,7 +389,7 @@ func (s *provService) provNodes(ctx context.Context, force bool) []provNodeView 
 			if n.Preflight != nil {
 				v.CheckedAt = n.Preflight.CheckedAt
 			}
-			v.AgeS = int(s.prov.now().Sub(n.At).Seconds())
+			v.AgeS = int(s.Prov.Now().Sub(n.At).Seconds())
 			views[i] = v
 		}(i, h)
 	}
@@ -404,15 +404,15 @@ func (s *provService) provNodes(ctx context.Context, force bool) []provNodeView 
 	return out
 }
 
-// handleProvisionNodes: GET /api/provision/nodes.
-func (s *provService) handleProvisionNodes(w http.ResponseWriter, r *http.Request) {
+// HandleProvisionNodes: GET /api/provision/nodes.
+func (s *Service) HandleProvisionNodes(w http.ResponseWriter, r *http.Request) {
 	if !s.hub.Guard(w, r, false) {
 		return
 	}
 	s.writeNodes(w, r, false)
 }
 
-func (s *provService) writeNodes(w http.ResponseWriter, r *http.Request, force bool) {
+func (s *Service) writeNodes(w http.ResponseWriter, r *http.Request, force bool) {
 	nodes := s.provNodes(r.Context(), force)
 	writeJSON(w, map[string]any{
 		"enabled": len(nodes) > 0,
@@ -443,14 +443,14 @@ func catKey(via, kind, region string) string {
 	return via + "|" + kind + "|" + region
 }
 
-func (s *provService) handleProvisionCatalog(w http.ResponseWriter, r *http.Request) {
+func (s *Service) HandleProvisionCatalog(w http.ResponseWriter, r *http.Request) {
 	if !s.hub.Guard(w, r, false) {
 		return
 	}
 	s.serveCatalog(w, r, r.URL.Query().Get("via"), r.URL.Query().Get("kind"), r.URL.Query().Get("region"), r.URL.Query().Get("small") == "1", false)
 }
 
-func (s *provService) serveCatalog(w http.ResponseWriter, r *http.Request, via, kind, region string, small, force bool) {
+func (s *Service) serveCatalog(w http.ResponseWriter, r *http.Request, via, kind, region string, small, force bool) {
 	if via == "" {
 		via = s.cfg().Provision.Host
 	}
@@ -469,7 +469,7 @@ func (s *provService) serveCatalog(w http.ResponseWriter, r *http.Request, via, 
 		return
 	}
 	if region == "" { // the node's own default
-		if n := s.probeNode(r.Context(), via, false); n.Role && n.Preflight != nil {
+		if n := s.ProbeNode(r.Context(), via, false); n.Role && n.Preflight != nil {
 			region = nodeRegion(n.Preflight, kind)
 		}
 		if region == "" {
@@ -478,10 +478,10 @@ func (s *provService) serveCatalog(w http.ResponseWriter, r *http.Request, via, 
 		}
 	}
 	key := catKey(via, kind, region)
-	now := s.prov.now()
-	s.prov.mu.Lock()
-	c := s.prov.cats[key]
-	s.prov.mu.Unlock()
+	now := s.Prov.Now()
+	s.Prov.Mu.Lock()
+	c := s.Prov.cats[key]
+	s.Prov.Mu.Unlock()
 	fresh := c != nil && c.Cat != nil && now.Sub(c.At) < provTTL
 	if !fresh || force {
 		q := url.Values{"kind": {kind}, "region": {region}}
@@ -500,7 +500,7 @@ func (s *provService) serveCatalog(w http.ResponseWriter, r *http.Request, via, 
 		case code != http.StatusOK:
 			var e struct{ Code, Message string }
 			_ = json.Unmarshal(body, &e)
-			why = peerMessage(body, code)
+			why = PeerMessage(body, code)
 			if e.Code == "creds_expired" {
 				why = "creds_expired: " + why
 			}
@@ -513,13 +513,13 @@ func (s *provService) serveCatalog(w http.ResponseWriter, r *http.Request, via, 
 				why, cat = "the node answered for another region", nil
 			}
 		}
-		s.prov.mu.Lock()
+		s.Prov.Mu.Lock()
 		if c == nil {
 			c = &provCat{}
-			if len(s.prov.cats) > provMaxEntries {
-				s.prov.cats = map[string]*provCat{}
+			if len(s.Prov.cats) > provMaxEntries {
+				s.Prov.cats = map[string]*provCat{}
 			}
-			s.prov.cats[key] = c
+			s.Prov.cats[key] = c
 		}
 		if cat != nil {
 			c.At, c.Cat, c.LastErr = now, cat, ""
@@ -529,7 +529,7 @@ func (s *provService) serveCatalog(w http.ResponseWriter, r *http.Request, via, 
 		if force {
 			c.Forced = now
 		}
-		s.prov.mu.Unlock()
+		s.Prov.Mu.Unlock()
 		if cat == nil && (c.Cat == nil) {
 			status := http.StatusBadGateway
 			code := "catalog_failed"
@@ -540,9 +540,9 @@ func (s *provService) serveCatalog(w http.ResponseWriter, r *http.Request, via, 
 			return
 		}
 	}
-	s.prov.mu.Lock()
+	s.Prov.Mu.Lock()
 	cc := *c
-	s.prov.mu.Unlock()
+	s.Prov.Mu.Unlock()
 	view := provCatView{Via: via, Kind: kind, Region: region, FetchedAt: cc.At.UTC().Format(time.RFC3339), AgeS: int(now.Sub(cc.At).Seconds()),
 		Small: small, MinVCPU: provision.MinVCPU, MinMemGiB: provision.MinMemoryGiB}
 	if cc.LastErr != "" {
@@ -565,10 +565,10 @@ type provRefreshBody struct {
 	Small  bool   `json:"small"`
 }
 
-// handleProvisionRefresh: POST /api/provision/refresh. It makes the hub (and,
+// HandleProvisionRefresh: POST /api/provision/refresh. It makes the hub (and,
 // for the catalog, the node) ask again now. It reads from the cloud only; it is
 // a POST with the CSRF token because it costs the node's calls.
-func (s *provService) handleProvisionRefresh(w http.ResponseWriter, r *http.Request) {
+func (s *Service) HandleProvisionRefresh(w http.ResponseWriter, r *http.Request) {
 	if !s.hub.Guard(w, r, true) {
 		return
 	}
@@ -591,10 +591,10 @@ func (s *provService) handleProvisionRefresh(w http.ResponseWriter, r *http.Requ
 			kind = "aws"
 		}
 		key := catKey(via, kind, b.Region)
-		s.prov.mu.Lock()
-		c := s.prov.cats[key]
-		recent := c != nil && s.prov.now().Sub(c.Forced) < s.prov.catGap
-		s.prov.mu.Unlock()
+		s.Prov.Mu.Lock()
+		c := s.Prov.cats[key]
+		recent := c != nil && s.Prov.Now().Sub(c.Forced) < s.Prov.catGap
+		s.Prov.Mu.Unlock()
 		if recent {
 			relErr(w, http.StatusTooManyRequests, "too_soon", "prices were refreshed a moment ago: wait a few seconds")
 			return

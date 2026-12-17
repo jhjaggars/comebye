@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/provision"
 )
 
@@ -42,7 +43,7 @@ func TestANodeWithAKubeVirtConfigOffersAKubeVirtVM(t *testing.T) {
 	s, _, _, _ := kubeHub(t, "ok", true)
 	var n nodesResp2
 	getJSON(t, s, "/api/provision/nodes", userHdr, &n)
-	got := map[string]kindView{}
+	got := map[string]provhub.KindView{}
 	for _, k := range n.Nodes[0].Kinds {
 		got[k.Kind] = k
 	}
@@ -113,7 +114,7 @@ func TestKubeVirtCreateIsRefusedWithoutTheFlag(t *testing.T) {
 	if rec.Code != 202 || !v.Dry {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
-	hubWait(t, s, v.ID, jobOK)
+	hubWait(t, s, v.ID, provhub.JobOK)
 	for _, l := range wk.argvLines() {
 		if strings.Contains(l, " create ") && !strings.Contains(l, "--dry-run") {
 			t.Errorf("a real create without -provision-create: %s", l)
@@ -146,7 +147,7 @@ func TestKubeVirtCreateIsHeldToTheHostCapAndTheCostCapIsUnchanged(t *testing.T) 
 	if rec.Code != 202 || v.Dry {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
-	hubWait(t, s, v.ID, jobOK)
+	hubWait(t, s, v.ID, provhub.JobOK)
 	creates := wk.runs("create --events")
 	rec = do(s, "POST", "/api/provision", hdr, `{"spec":`+strings.Replace(kubeSpec, "kv2", "kv3", 1)+`,"key":"kube-key-0003","ack":true}`)
 	if rec.Code != 409 || !strings.Contains(rec.Body.String(), "too_many_hosts") {
@@ -174,7 +175,7 @@ func TestKubeVirtDestroyKeepsTheDataDiskUnlessAsked(t *testing.T) {
 	rec := do(s, "POST", "/api/provision", hdr, `{"spec":`+kubeSpec+`,"key":"kube-key-0005","ack":true}`)
 	var v hubJobResp
 	json.Unmarshal(rec.Body.Bytes(), &v)
-	hubWait(t, s, v.ID, jobOK)
+	hubWait(t, s, v.ID, provhub.JobOK)
 	var h hostsResp
 	getJSON(t, s, "/api/provision/hosts?refresh=1", userHdr, &h)
 	if len(h.Hosts) != 1 || h.Hosts[0].Kind != "kubevirt" || h.Hosts[0].Mode != "sandbox" || h.Hosts[0].State != "running" {
@@ -186,7 +187,7 @@ func TestKubeVirtDestroyKeepsTheDataDiskUnlessAsked(t *testing.T) {
 	if rec.Code != 202 {
 		t.Fatalf("destroy = %d %s", rec.Code, rec.Body)
 	}
-	hubWait(t, s, j.ID, jobOK)
+	hubWait(t, s, j.ID, provhub.JobOK)
 	argv := strings.Join(wk.argvLines(), "\n")
 	if !strings.Contains(argv, "destroy kv2 --yes --events") || strings.Contains(argv, "--delete-data-disk") {
 		t.Errorf("argv: %s", argv)
@@ -208,7 +209,7 @@ func TestKubeVirtJobOutputCarriesNoTokenKeyOrOAuthValue(t *testing.T) {
 	rec := do(s, "POST", "/api/provision", hdr, `{"spec":`+kubeSpec+`,"key":"kube-key-0006","ack":true}`)
 	var v hubJobResp
 	json.Unmarshal(rec.Body.Bytes(), &v)
-	done := hubWait(t, s, v.ID, jobOK)
+	done := hubWait(t, s, v.ID, provhub.JobOK)
 	b, _ := json.Marshal(done)
 	all := string(b)
 	// and what the peer answers to the hub, before the hub copies it
