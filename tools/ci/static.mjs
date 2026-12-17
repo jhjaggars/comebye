@@ -18,7 +18,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const web = path.resolve(process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "web"));
-const files = fs.readdirSync(web).filter((f) => /\.(html|js|css)$/.test(f) && !f.endsWith("_test.go")).sort();
+const files = [...fs.readdirSync(web), ...fs.readdirSync(path.join(web, "app")).map((f) => "app/" + f)]
+  .filter((f) => /\.(html|js|css)$/.test(f) && !f.endsWith("_test.go")).sort();
 const src = Object.fromEntries(files.map((f) => [f, fs.readFileSync(path.join(web, f), "utf8")]));
 const all = Object.values(src).join("\n");
 

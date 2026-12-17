@@ -53,7 +53,7 @@ func TestStaticETag(t *testing.T) {
 	if w = do(s, "GET", "/nope", nil, ""); w.Code != 404 {
 		t.Fatalf("missing: %d", w.Code)
 	}
-	// Vendored libraries live in a subdirectory and are served like app.js.
+	// Vendored libraries live in a subdirectory and are served like the app's own scripts.
 	for _, p := range []string{"/vendor/marked.umd.js", "/vendor/purify.min.js"} {
 		w = do(s, "GET", p, nil, "")
 		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/javascript") ||

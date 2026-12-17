@@ -6,8 +6,8 @@
  * No audio leaves the browser, and nothing is downloaded until the first tap
  * and an explicit "Enable voice input".
  *
- * A classic script loaded after app.js, whose helpers it uses (insertPlain,
- * todos, toast ...). app.js builds the buttons with sttMicHtml() and
+ * A classic script loaded after the app's scripts, whose helpers it uses (insertPlain,
+ * todos, toast ...). The app builds the buttons with sttMicHtml() and
  * sttStatusHtml(), and calls sttSync() after it repaints them.
  */
 "use strict";
@@ -93,7 +93,7 @@
 
   // sttSync paints the current state onto every mic button and status line
   // in the page (the same To do item can be drawn twice, phone card and
-  // desktop page). app.js calls it after it repaints the To do list.
+  // desktop page). The app calls it after it repaints the To do list.
   function sync() {
     const html = statusHtml();
     const key = ui.kind + "|" + ui.text + "|" + ui.html + "|" + ui.copy + "|" + (ui.bytes || "");

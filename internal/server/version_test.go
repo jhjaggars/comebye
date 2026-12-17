@@ -15,7 +15,8 @@ import (
 func assets(app string) fstest.MapFS {
 	return fstest.MapFS{
 		"index.html":           {Data: []byte("<html>")},
-		"app.js":               {Data: []byte(app)},
+		"app/core.js":          {Data: []byte(app)},
+		"app/list.js":          {Data: []byte("// list")},
 		"sw.js":                {Data: []byte("// sw")},
 		"manifest.webmanifest": {Data: []byte("{}")},
 		"icon-192.png":         {Data: []byte("png")},
@@ -40,14 +41,22 @@ func TestAssetVersionStable(t *testing.T) {
 		t.Fatalf("identical assets: %q vs %q", a, b)
 	}
 	if c := staticVersion(t, assets("v2")); c == a {
-		t.Fatalf("changed app.js kept version %q", c)
+		t.Fatalf("changed app/core.js kept version %q", c)
+	}
+	// Each of the app's scripts is part of the version: a change to one
+	// screen's script alone reloads an open page, so it never runs one
+	// script of a release beside another of the next.
+	screen := assets("v1")
+	screen["app/list.js"] = &fstest.MapFile{Data: []byte("// list 2")}
+	if c := staticVersion(t, screen); c == a {
+		t.Fatalf("a change to app/list.js alone kept version %q", c)
 	}
 	icon := assets("v1")
 	icon["icon-192.png"] = &fstest.MapFile{Data: []byte("other png")}
 	if c := staticVersion(t, icon); c != a {
 		t.Fatalf("icon change bumped the version: %q vs %q", c, a)
 	}
-	// A vendored library bump must reload open pages like an app.js change.
+	// A vendored library bump must reload open pages like a change to the app's scripts.
 	lib := assets("v1")
 	lib["vendor/purify.min.js"] = &fstest.MapFile{Data: []byte("// purify 2")}
 	if c := staticVersion(t, lib); c == a {

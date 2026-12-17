@@ -479,7 +479,7 @@
       "g-attn": vars.panel, "g-blk": vars["blocked-bg"], "g-off": vars.panel };
   };
   // Open by default: whether a thinking line and a tool run list start open ("", "think", "tools", "both"). It only
-  // sets a line's first state; a line the user opened or closed by hand keeps theirs (web/app.js).
+  // sets a line's first state; a line the user opened or closed by hand keeps theirs (web/app/chat.js).
   API.OPENS = [
     { id: "", name: "Off", sub: "folded until you open it" },
     { id: "think", name: "Think", sub: "" },

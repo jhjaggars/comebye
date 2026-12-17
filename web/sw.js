@@ -13,7 +13,7 @@
 //
 // Versions: the hub writes its build version into VERSION when it serves this
 // file, so every release is a byte-changed sw.js with its own cache. Deploys:
-// app.js notices a new server version and reloads the page itself; the
+// the app notices a new server version and reloads the page itself; the
 // browser's own update check on that navigation finds the new sw.js, which
 // fills its cache, skips waiting and claims the page; activate deletes the old
 // caches. There is no prompt: network first already showed the new release,
@@ -28,8 +28,10 @@ const SCOPE = new URL("./", self.location).pathname;
 // highlight.js, the speech-to-text runtime) are left out: offline they are
 // simply not there, as now.
 // vocab:begin shell (web.Shell in web/assets.go; web/assets_test.go compares)
-const SHELL = ["./", "themes.js", "vendor/marked.umd.js", "vendor/purify.min.js", "app.js", "unlockcrypto.js",
-  "keys.js", "sidepanel.js", "stt.js", "manifest.webmanifest", "favicon.svg", "icon-192.png", "icon-512.png"];
+const SHELL = ["./", "themes.js", "vendor/marked.umd.js", "vendor/purify.min.js",
+  "app/core.js", "app/list.js", "app/chat.js", "app/todo.js", "app/removals.js", "app/pages.js", "app/transcripts.js",
+  "app/status.js", "app/usage.js", "app/peers.js", "app/provisioning.js", "app/releases.js", "app/settings.js", "app/launch.js",
+  "unlockcrypto.js", "keys.js", "sidepanel.js", "stt.js", "manifest.webmanifest", "favicon.svg", "icon-192.png", "icon-512.png"];
 // vocab:end shell
 const SHELL_PATHS = new Set(SHELL.map((p) => new URL(p, self.location).pathname));
 

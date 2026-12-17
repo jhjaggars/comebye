@@ -43,7 +43,7 @@ func TestVersionFilesCoverEveryScript(t *testing.T) {
 			t.Errorf("exception %q (%s) matches no embedded file", x.Pattern, x.Why)
 		}
 	}
-	for _, must := range []string{"index.html", "app.js", "sw.js", "unlockcrypto.js", "keys.js", "vendor/marked.umd.js"} {
+	for _, must := range []string{"index.html", "app/core.js", "app/launch.js", "sw.js", "unlockcrypto.js", "keys.js", "vendor/marked.umd.js"} {
 		if !slices.Contains(vf, must) {
 			t.Errorf("%s is not in VersionFiles", must)
 		}
@@ -115,7 +115,7 @@ func TestPageLoadsShellScripts(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("index.html loads %q; web.Shell's scripts, in order, are %q", got, want)
 	}
-	if len(PageScripts()) == 0 || !slices.Contains(PageScripts(), "app.js") {
+	if len(PageScripts()) == 0 || !slices.Contains(PageScripts(), "app/core.js") {
 		t.Errorf("PageScripts() = %q", PageScripts())
 	}
 	for _, s := range PageScripts() {
@@ -125,14 +125,19 @@ func TestPageLoadsShellScripts(t *testing.T) {
 	}
 }
 
-// Every embedded top-level script is in Shell (the page loads it) or is a
-// worker the page starts: a script split out of app.js is in Shell, or no
+// Every embedded script (top level and app/) is in Shell (the page loads it)
+// or is a worker the page starts: a script added to app/ is in Shell, or no
 // list would carry it.
 func TestEveryScriptIsShellOrWorker(t *testing.T) {
 	top, err := fs.Glob(FS, "*.js")
 	if err != nil || len(top) == 0 {
 		t.Fatalf("no embedded scripts: %v", err)
 	}
+	app, err := fs.Glob(FS, "app/*.js")
+	if err != nil || len(app) == 0 {
+		t.Fatalf("no embedded scripts in app/: %v", err)
+	}
+	top = append(top, app...)
 	for _, name := range top {
 		_, worker := workerScripts[name]
 		if in := slices.Contains(Shell, name); in == worker {

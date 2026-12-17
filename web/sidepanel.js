@@ -2,14 +2,14 @@
  * declared with `comebye show`, or a file the user picks), a Diff panel
  * (what the agent's checkout changed), a Status panel (the hub's Status
  * page, the same one #/status shows full screen) and a Pages panel (the Pages
- * this agent published, app.js's agentPages, and one of them open in the same
+ * this agent published, the app's agentPages, and one of them open in the same
  * sandboxed frame, with the same comments, as the Pages screen). Doc and Diff are read through
  * the hub from the agent's own host (GET <agent>/file and <agent>/diff); this
- * file only draws them. Status is drawn by app.js's renderStatus into #sp-st,
+ * file only draws them. Status is drawn by the app's renderStatus into #sp-st,
  * so it stays live on the hub's events like the full-screen page. Pages come
- * from the Pages screen's own list (app.js's pagesLoad, GET /api/pages), read
+ * from the Pages screen's own list (the app's pagesLoad, GET /api/pages), read
  * again while the tab is shown as often as the Pages screen reads it.
- * Settings is the Settings screen (app.js's renderSettings) drawn into #sp-sx:
+ * Settings is the Settings screen (the app's renderSettings) drawn into #sp-sx:
  * only one place holds its markup at a time (the full-screen #/settings covers
  * the agent view and closes it), so its sx-* ids stay unique. Like Status it is
  * not about one agent, so it stays open on the next agent's panel. Its bar's Full
@@ -19,11 +19,11 @@
  * phone: a bottom sheet with Doc, Diff, Status, Pages and Settings tabs; the
  * tab strip scrolls sideways inside itself, the × stays outside it.
  * Plan (#151) is a sixth tab, there only while the agent is a plan's planner or
- * shepherd (app.js's plansOfAgent, by its handoff id): app.js's planFocusDraw
+ * shepherd (the app's plansOfAgent, by its handoff id): the app's planFocusDraw
  * draws the plan's header, Page, Decide and Slices into the body. #/plan/<id>
  * opens it (besideNext with the plan's id).
  *
- * Uses app.js's globals: $, esc, escAttr, api, agentById, agentPath, state,
+ * Uses the app's globals: $, esc, escAttr, api, agentById, agentPath, state,
  * toast, renderMarkdown. Everything from the host is untrusted text: it goes
  * through esc() or the sanitizing renderMarkdown(), never into innerHTML raw.
  */
@@ -138,10 +138,10 @@
     sp.addEventListener("keydown", (e) => { if (e.key === "Escape" && st.open) { e.stopPropagation(); toggle(false); $("sp-btn").focus(); } });
     bindBar($("sp-bar"));
     bindBody($("sp-body"));
-    // Status in the panel answers clicks as the Status page does (app.js's handlers), only inside #sp-st.
+    // Status in the panel answers clicks as the Status page does (the app's handlers), only inside #sp-st.
     $("sp-body").addEventListener("click", (e) => { if (e.target.closest && e.target.closest("#sp-st") && window.onStatusClick) window.onStatusClick(e); });
     $("sp-body").addEventListener("toggle", (e) => { if (e.target.closest && e.target.closest("#sp-st") && window.onStatusToggle) window.onStatusToggle(e); }, true);
-    // Settings in the panel binds its own handlers on #sp-sx (app.js's sxBind, when the host is made). Esc in its rename
+    // Settings in the panel binds its own handlers on #sp-sx (the app's sxBind, when the host is made). Esc in its rename
     // field cancels the rename there (its keydown runs first and stops it); any other Esc closes the panel, as below.
     // A card in the Pages tab opens its Page here (a modified or middle click keeps the link's own behaviour: #/pages/<id>).
     $("sp-body").addEventListener("click", (e) => {
@@ -359,7 +359,7 @@
     if (want) { const t = $("sp-tab-" + want); if (t) t.focus({ preventScroll: true }); } // say where you are (a screen reader hears the tab)
   }
 
-  // Has the hub answered for this agent's Doc and Diff yet (app.js's srcNew)? Until then the tab shows a skeleton,
+  // Has the hub answered for this agent's Doc and Diff yet (the app's srcNew)? Until then the tab shows a skeleton,
   // then "Can't reach the hub": never "No document yet" or "No changes yet" before an answer says so.
   function newSources() {
     const redraw = () => { if (st.open) renderBody(); };
@@ -367,7 +367,7 @@
     st.diffSrc = srcNew("sp-diff", () => tick(true), redraw, true);
   }
   newSources();
-  // liveTag is the bar's "live": only while the body really is live. Not while the hub is out of reach (app.js's hubLost),
+  // liveTag is the bar's "live": only while the body really is live. Not while the hub is out of reach (the app's hubLost),
   // the last read failed, or nothing has come yet.
   function liveTag(src, err, okText) {
     const lost = window.hubLost && hubLost();
@@ -410,7 +410,7 @@
   async function tick(now) {
     syncStream();
     if (!st.open || !st.id || document.hidden) return;
-    if (st.tab === "status" || st.tab === "settings") return; // drawn by app.js (renderStatus, renderSettings), not polled here
+    if (st.tab === "status" || st.tab === "settings") return; // drawn by the app (renderStatus, renderSettings), not polled here
     if (st.tab === "pages") { loadPages(now); return; }
     if (st.tab === "plan") { loadPages(now && !pgs.loaded); return; } // the Page part's newest version; the ledger and To do are the app's polls
     // With the push stream up, a poll is only a safety net.
@@ -443,7 +443,7 @@
     st.pgLoading = true;
     window.pagesLoad().finally(() => { st.pgLoading = false; }); // pagesLoad calls pagesChanged when the list is in
   }
-  // app.js's pagesLoad read the list (for the Pages screen, the review split or this tab): draw what changed.
+  // The app's pagesLoad read the list (for the Pages screen, the review split or this tab): draw what changed.
   function pagesChanged() {
     badge();
     if (st.open && st.tab === "plan" && st.id) { planChanged(); return; }
@@ -661,7 +661,7 @@
     if ($("sp-path")) $("sp-path").value = pathVal;
     if (focus && $(focus)) $(focus).focus();
   }
-  // The bar is patched, not rebuilt (app.js's patchHTML): every control stays the same element, so a choice made from a
+  // The bar is patched, not rebuilt (the app's patchHTML): every control stays the same element, so a choice made from a
   // menu in it holds when the bar is redrawn under it (the push stream coming up flips "live", the panel widening adds
   // Side by side): a rebuilt bar would swap the select out of the page, and a pick from Files would go nowhere.
   function patchChildren(parent, html) { window.patchHTML(parent, html); }
@@ -756,7 +756,7 @@
     body._pfWait = false;
     if (st.tab === "pages") { pagesBody(body, opts, top); renderBar(); return; }
     if (st.tab === "settings") {
-      // Made once per showing: app.js binds its handlers on it, resets the screen's state and reads the passkeys (sxPanel).
+      // Made once per showing: the app binds its handlers on it, resets the screen's state and reads the passkeys (sxPanel).
       if (!$("sp-sx")) {
         body._pgl = "";
         body.innerHTML = '<div id="sp-sx" class="sx-wrap" aria-live="polite"></div>';
@@ -782,7 +782,7 @@
   // The Pages tab: the list (the Pages screen's cards, in its rows layout), or one Page in the Pages screen's frame.
   function pagesBody(body, opts, top) {
     const p = st.pg && pgs.items.find((x) => x.id === st.pg);
-    // Deleted since: only the hub's own answer says so, never the list saved on this device from an earlier visit (app.js's
+    // Deleted since: only the hub's own answer says so, never the list saved on this device from an earlier visit (the app's
     // cache), which may be older than the Page.
     if (st.pg && !p && pgs.loaded && !pgs.err && !pagesSrc.saved) { st.pg = null; remember({ pg: null }); }
     if (p) {
@@ -1088,7 +1088,7 @@
     setTimeout(() => el.classList.remove("flash"), 1700);
   }
 
-  // Copy: the button says Copied (or Not copied) for 1.5 s. copyText is app.js's.
+  // Copy: the button says Copied (or Not copied) for 1.5 s. copyText is the app's.
   function flashCopy(btn, txt) {
     if (btn.dataset.label == null) btn.dataset.label = btn.textContent;
     copyText(txt).then((ok) => {
@@ -1130,7 +1130,7 @@
     if (matchMedia("(max-width:1099px)").matches) toggle(false); // the sheet covers the prompt
   }
 
-  // planChanged: the ledger, To do or the Pages list changed (app.js's planFocusChanged): the tab comes or goes, and the
+  // planChanged: the ledger, To do or the Pages list changed (the app's planFocusChanged): the tab comes or goes, and the
   // shown plan is drawn again (force: a click in Decide, which redraws even while a box has the focus).
   function planChanged(force) {
     if (!st.id) return;
@@ -1139,7 +1139,7 @@
     if (fell && was === "plan" && st.open) { sync(); tick(true); return; }
     if (st.open && st.tab === "plan") renderBody({ force });
   }
-  // hubChanged: the live connection came or went (app.js's strip): the bar's "live" follows it.
+  // hubChanged: the live connection came or went (the app's strip): the bar's "live" follows it.
   const hubChanged = () => { if (st.open && st.id) renderBar(); };
   window.SP = { toggle, show, besideNext, onAgent, isOpen: () => st.open, statusShown: () => st.open && !!st.id && st.tab === "status" && !!$("sp-st"),
     settingsShown: () => st.open && !!st.id && st.tab === "settings" && !!$("sp-sx"), pagesShown: () => st.open && !!st.id && st.tab === "pages",

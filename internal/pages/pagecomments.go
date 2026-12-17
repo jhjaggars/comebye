@@ -28,7 +28,7 @@ import (
 // clicks a link to another site (http:, https: or mailto:), stops the click and
 // sends {type:"comebye-open", v:1, url}: the frame may not open tabs, so the app
 // asks the user first ("Leaving Comebye"). The app checks the source frame, the
-// user's activation and the schema (web/app.js, docs/security.md).
+// user's activation and the schema (web/app/pages.js, docs/security.md).
 
 const (
 	CommentMaxBatch  = 20 // comments in one batch

@@ -36,7 +36,7 @@ spec; other docs run nothing. `docs/api.md`, `docs/setup.md` and `docs/lifecycle
 `go generate ./docs`, so they, `main.go` (the flags) and `tools/docgen` also run tools/docgen's check. A leaf Go
 package runs its tests and its importers', no browser; anything under `internal/server`, `main.go` or `web/`
 runs the browser too; a page script (one named in `web.Shell`, `web/assets.go`) with no rule of its own is selected as
-`web/app.js` is; a path it does not know runs everything. Try it:
+the scripts in `web/app/` are; a path it does not know runs everything. Try it:
 
 ```sh
 git diff --name-only origin/main... | tools/ci/select.sh
@@ -99,7 +99,7 @@ Where the time went, and the rules that keep it from coming back:
   fresh context (its own cookies, storage and permissions); `browser.close()` closes that context.
 - **Wait for the app, not the clock.** `settled(page)` in `tools/uitest/lib.mjs` waits until the app says it is
   settled: no fetch in flight, no redraw pending, no finite animation running. It is a test-only signal in
-  `web/app.js` (`window.__cb`, `<html data-settled>`), on only when lib.mjs's `launch()` sets its flag, so a user's
+  `web/app/core.js` (`window.__cb`, `<html data-settled>`), on only when lib.mjs's `launch()` sets its flag, so a user's
   app is unchanged. `clickStable` and `readInPage` wait for it first. A fixed sleep is only for a wait that is the
   point of the check (nothing may happen in that time, an undo window, a rate limit), and says so in a comment.
 - **Slow down only what is under test.** pagetheme throttles the network after the app has loaded, and its heavy Page

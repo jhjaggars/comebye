@@ -37,7 +37,7 @@ add_pkg() { case " $go_pkgs " in *" $1 "*) ;; *) go_pkgs="$go_pkgs $1";; esac; }
 
 # The page's own scripts (web/X.js), read from web.Shell in web/assets.go (D3's one list; WEB_ASSETS names another copy, for
 # select_test.sh): internal/vocab's blocks test reads them all together (web.PageSource), and one with no rule of its own
-# below (a script split out of app.js) is selected as app.js is.
+# below (each of the app's scripts in web/app/) gets the app's rule (app_rule).
 page_scripts="$(sed -n '/^var Shell = \[\]string{/,/}/p' "${WEB_ASSETS:-web/assets.go}" | grep -o '"[^"]*\.js"' | tr -d '"' | grep -v '^vendor/' | sed 's|^|web/|' | tr '\n' ' ')"
 [ -n "$page_scripts" ] || { echo "select.sh: no page scripts in web.Shell (${WEB_ASSETS:-web/assets.go})" >&2; exit 1; }
 is_page_script() { case " $page_scripts " in *" $1 "*) return 0 ;; esac; return 1; }
@@ -88,10 +88,9 @@ while IFS= read -r f; do
     web/themes.js) lint=true; smoke=true; visual=true; merge_browser=true; merge_go=true; add_pkg ./internal/pageskit ;;
     web/sidepanel.js) lint=true; smoke=true; add_script paneljourney; add_script pagechat; add_script chatstrip; add_script offline; add_script saved; add_script shell; add_script planfocus; merge_browser=true; merge_go=true; add_pkg ./web ;;
     web/test/*) lint=true; add_script markdown; merge_browser=true ;;
-    web/app.js) app_rule ;;
     web/sw.js|web/index.html|web/manifest.webmanifest) lint=true; smoke=true; visual=true; add_script shell; add_script offline; add_script saved; add_script pullrefresh; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit ;;
     # Every file in web/ has a rule of its own above web/* (select_test.sh checks): the generic rule is for a new file, and
-    # a new page script (in web.Shell) gets app.js's rule there.
+    # a page script (in web.Shell: each of web/app/*.js, and a new one) gets the app's rule there.
     # The keyboard layer: the palette and shortcut sheet (drive's keyboard group), the keys-only scripts, the shell cache,
     # and planfocus (Ctrl K's Plans…).
     web/keys.js) lint=true; smoke=true; add_script toolkeys; add_script coordnav; add_script shell; add_script planfocus; merge_browser=true; merge_go=true; add_pkg ./web ;;

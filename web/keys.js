@@ -1,5 +1,5 @@
 // The keyboard layer: a command palette (Ctrl/⌘+K), single-key shortcuts, g-chords
-// and the cheat sheet. It loads after app.js and uses its globals (state, POPS,
+// and the cheat sheet. It loads after the app's scripts and uses their globals (state, POPS,
 // openDetail, openPage, ...). Nothing here fires while you type in an input;
 // the only keys that work in one are Ctrl/⌘+K and Esc (which leaves the prompt box).
 (function () {
@@ -260,7 +260,7 @@
     }
   }
 
-  // The plans, open ones first, then the newest: each opens the plan's focus (#/plan/<id>, app.js openPlan).
+  // The plans, open ones first, then the newest: each opens the plan's focus (#/plan/<id>, the app's openPlan).
   function plansStep() {
     const ps = (ledger.plans || []).filter((p) => p && p.id).slice();
     const open = (p) => (p.state === "open" ? 1 : 0);
@@ -412,7 +412,7 @@
     d.className = "pal-it" + (it.danger ? " danger" : "");
     d.id = "pal-o" + n;
     d.dataset.n = n;
-    // A key that outlives a rebuild, so the item a step was opened from is marked on the way back (app.js, RET_LISTS).
+    // A key that outlives a rebuild, so the item a step was opened from is marked on the way back (the app's RET_LISTS).
     d.dataset.key = it.kind === "agent" ? "a:" + agentId(it.a) : it.kind === "todo" ? "t:" + it.t.id : it.kind === "choice" ? "c:" + it.label : "k:" + (it.c.id || it.c.label);
     d.setAttribute("role", "option");
     d.setAttribute("aria-selected", "false");

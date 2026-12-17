@@ -405,7 +405,7 @@ func TestPagesListenerServesOnlyPages(t *testing.T) {
 	}
 	for _, c := range []struct{ method, path string }{
 		{"GET", "/api/agents"}, {"GET", "/api/pages"}, {"GET", "/api/whoami"}, {"POST", "/api/pages"}, {"POST", "/api/todos"},
-		{"DELETE", "/api/pages/" + p.ID}, {"GET", "/api/events"}, {"GET", "/"}, {"GET", "/app.js"}, {"GET", "/vendor/marked.umd.js"}, {"GET", "/index.html"},
+		{"DELETE", "/api/pages/" + p.ID}, {"GET", "/api/events"}, {"GET", "/"}, {"GET", "/app/core.js"}, {"GET", "/vendor/marked.umd.js"}, {"GET", "/index.html"},
 	} {
 		w := get(c.method, c.path, userHdr, "localhost")
 		if w.Code != 404 || strings.Contains(w.Body.String(), "agents") || !strings.HasPrefix(w.Header().Get("Content-Security-Policy"), "sandbox allow-scripts;") {

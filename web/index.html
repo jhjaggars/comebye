@@ -355,7 +355,7 @@
     .empty span { display: block; margin-top: var(--sp-4); }
     .empty button.empty-act { margin-top: var(--sp-12); }
     .empty kbd { font: var(--fs-11) var(--ff-code); padding: 1px var(--sp-6); border: 1px solid var(--border); border-radius: var(--r-6); background: var(--panel2); color: var(--text); }
-    /* Waiting for the hub's first answer (app.js srcWaitHtml): three skeleton rows, shown 300 ms into the wait (the delay is
+    /* Waiting for the hub's first answer (the app's srcWaitHtml): three skeleton rows, shown 300 ms into the wait (the delay is
        inline) so a quick answer never flashes them. Never an empty state before the hub has said "none". */
     .src-wait { padding: var(--sp-12) 0; text-align: left; opacity: 0; animation: src-in 0.2s ease-out both; }
     @keyframes src-in { to { opacity: 1; } }
@@ -376,7 +376,7 @@
     .src-quiet.down .skel-row b { animation: none; }
     .us-wait { padding: var(--sp-8) 0; }
 
-    /* The offline strip (app.js stripSync): one quiet line under the header of the screen in front, while its rows are old. */
+    /* The offline strip (the app's stripSync): one quiet line under the header of the screen in front, while its rows are old. */
     .hub-strip { flex: none; display: flex; align-items: center; gap: var(--sp-8); min-height: 30px; box-sizing: border-box;
       padding: var(--sp-4) max(var(--sp-16), env(safe-area-inset-right, 0px)) var(--sp-4) max(var(--sp-16), env(safe-area-inset-left, 0px));
       background: var(--panel); border-bottom: 1px solid var(--border); color: var(--muted); font-size: var(--fs-13); line-height: 1.3; }
@@ -390,7 +390,7 @@
     .hub-strip .hs-retry { flex: none; min-height: 26px; padding: 0 var(--sp-10); border: 1px solid var(--border); border-radius: var(--r-6);
       background: transparent; color: var(--text); font: inherit; cursor: pointer; }
     .hub-strip .hs-retry:disabled { color: var(--muted); cursor: default; }
-    /* Actions while offline (app.js hubGateSync): a write the hub can't take shows as unavailable, with the reason in words. */
+    /* Actions while offline (the app's hubGateSync): a write the hub can't take shows as unavailable, with the reason in words. */
     [data-hub-off] { opacity: .45; cursor: not-allowed; }
     .hub-off-note { flex: none; padding: var(--sp-4) max(var(--sp-16), env(safe-area-inset-right, 0px)) var(--sp-4) max(var(--sp-16), env(safe-area-inset-left, 0px));
       color: var(--muted); font-size: var(--fs-13); line-height: 1.3; }
@@ -404,7 +404,7 @@
     .stale .ps-state { color: var(--muted); }
 
     /* Detail view */
-    /* --app-h: set only when iOS's installed app is left with a short viewport after the keyboard (app.js viewportHeal). */
+    /* --app-h: set only when iOS's installed app is left with a short viewport after the keyboard (the app's viewportHeal). */
     #detail { display: none; flex-direction: column; height: 100vh; height: var(--app-h, 100dvh); overflow: hidden; }
     #detail header { flex: none; }
     #detail main {
@@ -532,7 +532,7 @@
       overflow-wrap: anywhere;
     }
     .md pre code { background: none; padding: 0; font: inherit; overflow-wrap: normal; }
-    /* Copy strip above a fenced block (addCopyStrips in app.js) */
+    /* Copy strip above a fenced block (addCopyStrips in the app) */
     .md .cb { margin: var(--sp-6) 0; border: 1px solid var(--border); border-radius: var(--r-8); background: var(--code-bg); overflow: hidden; max-width: 100%; }
     .md .cb-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); padding-left: var(--sp-10); min-height: var(--hit-36); background: var(--panel2); border-bottom: 1px solid var(--border); }
     .md .cb-lang { font: var(--fs-12) var(--ff-code); color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -546,7 +546,7 @@
     .md .cb-copy[data-state="ok"] { color: var(--green); }
     .md .cb-copy[data-state="fail"] { color: var(--red); }
     .md .cb pre { margin: 0; border: 0; border-radius: 0; background: none; }
-    /* Tap-to-copy value (class "cp" in app.js): inline code that is a SHA, path or id, and the chips that carry one.
+    /* Tap-to-copy value (class "cp" in the app): inline code that is a SHA, path or id, and the chips that carry one.
        The pseudo-element makes the tap area 36px high for a chip and about 32px for inline code, without changing the line. */
     .cp { position: relative; cursor: pointer; text-decoration: underline dotted var(--muted); text-underline-offset: 3px; -webkit-tap-highlight-color: transparent; }
     .cp::before { content: ""; position: absolute; inset: -9px 0; }
@@ -554,7 +554,7 @@
     .cp[data-state="ok"] { color: var(--green); }
     .cp[data-state="ok"]::after { content: " \2713"; }
     .cp[data-state="fail"] { color: var(--red); }
-    /* Copy button for a bigger piece (copyBtnHtml in app.js): a message, a report, a to-do. 36px tall, always visible. */
+    /* Copy button for a bigger piece (copyBtnHtml in the app): a message, a report, a to-do. 36px tall, always visible. */
     .cpb { font-family: inherit; font-weight: 600; font-size: var(--fs-12); color: var(--blue); background: none; border: 0; border-radius: var(--r-8); padding: 0 var(--sp-10); min-height: var(--hit-36); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
     .cpb[hidden] { display: none; }
     .cpb:focus-visible { outline-offset: -2px; }
@@ -827,7 +827,7 @@
        the status bar and ~40pt under it, unless WebKit finds a full-width fixed or sticky box with a solid background at
        the top edge to take its colour from (LocalFrameView::fixedContainerEdges). As position: relative the agent's name
        sat in that blur. Sticky also contains the busy bar, as relative did. tools/uitest/gradients.mjs (topEdge) replays the rule.
-       With the keyboard out iOS pans the header off the screen (app.js sets html.vv-panned): then it is relative again, so
+       With the keyboard out iOS pans the header off the screen (the app sets html.vv-panned): then it is relative again, so
        iOS's blur lies over the messages at the top of the screen, as the user likes it.
        That rule did not keep the blur off on a real iPhone (v0.5.62): an app that runs under the status bar gets it over
        every top bar. The installed app now starts below the status bar (no black-translucent, see the head), which ends
@@ -1393,7 +1393,7 @@
     .d-menu .mark-state { padding: var(--sp-8) var(--sp-14); font-size: var(--fs-13); color: var(--orange); border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
     .d-menu .mark-state[hidden] { display: none; }
     /* Popovers: the fleet menu, the agent and row menus, the theme picker and the notifications.
-       app.js gives them one set of rules (Escape, a click outside, the x, arrow keys, one open at a time);
+       the app gives them one set of rules (Escape, a click outside, the x, arrow keys, one open at a time);
        on a phone each is a bottom sheet with a grab handle. */
     .pop { position: fixed; z-index: var(--z-popup); bottom: auto; min-width: 220px; max-width: min(92vw, 360px); display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; max-height: calc(100vh - 80px); animation: pop-in 0.12s ease-out; }
     .pop[hidden] { display: none; }
@@ -2167,7 +2167,7 @@
        (Status, To do). 1100px leaves the agent view well over a
        phone-width chat, and is wider than any phone or portrait tablet, so
        those keep the phone UI.
-       Pure CSS plus a few hooks in app.js (state.view and the body classes
+       Pure CSS plus a few hooks in the app (state.view and the body classes
        view-status / view-todo / has-detail): #list and its <main> become
        display:contents so each piece can take its own grid cell. */
     /* Collapsing the list (desktop): the left column shrinks to a thin rail
@@ -2262,7 +2262,7 @@
       position: fixed; inset: 0; z-index: var(--z-screen); display: flex; flex-direction: column; background: var(--bg);
     }
     .screen[hidden] { display: none; }
-    /* Pull to refresh (issue 136, slice 6; app.js "Pull to refresh"): while a screen that pulls is in front on a phone, the
+    /* Pull to refresh (issue 136, slice 6; the app's "Pull to refresh"): while a screen that pulls is in front on a phone, the
        browser's own bounce and pull to refresh are off, so the ring is the only thing that moves. */
     html.ptr-on, html.ptr-on body, html.ptr-on :is(#ss-body, .pgs-list, .pr-list, .rl-pane, #us-body, #ar-body) { overscroll-behavior-y: none; }
     .ptr {
@@ -2485,7 +2485,7 @@
       .td-opt, #answer button.opt, .hf-chip, .tp-opt, .attach-menu button, .ln-dir, .ln-model, .td-row, .nv, .rc-card { transition: none; }
       .td-opt:active, #answer button.opt:active, .hf-chip:active, .tp-opt:active { transform: none; }
     }
-    /* Press layer (issue 135): app.js adds .is-pressed to whatever tappable thing is under the finger (or mouse) while it is
+    /* Press layer (issue 135): the app adds .is-pressed to whatever tappable thing is under the finger (or mouse) while it is
        down, and .is-released for the fade after. It is a 10% --text layer (Material's pressed opacity) drawn as a
        background image over the element's own background, so the element keeps its colour, border and shadows, and
        it reads in every theme: dark on light ones, light on dark ones. --press-c is registered so the fade can animate. */
@@ -2495,9 +2495,9 @@
     .is-pressed { --press-c: color-mix(in srgb, var(--text) 10%, transparent); transition: none !important; }
     .is-released { transition: --press-c .18s ease-out !important; }
     @media (prefers-reduced-motion: reduce) { .is-released { transition: none !important; } }
-    /* Return mark (issue 135): back on a list, the row you came back from (app.js, RET_LISTS) is marked for a second,
+    /* Return mark (issue 135): back on a list, the row you came back from (the app's RET_LISTS) is marked for a second,
        as iOS deselects the cell: 16% --blue drawn like the press layer, held for a third, then faded. With reduced motion
-       it shows still and app.js takes it away. A finger on the marked row draws the press layer instead; a press fade still ending (a quick back) gives way to the mark. */
+       it shows still and the app takes it away. A finger on the marked row draws the press layer instead; a press fade still ending (a quick back) gives way to the mark. */
     @property --ret-c { syntax: "<color>"; inherits: false; initial-value: transparent; }
     .was-open:not(.is-pressed) { background-image: linear-gradient(var(--ret-c), var(--ret-c)), var(--grad, none) !important; animation: was-open 1s ease-out both; }
     @keyframes was-open { 0%, 35% { --ret-c: color-mix(in srgb, var(--blue) 16%, transparent); } 100% { --ret-c: transparent; } }
@@ -3326,7 +3326,7 @@
     #sp .sp-pgl .pgs-title { font-size: var(--fs-14); }
     #sp .empty code { font: var(--fs-12) var(--ff-code); color: var(--text); }
     #sp .empty b { color: var(--text); }
-    /* The plan focus (issue 151): app.js's planFocusDraw, in the side panel's Plan tab and the full-screen #/plan/<id>. A header
+    /* The plan focus (issue 151): the app's planFocusDraw, in the side panel's Plan tab and the full-screen #/plan/<id>. A header
        (title, the phase stepper, links), part tabs, then one part edge to edge: the Page frame, the set's panel (the split
        review mode's side, above) or the members (the plan card's rows). */
     .pf { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
@@ -3588,11 +3588,11 @@
       /* The offline strip is as tall as its Retry's hit box, so that doesn't reach into the header's icons. */
       .hub-strip { min-height: var(--tap-hit); padding-top: 0; padding-bottom: 0; }
     }
-    /* Screen changes (issue 135, slice 5). app.js runs a screen change inside document.startViewTransition and sets
+    /* Screen changes (issue 135, slice 5). The app runs a screen change inside document.startViewTransition and sets
        html[data-vt]: fwd slides the new screen in from the right over the old one, which drifts left; back slides the
        old one off to the right over the new one; fade (the desktop, where the list stays beside the pane) cross-fades.
        The overlay takes no pointer events, so a tap during a transition lands on the live page under it. Reduced
-       motion never starts one (app.js); the rule below is a second guard. */
+       motion never starts one (the app); the rule below is a second guard. */
     ::view-transition { pointer-events: none; background: var(--bg); }
     html[data-vt]::view-transition-group(root) { animation-duration: 200ms; animation-timing-function: cubic-bezier(.2, 0, 0, 1); }
     html[data-vt="fwd"]::view-transition-old(root) { animation: vt-drift-left 200ms cubic-bezier(.2, 0, 0, 1) both; }
@@ -3611,7 +3611,7 @@
     /* ---- Floating chrome (issue 142, design D): below 1100px a screen's header floats over its content ----
        A screen opts in with class="fc" on its root, whose header holds .fc-cap-l (the left capsule), .fc-chips (the
        chips hanging under it) and .fc-cap-r (the right one); a chip with .fc-chip gets the glass, and .fc-chip-end
-       marks the chips that stay last (the offline strip goes before them). app.js floatSync measures where the
+       marks the chips that stay last (the offline strip goes before them). The app's floatSync measures where the
        capsules and chips end and sets --fc-top on the root: where its content starts at rest, and the foot of the blur
        band. From 1100px the wrappers are display: contents, so the header lays out as it always has. The agent's chat
        is the screen that uses it (see "The agent's chat on floating chrome" below).
@@ -3635,7 +3635,7 @@
     .fc-sep { display: none; } /* a "·" between a capsule's title and its count (Pages): shown below 1100px only */
     @media (max-width: 1099px) {
       :is(.fc, #_) { --fc-st: max(env(safe-area-inset-top, 0px), 12px); --fc-l: max(10px, env(safe-area-inset-left, 0px)); --fc-r: max(10px, env(safe-area-inset-right, 0px));
-        --fc-row: calc(var(--fc-st) + 6px); --fc-top: calc(var(--fc-st) + 64px); --glass-a: 86%; } /* --fc-top: app.js floatSync measures it; 86%: contrast.mjs */
+        --fc-row: calc(var(--fc-st) + 6px); --fc-top: calc(var(--fc-st) + 64px); --glass-a: 86%; } /* --fc-top: the app's floatSync measures it; 86%: contrast.mjs */
       :is(.fc, #_) > header, html.vv-panned :is(.fc, #_) > header {
         position: fixed; top: 0; left: 0; right: 0; z-index: var(--z-bar); display: block; box-sizing: border-box;
         height: var(--fc-st); min-height: 0; padding: 0; margin: 0; border: 0; overflow: visible; background: var(--bg);
@@ -3676,7 +3676,7 @@
         background-color: color-mix(in srgb, var(--panel) var(--glass-a), transparent); background-image: none;
         -webkit-backdrop-filter: blur(18px) saturate(1.7); backdrop-filter: blur(18px) saturate(1.7); box-shadow: 0 4px 16px var(--sh-md);
       }
-      /* The offline strip (app.js stripSync) is one of the chips. */
+      /* The offline strip (the app's stripSync) is one of the chips. */
       :is(.fc, #_) > header .fc-chips > .hub-strip { position: static; border-radius: 22px; min-height: var(--tap-hit, 36px); padding: 0 6px 0 14px; width: auto; }
       :is(.fc, #_) > header .fc-chips > .hub-strip .hs-text { flex: 0 1 auto; }
       /* Where blur is missing or the device asks for plainness, the glass is near solid. */
@@ -3749,7 +3749,7 @@
       /* Keyboard out: the note waits (it is the same line as in the list, and the menu's mark state). */
       :is(html.vv-panned #detail, #detail:has(.composer:focus)) > header .d-chips > .d-note { display: none !important; }
       /* The conversation runs to the top of the screen, under the capsules; at rest it starts under them (and their
-         chips), at --fc-top, which app.js floatSync measures. A strip above the chat (ready to remove, a page's chat) is
+         chips), at --fc-top, which the app's floatSync measures. A strip above the chat (ready to remove, a page's chat) is
          pushed down instead, and the chat starts under it as before. */
       #detail main { padding-top: 0; }
       #detail main > :is(#chat, #output) { margin-top: 0; }
@@ -3769,7 +3769,7 @@
        the quick theme switch and Notifications leave the header: the filter tabs give the counts, and ⋮ has Commands
        (#f-cmds, a phone's only), Theme and Notifications. The offline strip hangs under the left capsule. The host
        picker, the filter and the tabs are part of the list and scroll with it, under the capsules; at rest the list
-       starts under them, at --fc-top (app.js floatSync). From 1100px the header is the desktop's, as before. */
+       starts under them, at --fc-top (the app's floatSync). From 1100px the header is the desktop's, as before. */
     @media (max-width: 1099px) {
       #list > header :is(.count, #btn-cmds, #btn-collapse, #btn-theme-q, #btn-notify) { display: none !important; }
       #list > header .l-cap-l { gap: var(--sp-10); padding: 0 20px 0 18px; }
@@ -3815,7 +3815,7 @@
       #pgs-view > .pgs-planrow .pgs-planph { color: var(--text); font-weight: 400; } /* --muted does not read on the tinted glass everywhere (contrast.mjs) */
     }
     @keyframes d-sweep { from { background-position: -60% 0; } to { background-position: 160% 0; } }
-    /* #/debug/sharp (app.js syncDebugSharp): an on-device test of iOS's top-edge blur, linked from nowhere. It hides the
+    /* #/debug/sharp (the app's syncDebugSharp): an on-device test of iOS's top-edge blur, linked from nowhere. It hides the
        app and starts at the top of the page; the columns differ by one property each. */
     body.dbg-sharp > :not(#dbg-sharp) { display: none !important; }
     #dbg-sharp { position: relative; min-height: 100vh; background: var(--bg); color: var(--text); margin: 0; padding: 0; }
@@ -3909,7 +3909,7 @@
     <div id="sx-body" tabindex="-1"><div class="sx-wrap" id="sx-view" aria-live="polite"></div></div>
   </div>
 
-  <!-- A plan, full screen (#/plan/<id> when the plan's agent is gone; app.js's planFocusDraw) -->
+  <!-- A plan, full screen (#/plan/<id> when the plan's agent is gone; the app's planFocusDraw) -->
   <div id="planf" class="screen" hidden role="region" aria-label="Plan">
     <header>
       <button type="button" class="bell" id="pf-back" aria-label="Back"><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -3968,7 +3968,7 @@
       </section>
       <section class="pgs-view fc" id="pgs-view" aria-label="Page"></section>
     </div>
-    <!-- The viewer bar's two popovers (app.js POPS: Escape, a click outside, arrow keys; a bottom sheet on a phone) -->
+    <!-- The viewer bar's two popovers (the app's POPS: Escape, a click outside, arrow keys; a bottom sheet on a phone) -->
     <div id="pgs-infopop" class="attach-menu pop" role="dialog" aria-label="About this page" hidden>
       <div class="grab" aria-hidden="true"><i></i></div>
       <div class="pop-head"><span class="pop-title">About this page</span><button type="button" class="pop-x" aria-label="Close">&times;</button></div>
@@ -4279,7 +4279,7 @@
     </footer>
   </section>
 
-  <!-- Leaving Comebye (issue 164, slice 2): a link in a Page opens only from a tap here (app.js pageOpenMessage) -->
+  <!-- Leaving Comebye (issue 164, slice 2): a link in a Page opens only from a tap here (the app's pageOpenMessage) -->
   <dialog id="lk" aria-labelledby="lk-title" aria-describedby="lk-from">
     <h2 id="lk-title">Leaving Comebye</h2>
     <div class="lk-host" id="lk-host"></div>
@@ -4383,7 +4383,7 @@
       <button type="button" class="back" id="back" aria-label="Back">&#8592;</button>
       <div class="meta">
         <div class="d-name" id="d-name">
-          <!-- Below 1100px: the status as the list's dot, with the context used as a ring around it (app.js renderDotRing). -->
+          <!-- Below 1100px: the status as the list's dot, with the context used as a ring around it (the app's renderDotRing). -->
           <span class="d-dot" id="d-dot" role="img" aria-label="Status"><svg class="d-ring" viewBox="0 0 24 24" aria-hidden="true"><circle class="d-ring-track" cx="12" cy="12" r="10.5"/><circle class="d-ring-fill" id="d-ring-fill" cx="12" cy="12" r="10.5" pathLength="100" stroke-dasharray="0 100"/></svg><span class="dot idle" id="d-dot-in"></span></span>
           <div class="d-nm">
             <div class="title" id="d-title"></div>
@@ -4394,7 +4394,7 @@
           <div class="fc-chip why" id="d-why" hidden></div>
           <div class="fc-chip d-note" id="d-note" hidden></div>
           <div class="d-usage" id="d-usage" hidden></div>
-          <!-- A phone only (app.js renderPlanStrip): the plan chip, last, after the offline strip. -->
+          <!-- A phone only (the app's renderPlanStrip): the plan chip, last, after the offline strip. -->
           <div id="d-planstrip" class="planstrip fc-chip-end" hidden></div>
         </div>
       </div>
@@ -4412,7 +4412,7 @@
       <div class="grab" aria-hidden="true"><i></i></div>
       <div class="pop-head"><span class="pop-title">Agent</span><button type="button" class="pop-x" aria-label="Close the menu">&times;</button></div>
       <div class="mark-state" id="d-mark-state" hidden></div>
-      <!-- Below 1100px the header's model, terminal switch, refresh and context chip live here (app.js syncMenuExtras). -->
+      <!-- Below 1100px the header's model, terminal switch, refresh and context chip live here (the app's syncMenuExtras). -->
       <button type="button" role="menuitem" class="d-mx d-mx-model" id="d-mx-model" hidden></button>
       <button type="button" role="menuitem" class="d-mx" id="d-mx-term" hidden>Show raw terminal</button>
       <button type="button" role="menuitem" class="d-mx" id="d-mx-refresh">Refresh</button>
@@ -4479,7 +4479,20 @@
   <button type="button" id="update-banner" hidden>New version available — tap to reload</button>
   <script src="vendor/marked.umd.js"></script>
   <script src="vendor/purify.min.js"></script>
-  <script src="app.js"></script>
+  <script src="app/core.js"></script>
+  <script src="app/list.js"></script>
+  <script src="app/chat.js"></script>
+  <script src="app/todo.js"></script>
+  <script src="app/removals.js"></script>
+  <script src="app/pages.js"></script>
+  <script src="app/transcripts.js"></script>
+  <script src="app/status.js"></script>
+  <script src="app/usage.js"></script>
+  <script src="app/peers.js"></script>
+  <script src="app/provisioning.js"></script>
+  <script src="app/releases.js"></script>
+  <script src="app/settings.js"></script>
+  <script src="app/launch.js"></script>
   <script src="unlockcrypto.js"></script>
   <script src="keys.js"></script>
   <script src="sidepanel.js"></script>

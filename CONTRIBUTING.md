@@ -16,7 +16,7 @@ welcome.
   gofmt -l .            # must print nothing
   go vet ./...
   go test ./...
-  node --check web/app.js web/sw.js
+  for f in web/*.js web/app/*.js; do node --check "$f"; done
   # markdown rendering + sanitization in headless Chrome (Node 22+), against
   # a running instance; --agent/--screenshot also check a chat at 360px:
   node web/test/markdown.test.mjs http://127.0.0.1:8741/
@@ -89,7 +89,7 @@ pane).
 Inputs must answer within a frame whatever the network does: a tap changes
 the app's own state first (optimistic), the request follows, a refusal rolls
 it back with an error, and a refresh in flight is laid over, never allowed to
-undo it (`Overlay` in `web/app.js`). `drive.mjs` holds each request for 1.5 s
+undo it (`Overlay` in `web/app/core.js`). `drive.mjs` holds each request for 1.5 s
 to check that (`ONLY=latency tools/uitest/run.sh` runs just those checks), and
 `node tools/uitest/measure.mjs URL 0 300 1500` against a dev server prints
 click-to-first-change times per input at the latencies you give it.

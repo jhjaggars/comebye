@@ -141,7 +141,7 @@ jobs:
 
       - name: node --check
         run: |
-          for f in web/*.js; do node --check "$f"; done
+          for f in web/*.js web/app/*.js; do node --check "$f"; done
 
       # Static facts about web/ (no browser, under a second): every var(--x) is defined; the stacking tokens are in order.
       - name: static checks

@@ -530,7 +530,7 @@ await check(pagesUrl ? "listener: pages come from an origin of their own that ha
   const appCsp = (await page.request.get(base + "/")).headers()["content-security-policy"] || "";
   if (!appCsp.includes("frame-src 'self' " + origin)) throw new Error("app CSP: " + appCsp);
   // Everything but /p/... is a 404 there, with the page policy.
-  for (const [m, p] of [["GET", "/api/agents"], ["GET", "/api/pages"], ["GET", "/api/whoami"], ["GET", "/api/events"], ["GET", "/"], ["GET", "/app.js"], ["GET", "/index.html"], ["POST", "/api/todos"], ["POST", "/api/pages"], ["DELETE", "/api/pages/" + pages.chart]]) {
+  for (const [m, p] of [["GET", "/api/agents"], ["GET", "/api/pages"], ["GET", "/api/whoami"], ["GET", "/api/events"], ["GET", "/"], ["GET", "/app/core.js"], ["GET", "/index.html"], ["POST", "/api/todos"], ["POST", "/api/pages"], ["DELETE", "/api/pages/" + pages.chart]]) {
     const r = await fetch(origin + p, { method: m, headers: m === "GET" ? {} : { "Content-Type": "application/json" }, body: m === "GET" || m === "DELETE" ? undefined : "{}" });
     const body = await r.text();
     if (r.status !== 404 || /agents|todos|<html/i.test(body) || !/^sandbox allow-scripts;/.test(r.headers.get("content-security-policy") || "")) throw new Error(`${m} ${p} on the pages origin: ${r.status} ${body.slice(0, 40)}`);

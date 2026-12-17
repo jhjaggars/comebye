@@ -168,7 +168,7 @@ func TestCSPAllowsWasmOnly(t *testing.T) {
 			t.Errorf("CSP contains %s: %s", bad, csp)
 		}
 	}
-	for _, p := range []string{"/", "/app.js", "/stt-worker.js", "/api/version"} {
+	for _, p := range []string{"/", "/app/core.js", "/stt-worker.js", "/api/version"} {
 		w := do(newTest(), "GET", p, nil, "")
 		if pp := w.Header().Get("Permissions-Policy"); pp != "" && !strings.Contains(pp, "microphone=(self)") && !strings.Contains(pp, "microphone=*") {
 			t.Errorf("%s: Permissions-Policy %q blocks the microphone", p, pp)

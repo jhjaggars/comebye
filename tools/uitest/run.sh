@@ -168,7 +168,7 @@ if want listfloat; then node listfloat.mjs "http://127.0.0.1:$port" "$out" || rc
 # Pages and To do with floating capsules (#142 slice 2d): the Pages list and an open Page, the offline chip, #/todo under the list's capsules.
 if want pagesfloat; then COMEBYE_BIN="$tmp/comebye" COMEBYE_STATE_DIR="$tmp/state" node pagesfloat.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 # The space at the foot of the phone chat: the composer's margin and the last row's gap, through the keyboard, iOS's
-# short viewport after it (web/app.js viewportHeal), a screen change and a background.
+# short viewport after it (web/app/core.js viewportHeal), a screen change and a background.
 if want bottomgap; then node bottomgap.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 # The left nav, one journey (#139 slice 6): its nav row, host picker, status tabs and filter box, and Group by menu.
 if want navjourney; then node navjourney.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi

@@ -22,8 +22,10 @@ async function check(name, fn) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // vocab:begin shell (web.Shell in web/assets.go; web/assets_test.go compares)
-const SHELL = ["/", "/themes.js", "/vendor/marked.umd.js", "/vendor/purify.min.js", "/app.js", "/unlockcrypto.js", "/keys.js",
-  "/sidepanel.js", "/stt.js", "/manifest.webmanifest", "/favicon.svg", "/icon-192.png", "/icon-512.png"];
+const SHELL = ["/", "/themes.js", "/vendor/marked.umd.js", "/vendor/purify.min.js",
+  "/app/core.js", "/app/list.js", "/app/chat.js", "/app/todo.js", "/app/removals.js", "/app/pages.js", "/app/transcripts.js",
+  "/app/status.js", "/app/usage.js", "/app/peers.js", "/app/provisioning.js", "/app/releases.js", "/app/settings.js", "/app/launch.js",
+  "/unlockcrypto.js", "/keys.js", "/sidepanel.js", "/stt.js", "/manifest.webmanifest", "/favicon.svg", "/icon-192.png", "/icon-512.png"];
 // vocab:end shell
 const stripText = (page) => page.evaluate(() => { const e = document.querySelector("#hub-strip"); return e && !e.hidden ? e.innerText.replace(/\s+/g, " ").trim() : ""; });
 const hubVersion = async () => (await (await fetch(base + "/api/version")).json()).version;

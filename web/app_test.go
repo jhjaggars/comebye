@@ -49,8 +49,8 @@ func TestAppShowsUndeliveredBriefChip(t *testing.T) {
 // npm tarball; see that file).
 func TestVendoredLibraries(t *testing.T) {
 	// index.html loads Shell's scripts in Shell's order (TestPageLoadsShellScripts).
-	if !loadsBefore("vendor/marked.umd.js", "app.js") || !loadsBefore("vendor/purify.min.js", "app.js") {
-		t.Error("web.Shell must load vendor/marked.umd.js and vendor/purify.min.js before app.js")
+	if !loadsBefore("vendor/marked.umd.js", "app/core.js") || !loadsBefore("vendor/purify.min.js", "app/core.js") {
+		t.Error("web.Shell must load vendor/marked.umd.js and vendor/purify.min.js before app/core.js")
 	}
 	readme, err := os.ReadFile("vendor/README.md")
 	if err != nil {
@@ -296,11 +296,11 @@ func TestSpeechEngineFiles(t *testing.T) {
 	}
 }
 
-// The keyboard layer loads after app.js (it uses its globals), ships in the
+// The keyboard layer loads after the app's scripts (it uses their globals), ships in the
 // embedded files and counts toward the app version.
 func TestKeysScriptLoadsAfterApp(t *testing.T) {
-	if !loadsBefore("app.js", "keys.js") {
-		t.Error("web.Shell must load keys.js after app.js")
+	if !loadsBefore("app/launch.js", "keys.js") {
+		t.Error("web.Shell must load keys.js after app/launch.js, the app's last script")
 	}
 	src, err := FS.ReadFile("keys.js")
 	if err != nil {

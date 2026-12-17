@@ -1,4 +1,8 @@
 /* Comebye: a phone app for herdr. Vanilla JS, no build step. */
+// The app is plain scripts in web/app/, loaded one after another in web.Shell's order (web/assets.go): this one first,
+// with what every screen shares (the API, the hub's event stream, saved state, routing, the menus), then one script per
+// screen, and launch.js last. They share the page's global scope, so a name declared at the top level of one script is
+// seen by the others. Code that runs while a script loads uses only names from that script and the ones before it.
 "use strict";
 
 const $ = (id) => document.getElementById(id);
@@ -18904,7 +18908,7 @@ window.addEventListener("pagehide", () => cacheFlush(true));
 /* ---------- new deploys ---------- */
 //
 // An installed iOS app stays in memory across server deploys, so an old
-// app.js would keep talking to a newer API. The server reports its build
+// copy of the app's scripts would keep talking to a newer API. The server reports its build
 // version (a hash of these assets) in X-App-Version on /api responses and
 // in each "agents" event. The first version seen is the one this page was
 // loaded with; a different one later means a deploy, and the page reloads:

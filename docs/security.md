@@ -891,7 +891,7 @@ would be you. So a page never runs as the app:
   it posts `{type: "comebye-selection", v: 1, quote, before, after}` (strings)
   to the app (the same script also sends a clicked link, `comebye-open`: see
   **Links** above). A page is untrusted, so the app checks it rather than believing
-  it (`web/app.js`, `pageSelectionMessage`):
+  it (`web/app/pages.js`, `pageSelectionMessage`):
   - **Source frame.** The message must come from the exact frame the app
     opened (`e.source === frame.contentWindow`). A nested frame or a popup of
     the page is dropped. `e.origin` is `"null"` for a sandboxed frame, so it is

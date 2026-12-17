@@ -123,7 +123,7 @@ connecting several machines, and every setting.
 ```sh
 go build ./... && go vet ./... && go test ./...
 gofmt -l .                       # must print nothing
-node --check web/app.js web/sw.js
+for f in web/*.js web/app/*.js; do node --check "$f"; done
 go run . -insecure-no-auth       # local only: http://127.0.0.1:8741, needs herdr running
 ```
 
