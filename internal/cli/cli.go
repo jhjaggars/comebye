@@ -3618,24 +3618,52 @@ type reportOpts struct {
 	progress bool
 	phase    string
 	asIs     bool
+	fields   string
 }
 
 func (o *reportOpts) bind(fs *flag.FlagSet) {
+	fs.StringVar(&o.fields, "fields", "", "a JSON file of the report's decisions (in the form of `todo set create`'s) and your own view of the risk (undo, blast_radius, new_dependencies, production, sensitive_data: each a level low, medium or high and one line why); decisions sent here win over the text's Decisions for the user, which may then only refer to them")
 	fs.BoolVar(&o.asJSON, "json", false, "machine-readable output")
 	fs.BoolVar(&o.progress, "progress", false, "send a progress note, not a report: it never finishes or lands anything")
 	fs.StringVar(&o.phase, "phase", "", "with --progress, the step of landing you are on: rebase, tests, push or ci")
 	fs.BoolVar(&o.asIs, "as-is", false, "send the report unchecked, whatever its format (when you were told to use another one, or cannot fix it): the requester is told it was sent as is, to read it themselves")
 }
 
+// reportFieldsSchema is the JSON `report --fields` reads
+// (internal/report/fields.go; the hub checks the decisions as a set's).
+const reportFieldsSchema = `Fields (--fields FILE): one JSON object; either part may be left out.
+{
+  "decisions": [   // the form of comebye todo set create's decisions; [] for none
+    {"id": "D1", "title": "Land slice P4: decisions as fields?", "question": "...",
+     "options": [{"label": "Land it", "detail": "push to main", "lands": ["P4"]},
+                 {"label": "Hold it", "starts_work": false}],
+     "recommend": 1}
+  ],
+  "risk": {        // your own view; each item a level and one line why
+    "undo":             {"level": "low|medium|high", "why": "..."},
+    "blast_radius":     {"level": "...", "why": "..."},
+    "new_dependencies": {"level": "...", "why": "..."},
+    "production":       {"level": "...", "why": "..."},
+    "sensitive_data":   {"level": "...", "why": "..."}
+  }
+}
+Decisions sent here win over the text's Decisions for the user, which then only
+refers to them ("Sent as fields."). One decision is filed as one item, two or more as
+one set, as the same decisions in Markdown are. The risk part is shown on the question
+that asks the user to land, marked as your own view, beside what the hub counts itself.
+A file that does not check is refused, and nothing is recorded.`
+
 var reportSpec = &cmdSpec{
-	name:    "report",
-	flags:   func(fs *flag.FlagSet) { new(reportOpts).bind(fs) },
-	summary: "(workers) declare yourself done and send your final report to whoever handed you the task; a report with a section missing or a decisions section the hub cannot read is refused with the fix (--as-is sends it unchecked); --progress sends a short note on what you are doing instead, which is not a report and finishes nothing; its TEXT is the note itself (a lone - reads it from stdin, never a file name), and a failure prints an error and exits non-zero",
-	args:    "FILE|- | --progress TEXT|-",
-	enums:   map[string]enum{"phase": oneOf(ledger.ProgressPhases...)},
+	name:         "report",
+	flags:        func(fs *flag.FlagSet) { new(reportOpts).bind(fs) },
+	summary:      "(workers) declare yourself done and send your final report to whoever handed you the task; a report with a section missing or a decisions section the hub cannot read is refused with the fix (--as-is sends it unchecked); --progress sends a short note on what you are doing instead, which is not a report and finishes nothing; its TEXT is the note itself (a lone - reads it from stdin, never a file name), and a failure prints an error and exits non-zero",
+	args:         "FILE|- | --progress TEXT|-",
+	schema:       reportFieldsSchema,
+	placeholders: map[string]string{"fields": "FILE"},
+	enums:        map[string]enum{"phase": oneOf(ledger.ProgressPhases...)},
 	examples: []string{
 		`comebye report - < report.md`,
-		`comebye report --as-is - < notes.md`,
+		"comebye report --fields fields.json - < report.md",
 		`comebye report --progress --phase tests "go test running"`,
 	},
 }
@@ -3654,6 +3682,12 @@ func cmdReport(e *Env, args []string) error {
 	}
 	if o.asIs && *progress {
 		return usageErr("--as-is goes with a report, not with --progress (a note is never checked)")
+	}
+	if o.fields != "" && *progress {
+		return usageErr("--fields goes with a report, not with --progress")
+	}
+	if o.fields == "-" {
+		return usageErr("--fields wants a FILE: stdin carries the report")
 	}
 	if *progress {
 		if len(pos) == 0 {
@@ -3676,11 +3710,26 @@ func cmdReport(e *Env, args []string) error {
 	// Checked here first, then by the hub ("check"), which also knows
 	// whether this is a landing report: one needs no decisions section, so
 	// that one is left to the hub.
+	var fields *report.Fields
+	var rawFields json.RawMessage
+	if o.fields != "" {
+		data, err := readInput(e, o.fields, 64<<10)
+		if err != nil {
+			return fmt.Errorf("cannot read the fields file %q: %v (nothing was sent)", o.fields, err)
+		}
+		if fields, err = report.ParseFields([]byte(data)); err != nil {
+			return fmt.Errorf("the report was not sent: %v (the form: `comebye report --help`; decisions as in `comebye todo set create --help`)", err)
+		}
+		rawFields = json.RawMessage(data)
+	}
 	body := map[string]any{"text": text, "check": true}
 	if o.asIs {
 		body = map[string]any{"text": text, "as_is": true}
-	} else if probs := report.Refusals(text, true); len(probs) > 0 {
+	} else if probs := report.RefusalsWith(text, true, fields.HasDecisions()); len(probs) > 0 {
 		return errors.New(report.RefusalMessage(probs))
+	}
+	if rawFields != nil {
+		body["fields"] = rawFields
 	}
 	c, err := newClient(e)
 	if err != nil {

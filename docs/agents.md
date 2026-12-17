@@ -94,6 +94,11 @@ the owning host:
    error gives the fix and names `comebye report --as-is -`, which always goes
    through and makes the requester's notice say "sent as is: read it
    yourself". A heading level or a missing Verification group is a warning.
+   `comebye report --fields FILE -` sends the decisions (in `todo set create`'s
+   form) and the worker's own view of the risk as JSON fields beside the text;
+   they win over the Markdown section, and the risk shows as chips on the
+   question that asks the user to land (docs/lifecycle.md, "Decisions and
+   risk as fields").
 `comebye report --progress "TEXT"` sends a progress note: TEXT is the note
 itself (a lone `-` reads it from stdin; it is never taken for a file name), and
 any failure prints an error and exits non-zero. Workers post a note at each

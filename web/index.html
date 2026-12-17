@@ -2031,6 +2031,26 @@
     #pt-body .td-ctx :is(p, li, blockquote), #pt-body .td-answer-t, #pt-body .td-kept-h { max-width: 72ch; }
     #pt-body .td-answer { max-width: 72ch; }
     #pt-body .td-ctx { font-size: var(--fs-15); line-height: 1.55; }
+    /* Risk chips on a question that asks to land: the worker's own view, and what the hub counted. */
+    .td-risk { margin: 0 0 var(--sp-12); padding: var(--sp-10) var(--sp-12); border: 1px solid var(--border); border-radius: var(--r-10); background: var(--panel2); }
+    .rk-h { font-size: var(--fs-13); font-weight: 650; margin-bottom: var(--sp-6); }
+    .rk-src { font-weight: 500; color: var(--muted); font-size: var(--fs-12); }
+    .rk-src::before { content: "· "; }
+    .rk-hub .rk-src::before { content: none; }
+    .rk-chips { display: flex; flex-wrap: wrap; gap: var(--sp-6); }
+    .rk-chip { display: inline-flex; gap: var(--sp-4); align-items: baseline; padding: 1px var(--sp-8); border-radius: var(--r-6); font-size: var(--fs-12); line-height: 18px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+    .rk-chip b { font-weight: 650; }
+    .rk-low { background: var(--chip-green); border-color: color-mix(in srgb, var(--green) 35%, var(--border)); }
+    .rk-low b { color: var(--green); }
+    .rk-medium { background: var(--chip-yellow); border-color: color-mix(in srgb, var(--orange) 40%, var(--border)); }
+    .rk-medium b { color: var(--orange); }
+    .rk-high { background: var(--chip-red); border-color: color-mix(in srgb, var(--red) 45%, var(--border)); }
+    .rk-high b { color: var(--red); }
+    .rk-none { color: var(--muted); border-style: dashed; }
+    .rk-why { margin: var(--sp-6) 0 0; padding: 0; list-style: none; font-size: var(--fs-12); color: var(--muted); }
+    .rk-why li span { color: var(--text); }
+    .rk-hub { margin-top: var(--sp-8); font-size: var(--fs-12); }
+    .rk-n { font-variant-numeric: tabular-nums; }
     /* Choices from the question's numbered list. */
     .td-opts { display: flex; flex-wrap: wrap; gap: var(--sp-6); }
     .td-opt { display: inline-flex; align-items: center; gap: var(--sp-8); min-height: var(--hit-36); padding: var(--sp-4) var(--sp-12); border-radius: var(--r-10); border: 1px solid var(--border); background: var(--panel2); color: var(--text); font: inherit; font-size: var(--fs-14); font-weight: 600; cursor: pointer; text-align: left; min-width: 0; }

@@ -740,6 +740,31 @@ first while the entry is `finished`. The host setting `report_check: off`
 refuse a report with a section missing or an unreadable decisions section,
 with `--as-is` as the override named in the refusal; warn about the rest.
 
+### Decisions and risk as fields
+
+A worker may send its decisions and its own view of the risk as fields,
+`comebye report --fields FILE -`, instead of Markdown the hub has to read.
+The file is one JSON object (`comebye report --help` prints its form): its
+`decisions` have the form of `comebye todo set create`'s, and its `risk` gives
+each of `undo`, `blast_radius`, `new_dependencies`, `production` and
+`sensitive_data` a level (`low`, `medium` or `high`) and one line why.
+
+- The hub checks the file before it records anything: the decisions as a
+  set's, the risk part whole. A bad file is refused (422 `bad_fields`) and
+  the handoff stays as it was.
+- Decisions sent as fields win over the text's `## Decisions for the user`,
+  which then only refers to them (it may be prose, or missing). They are
+  filed as the same decisions in Markdown are, one item or one set, so both
+  forms file the same card; fields also keep option marks (`lands`,
+  `starts_work`) and ids. `"decisions": []` files nothing.
+- The question that asks the user to land the work (an option marked
+  `lands`, or a question or option that starts with "Land") shows the risk
+  as chips, marked as the worker's own view, beside what the hub counts
+  itself from git (files changed, lines, commits). A report with no risk
+  part shows "risk not stated", never "low".
+- The Markdown section keeps working for older workers and other agent
+  kinds; a file with only a risk part leaves the decisions to it.
+
 ## 3. Review and approval
 
 When a worker reports, the hub sends the coordinator a notice. The

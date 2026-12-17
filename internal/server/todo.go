@@ -205,6 +205,8 @@ type Todo struct {
 	Push *TodoPush `json:"push,omitempty"`
 	// Set is a decision set: many decisions answered in one go (todoset.go).
 	Set *TodoSet `json:"set,omitempty"`
+	// Risk: the item asks the user to land a handoff's work (reportfields.go: TodoRisk).
+	Risk *TodoRisk `json:"risk,omitempty"`
 	// Source says how the item came to be: "agent" (an agent added it),
 	// "hub-blocked" (the hub filed it, autotodo.go), or empty (a person).
 	// AutoKey is the hub's dedupe key; Suggested marks a guess the user has

@@ -197,6 +197,9 @@ func callbackText(e ledger.Entry, standIn bool) string {
 		"Then tell the user what it did.",
 		safeText(e.Branch), safeText(e.RepoName), safeText(e.Host), safeText(e.ID), safeText(e.ID))
 	sec := reportpkg.Decisions(e.FinalReport)
+	if e.ReportFields.HasDecisions() {
+		sec = reportpkg.DecisionSection{} // the fields carry them: the hub filed from those
+	}
 	if sec.Found && sec.Unparsed && e.Status == ledger.Finished {
 		t += " Its \"Decisions for the user\" section is prose with no numbered or bulleted decision, so the hub filed no to-do from it: read that section and file one yourself if it asks the user for something."
 	}
@@ -423,6 +426,9 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 		// format (report_check.go); AsIs records it whatever its format.
 		Check bool `json:"check"`
 		AsIs  bool `json:"as_is"`
+		// Fields: the report's decisions and risk as fields
+		// (reportfields.go); a bad one is refused, nothing recorded.
+		Fields json.RawMessage `json:"fields"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxReportBody)).Decode(&b); err != nil {
 		http.Error(w, "invalid body", http.StatusBadRequest)
@@ -457,13 +463,18 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	fields, _, ferr := parseReportFields(b.Fields)
+	if ferr != nil {
+		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{"code": "bad_fields", "message": "the report was not recorded: its fields file is refused: " + ferr.Error() + ". Fix the file and send the report again."})
+		return
+	}
 	if b.Check && !b.AsIs {
-		if probs := s.reportRefusals(id, b.Text); len(probs) > 0 {
+		if probs := s.reportRefusals(id, b.Text, fields.HasDecisions()); len(probs) > 0 {
 			writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]any{"code": "report_refused", "message": reportpkg.RefusalMessage(probs), "problems": probs})
 			return
 		}
 	}
-	e, ok, err := s.ledger.ReportWith(id, b.Text, b.AsIs, time.Now())
+	e, ok, err := s.ledger.ReportFields(id, b.Text, b.AsIs, fields, time.Now())
 	switch {
 	case err != nil:
 		writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"code": "ledger_error", "message": err.Error()})

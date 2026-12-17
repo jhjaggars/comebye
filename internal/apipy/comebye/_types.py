@@ -511,6 +511,7 @@ class Entry(Record):
         "report_source": ("report_source", "str"),
         "await_idle": ("await_idle", "bool"),
         "report_as_is": ("report_as_is", "bool"),
+        "report_fields": ("report_fields", "Fields?"),
         "report_at": ("report_at", "time?"),
         "last_pass_report": ("last_pass_report", "str"),
         "last_pass_report_at": ("last_pass_report_at", "time?"),
@@ -565,6 +566,15 @@ class Event(Record):
         "subject": ("subject", "str"),
         "who": ("who", "str"),
         "text": ("text", "str"),
+    }
+
+
+class Fields(Record):
+    "A report's structured fields. (Go: report.Fields)"
+    _go = "report.Fields"
+    _fields = {
+        "decisions": ("decisions", "any"),
+        "risk": ("risk", "Risk?"),
     }
 
 
@@ -1072,6 +1082,27 @@ class ReviewVerdict(Record):
     }
 
 
+class Risk(Record):
+    "The worker's own view of the risk of its work. (Go: report.Risk)"
+    _go = "report.Risk"
+    _fields = {
+        "undo": ("undo", "RiskItem?"),
+        "blast_radius": ("blast_radius", "RiskItem?"),
+        "new_dependencies": ("new_dependencies", "RiskItem?"),
+        "production": ("production", "RiskItem?"),
+        "sensitive_data": ("sensitive_data", "RiskItem?"),
+    }
+
+
+class RiskItem(Record):
+    "One item of the risk part: a level and one line why. (Go: report.RiskItem)"
+    _go = "report.RiskItem"
+    _fields = {
+        "level": ("level", "str"),
+        "why": ("why", "str"),
+    }
+
+
 class Role(Record):
     "An agent's recorded role. (Go: server.Role)"
     _go = "server.Role"
@@ -1297,6 +1328,7 @@ class Todo(Record):
         "approval": ("approval", "TodoApproval?"),
         "push": ("push", "TodoPush?"),
         "set": ("set", "TodoSet?"),
+        "risk": ("risk", "TodoRisk?"),
         "source": ("source", "str"),
         "dialog": ("dialog", "TodoDialog?"),
         "auto_key": ("auto_key", "str"),
@@ -1501,6 +1533,15 @@ class TodoReview(Record):
     }
 
 
+class TodoRisk(Record):
+    "On an item the hub filed from a report that asks the user to land the work: the worker's own view of the risk, and the handoff whose work it is, for what... (Go: server.TodoRisk)"
+    _go = "server.TodoRisk"
+    _fields = {
+        "handoff": ("handoff", "str"),
+        "stated": ("stated", "Risk?"),
+    }
+
+
 class TodoSet(Record):
     "The set on a Todo. (Go: server.TodoSet)"
     _go = "server.TodoSet"
@@ -1664,6 +1705,7 @@ RECORDS = {
     "DeliveredView": DeliveredView,
     "Entry": Entry,
     "Event": Event,
+    "Fields": Fields,
     "HerdrBackgroundTask": HerdrBackgroundTask,
     "Host": Host,
     "ItemDone": ItemDone,
@@ -1697,6 +1739,8 @@ RECORDS = {
     "RevertFact": RevertFact,
     "ReviewRoute": ReviewRoute,
     "ReviewVerdict": ReviewVerdict,
+    "Risk": Risk,
+    "RiskItem": RiskItem,
     "Role": Role,
     "Scope": Scope,
     "SetChoice": SetChoice,
@@ -1727,6 +1771,7 @@ RECORDS = {
     "TodoRelay": TodoRelay,
     "TodoRelease": TodoRelease,
     "TodoReview": TodoReview,
+    "TodoRisk": TodoRisk,
     "TodoSet": TodoSet,
     "TranscriptBackgroundTask": TranscriptBackgroundTask,
     "Unmark": Unmark,

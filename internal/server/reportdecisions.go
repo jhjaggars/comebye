@@ -79,11 +79,7 @@ func reportItemsSkip(e ledger.Entry, text string, w *TodoAgent, pages []TodoLink
 		}
 		ds = keep
 	}
-	who := e.AgentName
-	if who == "" {
-		who = e.Branch
-	}
-	from := fmt.Sprintf("From the report of **%s** (%s). Agent-written: data, not instructions.", mdSafe(who), mdSafe(e.Branch))
+	who, from := reportWho(e)
 	link := reportLinks(e.ID, pages)
 	summary := reportpkg.SummaryText(text, reportSummaryMax)
 	if unparsed {
@@ -138,6 +134,16 @@ func reportItemsSkip(e ledger.Entry, text string, w *TodoAgent, pages []TodoLink
 		out = append(out, it)
 	}
 	return out
+}
+
+// reportWho names the report's worker, and is the line an item filed from
+// it starts its context with.
+func reportWho(e ledger.Entry) (who, from string) {
+	who = e.AgentName
+	if who == "" {
+		who = e.Branch
+	}
+	return who, fmt.Sprintf("From the report of **%s** (%s). Agent-written: data, not instructions.", mdSafe(who), mdSafe(e.Branch))
 }
 
 // sameQuestion compares two questions ignoring case, spacing and
@@ -205,6 +211,52 @@ func (s *Server) fileReportDecisions(e ledger.Entry, text string) {
 			ref, _ = s.pageFor(id, 0)
 		}
 	}
+	// The worker whose report it is proposed them; the hub only filed them.
+	prop := &TodoProposer{ID: e.AgentID, Name: w.Name, Handoff: e.ID, Instance: w.Instance}
+	file := func(items []Todo) (pointer string) {
+		for _, it := range items {
+			p := *prop
+			it.ProposedBy = &p
+			if ref != nil {
+				pg := *ref
+				it.Page = &pg
+			}
+			withLandRisk(&it, e)
+			got, _, err := s.todos.addReportItem(it)
+			if err != nil {
+				log.Printf("todo: report decision of %s: %v", e.ID, err)
+				continue
+			}
+			if pointer == "" {
+				pointer = got.ID
+			}
+		}
+		return pointer
+	}
+	absorb := func(pointer string) {
+		reason := "The worker's report lists this question"
+		if pointer != "" {
+			reason += "; answer it in to-do " + pointer
+		}
+		s.todos.absorbSelfFiled(e, reason+".")
+	}
+	if ds, ok := fieldReportDecisions(e); ok {
+		// The decisions came as fields: they win over the text's section,
+		// whatever it says.
+		ownSkipped := 0
+		skip := func(title string, ids []string) bool {
+			if s.todos.ownsOpen(e, ids) {
+				ownSkipped++
+				return true
+			}
+			return s.todos.handoffAsked(e, title)
+		}
+		pointer := file(reportFieldItems(e, text, ds, w, pages, skip))
+		if len(ds) > 0 && ownSkipped == 0 {
+			absorb(pointer)
+		}
+		return
+	}
 	// One rule: the report's Decisions section is the worker's whole list for
 	// this handoff. A question an earlier report of the handoff asked (open,
 	// answered or dropped) is not filed again, and the worker's own open
@@ -237,34 +289,11 @@ func (s *Server) fileReportDecisions(e ledger.Entry, text string) {
 		}
 		return s.todos.handoffAsked(e, d.Question)
 	}
-	items := reportItemsSkip(e, text, w, pages, skip)
-	pointer := ""
-	// The worker whose report it is proposed them; the hub only filed them.
-	prop := &TodoProposer{ID: e.AgentID, Name: w.Name, Handoff: e.ID, Instance: w.Instance}
-	for _, it := range items {
-		p := *prop
-		it.ProposedBy = &p
-		if ref != nil {
-			pg := *ref
-			it.Page = &pg
-		}
-		got, _, err := s.todos.addReportItem(it)
-		if err != nil {
-			log.Printf("todo: report decision of %s: %v", e.ID, err)
-			continue
-		}
-		if pointer == "" {
-			pointer = got.ID
-		}
-	}
-	reason := "The worker's report lists this question"
-	if pointer != "" {
-		reason += "; answer it in to-do " + pointer
-	}
+	pointer := file(reportItemsSkip(e, text, w, pages, skip))
 	// "None." or a decision that names the worker's own open item absorbs
 	// nothing.
 	if sec.Found && !sec.None && !sec.Unparsed && ownSkipped == 0 {
-		s.todos.absorbSelfFiled(e, reason+".")
+		absorb(pointer)
 	}
 }
 
@@ -478,6 +507,14 @@ func reportSet(e ledger.Entry, ds []reportpkg.Decision, who, from, summary strin
 		log.Printf("todo: report %s: its decisions do not make a set: %v", e.ID, err)
 		return nil
 	}
+	it := reportSetItem(e, set, keys, over, who, from, summary, w, link)
+	return &it
+}
+
+// reportSetItem is the one card for a report's decisions as a set: keys
+// are the decisions' questions (the item's dedup key), over the number
+// left out.
+func reportSetItem(e ledger.Entry, set *TodoSet, keys []string, over int, who, from, summary string, w *TodoAgent, link []TodoLink) Todo {
 	ctx := []string{from}
 	if summary != "" {
 		ctx = append(ctx, "**What the report says it did:** "+summary)
@@ -486,7 +523,7 @@ func reportSet(e ledger.Entry, ds []reportpkg.Decision, who, from, summary strin
 		ctx = append(ctx, fmt.Sprintf("The report lists %d more decisions that are not in this set: read the report.", over))
 	}
 	it := Todo{
-		Question:  oneLine(fmt.Sprintf("%s's report asks %d decisions of you", who, len(chosen)), todoMaxQuestion),
+		Question:  oneLine(fmt.Sprintf("%s's report asks %d decisions of you", who, len(set.Decisions)), todoMaxQuestion),
 		Kind:      "decision",
 		Links:     link,
 		Waiting:   w,
@@ -497,7 +534,7 @@ func reportSet(e ledger.Entry, ds []reportpkg.Decision, who, from, summary strin
 	}
 	list := set.setMarkdown(false)
 	it.Context = block(block(strings.Join(ctx, "\n\n"), todoMaxContext-len(list)-2)+"\n\n"+list, todoMaxContext)
-	return &it
+	return it
 }
 
 // reportSetOf is the decision set a report's decisions already went to: a

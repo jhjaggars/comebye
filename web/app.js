@@ -4156,6 +4156,55 @@ function todoFill(item, text, focus = !todoKeyPick) {
   box.setSelectionRange(box.value.length, box.value.length);
 }
 
+// ---- risk chips (t.risk, internal/server/reportfields.go: TodoRisk) ----
+// A question that asks the user to land a worker's work shows the worker's own view of the risk (from `comebye report
+// --fields`) as chips, said to be its view, and beside it what the hub counts itself from git (its hub check of the
+// handoff). A report with no risk part says "risk not stated", never "low".
+const RISK_KINDS = [["undo", "undo"], ["blast_radius", "blast radius"], ["new_dependencies", "new dependencies"], ["production", "production"], ["sensitive_data", "sensitive data"]];
+const RISK_LEVELS = ["low", "medium", "high"];
+function todoRiskHtml(r) {
+  const st = r.stated;
+  let chips, whys = "";
+  if (!st) chips = `<span class="rk-chip rk-none">risk not stated</span>`;
+  else {
+    chips = RISK_KINDS.map(([k, label]) => {
+      const it = st[k];
+      const lv = it && RISK_LEVELS.includes(it.level) ? it.level : "";
+      return lv ? `<span class="rk-chip rk-${lv}" title="${escAttr(it.why || "")}">${esc(label)} <b>${esc(lv)}</b></span>` : `<span class="rk-chip rk-none">${esc(label)}: not stated</span>`;
+    }).join("");
+    whys = `<ul class="rk-why">${RISK_KINDS.filter(([k]) => st[k] && st[k].why).map(([k, label]) => `<li><span>${esc(label)}:</span> ${esc(st[k].why)}</li>`).join("")}</ul>`;
+  }
+  return `<div class="td-risk" role="group" aria-label="Risk of landing">
+      <div class="rk-h">Risk <span class="rk-src">the worker's own view</span></div>
+      <div class="rk-chips">${chips}</div>${whys}
+      ${r.handoff ? `<div class="rk-hub" data-hc="${escAttr(r.handoff)}">${riskCountsHtml(hubChk.get(r.handoff))}</div>` : ""}</div>`;
+}
+// What the hub counted itself in the handoff's change, from its hub check.
+function riskCountsHtml(c) {
+  const h = c && c.data;
+  const head = `<span class="rk-src">hub-counted</span> `;
+  if (!h) return head + (c ? "could not count" : "counting…");
+  const n = h.counts;
+  if (!n) return head + esc(h.note || "no change to count");
+  const plural = (k, w) => `${k} ${w}${k === 1 ? "" : "s"}`;
+  return head + `<span class="rk-n">${esc(plural(n.files_changed, "file"))} changed</span> · <span class="rk-n">+${n.insertions} −${n.deletions}</span> · <span class="rk-n">${esc(plural(n.commits, "commit"))}</span>`;
+}
+function fillRiskCounts(root) {
+  for (const el of root.querySelectorAll(".rk-hub[data-hc]")) {
+    const id = el.dataset.hc;
+    const c = hubChk.get(id);
+    if (c && (c.busy || Date.now() - c.at < 60000)) continue;
+    hubChk.set(id, { ...c, busy: true });
+    api(`/api/ledger/${encodeURIComponent(id)}/hubcheck`)
+      .then((data) => hubChk.set(id, { at: Date.now(), data }))
+      .catch(() => hubChk.set(id, { at: Date.now(), data: c && c.data }))
+      .finally(() => {
+        for (const x of document.querySelectorAll(`.rk-hub[data-hc="${CSS.escape(id)}"]`)) x.innerHTML = riskCountsHtml(hubChk.get(id));
+        showHubChk(id);
+      });
+  }
+}
+
 // pfx keeps element ids apart: the same item is drawn in the phone card
 // and on the desktop page.
 // ---- review cards (kind "review", internal/server/review.go) ----
@@ -4606,6 +4655,7 @@ function todoItemHtml(t, pfx, asPanel) {
           ${asPanel ? rsNotesHtml(t) : ""}
           ${isRev && !asPanel ? reviewThumbHtml(t) : ""}
           ${isRev && t.context ? `<div class="rv-tryh">What to try</div>` : ""}
+          ${t.risk ? todoRiskHtml(t.risk) : ""}
           ${t.set ? setBodyHtml(t) : t.push ? pushCardHtml(t) : t.context ? `<div class="md td-ctx">${renderMarkdown(t.context, "todo:" + t.id + ":" + t.updated_at)}</div>` : ""}
           ${links.length ? `<div class="td-links">${links.join("")}</div>` : ""}
           ${repBody}
@@ -4924,6 +4974,7 @@ function todoPaint(el, html) {
   const inner = el.querySelector(".td-item.open .td-scroll");
   const innerId = inner && inner.closest(".td-item").dataset.id, innerTop = inner ? inner.scrollTop : 0;
   patchHTML(el, html);
+  fillRiskCounts(el);
   if (typeof sttSync === "function") sttSync(); // the mic buttons just drawn show the current state
   el.scrollTop = top;
   const ni = el.querySelector(".td-item.open .td-scroll");

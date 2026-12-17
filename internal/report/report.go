@@ -300,10 +300,18 @@ func unreadableDecisions(text string) bool {
 // no decisions section (the land prompt does not ask for one), but one it
 // has must be readable. nil when the report may be recorded.
 func Refusals(text string, landing bool) []string {
+	return RefusalsWith(text, landing, false)
+}
+
+// RefusalsWith is Refusals for a report whose decisions may come as fields
+// (`comebye report --fields`): with fieldDecisions the decisions section
+// is neither required nor read, since the fields carry the decisions and
+// the text only refers to them.
+func RefusalsWith(text string, landing, fieldDecisions bool) []string {
 	r := Parse(text)
 	var missing []string
 	for _, name := range Sections {
-		if _, ok := r.Find(name); !ok && !(landing && name == DecisionsFor) {
+		if _, ok := r.Find(name); !ok && !((landing || fieldDecisions) && name == DecisionsFor) {
 			missing = append(missing, name)
 		}
 	}
@@ -311,7 +319,7 @@ func Refusals(text string, landing bool) []string {
 	if len(missing) > 0 {
 		probs = append(probs, "missing ## "+strings.Join(missing, ", ## ")+" (add each one; write \"None.\" under a section with nothing to say)")
 	}
-	if unreadableDecisions(text) {
+	if !fieldDecisions && unreadableDecisions(text) {
 		probs = append(probs, decisionsProblem)
 	}
 	return probs

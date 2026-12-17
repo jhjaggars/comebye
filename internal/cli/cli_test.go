@@ -1341,3 +1341,37 @@ func TestLedgerShowsUnmarks(t *testing.T) {
 		t.Errorf("a two-day-old unmark is listed:\n%s", out)
 	}
 }
+
+// --fields sends the decisions and risk file beside the text. With the
+// decisions in it, the text's decisions section may only refer to them; a
+// file that does not parse is refused before anything is sent.
+func TestReportFields(t *testing.T) {
+	dir := t.TempDir()
+	good := filepath.Join(dir, "fields.json")
+	if err := os.WriteFile(good, []byte(`{"decisions": [{"id": "D1", "title": "Land it?", "options": [{"label": "Land it"}, {"label": "Hold it"}]}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, e, out, errb := newFake(t)
+	f.answers["POST /api/report"] = answer{body: `{"entry":{"id":"ab12","branch":"feat/x"}}`}
+	prose := strings.Replace(goodReport, "Decisions for the user\nNone.", "Decisions for the user\nSent as fields: whether to land.", 1)
+	e.Stdin = strings.NewReader(prose)
+	if code := run(e, "report", "--fields", good, "-"); code != 0 || !strings.Contains(out.String(), "Report recorded") {
+		t.Fatalf("fields: %d %s / %s", code, out, errb)
+	}
+	if b := f.find("POST", "/api/report").body; !strings.Contains(b, `"fields":{"decisions":[{"id":"D1"`) || !strings.Contains(b, `"check":true`) {
+		t.Fatalf("body %s", b)
+	}
+
+	bad := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(bad, []byte(`{"risk": {"undo": {"level": "tiny", "why": "x"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, e, out, errb = newFake(t)
+	e.Stdin = strings.NewReader(goodReport)
+	if code := run(e, "report", "--fields", bad, "-"); code != 1 || !strings.Contains(errb.String(), "level is one of low, medium, high") || f.find("POST", "/api/report") != nil {
+		t.Fatalf("bad fields: %d %s / %s", code, out, errb)
+	}
+	if code := run(e, "report", "--fields", good, "--progress", "x"); code != 2 {
+		t.Fatalf("fields with progress: %d", code)
+	}
+}

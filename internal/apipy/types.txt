@@ -339,6 +339,7 @@ Entry  (server.entryView)  A ledger entry with live hints.
   report_source str               "explicit" when the worker ran `comebye report` (it declared itself done), else empty (the hub took its last reply when it went idle).
   await_idle bool
   report_as_is bool               The worker sent FinalReport with `comebye report --as-is`, past the format check, so the requester reads it itself.
+  report_fields Fields?           The structured fields the worker sent with FinalReport (`comebye report --fields`): its decisions, which win over the text's decisions section, and its own...
   report_at time?                 When FinalReport was written: the worker's `comebye report`, or the reply the hub took when the worker finished (its FinishedAt then).
   last_pass_report str            The worker's last reply from a turn that ended without a report of its own, when FinalReport is older: a loop worker's pass end, or a worker that finished...
   last_pass_report_at time?
@@ -388,6 +389,10 @@ Event  (server.Event)  One thing the hub handled.
   subject str  The handoff, agent or prompt the event is about.
   who str      The agent's name, when there is one.
   text str     One line the hub wrote from safe fields only.
+
+Fields  (report.Fields)  A report's structured fields.
+  decisions any  The JSON list of decisions as sent, in the form of `comebye todo set create`'s; nil when the file has none (the Markdown section is read then), "[]" when it...
+  risk Risk?
 
 HerdrBackgroundTask  (herdr.BackgroundTask)  One running background task: its kind (bash, monitor or agent), a short harmless label and when it started.
   kind str
@@ -728,6 +733,17 @@ ReviewVerdict  (server.ReviewVerdict)  The user's answer to a review.
   at time
   undo_until time?  When a Looks good can no longer be taken back.
 
+Risk  (report.Risk)  The worker's own view of the risk of its work.
+  undo RiskItem?
+  blast_radius RiskItem?
+  new_dependencies RiskItem?
+  production RiskItem?
+  sensitive_data RiskItem?
+
+RiskItem  (report.RiskItem)  One item of the risk part: a level and one line why.
+  level str
+  why str
+
 Role  (server.Role)  An agent's recorded role.
   role str      "coordinator" or "chat"
   name str
@@ -875,6 +891,7 @@ Todo  (server.Todo)  One item.
   approval TodoApproval?     Set on a kind "approval" item: the action that waits for the user's passkey and where it stands (approvals.go).
   push TodoPush?             Set on the approval item of a push (pushgate.go): what the hub read on the worktree's host, and, once it ran, how it ended.
   set TodoSet?               A decision set: many decisions answered in one go (todoset.go).
+  risk TodoRisk?             The item asks the user to land a handoff's work (reportfields.go: TodoRisk).
   source str                 Says how the item came to be: "agent" (an agent added it), "hub-blocked" (the hub filed it, autotodo.go), or empty (a person).
   dialog TodoDialog?         Binds a hub-blocked item to the dialog it was filed for, so an answer chosen from its Options is sent to the pane (todoanswer.go).
   auto_key str
@@ -1006,6 +1023,10 @@ TodoReview  (server.TodoReview)  The review state of a kind "review" item.
   fix_id str              The Fix item a Needs changes filed
   stale bool              Computed when served: open for more than reviewStale.
   can_undo bool           Computed when served: a Looks good still inside its window.
+
+TodoRisk  (server.TodoRisk)  On an item the hub filed from a report that asks the user to land the work: the worker's own view of the risk, and the handoff whose work it is, for what...
+  handoff str   The ledger entry whose work the question lands; the app asks its hub check (GET /api/ledger/{id}/hubcheck) for the counts.
+  stated Risk?  The risk part of the worker's fields: its own view, never the hub's.
 
 TodoSet  (server.TodoSet)  The set on a Todo.
   decided [str]

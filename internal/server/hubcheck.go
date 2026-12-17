@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -124,6 +125,35 @@ type hubCheck struct {
 	// Note says why there is nothing to show (no report, the host could not
 	// be reached).
 	Note string `json:"note,omitempty"`
+	// Counts are what the hub counted itself in the branch's change; nil
+	// when it could not (no diff stat).
+	Counts *hubCounts `json:"counts,omitempty"`
+}
+
+// hubCounts is the size of a branch's change against its base, as git
+// counts it: shown beside the worker's own view of the risk.
+type hubCounts struct {
+	FilesChanged int `json:"files_changed"`
+	Insertions   int `json:"insertions"`
+	Deletions    int `json:"deletions"`
+	// Commits counts the branch's commits with no equivalent in the base.
+	Commits int `json:"commits"`
+}
+
+// diffStatRE reads the summary line of `git diff --stat`.
+var diffStatRE = regexp.MustCompile(`(?m)^\s*(\d+) files? changed(?:, (\d+) insertions?\(\+\))?(?:, (\d+) deletions?\(-\))?\s*$`)
+
+// countsOf is the change's size from the checks' diff stat, nil without one.
+func countsOf(c *worktreeChecks) *hubCounts {
+	if c == nil || c.Detail == nil {
+		return nil
+	}
+	m := diffStatRE.FindStringSubmatch(c.Detail.DiffStat)
+	if m == nil {
+		return nil
+	}
+	n := func(s string) int { v, _ := strconv.Atoi(s); return v }
+	return &hubCounts{FilesChanged: n(m[1]), Insertions: n(m[2]), Deletions: n(m[3]), Commits: max(c.Unmerged, 0)}
 }
 
 var (
@@ -171,6 +201,7 @@ func hubCheckOf(e ledger.Entry, c *worktreeChecks, now time.Time) hubCheck {
 		}
 	}
 	report := e.FinalReport
+	h.Counts = countsOf(c)
 
 	// Commits named.
 	for _, f := range c.Verified {

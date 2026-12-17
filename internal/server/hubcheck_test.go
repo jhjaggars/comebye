@@ -129,3 +129,25 @@ func TestHubCheckLandedClaim(t *testing.T) {
 		t.Fatalf("flagged a true landed claim:\n%s", hubText(h))
 	}
 }
+
+// The hub counts what it can itself (files changed, lines, commits) from
+// the branch's diff stat, for the risk chips beside a land question.
+func TestHubCheckCounts(t *testing.T) {
+	e := ledger.Entry{ID: "h3", FinalReport: "## Summary\nx\n"}
+	c := &worktreeChecks{Exists: true, Unmerged: 2, Detail: &worktreeDetail{Unpushed: 0,
+		DiffStat: " a.go | 3 ++-\n b.go | 1 +\n 2 files changed, 3 insertions(+), 1 deletion(-)"}}
+	h := hubCheckOf(e, c, time.Now())
+	if h.Counts == nil || *h.Counts != (hubCounts{FilesChanged: 2, Insertions: 3, Deletions: 1, Commits: 2}) {
+		t.Fatalf("counts = %+v", h.Counts)
+	}
+	// One file, no deletions.
+	c.Detail.DiffStat = " a.go | 3 +++\n 1 file changed, 3 insertions(+)"
+	if h := hubCheckOf(e, c, time.Now()); h.Counts == nil || h.Counts.FilesChanged != 1 || h.Counts.Deletions != 0 {
+		t.Fatalf("counts = %+v", h.Counts)
+	}
+	// No stat (cut short, or no detail): no counts, rather than zeros.
+	c.Detail.DiffStat = " a.go | 3 +++\n"
+	if h := hubCheckOf(e, c, time.Now()); h.Counts != nil {
+		t.Fatalf("counts from a cut stat = %+v", h.Counts)
+	}
+}

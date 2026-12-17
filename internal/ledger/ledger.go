@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/report"
 	"github.com/jhjaggars/comebye/internal/vocab"
 )
 
@@ -176,6 +177,11 @@ type Entry struct {
 	// ReportAsIs: the worker sent FinalReport with `comebye report
 	// --as-is`, past the format check, so the requester reads it itself.
 	ReportAsIs bool `json:"report_as_is,omitempty"`
+	// ReportFields are the structured fields the worker sent with
+	// FinalReport (`comebye report --fields`): its decisions, which win
+	// over the text's decisions section, and its own view of the risk. Nil
+	// for a report sent without them.
+	ReportFields *report.Fields `json:"report_fields,omitempty"`
 	// ReportAt is when FinalReport was written: the worker's `comebye
 	// report`, or the reply the hub took when the worker finished (its
 	// FinishedAt then). Nil with a report: one from before ReportAt was
@@ -1673,6 +1679,13 @@ func (s *Store) Report(agentID, text string, now time.Time) (Entry, bool, error)
 // format check (Entry.ReportAsIs); a report recorded without it clears
 // the mark.
 func (s *Store) ReportWith(agentID, text string, asIs bool, now time.Time) (Entry, bool, error) {
+	return s.ReportFields(agentID, text, asIs, nil, now)
+}
+
+// ReportFields is ReportWith, with the structured fields the worker sent
+// beside the text (Entry.ReportFields); nil clears them. The same text
+// with other fields is a new report, not the same one again.
+func (s *Store) ReportFields(agentID, text string, asIs bool, f *report.Fields, now time.Time) (Entry, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.byAgent(agentID)
@@ -1686,7 +1699,7 @@ func (s *Store) ReportWith(agentID, text string, asIs bool, now time.Time) (Entr
 	// A marked worker (or one that landed) that sends the very same text
 	// again has told the requester nothing new: the mark no longer holds,
 	// but the round and the notice do not repeat.
-	again := (e.Status == Finished || e.Status == ReadyToRemove || e.Status == Landed) && e.ReportSource == "explicit" && e.FinalReport == TruncateReport(text, MaxReport)
+	again := (e.Status == Finished || e.Status == ReadyToRemove || e.Status == Landed) && e.ReportSource == "explicit" && e.FinalReport == TruncateReport(text, MaxReport) && sameFields(e.ReportFields, f)
 	if !again && e.Kept != nil && now.After(e.Kept.At) {
 		// A new report ends the round the user kept it for.
 		endKeepLocked(e)
@@ -1710,7 +1723,7 @@ func (s *Store) ReportWith(agentID, text string, asIs bool, now time.Time) (Entr
 		e.FinishedAt = &t
 		e.FinalReport, e.ReportSource, e.ReportTries = TruncateReport(text, MaxReport), "explicit", 0
 		freshReport(e, t)
-		e.ReportAsIs = asIs
+		e.ReportAsIs, e.ReportFields = asIs, f
 		e.AwaitIdle, e.SawWorking = true, false
 		return copyEntry(e), true, s.save()
 	}
@@ -1721,7 +1734,7 @@ func (s *Store) ReportWith(agentID, text string, asIs bool, now time.Time) (Entr
 		e.FinishedAt = &t
 		e.FinalReport, e.ReportSource, e.ReportTries = TruncateReport(text, MaxReport), "explicit", 0
 		freshReport(e, t)
-		e.ReportAsIs = asIs
+		e.ReportAsIs, e.ReportFields = asIs, f
 		return copyEntry(e), true, s.save()
 	}
 	if again && e.NewerReply() {
@@ -1729,7 +1742,7 @@ func (s *Store) ReportWith(agentID, text string, asIs bool, now time.Time) (Entr
 		// tell the requester, but the worker stands by it now, so it is
 		// the current one again.
 		freshReport(e, t)
-		e.ReportAsIs = asIs
+		e.ReportAsIs, e.ReportFields = asIs, f
 		return copyEntry(e), true, s.save()
 	}
 	if e.Status == Landed && again {
@@ -1740,7 +1753,7 @@ func (s *Store) ReportWith(agentID, text string, asIs bool, now time.Time) (Entr
 			// Still the landing turn (a corrected landing report).
 			e.FinalReport, e.ReportTries = TruncateReport(text, MaxReport), 0
 			freshReport(e, t)
-			e.ReportAsIs = asIs
+			e.ReportAsIs, e.ReportFields = asIs, f
 			return copyEntry(e), true, s.save()
 		}
 		setStatus(e, EvReport, Finished) // a report after landing is a new round's
@@ -1763,7 +1776,7 @@ func (s *Store) ReportWith(agentID, text string, asIs bool, now time.Time) (Entr
 		}
 		e.FinalReport, e.ReportTries = TruncateReport(text, MaxReport), 0
 		freshReport(e, t)
-		e.ReportAsIs = asIs
+		e.ReportAsIs, e.ReportFields = asIs, f
 		return copyEntry(e), true, s.save()
 	}
 	e.ReportSeq++
@@ -1772,7 +1785,7 @@ func (s *Store) ReportWith(agentID, text string, asIs bool, now time.Time) (Entr
 	queueNotice(e, t)
 	e.FinalReport, e.ReportSource, e.ReportTries = TruncateReport(text, MaxReport), "explicit", 0
 	freshReport(e, t)
-	e.ReportAsIs = asIs
+	e.ReportAsIs, e.ReportFields = asIs, f
 	e.AwaitIdle, e.SawWorking = true, false
 	return copyEntry(e), true, s.save()
 }
@@ -2075,11 +2088,22 @@ func markPass(e *Entry, t time.Time) {
 	e.PassCaptureAt, e.PassTries = &t, 0
 }
 
+// sameFields says whether two reports' fields say the same.
+func sameFields(a, b *report.Fields) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	ja, _ := json.Marshal(a)
+	jb, _ := json.Marshal(b)
+	return string(ja) == string(jb)
+}
+
 // freshReport stamps a report just written at t: any reply kept beside the
 // old one is older now, and a capture still waiting for one is moot.
 func freshReport(e *Entry, t time.Time) {
 	at := t.UTC()
 	e.ReportAsIs = false
+	e.ReportFields = nil
 	e.ReportAt = &at
 	e.LastPassReport, e.LastPassReportAt = "", nil
 	e.PassCaptureAt, e.PassTries = nil, 0

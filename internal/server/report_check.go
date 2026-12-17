@@ -37,7 +37,9 @@ func landingReport(e ledger.Entry) bool {
 }
 
 // reportRefusals is what stops the worker's report, nil to record it.
-func (s *Server) reportRefusals(agentID, text string) []string {
+// fieldDecisions: the decisions come as fields, so the text's section is
+// neither required nor read.
+func (s *Server) reportRefusals(agentID, text string, fieldDecisions bool) []string {
 	if !s.reportCheckOn() {
 		return nil
 	}
@@ -45,5 +47,5 @@ func (s *Server) reportRefusals(agentID, text string) []string {
 	if !ok {
 		return nil // not a worker: the report route says so
 	}
-	return reportpkg.Refusals(text, landingReport(e))
+	return reportpkg.RefusalsWith(text, landingReport(e), fieldDecisions)
 }
