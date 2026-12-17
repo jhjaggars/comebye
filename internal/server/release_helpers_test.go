@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
 func httptestReq(method, path, body string) *http.Request {
@@ -25,6 +27,6 @@ func newCapRig2(t *testing.T, tool *fakeTool, run *fakeRunner) *tagRig {
 	t.Helper()
 	return newRigWith(t, false, func(c *Config) {
 		c.AllowCap = testCap
-		c.Release = ReleaseConfig{Tool: tool, Upgrade: true, Runner: run}
+		c.Release = rollout.ReleaseConfig{Tool: tool, Upgrade: true, Runner: run}
 	})
 }

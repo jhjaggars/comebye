@@ -1448,8 +1448,8 @@ class TodoRelay(Record):
 
 
 class TodoRelease(Record):
-    "The structured part of a release item. (Go: server.TodoRelease)"
-    _go = "server.TodoRelease"
+    "The structured part of a release item. (Go: rollout.TodoRelease)"
+    _go = "rollout.TodoRelease"
     _fields = {
         "version": ("version", "str"),
         "commit": ("commit", "str"),

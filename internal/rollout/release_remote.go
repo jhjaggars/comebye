@@ -1,4 +1,4 @@
-package server
+package rollout
 
 import (
 	"context"
@@ -37,7 +37,7 @@ import (
 
 // ---- the peer's side ----
 
-type peerRelReq struct {
+type PeerRelReq struct {
 	Version string `json:"version"`
 	Commit  string `json:"commit"`
 	// DryRun asks for a dry run; a peer started with -release-dry-run does one
@@ -49,13 +49,13 @@ type peerRelReq struct {
 	By   string `json:"by,omitempty"`
 }
 
-type peerCheckResp struct {
+type PeerCheckResp struct {
 	Check  release.Check `json:"check"`
 	DryRun bool          `json:"dry_run,omitempty"`
 	Error  string        `json:"error,omitempty"` // the check could not run; Check holds what was known
 }
 
-type peerTagResp struct {
+type PeerTagResp struct {
 	Result release.TagResult `json:"result"`
 	DryRun bool              `json:"dry_run"`
 }
@@ -66,9 +66,9 @@ type peerTagResp struct {
 // one hub-only call to the peer, which runs the script. What comes back is
 // checked here (it is a peer's word): the commit must be the one asked
 // about, a dry run must not have pushed, and any link must be https.
-type remoteTool struct {
-	s    *Service
-	host string
+type RemoteTool struct {
+	S    *Service
+	Host string
 	// dry is the peer's last word on whether it is in dry-run mode, so the
 	// page can say so before the first tagging.
 	dry atomic.Bool
@@ -86,23 +86,23 @@ func withRelCall(ctx context.Context, c relCall) context.Context {
 
 // peerFault is a refusal or failure the peer itself reported (as opposed to
 // a call that never got an answer).
-type peerFault struct{ host, code, msg string }
+type PeerFault struct{ Host, Code, Msg string }
 
-func (e *peerFault) Error() string {
-	if e.code == "" {
-		return e.host + ": " + e.msg
+func (e *PeerFault) Error() string {
+	if e.Code == "" {
+		return e.Host + ": " + e.Msg
 	}
-	return e.host + " refused (" + e.code + "): " + e.msg
+	return e.Host + " refused (" + e.Code + "): " + e.Msg
 }
 
 // call makes one hub-only call and decodes a 200 answer into out. Any other
 // status is a *peerFault carrying the peer's own code and message.
-func (t *remoteTool) call(ctx context.Context, op string, q url.Values, body any, out any) error {
+func (t *RemoteTool) call(ctx context.Context, op string, q url.Values, body any, out any) error {
 	var raw []byte
 	if body != nil {
 		raw, _ = json.Marshal(body)
 	}
-	code, data, err := t.s.fleet().CallHost(ctx, t.host, op, q, raw)
+	code, data, err := t.S.fleet().CallHost(ctx, t.Host, op, q, raw)
 	if err != nil {
 		return err // unreachable, no answer in time, or the peer rejected the hub
 	}
@@ -112,10 +112,10 @@ func (t *remoteTool) call(ctx context.Context, op string, q url.Values, body any
 		if e.Message == "" {
 			e.Message = fmt.Sprintf("answered %d", code)
 		}
-		return &peerFault{host: t.host, code: e.Code, msg: textclip.OneLine(e.Message, 400)}
+		return &PeerFault{Host: t.Host, Code: e.Code, Msg: textclip.OneLine(e.Message, 400)}
 	}
 	if err := json.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("%s sent an answer that is not understood: %w", t.host, err)
+		return fmt.Errorf("%s sent an answer that is not understood: %w", t.Host, err)
 	}
 	return nil
 }
@@ -123,70 +123,70 @@ func (t *remoteTool) call(ctx context.Context, op string, q url.Values, body any
 // httpsOnly keeps a link a peer sent only if it is a GitHub https URL (the
 // CI and Release runs are there): the page links it, and a peer's text is
 // not trusted to be a safe href or to send the user elsewhere.
-func httpsOnly(u string) string {
+func HttpsOnly(u string) string {
 	if strings.HasPrefix(u, "https://github.com/") && !strings.ContainsAny(u, " \t\r\n\"'<>") {
 		return u
 	}
 	return ""
 }
 
-func (t *remoteTool) Check(ctx context.Context, version, commit string) (release.Check, error) {
+func (t *RemoteTool) Check(ctx context.Context, version, commit string) (release.Check, error) {
 	if !release.VersionRE.MatchString(version) || !release.CommitRE.MatchString(commit) {
 		return release.Check{}, errors.New("the version is vMAJOR.MINOR.PATCH and the commit a full 40-character id")
 	}
-	var resp peerCheckResp
-	if err := t.call(ctx, "release-check", nil, peerRelReq{Version: version, Commit: commit}, &resp); err != nil {
+	var resp PeerCheckResp
+	if err := t.call(ctx, "release-check", nil, PeerRelReq{Version: version, Commit: commit}, &resp); err != nil {
 		return release.Check{}, err
 	}
 	t.dry.Store(resp.DryRun)
 	ck := resp.Check
-	ck.Version, ck.CIURL = version, httpsOnly(ck.CIURL)
+	ck.Version, ck.CIURL = version, HttpsOnly(ck.CIURL)
 	if ck.At.IsZero() {
 		ck.At = time.Now().UTC()
 	}
 	if resp.Error != "" {
-		return ck, errors.New(t.host + ": " + resp.Error)
+		return ck, errors.New(t.Host + ": " + resp.Error)
 	}
 	if ck.Commit != "" && ck.Commit != commit {
-		return ck, fmt.Errorf("%s checked %s, not %s", t.host, ck.Commit, commit)
+		return ck, fmt.Errorf("%s checked %s, not %s", t.Host, ck.Commit, commit)
 	}
 	ck.Commit = commit
 	if !ck.OK && ck.Problem == "" {
-		ck.Problem = t.host + " gave no verdict"
+		ck.Problem = t.Host + " gave no verdict"
 	}
 	return ck, nil
 }
 
-func (t *remoteTool) Tag(ctx context.Context, version, commit string, dry bool) (release.TagResult, error) {
+func (t *RemoteTool) Tag(ctx context.Context, version, commit string, dry bool) (release.TagResult, error) {
 	if !release.VersionRE.MatchString(version) || !release.CommitRE.MatchString(commit) {
 		return release.TagResult{}, errors.New("the version is vMAJOR.MINOR.PATCH and the commit a full 40-character id")
 	}
 	rc, _ := ctx.Value(relCallKey{}).(relCall)
-	var resp peerTagResp
-	err := t.call(ctx, "release-tag", nil, peerRelReq{Version: version, Commit: commit, DryRun: dry, Todo: rc.Todo, By: rc.By}, &resp)
-	var pf *peerFault
+	var resp PeerTagResp
+	err := t.call(ctx, "release-tag", nil, PeerRelReq{Version: version, Commit: commit, DryRun: dry, Todo: rc.Todo, By: rc.By}, &resp)
+	var pf *PeerFault
 	switch {
 	case errors.As(err, &pf):
 		return release.TagResult{}, err // the peer said no, or said it failed: its reason is the answer
 	case err != nil:
 		// No answer: the request may or may not have got through.
-		return release.TagResult{}, fmt.Errorf("%w (if the request got through, %s may have pushed %s: try again, and the script says if the tag is already on origin)", err, t.host, version)
+		return release.TagResult{}, fmt.Errorf("%w (if the request got through, %s may have pushed %s: try again, and the script says if the tag is already on origin)", err, t.Host, version)
 	}
 	t.dry.Store(resp.DryRun)
 	res := resp.Result
-	res.RunURL = httpsOnly(res.RunURL)
+	res.RunURL = HttpsOnly(res.RunURL)
 	res.DryRun = resp.DryRun
 	switch {
 	case dry && res.Pushed:
-		return res, fmt.Errorf("%s pushed a tag although a dry run was asked for: check %s on origin", t.host, version)
+		return res, fmt.Errorf("%s pushed a tag although a dry run was asked for: check %s on origin", t.Host, version)
 	case !resp.DryRun && !res.Pushed:
-		return res, errors.New(t.host + " answered without saying it pushed the tag")
+		return res, errors.New(t.Host + " answered without saying it pushed the tag")
 	}
 	res.Pushed = res.Pushed && !resp.DryRun
 	return res, nil
 }
 
-func (t *remoteTool) Build(ctx context.Context, version string) (release.Build, error) {
+func (t *RemoteTool) Build(ctx context.Context, version string) (release.Build, error) {
 	if !release.VersionRE.MatchString(version) {
 		return release.Build{}, errors.New("bad version")
 	}
@@ -199,7 +199,7 @@ func (t *remoteTool) Build(ctx context.Context, version string) (release.Build, 
 	default:
 		bd.State = "none"
 	}
-	bd.URL = httpsOnly(bd.URL)
+	bd.URL = HttpsOnly(bd.URL)
 	if bd.At.IsZero() {
 		bd.At = time.Now().UTC()
 	}

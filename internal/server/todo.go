@@ -21,6 +21,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/textclip"
 	"github.com/jhjaggars/comebye/internal/vocab"
 )
@@ -156,7 +157,7 @@ type Todo struct {
 	Notice     *TodoNotice   `json:"notice,omitempty"`
 	// Release is set on a kind "release" item: the version and commit a
 	// coordinator proposes, and what the user's approval did (release.go).
-	Release *TodoRelease `json:"release,omitempty"`
+	Release *rollout.TodoRelease `json:"release,omitempty"`
 	// Approval is set on a kind "approval" item: the action that waits for the
 	// user's passkey and where it stands (approvals.go).
 	Approval *TodoApproval `json:"approval,omitempty"`
@@ -293,7 +294,7 @@ func (t *todoStore) pruneLocked() {
 	newest := ""
 	var newestV string
 	for _, it := range t.data.Items {
-		if r := it.Release; r != nil && r.State == relTagged && !r.Dismissed && (newest == "" || newerVersion(r.Version, newestV)) {
+		if r := it.Release; r != nil && r.State == rollout.RelTagged && !r.Dismissed && (newest == "" || rollout.NewerVersion(r.Version, newestV)) {
 			newest, newestV = it.ID, r.Version
 		}
 	}
@@ -1062,7 +1063,7 @@ func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request, state string)
 			"message": "an approval is approved or turned down by the user in the app; an agent cannot close it, and the request stays pending until the user answers or it expires"})
 		return
 	}
-	if it, ok := s.todos.get(r.PathValue("id")); ok && it.Release != nil && it.Release.State == relTagging && s.ro.tagInFlight(it.ID) {
+	if it, ok := s.todos.get(r.PathValue("id")); ok && it.Release != nil && it.Release.State == rollout.RelTagging && s.ro.TagInFlight(it.ID) {
 		writeJSONStatus(w, http.StatusConflict, map[string]string{"code": "release_busy", "message": "the tag is being pushed: wait for it to finish"})
 		return
 	}
@@ -1079,7 +1080,7 @@ func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request, state string)
 	skipped := ""
 	if state == TodoDone {
 		if it, ok := s.todos.get(r.PathValue("id")); ok {
-			behind := s.ro.releaseBehind(r.Context(), asItem(it))
+			behind := s.ro.ReleaseBehind(r.Context(), asItem(it))
 			var offline []string
 			for _, h := range behind {
 				if h.Offline && !h.Hub {
@@ -1091,7 +1092,7 @@ func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request, state string)
 			case b.SkipOffline && len(offline) == len(behind):
 				skipped = strings.Join(offline, ", ")
 			default:
-				msg := "release " + it.Release.Version + " is not deployed everywhere yet: " + strings.Join(s.ro.pendingLines(behind), ", ") +
+				msg := "release " + it.Release.Version + " is not deployed everywhere yet: " + strings.Join(s.ro.PendingLines(behind), ", ") +
 					". Keep this item open until the hub and every host are upgraded (drop it instead to abandon the release)"
 				if len(offline) == len(behind) {
 					msg += ", or close it with the offline hosts left behind: comebye todo done --skip-offline (a rollout that skipped them still upgrades them when they are back)"
@@ -1111,7 +1112,7 @@ func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request, state string)
 		return
 	}
 	if skipped != "" {
-		if got := s.ro.noteSkippedOffline(asItem(it), skipped, s.by(r, "")); got.ID != "" {
+		if got := s.ro.NoteSkippedOffline(asItem(it), skipped, s.by(r, "")); got.ID != "" {
 			if t, ok := s.todos.get(got.ID); ok {
 				it = t
 			}

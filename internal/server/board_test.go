@@ -9,6 +9,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
 func getBoard(t *testing.T, s *Server, hdr map[string]string) BoardView {
@@ -80,8 +81,8 @@ func TestBoardLanesFromRecords(t *testing.T) {
 		}
 	}
 	s.todos.mu.Unlock()
-	rel, _, _ := s.todos.add(Todo{Question: "release v1.2.3", Kind: "release", CreatedBy: "agent", Release: &TodoRelease{Version: "v1.2.3", Commit: "abc1234", State: relTagged}})
-	dis, _, _ := s.todos.add(Todo{Question: "release v1.0.0", Kind: "release", CreatedBy: "agent", Release: &TodoRelease{Version: "v1.0.0", Commit: "abc1234", State: relTagged, Dismissed: true}})
+	rel, _, _ := s.todos.add(Todo{Question: "release v1.2.3", Kind: "release", CreatedBy: "agent", Release: &rollout.TodoRelease{Version: "v1.2.3", Commit: "abc1234", State: rollout.RelTagged}})
+	dis, _, _ := s.todos.add(Todo{Question: "release v1.0.0", Kind: "release", CreatedBy: "agent", Release: &rollout.TodoRelease{Version: "v1.0.0", Commit: "abc1234", State: rollout.RelTagged, Dismissed: true}})
 
 	v := getBoard(t, s, userHdr)
 	if len(v.Lanes) != 6 {

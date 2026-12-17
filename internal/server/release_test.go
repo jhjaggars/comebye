@@ -17,6 +17,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/release"
+	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -112,7 +113,7 @@ func relServer(t *testing.T) (*Server, *fakeTool, *fakeRunner) {
 	s, _, _ := todoServer(t)
 	tool := &fakeTool{check: okCheck(), build: release.Build{State: "success", URL: "https://run/1"}}
 	run := &fakeRunner{}
-	s.cfg.Release = ReleaseConfig{Tool: tool, Upgrade: true, Runner: run}
+	s.cfg.Release = rollout.ReleaseConfig{Tool: tool, Upgrade: true, Runner: run}
 	return s, tool, run
 }
 
@@ -234,7 +235,7 @@ func TestReleaseRefusesAgentsAndPeers(t *testing.T) {
 	if got := tool.tagged(); len(got) != 0 || run.count() != 0 {
 		t.Fatalf("a refused caller got something done: tags %v, upgrades %d", got, run.count())
 	}
-	if it, _ := s.todos.get(it.ID); it.Release.State != relPending {
+	if it, _ := s.todos.get(it.ID); it.Release.State != rollout.RelPending {
 		t.Fatalf("state = %s", it.Release.State)
 	}
 }
@@ -338,7 +339,7 @@ func TestReleasePreconditions(t *testing.T) {
 	if len(tool.tagged()) != 0 {
 		t.Fatalf("tagged despite a failed precondition: %v", tool.tagged())
 	}
-	if got, _ := s.todos.get(it.ID); got.Release.State != relPending {
+	if got, _ := s.todos.get(it.ID); got.Release.State != rollout.RelPending {
 		t.Fatalf("state = %s", got.Release.State)
 	}
 	// Refusals are in the ledger too.
@@ -367,7 +368,7 @@ func TestReleaseApproveTagsOnceAndWritesTheLedger(t *testing.T) {
 	if code != http.StatusAccepted {
 		t.Fatalf("approve = %d %s", code, body)
 	}
-	got := waitRel(t, s, it.ID, relTagged)
+	got := waitRel(t, s, it.ID, rollout.RelTagged)
 	if tags := tool.tagged(); len(tags) != 1 || tags[0] != "v0.5.9 "+relSHA+" real" {
 		t.Fatalf("tag calls = %v", tags)
 	}
@@ -403,7 +404,7 @@ func TestReleaseTagFailureIsRecordedAndRetryable(t *testing.T) {
 	if code, body := approve(s, it.ID, tok, "v0.5.9", relSHA); code != 202 {
 		t.Fatalf("approve = %d %s", code, body)
 	}
-	got := waitRel(t, s, it.ID, relFailed)
+	got := waitRel(t, s, it.ID, rollout.RelFailed)
 	if got.Release.Error == "" {
 		t.Fatal("no error recorded")
 	}
@@ -416,7 +417,7 @@ func TestReleaseTagFailureIsRecordedAndRetryable(t *testing.T) {
 	if code, body := approve(s, it.ID, tok, "v0.5.9", relSHA); code != 202 {
 		t.Fatalf("retry = %d %s", code, body)
 	}
-	waitRel(t, s, it.ID, relTagged)
+	waitRel(t, s, it.ID, rollout.RelTagged)
 }
 
 func TestReleaseDryRunTagsNothing(t *testing.T) {
@@ -436,7 +437,7 @@ func TestReleaseDryRunTagsNothing(t *testing.T) {
 		t.Fatalf("tags = %v", tags)
 	}
 	got, _ := s.todos.get(it.ID)
-	if got.Release.State != relPending || got.Release.DryRun == "" {
+	if got.Release.State != rollout.RelPending || got.Release.DryRun == "" {
 		t.Fatalf("item = %+v", got.Release)
 	}
 	if a := actions(s); a[1] != "release.dry_run" {
@@ -461,7 +462,7 @@ func TestReleaseOnlyOneTaggingAtATime(t *testing.T) {
 		t.Fatalf("drop while tagging = %d %s", w.Code, w.Body)
 	}
 	close(tool.gate)
-	waitRel(t, s, a.ID, relTagged)
+	waitRel(t, s, a.ID, rollout.RelTagged)
 }
 
 func TestReleaseItemIsRaisedOnlyByTheUserOrACoordinator(t *testing.T) {
@@ -486,7 +487,7 @@ func TestReleaseItemIsRaisedOnlyByTheUserOrACoordinator(t *testing.T) {
 		}
 	}
 	it := newRelease(t, s, "v0.5.9", relSHA)
-	if it.Release == nil || it.Release.State != relPending || it.Release.Commit != relSHA || !strings.Contains(it.Question, "v0.5.9") {
+	if it.Release == nil || it.Release.State != rollout.RelPending || it.Release.Commit != relSHA || !strings.Contains(it.Question, "v0.5.9") {
 		t.Fatalf("item = %+v", it)
 	}
 	// One open item per version.
@@ -502,7 +503,7 @@ func TestReleaseItemIsRaisedOnlyByTheUserOrACoordinator(t *testing.T) {
 		t.Fatal("an answer tagged")
 	}
 	got, _ := s.todos.get(it.ID)
-	if got.Release.State != relPending {
+	if got.Release.State != rollout.RelPending {
 		t.Fatalf("state = %s", got.Release.State)
 	}
 	// Tagged nodes' route to add a to-do is open; a release is not.
@@ -549,7 +550,7 @@ func tagIt(t *testing.T, s *Server, id string) string {
 	if code, body := approve(s, id, tok, "v0.5.9", relSHA); code != 202 {
 		t.Fatalf("approve = %d %s", code, body)
 	}
-	waitRel(t, s, id, relTagged)
+	waitRel(t, s, id, rollout.RelTagged)
 	return tok
 }
 
@@ -594,7 +595,7 @@ func TestUpgradeNeedsATaggedReleaseWithAGreenBuild(t *testing.T) {
 	if w := do(s, "POST", "/api/hosts/desk/release/upgrade", withCSRF(tok), body); w.Code != 409 || !strings.Contains(w.Body.String(), "upgrade_running") {
 		t.Fatalf("second = %d %s", w.Code, w.Body)
 	}
-	st := s.ro.upgradeStatus()
+	st := s.ro.UpgradeStatus()
 	if st.Record == nil || st.Record.State != upgrade.RecRunning || st.Record.By != "me@example.com" || st.Record.Version != "v0.5.9" {
 		t.Fatalf("status = %+v", st.Record)
 	}
@@ -652,7 +653,7 @@ func peerRelServer(t *testing.T) (*Server, *fakeRunner) {
 	t.Helper()
 	run := &fakeRunner{}
 	s := newServer(t, Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, HostName: "kube", StateDir: t.TempDir(), NoLedger: true, AgentToken: testToken,
-		Release: ReleaseConfig{Upgrade: true, Runner: run}}, nil, nil)
+		Release: rollout.ReleaseConfig{Upgrade: true, Runner: run}}, nil, nil)
 	return s, run
 }
 
@@ -702,10 +703,10 @@ func TestUpgradeLocalValidation(t *testing.T) {
 func TestStaleUpgradeRecordIsNotRunning(t *testing.T) {
 	s, _ := peerRelServer(t)
 	rec := upgrade.Record{ID: "a", Version: "v0.5.9", State: upgrade.RecRunning, Started: time.Now().Add(-time.Hour)}
-	if err := upgrade.WriteRecord(s.ro.upgradeRecordPath(), rec); err != nil {
+	if err := upgrade.WriteRecord(s.ro.UpgradeRecordPath(), rec); err != nil {
 		t.Fatal(err)
 	}
-	if st := s.ro.upgradeStatus(); st.Record.State != upgrade.RecFailed {
+	if st := s.ro.UpgradeStatus(); st.Record.State != upgrade.RecFailed {
 		t.Fatalf("stale record = %+v", st.Record)
 	}
 	// ...and does not block a new run.
@@ -731,7 +732,7 @@ func TestInterruptedTaggingIsRecoveredAtStart(t *testing.T) {
 	// As a restart in the middle of a push leaves it: tagging, with no goroutine.
 	if _, err := s.todos.mutate(it.ID, func(t *Todo) error {
 		r := *t.Release
-		r.State = relTagging
+		r.State = rollout.RelTagging
 		t.Release = &r
 		return nil
 	}); err != nil {
@@ -745,13 +746,13 @@ func TestInterruptedTaggingIsRecoveredAtStart(t *testing.T) {
 	it2 := newRelease(t, s, "v0.5.10", relSHA2)
 	s.todos.mutate(it2.ID, func(t *Todo) error {
 		r := *t.Release
-		r.State = relTagging
+		r.State = rollout.RelTagging
 		t.Release = &r
 		return nil
 	})
-	s.ro.recoverTagging()
+	s.ro.RecoverTagging()
 	got, _ := s.todos.get(it2.ID)
-	if got.Release.State != relFailed || !strings.Contains(got.Release.Error, "restart") {
+	if got.Release.State != rollout.RelFailed || !strings.Contains(got.Release.Error, "restart") {
 		t.Fatalf("recovered = %+v", got.Release)
 	}
 	if a := actions(s); a[len(a)-1] != "release.interrupted" {
@@ -761,7 +762,7 @@ func TestInterruptedTaggingIsRecoveredAtStart(t *testing.T) {
 	if code, body := approve(s, it2.ID, tok, "v0.5.10", relSHA2); code != 202 {
 		t.Fatalf("retry = %d %s", code, body)
 	}
-	waitRel(t, s, it2.ID, relTagged)
+	waitRel(t, s, it2.ID, rollout.RelTagged)
 	if tags := tool.tagged(); len(tags) != 1 {
 		t.Fatalf("tags = %v", tags)
 	}
@@ -841,7 +842,7 @@ func TestUpgradeAPeerThroughTheHub(t *testing.T) {
 	go fl.Run(ctx)
 	tool := &fakeTool{check: okCheck(), build: release.Build{State: "success"}}
 	s := newServer(t, Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, Fleet: fl, AgentToken: testToken, StateDir: t.TempDir(),
-		Release: ReleaseConfig{Tool: tool}}, nil, nil)
+		Release: rollout.ReleaseConfig{Tool: tool}}, nil, nil)
 	b, _ := json.Marshal(map[string]any{"name": "kube", "urls": []string{peer.URL}})
 	if w := do(s, "POST", "/api/peers", userHdr, string(b)); w.Code != 201 {
 		t.Fatalf("add peer = %d %s", w.Code, w.Body)
@@ -866,10 +867,10 @@ func TestUpgradeAPeerThroughTheHub(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		v := do(s, "GET", "/api/release/"+it.ID, userHdr, "")
 		var out struct {
-			Hosts []relHost `json:"hosts"`
+			Hosts []rollout.RelHost `json:"hosts"`
 		}
 		json.Unmarshal(v.Body.Bytes(), &out)
-		var kube *relHost
+		var kube *rollout.RelHost
 		for i := range out.Hosts {
 			if out.Hosts[i].Name == "kube" {
 				kube = &out.Hosts[i]
@@ -902,15 +903,15 @@ func TestInFlightFlagIsSetWhileTaggingAndClearedAfter(t *testing.T) {
 		t.Fatalf("approve = %d %s", code, body)
 	}
 	// By the time the item says tagging, the flag is set: a drop is refused, never let through.
-	if !s.ro.tagInFlight(it.ID) {
+	if !s.ro.TagInFlight(it.ID) {
 		t.Fatal("tagging with no flag")
 	}
 	if w := do(s, "POST", "/api/todos/"+it.ID+"/done", userHdr, `{}`); w.Code != 409 {
 		t.Fatalf("done while pushing = %d", w.Code)
 	}
 	close(tool.gate)
-	waitRel(t, s, it.ID, relTagged)
-	waitUntil(t, "flag cleared", func() bool { return !s.ro.tagInFlight(it.ID) })
+	waitRel(t, s, it.ID, rollout.RelTagged)
+	waitUntil(t, "flag cleared", func() bool { return !s.ro.TagInFlight(it.ID) })
 	// A failed push clears it too.
 	b := newRelease(t, s, "v0.5.10", relSHA2)
 	tool.gate = nil
@@ -920,8 +921,8 @@ func TestInFlightFlagIsSetWhileTaggingAndClearedAfter(t *testing.T) {
 	if code, body := approve(s, b.ID, tok, "v0.5.10", relSHA2); code != 202 {
 		t.Fatalf("approve b = %d %s", code, body)
 	}
-	waitRel(t, s, b.ID, relFailed)
-	waitUntil(t, "flag cleared after failure", func() bool { return !s.ro.tagInFlight(b.ID) })
+	waitRel(t, s, b.ID, rollout.RelFailed)
+	waitUntil(t, "flag cleared after failure", func() bool { return !s.ro.TagInFlight(b.ID) })
 }
 
 func TestReleaseCannotBeClosedBeforeEveryHostRunsIt(t *testing.T) {
@@ -933,8 +934,8 @@ func TestReleaseCannotBeClosedBeforeEveryHostRunsIt(t *testing.T) {
 	if code, body := approve(s, it.ID, tok, "v0.5.9", relSHA); code != 202 {
 		t.Fatalf("approve = %d %s", code, body)
 	}
-	waitRel(t, s, it.ID, relTagged)
-	waitUntil(t, "flag cleared", func() bool { return !s.ro.tagInFlight(it.ID) })
+	waitRel(t, s, it.ID, rollout.RelTagged)
+	waitUntil(t, "flag cleared", func() bool { return !s.ro.TagInFlight(it.ID) })
 	w := do(s, "POST", "/api/todos/"+it.ID+"/done", userHdr, `{}`)
 	if w.Code != 409 || !strings.Contains(w.Body.String(), "release_pending") || !strings.Contains(w.Body.String(), "v0.5.8") {
 		t.Fatalf("done on an old hub = %d %s", w.Code, w.Body)
@@ -954,8 +955,8 @@ func TestReleaseCanBeDroppedWhilePending(t *testing.T) {
 	it := newRelease(t, s, "v0.5.9", relSHA)
 	tok := token(t, s, it.ID)
 	approve(s, it.ID, tok, "v0.5.9", relSHA)
-	waitRel(t, s, it.ID, relTagged)
-	waitUntil(t, "flag cleared", func() bool { return !s.ro.tagInFlight(it.ID) })
+	waitRel(t, s, it.ID, rollout.RelTagged)
+	waitUntil(t, "flag cleared", func() bool { return !s.ro.TagInFlight(it.ID) })
 	if w := do(s, "POST", "/api/todos/"+it.ID+"/drop", userHdr, `{}`); w.Code != 200 {
 		t.Fatalf("drop = %d %s", w.Code, w.Body)
 	}

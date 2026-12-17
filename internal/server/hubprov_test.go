@@ -9,6 +9,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/provision"
+	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/state"
 )
 
@@ -179,7 +180,7 @@ func TestWakeThroughTheInClusterPeerWithLabAbsent(t *testing.T) {
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("start = %d %s", rec.Code, rec.Body)
 	}
-	waitWake(t, s, "kv1", wakeUp)
+	waitWake(t, s, "kv1", rollout.WakeUp)
 	if kvW.runs("start kv1") != 1 {
 		t.Errorf("argv: %v", kvW.argv())
 	}
@@ -191,17 +192,17 @@ func TestWakeThroughTheInClusterPeerWithLabAbsent(t *testing.T) {
 // -release-upgrade it is an ordinary host again.
 func TestHerdrlessPeerReportsItIsUpgradedWithTheHub(t *testing.T) {
 	s := herdrlessProvServer(t, newFakeWorker(t))
-	var st upgradeStatus
+	var st rollout.UpgradeStatus
 	if code := getJSON(t, s, "/api/release/upgrade", hubCall, &st); code != 200 || !st.WithHub || st.Enabled {
 		t.Fatalf("status = %d %+v", code, st)
 	}
 	s.cfg.Release.Upgrade = true
-	if st = s.ro.upgradeStatus(); st.WithHub || !st.Enabled {
+	if st = s.ro.UpgradeStatus(); st.WithHub || !st.Enabled {
 		t.Fatalf("with -release-upgrade: %+v", st)
 	}
 	// An ordinary peer (it keeps no ledger, but has herdr) is not.
 	s.cfg.Release.Upgrade, s.cfg.HubOnly = false, false
-	if st = s.ro.upgradeStatus(); st.WithHub {
+	if st = s.ro.UpgradeStatus(); st.WithHub {
 		t.Fatalf("ordinary peer: %+v", st)
 	}
 }

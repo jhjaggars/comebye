@@ -15,6 +15,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/signin"
 )
 
@@ -122,7 +123,7 @@ type hostSettings struct {
 	PushHook *bool `json:"push_hook,omitempty"`
 	// Rollout is the rollout's canary and its soak (rollout_canary.go): nil
 	// is the defaults (the release host, 10 minutes).
-	Rollout *rolloutSettings `json:"rollout,omitempty"`
+	Rollout *rollout.RolloutSettings `json:"rollout,omitempty"`
 	// ReportCheck is the hub refusing a worker's report that is not in the
 	// handoff's format when the request asks it to check (report_check.go):
 	// "" is on, "off" records every report as it comes.
@@ -193,7 +194,7 @@ func normalizeSettings(h hostSettings) hostSettings {
 	}
 	h.SweepLoop = normalizeSweepLoop(h.SweepLoop)
 	h.PushlessFetch = normalizePushless(h.PushlessFetch)
-	h.Rollout = normalizeRolloutSettings(h.Rollout)
+	h.Rollout = rollout.NormalizeRolloutSettings(h.Rollout)
 	h.ReportCheck = normalizeReportCheck(h.ReportCheck)
 	if h.SessionDecider = strings.ToLower(strings.TrimSpace(h.SessionDecider)); h.SessionDecider == DeciderShadow {
 		h.SessionDecider = "" // the default
@@ -256,7 +257,7 @@ func copySettings(h hostSettings) hostSettings {
 		v := *h.PushHook
 		h.PushHook = &v
 	}
-	h.Rollout = copyRolloutSettings(h.Rollout)
+	h.Rollout = rollout.CopyRolloutSettings(h.Rollout)
 	h.AllowedKinds = slices.Clone(h.AllowedKinds)
 	if h.Kinds != nil {
 		m := make(map[string]kindSettings, len(h.Kinds))
@@ -498,8 +499,8 @@ type settingsView struct {
 	} `json:"auto_rollout"`
 	// Rollout is the canary and the soak in force, and where the canary
 	// comes from; only the hub runs a rollout.
-	Rollout        rolloutSettingsView `json:"rollout"`
-	InstalledKinds []string            `json:"installed_kinds"`
+	Rollout        rollout.RolloutSettingsView `json:"rollout"`
+	InstalledKinds []string                    `json:"installed_kinds"`
 	// AgentAuth is each installed agent's sign-in state and method (no account),
 	// probed on this host and kept for a minute.
 	AgentAuth map[string]signin.AuthInfo `json:"agent_auth"`
@@ -528,8 +529,8 @@ func (s *Server) settingsView() settingsView {
 		v.Effective.MaxWorkersPerRepoSource = "setting"
 	}
 	v.SweepLoop = s.sweepLoopView()
-	v.AutoRollout.Enabled, v.AutoRollout.Hub = s.ro.autoRolloutOn(), s.ro.rollout != nil
-	v.Rollout = s.ro.rolloutSettingsView()
+	v.AutoRollout.Enabled, v.AutoRollout.Hub = s.ro.AutoRolloutOn(), s.ro.Rollout != nil
+	v.Rollout = s.ro.RolloutSettingsView()
 	if v.Effective.AllowedKinds == nil {
 		v.Effective.AllowedKinds = []string{}
 	}
@@ -598,7 +599,7 @@ type settingsBody struct {
 	// PushHook: absent keeps what is set; true or false sets it.
 	PushHook *bool `json:"push_hook"`
 	// Rollout: absent keeps what is set; {} puts the defaults back.
-	Rollout *rolloutSettings `json:"rollout"`
+	Rollout *rollout.RolloutSettings `json:"rollout"`
 	// ReportCheck: absent keeps what is set; "on" or "off" sets it.
 	ReportCheck *string `json:"report_check"`
 	// SessionDecider: absent keeps what is set; "shadow" or "old".
@@ -647,7 +648,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	roll := s.settings.get().Rollout
 	if b.Rollout != nil {
-		if msg := checkRolloutSettings(b.Rollout); msg != "" {
+		if msg := rollout.CheckRolloutSettings(b.Rollout); msg != "" {
 			badSettings(w, msg)
 			return
 		}

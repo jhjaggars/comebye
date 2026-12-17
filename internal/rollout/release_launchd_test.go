@@ -1,4 +1,4 @@
-package server
+package rollout
 
 import (
 	"context"
@@ -12,8 +12,8 @@ import (
 )
 
 func TestUpgradeJobPlistIsWellFormed(t *testing.T) {
-	args := upgradeArgs("/Users/me/.local/bin/comebye", "/state/release/upgrade.json", "v1.2.3", false, false)
-	body := upgradeJobPlist("com.jhjaggars.comebye-upgrade.ab12", "gui/501/com.jhjaggars.comebye-upgrade.ab12",
+	args := UpgradeArgs("/Users/me/.local/bin/comebye", "/state/release/upgrade.json", "v1.2.3", false, false)
+	body := UpgradeJobPlist("com.jhjaggars.comebye-upgrade.ab12", "gui/501/com.jhjaggars.comebye-upgrade.ab12",
 		"/state/x.plist", "/state/x.log", "http://127.0.0.1:8741", "/Users/me/a&b/comebye", args, "")
 	// Parses as XML; the & is escaped.
 	dec := xml.NewDecoder(strings.NewReader(string(body)))
@@ -36,11 +36,11 @@ func TestUpgradeJobPlistIsWellFormed(t *testing.T) {
 }
 
 func TestUpgradeArgs(t *testing.T) {
-	got := strings.Join(upgradeArgs("/b", "/r.json", "v1.0.0", false, true), " ")
+	got := strings.Join(UpgradeArgs("/b", "/r.json", "v1.0.0", false, true), " ")
 	if got != "upgrade --bin /b --record /r.json --version v1.0.0 --dry-run" {
 		t.Errorf("args = %q", got)
 	}
-	got = strings.Join(upgradeArgs("/b", "/r.json", "v1.0.0", true, false), " ")
+	got = strings.Join(UpgradeArgs("/b", "/r.json", "v1.0.0", true, false), " ")
 	if got != "upgrade --bin /b --record /r.json --rollback" {
 		t.Errorf("rollback args = %q", got)
 	}

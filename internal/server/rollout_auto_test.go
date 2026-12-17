@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jhjaggars/comebye/internal/release"
+	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -34,38 +35,38 @@ func autoMark(t *testing.T, s *Server, id string) string {
 func TestAutoRolloutStartsOnceForAnApprovedGreenRelease(t *testing.T) {
 	s, f, _, it, _ := rolloutRouteRig(t, "a", "b")
 	ctx := context.Background()
-	got := s.ro.autoRolloutTick(ctx)
+	got := s.ro.AutoRolloutTick(ctx)
 	if !strings.HasPrefix(got, "started r") {
 		t.Fatalf("tick = %q", got)
 	}
-	j, ok := s.ro.rollout.Get()
-	if !ok || !j.Auto || j.Todo != it.ID || j.Version != "v0.5.9" || j.State != roRunning || len(j.Plan) != 2 || j.By != autoRolloutBy {
+	j, ok := s.ro.Rollout.Get()
+	if !ok || !j.Auto || j.Todo != it.ID || j.Version != "v0.5.9" || j.State != rollout.RoRunning || len(j.Plan) != 2 || j.By != rollout.AutoRolloutBy {
 		t.Fatalf("job = %+v", j)
 	}
 	if m := autoMark(t, s, it.ID); m != j.ID {
 		t.Fatalf("mark = %q, want %s", m, j.ID)
 	}
 	// The same rollout Roll out to all runs: the engine upgrades the peers.
-	s.ro.rollout.tick(ctx)
+	s.ro.Rollout.Tick(ctx)
 	if len(f.starts) != 1 || f.starts[0] != "a" {
 		t.Fatalf("starts = %v", f.starts)
 	}
 	// Never twice: not while it runs, nor once it is done.
 	for range 3 {
-		if got := s.ro.autoRolloutTick(ctx); got != "none" {
+		if got := s.ro.AutoRolloutTick(ctx); got != "none" {
 			t.Fatalf("second tick = %q", got)
 		}
 	}
 	f.finish("a", upgrade.RecOK, "v0.5.9")
-	s.ro.rollout.tick(ctx)
-	s.ro.rollout.tick(ctx)
+	s.ro.Rollout.Tick(ctx)
+	s.ro.Rollout.Tick(ctx)
 	f.finish("b", upgrade.RecOK, "v0.5.9")
-	s.ro.rollout.tick(ctx)
-	s.ro.rollout.tick(ctx)
-	if j, _ := s.ro.rollout.Get(); j.State != roDone {
+	s.ro.Rollout.Tick(ctx)
+	s.ro.Rollout.Tick(ctx)
+	if j, _ := s.ro.Rollout.Get(); j.State != rollout.RoDone {
 		t.Fatalf("job = %s %s", j.State, j.Note)
 	}
-	if got := s.ro.autoRolloutTick(ctx); got != "none" || autoStarts(s) != 1 {
+	if got := s.ro.AutoRolloutTick(ctx); got != "none" || autoStarts(s) != 1 {
 		t.Fatalf("after done = %q, starts=%d", got, autoStarts(s))
 	}
 	var auto int
@@ -86,13 +87,13 @@ func TestAutoRolloutWaitsForAGreenBuild(t *testing.T) {
 		tool.mu.Lock()
 		tool.build = release.Build{State: state}
 		tool.mu.Unlock()
-		s.ro.rel.cmu.Lock()
-		delete(s.ro.rel.checks, "build:"+it.ID) // the cached answer is not the point here
-		s.ro.rel.cmu.Unlock()
-		if got := s.ro.autoRolloutTick(ctx); got != "build "+state {
+		s.ro.Rel.Cmu.Lock()
+		delete(s.ro.Rel.Checks, "build:"+it.ID) // the cached answer is not the point here
+		s.ro.Rel.Cmu.Unlock()
+		if got := s.ro.AutoRolloutTick(ctx); got != "build "+state {
 			t.Fatalf("%s: tick = %q", state, got)
 		}
-		if _, ok := s.ro.rollout.Get(); ok {
+		if _, ok := s.ro.Rollout.Get(); ok {
 			t.Fatalf("%s: a job was started", state)
 		}
 		if m := autoMark(t, s, it.ID); m != "" {
@@ -106,29 +107,29 @@ func TestAutoRolloutWaitsForAGreenBuild(t *testing.T) {
 
 func TestAutoRolloutSettingOff(t *testing.T) {
 	s, _, _, it, _ := rolloutRouteRig(t, "a", "b")
-	if !s.ro.autoRolloutOn() {
+	if !s.ro.AutoRolloutOn() {
 		t.Fatal("the automatic rollout is not on by default")
 	}
 	w := do(s, "PUT", "/api/settings", userHdr, `{"auto_rollout":false}`)
 	if w.Code != 200 {
 		t.Fatalf("put = %d %s", w.Code, w.Body)
 	}
-	if got := s.ro.autoRolloutTick(context.Background()); got != "off" {
+	if got := s.ro.AutoRolloutTick(context.Background()); got != "off" {
 		t.Fatalf("tick = %q", got)
 	}
-	if _, ok := s.ro.rollout.Get(); ok || autoMark(t, s, it.ID) != "" {
+	if _, ok := s.ro.Rollout.Get(); ok || autoMark(t, s, it.ID) != "" {
 		t.Fatal("a rollout started with the setting off")
 	}
 	// The view says so; a PUT without the field keeps it.
-	if w := do(s, "PUT", "/api/settings", userHdr, `{}`); w.Code != 200 || s.ro.autoRolloutOn() {
-		t.Fatalf("put {} = %d on=%v", w.Code, s.ro.autoRolloutOn())
+	if w := do(s, "PUT", "/api/settings", userHdr, `{}`); w.Code != 200 || s.ro.AutoRolloutOn() {
+		t.Fatalf("put {} = %d on=%v", w.Code, s.ro.AutoRolloutOn())
 	}
 	if v := do(s, "GET", "/api/settings", userHdr, ""); !strings.Contains(v.Body.String(), `"auto_rollout":{"enabled":false,"hub":true}`) {
 		t.Fatalf("view = %s", v.Body)
 	}
 	// Back on: the release that waited is rolled out.
 	do(s, "PUT", "/api/settings", userHdr, `{"auto_rollout":true}`)
-	if got := s.ro.autoRolloutTick(context.Background()); !strings.HasPrefix(got, "started ") {
+	if got := s.ro.AutoRolloutTick(context.Background()); !strings.HasPrefix(got, "started ") {
 		t.Fatalf("on again = %q", got)
 	}
 }
@@ -136,34 +137,34 @@ func TestAutoRolloutSettingOff(t *testing.T) {
 func TestAutoRolloutSurvivesARestart(t *testing.T) {
 	s, f, _, it, _ := rolloutRouteRig(t, "a", "b")
 	ctx := context.Background()
-	path := s.ro.rollout.path
+	path := s.ro.Rollout.Path
 	restart := func() {
-		e := newRolloutEngine(path, f, s.auditBy)
-		e.now = f.clock
-		e.onState = s.ro.noteRollout
-		s.ro.rollout = e
+		e := rollout.NewRolloutEngine(path, f, s.auditBy)
+		e.Now = f.clock
+		e.OnState = s.ro.NoteRollout
+		s.ro.Rollout = e
 	}
 	// The hub restarts between the tag and the start: the item is still
 	// there, unmarked, and the next look starts it.
 	restart()
-	if got := s.ro.autoRolloutTick(ctx); !strings.HasPrefix(got, "started ") {
+	if got := s.ro.AutoRolloutTick(ctx); !strings.HasPrefix(got, "started ") {
 		t.Fatalf("after restart = %q", got)
 	}
-	j, _ := s.ro.rollout.Get()
+	j, _ := s.ro.Rollout.Get()
 	// The hub restarts between the start and the mark: the job on file names
 	// the item, so it is marked, not started again.
-	s.ro.markAuto(it.ID, "")
+	s.ro.MarkAuto(it.ID, "")
 	restart()
-	if got := s.ro.autoRolloutTick(ctx); got != "marked "+j.ID {
+	if got := s.ro.AutoRolloutTick(ctx); got != "marked "+j.ID {
 		t.Fatalf("after a lost mark = %q", got)
 	}
 	// While it is live a second start is refused; once it has ended (and
 	// the mark is lost too) StartAuto itself refuses the same item.
-	if _, err := s.ro.rollout.StartAuto(it.ID, "v0.5.9", relSHA, autoRolloutBy, []RolloutStep{{Host: "a", Wave: wavePeers, Phase: roPending}}); !errors.Is(err, errRolloutActive) {
+	if _, err := s.ro.Rollout.StartAuto(it.ID, "v0.5.9", relSHA, rollout.AutoRolloutBy, []rollout.RolloutStep{{Host: "a", Wave: rollout.WavePeers, Phase: rollout.RoPending}}); !errors.Is(err, rollout.ErrRolloutActive) {
 		t.Fatalf("second start = %v", err)
 	}
-	_, _ = s.ro.rollout.Cancel("me")
-	if _, err := s.ro.rollout.StartAuto(it.ID, "v0.5.9", relSHA, autoRolloutBy, []RolloutStep{{Host: "a", Wave: wavePeers, Phase: roPending}}); !errors.Is(err, errRolloutSame) {
+	_, _ = s.ro.Rollout.Cancel("me")
+	if _, err := s.ro.Rollout.StartAuto(it.ID, "v0.5.9", relSHA, rollout.AutoRolloutBy, []rollout.RolloutStep{{Host: "a", Wave: rollout.WavePeers, Phase: rollout.RoPending}}); !errors.Is(err, rollout.ErrRolloutSame) {
 		t.Fatalf("start after the job ended = %v", err)
 	}
 	if n := autoStarts(s); n != 1 {
@@ -175,28 +176,28 @@ func TestAutoRolloutDoesNotWakeAStoppedWorker(t *testing.T) {
 	s, f, _, _, _ := rolloutRouteRig(t, "a", "b")
 	ctx := context.Background()
 	f.stopped("b")
-	f.set("b", func(h *relHost) { h.Stopped = true })
-	if got := s.ro.autoRolloutTick(ctx); !strings.HasPrefix(got, "started ") {
+	f.set("b", func(h *rollout.RelHost) { h.Stopped = true })
+	if got := s.ro.AutoRolloutTick(ctx); !strings.HasPrefix(got, "started ") {
 		t.Fatalf("tick = %q", got)
 	}
-	j, _ := s.ro.rollout.Get()
-	if j.Plan[1].Host != "b" || j.Plan[1].Phase != roSkipped || !j.Plan[1].CatchUp || !strings.Contains(j.Plan[1].Detail, "next starts") {
+	j, _ := s.ro.Rollout.Get()
+	if j.Plan[1].Host != "b" || j.Plan[1].Phase != rollout.RoSkipped || !j.Plan[1].CatchUp || !strings.Contains(j.Plan[1].Detail, "next starts") {
 		t.Fatalf("b = %+v", j.Plan[1])
 	}
 	// And the engine does not ask for a wake for an automatic job's host
 	// that went down without the book knowing it as stopped.
-	f.set("b", func(h *relHost) { h.Stopped = false })
+	f.set("b", func(h *rollout.RelHost) { h.Stopped = false })
 	for range 3 {
-		s.ro.rollout.tick(ctx)
+		s.ro.Rollout.Tick(ctx)
 	}
 	f.finish("a", upgrade.RecOK, "v0.5.9")
 	for range 3 {
-		s.ro.rollout.tick(ctx)
+		s.ro.Rollout.Tick(ctx)
 	}
 	if len(f.wakeAsks) != 0 {
 		t.Fatalf("woke %v", f.wakeAsks)
 	}
-	if j, _ := s.ro.rollout.Get(); j.State != roDone {
+	if j, _ := s.ro.Rollout.Get(); j.State != rollout.RoDone {
 		t.Fatalf("job = %s", j.State)
 	}
 }
@@ -205,23 +206,23 @@ func TestAutoRolloutLeavesAnOldReleaseAlone(t *testing.T) {
 	s, _, _, it, _ := rolloutRouteRig(t, "a")
 	_, _ = s.todos.mutate(it.ID, func(t *Todo) error {
 		rel := *t.Release
-		old := rel.TaggedAt.Add(-autoRolloutWindow - 1)
+		old := rel.TaggedAt.Add(-rollout.AutoRolloutWindow - 1)
 		rel.TaggedAt = &old
 		t.Release = &rel
 		return nil
 	})
-	if got := s.ro.autoRolloutTick(context.Background()); got != "none" {
+	if got := s.ro.AutoRolloutTick(context.Background()); got != "none" {
 		t.Fatalf("tick = %q", got)
 	}
 }
 
 func TestAutoRolloutWithNothingBehindMarksTheItem(t *testing.T) {
 	s, f, _, it, _ := rolloutRouteRig(t, "a")
-	f.set("a", func(h *relHost) { h.Version = "v0.5.9" })
-	if got := s.ro.autoRolloutTick(context.Background()); got != "nothing to do" || !strings.HasPrefix(autoMark(t, s, it.ID), "none:") {
+	f.set("a", func(h *rollout.RelHost) { h.Version = "v0.5.9" })
+	if got := s.ro.AutoRolloutTick(context.Background()); got != "nothing to do" || !strings.HasPrefix(autoMark(t, s, it.ID), "none:") {
 		t.Fatalf("tick = %q mark=%q", got, autoMark(t, s, it.ID))
 	}
-	if _, ok := s.ro.rollout.Get(); ok {
+	if _, ok := s.ro.Rollout.Get(); ok {
 		t.Fatal("a job was saved")
 	}
 }
@@ -233,16 +234,16 @@ func TestAutoRolloutEngineDoesNotWake(t *testing.T) {
 	r := newRolloutRig(t, "a", "b")
 	r.canary = ""
 	r.f.stopped("b")
-	plan, err := planRollout(r.f.Hosts(context.Background(), "v0.6.4"), []string{"b", "a"}, "")
+	plan, err := rollout.PlanRollout(r.f.Hosts(context.Background(), "v0.6.4"), []string{"b", "a"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.e.StartAuto("t1", "v0.6.4", "", autoRolloutBy, plan); err != nil {
+	if _, err := r.e.StartAuto("t1", "v0.6.4", "", rollout.AutoRolloutBy, plan); err != nil {
 		t.Fatal(err)
 	}
 	r.tick()
 	r.want("running b=pending a=pending")
-	r.f.advance(r.e.offlineGrace)
+	r.f.advance(r.e.OfflineGrace)
 	r.tick()
 	r.want("running b=skipped a=upgrading")
 	if len(r.f.wakeAsks) != 0 {
@@ -258,11 +259,11 @@ func TestAutoRolloutEngineDoesNotWake(t *testing.T) {
 func TestAutoRolloutDefaultUnderTestMode(t *testing.T) {
 	s, _, _, _, _ := rolloutRouteRig(t, "a")
 	s.cfg.TestMode = true
-	if s.ro.autoRolloutOn() || s.ro.autoRolloutTick(context.Background()) != "off" {
+	if s.ro.AutoRolloutOn() || s.ro.AutoRolloutTick(context.Background()) != "off" {
 		t.Fatal("on under -test-mode with nothing set")
 	}
 	do(s, "PUT", "/api/settings", userHdr, `{"auto_rollout":true}`)
-	if !s.ro.autoRolloutOn() {
+	if !s.ro.AutoRolloutOn() {
 		t.Fatal("set on, yet off")
 	}
 }

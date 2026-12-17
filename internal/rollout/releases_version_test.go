@@ -1,4 +1,4 @@
-package server
+package rollout
 
 import "testing"
 
@@ -6,7 +6,7 @@ import "testing"
 // a build after the tag included; an older, unknown or unparsable version
 // holds the release open.
 func TestMarkRolloutOrdersVersions(t *testing.T) {
-	hosts := []relHost{
+	hosts := []RelHost{
 		{Name: "same", Status: "ok", Version: "v0.5.9"},
 		{Name: "after", Status: "ok", Version: "v0.5.9-3-gabc1234"},
 		{Name: "newer", Status: "ok", Version: "v0.10.0"},
@@ -14,7 +14,7 @@ func TestMarkRolloutOrdersVersions(t *testing.T) {
 		{Name: "dev", Status: "ok", Version: "dev"},
 		{Name: "unknown", Status: "ok"},
 	}
-	markRollout(hosts, "v0.5.9")
+	MarkRollout(hosts, "v0.5.9")
 	want := map[string]bool{"same": true, "after": true, "newer": true}
 	for _, h := range hosts {
 		if h.Current != want[h.Name] {

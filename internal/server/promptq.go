@@ -17,6 +17,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
 // The prompt queue (`comebye prompt --queue`, docs/proposals/prompt-queue.md):
@@ -820,7 +821,7 @@ func (s *Server) handleQueueAdd(w http.ResponseWriter, r *http.Request) {
 	// delivered once it is up (wakeuse.go); an agent that is not the
 	// coordinator is refused, and nothing is queued.
 	wv := s.wakeEnsure(r.Context(), r, target.Host, "a queued prompt")
-	if wv.Kind == wakeRefused {
+	if wv.Kind == rollout.WakeRefused {
 		s.wakeAnswerFor(w, target.Host, wv)
 		return
 	}
@@ -838,7 +839,7 @@ func (s *Server) handleQueueAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	s.deliverQueue(agents)
 	ans := map[string]any{"queued": out, "duplicate": dup}
-	if wv.Kind == wakeStarting {
+	if wv.Kind == rollout.WakeStarting {
 		wk, _ := s.wake.get(target.Host)
 		ans["waking"], ans["note"] = wk, target.Host+" is stopped: starting it. Your prompt is delivered once it is up."
 	}

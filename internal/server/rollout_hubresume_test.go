@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -25,11 +26,11 @@ func TestRolloutHubStepPassesAfterTheRestartWithAPeerAway(t *testing.T) {
 
 	// b, upgraded and proven, powers off when idle; the deploy finishes and
 	// the new pod is up on the version. This process ends with the old pod.
-	r.f.set("b", func(h *relHost) { h.Status = "down" })
-	r.f.endDeploy(depOK, "", "v0.6.4")
+	r.f.set("b", func(h *rollout.RelHost) { h.Status = "down" })
+	r.f.endDeploy(rollout.DepOK, "", "v0.6.4")
 
 	r.e = r.engine()
-	r.e.resumeAfterRestart()
+	r.e.ResumeAfterRestart()
 	r.tick()
 	r.want("done a=ok b=ok hub=ok")
 	j, _ := r.e.Get()
@@ -51,9 +52,9 @@ func TestRolloutHubStepPassesAtOnceAfterTheRestart(t *testing.T) {
 	r := newHubRig(t, "a", "b")
 	r.startWithHub("a", "b")
 	r.peersDone("a", "b")
-	r.f.endDeploy(depOK, "", "v0.6.4")
+	r.f.endDeploy(rollout.DepOK, "", "v0.6.4")
 	r.e = r.engine()
-	r.e.resumeAfterRestart()
+	r.e.ResumeAfterRestart()
 	r.tick()
 	r.want("done a=ok b=ok hub=ok")
 }
@@ -64,13 +65,13 @@ func TestRolloutHubStepStopsOnAPeerThatWentBack(t *testing.T) {
 	r := newHubRig(t, "a", "b")
 	r.startWithHub("a", "b")
 	r.peersDone("a", "b")
-	r.f.set("b", func(h *relHost) { h.Version = "v0.6.3" })
-	r.f.endDeploy(depOK, "", "v0.6.4")
+	r.f.set("b", func(h *rollout.RelHost) { h.Version = "v0.6.3" })
+	r.f.endDeploy(rollout.DepOK, "", "v0.6.4")
 	r.e = r.engine()
-	r.e.resumeAfterRestart()
+	r.e.ResumeAfterRestart()
 	r.tick()
 	r.want("running a=ok b=ok hub=verifying")
-	r.f.advance(rolloutBackWait)
+	r.f.advance(rollout.RolloutBackWait)
 	r.tick()
 	r.want("stopped a=ok b=ok hub=failed")
 	j, _ := r.e.Get()
@@ -87,41 +88,41 @@ func TestAutoRolloutSupersedesAStoppedOlderRollout(t *testing.T) {
 
 	// The older release: its item, its rollout stopped at a host, its alarm.
 	for _, n := range []string{"a", "b"} {
-		f.set(n, func(h *relHost) { h.Version = "v0.5.7" })
+		f.set(n, func(h *rollout.RelHost) { h.Version = "v0.5.7" })
 	}
 	old := newRelease(t, s, "v0.5.8", relSHA)
 	if _, err := s.todos.mutate(old.ID, func(t *Todo) error {
 		rel := *t.Release
-		rel.State = relTagged
+		rel.State = rollout.RelTagged
 		t.Release = &rel
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := planRollout(f.Hosts(ctx, "v0.5.8"), []string{"a"}, "")
+	plan, err := rollout.PlanRollout(f.Hosts(ctx, "v0.5.8"), []string{"a"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	oj, err := s.ro.rollout.Start(old.ID, "v0.5.8", relSHA, "jesse", plan)
+	oj, err := s.ro.Rollout.Start(old.ID, "v0.5.8", relSHA, "jesse", plan)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.ro.rollout.tick(ctx)
+	s.ro.Rollout.Tick(ctx)
 	f.finish("a", upgrade.RecFailed, "")
-	s.ro.rollout.tick(ctx)
-	if j, _ := s.ro.rollout.Get(); j.State != roStopped {
+	s.ro.Rollout.Tick(ctx)
+	if j, _ := s.ro.Rollout.Get(); j.State != rollout.RoStopped {
 		t.Fatalf("old job = %s", j.State)
 	}
 	oldItem := itemOf(t, s, old.ID)
-	s.ro.rolloutFailed(asItem(oldItem), "a", "runx", "The upgrade", "", "smoke", "")
+	s.ro.RolloutFailed(asItem(oldItem), "a", "runx", "The upgrade", "", "smoke", "")
 
 	// The newer release is due: the stopped one is superseded, and it starts.
-	got := s.ro.autoRolloutTick(ctx)
+	got := s.ro.AutoRolloutTick(ctx)
 	if !strings.HasPrefix(got, "started r") {
 		t.Fatalf("tick = %q", got)
 	}
-	j, _ := s.ro.rollout.Get()
-	if j.Todo != it.ID || j.Version != "v0.5.9" || j.State != roRunning {
+	j, _ := s.ro.Rollout.Get()
+	if j.Todo != it.ID || j.Version != "v0.5.9" || j.State != rollout.RoRunning {
 		t.Fatalf("job = %+v", j)
 	}
 	o := itemOf(t, s, old.ID)
@@ -129,7 +130,7 @@ func TestAutoRolloutSupersedesAStoppedOlderRollout(t *testing.T) {
 		t.Fatalf("old item %s note %q", o.State, o.Release.RolloutNote)
 	}
 	for _, a := range s.todos.list("") {
-		if a.Source == SourceRollout && strings.HasPrefix(a.AutoKey, SourceRollout+":"+old.ID+":") {
+		if a.Source == rollout.SourceRollout && strings.HasPrefix(a.AutoKey, rollout.SourceRollout+":"+old.ID+":") {
 			t.Fatalf("the old release's alarm is still open: %+v", a)
 		}
 	}
@@ -146,7 +147,7 @@ func TestAutoRolloutSupersedesAStoppedOlderRollout(t *testing.T) {
 
 	// A paused job, or a stopped one for the same version or newer, is
 	// left alone.
-	e := s.ro.rollout
+	e := s.ro.Rollout
 	if _, err := e.Supersede(j.ID, "v0.5.10", "comebye"); err == nil {
 		t.Fatal("a running job was superseded")
 	}

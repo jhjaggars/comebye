@@ -13,6 +13,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/release"
+	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
 // ---- the peer's side ----
@@ -27,7 +28,7 @@ func peerTagServer(t *testing.T) (*Server, *fakeTool) {
 	ck.CIURL = ghRun + "100"
 	tool := &fakeTool{check: ck, build: release.Build{State: "success", URL: ghRun + "1"}, runURL: ghRun + "1"}
 	s := newServer(t, Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, HostName: "kube", StateDir: t.TempDir(), NoLedger: true, AgentToken: testToken,
-		Release: ReleaseConfig{Tool: tool}}, nil, nil)
+		Release: rollout.ReleaseConfig{Tool: tool}}, nil, nil)
 	return s, tool
 }
 
@@ -115,7 +116,7 @@ func TestPeerReleaseOpsRunTheToolForAHubCall(t *testing.T) {
 	s, tool := peerTagServer(t)
 
 	w := do(s, "POST", "/api/release/check", hubCall, peerRelCalls[0].body)
-	var ck peerCheckResp
+	var ck rollout.PeerCheckResp
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &ck) != nil || !ck.Check.OK || ck.Check.Commit != relSHA {
 		t.Fatalf("check = %d %s", w.Code, w.Body)
 	}
@@ -125,7 +126,7 @@ func TestPeerReleaseOpsRunTheToolForAHubCall(t *testing.T) {
 		t.Fatalf("build = %d %s", w.Code, w.Body)
 	}
 	w = do(s, "POST", "/api/release/tag", hubCall, `{"version":"v0.5.9","commit":"`+relSHA+`","todo":"t1","by":"me@example.com"}`)
-	var tg peerTagResp
+	var tg rollout.PeerTagResp
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &tg) != nil || !tg.Result.Pushed || tg.DryRun {
 		t.Fatalf("tag = %d %s", w.Code, w.Body)
 	}
@@ -198,7 +199,7 @@ func TestPeerTagsOneAtATimeAndFinishesWhenTheHubHangsUp(t *testing.T) {
 		r.Header.Set(fleet.HeaderHubCall, "1")
 		first <- serveTo(s.mux, r).Code
 	}()
-	waitUntil(t, "tagging started", func() bool { return !s.ro.rel.mu.TryLock() || func() bool { s.ro.rel.mu.Unlock(); return false }() })
+	waitUntil(t, "tagging started", func() bool { return !s.ro.Rel.Mu.TryLock() || func() bool { s.ro.Rel.Mu.Unlock(); return false }() })
 	if w := do(s, "POST", "/api/release/tag", hubCall, `{"version":"v0.5.10","commit":"`+relSHA+`"}`); w.Code != 409 || !strings.Contains(w.Body.String(), "release_busy") {
 		t.Fatalf("second tagging = %d %s", w.Code, w.Body)
 	}
@@ -279,7 +280,7 @@ func relHub(t *testing.T, p *relPeer, mod func(*Config)) *Server {
 	t.Cleanup(cancel)
 	go fl.Run(ctx)
 	cfg := Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, Fleet: fl, AgentToken: testToken, StateDir: t.TempDir(),
-		Release: ReleaseConfig{Host: "kube"}}
+		Release: rollout.ReleaseConfig{Host: "kube"}}
 	if mod != nil {
 		mod(&cfg)
 	}
@@ -294,9 +295,9 @@ func relHub(t *testing.T, p *relPeer, mod func(*Config)) *Server {
 
 // forgetChecks drops the hub's cached checks, as the passing of the cache TTL would.
 func forgetChecks(s *Server) {
-	s.ro.rel.cmu.Lock()
-	s.ro.rel.checks = map[string]relCached{}
-	s.ro.rel.cmu.Unlock()
+	s.ro.Rel.Cmu.Lock()
+	s.ro.Rel.Checks = map[string]rollout.RelCached{}
+	s.ro.Rel.Cmu.Unlock()
 }
 
 func raiseOnHub(t *testing.T, s *Server, version, sha string) Todo {
@@ -331,7 +332,7 @@ func TestHubTagsThroughItsReleaseHost(t *testing.T) {
 	if code, body := approve(s, it.ID, v.CSRF, "v0.5.9", relSHA); code != 202 {
 		t.Fatalf("approve = %d %s", code, body)
 	}
-	got := waitRel(t, s, it.ID, relTagged)
+	got := waitRel(t, s, it.ID, rollout.RelTagged)
 	if got.Release.Host != "kube" || got.Release.RunURL != ghRun+"1" || got.Release.ApprovedBy != "me@example.com" {
 		t.Fatalf("item = %+v", got.Release)
 	}
@@ -417,7 +418,7 @@ func TestHubTagFailuresAreRecordedAndRetryable(t *testing.T) {
 		if code, body := approve(s, id, tok, version, relSHA); code != 202 {
 			t.Fatalf("retry = %d %s", code, body)
 		}
-		it := waitRel(t, s, id, relTagged)
+		it := waitRel(t, s, id, rollout.RelTagged)
 		if it.Release.Error != "" || it.Release.Host != "kube" {
 			t.Fatalf("after retry = %+v", it.Release)
 		}
@@ -474,7 +475,7 @@ func TestHubTagFailuresAreRecordedAndRetryable(t *testing.T) {
 				if r.URL.Path != "/api/release/tag" {
 					return false
 				}
-				writeJSON(w, peerTagResp{Result: release.TagResult{Output: "ok"}})
+				writeJSON(w, rollout.PeerTagResp{Result: release.TagResult{Output: "ok"}})
 				return true
 			})
 		}, []string{"without saying it pushed"}},
@@ -489,7 +490,7 @@ func TestHubTagFailuresAreRecordedAndRetryable(t *testing.T) {
 			if code, body := approve(s, it.ID, tok, "v0.5.9", relSHA); code != 202 {
 				t.Fatalf("approve = %d %s", code, body)
 			}
-			got := waitRel(t, s, it.ID, relFailed)
+			got := waitRel(t, s, it.ID, rollout.RelFailed)
 			for _, w := range c.want {
 				if !strings.Contains(got.Release.Error, w) {
 					t.Errorf("error %q lacks %q", got.Release.Error, w)
@@ -498,7 +499,7 @@ func TestHubTagFailuresAreRecordedAndRetryable(t *testing.T) {
 			if got.Release.TaggedAt != nil || got.Release.RunURL != "" {
 				t.Errorf("a failed tagging holds a result: %+v", got.Release)
 			}
-			waitUntil(t, "flag cleared", func() bool { return !s.ro.tagInFlight(it.ID) })
+			waitUntil(t, "flag cleared", func() bool { return !s.ro.TagInFlight(it.ID) })
 			var failed bool
 			for _, e := range s.ledger.AuditLog(it.ID) {
 				failed = failed || (e.Action == "release.failed" && e.Host == "kube" && !e.OK)
@@ -534,7 +535,7 @@ func TestHubWithAnUnreachableReleaseHost(t *testing.T) {
 	if code != 409 || !strings.Contains(body, "precondition_failed") || !strings.Contains(body, "kube") {
 		t.Fatalf("approve = %d %s", code, body)
 	}
-	if cur, _ := s.todos.get(it.ID); cur.Release.State != relPending {
+	if cur, _ := s.todos.get(it.ID); cur.Release.State != rollout.RelPending {
 		t.Fatalf("state = %s", cur.Release.State)
 	}
 }
@@ -550,7 +551,7 @@ func TestHubDistrustsAPeersAnswer(t *testing.T) {
 		if r.URL.Path != "/api/release/check" {
 			return false
 		}
-		writeJSON(w, peerCheckResp{Check: release.Check{OK: true, Commit: relSHA2}})
+		writeJSON(w, rollout.PeerCheckResp{Check: release.Check{OK: true, Commit: relSHA2}})
 		return true
 	})
 	if w := do(s, "GET", "/api/release/"+it.ID+"?refresh=1", userHdr, ""); !strings.Contains(w.Body.String(), "checked "+relSHA2+", not "+relSHA) {
@@ -559,10 +560,10 @@ func TestHubDistrustsAPeersAnswer(t *testing.T) {
 	p.setHook(func(w http.ResponseWriter, r *http.Request) bool {
 		switch r.URL.Path {
 		case "/api/release/tag":
-			writeJSON(w, peerTagResp{Result: release.TagResult{Pushed: true, RunURL: "javascript:alert(1)"}})
+			writeJSON(w, rollout.PeerTagResp{Result: release.TagResult{Pushed: true, RunURL: "javascript:alert(1)"}})
 			return true
 		case "/api/release/check":
-			writeJSON(w, peerCheckResp{Check: release.Check{OK: true, CIURL: "javascript:alert(2)", Commit: relSHA}})
+			writeJSON(w, rollout.PeerCheckResp{Check: release.Check{OK: true, CIURL: "javascript:alert(2)", Commit: relSHA}})
 			return true
 		}
 		return false
@@ -570,22 +571,22 @@ func TestHubDistrustsAPeersAnswer(t *testing.T) {
 	if code, body := approve(s, it.ID, tok, "v0.5.9", relSHA); code != 202 {
 		t.Fatalf("approve = %d %s", code, body)
 	}
-	if got := waitRel(t, s, it.ID, relTagged); got.Release.RunURL != "" {
+	if got := waitRel(t, s, it.ID, rollout.RelTagged); got.Release.RunURL != "" {
 		t.Fatalf("run url = %q", got.Release.RunURL)
 	}
 	// A link to anywhere but GitHub is dropped too.
 	for _, u := range []string{"https://evil.example/actions/runs/1", "https://github.com.evil.example/x", "http://github.com/x"} {
-		if httpsOnly(u) != "" {
+		if rollout.HttpsOnly(u) != "" {
 			t.Errorf("httpsOnly(%q) kept", u)
 		}
 	}
-	if httpsOnly(ghRun+"7") == "" {
+	if rollout.HttpsOnly(ghRun+"7") == "" {
 		t.Error("a GitHub run link was dropped")
 	}
 	// A dry run that pushed is a failure, not a success.
-	rt := s.cfg.Release.Tool.(*remoteTool)
+	rt := s.cfg.Release.Tool.(*rollout.RemoteTool)
 	p.setHook(func(w http.ResponseWriter, r *http.Request) bool {
-		writeJSON(w, peerTagResp{Result: release.TagResult{Pushed: true}, DryRun: true})
+		writeJSON(w, rollout.PeerTagResp{Result: release.TagResult{Pushed: true}, DryRun: true})
 		return true
 	})
 	if _, err := rt.Tag(context.Background(), "v0.5.10", relSHA, true); err == nil || !strings.Contains(err.Error(), "although a dry run") {
@@ -617,9 +618,12 @@ func TestHubDryRunThroughTheReleaseHost(t *testing.T) {
 	if code, body := approve(s, it.ID, v.CSRF, "v0.5.9", relSHA); code != 202 {
 		t.Fatalf("approve = %d %s", code, body)
 	}
-	waitUntil(t, "dry run recorded", func() bool { c, _ := s.todos.get(it.ID); return c.Release.DryRun != "" || c.Release.State == relFailed })
+	waitUntil(t, "dry run recorded", func() bool {
+		c, _ := s.todos.get(it.ID)
+		return c.Release.DryRun != "" || c.Release.State == rollout.RelFailed
+	})
 	got, _ := s.todos.get(it.ID)
-	if got.Release.State != relPending || got.Release.TaggedAt != nil || got.Release.RunURL != "" {
+	if got.Release.State != rollout.RelPending || got.Release.TaggedAt != nil || got.Release.RunURL != "" {
 		t.Fatalf("after a peer dry run = %+v", got.Release)
 	}
 	if tags := p.tool.tagged(); len(tags) != 1 || !strings.HasSuffix(tags[0], " dry") {
@@ -677,7 +681,7 @@ func TestPeerRefusesACheckWhileItTags(t *testing.T) {
 	tool.gate = make(chan struct{})
 	done := make(chan int, 1)
 	go func() { done <- do(s, "POST", "/api/release/tag", hubCall, peerRelCalls[1].body).Code }()
-	waitUntil(t, "tagging", func() bool { return s.ro.rel.peerTagging.Load() })
+	waitUntil(t, "tagging", func() bool { return s.ro.Rel.PeerTagging.Load() })
 	if w := do(s, "POST", "/api/release/check", hubCall, peerRelCalls[0].body); w.Code != 409 || !strings.Contains(w.Body.String(), "release_busy") {
 		t.Fatalf("check while tagging = %d %s", w.Code, w.Body)
 	}
@@ -708,7 +712,7 @@ func TestViewDoesNotCheckWhileTagging(t *testing.T) {
 		t.Fatalf("view while tagging = %d (checks %d -> %d) %s", w.Code, n, tool.checks, w.Body)
 	}
 	close(tool.gate)
-	waitRel(t, s, it.ID, relTagged)
+	waitRel(t, s, it.ID, rollout.RelTagged)
 }
 
 func TestFailedItemWhosePushWentThroughIsReconciled(t *testing.T) {
@@ -731,7 +735,7 @@ func TestFailedItemWhosePushWentThroughIsReconciled(t *testing.T) {
 	if code, body := approve(s, it.ID, tok, "v0.5.9", relSHA); code != 202 {
 		t.Fatalf("approve = %d %s", code, body)
 	}
-	waitRel(t, s, it.ID, relFailed)
+	waitRel(t, s, it.ID, rollout.RelFailed)
 	if len(p.tool.tagged()) != 1 {
 		t.Fatalf("peer = %v", p.tool.tagged())
 	}
@@ -752,19 +756,19 @@ func TestFailedItemWhosePushWentThroughIsReconciled(t *testing.T) {
 	}
 	// A tag at another commit changes nothing.
 	setCheck(release.Check{Problem: "tag v0.5.9 already exists on origin", TagOnOrigin: relSHA2})
-	if got := view(); got.Release.State != relFailed {
+	if got := view(); got.Release.State != rollout.RelFailed {
 		t.Fatalf("a tag at another commit: %s", got.Release.State)
 	}
 	// An item the user never approved is not touched.
 	setCheck(release.Check{Problem: "tag v0.5.9 already exists on origin", TagOnOrigin: relSHA})
 	s.todos.mutate(it.ID, func(t *Todo) error { r := *t.Release; r.ApprovedBy = ""; t.Release = &r; return nil })
-	if got := view(); got.Release.State != relFailed {
+	if got := view(); got.Release.State != rollout.RelFailed {
 		t.Fatalf("unapproved item: %s", got.Release.State)
 	}
 	s.todos.mutate(it.ID, func(t *Todo) error { r := *t.Release; r.ApprovedBy = "me@example.com"; t.Release = &r; return nil })
 	// The tag at the item's commit: tagged, once, audited.
 	got := view()
-	if got.Release.State != relTagged || got.Release.Error != "" || got.Release.TaggedAt == nil || got.Release.Host != "kube" {
+	if got.Release.State != rollout.RelTagged || got.Release.Error != "" || got.Release.TaggedAt == nil || got.Release.Host != "kube" {
 		t.Fatalf("reconciled = %+v", got.Release)
 	}
 	view()
@@ -782,7 +786,7 @@ func TestFailedItemWhosePushWentThroughIsReconciled(t *testing.T) {
 	setCheck(release.Check{Problem: "tag exists", TagOnOrigin: relSHA2})
 	forgetChecks(s)
 	do(s, "GET", "/api/release/"+other.ID, userHdr, "")
-	if cur, _ := s.todos.get(other.ID); cur.Release.State != relPending {
+	if cur, _ := s.todos.get(other.ID); cur.Release.State != rollout.RelPending {
 		t.Fatalf("pending item = %s", cur.Release.State)
 	}
 }

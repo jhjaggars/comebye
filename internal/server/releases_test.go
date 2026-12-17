@@ -12,18 +12,19 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/release"
+	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
 // releasesView is what GET /api/releases returns, as much as these tests read.
 type releasesView struct {
-	Current   bool         `json:"current"`
-	Todo      Todo         `json:"todo"`
-	Hosts     []relHost    `json:"hosts"`
-	Rollout   relRollout   `json:"rollout"`
-	History   []relHistory `json:"history"`
-	NeedsYou  bool         `json:"needs_you"`
-	NeedsText string       `json:"needs_text"`
-	CSRF      string       `json:"csrf"`
+	Current   bool                 `json:"current"`
+	Todo      Todo                 `json:"todo"`
+	Hosts     []rollout.RelHost    `json:"hosts"`
+	Rollout   rollout.RelRollout   `json:"rollout"`
+	History   []rollout.RelHistory `json:"history"`
+	NeedsYou  bool                 `json:"needs_you"`
+	NeedsText string               `json:"needs_text"`
+	CSRF      string               `json:"csrf"`
 }
 
 func getReleases(t *testing.T, s *Server) releasesView {
@@ -67,7 +68,7 @@ func relHubWithPeer(t *testing.T, hubVersion, peerVersion string, down bool) (*S
 	go fl.Run(ctx)
 	tool := &fakeTool{check: okCheck(), build: release.Build{State: "success"}}
 	s := newServer(t, Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, Fleet: fl, AgentToken: testToken, StateDir: t.TempDir(), Version: hubVersion,
-		Release: ReleaseConfig{Tool: tool, Upgrade: true, Runner: &fakeRunner{}}}, nil, nil)
+		Release: rollout.ReleaseConfig{Tool: tool, Upgrade: true, Runner: &fakeRunner{}}}, nil, nil)
 	b, _ := json.Marshal(map[string]any{"name": "kube", "urls": []string{peer.URL}})
 	if w := do(s, "POST", "/api/peers", userHdr, string(b)); w.Code != 201 {
 		t.Fatalf("add peer = %d %s", w.Code, w.Body)
@@ -95,8 +96,8 @@ func tagOnServer(t *testing.T, s *Server, version, sha string) Todo {
 	if code, body := approve(s, it.ID, tok, version, sha); code != 202 {
 		t.Fatalf("approve %s = %d %s", version, code, body)
 	}
-	got := waitRel(t, s, it.ID, relTagged)
-	waitUntil(t, "tagging flag cleared", func() bool { return !s.ro.tagInFlight(it.ID) })
+	got := waitRel(t, s, it.ID, rollout.RelTagged)
+	waitUntil(t, "tagging flag cleared", func() bool { return !s.ro.TagInFlight(it.ID) })
 	return got
 }
 
@@ -122,9 +123,9 @@ func TestReleasesShowsAProposedReleaseAndNeedsYouWhenCIIsDone(t *testing.T) {
 	tool.mu.Lock()
 	tool.check = release.Check{OK: false, Problem: "CI running", CIStatus: "in_progress", CIURL: "https://ci/1"}
 	tool.mu.Unlock()
-	s.ro.rel.cmu.Lock()
-	s.ro.rel.checks = map[string]relCached{}
-	s.ro.rel.cmu.Unlock()
+	s.ro.Rel.Cmu.Lock()
+	s.ro.Rel.Checks = map[string]rollout.RelCached{}
+	s.ro.Rel.Cmu.Unlock()
 	v = getReleases(t, s)
 	if !v.Current || v.NeedsYou {
 		t.Fatalf("CI running = %+v", v)
@@ -133,9 +134,9 @@ func TestReleasesShowsAProposedReleaseAndNeedsYouWhenCIIsDone(t *testing.T) {
 	tool.mu.Lock()
 	tool.check = release.Check{OK: false, Problem: "CI finished with failure", CIStatus: "completed", CIConclusion: "failure"}
 	tool.mu.Unlock()
-	s.ro.rel.cmu.Lock()
-	s.ro.rel.checks = map[string]relCached{}
-	s.ro.rel.cmu.Unlock()
+	s.ro.Rel.Cmu.Lock()
+	s.ro.Rel.Checks = map[string]rollout.RelCached{}
+	s.ro.Rel.Cmu.Unlock()
 	v = getReleases(t, s)
 	if !v.NeedsYou || !strings.Contains(v.NeedsText, "blocked") {
 		t.Fatalf("CI red = %+v", v)
@@ -146,7 +147,7 @@ func TestReleasesPendingReleaseStillListsTheFleet(t *testing.T) {
 	s, _ := relHubWithPeer(t, "v0.5.8", "v0.5.8", false)
 	it := todoOf(t, do(s, "POST", "/api/todos", userHdr, relBody("v0.5.9", relSHA)).Body.Bytes())
 	v := getReleases(t, s)
-	if !v.Current || v.Todo.Release.State != relPending {
+	if !v.Current || v.Todo.Release.State != rollout.RelPending {
 		t.Fatalf("view = %+v", v)
 	}
 	if len(v.Hosts) != 2 {
@@ -159,7 +160,7 @@ func TestReleasesPendingReleaseStillListsTheFleet(t *testing.T) {
 	}
 	// The per-item view lists them too.
 	var item struct {
-		Hosts []relHost `json:"hosts"`
+		Hosts []rollout.RelHost `json:"hosts"`
 	}
 	w := do(s, "GET", "/api/release/"+it.ID, userHdr, "")
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &item) != nil || len(item.Hosts) != 2 {
@@ -197,7 +198,7 @@ func TestReleasesAnOfflineHostBlocksAllUpgraded(t *testing.T) {
 	if v.NeedsYou || v.NeedsText != "v0.5.9: 1 of 2, 1 offline" {
 		t.Fatalf("needs = %v %q", v.NeedsYou, v.NeedsText)
 	}
-	var kube relHost
+	var kube rollout.RelHost
 	for _, h := range v.Hosts {
 		if h.Name == "kube" {
 			kube = h
@@ -270,7 +271,7 @@ func TestReleasesAutoCloseWhenTheFleetMatches(t *testing.T) {
 	}
 	// A day later the tab is back to nothing pending, and the release is history.
 	got, _ = s.todos.get(it.ID)
-	if _, ok := s.ro.pickCurrent(s.ro.releaseItems(), v.Hosts, got.UpdatedAt.Add(releaseDoneShown+time.Minute)); ok {
+	if _, ok := s.ro.PickCurrent(s.ro.ReleaseItems(), v.Hosts, got.UpdatedAt.Add(rollout.ReleaseDoneShown+time.Minute)); ok {
 		t.Fatal("a finished release is still the current one after a day")
 	}
 }
@@ -278,7 +279,7 @@ func TestReleasesAutoCloseWhenTheFleetMatches(t *testing.T) {
 func TestReleasesAutoCloseSweepWithoutAPageOpen(t *testing.T) {
 	s, _ := relHubWithPeer(t, "v0.5.9", "v0.5.9", false)
 	it := tagOnServer(t, s, "v0.5.9", relSHA)
-	s.ro.sweepReleases(context.Background())
+	s.ro.SweepReleases(context.Background())
 	if got, _ := s.todos.get(it.ID); got.State != TodoDone {
 		t.Fatalf("state = %s", got.State)
 	}
@@ -323,8 +324,8 @@ func TestReleasesHistoryIsTheLastFive(t *testing.T) {
 	base := time.Now().Add(-48 * time.Hour).UTC()
 	for i := 1; i <= 7; i++ {
 		at := base.Add(time.Duration(i) * time.Hour)
-		it := Todo{Question: fmt.Sprintf("r%d", i), Kind: "release", CreatedBy: "me", Release: &TodoRelease{
-			Version: fmt.Sprintf("v0.5.%d", i), Commit: relSHA, State: relTagged, TaggedAt: &at, RunURL: "https://github.com/o/r/actions/runs/" + fmt.Sprint(100+i)}}
+		it := Todo{Question: fmt.Sprintf("r%d", i), Kind: "release", CreatedBy: "me", Release: &rollout.TodoRelease{
+			Version: fmt.Sprintf("v0.5.%d", i), Commit: relSHA, State: rollout.RelTagged, TaggedAt: &at, RunURL: "https://github.com/o/r/actions/runs/" + fmt.Sprint(100+i)}}
 		added, _, err := s.todos.add(it)
 		if err != nil {
 			t.Fatal(err)
@@ -406,7 +407,7 @@ func TestReleaseDismissIsOutOfTheSweepAndOnlyForTagged(t *testing.T) {
 	// A dismissed release the fleet runs is not closed or reported by the sweep (its item is already closed).
 	it := tagOnServer(t, s, "v0.5.9", relSHA)
 	do(s, "POST", "/api/release/"+it.ID+"/dismiss", withCSRF(tok), `{"version":"v0.5.9","commit":"`+relSHA+`"}`)
-	s.ro.sweepReleases(context.Background())
+	s.ro.SweepReleases(context.Background())
 	for _, a := range actions(s) {
 		if a == "release.complete" {
 			t.Fatal("the sweep completed a dismissed release")

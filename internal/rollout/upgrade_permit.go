@@ -1,4 +1,4 @@
-package server
+package rollout
 
 import (
 	"crypto/rand"
@@ -18,7 +18,7 @@ type permitStore struct {
 }
 
 // mint makes a new permit.
-func (p *permitStore) mint() string {
+func (p *permitStore) Mint() string {
 	var b [24]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return ""
@@ -40,7 +40,7 @@ func (p *permitStore) mint() string {
 }
 
 // spend reports whether tok is a live permit, and spends it.
-func (p *permitStore) spend(tok string) bool {
+func (p *permitStore) Spend(tok string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for k, at := range p.m {

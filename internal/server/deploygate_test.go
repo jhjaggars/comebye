@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -86,7 +87,7 @@ func TestUpgradeIsTheUsersAlone(t *testing.T) {
 func TestAppUpgradeCarriesAOneTimePermit(t *testing.T) {
 	s, _, _ := coordServer(t)
 	rec := upgrade.Record{ID: "ab12", Version: "v1.2.3"}
-	rec.Permit = s.ro.upgradePermits.mint()
+	rec.Permit = s.ro.UpgradePermits.Mint()
 	if rec.Permit == "" {
 		t.Fatal("no permit minted")
 	}
@@ -103,8 +104,8 @@ func TestAppUpgradeCarriesAOneTimePermit(t *testing.T) {
 		t.Fatalf("the record carries the permit: %s", b)
 	}
 	// The run's environment carries it.
-	args := upgradeArgs("/b", "/r.json", "v1.2.3", false, false)
-	if p := string(upgradeJobPlist("l", "gui/1/l", "/p", "/log", "http://127.0.0.1:1", "/b", args, rec.Permit)); !strings.Contains(p, "COMEBYE_UPGRADE_PERMIT") || !strings.Contains(p, rec.Permit) {
+	args := rollout.UpgradeArgs("/b", "/r.json", "v1.2.3", false, false)
+	if p := string(rollout.UpgradeJobPlist("l", "gui/1/l", "/p", "/log", "http://127.0.0.1:1", "/b", args, rec.Permit)); !strings.Contains(p, "COMEBYE_UPGRADE_PERMIT") || !strings.Contains(p, rec.Permit) {
 		t.Fatalf("the launchd job lacks the permit: %s", p)
 	}
 }

@@ -1,4 +1,4 @@
-package server
+package rollout
 
 import (
 	"context"
@@ -42,45 +42,45 @@ import (
 
 // Rollout states.
 const (
-	roRunning   = "running"
-	roPaused    = "paused"    // after the step in flight ended; Resume continues
-	roStopped   = "stopped"   // a gate failed; Resume retries the failed step
-	roDone      = "done"      // every host was handled (some may be skipped)
-	roCancelled = "cancelled" // the user ended it; nothing was reverted
+	RoRunning   = "running"
+	RoPaused    = "paused"    // after the step in flight ended; Resume continues
+	RoStopped   = "stopped"   // a gate failed; Resume retries the failed step
+	RoDone      = "done"      // every host was handled (some may be skipped)
+	RoCancelled = "cancelled" // the user ended it; nothing was reverted
 )
 
 // Step phases.
 const (
-	roPending   = "pending"
+	RoPending   = "pending"
 	roUpgrading = "upgrading" // the host's run was started; waiting for its record
 	roVerifying = "verifying" // the record is ok; waiting for the host to be back on the version
-	roSoaking   = "soaking"   // canary only: watching the host for a while
+	RoSoaking   = "soaking"   // canary only: watching the host for a while
 	roWaking    = "waking"    // the host was stopped (idle off); it is being started, and is not yet counted offline or soaking
-	roOK        = "ok"
-	roSkipped   = "skipped"
-	roFailed    = "failed"
+	RoOK        = "ok"
+	RoSkipped   = "skipped"
+	RoFailed    = "failed"
 )
 
 // Waves.
 const (
-	waveCanary = "canary"
-	wavePeers  = "peers"
-	waveHub    = "hub"
+	WaveCanary = "canary"
+	WavePeers  = "peers"
+	WaveHub    = "hub"
 )
 
 // The waits. Constants at first; a setting can come later.
 const (
 	rolloutTick         = 5 * time.Second
-	rolloutSoak         = rolloutSoakDefault                  // the canary's (rollout_canary.go); the setting can change it
-	rolloutBackWait     = 5 * time.Minute                     // after the record is ok: back online on the version
+	RolloutSoak         = rolloutSoakDefault                  // the canary's (rollout_canary.go); the setting can change it
+	RolloutBackWait     = 5 * time.Minute                     // after the record is ok: back online on the version
 	rolloutOfflineGrace = 2 * time.Minute                     // an offline host is skipped after this long
 	rolloutRunWait      = upgrade.StaleAfter + 30*time.Second // a run with no verdict at all
 	rolloutStartRetry   = 5 * time.Minute                     // a host that cannot be told to start
 	rolloutHostCallWait = 20 * time.Second
-	rolloutWakeWait     = 10 * time.Minute // a stopped worker: started and joined the hub (the start job 7 min, the join 3)
-	rolloutCatchUpEvery = time.Minute      // a done job looks for its offline hosts this often
+	RolloutWakeWait     = 10 * time.Minute // a stopped worker: started and joined the hub (the start job 7 min, the join 3)
+	RolloutCatchUpEvery = time.Minute      // a done job looks for its offline hosts this often
 	rolloutLookEvery    = 5 * time.Minute  // the automatic rollout looks for any other host behind this often
-	rolloutCatchUpFor   = 7 * 24 * time.Hour
+	RolloutCatchUpFor   = 7 * 24 * time.Hour
 	// rolloutBusyWait: a host busy with what a restart would cut short (a
 	// sign-in, a tagging, a deploy: upgradeStatus.Busy) is waited for this
 	// long, then upgraded anyway, with a line in the step's detail.
@@ -188,15 +188,15 @@ type RolloutStop struct {
 }
 
 // live: the job still has something to do or to decide.
-func (j Rollout) live() bool {
-	return j.State == roRunning || j.State == roPaused || j.State == roStopped
+func (j Rollout) Live() bool {
+	return j.State == RoRunning || j.State == RoPaused || j.State == RoStopped
 }
 
 // rolloutOps is everything the engine asks of the outside world, so the
 // loop can be tested with a fake fleet and a fake clock.
 type rolloutOps interface {
 	// Hosts is a fresh fleet answer, marked for the job's version.
-	Hosts(ctx context.Context, version string) []relHost
+	Hosts(ctx context.Context, version string) []RelHost
 	// StartUpgrade tells the host to upgrade to the job's version. A refusal
 	// the host itself gave is a *peerFault.
 	StartUpgrade(ctx context.Context, job Rollout, host string) (upgrade.Record, error)
@@ -204,28 +204,28 @@ type rolloutOps interface {
 	// and returns the start time that names its record.
 	StartDeploy(ctx context.Context, job Rollout) (string, error)
 	// DeployStatus is the deploy record, as the release host keeps it.
-	DeployStatus(ctx context.Context) (deployStatus, error)
+	DeployStatus(ctx context.Context) (DeployStatus, error)
 	// Wake is asked once for a host that is not up: when the provisioner knows
 	// it as a stopped worker, it starts it (or joins the start already going)
 	// and says wakeStarting. wakeNone means it is not a stopped provisioned
 	// worker (the old offline grace applies); wakeRefused carries why a stopped
 	// worker was not started (rate limit, budget cap, provisioner offline).
-	Wake(ctx context.Context, job Rollout, host string) wakeVerdict
+	Wake(ctx context.Context, job Rollout, host string) WakeVerdict
 	// WakeStatus follows the wake of a host.
-	WakeStatus(ctx context.Context, host string) wakeVerdict
+	WakeStatus(ctx context.Context, host string) WakeVerdict
 }
 
 // What the hub says about waking a host for a rollout.
 const (
-	wakeNone    = "none"
-	wakeRefused = "refused"
+	WakeNone    = "none"
+	WakeRefused = "refused"
 	// The wake book's own words (wake.go keeps the book).
-	wakeStarting = "starting"
-	wakeUp       = "up"
-	wakeFailed   = "failed"
+	WakeStarting = "starting"
+	WakeUp       = "up"
+	WakeFailed   = "failed"
 )
 
-type wakeVerdict struct {
+type WakeVerdict struct {
 	Kind   string
 	Step   string // the tool's last line, or what the hub waits for
 	Reason string // why it was refused or failed
@@ -233,80 +233,80 @@ type wakeVerdict struct {
 }
 
 // rolloutEngine drives the job file.
-type rolloutEngine struct {
+type RolloutEngine struct {
 	mu sync.Mutex // one tick or control at a time; the file is read and written under it
 	// onSave is told of each write of the job (changed.go).
-	onSave func()
-	path   string
-	ops    rolloutOps
-	now    func() time.Time
+	OnSave func()
+	Path   string
+	Ops    rolloutOps
+	Now    func() time.Time
 	audit  func(ledger.AuditEvent)
 	// hosts is the fleet answer of the tick in progress (guarded by mu).
-	hosts []relHost
+	hosts []RelHost
 	// Timings; tests shorten them. soakFor, when set and above 0, is the
 	// soak a canary gets when it starts soaking (the hub's setting); else soak.
-	soakFor                                                     func() time.Duration
-	soak, backWait, offlineGrace, runWait, startRetry, wakeWait time.Duration
+	SoakFor                                                     func() time.Duration
+	Soak, BackWait, OfflineGrace, runWait, StartRetry, wakeWait time.Duration
 	busyWait                                                    time.Duration
 	// catchUpEvery is how often a done job with hosts skipped while offline
 	// asks the fleet whether they are back; lookEvery how often the catch-up
 	// asks it whether any other host is behind (catchUp); lastCatchUp is when
 	// it last asked. One clock for both.
-	catchUpEvery, lookEvery time.Duration
-	lastCatchUp             time.Time
+	CatchUpEvery, lookEvery time.Duration
+	LastCatchUp             time.Time
 	// catchUpFor, when set, is the automatic rollout's say in the catch-up
 	// (Server.catchUpPlan); unset, a done job catches up its own skipped
 	// hosts (ownCatchUp).
-	catchUpFor func(j Rollout, has bool) catchUpPlan
+	CatchUpFor func(j Rollout, has bool) catchUpPlan
 	// tickEvery is how often the release loop ticks while a rollout is live
 	// (rolloutTick; -test-mode makes it shorter).
 	tickEvery time.Duration
 	// onState is told, after the file was written, whenever the job's state
 	// changed (started, paused, resumed, stopped, done, cancelled): the
 	// release item's note follows it.
-	onState func(Rollout)
+	OnState func(Rollout)
 	// onHubTrouble is told when the hub's step stops or is skipped (also a
 	// step planned skipped): the hub files its To do (rollout_alarm.go).
-	onHubTrouble func(Rollout, RolloutStep)
+	OnHubTrouble func(Rollout, RolloutStep)
 	// onSoakFail is told when the canary's soak failed: the hub files its
 	// To do (alarmSoak).
-	onSoakFail func(Rollout, RolloutStep)
+	OnSoakFail func(Rollout, RolloutStep)
 	// onSkipFail is told when a peer was skipped because its upgrade failed
 	// after the canary (skipFailed): the hub keeps one To do per rollout
 	// naming every such host (alarmSkipFail).
-	onSkipFail func(Rollout)
+	OnSkipFail func(Rollout)
 	// onEnd is told once per job, after the file was written, the first time
 	// it finished or stopped (Told): the user gets one note (issue #141,
 	// slice 5).
-	onEnd func(Rollout)
+	OnEnd func(Rollout)
 	// lastReask is when retryHub last asked the release host.
 	lastReask time.Time
 	// catchUpAlways, when it says true (the automatic rollout is on), lifts
 	// the week's limit on catchUp: a stopped host is upgraded whenever it
 	// next starts (issue #141, slice 4).
-	catchUpAlways func() bool
+	CatchUpAlways func() bool
 }
 
-func newRolloutEngine(path string, ops rolloutOps, audit func(ledger.AuditEvent)) *rolloutEngine {
-	return &rolloutEngine{path: path, ops: ops, now: func() time.Time { return time.Now().UTC() }, audit: audit,
-		catchUpEvery: rolloutCatchUpEvery, lookEvery: rolloutLookEvery,
-		soak: rolloutSoak, backWait: rolloutBackWait, offlineGrace: rolloutOfflineGrace, runWait: rolloutRunWait, startRetry: rolloutStartRetry, wakeWait: rolloutWakeWait,
+func NewRolloutEngine(path string, ops rolloutOps, audit func(ledger.AuditEvent)) *RolloutEngine {
+	return &RolloutEngine{Path: path, Ops: ops, Now: func() time.Time { return time.Now().UTC() }, audit: audit,
+		CatchUpEvery: RolloutCatchUpEvery, lookEvery: rolloutLookEvery,
+		Soak: RolloutSoak, BackWait: RolloutBackWait, OfflineGrace: rolloutOfflineGrace, runWait: rolloutRunWait, StartRetry: rolloutStartRetry, wakeWait: RolloutWakeWait,
 		busyWait: rolloutBusyWait}
 }
 
 var (
-	errRolloutActive = errors.New("a rollout is already in progress: pause or cancel it first")
+	ErrRolloutActive = errors.New("a rollout is already in progress: pause or cancel it first")
 	errRolloutNone   = errors.New("there is no rollout")
-	errRolloutState  = errors.New("the rollout is not in a state this applies to")
+	ErrRolloutState  = errors.New("the rollout is not in a state this applies to")
 )
 
 // ---- the file ----
 
-func (e *rolloutEngine) load() (Rollout, bool) {
-	if e.path == "" {
+func (e *RolloutEngine) load() (Rollout, bool) {
+	if e.Path == "" {
 		return Rollout{}, false
 	}
-	b, err := os.ReadFile(e.path)
+	b, err := os.ReadFile(e.Path)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			log.Printf("rollout: %v", err)
@@ -315,40 +315,40 @@ func (e *rolloutEngine) load() (Rollout, bool) {
 	}
 	var j Rollout
 	if err := json.Unmarshal(b, &j); err != nil || j.ID == "" {
-		log.Printf("rollout: %s is not a rollout: %v", e.path, err)
+		log.Printf("rollout: %s is not a rollout: %v", e.Path, err)
 		return Rollout{}, false
 	}
 	return j, true
 }
 
-func (e *rolloutEngine) save(j *Rollout) error {
-	if e.path == "" {
+func (e *RolloutEngine) Save(j *Rollout) error {
+	if e.Path == "" {
 		return errors.New("this host has no state directory")
 	}
-	j.Updated = e.now()
+	j.Updated = e.Now()
 	j.Rev++
 	b, err := json.MarshalIndent(*j, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(e.path), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(e.Path), 0o700); err != nil {
 		return err
 	}
-	tmp := e.path + ".tmp"
+	tmp := e.Path + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, e.path); err != nil {
+	if err := os.Rename(tmp, e.Path); err != nil {
 		return err
 	}
-	if e.onSave != nil {
-		e.onSave()
+	if e.OnSave != nil {
+		e.OnSave()
 	}
 	return nil
 }
 
 // Get is the job as saved.
-func (e *rolloutEngine) Get() (Rollout, bool) {
+func (e *RolloutEngine) Get() (Rollout, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.load()
@@ -357,7 +357,7 @@ func (e *rolloutEngine) Get() (Rollout, bool) {
 // Peek is the job as saved, read without the engine's lock: for a hook the
 // loop itself may call while it holds the lock (a deploy settled inside a
 // tick). The file is replaced whole (a rename), so a read is never torn.
-func (e *rolloutEngine) Peek() (Rollout, bool) { return e.load() }
+func (e *RolloutEngine) Peek() (Rollout, bool) { return e.load() }
 
 // ---- planning ----
 
@@ -370,8 +370,8 @@ func (e *rolloutEngine) Peek() (Rollout, bool) { return e.load() }
 // (with_hub). A reachable host that does not let the app upgrade it is in
 // the plan already skipped, with the reason; a name that is no host refuses
 // the plan.
-func planRollout(hosts []relHost, order []string, canary string) ([]RolloutStep, error) {
-	by := map[string]relHost{}
+func PlanRollout(hosts []RelHost, order []string, canary string) ([]RolloutStep, error) {
+	by := map[string]RelHost{}
 	var peers []string
 	for _, h := range hosts {
 		by[h.Name] = h
@@ -410,14 +410,14 @@ func planRollout(hosts []relHost, order []string, canary string) ([]RolloutStep,
 		if h.WithHub {
 			continue // the hub's wave upgrades it (rolloutPlan)
 		}
-		wave := wavePeers
+		wave := WavePeers
 		if len(plan) == 0 && len(order) > 1 && n == canary { // opt-in only (-release-canary); a lone host is not a canary
-			wave = waveCanary
+			wave = WaveCanary
 		}
-		st := RolloutStep{Host: n, Wave: wave, Phase: roPending}
+		st := RolloutStep{Host: n, Wave: wave, Phase: RoPending}
 		if hostUp(h) && !h.Enabled && !h.Current {
 			// It does not stop the others: it is listed, skipped, with the reason.
-			st.Wave, st.Phase, st.Detail = wavePeers, roSkipped, "the app is not allowed to upgrade it (start comebye there with -release-upgrade)"
+			st.Wave, st.Phase, st.Detail = WavePeers, RoSkipped, "the app is not allowed to upgrade it (start comebye there with -release-upgrade)"
 		}
 		plan = append(plan, st)
 	}
@@ -425,28 +425,28 @@ func planRollout(hosts []relHost, order []string, canary string) ([]RolloutStep,
 }
 
 // hostUp: the hub sees the host and was able to ask it.
-func hostUp(h relHost) bool { return h.Status == "ok" && !h.Unknown }
+func hostUp(h RelHost) bool { return h.Status == "ok" && !h.Unknown }
 
 // ---- controls ----
 
 // Start saves a new job. It refuses while another is live: one rollout at a
 // time. The caller has checked the release (tagged, build green) and built
 // the plan.
-func (e *rolloutEngine) Start(todo, version, commit, by string, plan []RolloutStep) (Rollout, error) {
+func (e *RolloutEngine) Start(todo, version, commit, by string, plan []RolloutStep) (Rollout, error) {
 	return e.start(todo, version, commit, by, plan, false, false)
 }
 
 // StartSkipSoak is Start with the canary's soak skipped (the confirm's
 // skip_soak, for an urgent fix): the canary still goes first, and does not
 // soak.
-func (e *rolloutEngine) StartSkipSoak(todo, version, commit, by string, plan []RolloutStep) (Rollout, error) {
+func (e *RolloutEngine) StartSkipSoak(todo, version, commit, by string, plan []RolloutStep) (Rollout, error) {
 	return e.start(todo, version, commit, by, noSoak(plan), false, true)
 }
 
 // StartAuto is Start for the hub's own automatic rollout. It refuses, too,
 // when the job on file is already this release item's, whatever its state:
 // one release is rolled out automatically once, even across a restart.
-func (e *rolloutEngine) StartAuto(todo, version, commit, by string, plan []RolloutStep) (Rollout, error) {
+func (e *RolloutEngine) StartAuto(todo, version, commit, by string, plan []RolloutStep) (Rollout, error) {
 	return e.start(todo, version, commit, by, plan, true, false)
 }
 
@@ -454,38 +454,38 @@ func (e *rolloutEngine) StartAuto(todo, version, commit, by string, plan []Rollo
 // release already rolled out: it sends no note when it ends (Told is set
 // from the start), since the release's own note went out, or had nothing
 // to say, when it was rolled out.
-func (e *rolloutEngine) StartCatchUp(todo, version, commit, by string, plan []RolloutStep) (Rollout, error) {
+func (e *RolloutEngine) StartCatchUp(todo, version, commit, by string, plan []RolloutStep) (Rollout, error) {
 	return e.startWith(todo, version, commit, by, plan, true, false, true)
 }
 
-var errRolloutSame = errors.New("this release already has a rollout")
+var ErrRolloutSame = errors.New("this release already has a rollout")
 
-func (e *rolloutEngine) start(todo, version, commit, by string, plan []RolloutStep, auto, skipSoak bool) (Rollout, error) {
+func (e *RolloutEngine) start(todo, version, commit, by string, plan []RolloutStep, auto, skipSoak bool) (Rollout, error) {
 	return e.startWith(todo, version, commit, by, plan, auto, skipSoak, false)
 }
 
-func (e *rolloutEngine) startWith(todo, version, commit, by string, plan []RolloutStep, auto, skipSoak, quiet bool) (Rollout, error) {
+func (e *RolloutEngine) startWith(todo, version, commit, by string, plan []RolloutStep, auto, skipSoak, quiet bool) (Rollout, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if cur, ok := e.load(); ok && cur.live() {
-		return cur, errRolloutActive
+	if cur, ok := e.load(); ok && cur.Live() {
+		return cur, ErrRolloutActive
 	} else if ok && auto && cur.Todo == todo {
-		return cur, errRolloutSame
+		return cur, ErrRolloutSame
 	}
-	if !actionable(plan) {
+	if !Actionable(plan) {
 		return Rollout{}, errors.New("the plan has no host the app can upgrade")
 	}
-	now := e.now()
+	now := e.Now()
 	var idb [3]byte
 	_, _ = rand.Read(idb[:])
-	j := Rollout{ID: fmt.Sprintf("r%x", idb), Todo: todo, Version: version, Commit: commit, State: roRunning, By: by,
+	j := Rollout{ID: fmt.Sprintf("r%x", idb), Todo: todo, Version: version, Commit: commit, State: RoRunning, By: by,
 		Auto: auto, SoakSkipped: skipSoak, Plan: plan, Started: now}
 	for i := range plan {
-		if plan[i].Phase == roSkipped && plan[i].Done == nil {
+		if plan[i].Phase == RoSkipped && plan[i].Done == nil {
 			plan[i].Done = &now
 		}
 	}
-	if plan[0].Wave == waveCanary {
+	if plan[0].Wave == WaveCanary {
 		j.Canary = plan[0].Host
 	}
 	if quiet {
@@ -493,13 +493,13 @@ func (e *rolloutEngine) startWith(todo, version, commit, by string, plan []Rollo
 		j.Told = &t
 	}
 	j.Note = "starting"
-	if err := e.save(&j); err != nil {
+	if err := e.Save(&j); err != nil {
 		return Rollout{}, err
 	}
 	names := make([]string, len(plan))
 	for i, st := range plan {
 		names[i] = st.Host
-		if st.Wave == waveHub {
+		if st.Wave == WaveHub {
 			names[i] = "|" + st.Host
 		}
 	}
@@ -514,66 +514,66 @@ func (e *rolloutEngine) startWith(todo, version, commit, by string, plan []Rollo
 		how += " catch-up=true"
 	}
 	for _, st := range plan {
-		if isHubStep(st) && st.Phase == roSkipped && e.onHubTrouble != nil {
-			e.onHubTrouble(j, st)
+		if isHubStep(st) && st.Phase == RoSkipped && e.OnHubTrouble != nil {
+			e.OnHubTrouble(j, st)
 		}
 	}
 	e.emit(j, "", "rollout.start", true, fmt.Sprintf("%s plan=[%s] canary=%q%s id=%s", version, strings.Join(names, " "), j.Canary, how, j.ID), by)
-	if e.onState != nil {
-		e.onState(j)
+	if e.OnState != nil {
+		e.OnState(j)
 	}
 	return j, nil
 }
 
 // Pause: takes effect when the step in flight ends. A job with no step in
 // flight pauses at once.
-func (e *rolloutEngine) Pause(by string) (Rollout, error) {
+func (e *RolloutEngine) Pause(by string) (Rollout, error) {
 	return e.control(by, func(j *Rollout) (string, string, error) {
-		if j.State != roRunning {
-			return "", "", errRolloutState
+		if j.State != RoRunning {
+			return "", "", ErrRolloutState
 		}
-		if i := inFlight(*j); i >= 0 {
+		if i := InFlight(*j); i >= 0 {
 			j.PauseRequested = true
 			j.Note = "pausing after " + j.Plan[i].Host + "…"
 			return "rollout.pause", "after " + j.Plan[i].Host, nil
 		}
-		j.State, j.Note = roPaused, "paused"
+		j.State, j.Note = RoPaused, "paused"
 		return "rollout.pause", "now", nil
 	})
 }
 
 // Resume continues a paused job, or retries the failed step of a stopped one.
-func (e *rolloutEngine) Resume(by string) (Rollout, error) {
+func (e *RolloutEngine) Resume(by string) (Rollout, error) {
 	return e.control(by, func(j *Rollout) (string, string, error) {
 		switch j.State {
-		case roPaused:
-			j.State, j.PauseRequested, j.Note = roRunning, false, "resuming"
+		case RoPaused:
+			j.State, j.PauseRequested, j.Note = RoRunning, false, "resuming"
 			return "rollout.resume", "", nil
-		case roStopped:
+		case RoStopped:
 			host := ""
 			for i := range j.Plan {
-				if st := &j.Plan[i]; st.Phase == roFailed {
+				if st := &j.Plan[i]; st.Phase == RoFailed {
 					host = st.Host
-					*st = RolloutStep{Host: st.Host, Wave: st.Wave, Mode: st.Mode, Phase: roPending, Attempt: st.Attempt + 1}
+					*st = RolloutStep{Host: st.Host, Wave: st.Wave, Mode: st.Mode, Phase: RoPending, Attempt: st.Attempt + 1}
 				}
 			}
-			j.State, j.Stop, j.Note = roRunning, nil, "retrying "+host
+			j.State, j.Stop, j.Note = RoRunning, nil, "retrying "+host
 			e.told(j)
 			return "rollout.resume", "retry " + host, nil
 		}
-		return "", "", errRolloutState
+		return "", "", ErrRolloutState
 	})
 }
 
 // Cancel ends the job. Nothing is reverted: every host keeps its version,
 // and a run already started on a host finishes by itself.
-func (e *rolloutEngine) Cancel(by string) (Rollout, error) {
+func (e *RolloutEngine) Cancel(by string) (Rollout, error) {
 	return e.control(by, func(j *Rollout) (string, string, error) {
-		if !j.live() {
-			return "", "", errRolloutState
+		if !j.Live() {
+			return "", "", ErrRolloutState
 		}
-		now := e.now()
-		j.State, j.PauseRequested, j.Finished, j.Note = roCancelled, false, &now, "cancelled"
+		now := e.Now()
+		j.State, j.PauseRequested, j.Finished, j.Note = RoCancelled, false, &now, "cancelled"
 		return "rollout.cancel", "", nil
 	})
 }
@@ -584,13 +584,13 @@ func (e *rolloutEngine) Cancel(by string) (Rollout, error) {
 // goes through the same hosts and gates, so nothing the stop was about is
 // skipped; only a running or paused job, or one for this version or newer,
 // is left alone.
-func (e *rolloutEngine) Supersede(id, version, by string) (Rollout, error) {
+func (e *RolloutEngine) Supersede(id, version, by string) (Rollout, error) {
 	return e.control(by, func(j *Rollout) (string, string, error) {
-		if j.ID != id || j.State != roStopped || !newerVersion(version, j.Version) {
-			return "", "", errRolloutState
+		if j.ID != id || j.State != RoStopped || !NewerVersion(version, j.Version) {
+			return "", "", ErrRolloutState
 		}
-		now := e.now()
-		j.State, j.PauseRequested, j.Finished, j.SupersededBy = roCancelled, false, &now, version
+		now := e.Now()
+		j.State, j.PauseRequested, j.Finished, j.SupersededBy = RoCancelled, false, &now, version
 		j.Note = "superseded by " + version
 		e.told(j) // its stop was told already; the release item says the rest
 		why := ""
@@ -601,7 +601,7 @@ func (e *rolloutEngine) Supersede(id, version, by string) (Rollout, error) {
 	})
 }
 
-func (e *rolloutEngine) control(by string, fn func(*Rollout) (action, detail string, err error)) (Rollout, error) {
+func (e *RolloutEngine) control(by string, fn func(*Rollout) (action, detail string, err error)) (Rollout, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	j, ok := e.load()
@@ -612,21 +612,21 @@ func (e *rolloutEngine) control(by string, fn func(*Rollout) (action, detail str
 	if err != nil {
 		return j, err
 	}
-	if err := e.save(&j); err != nil {
+	if err := e.Save(&j); err != nil {
 		return j, err
 	}
 	e.emit(j, "", action, true, detail, by)
-	if e.onState != nil {
-		e.onState(j)
+	if e.OnState != nil {
+		e.OnState(j)
 	}
 	return j, nil
 }
 
 // inFlight is the index of a step that has been started and is not over.
-func inFlight(j Rollout) int {
+func InFlight(j Rollout) int {
 	for i, st := range j.Plan {
 		switch st.Phase {
-		case roUpgrading, roVerifying, roSoaking:
+		case roUpgrading, roVerifying, RoSoaking:
 			return i
 		}
 	}
@@ -638,15 +638,15 @@ func inFlight(j Rollout) int {
 // The engine has no loop of its own: the release loop (releaseloop.go) calls
 // resumeAfterRestart once at start-up and tick on its clock.
 
-func (e *rolloutEngine) resumeAfterRestart() {
+func (e *RolloutEngine) ResumeAfterRestart() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	j, ok := e.load()
-	if !ok || j.State != roRunning {
+	if !ok || j.State != RoRunning {
 		return
 	}
 	detail := "resumed after a restart of the hub"
-	if i := inFlight(j); i >= 0 {
+	if i := InFlight(j); i >= 0 {
 		detail += ", at " + j.Plan[i].Host + " (" + j.Plan[i].Phase + ")"
 	}
 	e.emit(j, "", "rollout.resume-after-restart", true, detail, "comebye")
@@ -657,28 +657,28 @@ func (e *rolloutEngine) resumeAfterRestart() {
 // that ended) the catch-up looks for hosts that are behind (catchUp). It is
 // safe to call twice at once and after a restart: it only ever acts on what
 // the file and the fleet say.
-func (e *rolloutEngine) tick(ctx context.Context) {
+func (e *RolloutEngine) Tick(ctx context.Context) {
 	e.mu.Lock()
 	j, ok := e.load()
 	e.mu.Unlock()
-	if ok && j.State == roStopped {
+	if ok && j.State == RoStopped {
 		e.retryHub(ctx, j)
 		return
 	}
-	if !ok || !j.live() {
+	if !ok || !j.Live() {
 		e.catchUp(ctx, j, ok)
 		return
 	}
-	if j.State != roRunning {
+	if j.State != RoRunning {
 		return
 	}
 	// The fleet is asked outside the lock, so Pause and Cancel never wait
 	// for a slow host; the answer is only used if the job did not change.
-	hosts := e.ops.Hosts(ctx, j.Version)
+	hosts := e.Ops.Hosts(ctx, j.Version)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	cur, ok := e.load()
-	if !ok || cur.State != roRunning || cur.ID != j.ID || cur.Rev != j.Rev {
+	if !ok || cur.State != RoRunning || cur.ID != j.ID || cur.Rev != j.Rev {
 		return
 	}
 	j = cur
@@ -689,7 +689,7 @@ func (e *rolloutEngine) tick(ctx context.Context) {
 	before := j
 	before.Plan = slices.Clone(j.Plan)
 	for n := 0; n <= 2*len(j.Plan)+2; n++ {
-		if !e.advance(ctx, &j, hosts) || j.State != roRunning {
+		if !e.advance(ctx, &j, hosts) || j.State != RoRunning {
 			break
 		}
 	}
@@ -698,28 +698,28 @@ func (e *rolloutEngine) tick(ctx context.Context) {
 	}
 	// The job's one note: the first time it finished or stopped. Told is
 	// saved with the state, so a restart of the hub never sends it twice.
-	tell := j.State != before.State && (j.State == roDone || j.State == roStopped) && j.Told == nil
+	tell := j.State != before.State && (j.State == RoDone || j.State == RoStopped) && j.Told == nil
 	if tell {
 		e.told(&j)
 	}
-	if err := e.save(&j); err != nil {
+	if err := e.Save(&j); err != nil {
 		log.Printf("rollout: %v", err)
 		return
 	}
-	if j.State != before.State && e.onState != nil {
-		e.onState(j)
+	if j.State != before.State && e.OnState != nil {
+		e.OnState(j)
 	}
-	if tell && e.onEnd != nil {
-		e.onEnd(j)
+	if tell && e.OnEnd != nil {
+		e.OnEnd(j)
 	}
 }
 
 // told stamps the job's one note as sent (or as not wanted any more): a job
 // that runs again after it ended, also one saved before Told existed, ends
 // again without another note.
-func (e *rolloutEngine) told(j *Rollout) {
+func (e *RolloutEngine) told(j *Rollout) {
 	if j.Told == nil {
-		t := e.now()
+		t := e.Now()
 		j.Told = &t
 	}
 }
@@ -757,7 +757,7 @@ type catchUpPlan struct {
 // ownCatchUp is the engine's catch-up with no automatic rollout: a done
 // job's own skipped hosts.
 func ownCatchUp(j Rollout, has bool) catchUpPlan {
-	if has && j.State == roDone {
+	if has && j.State == RoDone {
 		return catchUpPlan{Reopen: true}
 	}
 	return catchUpPlan{Why: "none"}
@@ -770,19 +770,19 @@ const catchUpClockSlack = time.Second
 // catchUp does the one next thing for hosts behind: nothing, reopen the done
 // job, or start one. It reports what it did, for the tests. j and has are
 // the job on file, which is not live.
-func (e *rolloutEngine) catchUp(ctx context.Context, j Rollout, has bool) string {
+func (e *RolloutEngine) catchUp(ctx context.Context, j Rollout, has bool) string {
 	plan := ownCatchUp(j, has)
-	if e.catchUpFor != nil {
-		plan = e.catchUpFor(j, has)
+	if e.CatchUpFor != nil {
+		plan = e.CatchUpFor(j, has)
 	}
 	if !plan.Reopen && plan.Start == nil {
 		return plan.Why
 	}
-	now := e.now()
+	now := e.Now()
 	away := plan.Reopen && wantsCatchUp(j)
 	if plan.Reopen && !plan.AddNew {
-		limited := e.catchUpAlways == nil || !e.catchUpAlways()
-		if j.Finished == nil || (limited && now.Sub(*j.Finished) > rolloutCatchUpFor) {
+		limited := e.CatchUpAlways == nil || !e.CatchUpAlways()
+		if j.Finished == nil || (limited && now.Sub(*j.Finished) > RolloutCatchUpFor) {
 			return "none"
 		}
 		if !away {
@@ -791,27 +791,27 @@ func (e *rolloutEngine) catchUp(ctx context.Context, j Rollout, has bool) string
 	}
 	every := e.lookEvery
 	if away {
-		every = e.catchUpEvery
+		every = e.CatchUpEvery
 	}
-	if every > 0 && !e.lastCatchUp.IsZero() && now.Sub(e.lastCatchUp)+catchUpClockSlack < every {
+	if every > 0 && !e.LastCatchUp.IsZero() && now.Sub(e.LastCatchUp)+catchUpClockSlack < every {
 		return "wait"
 	}
-	e.lastCatchUp = now
+	e.LastCatchUp = now
 	if plan.Start != nil {
 		return plan.Start(ctx)
 	}
-	if hs := e.reopen(j, e.ops.Hosts(ctx, j.Version), plan.AddNew); len(hs) > 0 {
+	if hs := e.reopen(j, e.Ops.Hosts(ctx, j.Version), plan.AddNew); len(hs) > 0 {
 		return "caught up " + strings.Join(hs, ",")
 	}
 	return "current"
 }
 
 // catchUpTick is catchUp for a caller with no job at hand (tests).
-func (e *rolloutEngine) catchUpTick(ctx context.Context) string {
+func (e *RolloutEngine) CatchUpTick(ctx context.Context) string {
 	e.mu.Lock()
 	j, ok := e.load()
 	e.mu.Unlock()
-	if ok && j.live() {
+	if ok && j.Live() {
 		return "busy"
 	}
 	return e.catchUp(ctx, j, ok)
@@ -820,7 +820,7 @@ func (e *rolloutEngine) catchUpTick(ctx context.Context) string {
 // wantsCatchUp: the job has a host it skipped while it was away.
 func wantsCatchUp(j Rollout) bool {
 	for _, st := range j.Plan {
-		if st.Phase == roSkipped && st.CatchUp {
+		if st.Phase == RoSkipped && st.CatchUp {
 			return true
 		}
 	}
@@ -830,18 +830,18 @@ func wantsCatchUp(j Rollout) bool {
 // reopen puts each skipped host that is back, and with addNew each reachable
 // host behind that the plan does not have, back in the done job, which runs
 // again through the same gates. It reports the hosts it reopened.
-func (e *rolloutEngine) reopen(j Rollout, hosts []relHost, addNew bool) []string {
-	now := e.now()
+func (e *RolloutEngine) reopen(j Rollout, hosts []RelHost, addNew bool) []string {
+	now := e.Now()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	cur, ok := e.load()
-	if !ok || cur.ID != j.ID || cur.Rev != j.Rev || cur.State != roDone {
+	if !ok || cur.ID != j.ID || cur.Rev != j.Rev || cur.State != RoDone {
 		return nil
 	}
 	var back, already []string
 	for i := range cur.Plan {
 		st := &cur.Plan[i]
-		if st.Phase != roSkipped || !st.CatchUp {
+		if st.Phase != RoSkipped || !st.CatchUp {
 			continue
 		}
 		h, found := findHost(hosts, st.Host)
@@ -849,10 +849,10 @@ func (e *rolloutEngine) reopen(j Rollout, hosts []relHost, addNew bool) []string
 		case !found || !hostUp(h):
 		case h.Current:
 			t := now
-			st.Phase, st.Done, st.To, st.CatchUp, st.Detail = roOK, &t, h.Version, false, "on the version since it is back"
+			st.Phase, st.Done, st.To, st.CatchUp, st.Detail = RoOK, &t, h.Version, false, "on the version since it is back"
 			already = append(already, st.Host)
 		case h.Enabled:
-			*st = RolloutStep{Host: st.Host, Wave: st.Wave, Phase: roPending, Attempt: st.Attempt + 1, Detail: "back: catching up"}
+			*st = RolloutStep{Host: st.Host, Wave: st.Wave, Phase: RoPending, Attempt: st.Attempt + 1, Detail: "back: catching up"}
 			back = append(back, st.Host)
 		}
 	}
@@ -866,7 +866,7 @@ func (e *rolloutEngine) reopen(j Rollout, hosts []relHost, addNew bool) []string
 			if in[h.Name] || h.Hub || h.WithHub || h.Current || !hostUp(h) || !h.Enabled {
 				continue
 			}
-			cur.Plan = append(cur.Plan, RolloutStep{Host: h.Name, Wave: wavePeers, Phase: roPending, Detail: "behind: catching up"})
+			cur.Plan = append(cur.Plan, RolloutStep{Host: h.Name, Wave: WavePeers, Phase: RoPending, Detail: "behind: catching up"})
 			added = append(added, h.Name)
 		}
 	}
@@ -875,10 +875,10 @@ func (e *rolloutEngine) reopen(j Rollout, hosts []relHost, addNew bool) []string
 	}
 	upgrading := append(append([]string{}, back...), added...)
 	if len(upgrading) > 0 {
-		cur.State, cur.Finished, cur.Note = roRunning, nil, "catching up "+strings.Join(upgrading, ", ")
+		cur.State, cur.Finished, cur.Note = RoRunning, nil, "catching up "+strings.Join(upgrading, ", ")
 		e.told(&cur)
 	}
-	if err := e.save(&cur); err != nil {
+	if err := e.Save(&cur); err != nil {
 		log.Printf("rollout: %v", err)
 		return nil
 	}
@@ -891,8 +891,8 @@ func (e *rolloutEngine) reopen(j Rollout, hosts []relHost, addNew bool) []string
 	for _, n := range already {
 		e.emit(cur, n, "rollout.catchup", true, "back online, already on the version", "comebye")
 	}
-	if len(upgrading) > 0 && e.onState != nil {
-		e.onState(cur)
+	if len(upgrading) > 0 && e.OnState != nil {
+		e.OnState(cur)
 	}
 	return upgrading
 }
@@ -901,46 +901,46 @@ func (e *rolloutEngine) reopen(j Rollout, hosts []relHost, addNew bool) []string
 // asked, or had no deploy command, retries the hub step once the release
 // host answers with a command (rollout.catchup). A deploy that ran and
 // failed is not retried by itself: that is the user's Retry.
-func (e *rolloutEngine) retryHub(ctx context.Context, j Rollout) {
-	now := e.now()
+func (e *RolloutEngine) retryHub(ctx context.Context, j Rollout) {
+	now := e.Now()
 	i := -1
 	for k, st := range j.Plan {
-		if st.Phase == roFailed && st.Mode == stepModeDeploy && st.Reask {
+		if st.Phase == RoFailed && st.Mode == StepModeDeploy && st.Reask {
 			i = k
 		}
 	}
-	if i < 0 || j.Stop == nil || now.Sub(j.Stop.At) > rolloutCatchUpFor || now.Sub(e.lastReask) < e.catchUpEvery {
+	if i < 0 || j.Stop == nil || now.Sub(j.Stop.At) > RolloutCatchUpFor || now.Sub(e.lastReask) < e.CatchUpEvery {
 		return
 	}
 	e.lastReask = now
 	cctx, cancel := context.WithTimeout(ctx, rolloutHostCallWait)
-	ds, err := e.ops.DeployStatus(cctx)
+	ds, err := e.Ops.DeployStatus(cctx)
 	cancel()
-	if err != nil || !ds.Enabled || (ds.Record != nil && ds.Record.State == depRunning) {
+	if err != nil || !ds.Enabled || (ds.Record != nil && ds.Record.State == DepRunning) {
 		return
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	cur, ok := e.load()
-	if !ok || cur.ID != j.ID || cur.Rev != j.Rev || cur.State != roStopped {
+	if !ok || cur.ID != j.ID || cur.Rev != j.Rev || cur.State != RoStopped {
 		return
 	}
 	st := &cur.Plan[i]
-	*st = RolloutStep{Host: st.Host, Wave: st.Wave, Mode: st.Mode, Phase: roPending, Attempt: st.Attempt + 1, Detail: "the release host answers: retrying the deploy"}
-	cur.State, cur.Stop, cur.Note = roRunning, nil, "retrying the hub: the release host answers"
+	*st = RolloutStep{Host: st.Host, Wave: st.Wave, Mode: st.Mode, Phase: RoPending, Attempt: st.Attempt + 1, Detail: "the release host answers: retrying the deploy"}
+	cur.State, cur.Stop, cur.Note = RoRunning, nil, "retrying the hub: the release host answers"
 	e.told(&cur)
-	if err := e.save(&cur); err != nil {
+	if err := e.Save(&cur); err != nil {
 		log.Printf("rollout: %v", err)
 		return
 	}
 	e.emit(cur, st.Host, "rollout.catchup", true, "the release host answers with a deploy command: retrying the hub", "comebye")
-	if e.onState != nil {
-		e.onState(cur)
+	if e.OnState != nil {
+		e.OnState(cur)
 	}
 }
 
 // isHubStep: the hub's own step (not a peer upgraded with it).
-func isHubStep(st RolloutStep) bool { return st.Wave == waveHub && st.Mode != stepModeWithHub }
+func isHubStep(st RolloutStep) bool { return st.Wave == WaveHub && st.Mode != stepModeWithHub }
 
 func sameJob(a, b Rollout) bool {
 	x, _ := json.Marshal(a)
@@ -951,34 +951,34 @@ func sameJob(a, b Rollout) bool {
 // current is the step the job is on: the first not yet ok or skipped.
 func current(j Rollout) int {
 	for i, st := range j.Plan {
-		if st.Phase != roOK && st.Phase != roSkipped {
+		if st.Phase != RoOK && st.Phase != RoSkipped {
 			return i
 		}
 	}
 	return -1
 }
 
-func findHost(hosts []relHost, name string) (relHost, bool) {
+func findHost(hosts []RelHost, name string) (RelHost, bool) {
 	for _, h := range hosts {
 		if h.Name == name {
 			return h, true
 		}
 	}
-	return relHost{}, false
+	return RelHost{}, false
 }
 
 // advance does one thing to the job's current step. It reports true when
 // the job moved on without calling out, so the next step can be looked at
 // with the same fleet answer; after a call out it reports false (the answer
 // is then older than the call).
-func (e *rolloutEngine) advance(ctx context.Context, j *Rollout, hosts []relHost) bool {
+func (e *RolloutEngine) advance(ctx context.Context, j *Rollout, hosts []RelHost) bool {
 	i := current(*j)
 	if i < 0 {
-		now := e.now()
-		j.State, j.Finished, j.Note = roDone, &now, ""
+		now := e.Now()
+		j.State, j.Finished, j.Note = RoDone, &now, ""
 		var skipped, ok []string
 		for _, st := range j.Plan {
-			if st.Phase == roSkipped {
+			if st.Phase == RoSkipped {
 				skipped = append(skipped, st.Host)
 			} else {
 				ok = append(ok, st.Host)
@@ -990,7 +990,7 @@ func (e *rolloutEngine) advance(ctx context.Context, j *Rollout, hosts []relHost
 		// caught up when it is back, so it alone does not make it not ok.
 		detail := fmt.Sprintf("ok: all %d hosts", len(j.Plan))
 		good := len(skipped) == 0
-		switch behind := behindOnly(*j); {
+		switch behind := BehindOnly(*j); {
 		case good:
 		case behind != nil:
 			good = true
@@ -1005,28 +1005,28 @@ func (e *rolloutEngine) advance(ctx context.Context, j *Rollout, hosts []relHost
 		return false
 	}
 	st := &j.Plan[i]
-	now := e.now()
-	if st.Phase == roFailed {
-		j.State = roStopped // a failed step with a running job: only a hand-edited file
+	now := e.Now()
+	if st.Phase == RoFailed {
+		j.State = RoStopped // a failed step with a running job: only a hand-edited file
 		return false
 	}
 	h, found := findHost(hosts, st.Host)
 
 	switch st.Phase {
-	case roPending:
+	case RoPending:
 		if j.PauseRequested {
-			j.State, j.PauseRequested, j.Note = roPaused, false, "paused"
+			j.State, j.PauseRequested, j.Note = RoPaused, false, "paused"
 			return false
 		}
 		switch st.Mode {
-		case stepModeDeploy:
+		case StepModeDeploy:
 			return e.beginHub(ctx, j, st, h, found, now)
 		case stepModeWithHub:
 			return e.beginWithHub(j, st, h, found, now)
 		}
 		return e.begin(ctx, j, st, h, found, now)
 	case roUpgrading:
-		if st.Mode == stepModeDeploy {
+		if st.Mode == StepModeDeploy {
 			return e.watchHub(ctx, j, st, h, found, now)
 		}
 		return e.watchRun(j, st, h, found, now)
@@ -1037,14 +1037,14 @@ func (e *rolloutEngine) advance(ctx context.Context, j *Rollout, hosts []relHost
 			return e.verifyWithHub(j, st, h, found, now)
 		}
 		return e.verify(j, st, h, found, now)
-	case roSoaking:
+	case RoSoaking:
 		return e.soaking(j, st, h, found, now)
 	}
 	return false
 }
 
 // begin: a step whose turn has come.
-func (e *rolloutEngine) begin(ctx context.Context, j *Rollout, st *RolloutStep, h relHost, found bool, now time.Time) bool {
+func (e *RolloutEngine) begin(ctx context.Context, j *Rollout, st *RolloutStep, h RelHost, found bool, now time.Time) bool {
 	switch {
 	case !found:
 		e.skip(j, st, now, "no longer in the fleet")
@@ -1054,19 +1054,19 @@ func (e *rolloutEngine) begin(ctx context.Context, j *Rollout, st *RolloutStep, 
 		e.finishStep(j, st, h, now, "already on the version")
 		return true
 	case !hostUp(h):
-		if st.OfflineSince == nil && st.Mode != stepModeDeploy && !j.Auto {
+		if st.OfflineSince == nil && st.Mode != StepModeDeploy && !j.Auto {
 			// A stopped provisioned worker is started, not waited for: the
 			// offline grace is for hosts that went quiet for unknown reasons.
 			cctx, cancel := context.WithTimeout(ctx, rolloutHostCallWait)
-			v := e.ops.Wake(cctx, *j, st.Host)
+			v := e.Ops.Wake(cctx, *j, st.Host)
 			cancel()
 			switch v.Kind {
-			case wakeStarting:
+			case WakeStarting:
 				st.Phase, st.At, st.Woke, st.Detail = roWaking, now, true, wakeText(st.Host, v)
 				j.Note = st.Detail
 				e.emit(*j, st.Host, "rollout.wake", true, "start requested: it is stopped", "comebye")
 				return false
-			case wakeRefused:
+			case WakeRefused:
 				e.emit(*j, st.Host, "rollout.wake", false, "not started: "+v.Reason, "comebye")
 				e.skip(j, st, now, v.Reason)
 				st.CatchUp = true
@@ -1080,7 +1080,7 @@ func (e *rolloutEngine) begin(ctx context.Context, j *Rollout, st *RolloutStep, 
 			}
 			st.OfflineSince = &since
 		}
-		if now.Sub(*st.OfflineSince) >= e.offlineGrace {
+		if now.Sub(*st.OfflineSince) >= e.OfflineGrace {
 			e.skip(j, st, now, "offline for "+now.Sub(*st.OfflineSince).Round(time.Second).String())
 			st.CatchUp = true
 			return true
@@ -1104,16 +1104,16 @@ func (e *rolloutEngine) begin(ctx context.Context, j *Rollout, st *RolloutStep, 
 		return false
 	}
 	cctx, cancel := context.WithTimeout(ctx, rolloutHostCallWait)
-	rec, err := e.ops.StartUpgrade(cctx, *j, st.Host)
+	rec, err := e.Ops.StartUpgrade(cctx, *j, st.Host)
 	cancel()
 	if err != nil {
-		var pf *peerFault
-		refused := errors.As(err, &pf) && pf.code != "upgrade_running" && pf.code != ""
+		var pf *PeerFault
+		refused := errors.As(err, &pf) && pf.Code != "upgrade_running" && pf.Code != ""
 		if st.TryingSince == nil {
 			t := now
 			st.TryingSince = &t
 		}
-		if refused || now.Sub(*st.TryingSince) >= e.startRetry {
+		if refused || now.Sub(*st.TryingSince) >= e.StartRetry {
 			e.fail(j, st, now, "could not start the upgrade: "+textclip.OneLine(err.Error(), 300), "")
 			return false
 		}
@@ -1131,7 +1131,7 @@ func (e *rolloutEngine) begin(ctx context.Context, j *Rollout, st *RolloutStep, 
 // from when the step first saw it so. It says whether to wait this tick
 // and, once the wait is over, the line the step's detail keeps: why it went
 // ahead (the limit), or that it waited.
-func (e *rolloutEngine) waitBusy(j *Rollout, st *RolloutStep, h relHost, now time.Time) (bool, string) {
+func (e *RolloutEngine) waitBusy(j *Rollout, st *RolloutStep, h RelHost, now time.Time) (bool, string) {
 	// BusySince stays until the step starts (started, hubStarted clear it):
 	// a start that fails after the wait does not begin another.
 	if len(h.Busy) == 0 {
@@ -1163,7 +1163,7 @@ func fmtWait(d time.Duration) string {
 	return d.Round(time.Second).String()
 }
 
-func wakeText(host string, v wakeVerdict) string {
+func wakeText(host string, v WakeVerdict) string {
 	t := "starting " + host + "…"
 	if v.Step != "" {
 		t += " " + textclip.OneLine(v.Step, 120)
@@ -1175,26 +1175,26 @@ func wakeText(host string, v wakeVerdict) string {
 // flight: the step carries on as an ordinary one once the host has joined
 // the hub, and is skipped, with the reason, if the start fails or takes too
 // long (one sleeping VM must not stop the rollout).
-func (e *rolloutEngine) watchWake(ctx context.Context, j *Rollout, st *RolloutStep, h relHost, found bool, now time.Time) bool {
+func (e *RolloutEngine) watchWake(ctx context.Context, j *Rollout, st *RolloutStep, h RelHost, found bool, now time.Time) bool {
 	if !found {
 		e.skip(j, st, now, "no longer in the fleet")
 		return true
 	}
 	cctx, cancel := context.WithTimeout(ctx, rolloutHostCallWait)
-	v := e.ops.WakeStatus(cctx, st.Host)
+	v := e.Ops.WakeStatus(cctx, st.Host)
 	cancel()
 	took := now.Sub(st.At).Round(time.Second)
 	switch {
-	case v.Kind == wakeFailed:
+	case v.Kind == WakeFailed:
 		e.emit(*j, st.Host, "rollout.wake", false, "could not wake: "+textclip.OneLine(v.Reason, 200), "comebye")
 		e.skip(j, st, now, "could not wake "+st.Host+": "+textclip.OneLine(v.Reason, 200))
 		st.CatchUp = true
 		return true
 	case hostUp(h):
-		st.Phase, st.At, st.Detail, st.OfflineSince = roPending, now, "", nil
+		st.Phase, st.At, st.Detail, st.OfflineSince = RoPending, now, "", nil
 		e.emit(*j, st.Host, "rollout.wake", true, "joined the hub after "+took.String(), "comebye")
 		return true
-	case v.Kind != wakeStarting && v.Kind != wakeUp:
+	case v.Kind != WakeStarting && v.Kind != WakeUp:
 		e.emit(*j, st.Host, "rollout.wake", false, "the wake was lost", "comebye")
 		e.skip(j, st, now, "could not wake "+st.Host+": the hub lost track of the start")
 		st.CatchUp = true
@@ -1210,9 +1210,9 @@ func (e *rolloutEngine) watchWake(ctx context.Context, j *Rollout, st *RolloutSt
 	return false
 }
 
-func hostDown(h relHost) bool { return h.Status != "ok" }
+func hostDown(h RelHost) bool { return h.Status != "ok" }
 
-func (e *rolloutEngine) started(j *Rollout, st *RolloutStep, h relHost, rec upgrade.Record, now time.Time, how string) {
+func (e *RolloutEngine) started(j *Rollout, st *RolloutStep, h RelHost, rec upgrade.Record, now time.Time, how string) {
 	t := now
 	st.Phase, st.Run, st.From, st.At, st.Started = roUpgrading, rec.ID, h.Version, now, &t
 	st.TryingSince, st.BusySince, st.Detail = nil, nil, how
@@ -1225,7 +1225,7 @@ func (e *rolloutEngine) started(j *Rollout, st *RolloutStep, h relHost, rec upgr
 }
 
 // watchRun: the host's run, through its own record.
-func (e *rolloutEngine) watchRun(j *Rollout, st *RolloutStep, h relHost, found bool, now time.Time) bool {
+func (e *RolloutEngine) watchRun(j *Rollout, st *RolloutStep, h RelHost, found bool, now time.Time) bool {
 	j.Note = "upgrading " + st.Host
 	var rec *upgrade.Record
 	if found {
@@ -1267,7 +1267,7 @@ func (e *rolloutEngine) watchRun(j *Rollout, st *RolloutStep, h relHost, found b
 }
 
 // verify: the record is ok; the hub must see the host back on the version.
-func (e *rolloutEngine) verify(j *Rollout, st *RolloutStep, h relHost, found bool, now time.Time) bool {
+func (e *RolloutEngine) verify(j *Rollout, st *RolloutStep, h RelHost, found bool, now time.Time) bool {
 	j.Note = "verifying " + st.Host
 	dry := st.Dry || (found && h.DryRun && h.Record != nil && h.Record.State == upgrade.RecDryRun)
 	hubBack := found && hostUp(h) && (h.Current || dry)
@@ -1278,14 +1278,14 @@ func (e *rolloutEngine) verify(j *Rollout, st *RolloutStep, h relHost, found boo
 	// a peer away for the deploy stopped a hub that was back). One that is
 	// reachable on an older version went back, and still does.
 	var peersOld, peersAway []string
-	if st.Mode == stepModeDeploy {
+	if st.Mode == StepModeDeploy {
 		peersOld, peersAway = e.peersNotBack(*j)
 	}
 	if hubBack && len(peersOld) == 0 {
 		st.To = h.Version
-		if d := e.soakDuration(); st.Wave == waveCanary && d > 0 {
+		if d := e.SoakDuration(); st.Wave == WaveCanary && d > 0 {
 			until := now.Add(d)
-			st.Phase, st.At, st.SoakUntil, st.ProcStart = roSoaking, now, &until, h.ProcStart
+			st.Phase, st.At, st.SoakUntil, st.ProcStart = RoSoaking, now, &until, h.ProcStart
 			st.Detail = "soak: " + d.Round(time.Second).String() + " left of " + d.Round(time.Second).String()
 			j.Note = "soaking " + st.Host
 			e.emit(*j, st.Host, "rollout.gate", true, fmt.Sprintf("upgrade=ok back=ok version=%s took=%s soak=%s", h.Version, took(*st, now), d.Round(time.Second)), "comebye")
@@ -1298,8 +1298,8 @@ func (e *rolloutEngine) verify(j *Rollout, st *RolloutStep, h relHost, found boo
 		e.finishStep(j, st, h, now, note)
 		return true
 	}
-	if now.Sub(st.At) >= e.backWait {
-		why := fmt.Sprintf("not back online on %s within %s", j.Version, e.backWait.Round(time.Second))
+	if now.Sub(st.At) >= e.BackWait {
+		why := fmt.Sprintf("not back online on %s within %s", j.Version, e.BackWait.Round(time.Second))
 		switch {
 		case hubBack:
 			why = fmt.Sprintf("the hub is back on %s, but peers of the earlier waves went back to an older version: %s", h.Version, strings.Join(peersOld, ", "))
@@ -1339,9 +1339,9 @@ func took(st RolloutStep, now time.Time) string {
 // stops the rollout before another host is touched (rollout_canary.go).
 // The soak's end is in the step (SoakUntil), so a restart of the hub in the
 // middle carries on with the time that is left.
-func (e *rolloutEngine) soaking(j *Rollout, st *RolloutStep, h relHost, found bool, now time.Time) bool {
+func (e *RolloutEngine) soaking(j *Rollout, st *RolloutStep, h RelHost, found bool, now time.Time) bool {
 	j.Note = "soaking " + st.Host
-	until := st.At.Add(e.soak) // a job saved before SoakUntil was kept
+	until := st.At.Add(e.Soak) // a job saved before SoakUntil was kept
 	if st.SoakUntil != nil {
 		until = *st.SoakUntil
 	} else {
@@ -1385,16 +1385,16 @@ func (e *rolloutEngine) soaking(j *Rollout, st *RolloutStep, h relHost, found bo
 }
 
 // failSoak stops the rollout at the canary, and files its To do.
-func (e *rolloutEngine) failSoak(j *Rollout, st *RolloutStep, now time.Time, why, output string) {
+func (e *RolloutEngine) failSoak(j *Rollout, st *RolloutStep, now time.Time, why, output string) {
 	e.fail(j, st, now, why, output)
-	if e.onSoakFail != nil {
-		e.onSoakFail(*j, *st)
+	if e.OnSoakFail != nil {
+		e.OnSoakFail(*j, *st)
 	}
 }
 
-func (e *rolloutEngine) finishStep(j *Rollout, st *RolloutStep, h relHost, now time.Time, note string) {
+func (e *RolloutEngine) finishStep(j *Rollout, st *RolloutStep, h RelHost, now time.Time, note string) {
 	t := now
-	st.Phase, st.Done, st.Detail = roOK, &t, note
+	st.Phase, st.Done, st.Detail = RoOK, &t, note
 	if st.To == "" {
 		st.To = h.Version
 	}
@@ -1411,7 +1411,7 @@ func (e *rolloutEngine) finishStep(j *Rollout, st *RolloutStep, h relHost, now t
 	e.emit(*j, st.Host, "rollout.gate", true, fmt.Sprintf("done version=%s took=%s %s", st.To, took(*st, now), note), "comebye")
 	if j.PauseRequested {
 		if current(*j) >= 0 {
-			j.State, j.PauseRequested, j.Note = roPaused, false, "paused after "+st.Host
+			j.State, j.PauseRequested, j.Note = RoPaused, false, "paused after "+st.Host
 			e.emit(*j, "", "rollout.pause", true, "now, after "+st.Host, "comebye")
 		}
 	}
@@ -1421,13 +1421,13 @@ func (e *rolloutEngine) finishStep(j *Rollout, st *RolloutStep, h relHost, now t
 // skipped only for being stopped or offline (to be caught up when it is
 // back); nil when there is none, or when any skip had another reason (the
 // hub, a host the app may not upgrade, an error).
-func behindOnly(j Rollout) []string {
+func BehindOnly(j Rollout) []string {
 	var out []string
 	for _, st := range j.Plan {
-		if st.Phase != roSkipped {
+		if st.Phase != RoSkipped {
 			continue
 		}
-		if !st.CatchUp || st.Wave == waveHub {
+		if !st.CatchUp || st.Wave == WaveHub {
 			return nil
 		}
 		out = append(out, st.Host)
@@ -1438,38 +1438,38 @@ func behindOnly(j Rollout) []string {
 // hubSkipped: the job's hub step was skipped (the hub was not upgraded).
 func hubSkipped(j Rollout) bool {
 	for _, st := range j.Plan {
-		if isHubStep(st) && st.Phase == roSkipped {
+		if isHubStep(st) && st.Phase == RoSkipped {
 			return true
 		}
 	}
 	return false
 }
 
-func (e *rolloutEngine) skip(j *Rollout, st *RolloutStep, now time.Time, why string) {
+func (e *RolloutEngine) skip(j *Rollout, st *RolloutStep, now time.Time, why string) {
 	t := now
-	st.Phase, st.Done, st.Detail = roSkipped, &t, why
+	st.Phase, st.Done, st.Detail = RoSkipped, &t, why
 	e.emit(*j, st.Host, "rollout.skip", true, why, "comebye")
-	if isHubStep(*st) && e.onHubTrouble != nil {
-		e.onHubTrouble(*j, *st)
+	if isHubStep(*st) && e.OnHubTrouble != nil {
+		e.OnHubTrouble(*j, *st)
 	}
 }
 
-func (e *rolloutEngine) fail(j *Rollout, st *RolloutStep, now time.Time, why, output string) {
+func (e *RolloutEngine) fail(j *Rollout, st *RolloutStep, now time.Time, why, output string) {
 	if skipsFailure(*j, st) {
 		e.skipFailed(j, st, now, why, output)
 		return
 	}
-	st.Phase, st.Detail, st.Output = roFailed, textclip.OneLine(why, 400), output
-	j.State, j.Note = roStopped, "stopped at "+st.Host
+	st.Phase, st.Detail, st.Output = RoFailed, textclip.OneLine(why, 400), output
+	j.State, j.Note = RoStopped, "stopped at "+st.Host
 	j.Stop = &RolloutStop{Host: st.Host, Reason: textclip.OneLine(why, 400), At: now}
 	e.emit(*j, st.Host, "rollout.stop", false, why, "comebye")
-	if isHubStep(*st) && e.onHubTrouble != nil {
-		e.onHubTrouble(*j, *st)
+	if isHubStep(*st) && e.OnHubTrouble != nil {
+		e.OnHubTrouble(*j, *st)
 	}
 }
 
 // emit writes one audit entry carrying the rollout id and the release item.
-func (e *rolloutEngine) emit(j Rollout, host, action string, ok bool, detail, by string) {
+func (e *RolloutEngine) emit(j Rollout, host, action string, ok bool, detail, by string) {
 	if e.audit == nil {
 		return
 	}
@@ -1487,12 +1487,12 @@ func (e *rolloutEngine) emit(j Rollout, host, action string, ok bool, detail, by
 // no canary that proved it (none set, a lone host, the canary skipped while
 // offline) still stops the rollout.
 func skipsFailure(j Rollout, st *RolloutStep) bool {
-	if st.Wave != wavePeers || st.Mode != "" || j.Canary == "" || st.Host == j.Canary {
+	if st.Wave != WavePeers || st.Mode != "" || j.Canary == "" || st.Host == j.Canary {
 		return false
 	}
 	for _, p := range j.Plan {
-		if p.Wave == waveCanary && p.Host == j.Canary {
-			return p.Phase == roOK && p.Started != nil
+		if p.Wave == WaveCanary && p.Host == j.Canary {
+			return p.Phase == RoOK && p.Started != nil
 		}
 	}
 	return false
@@ -1500,14 +1500,14 @@ func skipsFailure(j Rollout, st *RolloutStep) bool {
 
 // skipFailed is fail for a step skipsFailure lets go: the step is skipped,
 // with what failed and its output, and the job carries on.
-func (e *rolloutEngine) skipFailed(j *Rollout, st *RolloutStep, now time.Time, why, output string) {
+func (e *RolloutEngine) skipFailed(j *Rollout, st *RolloutStep, now time.Time, why, output string) {
 	t := now
-	st.Phase, st.Done, st.Failed, st.CatchUp, st.Output = roSkipped, &t, true, false, output
+	st.Phase, st.Done, st.Failed, st.CatchUp, st.Output = RoSkipped, &t, true, false, output
 	st.Detail = textclip.OneLine("failed: "+why, 400)
 	j.Note = st.Host + " failed: skipped it, going on"
 	e.emit(*j, st.Host, "rollout.skip", false, "failed after the canary: "+why+": skipped it, the rollout goes on", "comebye")
-	if e.onSkipFail != nil {
-		e.onSkipFail(*j)
+	if e.OnSkipFail != nil {
+		e.OnSkipFail(*j)
 	}
 }
 
@@ -1515,7 +1515,7 @@ func (e *rolloutEngine) skipFailed(j *Rollout, st *RolloutStep, now time.Time, w
 func failedHosts(j Rollout) []RolloutStep {
 	var out []RolloutStep
 	for _, st := range j.Plan {
-		if st.Phase == roSkipped && st.Failed {
+		if st.Phase == RoSkipped && st.Failed {
 			out = append(out, st)
 		}
 	}

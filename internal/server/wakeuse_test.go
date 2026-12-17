@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
 // useRig is a hub whose worker demo1 is stopped in the cloud and down for the
@@ -97,7 +98,7 @@ func TestPromptToAStoppedWorkerWakesItOnceThenSucceeds(t *testing.T) {
 	}
 	// the app repeats it while the wake runs: joined, not started twice
 	do(r.s, "POST", promptURL, userHdr, `{"text":"hello"}`)
-	waitWake(t, r.s, "demo1", wakeUp)
+	waitWake(t, r.s, "demo1", rollout.WakeUp)
 	if r.starts() != 1 {
 		t.Fatalf("starts = %d, want 1: %v", r.starts(), r.wk.argv())
 	}
@@ -116,7 +117,7 @@ func TestLaunchOnAStoppedWorkerWakesItThenLaunches(t *testing.T) {
 	if w.Code != 202 || !strings.Contains(w.Body.String(), `"host_waking"`) {
 		t.Fatalf("launch = %d %s", w.Code, w.Body)
 	}
-	waitWake(t, r.s, "demo1", wakeUp)
+	waitWake(t, r.s, "demo1", rollout.WakeUp)
 	w = do(r.s, "POST", "/api/hosts/demo1/launch", userHdr, `{"kind":"claude","dir":"/home/k/code/proj"}`)
 	if w.Code != 200 || r.hit("POST /api/launch") != 1 || r.starts() != 1 {
 		t.Fatalf("launch after = %d %s (launches %d, starts %d)", w.Code, w.Body, r.hit("POST /api/launch"), r.starts())
@@ -129,7 +130,7 @@ func TestResumeOnAStoppedWorkerWakesItThenResumes(t *testing.T) {
 	if w.Code != 202 || !strings.Contains(w.Body.String(), `"host_waking"`) {
 		t.Fatalf("resume = %d %s", w.Code, w.Body)
 	}
-	waitWake(t, r.s, "demo1", wakeUp)
+	waitWake(t, r.s, "demo1", rollout.WakeUp)
 	w = do(r.s, "POST", "/api/hosts/demo1/resume", userHdr, `{"id":"pk_1"}`)
 	if w.Code != 200 || r.hit("POST /api/resume") != 1 || r.starts() != 1 {
 		t.Fatalf("resume after = %d %s", w.Code, w.Body)
@@ -143,7 +144,7 @@ func TestHandoffToAStoppedWorkerWakesItAndWaitsInside(t *testing.T) {
 	if w.Code != 200 || r.hit("POST /api/worker") != 1 || r.starts() != 1 {
 		t.Fatalf("handoff = %d %s (workers %d, starts %d)", w.Code, w.Body, r.hit("POST /api/worker"), r.starts())
 	}
-	if v, _ := r.s.wake.get("demo1"); v.State != wakeUp || v.Why != "a handoff" {
+	if v, _ := r.s.wake.get("demo1"); v.State != rollout.WakeUp || v.Why != "a handoff" {
 		t.Errorf("wake: %+v", v)
 	}
 }
@@ -168,7 +169,7 @@ func TestOpeningASessionOnAStoppedWorkerDoesNotWakeIt(t *testing.T) {
 	if w.Code != 202 {
 		t.Fatalf("start = %d %s", w.Code, w.Body)
 	}
-	waitWake(t, r.s, "demo1", wakeUp)
+	waitWake(t, r.s, "demo1", rollout.WakeUp)
 }
 
 func TestAnAgentIsRefusedAndTheCoordinatorMayWake(t *testing.T) {
@@ -199,7 +200,7 @@ func TestAnAgentIsRefusedAndTheCoordinatorMayWake(t *testing.T) {
 	if w.Code != 202 || !strings.Contains(w.Body.String(), "host_waking") {
 		t.Fatalf("coordinator prompt = %d %s", w.Code, w.Body)
 	}
-	waitWake(t, r.s, "demo1", wakeUp)
+	waitWake(t, r.s, "demo1", rollout.WakeUp)
 	if v, _ := r.s.wake.get("demo1"); !strings.Contains(v.By, "coordinator") && !strings.Contains(v.By, "w1:p1") {
 		t.Errorf("by = %q", v.By)
 	}
@@ -234,7 +235,7 @@ func TestWakeOnUseObeysTheHourlyLimitAndTheBudgetCap(t *testing.T) {
 	if w := do(r.s, "POST", "/api/provision/hosts/demo1/start", r.hdr, `{"confirm_cap":true}`); w.Code != 202 {
 		t.Fatalf("tap with confirm = %d %s", w.Code, w.Body)
 	}
-	waitWake(t, r.s, "demo1", wakeUp)
+	waitWake(t, r.s, "demo1", rollout.WakeUp)
 }
 
 func TestAQueuedPromptWakesTheHostAndIsDeliveredAfterItJoins(t *testing.T) {
@@ -253,7 +254,7 @@ func TestAQueuedPromptWakesTheHostAndIsDeliveredAfterItJoins(t *testing.T) {
 	}
 	// a second one while it starts does not start it again
 	do(r.s, "POST", "/api/queue", userHdr, `{"agent":"demo1/w9:p1","text":"and this"}`)
-	waitWake(t, r.s, "demo1", wakeUp)
+	waitWake(t, r.s, "demo1", rollout.WakeUp)
 	waitUntil(t, "delivery", func() bool {
 		r.s.deliverQueue(r.s.fleet.Agents())
 		dmu.Lock()
@@ -285,7 +286,7 @@ func TestASessionThatDidNotSurviveThePowerOffIsSaidSo(t *testing.T) {
 	r.mu.Lock()
 	r.gone = true
 	r.mu.Unlock()
-	waitWake(t, r.s, "demo1", wakeUp)
+	waitWake(t, r.s, "demo1", rollout.WakeUp)
 	waitUntil(t, "the queued prompt given up", func() bool {
 		for _, it := range r.s.pq.list("", true) {
 			if it.ID == q.Queued.ID {

@@ -1,4 +1,4 @@
-package server
+package rollout
 
 import (
 	"context"
@@ -29,7 +29,7 @@ import (
 // setup) its step is an upgrade like any other's, and the same restart
 // handling applies through the upgrade record.
 
-const stepModeDeploy = "deploy"
+const StepModeDeploy = "deploy"
 
 // stepModeWithHub: a peer the hub's deploy upgrades along with the hub (it
 // reports with_hub: a -hub-only peer such as the in-cluster provisioner,
@@ -43,7 +43,7 @@ const hubRunWait = deployTimeout + time.Minute
 // hubWave builds the last step of the plan, or none when the hub already runs
 // the version. deploy says the hub is deployed by the command, not upgraded
 // as a host.
-func hubWave(hosts []relHost, deploy bool) (*RolloutStep, error) {
+func HubWave(hosts []RelHost, deploy bool) (*RolloutStep, error) {
 	for _, h := range hosts {
 		if !h.Hub {
 			continue
@@ -51,10 +51,10 @@ func hubWave(hosts []relHost, deploy bool) (*RolloutStep, error) {
 		if h.Current && !(deploy && withHubBehind(hosts)) {
 			return nil, nil
 		}
-		st := RolloutStep{Host: h.Name, Wave: waveHub, Phase: roPending}
+		st := RolloutStep{Host: h.Name, Wave: WaveHub, Phase: RoPending}
 		switch {
 		case deploy:
-			st.Mode = stepModeDeploy
+			st.Mode = StepModeDeploy
 		case hostUp(h) && !h.Enabled:
 			return nil, errors.New("the hub cannot be upgraded from the app: it has no deploy command and is not started with -release-upgrade")
 		}
@@ -65,7 +65,7 @@ func hubWave(hosts []relHost, deploy bool) (*RolloutStep, error) {
 
 // withHubBehind: a reachable peer that the hub's deploy upgrades is not on
 // the version yet (a hub already on it is deployed again for it).
-func withHubBehind(hosts []relHost) bool {
+func withHubBehind(hosts []RelHost) bool {
 	for _, h := range hosts {
 		if !h.Hub && h.WithHub && !h.Current && hostUp(h) {
 			return true
@@ -79,30 +79,30 @@ func withHubBehind(hosts []relHost) bool {
 // its deploy upgrades. What the app cannot upgrade does not refuse the plan:
 // it is in it as a step already skipped, with the reason, and the rest goes
 // ahead. Only a bad explicit order is an error.
-func rolloutPlan(hosts []relHost, order []string, canary string, hub, deploy bool) ([]RolloutStep, error) {
-	plan, err := planRollout(hosts, order, canary)
+func RolloutPlan(hosts []RelHost, order []string, canary string, hub, deploy bool) ([]RolloutStep, error) {
+	plan, err := PlanRollout(hosts, order, canary)
 	if err != nil || !hub {
 		return plan, err
 	}
-	st, herr := hubWave(hosts, deploy)
+	st, herr := HubWave(hosts, deploy)
 	switch {
 	case herr != nil:
 		for _, h := range hosts {
 			if h.Hub {
-				plan = append(plan, RolloutStep{Host: h.Name, Wave: waveHub, Phase: roSkipped, Detail: herr.Error()})
+				plan = append(plan, RolloutStep{Host: h.Name, Wave: WaveHub, Phase: RoSkipped, Detail: herr.Error()})
 			}
 		}
 	case st != nil:
 		plan = append(plan, *st)
 	}
-	bumps := st != nil && st.Mode == stepModeDeploy
+	bumps := st != nil && st.Mode == StepModeDeploy
 	for _, h := range hosts {
 		if h.Hub || !h.WithHub || h.Current {
 			continue
 		}
-		w := RolloutStep{Host: h.Name, Wave: waveHub, Mode: stepModeWithHub, Phase: roPending}
+		w := RolloutStep{Host: h.Name, Wave: WaveHub, Mode: stepModeWithHub, Phase: RoPending}
 		if !bumps {
-			w.Phase, w.Detail = roSkipped, "it is upgraded with the hub, and this rollout does not deploy the hub"
+			w.Phase, w.Detail = RoSkipped, "it is upgraded with the hub, and this rollout does not deploy the hub"
 		}
 		plan = append(plan, w)
 	}
@@ -110,9 +110,9 @@ func rolloutPlan(hosts []relHost, order []string, canary string, hub, deploy boo
 }
 
 // actionable: the plan has a step that will do something.
-func actionable(plan []RolloutStep) bool {
+func Actionable(plan []RolloutStep) bool {
 	for _, st := range plan {
-		if st.Phase != roSkipped && st.Phase != roOK {
+		if st.Phase != RoSkipped && st.Phase != RoOK {
 			return true
 		}
 	}
@@ -121,9 +121,9 @@ func actionable(plan []RolloutStep) bool {
 
 // withHubPending: a step of the hub's deploy is still to come for a peer
 // that is not on the version.
-func (e *rolloutEngine) withHubPending(j Rollout) bool {
+func (e *RolloutEngine) withHubPending(j Rollout) bool {
 	for _, st := range j.Plan {
-		if st.Mode != stepModeWithHub || st.Phase != roPending {
+		if st.Mode != stepModeWithHub || st.Phase != RoPending {
 			continue
 		}
 		if h, ok := findHost(e.hosts, st.Host); !ok || !h.Current {
@@ -135,7 +135,7 @@ func (e *rolloutEngine) withHubPending(j Rollout) bool {
 
 // beginWithHub: the hub's step is over; a peer its deploy upgrades is
 // watched until it is back on the version. Nothing is started.
-func (e *rolloutEngine) beginWithHub(j *Rollout, st *RolloutStep, h relHost, found bool, now time.Time) bool {
+func (e *RolloutEngine) beginWithHub(j *Rollout, st *RolloutStep, h RelHost, found bool, now time.Time) bool {
 	if !found {
 		e.skip(j, st, now, "no longer in the fleet")
 		return true
@@ -143,7 +143,7 @@ func (e *rolloutEngine) beginWithHub(j *Rollout, st *RolloutStep, h relHost, fou
 	t := now
 	st.From, st.Started, st.At = h.Version, &t, now
 	for _, hs := range j.Plan {
-		if hs.Wave == waveHub && hs.Mode == stepModeDeploy && hs.Dry {
+		if hs.Wave == WaveHub && hs.Mode == StepModeDeploy && hs.Dry {
 			st.Dry = true
 			e.finishStep(j, st, h, now, "dry run: upgraded with the hub")
 			return true
@@ -161,14 +161,14 @@ func (e *rolloutEngine) beginWithHub(j *Rollout, st *RolloutStep, h relHost, fou
 // verifyWithHub: the hub's deploy restarts the peer too. One that does not
 // come back on the version is skipped with the reason, not a stop: the
 // deploy already ran, and nothing the app could retry would change that.
-func (e *rolloutEngine) verifyWithHub(j *Rollout, st *RolloutStep, h relHost, found bool, now time.Time) bool {
+func (e *RolloutEngine) verifyWithHub(j *Rollout, st *RolloutStep, h RelHost, found bool, now time.Time) bool {
 	if found && hostUp(h) && h.Current {
 		st.To = h.Version
 		e.finishStep(j, st, h, now, "upgraded with the hub")
 		return true
 	}
-	if now.Sub(st.At) >= e.backWait {
-		why := fmt.Sprintf("not back on %s within %s of the hub's deploy", j.Version, e.backWait.Round(time.Second))
+	if now.Sub(st.At) >= e.BackWait {
+		why := fmt.Sprintf("not back on %s within %s of the hub's deploy", j.Version, e.BackWait.Round(time.Second))
 		switch {
 		case !found:
 			why += " (not in the fleet any more)"
@@ -189,9 +189,9 @@ func (e *rolloutEngine) verifyWithHub(j *Rollout, st *RolloutStep, h relHost, fo
 // real sign of trouble), away are not reachable at all (a worker that
 // powered off when idle, a laptop asleep: it was proven on the version when
 // its step finished).
-func (e *rolloutEngine) peersNotBack(j Rollout) (old, away []string) {
+func (e *RolloutEngine) peersNotBack(j Rollout) (old, away []string) {
 	for _, st := range j.Plan {
-		if st.Wave == waveHub || st.Phase != roOK {
+		if st.Wave == WaveHub || st.Phase != RoOK {
 			continue
 		}
 		h, found := findHost(e.hosts, st.Host)
@@ -205,7 +205,7 @@ func (e *rolloutEngine) peersNotBack(j Rollout) (old, away []string) {
 	return old, away
 }
 
-func (e *rolloutEngine) beginHub(ctx context.Context, j *Rollout, st *RolloutStep, h relHost, found bool, now time.Time) bool {
+func (e *RolloutEngine) beginHub(ctx context.Context, j *Rollout, st *RolloutStep, h RelHost, found bool, now time.Time) bool {
 	if !found {
 		e.fail(j, st, now, "the hub is not in the fleet", "")
 		return false
@@ -228,7 +228,7 @@ func (e *rolloutEngine) beginHub(ctx context.Context, j *Rollout, st *RolloutSte
 			t := now
 			st.OfflineSince = &t
 		}
-		if now.Sub(*st.OfflineSince) >= e.backWait {
+		if now.Sub(*st.OfflineSince) >= e.BackWait {
 			e.fail(j, st, now, "peers of the earlier waves went back to an older version: "+strings.Join(old, ", "), "")
 			return false
 		}
@@ -245,7 +245,7 @@ func (e *rolloutEngine) beginHub(ctx context.Context, j *Rollout, st *RolloutSte
 	defer cancel()
 	// A deploy already running for this version is adopted, not started twice
 	// (the hub went down between the start and the save).
-	if ds, err := e.ops.DeployStatus(cctx); err == nil && ds.Record != nil && ds.Record.Version == j.Version && ds.Record.State == depRunning {
+	if ds, err := e.Ops.DeployStatus(cctx); err == nil && ds.Record != nil && ds.Record.Version == j.Version && ds.Record.State == DepRunning {
 		e.hubStarted(j, st, ds.Record.Started, now, joinNote("adopted the deploy already running", awayNote))
 		return false
 	}
@@ -255,19 +255,19 @@ func (e *rolloutEngine) beginHub(ctx context.Context, j *Rollout, st *RolloutSte
 	if wait {
 		return false
 	}
-	started, err := e.ops.StartDeploy(cctx, *j)
+	started, err := e.Ops.StartDeploy(cctx, *j)
 	if err != nil {
-		var pf *peerFault
-		refused := errors.As(err, &pf) && pf.code != "deploy_busy" && pf.code != ""
+		var pf *PeerFault
+		refused := errors.As(err, &pf) && pf.Code != "deploy_busy" && pf.Code != ""
 		if st.TryingSince == nil {
 			t := now
 			st.TryingSince = &t
 		}
-		if refused || now.Sub(*st.TryingSince) >= e.startRetry {
+		if refused || now.Sub(*st.TryingSince) >= e.StartRetry {
 			// Asked again by the loop once the release host answers with a
 			// command (retryHub): it could not be reached, or had none. Any
 			// other refusal (a build that is not green, say) is the user's.
-			st.Reask = !refused || pf.code == "deploy_disabled"
+			st.Reask = !refused || pf.Code == "deploy_disabled"
 			e.fail(j, st, now, "could not start the deploy: "+textclip.OneLine(err.Error(), 300), "")
 			return false
 		}
@@ -293,7 +293,7 @@ func parseDeployStart(s string) time.Time {
 	return t
 }
 
-func (e *rolloutEngine) hubStarted(j *Rollout, st *RolloutStep, started, now time.Time, how string) {
+func (e *RolloutEngine) hubStarted(j *Rollout, st *RolloutStep, started, now time.Time, how string) {
 	h, _ := findHost(e.hosts, st.Host)
 	t := now
 	st.Phase, st.Run, st.From, st.At, st.Started = roUpgrading, started.UTC().Format(time.RFC3339Nano), h.Version, now, &t
@@ -308,26 +308,26 @@ func (e *rolloutEngine) hubStarted(j *Rollout, st *RolloutStep, started, now tim
 
 // watchHub follows the deploy record. It also runs in a hub that was
 // restarted by the deploy itself: nothing here is remembered.
-func (e *rolloutEngine) watchHub(ctx context.Context, j *Rollout, st *RolloutStep, h relHost, found bool, now time.Time) bool {
+func (e *RolloutEngine) watchHub(ctx context.Context, j *Rollout, st *RolloutStep, h RelHost, found bool, now time.Time) bool {
 	j.Note = "deploying the hub"
 	cctx, cancel := context.WithTimeout(ctx, rolloutHostCallWait)
 	defer cancel()
-	ds, err := e.ops.DeployStatus(cctx)
+	ds, err := e.Ops.DeployStatus(cctx)
 	if err == nil && ds.Record != nil && ds.Record.Version == j.Version {
 		rec := ds.Record
 		key := rec.Started.UTC().Format(time.RFC3339Nano)
-		running := rec.State == depRunning
+		running := rec.State == DepRunning
 		switch {
-		case key != st.Run && !running && rec.State != depOK:
+		case key != st.Run && !running && rec.State != DepOK:
 			e.fail(j, st, now, "another deploy replaced this one ("+rec.State+")", rec.Output)
 			return false
-		case rec.State == depOK || rec.State == depDryRun:
-			st.Dry = rec.State == depDryRun
+		case rec.State == DepOK || rec.State == DepDryRun:
+			st.Dry = rec.State == DepDryRun
 			st.Run = key
 			st.Phase, st.At, st.Detail = roVerifying, now, ""
 			j.Note = "verifying the hub"
 			return true
-		case rec.State == depFailed:
+		case rec.State == DepFailed:
 			// A release host that is the hub itself marks a deploy that was cut
 			// short by its own restart as failed: the hub's version decides.
 			if strings.Contains(rec.Error, "restarted while it ran") && found && h.Current {
@@ -368,7 +368,7 @@ func (e *rolloutEngine) watchHub(ctx context.Context, j *Rollout, st *RolloutSte
 // release host that cannot be asked is retried, then stops the rollout with
 // the real error; one that has no command (deploy_disabled) stops it too.
 // Either way at the hub, where it shows, and never as a skip.
-func hubDeploys(hosts []relHost, st deployStatus, err error, remote bool) bool {
+func HubDeploys(hosts []RelHost, st DeployStatus, err error, remote bool) bool {
 	if err == nil && st.Enabled {
 		return true
 	}

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -16,9 +17,9 @@ import (
 // read: the hub wave stays a deploy, and the hub is bumped.
 func TestRolloutPlanKeepsTheHubWhenTheDeployStatusFails(t *testing.T) {
 	r := newProvRig(t)
-	r.f.set("hub", func(h *relHost) { h.Enabled = false })
+	r.f.set("hub", func(h *rollout.RelHost) { h.Enabled = false })
 	hosts := r.f.Hosts(context.Background(), "v0.6.4")
-	plan, err := rolloutPlan(hosts, nil, "", true, hubDeploys(hosts, deployStatus{}, errors.New("relhost did not answer in time"), true))
+	plan, err := rollout.RolloutPlan(hosts, nil, "", true, rollout.HubDeploys(hosts, rollout.DeployStatus{}, errors.New("relhost did not answer in time"), true))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,15 +32,15 @@ func TestRolloutPlanKeepsTheHubWhenTheDeployStatusFails(t *testing.T) {
 	}
 	// With -release-host set, a peer's "no command" (or a non-200) is
 	// decided at the hub's turn too; this host's own answer is believed.
-	if !hubDeploys(hosts, deployStatus{Enabled: false}, nil, true) {
+	if !rollout.HubDeploys(hosts, rollout.DeployStatus{Enabled: false}, nil, true) {
 		t.Fatal("a remote release host's 'no command' skipped the deploy at plan time")
 	}
-	if hubDeploys(hosts, deployStatus{Enabled: false}, nil, false) {
+	if rollout.HubDeploys(hosts, rollout.DeployStatus{Enabled: false}, nil, false) {
 		t.Fatal("no local command, yet a deploy")
 	}
 	// A hub that upgrades itself as a host is not taken for a pod.
-	r.f.set("hub", func(h *relHost) { h.Enabled = true })
-	if hubDeploys(r.f.Hosts(context.Background(), "v0.6.4"), deployStatus{}, errors.New("x"), true) {
+	r.f.set("hub", func(h *rollout.RelHost) { h.Enabled = true })
+	if rollout.HubDeploys(r.f.Hosts(context.Background(), "v0.6.4"), rollout.DeployStatus{}, errors.New("x"), true) {
 		t.Fatal("a self-upgrading hub was planned as a deploy")
 	}
 
@@ -60,7 +61,7 @@ func TestRolloutPlanKeepsTheHubWhenTheDeployStatusFails(t *testing.T) {
 func TestRolloutStopsAtTheHubWhenTheDeployIsRefused(t *testing.T) {
 	r := newProvRig(t)
 	r.startAll()
-	r.f.deployErr = &peerFault{host: "relhost", code: "deploy_disabled", msg: "this host has no deploy command"}
+	r.f.deployErr = &rollout.PeerFault{Host: "relhost", Code: "deploy_disabled", Msg: "this host has no deploy command"}
 	r.f.statusErr = errors.New("unreachable") // so the loop's re-ask does not retry it at once
 	r.peersDone("a", "b")
 	r.tick()
@@ -71,10 +72,10 @@ func TestRolloutStopsAtTheHubWhenTheDeployIsRefused(t *testing.T) {
 	// A refusal that is not about the command is left to the user.
 	r2 := newProvRig(t)
 	r2.startAll()
-	r2.f.deployErr = &peerFault{host: "relhost", code: "build_not_green", msg: "the release build is failure"}
+	r2.f.deployErr = &rollout.PeerFault{Host: "relhost", Code: "build_not_green", Msg: "the release build is failure"}
 	r2.peersDone("a", "b")
 	r2.tick()
-	if j, _ := r2.e.Get(); j.State != roStopped || j.Plan[2].Reask {
+	if j, _ := r2.e.Get(); j.State != rollout.RoStopped || j.Plan[2].Reask {
 		t.Fatalf("build_not_green: %s reask=%v", j.State, j.Plan[2].Reask)
 	}
 	j, _ := r.e.Get()
@@ -87,8 +88,8 @@ func TestRolloutStopsAtTheHubWhenTheDeployIsRefused(t *testing.T) {
 // that skipped the hub says the hub was not bumped and how to bump it.
 func TestRolloutFinishWithASkippedHubIsNotOK(t *testing.T) {
 	r := newProvRig(t)
-	r.f.set("hub", func(h *relHost) { h.Enabled = false })
-	plan, err := rolloutPlan(r.f.Hosts(context.Background(), "v0.6.4"), nil, "", true, false)
+	r.f.set("hub", func(h *rollout.RelHost) { h.Enabled = false })
+	plan, err := rollout.RolloutPlan(r.f.Hosts(context.Background(), "v0.6.4"), nil, "", true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,13 +104,13 @@ func TestRolloutFinishWithASkippedHubIsNotOK(t *testing.T) {
 		t.Fatalf("finish = %+v", last)
 	}
 	j, _ := r.e.Get()
-	if n := rolloutNoteOf(j); !strings.Contains(n, "not rolled out to the hub") || !strings.Contains(n, "bump the hub") {
+	if n := rollout.RolloutNoteOf(j); !strings.Contains(n, "not rolled out to the hub") || !strings.Contains(n, "bump the hub") {
 		t.Fatalf("note = %q", n)
 	}
 
 	// And one with nothing skipped is ok.
 	r2 := newRolloutRig(t, "a")
-	r2.e.soak = 0
+	r2.e.Soak = 0
 	r2.start()
 	r2.tick()
 	r2.f.finish("a", upgrade.RecOK, "v0.6.4")
@@ -127,20 +128,20 @@ func TestRolloutFinishWithASkippedHubIsNotOK(t *testing.T) {
 func TestRolloutRetriesAStoppedHubOnceTheReleaseHostAnswers(t *testing.T) {
 	r := newProvRig(t)
 	var trouble []string
-	r.e.onHubTrouble = func(j Rollout, st RolloutStep) { trouble = append(trouble, st.Host+"="+st.Phase) }
-	r.e.catchUpEvery = time.Minute
+	r.e.OnHubTrouble = func(j rollout.Rollout, st rollout.RolloutStep) { trouble = append(trouble, st.Host+"="+st.Phase) }
+	r.e.CatchUpEvery = time.Minute
 	r.startAll()
 	r.f.deployErr = errors.New("relhost is unreachable: connection refused")
 	r.peersDone("a", "b")
 	r.want("running a=ok b=ok hub=pending prov=pending")
-	r.f.advance(r.e.startRetry)
+	r.f.advance(r.e.StartRetry)
 	r.tick()
 	r.want("stopped a=ok b=ok hub=failed prov=pending")
 	j, _ := r.e.Get()
 	if !j.Plan[2].Reask || !strings.Contains(j.Stop.Reason, "connection refused") || strings.Join(trouble, " ") != "hub=failed" {
 		t.Fatalf("stop = %+v %+v trouble=%v", j.Stop, j.Plan[2], trouble)
 	}
-	if n := rolloutNoteOf(j); !strings.Contains(n, "stopped at the hub") || !strings.Contains(n, "bump the hub") {
+	if n := rollout.RolloutNoteOf(j); !strings.Contains(n, "stopped at the hub") || !strings.Contains(n, "bump the hub") {
 		t.Fatalf("note = %q", n)
 	}
 	// Still unreachable: it stays stopped.
@@ -159,7 +160,7 @@ func TestRolloutRetriesAStoppedHubOnceTheReleaseHostAnswers(t *testing.T) {
 		t.Fatalf("deploys=%d %s", r.f.deploys, r.actions())
 	}
 	// A deploy that ran and failed waits for the user's Retry.
-	r.f.endDeploy(depFailed, "exit status 1", "")
+	r.f.endDeploy(rollout.DepFailed, "exit status 1", "")
 	r.tick()
 	r.want("stopped a=ok b=ok hub=failed prov=pending")
 	r.f.advance(time.Hour)
@@ -171,29 +172,29 @@ func TestRolloutRetriesAStoppedHubOnceTheReleaseHostAnswers(t *testing.T) {
 // Every hub stop or skip files the hub's To do, once per release.
 func TestRolloutHubStopFilesATodo(t *testing.T) {
 	s, f, _, it, _ := rolloutRouteRig(t, "a")
-	f.hosts["hub"] = &relHost{Name: "hub", Status: "ok", Version: "v0.5.8", Hub: true, Local: true}
+	f.hosts["hub"] = &rollout.RelHost{Name: "hub", Status: "ok", Version: "v0.5.8", Hub: true, Local: true}
 	f.order = append(f.order, "hub")
-	s.ro.rollout.onHubTrouble = s.ro.alarmHubStep
-	f.deployErr = &peerFault{host: "relhost", code: "deploy_disabled", msg: "this host has no deploy command"}
-	plan, err := rolloutPlan(f.Hosts(context.Background(), "v0.5.9"), nil, "", true, true)
+	s.ro.Rollout.OnHubTrouble = s.ro.AlarmHubStep
+	f.deployErr = &rollout.PeerFault{Host: "relhost", Code: "deploy_disabled", Msg: "this host has no deploy command"}
+	plan, err := rollout.RolloutPlan(f.Hosts(context.Background(), "v0.5.9"), nil, "", true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ro.rollout.Start(it.ID, "v0.5.9", relSHA, "me", plan); err != nil {
+	if _, err := s.ro.Rollout.Start(it.ID, "v0.5.9", relSHA, "me", plan); err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	s.ro.rollout.tick(ctx)
+	s.ro.Rollout.Tick(ctx)
 	f.finish("a", upgrade.RecOK, "v0.5.9")
 	for range 3 {
-		s.ro.rollout.tick(ctx)
+		s.ro.Rollout.Tick(ctx)
 	}
-	if j, _ := s.ro.rollout.Get(); j.State != roStopped || j.Stop.Host != "hub" {
+	if j, _ := s.ro.Rollout.Get(); j.State != rollout.RoStopped || j.Stop.Host != "hub" {
 		t.Fatalf("job = %s %+v", j.State, j.Stop)
 	}
 	var items []Todo
 	for _, t := range s.todos.list("") {
-		if t.Source == SourceRollout {
+		if t.Source == rollout.SourceRollout {
 			items = append(items, t)
 		}
 	}
@@ -202,16 +203,16 @@ func TestRolloutHubStopFilesATodo(t *testing.T) {
 	}
 	// A hub planned skipped (it cannot be upgraded at all) files it too.
 	s2, f2, _, it2, _ := rolloutRouteRig(t, "a")
-	f2.hosts["hub"] = &relHost{Name: "hub", Status: "ok", Version: "v0.5.8", Hub: true, Local: true}
+	f2.hosts["hub"] = &rollout.RelHost{Name: "hub", Status: "ok", Version: "v0.5.8", Hub: true, Local: true}
 	f2.order = append(f2.order, "hub")
-	s2.ro.rollout.onHubTrouble = s2.ro.alarmHubStep
-	plan, _ = rolloutPlan(f2.Hosts(context.Background(), "v0.5.9"), nil, "", true, false)
-	if _, err := s2.ro.rollout.Start(it2.ID, "v0.5.9", relSHA, "me", plan); err != nil {
+	s2.ro.Rollout.OnHubTrouble = s2.ro.AlarmHubStep
+	plan, _ = rollout.RolloutPlan(f2.Hosts(context.Background(), "v0.5.9"), nil, "", true, false)
+	if _, err := s2.ro.Rollout.Start(it2.ID, "v0.5.9", relSHA, "me", plan); err != nil {
 		t.Fatal(err)
 	}
 	n := 0
 	for _, t := range s2.todos.list("") {
-		if t.Source == SourceRollout {
+		if t.Source == rollout.SourceRollout {
 			n++
 		}
 	}

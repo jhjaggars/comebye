@@ -10,9 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jhjaggars/comebye/internal/archive"
-	"github.com/jhjaggars/comebye/internal/gitfetch"
-	"github.com/jhjaggars/comebye/internal/provision"
 	"log"
 	"net"
 	"net/http"
@@ -23,6 +20,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/jhjaggars/comebye/internal/archive"
+	"github.com/jhjaggars/comebye/internal/gitfetch"
+	"github.com/jhjaggars/comebye/internal/provision"
+	"github.com/jhjaggars/comebye/internal/rollout"
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/gpgunlock"
@@ -185,7 +187,7 @@ type Config struct {
 	// AutoTodo turns on the to-do items the hub files itself (autotodo.go).
 	AutoTodo AutoTodoConfig
 	// Release turns on the release and upgrade buttons (release.go).
-	Release ReleaseConfig
+	Release rollout.ReleaseConfig
 	// Provision turns on adding hosts: on a peer, the provisioner role; on a hub,
 	// the default provisioner (provision.go).
 	Provision ProvisionConfig
@@ -259,7 +261,7 @@ type Config struct {
 type Server struct {
 	// ro is the release side: release items, upgrades, the deploy and the
 	// rolling rollout (service.go).
-	ro *Service
+	ro *rollout.Service
 
 	// bg counts the queued-prompt senders that run in the background, so a test can wait for them before its
 	// state directory is removed (waitBackground).
@@ -505,7 +507,7 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 	s.unmark = newUnmarkState()
 	s.watch = newWatcher(s)
 	s.initParkMode(cfg.ParkSuggestAfter, cfg.ParkMode)
-	s.ro = &Service{hub: serverHub{s}, rel: newRelState()}
+	s.ro = &rollout.Service{Hub: serverHub{s}, Rel: rollout.NewRelState()}
 	s.viewerKey = openViewerKey(cfg.StateDir)
 	s.prov = newProvState()
 	if cfg.TestMode { // browser tests: a forced refresh may repeat after a moment, not after 20 s
@@ -527,7 +529,7 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 		log.Printf("release: both a local release tool and -release-host %s are set: tagging is off", rc.Host)
 		rc.Host, rc.Tool = "", nil
 	case rc.Host != "":
-		rc.Tool = &remoteTool{s: s.ro, host: rc.Host}
+		rc.Tool = &rollout.RemoteTool{S: s.ro, Host: rc.Host}
 	}
 	if cfg.StateDir != "" {
 		s.health = &healthProbe{dir: cfg.StateDir, now: time.Now}
@@ -547,7 +549,7 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 			log.Printf("handoff ledger disabled: %v", err)
 		} else {
 			s.ledger = l
-			s.ro.openRollout(filepath.Join(cfg.StateDir, "release", "rollout.json"), TestPollMs*time.Millisecond)
+			s.ro.OpenRollout(filepath.Join(cfg.StateDir, "release", "rollout.json"), TestPollMs*time.Millisecond)
 			s.events = openEvents(eventsPath(cfg.StateDir))
 			s.sent = openSent(sentPath(cfg.StateDir))
 			s.typed = openTyped(typedPath(cfg.StateDir))
@@ -607,7 +609,7 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 			}
 			s.endStaleAsks()
 			s.trackInstances()
-			s.ro.recoverTagging()
+			s.ro.RecoverTagging()
 		}
 	}
 	s.initUsage()
@@ -623,16 +625,16 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 		manager.Dispatcher().Quiet = s.quietAgent
 		s.planPush = manager.Dispatcher().NotifyPlan
 		s.approvalPush = manager.Dispatcher().NotifyApproval
-		s.ro.rolloutPush = manager.Dispatcher().NotifyRollout
+		s.ro.RolloutPush = manager.Dispatcher().NotifyRollout
 	}
 	s.ship = newShipper(s, cfg.ArchiveShip)
 	s.steward = newStewarder(s, cfg.Steward)
 	s.janitor = newJanitor(s)
-	s.ro.relCache.ttl = relHostsTTL
+	s.ro.RelCache.Ttl = rollout.RelHostsTTL
 	if cfg.TestMode {
-		s.ro.relCache.ttl = TestPollMs * time.Millisecond / 2 // under the loop's tick, as relHostsTTL is under 5 s
+		s.ro.RelCache.Ttl = TestPollMs * time.Millisecond / 2 // under the loop's tick, as relHostsTTL is under 5 s
 	}
-	s.ro.relLoop = newReleaseLoop(s.ro)
+	s.ro.RelLoop = rollout.NewReleaseLoop(s.ro)
 	s.wireChanged()
 	s.routes()
 	if client != nil {

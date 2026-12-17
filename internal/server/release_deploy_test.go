@@ -10,6 +10,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/release"
+	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
 // deployScript writes a program that records how it was called, and returns
@@ -39,13 +40,13 @@ func doDeploy(s *Server, id, tok, version, sha string) (int, string) {
 	return w.Code, w.Body.String()
 }
 
-func deployState(s *Server, id string) (deployStatus, bool) {
+func deployState(s *Server, id string) (rollout.DeployStatus, bool) {
 	w := do(s, "GET", "/api/release/"+id, userHdr, "")
 	var v struct {
-		Deploy *deployStatus `json:"deploy"`
+		Deploy *rollout.DeployStatus `json:"deploy"`
 	}
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil || v.Deploy == nil {
-		return deployStatus{}, false
+		return rollout.DeployStatus{}, false
 	}
 	return *v.Deploy, true
 }
@@ -64,7 +65,7 @@ func TestDeployIsASeparateClickAfterTheBuild(t *testing.T) {
 	if code, body := approve(s, it.ID, tok, "v0.5.9", relSHA); code != 202 {
 		t.Fatalf("approve = %d %s", code, body)
 	}
-	waitRel(t, s, it.ID, relTagged)
+	waitRel(t, s, it.ID, rollout.RelTagged)
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("Approve release ran the deploy command")
 	}
@@ -75,9 +76,9 @@ func TestDeployIsASeparateClickAfterTheBuild(t *testing.T) {
 	tool.mu.Lock()
 	tool.build = release.Build{State: "in_progress"}
 	tool.mu.Unlock()
-	s.ro.rel.cmu.Lock()
-	s.ro.rel.checks = map[string]relCached{}
-	s.ro.rel.cmu.Unlock()
+	s.ro.Rel.Cmu.Lock()
+	s.ro.Rel.Checks = map[string]rollout.RelCached{}
+	s.ro.Rel.Cmu.Unlock()
 	if code, body := doDeploy(s, it.ID, tok, "v0.5.9", relSHA); code != 409 || !strings.Contains(body, "build_not_green") {
 		t.Fatalf("deploy while building = %d %s", code, body)
 	}
@@ -91,11 +92,11 @@ func TestDeployIsASeparateClickAfterTheBuild(t *testing.T) {
 	if code, body := doDeploy(s, it.ID, tok, "v0.5.9", relSHA); code != 202 {
 		t.Fatalf("deploy = %d %s", code, body)
 	}
-	var st deployStatus
+	var st rollout.DeployStatus
 	waitUntil(t, "deploy done", func() bool {
 		var ok bool
 		st, ok = deployState(s, it.ID)
-		return ok && st.Record != nil && st.Record.State == depOK
+		return ok && st.Record != nil && st.Record.State == rollout.DepOK
 	})
 	got, _ := os.ReadFile(marker)
 	if strings.TrimSpace(string(got)) != "args=v0.5.9 env=v0.5.9" {
@@ -119,18 +120,18 @@ func TestDeployFailureAndSingleFlight(t *testing.T) {
 	it := newRelease(t, s, "v0.5.9", relSHA)
 	tok := token(t, s, it.ID)
 	approve(s, it.ID, tok, "v0.5.9", relSHA)
-	waitRel(t, s, it.ID, relTagged)
-	s.ro.rel.deploying.Store(true)
+	waitRel(t, s, it.ID, rollout.RelTagged)
+	s.ro.Rel.Deploying.Store(true)
 	if code, body := doDeploy(s, it.ID, tok, "v0.5.9", relSHA); code != 409 || !strings.Contains(body, "deploy_busy") {
 		t.Fatalf("second deploy = %d %s", code, body)
 	}
-	s.ro.rel.deploying.Store(false)
+	s.ro.Rel.Deploying.Store(false)
 	if code, body := doDeploy(s, it.ID, tok, "v0.5.9", relSHA); code != 202 {
 		t.Fatalf("deploy = %d %s", code, body)
 	}
 	waitUntil(t, "deploy failed", func() bool {
 		st, ok := deployState(s, it.ID)
-		return ok && st.Record != nil && st.Record.State == depFailed && strings.Contains(st.Record.Output, "boom")
+		return ok && st.Record != nil && st.Record.State == rollout.DepFailed && strings.Contains(st.Record.Output, "boom")
 	})
 }
 
@@ -143,14 +144,14 @@ func TestDeployDryRunRunsNothing(t *testing.T) {
 	approve(s, it.ID, tok, "v0.5.9", relSHA) // a dry run tags nothing: the item goes back to pending
 	waitUntil(t, "dry run settled", func() bool {
 		cur, _ := s.todos.get(it.ID)
-		return len(tool.tagged()) == 1 && cur.Release.State == relPending && cur.Release.DryRun != ""
+		return len(tool.tagged()) == 1 && cur.Release.State == rollout.RelPending && cur.Release.DryRun != ""
 	})
-	s.todos.mutate(it.ID, func(td *Todo) error { r := *td.Release; r.State = relTagged; td.Release = &r; return nil })
+	s.todos.mutate(it.ID, func(td *Todo) error { r := *td.Release; r.State = rollout.RelTagged; td.Release = &r; return nil })
 	if code, body := doDeploy(s, it.ID, tok, "v0.5.9", relSHA); code != 202 {
 		t.Fatalf("deploy = %d %s", code, body)
 	}
 	st, _ := deployState(s, it.ID)
-	if st.Record == nil || st.Record.State != depDryRun {
+	if st.Record == nil || st.Record.State != rollout.DepDryRun {
 		t.Fatalf("record = %+v", st.Record)
 	}
 	if _, err := os.Stat(marker); err == nil {
@@ -163,7 +164,7 @@ func TestDeployOffWithoutACommand(t *testing.T) {
 	it := newRelease(t, s, "v0.5.9", relSHA)
 	tok := token(t, s, it.ID)
 	approve(s, it.ID, tok, "v0.5.9", relSHA)
-	waitRel(t, s, it.ID, relTagged)
+	waitRel(t, s, it.ID, rollout.RelTagged)
 	if _, ok := deployState(s, it.ID); ok {
 		t.Fatal("the page offers a deploy with no command configured")
 	}
@@ -176,9 +177,9 @@ func TestStaleRunningDeployRecordIsFailed(t *testing.T) {
 	script, _ := deployScript(t, "")
 	s, _ := deployHub(t, script)
 	s.cfg.StateDir = t.TempDir()
-	s.ro.writeDeployRecord(DeployRecord{Version: "v0.5.9", State: depRunning, Started: time.Now().UTC()})
-	st := s.ro.deployStatusLocal()
-	if st.Record == nil || st.Record.State != depFailed || !strings.Contains(st.Record.Error, "stopped without a verdict") {
+	s.ro.WriteDeployRecord(rollout.DeployRecord{Version: "v0.5.9", State: rollout.DepRunning, Started: time.Now().UTC()})
+	st := s.ro.DeployStatusLocal()
+	if st.Record == nil || st.Record.State != rollout.DepFailed || !strings.Contains(st.Record.Error, "stopped without a verdict") {
 		t.Fatalf("record = %+v", st.Record)
 	}
 }
@@ -216,8 +217,8 @@ func TestPeerDeployRoutes(t *testing.T) {
 	}
 	waitUntil(t, "peer deploy done", func() bool {
 		w := do(s, "GET", "/api/release/deploy", hubCall, "")
-		var st deployStatus
-		return w.Code == 200 && json.Unmarshal(w.Body.Bytes(), &st) == nil && st.Record != nil && st.Record.State == depOK
+		var st rollout.DeployStatus
+		return w.Code == 200 && json.Unmarshal(w.Body.Bytes(), &st) == nil && st.Record != nil && st.Record.State == rollout.DepOK
 	})
 }
 
@@ -235,11 +236,11 @@ func TestPeerDeployByIsSaidOnce(t *testing.T) {
 		if w := do(s, "POST", "/api/release/deploy", hubCall, c.body); w.Code != 202 {
 			t.Fatalf("%s = %d %s", c.body, w.Code, w.Body)
 		}
-		var rec *DeployRecord
+		var rec *rollout.DeployRecord
 		waitUntil(t, "peer deploy done", func() bool {
 			w := do(s, "GET", "/api/release/deploy", hubCall, "")
-			var st deployStatus
-			ok := w.Code == 200 && json.Unmarshal(w.Body.Bytes(), &st) == nil && st.Record != nil && st.Record.State == depOK
+			var st rollout.DeployStatus
+			ok := w.Code == 200 && json.Unmarshal(w.Body.Bytes(), &st) == nil && st.Record != nil && st.Record.State == rollout.DepOK
 			if ok {
 				rec = st.Record
 			}
@@ -265,7 +266,7 @@ func TestHubDeploysThroughItsReleaseHost(t *testing.T) {
 	if code, body := approve(s, it.ID, tok, "v0.5.9", relSHA); code != 202 {
 		t.Fatalf("approve = %d %s", code, body)
 	}
-	waitRel(t, s, it.ID, relTagged)
+	waitRel(t, s, it.ID, rollout.RelTagged)
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("Approve release ran the deploy command on the peer")
 	}
@@ -286,7 +287,7 @@ func TestHubDeploysThroughItsReleaseHost(t *testing.T) {
 	// the verdict is read from the peer
 	waitUntil(t, "peer deploy done", func() bool {
 		st, ok := deployState(s, it.ID)
-		return ok && st.Record != nil && st.Record.State == depOK && strings.Contains(st.Record.Output, "rolled")
+		return ok && st.Record != nil && st.Record.State == rollout.DepOK && strings.Contains(st.Record.Output, "rolled")
 	})
 	var sawReq, sawResult bool
 	for _, e := range s.ledger.AuditLog(it.ID) {
@@ -309,19 +310,19 @@ func TestHubDeploysThroughItsReleaseHost(t *testing.T) {
 // -release-simulate's deploy runs nothing and takes the verdict from the
 // version, so the demo and the browser tests see both.
 func TestSimulatedDeploy(t *testing.T) {
-	for _, c := range []struct{ version, state string }{{"v0.5.9", depOK}, {"v0.5.13", depFailed}} {
+	for _, c := range []struct{ version, state string }{{"v0.5.9", rollout.DepOK}, {"v0.5.13", rollout.DepFailed}} {
 		s, _ := deployHub(t)
 		s.cfg.Release.Simulated = true
 		s.cfg.TestMode = true // the shorter simulated delay (0.8 s, not 2 s)
-		rec, code, _ := s.ro.startDeployLocal("me", "t1", c.version)
-		if code != 202 || rec.State != depRunning {
+		rec, code, _ := s.ro.StartDeployLocal("me", "t1", c.version)
+		if code != 202 || rec.State != rollout.DepRunning {
 			t.Fatalf("%s: start = %d %+v", c.version, code, rec)
 		}
-		if st := s.ro.deployStatusLocal(); !st.Enabled || st.Label != "Bump hub" && st.Label == "" {
+		if st := s.ro.DeployStatusLocal(); !st.Enabled || st.Label != "Bump hub" && st.Label == "" {
 			t.Fatalf("status = %+v", st)
 		}
 		waitUntil(t, c.version+" settles", func() bool {
-			st := s.ro.deployStatusLocal()
+			st := s.ro.DeployStatusLocal()
 			return st.Record != nil && st.Record.State == c.state
 		})
 	}
@@ -336,7 +337,7 @@ func TestCleanDeployOutput(t *testing.T) {
 		`{"password": "p w"}` + "\n" +
 		"-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\nBBBB\n-----END OPENSSH PRIVATE KEY-----\n" +
 		"bump: FAILED phase=reconcile reason=flux: command not found\x07\n"
-	out := cleanDeployOutput(in)
+	out := rollout.CleanDeployOutput(in)
 	for _, bad := range []string{"\x1b", "\x07", "abc123secretvalue", "ghp_", "abcdefghijkl", "hunter2", "p w", "AAAA", "progress 50"} {
 		if strings.Contains(out, bad) {
 			t.Errorf("output still has %q:\n%s", bad, out)
@@ -349,26 +350,26 @@ func TestCleanDeployOutput(t *testing.T) {
 	}
 	// capped to its tail, on a line boundary
 	long := strings.Repeat("0123456789abcdef\n", 1000) + "last line"
-	c := cleanDeployOutput(long)
-	if len(c) > deployOutMax || !strings.HasSuffix(c, "last line") || !strings.HasPrefix(c, "0123456789abcdef") {
+	c := rollout.CleanDeployOutput(long)
+	if len(c) > rollout.DeployOutMax || !strings.HasSuffix(c, "last line") || !strings.HasPrefix(c, "0123456789abcdef") {
 		t.Errorf("cap: len %d, %q...", len(c), c[:20])
 	}
 }
 
 func TestDeployHeadline(t *testing.T) {
 	for _, c := range []struct {
-		rec  DeployRecord
+		rec  rollout.DeployRecord
 		want string
 	}{
-		{DeployRecord{State: depFailed, Error: "exit status 1", Output: "a\nbump: FAILED phase=reconcile reason=x\ntrailing"}, "bump: FAILED phase=reconcile reason=x"},
-		{DeployRecord{State: depFailed, Error: "exit status 1", Output: "a\nb"}, "exit status 1"},
-		{DeployRecord{State: depFailed, Error: "exit status 1"}, "exit status 1"},
-		{DeployRecord{State: depOK, Output: "bump: edit\nbump: ok version=v1.2.3 total=2s\nbye"}, "bump: ok version=v1.2.3 total=2s"},
-		{DeployRecord{State: depOK, Output: "one\ntwo"}, "two"},
-		{DeployRecord{State: depRunning, Output: "bump: edit\nbump: push +1s\n\n"}, "bump: push +1s"},
-		{DeployRecord{State: depDryRun, Output: "dry run: would run x"}, ""},
+		{rollout.DeployRecord{State: rollout.DepFailed, Error: "exit status 1", Output: "a\nbump: FAILED phase=reconcile reason=x\ntrailing"}, "bump: FAILED phase=reconcile reason=x"},
+		{rollout.DeployRecord{State: rollout.DepFailed, Error: "exit status 1", Output: "a\nb"}, "exit status 1"},
+		{rollout.DeployRecord{State: rollout.DepFailed, Error: "exit status 1"}, "exit status 1"},
+		{rollout.DeployRecord{State: rollout.DepOK, Output: "bump: edit\nbump: ok version=v1.2.3 total=2s\nbye"}, "bump: ok version=v1.2.3 total=2s"},
+		{rollout.DeployRecord{State: rollout.DepOK, Output: "one\ntwo"}, "two"},
+		{rollout.DeployRecord{State: rollout.DepRunning, Output: "bump: edit\nbump: push +1s\n\n"}, "bump: push +1s"},
+		{rollout.DeployRecord{State: rollout.DepDryRun, Output: "dry run: would run x"}, ""},
 	} {
-		if got := deployHeadline(c.rec); got != c.want {
+		if got := rollout.DeployHeadline(c.rec); got != c.want {
 			t.Errorf("%+v: headline %q, want %q", c.rec, got, c.want)
 		}
 	}
@@ -382,13 +383,13 @@ func TestDeployStatusCarriesHeadlineAndRedactedOutput(t *testing.T) {
 	it := newRelease(t, s, "v0.5.9", relSHA)
 	tok := token(t, s, it.ID)
 	approve(s, it.ID, tok, "v0.5.9", relSHA)
-	waitRel(t, s, it.ID, relTagged)
+	waitRel(t, s, it.ID, rollout.RelTagged)
 	if code, body := doDeploy(s, it.ID, tok, "v0.5.9", relSHA); code != 202 {
 		t.Fatalf("deploy = %d %s", code, body)
 	}
 	waitUntil(t, "deploy failed", func() bool {
 		st, ok := deployState(s, it.ID)
-		return ok && st.Record != nil && st.Record.State == depFailed
+		return ok && st.Record != nil && st.Record.State == rollout.DepFailed
 	})
 	w := do(s, "GET", "/api/release/"+it.ID, userHdr, "")
 	var got struct {
@@ -415,13 +416,13 @@ func TestDeployStatusCarriesHeadlineAndRedactedOutput(t *testing.T) {
 // A peer on an older version sends no headline, and whatever it sends is
 // cleaned by the hub.
 func TestHubCleansAPeersDeployRecord(t *testing.T) {
-	rec := DeployRecord{Version: "v0.5.9", State: depFailed, Error: "exit status 1", Started: time.Now(),
+	rec := rollout.DeployRecord{Version: "v0.5.9", State: rollout.DepFailed, Error: "exit status 1", Started: time.Now(),
 		Headline: "<b>forged</b>", Output: "\x1b[31mx\x1b[0m\npassword=hunter22\nbump: FAILED phase=a reason=b"}
 	p := newRelPeer(t)
 	p.peer.cfg.Release.DeployCmd = []string{"/bin/true"}
-	p.peer.ro.writeDeployRecord(rec)
+	p.peer.ro.WriteDeployRecord(rec)
 	s := relHub(t, p, nil)
-	st, err := s.ro.deployStatusFor(t.Context())
+	st, err := s.ro.DeployStatusFor(t.Context())
 	if err != nil || st.Record == nil {
 		t.Fatalf("status = %+v %v", st, err)
 	}

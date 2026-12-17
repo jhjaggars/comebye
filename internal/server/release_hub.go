@@ -7,30 +7,31 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
 // serverHub is the release side's view of this server (Service.hub).
 type serverHub struct{ s *Server }
 
-func (h serverHub) Config() ServiceConfig {
+func (h serverHub) Config() rollout.ServiceConfig {
 	c := h.s.cfg
-	return ServiceConfig{Release: c.Release, StateDir: c.StateDir, Version: c.Version, Addr: c.Addr,
+	return rollout.ServiceConfig{Release: c.Release, StateDir: c.StateDir, Version: c.Version, Addr: c.Addr,
 		HubOnly: c.HubOnly, NoLedger: c.NoLedger, TestMode: c.TestMode}
 }
 
 func (h serverHub) Fleet() *fleet.Fleet   { return h.s.fleet }
 func (h serverHub) Ledger() *ledger.Store { return h.s.ledger }
 
-func (h serverHub) Items() ItemStore {
+func (h serverHub) Items() rollout.ItemStore {
 	if h.s.todos == nil {
 		return nil
 	}
 	return todoItems{h.s.todos}
 }
 
-func (h serverHub) Settings() RolloutPrefs {
+func (h serverHub) Settings() rollout.RolloutPrefs {
 	st := h.s.settings.get()
-	return RolloutPrefs{Rollout: st.Rollout, AutoRollout: st.AutoRollout}
+	return rollout.RolloutPrefs{Rollout: st.Rollout, AutoRollout: st.AutoRollout}
 }
 
 func (h serverHub) SigninsRunning() []string {
@@ -50,36 +51,36 @@ func (h serverHub) HoldIdle(name string, d time.Duration, reason string) {
 func (h serverHub) ClearIdleHold(name string) { h.s.clearIdleHold(name) }
 func (h serverHub) Spawn(f func())            { h.s.spawn(f) }
 
-func (h serverHub) MarkWakeable(ctx context.Context, hosts []relHost) {
+func (h serverHub) MarkWakeable(ctx context.Context, hosts []rollout.RelHost) {
 	h.s.markWakeable(ctx, hosts)
 }
 
-func (h serverHub) WakeAuto(ctx context.Context, host, why, by, todo, veto, refuseTag, startDetail string) wakeVerdict {
+func (h serverHub) WakeAuto(ctx context.Context, host, why, by, todo, veto, refuseTag, startDetail string) rollout.WakeVerdict {
 	return h.s.wakeAuto(ctx, host, why, by, todo, veto, refuseTag, startDetail)
 }
 
-func (h serverHub) WakeStatus(host string) (wakeVerdict, bool) {
+func (h serverHub) WakeStatus(host string) (rollout.WakeVerdict, bool) {
 	if h.s.wake == nil {
-		return wakeVerdict{}, false
+		return rollout.WakeVerdict{}, false
 	}
 	v, ok := h.s.wake.get(host)
 	if !ok {
-		return wakeVerdict{}, false
+		return rollout.WakeVerdict{}, false
 	}
-	return wakeVerdict{Kind: v.State, Step: v.Step, Reason: v.Reason}, true
+	return rollout.WakeVerdict{Kind: v.State, Step: v.Step, Reason: v.Reason}, true
 }
 
 // todoItems is the to-do list as the release side sees it.
 type todoItems struct{ t *todoStore }
 
-func asItem(t Todo) Item {
-	return Item{ID: t.ID, State: t.State, Question: t.Question, Context: t.Context, Source: t.Source, AutoKey: t.AutoKey,
+func asItem(t Todo) rollout.Item {
+	return rollout.Item{ID: t.ID, State: t.State, Question: t.Question, Context: t.Context, Source: t.Source, AutoKey: t.AutoKey,
 		CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt, Release: t.Release,
 		ClosedBy: t.ClosedBy, ClosedAt: t.ClosedAt, DropReason: t.DropReason}
 }
 
-func asItems(ts []Todo) []Item {
-	out := make([]Item, len(ts))
+func asItems(ts []Todo) []rollout.Item {
+	out := make([]rollout.Item, len(ts))
 	for i, t := range ts {
 		out[i] = asItem(t)
 	}
@@ -90,21 +91,21 @@ func asItems(ts []Todo) []Item {
 func itemErr(err error) error {
 	switch {
 	case errors.Is(err, errTodoClosed):
-		return errItemClosed
+		return rollout.ErrItemClosed
 	case errors.Is(err, errAutoDup):
-		return errItemDup
+		return rollout.ErrItemDup
 	}
 	return err
 }
 
-func (a todoItems) Get(id string) (Item, bool) {
+func (a todoItems) Get(id string) (rollout.Item, bool) {
 	t, ok := a.t.get(id)
 	return asItem(t), ok
 }
 
-func (a todoItems) List(state string) []Item { return asItems(a.t.list(state)) }
+func (a todoItems) List(state string) []rollout.Item { return asItems(a.t.list(state)) }
 
-func (a todoItems) Mutate(id string, fn func(*Item) error) (Item, error) {
+func (a todoItems) Mutate(id string, fn func(*rollout.Item) error) (rollout.Item, error) {
 	t, err := a.t.mutate(id, func(t *Todo) error {
 		it := asItem(*t)
 		if err := fn(&it); err != nil {
@@ -120,12 +121,12 @@ func (a todoItems) Mutate(id string, fn func(*Item) error) (Item, error) {
 	return asItem(t), itemErr(err)
 }
 
-func (a todoItems) Close(id, state, by, reason string) (Item, error) {
+func (a todoItems) Close(id, state, by, reason string) (rollout.Item, error) {
 	t, err := a.t.close(id, state, by, reason)
 	return asItem(t), itemErr(err)
 }
 
-func (a todoItems) AddAlarm(al Alarm) (Item, error) {
+func (a todoItems) AddAlarm(al rollout.Alarm) (rollout.Item, error) {
 	t, err := a.t.addAuto(Todo{
 		Question:  al.Question,
 		Context:   al.Context,

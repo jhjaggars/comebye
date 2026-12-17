@@ -16,6 +16,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/park"
 	"github.com/jhjaggars/comebye/internal/provision"
+	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/state"
 )
 
@@ -33,7 +34,7 @@ var storeKinds = map[string]string{
 	"pages":      state.ChangedPages,
 	"pageCmts":   state.ChangedPages,
 	"parks":      state.ChangedParked,
-	"ro.rollout": state.ChangedReleases, // the release side (Server.ro)
+	"ro.Rollout": state.ChangedReleases, // the release side (Server.ro)
 	"usage":      state.ChangedUsage,
 	"pjobs":      state.ChangedJobPrefix + "*",
 	"hjobs":      state.ChangedJobPrefix + "*",
@@ -60,8 +61,14 @@ var storeKinds = map[string]string{
 }
 
 // keepsData reports whether a field's type keeps data on disk: a struct
-// with a path or dir, or one holding such a store.
+// with a path or dir, or one holding such a store. The release side's
+// stores (internal/rollout) name it Path.
 func keepsData(ty reflect.Type) bool {
+	if ty.Kind() == reflect.Pointer && ty.Elem().Kind() == reflect.Struct && ty.Elem().PkgPath() == reflect.TypeOf(rollout.Service{}).PkgPath() {
+		if f, ok := ty.Elem().FieldByName("Path"); ok && f.Type.Kind() == reflect.String {
+			return true
+		}
+	}
 	if ty.Kind() == reflect.Pointer {
 		ty = ty.Elem()
 	}
@@ -190,7 +197,7 @@ func TestChangedWritesEmitKind(t *testing.T) {
 			return err
 		}},
 		{"todos (a release item)", state.ChangedReleases, func() error {
-			_, _, err := s.todos.add(Todo{Question: "Release v9.9.9?", Kind: "release", CreatedBy: "hub", Release: &TodoRelease{Version: "v9.9.9", State: relPending}})
+			_, _, err := s.todos.add(Todo{Question: "Release v9.9.9?", Kind: "release", CreatedBy: "hub", Release: &rollout.TodoRelease{Version: "v9.9.9", State: rollout.RelPending}})
 			return err
 		}},
 		{"events", state.ChangedLedger, func() error {
@@ -217,9 +224,9 @@ func TestChangedWritesEmitKind(t *testing.T) {
 		{"parks", state.ChangedParked, func() error {
 			return s.parkStore().Add(park.Record{ID: park.NewID(), Name: "w", Kind: "claude", Host: "kube", PaneID: "w5:p1", Worktree: "/wt/w", ParkedAt: time.Now()})
 		}},
-		{"ro.rollout", state.ChangedReleases, func() error { return s.ro.rollout.save(&Rollout{ID: "ro_1", Version: "v9.9.9"}) }},
+		{"ro.Rollout", state.ChangedReleases, func() error { return s.ro.Rollout.Save(&rollout.Rollout{ID: "ro_1", Version: "v9.9.9"}) }},
 		{"deploy record", state.ChangedReleases, func() error {
-			s.ro.writeDeployRecord(DeployRecord{Version: "v9.9.9", State: depRunning, Started: time.Now()})
+			s.ro.WriteDeployRecord(rollout.DeployRecord{Version: "v9.9.9", State: rollout.DepRunning, Started: time.Now()})
 			return nil
 		}},
 		{"usage", state.ChangedUsage, func() error {

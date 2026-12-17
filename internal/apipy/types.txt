@@ -968,7 +968,7 @@ TodoRelay  (server.TodoRelay)  Where the hub's relay of one answer stands.
   notice str
   at time
 
-TodoRelease  (server.TodoRelease)  The structured part of a release item.
+TodoRelease  (rollout.TodoRelease)  The structured part of a release item.
   version str
   commit str
   state str

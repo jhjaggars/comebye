@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jhjaggars/comebye/internal/release"
+	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -18,17 +19,17 @@ import (
 func rolloutRouteRig(t *testing.T, names ...string) (*Server, *fakeFleet, *fakeTool, Todo, string) {
 	t.Helper()
 	s, tool, _ := relServer(t)
-	if s.ro.rollout == nil {
+	if s.ro.Rollout == nil {
 		t.Fatal("a ledger host has no rollout engine")
 	}
 	f := newFakeFleet("v0.5.9", names...)
 	for _, h := range f.hosts {
 		h.Version = "v0.5.8"
 	}
-	s.ro.rollout = newRolloutEngine(filepath.Join(t.TempDir(), "rollout.json"), f, s.auditBy)
-	s.ro.rollout.now = f.clock
-	s.ro.rollout.onState = s.ro.noteRollout
-	s.ro.rollout.catchUpFor = s.ro.catchUpPlan // the automatic rollout's say in the catch-up, as server.go wires it
+	s.ro.Rollout = rollout.NewRolloutEngine(filepath.Join(t.TempDir(), "rollout.json"), f, s.auditBy)
+	s.ro.Rollout.Now = f.clock
+	s.ro.Rollout.OnState = s.ro.NoteRollout
+	s.ro.Rollout.CatchUpFor = s.ro.CatchUpPlan // the automatic rollout's say in the catch-up, as server.go wires it
 	it := newRelease(t, s, "v0.5.9", relSHA)
 	tok := tagIt(t, s, it.ID)
 	return s, f, tool, it, tok
@@ -69,12 +70,12 @@ func TestRolloutStartRoute(t *testing.T) {
 	tool.mu.Unlock()
 	// A host the app may not upgrade does not refuse the plan; a plan of
 	// only such hosts has nothing to do, and is refused with the reason.
-	f.set("b", func(h *relHost) { h.Enabled = false })
+	f.set("b", func(h *rollout.RelHost) { h.Enabled = false })
 	if w := post("/api/release/rollout", startBody(it, `["b"]`)); w.Code != 409 || !strings.Contains(w.Body, "bad_plan") || !strings.Contains(w.Body, "-release-upgrade") {
 		t.Fatalf("not enabled = %d %s", w.Code, w.Body)
 	}
-	f.set("b", func(h *relHost) { h.Enabled = true })
-	if _, ok := s.ro.rollout.Get(); ok {
+	f.set("b", func(h *rollout.RelHost) { h.Enabled = true })
+	if _, ok := s.ro.Rollout.Get(); ok {
 		t.Fatal("a refused start saved a job")
 	}
 
@@ -87,10 +88,10 @@ func TestRolloutStartRoute(t *testing.T) {
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("start = %d %s", w.Code, w.Body)
 	}
-	var out struct{ Rollout Rollout }
+	var out struct{ Rollout rollout.Rollout }
 	json.Unmarshal([]byte(w.Body), &out)
 	j := out.Rollout
-	if j.State != roRunning || j.Canary != "" || j.Plan[0].Host != "b" || j.Plan[0].Wave != wavePeers || j.Plan[1].Wave != wavePeers || j.By != "me@example.com" || j.Todo != it.ID {
+	if j.State != rollout.RoRunning || j.Canary != "" || j.Plan[0].Host != "b" || j.Plan[0].Wave != rollout.WavePeers || j.Plan[1].Wave != rollout.WavePeers || j.By != "me@example.com" || j.Todo != it.ID {
 		t.Fatalf("job = %+v", j)
 	}
 	// A second start is refused while this one is live.
@@ -105,8 +106,8 @@ func TestRolloutStartRoute(t *testing.T) {
 	// The view carries the job.
 	v := do(s, "GET", "/api/releases", userHdr, "")
 	var view struct {
-		Job     *Rollout `json:"rollout_job"`
-		Enabled bool     `json:"rollout_enabled"`
+		Job     *rollout.Rollout `json:"rollout_job"`
+		Enabled bool             `json:"rollout_enabled"`
 	}
 	json.Unmarshal(v.Body.Bytes(), &view)
 	if view.Job == nil || view.Job.ID != j.ID || !view.Enabled {
@@ -123,7 +124,7 @@ func TestRolloutStartRoute(t *testing.T) {
 	if w := post("/api/release/rollout/pause", `{"id":"`+j.ID+`"}`); w.Code != 200 {
 		t.Fatalf("pause = %d %s", w.Code, w.Body)
 	}
-	if cur, _ := s.ro.rollout.Get(); cur.State != roPaused {
+	if cur, _ := s.ro.Rollout.Get(); cur.State != rollout.RoPaused {
 		t.Fatalf("state %s", cur.State)
 	}
 	if w := post("/api/release/rollout/resume", `{"id":"`+j.ID+`"}`); w.Code != 200 {
@@ -132,7 +133,7 @@ func TestRolloutStartRoute(t *testing.T) {
 	if w := post("/api/release/rollout/cancel", `{"id":"`+j.ID+`"}`); w.Code != 200 {
 		t.Fatalf("cancel = %d %s", w.Code, w.Body)
 	}
-	if cur, _ := s.ro.rollout.Get(); cur.State != roCancelled {
+	if cur, _ := s.ro.Rollout.Get(); cur.State != rollout.RoCancelled {
 		t.Fatalf("state %s", cur.State)
 	}
 	// Cancelled: the buttons of the hosts are back (Upgrade is no longer refused for the rollout).
@@ -163,7 +164,7 @@ func rec(w *httptest.ResponseRecorder) *httpRec { return &httpRec{w.Code, w.Body
 
 func TestRolloutNeedsTheLedgerHost(t *testing.T) {
 	s, _, _ := relServer(t)
-	s.ro.rollout = nil
+	s.ro.Rollout = nil
 	it := newRelease(t, s, "v0.5.9", relSHA)
 	tok := tagIt(t, s, it.ID)
 	if w := do(s, "POST", "/api/release/rollout", withCSRF(tok), startBody(it, `["a"]`)); w.Code != 409 || !strings.Contains(w.Body.String(), "rollout_disabled") {
@@ -178,14 +179,14 @@ func TestRolloutViewOffersAPlanBeforeOne(t *testing.T) {
 	s, _, _, _, _ := rolloutRouteRig(t, "a")
 	v := do(s, "GET", "/api/releases", userHdr, "")
 	var view struct {
-		Plan    []RolloutStep `json:"rollout_plan"`
-		Err     string        `json:"rollout_plan_error"`
-		Job     *Rollout      `json:"rollout_job"`
-		Enabled bool          `json:"rollout_enabled"`
+		Plan    []rollout.RolloutStep `json:"rollout_plan"`
+		Err     string                `json:"rollout_plan_error"`
+		Job     *rollout.Rollout      `json:"rollout_job"`
+		Enabled bool                  `json:"rollout_enabled"`
 	}
 	json.Unmarshal(v.Body.Bytes(), &view)
 	// The view reads the server's own fleet (this one host): the plan is that host, alone (no canary).
-	if !view.Enabled || len(view.Plan) != 1 || view.Plan[0].Wave != wavePeers || view.Job != nil || view.Err != "" {
+	if !view.Enabled || len(view.Plan) != 1 || view.Plan[0].Wave != rollout.WavePeers || view.Job != nil || view.Err != "" {
 		t.Fatalf("view = %s", v.Body)
 	}
 }
@@ -194,16 +195,16 @@ func TestRolloutNoteAndAuditFollowTheJob(t *testing.T) {
 	s, f, _, it, tok := rolloutRouteRig(t, "a", "b")
 	post := func(path, body string) *httpRec { return rec(do(s, "POST", path, withCSRF(tok), body)) }
 	note := func() string { x, _ := s.todos.get(it.ID); return x.Release.RolloutNote }
-	var out struct{ Rollout Rollout }
+	var out struct{ Rollout rollout.Rollout }
 	json.Unmarshal([]byte(post("/api/release/rollout", startBody(it, `["a","b"]`)).Body), &out)
 	id := out.Rollout.ID
 	if note() != "" {
 		t.Fatalf("note while running: %q", note())
 	}
 	ctx := context.Background()
-	s.ro.rollout.tick(ctx) // a upgrading
+	s.ro.Rollout.Tick(ctx) // a upgrading
 	f.finish("a", upgrade.RecRolledBack, "")
-	s.ro.rollout.tick(ctx)
+	s.ro.Rollout.Tick(ctx)
 	if got := note(); got != "v0.5.9 stopped at a: rolled_back: smoke: journal has errors" {
 		t.Fatalf("note after a stop: %q", got)
 	}
@@ -238,7 +239,7 @@ func TestRolloutNoteAndAuditFollowTheJob(t *testing.T) {
 
 func TestRolloutStartWithTheHubWave(t *testing.T) {
 	s, f, _, it, tok := rolloutRouteRig(t, "a", "hub")
-	f.set("hub", func(h *relHost) { h.Hub, h.Local = true, true })
+	f.set("hub", func(h *rollout.RelHost) { h.Hub, h.Local = true, true })
 	post := func(path, body string) *httpRec { return rec(do(s, "POST", path, withCSRF(tok), body)) }
 	// peers only, and no hosts at all, are refused; the hub alone is a rollout
 	if w := post("/api/release/rollout", `{"todo":"`+it.ID+`","version":"v0.5.9","commit":"`+relSHA+`"}`); w.Code != 400 {
@@ -251,8 +252,8 @@ func TestRolloutStartWithTheHubWave(t *testing.T) {
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("start = %d %s", w.Code, w.Body)
 	}
-	j, _ := s.ro.rollout.Get()
-	if len(j.Plan) != 2 || j.Plan[1].Host != "hub" || j.Plan[1].Wave != waveHub || j.Plan[0].Wave != wavePeers {
+	j, _ := s.ro.Rollout.Get()
+	if len(j.Plan) != 2 || j.Plan[1].Host != "hub" || j.Plan[1].Wave != rollout.WaveHub || j.Plan[0].Wave != rollout.WavePeers {
 		t.Fatalf("plan %+v", j.Plan)
 	}
 	// The hub's own Bump hub is refused while the rollout does that wave.
@@ -260,13 +261,13 @@ func TestRolloutStartWithTheHubWave(t *testing.T) {
 		t.Fatalf("deploy = %d %s", w.Code, w.Body)
 	}
 	// only the hub: peers already there
-	s.ro.rollout.Cancel("me")
-	f.set("a", func(h *relHost) { h.Version = "v0.5.9" })
+	s.ro.Rollout.Cancel("me")
+	f.set("a", func(h *rollout.RelHost) { h.Version = "v0.5.9" })
 	w = post("/api/release/rollout", `{"todo":"`+it.ID+`","version":"v0.5.9","commit":"`+relSHA+`","hosts":[],"hub":true}`)
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("hub only = %d %s", w.Code, w.Body)
 	}
-	if j, _ := s.ro.rollout.Get(); len(j.Plan) != 1 || j.Plan[0].Host != "hub" {
+	if j, _ := s.ro.Rollout.Get(); len(j.Plan) != 1 || j.Plan[0].Host != "hub" {
 		t.Fatalf("plan %+v", j.Plan)
 	}
 }

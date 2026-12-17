@@ -95,7 +95,7 @@ func (s *Server) handleGPGPermit(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUpgradePermit(w http.ResponseWriter, r *http.Request) {
 	if p := r.Header.Get(HeaderUpgradePermit); p != "" {
 		w.Header().Set("Cache-Control", "no-store")
-		if !s.ro.upgradePermits.spend(p) {
+		if !s.ro.UpgradePermits.Spend(p) {
 			writeJSONStatus(w, http.StatusForbidden, apiErr("deploy_user_only", "this upgrade permit is unknown, spent or expired: upgrading comebye is the user's alone"))
 			return
 		}

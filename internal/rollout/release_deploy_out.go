@@ -1,4 +1,4 @@
-package server
+package rollout
 
 import (
 	"regexp"
@@ -15,7 +15,7 @@ import (
 // the size, and picks one line to lead with (Headline).
 
 // deployOutMax bounds the output kept in the record and sent to the page.
-const deployOutMax = 4000
+const DeployOutMax = 4000
 
 var (
 	ansiRE = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\)|\x1b[@-Z\\\\-_]")
@@ -36,7 +36,7 @@ const redacted = "[redacted]"
 // cleanDeployOutput makes a command's output safe to keep and show: valid
 // text without control characters or ANSI escapes, secrets blanked, and only
 // its last deployOutMax bytes (whole lines when it can).
-func cleanDeployOutput(s string) string {
+func CleanDeployOutput(s string) string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	// a progress bar redraws a line with \r: the last redraw is what was on screen
 	lines := strings.Split(s, "\n")
@@ -53,17 +53,17 @@ func cleanDeployOutput(s string) string {
 	s = urlCredRE.ReplaceAllString(s, "$1:"+redacted+"@")
 	s = kvRE.ReplaceAllString(s, "$1"+redacted)
 	// block cuts from the front of the string; keep the tail instead
-	if len(s) > deployOutMax {
-		s = s[len(s)-deployOutMax:]
+	if len(s) > DeployOutMax {
+		s = s[len(s)-DeployOutMax:]
 		if i := strings.IndexByte(s, '\n'); i >= 0 && i < 200 {
 			s = s[i+1:] // drop the line the cut went through
 		}
 	}
-	return textclip.Block(s, deployOutMax)
+	return textclip.Block(s, DeployOutMax)
 }
 
 // deployHeadline is the one line that says how a run went.
-func deployHeadline(rec DeployRecord) string {
+func DeployHeadline(rec DeployRecord) string {
 	var lines []string
 	for _, l := range strings.Split(rec.Output, "\n") {
 		if l = strings.TrimSpace(l); l != "" {
@@ -84,15 +84,15 @@ func deployHeadline(rec DeployRecord) string {
 	}
 	var h string
 	switch rec.State {
-	case depFailed:
+	case DepFailed:
 		if h = find("FAILED"); h == "" {
 			h = rec.Error
 		}
-	case depOK:
+	case DepOK:
 		if h = find("bump: ok"); h == "" {
 			h = last
 		}
-	case depRunning:
+	case DepRunning:
 		h = last
 	}
 	return textclip.OneLine(h, 300)
@@ -101,7 +101,7 @@ func deployHeadline(rec DeployRecord) string {
 // cleanDeployRecord bounds and cleans every text a record carries (a peer's
 // are not trusted either) and adds the headline. Idempotent.
 func cleanDeployRecord(rec *DeployRecord) {
-	rec.Output = cleanDeployOutput(rec.Output)
+	rec.Output = CleanDeployOutput(rec.Output)
 	rec.Error = textclip.OneLine(rec.Error, 300)
-	rec.Headline = deployHeadline(*rec)
+	rec.Headline = DeployHeadline(*rec)
 }

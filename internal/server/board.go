@@ -9,6 +9,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
 // The board: GET /api/board. A read-only view built only from records the
@@ -170,7 +171,7 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 		if t.State != TodoOpen {
 			continue
 		}
-		if t.Release != nil && t.Release.State == relTagged {
+		if t.Release != nil && t.Release.State == rollout.RelTagged {
 			if t.Release.Dismissed {
 				continue
 			}

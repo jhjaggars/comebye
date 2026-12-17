@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -15,7 +16,7 @@ import (
 func rolloutItems(s *Server) []Todo {
 	var out []Todo
 	for _, it := range s.todos.list("all") {
-		if it.Source == SourceRollout {
+		if it.Source == rollout.SourceRollout {
 			out = append(out, it)
 		}
 	}
@@ -47,7 +48,7 @@ exit 1`)
 	it := newRelease(t, s, "v0.5.9", relSHA)
 	tok := token(t, s, it.ID)
 	approve(s, it.ID, tok, "v0.5.9", relSHA)
-	waitRel(t, s, it.ID, relTagged)
+	waitRel(t, s, it.ID, rollout.RelTagged)
 
 	deployTo := func(state string) {
 		t.Helper()
@@ -56,11 +57,11 @@ exit 1`)
 		}
 		waitUntil(t, "deploy "+state, func() bool {
 			st, ok := deployState(s, it.ID)
-			return ok && st.Record != nil && st.Record.State == state && !s.ro.rel.deploying.Load()
+			return ok && st.Record != nil && st.Record.State == state && !s.ro.Rel.Deploying.Load()
 		})
 	}
 
-	deployTo(depFailed)
+	deployTo(rollout.DepFailed)
 	items := rolloutItems(s)
 	if len(items) != 1 || !items[0].active() {
 		t.Fatalf("after one failure: %+v", items)
@@ -81,7 +82,7 @@ exit 1`)
 		t.Fatalf("links = %+v", a.Links)
 	}
 
-	deployTo(depFailed)
+	deployTo(rollout.DepFailed)
 	if items := rolloutItems(s); len(items) != 1 || !items[0].active() {
 		t.Fatalf("a second failure changed the items: %+v", items)
 	}
@@ -89,7 +90,7 @@ exit 1`)
 	if err := os.WriteFile(okFile, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	deployTo(depOK)
+	deployTo(rollout.DepOK)
 	items = rolloutItems(s)
 	if len(items) != 1 || items[0].State != TodoDone || items[0].ClosedBy != AutoCreator {
 		t.Fatalf("after the success: %+v", items)
@@ -102,17 +103,17 @@ func TestRolloutAlarmUpgradePerHost(t *testing.T) {
 	it := newRelease(t, s, "v0.5.9", relSHA)
 	tok := token(t, s, it.ID)
 	approve(s, it.ID, tok, "v0.5.9", relSHA)
-	waitRel(t, s, it.ID, relTagged)
+	waitRel(t, s, it.ID, rollout.RelTagged)
 
 	rec := func(id, state, errText string) *upgrade.Record {
 		return &upgrade.Record{ID: id, Version: "v0.5.9", From: "v0.5.8", State: state, Error: errText, Started: time.Now(), Output: "fetching\nsmoke check failed"}
 	}
-	s.ro.settleUpgradeAudit("peer1", rec("u1", upgrade.RecRolledBack, "the new binary failed its smoke check"))
-	s.ro.settleUpgradeAudit("peer1", rec("u1", upgrade.RecRolledBack, "the new binary failed its smoke check")) // the same run, seen again
-	s.ro.settleUpgradeAudit("peer1", rec("u2", upgrade.RecFailed, "download failed"))
-	s.ro.settleUpgradeAudit("peer2", rec("u3", upgrade.RecFailed, "download failed"))
-	s.ro.settleUpgradeAudit("peer3", &upgrade.Record{ID: "u4", Version: "v0.5.9", Rollback: true, State: upgrade.RecFailed}) // a rollback is not a rollout
-	s.ro.settleUpgradeAudit("peer4", &upgrade.Record{ID: "u5", Version: "v0.6.0", State: upgrade.RecFailed})                 // no release item
+	s.ro.SettleUpgradeAudit("peer1", rec("u1", upgrade.RecRolledBack, "the new binary failed its smoke check"))
+	s.ro.SettleUpgradeAudit("peer1", rec("u1", upgrade.RecRolledBack, "the new binary failed its smoke check")) // the same run, seen again
+	s.ro.SettleUpgradeAudit("peer1", rec("u2", upgrade.RecFailed, "download failed"))
+	s.ro.SettleUpgradeAudit("peer2", rec("u3", upgrade.RecFailed, "download failed"))
+	s.ro.SettleUpgradeAudit("peer3", &upgrade.Record{ID: "u4", Version: "v0.5.9", Rollback: true, State: upgrade.RecFailed}) // a rollback is not a rollout
+	s.ro.SettleUpgradeAudit("peer4", &upgrade.Record{ID: "u5", Version: "v0.6.0", State: upgrade.RecFailed})                 // no release item
 	act := activeRollout(rolloutItems(s))
 	if len(act) != 2 {
 		t.Fatalf("open items = %+v", act)
@@ -129,13 +130,13 @@ func TestRolloutAlarmUpgradePerHost(t *testing.T) {
 		t.Fatalf("peer2 item missing: %+v", byQ)
 	}
 
-	s.ro.settleUpgradeAudit("peer1", rec("u6", upgrade.RecOK, ""))
+	s.ro.SettleUpgradeAudit("peer1", rec("u6", upgrade.RecOK, ""))
 	act = activeRollout(rolloutItems(s))
 	if len(act) != 1 || act[0].Question != "The v0.5.9 upgrade of peer2 failed" {
 		t.Fatalf("after peer1's success: %+v", act)
 	}
 	// A new failure after the item closed files a new one.
-	s.ro.settleUpgradeAudit("peer1", rec("u7", upgrade.RecFailed, "again"))
+	s.ro.SettleUpgradeAudit("peer1", rec("u7", upgrade.RecFailed, "again"))
 	if act = activeRollout(rolloutItems(s)); len(act) != 2 {
 		t.Fatalf("after a new failure: %+v", act)
 	}
@@ -158,11 +159,11 @@ func bumpOut(phases ...string) string {
 }
 
 func TestHubUndoNamesTheCommandOnlyAfterThePush(t *testing.T) {
-	failed := func(phase string, phases ...string) DeployRecord {
-		return DeployRecord{Version: "v0.5.59", State: depFailed, Output: bumpOut(phases...) + "bump: FAILED phase=" + phase + " reason=x",
+	failed := func(phase string, phases ...string) rollout.DeployRecord {
+		return rollout.DeployRecord{Version: "v0.5.59", State: rollout.DepFailed, Output: bumpOut(phases...) + "bump: FAILED phase=" + phase + " reason=x",
 			Headline: "bump: FAILED phase=" + phase + " reason=x", Error: "exit status 1"}
 	}
-	got := hubUndo(failed("readyz", "sums", "edit", "push", "reconcile", "rollout", "readyz"), "/home/u/.local/bin/comebye-hub-bump", "v0.5.58", "relhost")
+	got := rollout.HubUndo(failed("readyz", "sums", "edit", "push", "reconcile", "rollout", "readyz"), "/home/u/.local/bin/comebye-hub-bump", "v0.5.58", "relhost")
 	for _, want := range []string{"homelab commit `0123456789ab`", "main pins v0.5.59", "run this on relhost", "comebye-hub-bump v0.5.58 --allow-older", "pins v0.5.58 again", "waits until the hub reports v0.5.58"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("lacks %q:\n%s", want, got)
@@ -172,25 +173,25 @@ func TestHubUndoNamesTheCommandOnlyAfterThePush(t *testing.T) {
 		t.Fatalf("the command's path leaked:\n%s", got)
 	}
 	// Nothing was pushed: no undo.
-	for _, rec := range []DeployRecord{
+	for _, rec := range []rollout.DeployRecord{
 		failed("edit", "sums", "edit"),
 		failed("push", "sums", "edit", "push"), // the push itself was refused
 		failed("pull"),                         // the wrapper failed first
-		{Version: "v0.5.59", State: depFailed, Output: "some other deploy command\nFAILED"}, // not the bump script
+		{Version: "v0.5.59", State: rollout.DepFailed, Output: "some other deploy command\nFAILED"}, // not the bump script
 	} {
-		if u := hubUndo(rec, "comebye-hub-bump", "v0.5.58", "relhost"); u != "" {
+		if u := rollout.HubUndo(rec, "comebye-hub-bump", "v0.5.58", "relhost"); u != "" {
 			t.Errorf("%q: undo %q", rec.Headline, u)
 		}
 	}
 	// The previous version is not known (or not older): the command, with vPREV to fill in.
 	for _, prev := range []string{"", "v0.5.59", "dev"} {
-		u := hubUndo(failed("reconcile", "sums", "edit", "push", "reconcile"), "comebye-hub-bump", prev, "relhost")
+		u := rollout.HubUndo(failed("reconcile", "sums", "edit", "push", "reconcile"), "comebye-hub-bump", prev, "relhost")
 		if !strings.Contains(u, "`comebye-hub-bump vPREV --allow-older` on relhost") {
 			t.Errorf("prev %q: %s", prev, u)
 		}
 	}
 	// A deploy command name that is not a plain program falls back to the script's name.
-	if u := hubUndo(failed("reconcile", "sums", "edit", "push", "reconcile"), "rm -rf `x`", "v0.5.58", "relhost"); !strings.Contains(u, "comebye-hub-bump.sh v0.5.58 --allow-older") {
+	if u := rollout.HubUndo(failed("reconcile", "sums", "edit", "push", "reconcile"), "rm -rf `x`", "v0.5.58", "relhost"); !strings.Contains(u, "comebye-hub-bump.sh v0.5.58 --allow-older") {
 		t.Fatalf("odd command: %s", u)
 	}
 }
@@ -211,13 +212,13 @@ exit 1`)
 	it := newRelease(t, s, "v0.5.9", relSHA)
 	tok := token(t, s, it.ID)
 	approve(s, it.ID, tok, "v0.5.9", relSHA)
-	waitRel(t, s, it.ID, relTagged)
+	waitRel(t, s, it.ID, rollout.RelTagged)
 	if code, body := doDeploy(s, it.ID, tok, "v0.5.9", relSHA); code != 202 {
 		t.Fatalf("deploy = %d %s", code, body)
 	}
 	waitUntil(t, "deploy failed", func() bool {
 		st, ok := deployState(s, it.ID)
-		return ok && st.Record != nil && st.Record.State == depFailed && !s.ro.rel.deploying.Load()
+		return ok && st.Record != nil && st.Record.State == rollout.DepFailed && !s.ro.Rel.Deploying.Load()
 	})
 	items := rolloutItems(s)
 	if len(items) != 1 {

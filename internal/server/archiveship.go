@@ -12,6 +12,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
 // The janitor's ship stage (#143, slice 5): what `comebye archive run` and
@@ -248,7 +250,7 @@ func runNiced(ctx context.Context, limit time.Duration, argv, env []string, extr
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Env = env
 	cmd.Stdin = nil
-	out := &tailBuffer{max: shipOutputKeep}
+	out := &rollout.TailBuffer{Max: shipOutputKeep}
 	cmd.Stdout, cmd.Stderr = out, out // one writer: exec copies both through one pipe
 	cmd.ExtraFiles = extra
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

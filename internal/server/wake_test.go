@@ -12,6 +12,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/provision"
+	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
 func statusDoc(name, state string, extra string) string {
@@ -77,10 +78,10 @@ func TestStartRunsTheToolOnTheProvisionerAndTheWakeGoesUp(t *testing.T) {
 	rec := do(s, "POST", "/api/provision/hosts/demo1/start", hdr, `{}`)
 	var a wakeResp
 	json.Unmarshal(rec.Body.Bytes(), &a)
-	if rec.Code != 202 || a.Wake.Host != "demo1" || a.Wake.State != wakeStarting || a.Wake.Via != "prov" {
+	if rec.Code != 202 || a.Wake.Host != "demo1" || a.Wake.State != rollout.WakeStarting || a.Wake.Via != "prov" {
 		t.Fatalf("start = %d %s", rec.Code, rec.Body)
 	}
-	v := waitWake(t, s, "demo1", wakeUp)
+	v := waitWake(t, s, "demo1", rollout.WakeUp)
 	if v.By == "" || v.Job == "" {
 		t.Errorf("wake: %+v", v)
 	}
@@ -105,7 +106,7 @@ func TestStartRunsTheToolOnTheProvisionerAndTheWakeGoesUp(t *testing.T) {
 	}
 	tick(s)
 	getJSON(t, s, "/api/provision/hosts?refresh=1", userHdr, &raw)
-	if raw.Wakes["demo1"].State != wakeUp || len(raw.Hosts) != 1 || raw.Hosts[0].State != "running" {
+	if raw.Wakes["demo1"].State != rollout.WakeUp || len(raw.Hosts) != 1 || raw.Hosts[0].State != "running" {
 		t.Errorf("hosts after: %+v wakes %+v", raw.Hosts, raw.Wakes)
 	}
 	// a second tap while it is up asks the cloud again and is refused
@@ -168,7 +169,7 @@ func TestStartNeedsTheUserOrTheCoordinator(t *testing.T) {
 	if rec.Code != 202 {
 		t.Fatalf("coordinator = %d %s", rec.Code, rec.Body)
 	}
-	v := waitWake(t, s, "demo1", wakeUp)
+	v := waitWake(t, s, "demo1", rollout.WakeUp)
 	if !strings.Contains(v.By, "w1:p1") {
 		t.Errorf("by = %q", v.By)
 	}
@@ -193,7 +194,7 @@ func TestStartOfACapStoppedHostAsksForConfirmation(t *testing.T) {
 	if rec.Code != 202 {
 		t.Fatalf("confirmed = %d %s", rec.Code, rec.Body)
 	}
-	waitWake(t, s, "demo1", wakeUp)
+	waitWake(t, s, "demo1", rollout.WakeUp)
 	if wk.runs("start demo1") != 1 {
 		t.Errorf("runs: %v", wk.argv())
 	}
@@ -207,7 +208,7 @@ func TestAFailedStartShowsWhyAndStartAgainWorks(t *testing.T) {
 	if rec := do(s, "POST", "/api/provision/hosts/demo1/start", hdr, `{}`); rec.Code != 202 {
 		t.Fatalf("start = %d %s", rec.Code, rec.Body)
 	}
-	v := waitWake(t, s, "demo1", wakeFailed)
+	v := waitWake(t, s, "demo1", rollout.WakeFailed)
 	if !strings.Contains(v.Reason, "would not start") || v.Fails != 1 {
 		t.Errorf("failed wake: %+v", v)
 	}
@@ -216,7 +217,7 @@ func TestAFailedStartShowsWhyAndStartAgainWorks(t *testing.T) {
 	if rec := do(s, "POST", "/api/provision/hosts/demo1/start", hdr, `{}`); rec.Code != 202 {
 		t.Fatalf("start again = %d %s", rec.Code, rec.Body)
 	}
-	waitWake(t, s, "demo1", wakeUp)
+	waitWake(t, s, "demo1", rollout.WakeUp)
 }
 
 func TestAStartWaitsWhileTheProvisionerIsBusyAndSaysSo(t *testing.T) {
@@ -232,14 +233,14 @@ func TestAStartWaitsWhileTheProvisionerIsBusyAndSaysSo(t *testing.T) {
 	}
 	waitUntil(t, "the wait is shown", func() bool {
 		v, _ := s.wake.get("demo1")
-		return v.State == wakeStarting && strings.Contains(v.Step, "waiting for the provisioner")
+		return v.State == rollout.WakeStarting && strings.Contains(v.Step, "waiting for the provisioner")
 	})
 	// a second tap joins the one running
 	if rec := do(s, "POST", "/api/provision/hosts/demo1/start", hdr, `{}`); rec.Code != 200 {
 		t.Errorf("join = %d %s", rec.Code, rec.Body)
 	}
 	release()
-	waitWake(t, s, "demo1", wakeUp)
+	waitWake(t, s, "demo1", rollout.WakeUp)
 	if n := prov.asked("/api/provisioner/host/start"); n < 2 {
 		t.Errorf("asked %d times, expected a retry", n)
 	}
@@ -258,7 +259,7 @@ func TestAStartThatNeverJoinsTheHubFails(t *testing.T) {
 	if rec := do(s, "POST", "/api/provision/hosts/demo1/start", hdr, `{}`); rec.Code != 202 {
 		t.Fatalf("start = %d %s", rec.Code, rec.Body)
 	}
-	v := waitWake(t, s, "demo1", wakeFailed)
+	v := waitWake(t, s, "demo1", rollout.WakeFailed)
 	if !strings.Contains(v.Reason, "did not join") {
 		t.Errorf("reason: %q", v.Reason)
 	}
@@ -279,7 +280,7 @@ func TestProvisionerAnswerFailureFailsTheWakeWithItsReason(t *testing.T) {
 		return false
 	})
 	do(s, "POST", "/api/provision/hosts/demo1/start", hdr, `{}`)
-	v := waitWake(t, s, "demo1", wakeFailed)
+	v := waitWake(t, s, "demo1", rollout.WakeFailed)
 	if !strings.Contains(v.Reason, "destroyed or being destroyed") {
 		t.Errorf("reason: %q", v.Reason)
 	}
@@ -292,7 +293,7 @@ func TestWakeBookSurvivesARestartAndFollowsItsJob(t *testing.T) {
 	b.update("demo1", func(e *wakeEntry) { e.Job = "hj_0123456789abcdef"; e.Step = "starting demo1" })
 	b.begin("demo2", "prov", "me", "tap") // never reached the provisioner
 	b2 := openWakeBook(dir)
-	if v, ok := b2.get("demo1"); !ok || v.State != wakeStarting || v.Job != "hj_0123456789abcdef" || v.Step != "starting demo1" {
+	if v, ok := b2.get("demo1"); !ok || v.State != rollout.WakeStarting || v.Job != "hj_0123456789abcdef" || v.Step != "starting demo1" {
 		t.Errorf("reloaded: %+v %v", v, ok)
 	}
 	if _, joined := b2.begin("demo1", "prov", "x", "tap"); !joined {
@@ -303,9 +304,9 @@ func TestWakeBookSurvivesARestartAndFollowsItsJob(t *testing.T) {
 	s.wakeResume() // demo1 has no hub job in this bare server: it ends failed, not stuck
 	waitUntil(t, "demo1 followed its job (which this server never had) and ended", func() bool {
 		v, _ := b2.get("demo1")
-		return v.State == wakeFailed && strings.Contains(v.Reason, "lost track")
+		return v.State == rollout.WakeFailed && strings.Contains(v.Reason, "lost track")
 	})
-	waitUntil(t, "demo2 failed", func() bool { v, _ := b2.get("demo2"); return v.State == wakeFailed })
+	waitUntil(t, "demo2 failed", func() bool { v, _ := b2.get("demo2"); return v.State == rollout.WakeFailed })
 	if v, _ := b2.get("demo2"); !strings.Contains(v.Reason, "hub restarted") {
 		t.Errorf("demo2: %+v", v)
 	}
@@ -370,24 +371,24 @@ func TestPeerStartRouteRefusesWhatTheBookDoesNotAllow(t *testing.T) {
 
 // ---- the rollout's wake (slice 2): the hub side of rolloutOps ----
 
-func rolloutJobFor() Rollout { return Rollout{ID: "r1", Todo: "t1", By: "jesse"} }
+func rolloutJobFor() rollout.Rollout { return rollout.Rollout{ID: "r1", Todo: "t1", By: "jesse"} }
 
 func TestRolloutWakeStartsAStoppedProvisionedWorkerOnce(t *testing.T) {
 	s, prov, wk, _ := stoppedHub(t)
 	var h hostsResp
 	getJSON(t, s, "/api/provision/hosts?refresh=1", userHdr, &h)
 	wk.set(t, "start.out", "starting demo1\ndemo1 is up, comebye v1\n")
-	ops := serverRolloutOps{s.ro}
+	ops := s.ro.Rollout.Ops // the engine's real world (rollout_ops.go)
 	v := ops.Wake(context.Background(), rolloutJobFor(), "demo1")
-	if v.Kind != wakeStarting {
+	if v.Kind != rollout.WakeStarting {
 		t.Fatalf("wake = %+v", v)
 	}
 	// a second ask joins the wake that is going
-	if v2 := ops.Wake(context.Background(), rolloutJobFor(), "demo1"); v2.Kind != wakeStarting {
+	if v2 := ops.Wake(context.Background(), rolloutJobFor(), "demo1"); v2.Kind != rollout.WakeStarting {
 		t.Fatalf("second wake = %+v", v2)
 	}
-	waitWake(t, s, "demo1", wakeUp)
-	if st := ops.WakeStatus(context.Background(), "demo1"); st.Kind != wakeUp {
+	waitWake(t, s, "demo1", rollout.WakeUp)
+	if st := ops.WakeStatus(context.Background(), "demo1"); st.Kind != rollout.WakeUp {
 		t.Errorf("status = %+v", st)
 	}
 	if wk.runs("start demo1") != 1 || prov.asked("/api/provisioner/host/start") != 1 {
@@ -405,30 +406,30 @@ func TestRolloutWakeRefusesWhatItMustNotStart(t *testing.T) {
 	s, prov, wk, _ := stoppedHub(t)
 	var h hostsResp
 	getJSON(t, s, "/api/provision/hosts?refresh=1", userHdr, &h)
-	ops := serverRolloutOps{s.ro}
+	ops := s.ro.Rollout.Ops // the engine's real world (rollout_ops.go)
 	ctx := context.Background()
 	// not a provisioned worker: none, the old grace
-	if v := ops.Wake(ctx, rolloutJobFor(), "stray"); v.Kind != wakeNone {
+	if v := ops.Wake(ctx, rolloutJobFor(), "stray"); v.Kind != rollout.WakeNone {
 		t.Errorf("unknown host = %+v", v)
 	}
 	// the rate limit
 	for i := 0; i < wakeHostPerHour; i++ {
 		s.wake.noteAuto("demo1")
 	}
-	if v := ops.Wake(ctx, rolloutJobFor(), "demo1"); v.Kind != wakeRefused || !strings.Contains(v.Reason, "tap Start") {
+	if v := ops.Wake(ctx, rolloutJobFor(), "demo1"); v.Kind != rollout.WakeRefused || !strings.Contains(v.Reason, "tap Start") {
 		t.Errorf("rate limited = %+v", v)
 	}
 	// a budget cap is never woken automatically, rate limit or not
 	prov.peer.phosts.MarkStopped("demo1", true)
 	tick(s)
-	if v := ops.Wake(ctx, rolloutJobFor(), "demo1"); v.Kind != wakeRefused || !strings.Contains(v.Reason, "budget cap") {
+	if v := ops.Wake(ctx, rolloutJobFor(), "demo1"); v.Kind != rollout.WakeRefused || !strings.Contains(v.Reason, "budget cap") {
 		t.Errorf("cap-stopped = %+v", v)
 	}
 
 	// running in the cloud: a network fault, not ours
 	wk.set(t, "status.json", statusDoc("demo1", "RUNNING", ""))
 	tick(s)
-	if v := ops.Wake(ctx, rolloutJobFor(), "demo1"); v.Kind != wakeNone {
+	if v := ops.Wake(ctx, rolloutJobFor(), "demo1"); v.Kind != rollout.WakeNone {
 		t.Errorf("running = %+v", v)
 	}
 	if wk.runs("start demo1") != 0 {
@@ -442,8 +443,8 @@ func TestMarkWakeableSeparatesStoppedFromOffline(t *testing.T) {
 	s, _, _, _ := stoppedHub(t)
 	var h hostsResp
 	getJSON(t, s, "/api/provision/hosts?refresh=1", userHdr, &h)
-	mk := func() relHost {
-		hs := []relHost{{Name: "demo1", Status: "down"}, {Name: "plain", Status: "down"}, {Name: "up1", Status: "ok"}}
+	mk := func() rollout.RelHost {
+		hs := []rollout.RelHost{{Name: "demo1", Status: "down"}, {Name: "plain", Status: "down"}, {Name: "up1", Status: "ok"}}
 		s.markWakeable(context.Background(), hs)
 		if hs[1].Stopped || hs[1].WakeNote != "" || hs[2].Stopped {
 			t.Fatalf("a host the provisioner does not list, or one that is up, is marked: %+v", hs)

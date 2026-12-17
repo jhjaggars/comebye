@@ -1,4 +1,4 @@
-package server
+package rollout
 
 import (
 	"errors"
@@ -46,7 +46,7 @@ func rolloutAlarmPrefix(release, target string) string {
 
 // rolloutFailed files the item for a failed run, unless one is open for the
 // release and target already. run names the run (its id or start time).
-func (s *Service) rolloutFailed(rel Item, target, run, what, headline, errText, output string) {
+func (s *Service) RolloutFailed(rel Item, target, run, what, headline, errText, output string) {
 	s.rolloutFailedUndo(rel, target, run, what, headline, errText, output, "")
 }
 
@@ -82,7 +82,7 @@ func (s *Service) rolloutFailedUndo(rel Item, target, run, what, headline, errTe
 	if undo != "" {
 		b.WriteString("\n" + undo + "\n")
 	}
-	if tail := lastLines(cleanDeployOutput(output), rolloutAlarmLines); tail != "" {
+	if tail := lastLines(CleanDeployOutput(output), rolloutAlarmLines); tail != "" {
 		fmt.Fprintf(&b, "\nThe last lines of its output:\n\n```\n%s\n```\n", strings.ReplaceAll(tail, "```", "'''"))
 	}
 	b.WriteString("\nFix the cause, then retry from the release item. This item closes itself when a retry succeeds.")
@@ -91,12 +91,12 @@ func (s *Service) rolloutFailedUndo(rel Item, target, run, what, headline, errTe
 		title = "The " + version + " upgrade of " + target + " failed"
 	}
 	it := Alarm{
-		Question:  textclip.OneLine(title, itemMaxQuestion),
-		Context:   textclip.Block(b.String(), itemMaxContext),
+		Question:  textclip.OneLine(title, ItemMaxQuestion),
+		Context:   textclip.Block(b.String(), ItemMaxContext),
 		Kind:      "action",
 		LinkLabel: "Open the " + textclip.OneLine(version, 20) + " release",
 		LinkURL:   "/#/todo/" + rel.ID,
-		CreatedBy: hubCreator,
+		CreatedBy: HubCreator,
 		Source:    SourceRollout,
 		AutoKey:   prefix + run,
 	}
@@ -104,7 +104,7 @@ func (s *Service) rolloutFailedUndo(rel Item, target, run, what, headline, errTe
 	switch {
 	case err == nil:
 		log.Printf("rollout alarm: %s for %s %s (%s)", out.ID, version, target, textclip.OneLine(reason, 120))
-	case errors.Is(err, errItemDup):
+	case errors.Is(err, ErrItemDup):
 	default:
 		log.Printf("rollout alarm: %s %s: %v", version, target, err)
 	}
@@ -120,7 +120,7 @@ func (s *Service) rolloutSucceeded(rel Item, target string) {
 		if !it.active() || it.Source != SourceRollout || !strings.HasPrefix(it.AutoKey, prefix) {
 			continue
 		}
-		if _, err := s.todos().Close(it.ID, vocab.TodoDone, hubCreator, "a retry succeeded"); err != nil && !errors.Is(err, errItemClosed) {
+		if _, err := s.todos().Close(it.ID, vocab.TodoDone, HubCreator, "a retry succeeded"); err != nil && !errors.Is(err, ErrItemClosed) {
 			log.Printf("rollout alarm: close %s: %v", it.ID, err)
 		}
 	}
@@ -137,16 +137,16 @@ func (s *Service) alarmDeploy(rec DeployRecord, cmd string) {
 		return
 	}
 	switch rec.State {
-	case depOK:
+	case DepOK:
 		s.rolloutSucceeded(rel, rolloutAlarmTargetHub)
-	case depFailed:
+	case DepFailed:
 		label := s.cfg().Release.DeployLabel
 		if label == "" {
 			label = "Deploy"
 		}
-		what := fmt.Sprintf("The **%s** command on %s", textclip.MDSafe(label), textclip.MDSafe(s.releaseHost()))
+		what := fmt.Sprintf("The **%s** command on %s", textclip.MDSafe(label), textclip.MDSafe(s.ReleaseHost()))
 		s.rolloutFailedUndo(rel, rolloutAlarmTargetHub, rec.Started.UTC().Format(time.RFC3339Nano), what, rec.Headline, rec.Error, rec.Output,
-			hubUndo(rec, cmd, s.hubPrevVersion(rec), s.releaseHost()))
+			HubUndo(rec, cmd, s.hubPrevVersion(rec), s.ReleaseHost()))
 	}
 }
 
@@ -172,7 +172,7 @@ var deployProgRE = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,80}$`)
 // output does not show a push followed by a later phase's failure (nothing
 // changed on main, or it is not the bump script). prev is the version to put
 // back ("" when the hub cannot tell); host runs the command.
-func hubUndo(rec DeployRecord, cmd, prev, host string) string {
+func HubUndo(rec DeployRecord, cmd, prev, host string) string {
 	m := bumpPushedRE.FindAllStringSubmatch(rec.Output, -1)
 	if len(m) == 0 {
 		return ""
@@ -188,7 +188,7 @@ func hubUndo(rec DeployRecord, cmd, prev, host string) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "**The bump was already pushed** (homelab commit `%s`): main pins %s, and Flux applies it even though the bump failed. There is no automatic undo, and the hub runs one pod.\n\n", commit[:12], textclip.MDSafe(rec.Version))
-	if _, ok := parseSemver(prev); !ok || !newerVersion(rec.Version, prev) {
+	if _, ok := parseSemver(prev); !ok || !NewerVersion(rec.Version, prev) {
 		fmt.Fprintf(&b, "To put the previous version back, run `%s vPREV --allow-older` on %s, with the version the hub ran before as vPREV. ", prog, textclip.MDSafe(host))
 		b.WriteString("It pins that version again in the hub's and the provisioner's manifests, with its checksum read from that release, pushes the change to homelab main, makes Flux apply it now and waits until the hub reports it. It changes nothing else.")
 		return b.String()
@@ -202,16 +202,16 @@ func hubUndo(rec DeployRecord, cmd, prev, host string) string {
 // rollout's hub step keeps it (From); else this hub's own version, when it
 // is still the older one (the new pod never took over).
 func (s *Service) hubPrevVersion(rec DeployRecord) string {
-	if s.rollout != nil {
-		if j, ok := s.rollout.Peek(); ok && j.Todo == rec.Todo && j.Version == rec.Version {
+	if s.Rollout != nil {
+		if j, ok := s.Rollout.Peek(); ok && j.Todo == rec.Todo && j.Version == rec.Version {
 			for _, st := range j.Plan {
-				if isHubStep(st) && st.Mode == stepModeDeploy && st.From != "" {
+				if isHubStep(st) && st.Mode == StepModeDeploy && st.From != "" {
 					return st.From
 				}
 			}
 		}
 	}
-	if _, ok := parseSemver(s.cfg().Version); ok && newerVersion(rec.Version, s.cfg().Version) {
+	if _, ok := parseSemver(s.cfg().Version); ok && NewerVersion(rec.Version, s.cfg().Version) {
 		return s.cfg().Version
 	}
 	return ""
@@ -219,14 +219,14 @@ func (s *Service) hubPrevVersion(rec DeployRecord) string {
 
 // alarmUpgrade is the alarm's side of a settled upgrade record: only an
 // upgrade (not a rollback, not a dry run) to a released version counts.
-func (s *Service) alarmUpgrade(host string, rec upgrade.Record) {
+func (s *Service) AlarmUpgrade(host string, rec upgrade.Record) {
 	if s.todos() == nil || rec.Rollback || host == "" {
 		return
 	}
 	var rel Item
 	found := false
 	for _, it := range s.todos().List("all") { // a tagged release rolls out whether or not its item is open
-		if it.Release != nil && it.Release.State == relTagged && it.Release.Version == rec.Version {
+		if it.Release != nil && it.Release.State == RelTagged && it.Release.Version == rec.Version {
 			rel, found = it, true
 			break
 		}
@@ -245,7 +245,7 @@ func (s *Service) alarmUpgrade(host string, rec upgrade.Record) {
 		if why == "" {
 			why = rec.State
 		}
-		s.rolloutFailed(rel, host, rec.ID, "The upgrade of "+textclip.MDSafe(host), "", why, rec.Output)
+		s.RolloutFailed(rel, host, rec.ID, "The upgrade of "+textclip.MDSafe(host), "", why, rec.Output)
 	}
 }
 
@@ -253,7 +253,7 @@ func (s *Service) alarmUpgrade(host string, rec upgrade.Record) {
 // was skipped. A deploy that ran and failed is filed by alarmDeploy with its
 // output; this covers the rest (the deploy never started, the hub could not
 // be planned), which would otherwise leave a quiet "skipped" and nothing else.
-func (s *Service) alarmHubStep(j Rollout, st RolloutStep) {
+func (s *Service) AlarmHubStep(j Rollout, st RolloutStep) {
 	if s.todos() == nil || j.Todo == "" {
 		return
 	}
@@ -262,10 +262,10 @@ func (s *Service) alarmHubStep(j Rollout, st RolloutStep) {
 		return
 	}
 	what := "The rollout's hub step (" + textclip.MDSafe(st.Host) + ")"
-	if st.Phase == roSkipped {
+	if st.Phase == RoSkipped {
 		what = "Bumping the hub (" + textclip.MDSafe(st.Host) + ") in the rollout"
 	}
-	s.rolloutFailed(rel, rolloutAlarmTargetHub, fmt.Sprintf("%s:%s:%d", j.ID, st.Phase, st.Attempt), what, "", st.Detail, st.Output)
+	s.RolloutFailed(rel, rolloutAlarmTargetHub, fmt.Sprintf("%s:%s:%d", j.ID, st.Phase, st.Attempt), what, "", st.Detail, st.Output)
 }
 
 // lastLines is the last n non-blank lines of s.
@@ -291,10 +291,10 @@ const rolloutAlarmTargetSkipped = "~skipped"
 // and goes on (skipsFailure), or already did. Its upgrade alarm is then the
 // rollout's one To do, not one of its own.
 func (s *Service) rolloutSkipsHost(host, version string) bool {
-	if s.rollout == nil {
+	if s.Rollout == nil {
 		return false
 	}
-	j, ok := s.rollout.Peek() // without the lock: the loop may be settling this record inside a tick
+	j, ok := s.Rollout.Peek() // without the lock: the loop may be settling this record inside a tick
 	if !ok || j.Version != version {
 		return false
 	}
@@ -311,7 +311,7 @@ func (s *Service) rolloutSkipsHost(host, version string) bool {
 // rewritten, not filed again, as more fail in the same rollout. It closes
 // with the release (sweepReleasesWith) or when a newer release supersedes
 // it; a later rollout that fails a host files its own.
-func (s *Service) alarmSkipFail(j Rollout) {
+func (s *Service) AlarmSkipFail(j Rollout) {
 	if s.todos() == nil || j.Todo == "" {
 		return
 	}
@@ -339,7 +339,7 @@ func (s *Service) alarmSkipFail(j Rollout) {
 		fmt.Fprintf(&b, "- **%s**: %s\n", textclip.MDSafe(st.Host), textclip.MDSafe(textclip.OneLine(strings.TrimPrefix(st.Detail, "failed: "), 300)))
 	}
 	for _, st := range failed {
-		if tail := lastLines(cleanDeployOutput(st.Output), 6); tail != "" {
+		if tail := lastLines(CleanDeployOutput(st.Output), 6); tail != "" {
 			fmt.Fprintf(&b, "\nThe last lines of %s's output:\n\n```\n%s\n```\n", textclip.MDSafe(st.Host), strings.ReplaceAll(tail, "```", "'''"))
 		}
 	}
@@ -347,12 +347,12 @@ func (s *Service) alarmSkipFail(j Rollout) {
 		"This release does not try it again by itself. Fix the cause, then use **Roll out again** on the release; " +
 		"otherwise the next release tries it once more.")
 	it := Alarm{
-		Question:  textclip.OneLine(title, itemMaxQuestion),
-		Context:   textclip.Block(b.String(), itemMaxContext),
+		Question:  textclip.OneLine(title, ItemMaxQuestion),
+		Context:   textclip.Block(b.String(), ItemMaxContext),
 		Kind:      "action",
 		LinkLabel: "Open the " + textclip.OneLine(version, 20) + " release",
 		LinkURL:   "/#/todo/" + rel.ID,
-		CreatedBy: hubCreator,
+		CreatedBy: HubCreator,
 		Source:    SourceRollout,
 		AutoKey:   rolloutAlarmPrefix(rel.ID, rolloutAlarmTargetSkipped) + j.ID,
 	}
@@ -360,7 +360,7 @@ func (s *Service) alarmSkipFail(j Rollout) {
 	switch {
 	case err == nil:
 		log.Printf("rollout alarm: %s for %s: skipped %s", out.ID, version, strings.Join(names, ", "))
-	case errors.Is(err, errItemDup):
+	case errors.Is(err, ErrItemDup):
 		if !out.active() || out.Question == it.Question {
 			return // the user closed it, or it already names them all
 		}
@@ -383,7 +383,7 @@ func (s *Service) closeSkipAlarm(relID, why string) {
 		if !a.active() || a.Source != SourceRollout || !strings.HasPrefix(a.AutoKey, prefix) {
 			continue
 		}
-		if _, err := s.todos().Close(a.ID, vocab.TodoDone, hubCreator, why); err != nil && !errors.Is(err, errItemClosed) {
+		if _, err := s.todos().Close(a.ID, vocab.TodoDone, HubCreator, why); err != nil && !errors.Is(err, ErrItemClosed) {
 			log.Printf("rollout alarm: close %s: %v", a.ID, err)
 		}
 	}

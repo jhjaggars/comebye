@@ -11,8 +11,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/jhjaggars/comebye/internal/archive"
-	"github.com/jhjaggars/comebye/internal/gitfetch"
 	"log"
 	"net"
 	"net/http"
@@ -26,6 +24,10 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/jhjaggars/comebye/internal/archive"
+	"github.com/jhjaggars/comebye/internal/gitfetch"
+	"github.com/jhjaggars/comebye/internal/rollout"
 
 	"github.com/jhjaggars/comebye/internal/agenttoken"
 	"github.com/jhjaggars/comebye/internal/cli"
@@ -520,15 +522,15 @@ func serverMain(args []string, bare bool) {
 	if len(deployCmd) > 0 {
 		log.Printf("release: deploy command loaded: %s (%d argument(s) not shown)", filepath.Base(deployCmd[0]), len(deployCmd)-1)
 	}
-	var relCfg server.ReleaseConfig
+	var relCfg rollout.ReleaseConfig
 	switch {
 	case *releaseSim:
 		// A simulated -hub-only peer is upgraded with its hub, as the real one is
 		// (it reports with_hub), so it does not "upgrade" itself.
-		relCfg = server.ReleaseConfig{Tool: &release.Simulated{}, Upgrade: !(*hubOnly && !*ledgerOn), Simulated: true, Runner: server.SimulatedUpgrade{}}
+		relCfg = rollout.ReleaseConfig{Tool: &release.Simulated{}, Upgrade: !(*hubOnly && !*ledgerOn), Simulated: true, Runner: rollout.SimulatedUpgrade{}}
 		log.Printf("release: SIMULATED (canned results, nothing runs)")
 	default:
-		relCfg = server.ReleaseConfig{Upgrade: *releaseUp, DryRun: *releaseDry, DeployCmd: deployCmd, DeployLabel: strings.TrimSpace(*releaseDepLbl), Canary: strings.TrimSpace(*releaseCanary)}
+		relCfg = rollout.ReleaseConfig{Upgrade: *releaseUp, DryRun: *releaseDry, DeployCmd: deployCmd, DeployLabel: strings.TrimSpace(*releaseDepLbl), Canary: strings.TrimSpace(*releaseCanary)}
 		if h := strings.TrimSpace(*releaseHost); h != "" {
 			// The hub asks that peer to tag; it must be a peer we know now.
 			if err := releaseHostError(h, *hostName, fl.HasPeer); err != nil {

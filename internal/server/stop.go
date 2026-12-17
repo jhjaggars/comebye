@@ -9,6 +9,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/provision"
+	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
 // Stopping a running worker from the app: the counterpart of Start (wake.go).
@@ -51,7 +52,7 @@ func (s *Server) handleProvisionHostStop(w http.ResponseWriter, r *http.Request)
 		relErr(w, http.StatusNotFound, "no_host", name+" is not a worker on this hub")
 		return
 	}
-	if cur, ok := s.wake.get(name); ok && cur.State == wakeStarting {
+	if cur, ok := s.wake.get(name); ok && cur.State == rollout.WakeStarting {
 		relErr(w, http.StatusConflict, "starting", name+" is being started: stop it once it is up")
 		return
 	}

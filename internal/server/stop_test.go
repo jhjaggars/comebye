@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jhjaggars/comebye/internal/fleet"
+	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
 // runningHub is stoppedHub with demo1 running in the cloud, and the tool's
@@ -183,7 +184,7 @@ func TestAVMTwoProvisionersDriveStartsThroughTheDedicatedOne(t *testing.T) {
 	if rec.Code != http.StatusAccepted || a.Wake.Via != "kube" {
 		t.Fatalf("start = %d %s", rec.Code, rec.Body)
 	}
-	waitWake(t, s, "kv1", wakeUp)
+	waitWake(t, s, "kv1", rollout.WakeUp)
 	if kvW.runs("start kv1") != 1 || deskW.runs("start kv1") != 0 {
 		t.Errorf("kube %v; desk %v", kvW.argv(), deskW.argv())
 	}

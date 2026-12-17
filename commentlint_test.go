@@ -25,7 +25,7 @@ import (
 // reword the comment instead.
 
 // commentLintRoots are the files and directories (not recursive) linted.
-var commentLintRoots = []string{"main.go", "internal/server", "web/app.js", "tools/uitest/run.sh"}
+var commentLintRoots = []string{"main.go", "internal/server", "internal/rollout", "internal/textclip", "web/app.js", "tools/uitest/run.sh"}
 
 // commentLintAllow: "path: the comment line, trimmed".
 var commentLintAllow = []string{
@@ -68,7 +68,7 @@ var commentLintAllow = []string{
 	"internal/server/restart_test.go: The note goes to the pane, not to a name that no longer exists.",
 	"internal/server/review.go: UndoUntil is when a Looks good can no longer be taken back.",
 	"internal/server/review_test.go: Published by a pane that is no longer in the fleet.",
-	"internal/server/rollout_canary.go: - a version that went back: it no longer runs the release (its smoke",
+	"internal/rollout/rollout_canary.go: - a version that went back: it no longer runs the release (its smoke",
 	"internal/server/rollout_routes_test.go: Cancelled: the buttons of the hosts are back (Upgrade is no longer refused for the rollout).",
 	"internal/server/route.go: no longer covers project (its work is held, scopechange.go): then it is",
 	"internal/server/scopechange.go: A removed coordinator is remembered (roles-retired.json) with its scope",

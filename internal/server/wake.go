@@ -17,6 +17,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/provision"
+	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
 // Waking a stopped worker (issue #66, slice 1).
@@ -174,7 +175,7 @@ func (b *wakeBook) get(host string) (wakeView, bool) {
 func (b *wakeBook) begin(host, via, by, why string) (e *wakeEntry, joined bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if old := b.m[host]; old != nil && old.State == wakeStarting {
+	if old := b.m[host]; old != nil && old.State == rollout.WakeStarting {
 		return old, true
 	}
 	now := b.now()
@@ -182,7 +183,7 @@ func (b *wakeBook) begin(host, via, by, why string) (e *wakeEntry, joined bool) 
 	if old := b.m[host]; old != nil {
 		fails = old.Failures
 	}
-	e = &wakeEntry{Host: host, Via: via, State: wakeStarting, Step: "asking " + via + " to start it", By: by, Why: why, Since: now, Updated: now, Failures: fails, LastTry: now}
+	e = &wakeEntry{Host: host, Via: via, State: rollout.WakeStarting, Step: "asking " + via + " to start it", By: by, Why: why, Since: now, Updated: now, Failures: fails, LastTry: now}
 	b.m[host] = e
 	b.saveLocked()
 	return e, false
@@ -200,13 +201,13 @@ func (b *wakeBook) update(host string, f func(e *wakeEntry)) {
 
 func (b *wakeBook) fail(host, reason string) {
 	b.update(host, func(e *wakeEntry) {
-		e.State, e.Reason, e.Step = wakeFailed, provision.Text(reason, 200), ""
+		e.State, e.Reason, e.Step = rollout.WakeFailed, provision.Text(reason, 200), ""
 		e.Failures++
 	})
 }
 
 func (b *wakeBook) succeed(host string) {
-	b.update(host, func(e *wakeEntry) { e.State, e.Reason, e.Step, e.Failures = wakeUp, "", "", 0 })
+	b.update(host, func(e *wakeEntry) { e.State, e.Reason, e.Step, e.Failures = rollout.WakeUp, "", "", 0 })
 }
 
 // wakeAllow is the rate limit for an automatic wake (rollout, a prompt to a
@@ -216,7 +217,7 @@ func (b *wakeBook) wakeAllow(host string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	now := b.now()
-	if e := b.m[host]; e != nil && e.State == wakeFailed && e.Failures > 0 {
+	if e := b.m[host]; e != nil && e.State == rollout.WakeFailed && e.Failures > 0 {
 		i := e.Failures - 1
 		if i >= len(wakeBackoff) {
 			i = len(wakeBackoff) - 1
@@ -379,7 +380,7 @@ func (s *Server) handleProvisionHostStart(w http.ResponseWriter, r *http.Request
 		relErr(w, http.StatusNotFound, "no_host", name+" is not a worker on this hub")
 		return
 	}
-	if cur, ok := s.wake.get(name); ok && cur.State == wakeStarting {
+	if cur, ok := s.wake.get(name); ok && cur.State == rollout.WakeStarting {
 		writeJSONStatus(w, http.StatusOK, s.wakeAnswer(r, cur)) // one wake at a time: joined
 		return
 	}
@@ -587,7 +588,7 @@ func (s *Server) wakeResume() {
 	var run []*wakeEntry
 	var names []string
 	for h, e := range b.m {
-		if e.State == wakeStarting {
+		if e.State == rollout.WakeStarting {
 			run = append(run, e)
 			names = append(names, h)
 		}
@@ -613,7 +614,7 @@ const rolloutWakeMin = 4
 // refusals of wakeAuto: a budget-cap stop, a host due to be destroyed and a
 // provisioner that is offline are not started by a rollout. A host that is
 // not a stopped provisioned worker is left as "offline".
-func (s *Server) markWakeable(ctx context.Context, hosts []relHost) {
+func (s *Server) markWakeable(ctx context.Context, hosts []rollout.RelHost) {
 	if s.wake == nil {
 		return
 	}

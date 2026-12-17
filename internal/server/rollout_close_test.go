@@ -6,14 +6,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
 // ---- the release item closes itself; hosts behind catch up (issue #141 slice 4) ----
 
 // sweepHosts is a fleet answer with a hub on v0.5.9 and the given peers.
-func sweepHosts(peers ...relHost) []relHost {
-	return append([]relHost{{Name: "hub", Local: true, Hub: true, Status: "ok", Version: "v0.5.9", Enabled: true}}, peers...)
+func sweepHosts(peers ...rollout.RelHost) []rollout.RelHost {
+	return append([]rollout.RelHost{{Name: "hub", Local: true, Hub: true, Status: "ok", Version: "v0.5.9", Enabled: true}}, peers...)
 }
 
 func itemOf(t *testing.T, s *Server, id string) Todo {
@@ -27,10 +28,10 @@ func itemOf(t *testing.T, s *Server, id string) Todo {
 
 func TestSweepClosesTheItemNamingTheHostsBehind(t *testing.T) {
 	s, _, _, it, _ := rolloutRouteRig(t, "a")
-	s.ro.sweepReleasesWith(sweepHosts(
-		relHost{Name: "a", Status: "ok", Version: "v0.5.9", Enabled: true},
-		relHost{Name: "wk1", Status: "down", Version: "v0.5.8", Stopped: true},
-		relHost{Name: "mac", Status: "down", Version: "v0.5.8"},
+	s.ro.SweepReleasesWith(sweepHosts(
+		rollout.RelHost{Name: "a", Status: "ok", Version: "v0.5.9", Enabled: true},
+		rollout.RelHost{Name: "wk1", Status: "down", Version: "v0.5.8", Stopped: true},
+		rollout.RelHost{Name: "mac", Status: "down", Version: "v0.5.8"},
 	))
 	got := itemOf(t, s, it.ID)
 	if got.State != TodoDone || got.ClosedBy != "comebye" {
@@ -51,24 +52,24 @@ func TestSweepClosesTheItemNamingTheHostsBehind(t *testing.T) {
 func TestSweepKeepsTheItemOpen(t *testing.T) {
 	cases := []struct {
 		name  string
-		hosts []relHost
+		hosts []rollout.RelHost
 		setup func(s *Server)
 	}{
 		{"a reachable host behind", sweepHosts(
-			relHost{Name: "a", Status: "ok", Version: "v0.5.8", Enabled: true},
-			relHost{Name: "wk1", Status: "down", Version: "v0.5.8", Stopped: true}), nil},
-		{"the hub behind", []relHost{
+			rollout.RelHost{Name: "a", Status: "ok", Version: "v0.5.8", Enabled: true},
+			rollout.RelHost{Name: "wk1", Status: "down", Version: "v0.5.8", Stopped: true}), nil},
+		{"the hub behind", []rollout.RelHost{
 			{Name: "hub", Local: true, Hub: true, Status: "ok", Version: "v0.5.8"},
 			{Name: "a", Status: "ok", Version: "v0.5.9", Enabled: true}}, nil},
 		{"the provisioner offline behind", sweepHosts(
-			relHost{Name: "prov", Status: "down", Version: "v0.5.8", WithHub: true}), nil},
+			rollout.RelHost{Name: "prov", Status: "down", Version: "v0.5.8", WithHub: true}), nil},
 		{"the automatic rollout off", sweepHosts(
-			relHost{Name: "wk1", Status: "down", Version: "v0.5.8", Stopped: true}),
+			rollout.RelHost{Name: "wk1", Status: "down", Version: "v0.5.8", Stopped: true}),
 			func(s *Server) { do(s, "PUT", "/api/settings", userHdr, `{"auto_rollout":false}`) }},
 		{"a rollout still live", sweepHosts(
-			relHost{Name: "wk1", Status: "down", Version: "v0.5.8", Stopped: true}),
+			rollout.RelHost{Name: "wk1", Status: "down", Version: "v0.5.8", Stopped: true}),
 			func(s *Server) {
-				if _, err := s.ro.rollout.Start("tx", "v0.5.9", "", "jesse", []RolloutStep{{Host: "a", Wave: wavePeers, Phase: roPending}}); err != nil {
+				if _, err := s.ro.Rollout.Start("tx", "v0.5.9", "", "jesse", []rollout.RolloutStep{{Host: "a", Wave: rollout.WavePeers, Phase: rollout.RoPending}}); err != nil {
 					t.Fatal(err)
 				}
 			}},
@@ -79,7 +80,7 @@ func TestSweepKeepsTheItemOpen(t *testing.T) {
 			if c.setup != nil {
 				c.setup(s)
 			}
-			s.ro.sweepReleasesWith(c.hosts)
+			s.ro.SweepReleasesWith(c.hosts)
 			if got := itemOf(t, s, it.ID); !got.active() {
 				t.Fatalf("closed: %s", got.State)
 			}
@@ -93,19 +94,19 @@ func TestSweepKeepsTheItemOpen(t *testing.T) {
 func TestCatchUpWithNoRolloutJobAfterMoreThanAWeek(t *testing.T) {
 	s, f, _, it, _ := rolloutRouteRig(t, "a", "wk1")
 	ctx := context.Background()
-	f.set("a", func(h *relHost) { h.Version = "v0.5.9" })
-	f.set("wk1", func(h *relHost) { h.Status, h.Stopped = "down", true })
-	if got := s.ro.autoRolloutTick(ctx); got != "nothing to do" {
+	f.set("a", func(h *rollout.RelHost) { h.Version = "v0.5.9" })
+	f.set("wk1", func(h *rollout.RelHost) { h.Status, h.Stopped = "down", true })
+	if got := s.ro.AutoRolloutTick(ctx); got != "nothing to do" {
 		t.Fatalf("auto tick = %q", got)
 	}
-	if _, ok := s.ro.rollout.Get(); ok {
+	if _, ok := s.ro.Rollout.Get(); ok {
 		t.Fatal("a job was saved")
 	}
-	if got := s.ro.rollout.catchUpTick(ctx); got != "current" {
+	if got := s.ro.Rollout.CatchUpTick(ctx); got != "current" {
 		t.Fatalf("catch-up while stopped = %q", got)
 	}
 	// The item closed (all reachable current), and eight days pass.
-	s.ro.sweepReleasesWith(sweepHosts(relHost{Name: "a", Status: "ok", Version: "v0.5.9"}, relHost{Name: "wk1", Status: "down", Version: "v0.5.8", Stopped: true}))
+	s.ro.SweepReleasesWith(sweepHosts(rollout.RelHost{Name: "a", Status: "ok", Version: "v0.5.9"}, rollout.RelHost{Name: "wk1", Status: "down", Version: "v0.5.8", Stopped: true}))
 	if itemOf(t, s, it.ID).active() {
 		t.Fatal("the item is still open")
 	}
@@ -118,33 +119,33 @@ func TestCatchUpWithNoRolloutJobAfterMoreThanAWeek(t *testing.T) {
 	})
 	f.advance(8 * 24 * time.Hour)
 	// wk1 starts, on the old version.
-	f.set("wk1", func(h *relHost) { h.Status, h.Stopped = "ok", false })
-	s.ro.rollout.lastCatchUp = f.clock() // as if it had just looked
-	if got := s.ro.rollout.catchUpTick(ctx); got != "wait" {
+	f.set("wk1", func(h *rollout.RelHost) { h.Status, h.Stopped = "ok", false })
+	s.ro.Rollout.LastCatchUp = f.clock() // as if it had just looked
+	if got := s.ro.Rollout.CatchUpTick(ctx); got != "wait" {
 		t.Fatalf("within the interval = %q", got)
 	}
-	s.ro.rollout.lastCatchUp = time.Time{}
-	got := s.ro.rollout.catchUpTick(ctx)
+	s.ro.Rollout.LastCatchUp = time.Time{}
+	got := s.ro.Rollout.CatchUpTick(ctx)
 	if !strings.HasPrefix(got, "started r") {
 		t.Fatalf("catch-up tick = %q", got)
 	}
-	j, _ := s.ro.rollout.Get()
+	j, _ := s.ro.Rollout.Get()
 	if !j.Auto || j.Todo != it.ID || len(j.Plan) != 1 || j.Plan[0].Host != "wk1" {
 		t.Fatalf("job %+v", j)
 	}
-	s.ro.rollout.tick(ctx)
+	s.ro.Rollout.Tick(ctx)
 	if len(f.starts) != 1 || f.starts[0] != "wk1" {
 		t.Fatalf("starts %v", f.starts)
 	}
 	f.finish("wk1", upgrade.RecOK, "v0.5.9")
-	s.ro.rollout.tick(ctx)
-	s.ro.rollout.tick(ctx)
-	if j, _ := s.ro.rollout.Get(); j.State != roDone {
+	s.ro.Rollout.Tick(ctx)
+	s.ro.Rollout.Tick(ctx)
+	if j, _ := s.ro.Rollout.Get(); j.State != rollout.RoDone {
 		t.Fatalf("job %s %s", j.State, j.Note)
 	}
 	// Caught up: nothing more, and never a second job.
-	s.ro.rollout.lastCatchUp = time.Time{}
-	if got := s.ro.rollout.catchUpTick(ctx); got != "current" || autoStarts(s) != 1 {
+	s.ro.Rollout.LastCatchUp = time.Time{}
+	if got := s.ro.Rollout.CatchUpTick(ctx); got != "current" || autoStarts(s) != 1 {
 		t.Fatalf("after = %q starts=%d", got, autoStarts(s))
 	}
 }
@@ -154,20 +155,20 @@ func TestCatchUpWithNoRolloutJobAfterMoreThanAWeek(t *testing.T) {
 // that came up on the old version, not in the plan at all, is too.
 func TestCatchUpOfTheJobHasNoWeekLimitWhileAutoIsOn(t *testing.T) {
 	s, f, _, _, _ := rolloutRouteRig(t, "a", "wk1")
-	s.ro.rollout.catchUpAlways = s.ro.autoRolloutOn
-	s.ro.rollout.catchUpEvery = 0
+	s.ro.Rollout.CatchUpAlways = s.ro.AutoRolloutOn
+	s.ro.Rollout.CatchUpEvery = 0
 	ctx := context.Background()
-	f.set("wk1", func(h *relHost) { h.Status, h.Stopped = "down", true })
-	if got := s.ro.autoRolloutTick(ctx); !strings.HasPrefix(got, "started ") {
+	f.set("wk1", func(h *rollout.RelHost) { h.Status, h.Stopped = "down", true })
+	if got := s.ro.AutoRolloutTick(ctx); !strings.HasPrefix(got, "started ") {
 		t.Fatalf("auto tick = %q", got)
 	}
-	s.ro.rollout.tick(ctx)
+	s.ro.Rollout.Tick(ctx)
 	f.finish("a", upgrade.RecOK, "v0.5.9")
 	for range 3 {
-		s.ro.rollout.tick(ctx)
+		s.ro.Rollout.Tick(ctx)
 	}
-	j, _ := s.ro.rollout.Get()
-	if j.State != roDone || j.Plan[1].Phase != roSkipped || !j.Plan[1].CatchUp {
+	j, _ := s.ro.Rollout.Get()
+	if j.State != rollout.RoDone || j.Plan[1].Phase != rollout.RoSkipped || !j.Plan[1].CatchUp {
 		t.Fatalf("job %s %+v", j.State, j.Plan)
 	}
 	// Stopped-only skips finish ok.
@@ -180,28 +181,28 @@ func TestCatchUpOfTheJobHasNoWeekLimitWhileAutoIsOn(t *testing.T) {
 	if !fin {
 		t.Fatal("the finish is not ok, or does not name wk1")
 	}
-	f.advance(rolloutCatchUpFor + 24*time.Hour)
-	f.set("wk1", func(h *relHost) { h.Status, h.Stopped = "ok", false })
-	s.ro.rollout.tick(ctx) // the engine's own catch-up
-	if j, _ := s.ro.rollout.Get(); j.State != roRunning || j.Plan[1].Phase != roPending {
+	f.advance(rollout.RolloutCatchUpFor + 24*time.Hour)
+	f.set("wk1", func(h *rollout.RelHost) { h.Status, h.Stopped = "ok", false })
+	s.ro.Rollout.Tick(ctx) // the engine's own catch-up
+	if j, _ := s.ro.Rollout.Get(); j.State != rollout.RoRunning || j.Plan[1].Phase != rollout.RoPending {
 		t.Fatalf("not reopened after 8 days: %s %+v", j.State, j.Plan[1])
 	}
-	s.ro.rollout.tick(ctx)
+	s.ro.Rollout.Tick(ctx)
 	f.finish("wk1", upgrade.RecOK, "v0.5.9")
 	for range 3 {
-		s.ro.rollout.tick(ctx)
+		s.ro.Rollout.Tick(ctx)
 	}
-	if j, _ := s.ro.rollout.Get(); j.State != roDone || j.Plan[1].Phase != roOK {
+	if j, _ := s.ro.Rollout.Get(); j.State != rollout.RoDone || j.Plan[1].Phase != rollout.RoOK {
 		t.Fatalf("wk1 not caught up: %s %+v", j.State, j.Plan[1])
 	}
 	// A new worker, made on the old version.
-	f.hosts["wk"] = &relHost{Name: "wk", Status: "ok", Version: "v0.5.8", Enabled: true}
+	f.hosts["wk"] = &rollout.RelHost{Name: "wk", Status: "ok", Version: "v0.5.8", Enabled: true}
 	f.order = append(f.order, "wk")
-	s.ro.rollout.lastCatchUp = time.Time{}
-	if got := s.ro.rollout.catchUpTick(ctx); got != "caught up wk" {
+	s.ro.Rollout.LastCatchUp = time.Time{}
+	if got := s.ro.Rollout.CatchUpTick(ctx); got != "caught up wk" {
 		t.Fatalf("new worker tick = %q", got)
 	}
-	s.ro.rollout.tick(ctx)
+	s.ro.Rollout.Tick(ctx)
 	if f.starts[len(f.starts)-1] != "wk" {
 		t.Fatalf("starts %v", f.starts)
 	}
@@ -211,45 +212,45 @@ func TestCatchUpOfTheJobHasNoWeekLimitWhileAutoIsOn(t *testing.T) {
 func TestCatchUpKeepsTheWeekLimitWhenAutoIsOff(t *testing.T) {
 	r := newRolloutRig(t, "a", "b")
 	r.canary = ""
-	r.e.catchUpAlways = func() bool { return false }
-	r.e.catchUpEvery = 0
-	r.f.set("b", func(h *relHost) { h.Status = "down" })
+	r.e.CatchUpAlways = func() bool { return false }
+	r.e.CatchUpEvery = 0
+	r.f.set("b", func(h *rollout.RelHost) { h.Status = "down" })
 	r.start()
 	r.tick()
 	r.f.finish("a", upgrade.RecOK, "v0.6.4")
 	r.tick()
 	r.tick()
-	r.f.advance(r.e.offlineGrace)
+	r.f.advance(r.e.OfflineGrace)
 	r.tick()
 	r.tick()
 	r.want("done a=ok b=skipped")
-	r.f.advance(rolloutCatchUpFor + time.Hour)
-	r.f.set("b", func(h *relHost) { h.Status = "ok" })
+	r.f.advance(rollout.RolloutCatchUpFor + time.Hour)
+	r.f.set("b", func(h *rollout.RelHost) { h.Status = "ok" })
 	r.tick()
 	r.want("done a=ok b=skipped")
-	r.e.catchUpAlways = func() bool { return true }
+	r.e.CatchUpAlways = func() bool { return true }
 	r.tick()
 	r.want("running a=ok b=pending")
 }
 
 // A skip for a real reason (the hub) is still not ok, beside an expected one.
 func TestFinishWithAHubSkipIsStillNotOk(t *testing.T) {
-	j := Rollout{Plan: []RolloutStep{
-		{Host: "wk1", Wave: wavePeers, Phase: roSkipped, CatchUp: true},
-		{Host: "hub", Wave: waveHub, Mode: stepModeDeploy, Phase: roSkipped},
+	j := rollout.Rollout{Plan: []rollout.RolloutStep{
+		{Host: "wk1", Wave: rollout.WavePeers, Phase: rollout.RoSkipped, CatchUp: true},
+		{Host: "hub", Wave: rollout.WaveHub, Mode: rollout.StepModeDeploy, Phase: rollout.RoSkipped},
 	}}
-	if behindOnly(j) != nil {
+	if rollout.BehindOnly(j) != nil {
 		t.Fatal("a hub skip read as expected")
 	}
-	j.Plan[1] = RolloutStep{Host: "b", Wave: wavePeers, Phase: roSkipped, Detail: "the app is not allowed to upgrade it"}
-	if behindOnly(j) != nil {
+	j.Plan[1] = rollout.RolloutStep{Host: "b", Wave: rollout.WavePeers, Phase: rollout.RoSkipped, Detail: "the app is not allowed to upgrade it"}
+	if rollout.BehindOnly(j) != nil {
 		t.Fatal("a not-allowed skip read as expected")
 	}
 	j.Plan = j.Plan[:1]
-	if got := behindOnly(j); len(got) != 1 || got[0] != "wk1" {
+	if got := rollout.BehindOnly(j); len(got) != 1 || got[0] != "wk1" {
 		t.Fatalf("behind %v", got)
 	}
-	if n := rolloutNoteOf(Rollout{Version: "v1.0.0", State: roDone, Plan: j.Plan}); !strings.Contains(n, "behind until they're back: wk1") {
+	if n := rollout.RolloutNoteOf(rollout.Rollout{Version: "v1.0.0", State: rollout.RoDone, Plan: j.Plan}); !strings.Contains(n, "behind until they're back: wk1") {
 		t.Fatalf("note %q", n)
 	}
 }

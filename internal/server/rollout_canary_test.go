@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -13,17 +14,17 @@ import (
 
 // soakRig is the engine rig with the 10-minute default soak, process start
 // times on every host, and the soak failures counted.
-func soakRig(t *testing.T, names ...string) (*rolloutRig, *[]RolloutStep) {
+func soakRig(t *testing.T, names ...string) (*rolloutRig, *[]rollout.RolloutStep) {
 	t.Helper()
 	r := newRolloutRig(t, names...)
 	boot := r.f.clock().Add(-time.Hour)
 	for _, n := range names {
 		b := boot
-		r.f.set(n, func(h *relHost) { h.ProcStart = &b })
+		r.f.set(n, func(h *rollout.RelHost) { h.ProcStart = &b })
 	}
-	var fails []RolloutStep
-	r.e.soak = rolloutSoak
-	r.e.onSoakFail = func(_ Rollout, st RolloutStep) { fails = append(fails, st) }
+	var fails []rollout.RolloutStep
+	r.e.Soak = rollout.RolloutSoak
+	r.e.OnSoakFail = func(_ rollout.Rollout, st rollout.RolloutStep) { fails = append(fails, st) }
 	return r, &fails
 }
 
@@ -35,7 +36,7 @@ func upgradeCanary(r *rolloutRig) time.Time {
 	r.want("running a=upgrading b=pending c=pending")
 	r.f.advance(20 * time.Second)
 	boot := r.f.clock()
-	r.f.set("a", func(h *relHost) { h.ProcStart = &boot })
+	r.f.set("a", func(h *rollout.RelHost) { h.ProcStart = &boot })
 	r.f.finish("a", upgrade.RecOK, "v0.6.4")
 	r.tick()
 	r.want("running a=soaking b=pending c=pending")
@@ -45,7 +46,7 @@ func upgradeCanary(r *rolloutRig) time.Time {
 func TestCanarySoakPassesThenTheOthers(t *testing.T) {
 	r, fails := soakRig(t, "a", "b", "c")
 	j := r.start()
-	if j.Canary != "a" || j.Plan[0].Wave != waveCanary {
+	if j.Canary != "a" || j.Plan[0].Wave != rollout.WaveCanary {
 		t.Fatalf("canary = %q plan = %+v", j.Canary, j.Plan)
 	}
 	boot := upgradeCanary(r)
@@ -63,7 +64,7 @@ func TestCanarySoakPassesThenTheOthers(t *testing.T) {
 		r.tick()
 	}
 	j, _ = r.e.Get()
-	if j.Plan[0].Phase != roSoaking || j.Plan[0].Detail != "soak: 1m0s left of 10m0s" || len(r.f.starts) != 1 {
+	if j.Plan[0].Phase != rollout.RoSoaking || j.Plan[0].Detail != "soak: 1m0s left of 10m0s" || len(r.f.starts) != 1 {
 		t.Fatalf("at 9 minutes: %+v starts=%v", j.Plan[0], r.f.starts)
 	}
 	r.f.advance(time.Minute)
@@ -86,7 +87,7 @@ func TestCanarySoakPassesThenTheOthers(t *testing.T) {
 func TestCanarySoakFollowsTheSetting(t *testing.T) {
 	r, _ := soakRig(t, "a", "b", "c")
 	soak := 3 * time.Minute
-	r.e.soakFor = func() time.Duration { return soak }
+	r.e.SoakFor = func() time.Duration { return soak }
 	r.start()
 	upgradeCanary(r)
 	soak = 30 * time.Minute // a change now does not stretch the soak in progress
@@ -106,7 +107,7 @@ func TestCanaryCrashLoopStopsTheRollout(t *testing.T) {
 	// the hub never saw it offline, only a new process start time.
 	r.f.advance(5 * time.Second)
 	again := r.f.clock().Add(-2 * time.Second)
-	r.f.set("a", func(h *relHost) { h.ProcStart = &again })
+	r.f.set("a", func(h *rollout.RelHost) { h.ProcStart = &again })
 	j := r.tick()
 	r.want("stopped a=failed b=pending c=pending")
 	if j.Stop == nil || j.Stop.Host != "a" || !strings.Contains(j.Stop.Reason, "restarted on a during the soak") || !strings.Contains(j.Stop.Reason, "crash loop") {
@@ -129,13 +130,13 @@ func TestCanaryCrashLoopStopsTheRollout(t *testing.T) {
 func TestCanarySoakFailsOnHealthAndVersion(t *testing.T) {
 	cases := []struct {
 		name string
-		hurt func(h *relHost)
+		hurt func(h *rollout.RelHost)
 		want string
 	}{
-		{"offline", func(h *relHost) { h.Status = "down" }, "went offline during the soak"},
-		{"no answer", func(h *relHost) { h.Unknown = true }, "did not answer its health check"},
+		{"offline", func(h *rollout.RelHost) { h.Status = "down" }, "went offline during the soak"},
+		{"no answer", func(h *rollout.RelHost) { h.Unknown = true }, "did not answer its health check"},
 		// Its smoke check, or a person, put comebye.prev back: it is left there.
-		{"went back", func(h *relHost) { h.Version = "v0.6.3" }, "went back to v0.6.3 during the soak"},
+		{"went back", func(h *rollout.RelHost) { h.Version = "v0.6.3" }, "went back to v0.6.3 during the soak"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -169,8 +170,8 @@ func TestCanarySoakResumesAfterAHubRestart(t *testing.T) {
 	// The hub is down for a minute; a new one reads the file.
 	r.f.advance(time.Minute)
 	r.e = r.engine()
-	r.e.soak = rolloutSoak
-	r.e.resumeAfterRestart()
+	r.e.Soak = rollout.RolloutSoak
+	r.e.ResumeAfterRestart()
 	j := r.tick()
 	r.want("running a=soaking b=pending c=pending")
 	if st := j.Plan[0]; st.SoakUntil == nil || !st.SoakUntil.Equal(until) || st.Detail != "soak: 5m0s left of 10m0s" {
@@ -201,10 +202,10 @@ func TestCanaryRestartWhileTheHubWasDownStillFails(t *testing.T) {
 	r.f.advance(2 * time.Minute)
 	r.tick()
 	again := r.f.clock().Add(30 * time.Second)
-	r.f.set("a", func(h *relHost) { h.ProcStart = &again })
+	r.f.set("a", func(h *rollout.RelHost) { h.ProcStart = &again })
 	r.f.advance(time.Minute)
 	r.e = r.engine()
-	r.e.onSoakFail = func(_ Rollout, st RolloutStep) { *fails = append(*fails, st) }
+	r.e.OnSoakFail = func(_ rollout.Rollout, st rollout.RolloutStep) { *fails = append(*fails, st) }
 	r.tick()
 	r.want("stopped a=failed b=pending c=pending")
 	if len(*fails) != 1 {
@@ -215,12 +216,12 @@ func TestCanaryRestartWhileTheHubWasDownStillFails(t *testing.T) {
 func TestCanarySkipSoak(t *testing.T) {
 	// At the confirm: the canary goes first and does not soak.
 	r, _ := soakRig(t, "a", "b", "c")
-	plan, err := planRollout(r.f.Hosts(context.Background(), "v0.6.4"), nil, "a")
+	plan, err := rollout.PlanRollout(r.f.Hosts(context.Background(), "v0.6.4"), nil, "a")
 	if err != nil {
 		t.Fatal(err)
 	}
 	j, err := r.e.StartSkipSoak("t1", "v0.6.4", strings.Repeat("a", 40), "jesse", plan)
-	if err != nil || !j.SoakSkipped || j.Canary != "" || j.Plan[0].Host != "a" || j.Plan[0].Wave != wavePeers {
+	if err != nil || !j.SoakSkipped || j.Canary != "" || j.Plan[0].Host != "a" || j.Plan[0].Wave != rollout.WavePeers {
 		t.Fatalf("job = %+v err = %v", j, err)
 	}
 	r.tick()
@@ -237,24 +238,24 @@ func TestCanarySkipSoak(t *testing.T) {
 	upgradeCanary(r2)
 	r2.f.advance(2 * time.Minute)
 	j, err = r2.e.SkipSoak("jesse")
-	if err != nil || !j.SoakSkipped || j.Plan[0].Phase != roOK || !strings.Contains(j.Plan[0].Detail, "soak skipped by jesse with 8m0s left") {
+	if err != nil || !j.SoakSkipped || j.Plan[0].Phase != rollout.RoOK || !strings.Contains(j.Plan[0].Detail, "soak skipped by jesse with 8m0s left") {
 		t.Fatalf("skip = %+v err = %v", j.Plan[0], err)
 	}
 	r2.tick()
 	r2.want("running a=ok b=upgrading c=pending")
-	if _, err := r2.e.SkipSoak("jesse"); err != errRolloutState {
+	if _, err := r2.e.SkipSoak("jesse"); err != rollout.ErrRolloutState {
 		t.Fatalf("skip with nothing soaking = %v", err)
 	}
 }
 
 func TestCanaryAutoRolloutCannotSkipTheSoak(t *testing.T) {
 	r, _ := soakRig(t, "a", "b", "c")
-	plan, _ := planRollout(r.f.Hosts(context.Background(), "v0.6.4"), nil, "a")
-	if _, err := r.e.StartAuto("t1", "v0.6.4", strings.Repeat("a", 40), autoRolloutBy, plan); err != nil {
+	plan, _ := rollout.PlanRollout(r.f.Hosts(context.Background(), "v0.6.4"), nil, "a")
+	if _, err := r.e.StartAuto("t1", "v0.6.4", strings.Repeat("a", 40), rollout.AutoRolloutBy, plan); err != nil {
 		t.Fatal(err)
 	}
 	upgradeCanary(r)
-	if _, err := r.e.SkipSoak("jesse"); err != errRolloutState {
+	if _, err := r.e.SkipSoak("jesse"); err != rollout.ErrRolloutState {
 		t.Fatalf("skip on an automatic rollout = %v", err)
 	}
 	r.want("running a=soaking b=pending c=pending")
@@ -274,40 +275,40 @@ func auditText(r *rolloutRig) string {
 func TestCanaryIsTheReleaseHostByDefault(t *testing.T) {
 	s, f, _, it, _ := rolloutRouteRig(t, "a", "b", "c")
 	ctx := context.Background()
-	if c, from := s.ro.rolloutCanary(); c != "" || from != "none" {
+	if c, from := s.ro.RolloutCanary(); c != "" || from != "none" {
 		t.Fatalf("no release host: %q %q", c, from)
 	}
 	s.cfg.Release.Host = "b" // the peer that tags and runs the hub bump
-	if c, from := s.ro.rolloutCanary(); c != "b" || from != "release host" {
+	if c, from := s.ro.RolloutCanary(); c != "b" || from != "release host" {
 		t.Fatalf("release host: %q %q", c, from)
 	}
-	if got := s.ro.autoRolloutTick(ctx); !strings.HasPrefix(got, "started r") {
+	if got := s.ro.AutoRolloutTick(ctx); !strings.HasPrefix(got, "started r") {
 		t.Fatalf("tick = %q", got)
 	}
-	j, _ := s.ro.rollout.Get()
-	if j.Canary != "b" || j.Plan[0].Host != "b" || j.Plan[0].Wave != waveCanary || j.Todo != it.ID {
+	j, _ := s.ro.Rollout.Get()
+	if j.Canary != "b" || j.Plan[0].Host != "b" || j.Plan[0].Wave != rollout.WaveCanary || j.Todo != it.ID {
 		t.Fatalf("job = %+v", j)
 	}
-	s.ro.rollout.tick(ctx)
+	s.ro.Rollout.Tick(ctx)
 	if len(f.starts) != 1 || f.starts[0] != "b" {
 		t.Fatalf("starts = %v", f.starts)
 	}
 
 	// The flag wins over the release host, and the setting over both.
 	s.cfg.Release.Canary = "c"
-	if c, from := s.ro.rolloutCanary(); c != "c" || from != "flag" {
+	if c, from := s.ro.RolloutCanary(); c != "c" || from != "flag" {
 		t.Fatalf("flag: %q %q", c, from)
 	}
-	if _, err := s.settings.put(hostSettings{Rollout: &rolloutSettings{Canary: "a"}}, nil, "me", time.Now()); err != nil {
+	if _, err := s.settings.put(hostSettings{Rollout: &rollout.RolloutSettings{Canary: "a"}}, nil, "me", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if c, from := s.ro.rolloutCanary(); c != "a" || from != "setting" {
+	if c, from := s.ro.RolloutCanary(); c != "a" || from != "setting" {
 		t.Fatalf("setting: %q %q", c, from)
 	}
-	if _, err := s.settings.put(hostSettings{Rollout: &rolloutSettings{Canary: "none"}}, nil, "me", time.Now()); err != nil {
+	if _, err := s.settings.put(hostSettings{Rollout: &rollout.RolloutSettings{Canary: "none"}}, nil, "me", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if c, from := s.ro.rolloutCanary(); c != "" || from != "none" {
+	if c, from := s.ro.RolloutCanary(); c != "" || from != "none" {
 		t.Fatalf("none: %q %q", c, from)
 	}
 }
@@ -318,8 +319,8 @@ func TestCanarySettingsRoute(t *testing.T) {
 	if code := getJSON(t, s, "/api/settings", userHdr, &v); code != 200 || !v.Rollout.Hub || v.Rollout.SoakMinutes != 10 || v.Rollout.SoakSet || v.Rollout.CanaryFrom != "none" {
 		t.Fatalf("view = %d %+v", code, v.Rollout)
 	}
-	if s.ro.rolloutSoakSetting() != 0 {
-		t.Fatalf("soak setting = %s", s.ro.rolloutSoakSetting())
+	if s.ro.RolloutSoakSetting() != 0 {
+		t.Fatalf("soak setting = %s", s.ro.RolloutSoakSetting())
 	}
 	for _, bad := range []string{`{"rollout":{"soak_minutes":0}}`, `{"rollout":{"soak_minutes":121}}`, `{"rollout":{"canary":"a b"}}`} {
 		if w := do(s, "PUT", "/api/settings", userHdr, bad); w.Code != 400 || !strings.Contains(w.Body.String(), "rollout.") {
@@ -329,15 +330,15 @@ func TestCanarySettingsRoute(t *testing.T) {
 	if w := do(s, "PUT", "/api/settings", userHdr, `{"rollout":{"canary":"a","soak_minutes":15}}`); w.Code != 200 {
 		t.Fatalf("put = %d %s", w.Code, w.Body)
 	}
-	if s.ro.rolloutSoakSetting() != 15*time.Minute || s.ro.canaryName() != "a" {
-		t.Fatalf("soak = %s canary = %q", s.ro.rolloutSoakSetting(), s.ro.canaryName())
+	if s.ro.RolloutSoakSetting() != 15*time.Minute || s.ro.CanaryName() != "a" {
+		t.Fatalf("soak = %s canary = %q", s.ro.RolloutSoakSetting(), s.ro.CanaryName())
 	}
 	// A PUT without "rollout" keeps it; {} puts the defaults back.
-	if w := do(s, "PUT", "/api/settings", userHdr, `{}`); w.Code != 200 || s.ro.canaryName() != "a" {
-		t.Fatalf("put {} = %d canary %q", w.Code, s.ro.canaryName())
+	if w := do(s, "PUT", "/api/settings", userHdr, `{}`); w.Code != 200 || s.ro.CanaryName() != "a" {
+		t.Fatalf("put {} = %d canary %q", w.Code, s.ro.CanaryName())
 	}
-	if w := do(s, "PUT", "/api/settings", userHdr, `{"rollout":{}}`); w.Code != 200 || s.ro.canaryName() != "" || s.ro.rolloutSoakSetting() != 0 {
-		t.Fatalf("defaults back = %d canary %q soak %s", w.Code, s.ro.canaryName(), s.ro.rolloutSoakSetting())
+	if w := do(s, "PUT", "/api/settings", userHdr, `{"rollout":{}}`); w.Code != 200 || s.ro.CanaryName() != "" || s.ro.RolloutSoakSetting() != 0 {
+		t.Fatalf("defaults back = %d canary %q soak %s", w.Code, s.ro.CanaryName(), s.ro.RolloutSoakSetting())
 	}
 }
 
@@ -345,27 +346,27 @@ func TestCanarySettingsRoute(t *testing.T) {
 func TestCanaryCrashLoopFilesOneTodo(t *testing.T) {
 	s, f, _, it, tok := rolloutRouteRig(t, "a", "b", "c")
 	ctx := context.Background()
-	s.ro.rollout.onSoakFail = s.ro.alarmSoak
-	s.ro.rollout.soakFor = s.ro.rolloutSoakSetting
+	s.ro.Rollout.OnSoakFail = s.ro.AlarmSoak
+	s.ro.Rollout.SoakFor = s.ro.RolloutSoakSetting
 	if w := do(s, "PUT", "/api/settings", userHdr, `{"rollout":{"canary":"a"}}`); w.Code != 200 {
 		t.Fatalf("put = %d %s", w.Code, w.Body)
 	}
 	boot := f.clock().Add(-time.Hour)
 	for _, n := range []string{"a", "b", "c"} {
 		b := boot
-		f.set(n, func(h *relHost) { h.ProcStart = &b })
+		f.set(n, func(h *rollout.RelHost) { h.ProcStart = &b })
 	}
 	if w := do(s, "POST", "/api/release/rollout", withCSRF(tok), startBody(it, `["a","b","c"]`)); w.Code != 202 {
 		t.Fatalf("start = %d %s", w.Code, w.Body)
 	}
-	s.ro.rollout.tick(ctx)
+	s.ro.Rollout.Tick(ctx)
 	f.advance(20 * time.Second)
 	newBoot := f.clock()
-	f.set("a", func(h *relHost) { h.ProcStart = &newBoot })
+	f.set("a", func(h *rollout.RelHost) { h.ProcStart = &newBoot })
 	f.finish("a", upgrade.RecOK, "v0.5.9")
-	s.ro.rollout.tick(ctx)
-	j, _ := s.ro.rollout.Get()
-	if j.Plan[0].Phase != roSoaking || j.Plan[0].SoakUntil == nil || !j.Plan[0].SoakUntil.Equal(f.clock().Add(10*time.Minute)) {
+	s.ro.Rollout.Tick(ctx)
+	j, _ := s.ro.Rollout.Get()
+	if j.Plan[0].Phase != rollout.RoSoaking || j.Plan[0].SoakUntil == nil || !j.Plan[0].SoakUntil.Equal(f.clock().Add(10*time.Minute)) {
 		t.Fatalf("soak = %+v", j.Plan[0])
 	}
 	// The view shows the soak and its time left.
@@ -377,11 +378,11 @@ func TestCanaryCrashLoopFilesOneTodo(t *testing.T) {
 	for range 2 {
 		f.advance(30 * time.Second)
 		again := f.clock()
-		f.set("a", func(h *relHost) { h.ProcStart = &again })
-		s.ro.rollout.tick(ctx)
+		f.set("a", func(h *rollout.RelHost) { h.ProcStart = &again })
+		s.ro.Rollout.Tick(ctx)
 	}
-	j, _ = s.ro.rollout.Get()
-	if j.State != roStopped || j.Stop == nil || j.Stop.Host != "a" {
+	j, _ = s.ro.Rollout.Get()
+	if j.State != rollout.RoStopped || j.Stop == nil || j.Stop.Host != "a" {
 		t.Fatalf("job = %s %+v", j.State, j.Stop)
 	}
 	items := activeRollout(rolloutItems(s))
@@ -400,11 +401,11 @@ func TestCanarySkipSoakRoute(t *testing.T) {
 	if w := do(s, "POST", "/api/release/rollout", withCSRF(tok), startBody(it, `["a","b"]`)); w.Code != 202 {
 		t.Fatalf("start = %d %s", w.Code, w.Body)
 	}
-	s.ro.rollout.tick(ctx)
+	s.ro.Rollout.Tick(ctx)
 	f.finish("a", upgrade.RecOK, "v0.5.9")
-	s.ro.rollout.tick(ctx)
-	j, _ := s.ro.rollout.Get()
-	if j.Plan[0].Phase != roSoaking {
+	s.ro.Rollout.Tick(ctx)
+	j, _ := s.ro.Rollout.Get()
+	if j.Plan[0].Phase != rollout.RoSoaking {
 		t.Fatalf("a = %+v", j.Plan[0])
 	}
 	if w := do(s, "POST", "/api/release/rollout/skip-soak", userHdr, `{"id":"`+j.ID+`"}`); w.Code != 403 {
@@ -413,7 +414,7 @@ func TestCanarySkipSoakRoute(t *testing.T) {
 	if w := do(s, "POST", "/api/release/rollout/skip-soak", withCSRF(tok), `{"id":"`+j.ID+`"}`); w.Code != 200 || !strings.Contains(w.Body.String(), `"soak_skipped":true`) {
 		t.Fatalf("skip = %d %s", w.Code, w.Body)
 	}
-	s.ro.rollout.tick(ctx)
+	s.ro.Rollout.Tick(ctx)
 	if len(f.starts) != 2 || f.starts[1] != "b" {
 		t.Fatalf("starts = %v", f.starts)
 	}
@@ -427,9 +428,9 @@ func TestCanarySkipSoakAtTheConfirm(t *testing.T) {
 	if w := do(s, "POST", "/api/release/rollout", withCSRF(tok), body); w.Code != 202 || !strings.Contains(w.Body.String(), `"soak_skipped":true`) {
 		t.Fatalf("start = %d %s", w.Code, w.Body)
 	}
-	s.ro.rollout.tick(ctx)
+	s.ro.Rollout.Tick(ctx)
 	f.finish("a", upgrade.RecOK, "v0.5.9")
-	s.ro.rollout.tick(ctx)
+	s.ro.Rollout.Tick(ctx)
 	if len(f.starts) != 2 {
 		t.Fatalf("starts = %v", f.starts)
 	}

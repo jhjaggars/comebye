@@ -1,4 +1,4 @@
-package server
+package rollout
 
 import (
 	"context"
@@ -36,14 +36,14 @@ const (
 	autoRolloutTestEvery = 2 * time.Second
 	// autoRolloutWindow: a release tagged longer ago than this is left to
 	// Roll out to all (an old item the hub sees after an upgrade, say).
-	autoRolloutWindow = 24 * time.Hour
-	autoRolloutBy     = "comebye (automatic rollout)"
+	AutoRolloutWindow = 24 * time.Hour
+	AutoRolloutBy     = "comebye (automatic rollout)"
 )
 
 // autoRolloutOn: the setting in force. Unset is on, except under
 // -test-mode: the browser tests tap Roll out to all themselves, and a hub
 // that rolled out by itself would race them (a test that wants it sets it).
-func (s *Service) autoRolloutOn() bool {
+func (s *Service) AutoRolloutOn() bool {
 	if v := s.settings().AutoRollout; v != nil {
 		return *v
 	}
@@ -57,13 +57,13 @@ func (s *Service) autoCandidate(now time.Time) (Item, bool) {
 	found := false
 	for _, it := range s.todos().List("") {
 		r := it.Release
-		if r == nil || r.State != relTagged || r.Dismissed || r.AutoRollout != "" || r.ApprovedBy == "" {
+		if r == nil || r.State != RelTagged || r.Dismissed || r.AutoRollout != "" || r.ApprovedBy == "" {
 			continue
 		}
-		if r.TaggedAt == nil || now.Sub(*r.TaggedAt) > autoRolloutWindow {
+		if r.TaggedAt == nil || now.Sub(*r.TaggedAt) > AutoRolloutWindow {
 			continue
 		}
-		if !found || newerVersion(r.Version, best.Release.Version) {
+		if !found || NewerVersion(r.Version, best.Release.Version) {
 			best, found = it, true
 		}
 	}
@@ -72,28 +72,28 @@ func (s *Service) autoCandidate(now time.Time) (Item, bool) {
 
 // autoRolloutTick does the one next thing: nothing, mark the item, or start.
 // It reports what it did, for the tests.
-func (s *Service) autoRolloutTick(ctx context.Context) string {
-	if s.rollout == nil || s.cfg().Release.Tool == nil || !s.autoRolloutOn() {
+func (s *Service) AutoRolloutTick(ctx context.Context) string {
+	if s.Rollout == nil || s.cfg().Release.Tool == nil || !s.AutoRolloutOn() {
 		return "off"
 	}
 	it, ok := s.autoCandidate(time.Now())
 	if !ok {
 		return "none"
 	}
-	cur, has := s.rollout.Get()
+	cur, has := s.Rollout.Get()
 	if has && cur.Todo == it.ID {
 		// Started already (by hand, or by this loop before a restart that
 		// came between the start and the mark).
-		s.markAuto(it.ID, cur.ID)
+		s.MarkAuto(it.ID, cur.ID)
 		return "marked " + cur.ID
 	}
-	stale := has && cur.State == roStopped && newerVersion(it.Release.Version, cur.Version)
-	if has && cur.live() && !stale {
+	stale := has && cur.State == RoStopped && NewerVersion(it.Release.Version, cur.Version)
+	if has && cur.Live() && !stale {
 		return "busy" // another rollout is live: this one waits for it
 	}
 	cctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	bd, err := s.relBuild(cctx, it, relBuildTTL)
+	bd, err := s.RelBuild(cctx, it, RelBuildTTL)
 	if err != nil {
 		return "build unknown: " + err.Error()
 	}
@@ -104,42 +104,42 @@ func (s *Service) autoRolloutTick(ctx context.Context) string {
 		// A rollout of an older release that stopped would hold this one back
 		// for good: it is superseded (the newer one upgrades the same hosts,
 		// through the same gates), and its release item is closed for it.
-		if _, err := s.rollout.Supersede(cur.ID, it.Release.Version, "comebye"); err != nil {
+		if _, err := s.Rollout.Supersede(cur.ID, it.Release.Version, "comebye"); err != nil {
 			return "busy"
 		}
 		s.supersedeItem(cur, it.Release.Version)
 	}
-	hosts := s.rollout.ops.Hosts(cctx, it.Release.Version)
+	hosts := s.Rollout.Ops.Hosts(cctx, it.Release.Version)
 	s.markWakeable(cctx, hosts)
-	dst, derr := s.rollout.ops.DeployStatus(cctx)
-	if derr == nil && dst.Record != nil && dst.Record.State == depRunning {
+	dst, derr := s.Rollout.Ops.DeployStatus(cctx)
+	if derr == nil && dst.Record != nil && dst.Record.State == DepRunning {
 		return "deploy running"
 	}
-	plan, err := rolloutPlan(hosts, nil, s.canaryName(), true, hubDeploys(hosts, dst, derr, s.cfg().Release.Host != ""))
+	plan, err := RolloutPlan(hosts, nil, s.CanaryName(), true, HubDeploys(hosts, dst, derr, s.cfg().Release.Host != ""))
 	if err != nil {
-		s.markAuto(it.ID, "none: "+textclip.OneLine(err.Error(), 120))
+		s.MarkAuto(it.ID, "none: "+textclip.OneLine(err.Error(), 120))
 		return "bad plan"
 	}
 	plan = skipStopped(plan, hosts)
-	if !actionable(plan) {
-		s.markAuto(it.ID, "none: nothing to upgrade")
+	if !Actionable(plan) {
+		s.MarkAuto(it.ID, "none: nothing to upgrade")
 		return "nothing to do"
 	}
-	j, err := s.rollout.StartAuto(it.ID, it.Release.Version, it.Release.Commit, autoRolloutBy, plan)
+	j, err := s.Rollout.StartAuto(it.ID, it.Release.Version, it.Release.Commit, AutoRolloutBy, plan)
 	switch {
-	case errors.Is(err, errRolloutSame):
-		s.markAuto(it.ID, j.ID)
+	case errors.Is(err, ErrRolloutSame):
+		s.MarkAuto(it.ID, j.ID)
 		return "marked " + j.ID
-	case errors.Is(err, errRolloutActive):
+	case errors.Is(err, ErrRolloutActive):
 		return "busy"
 	case err != nil:
 		log.Printf("auto rollout: %s: %v", it.Release.Version, err)
 		return "error: " + err.Error()
 	}
-	s.markAuto(it.ID, j.ID)
+	s.MarkAuto(it.ID, j.ID)
 	s.auditBy(ledger.AuditEvent{By: "comebye", Action: "rollout.auto", Todo: it.ID, OK: true,
 		Detail: it.Release.Version + ": approved by " + textclip.OneLine(it.Release.ApprovedBy, 80) + ", build green: started " + j.ID})
-	s.closeOlderUnstarted(it)
+	s.CloseOlderUnstarted(it)
 	return "started " + j.ID
 }
 
@@ -150,10 +150,10 @@ func (s *Service) supersedeItem(old Rollout, version string) {
 	if s.todos() == nil || old.Todo == "" {
 		return
 	}
-	note := rolloutNoteOf(Rollout{State: roCancelled, Version: old.Version, SupersededBy: version})
+	note := RolloutNoteOf(Rollout{State: RoCancelled, Version: old.Version, SupersededBy: version})
 	closed, err := s.todos().Mutate(old.Todo, func(t *Item) error {
 		if !t.active() {
-			return errItemClosed
+			return ErrItemClosed
 		}
 		now := time.Now().UTC()
 		t.State, t.ClosedBy, t.ClosedAt, t.DropNotice = vocab.TodoDone, "comebye", &now, true
@@ -173,7 +173,7 @@ func (s *Service) supersedeItem(old Rollout, version string) {
 		if !a.active() || a.Source != SourceRollout || !strings.HasPrefix(a.AutoKey, prefix) {
 			continue
 		}
-		if _, err := s.todos().Close(a.ID, vocab.TodoDone, hubCreator, "superseded by "+version); err != nil && !errors.Is(err, errItemClosed) {
+		if _, err := s.todos().Close(a.ID, vocab.TodoDone, HubCreator, "superseded by "+version); err != nil && !errors.Is(err, ErrItemClosed) {
 			log.Printf("auto rollout: close alarm %s: %v", a.ID, err)
 		}
 	}
@@ -187,14 +187,14 @@ func (s *Service) supersedeItem(old Rollout, version string) {
 // replaced it (release.superseded). An item whose rollout ever started is
 // left to its own close (sweepReleasesWith, supersedeItem), and so is one
 // being tagged right now.
-func (s *Service) closeOlderUnstarted(it Item) {
+func (s *Service) CloseOlderUnstarted(it Item) {
 	if s.todos() == nil || it.Release == nil {
 		return
 	}
 	v := it.Release.Version
 	for _, o := range s.todos().List("") {
 		r := o.Release
-		if r == nil || o.ID == it.ID || !o.active() || r.Dismissed || !newerVersion(v, r.Version) || s.tagInFlight(o.ID) {
+		if r == nil || o.ID == it.ID || !o.active() || r.Dismissed || !NewerVersion(v, r.Version) || s.TagInFlight(o.ID) {
 			continue
 		}
 		if r.AutoRollout != "" && !strings.HasPrefix(r.AutoRollout, "none") {
@@ -206,7 +206,7 @@ func (s *Service) closeOlderUnstarted(it Item) {
 		note := r.Version + " was never rolled out: superseded by " + v + ", which rolls out instead"
 		closed, err := s.todos().Mutate(o.ID, func(t *Item) error {
 			if !t.active() {
-				return errItemClosed
+				return ErrItemClosed
 			}
 			now := time.Now().UTC()
 			t.State, t.ClosedBy, t.ClosedAt, t.DropNotice = vocab.TodoDone, "comebye", &now, true
@@ -240,7 +240,7 @@ func (s *Service) rolloutEverStarted(id string) bool {
 
 // markAuto records on the release item that its automatic rollout is
 // settled: the job's id, or "none: why".
-func (s *Service) markAuto(id, mark string) {
+func (s *Service) MarkAuto(id, mark string) {
 	_, err := s.todos().Mutate(id, func(t *Item) error {
 		if t.Release == nil || t.Release.AutoRollout == mark {
 			return errNoChange
@@ -257,14 +257,14 @@ func (s *Service) markAuto(id, mark string) {
 
 // skipStopped puts a stopped provisioned worker in the plan already skipped,
 // to be caught up when it next starts: an automatic rollout wakes nobody.
-func skipStopped(plan []RolloutStep, hosts []relHost) []RolloutStep {
+func skipStopped(plan []RolloutStep, hosts []RelHost) []RolloutStep {
 	for i := range plan {
 		st := &plan[i]
-		if st.Phase != roPending || st.Wave == waveHub {
+		if st.Phase != RoPending || st.Wave == WaveHub {
 			continue
 		}
 		if h, ok := findHost(hosts, st.Host); ok && (h.Stopped || h.WakeNote != "") {
-			st.Phase, st.CatchUp, st.Detail = roSkipped, true, "stopped: an automatic rollout does not start it; it is upgraded when it next starts"
+			st.Phase, st.CatchUp, st.Detail = RoSkipped, true, "stopped: an automatic rollout does not start it; it is upgraded when it next starts"
 		}
 	}
 	return plan
@@ -285,10 +285,10 @@ func (s *Service) autoTarget() (Item, bool) {
 	found := false
 	for _, it := range s.todos().List("all") {
 		r := it.Release
-		if r == nil || r.State != relTagged || r.Dismissed || r.AutoRollout == "" {
+		if r == nil || r.State != RelTagged || r.Dismissed || r.AutoRollout == "" {
 			continue
 		}
-		if !found || newerVersion(r.Version, best.Release.Version) {
+		if !found || NewerVersion(r.Version, best.Release.Version) {
 			best, found = it, true
 		}
 	}
@@ -300,19 +300,19 @@ func (s *Service) autoTarget() (Item, bool) {
 // release: the job's own catch-up, that and any reachable host behind it
 // (the job is that release's), nothing, or a job of its own when that
 // release has none.
-func (s *Service) catchUpPlan(cur Rollout, has bool) catchUpPlan {
-	if s.rollout == nil || s.cfg().Release.Tool == nil || !s.autoRolloutOn() {
+func (s *Service) CatchUpPlan(cur Rollout, has bool) catchUpPlan {
+	if s.Rollout == nil || s.cfg().Release.Tool == nil || !s.AutoRolloutOn() {
 		return ownCatchUp(cur, has)
 	}
 	it, ok := s.autoTarget()
 	switch {
 	case !ok:
 		return ownCatchUp(cur, has)
-	case has && cur.live():
+	case has && cur.Live():
 		return catchUpPlan{Why: "busy"}
-	case has && cur.Todo != it.ID && !newerVersion(it.Release.Version, cur.Version):
+	case has && cur.Todo != it.ID && !NewerVersion(it.Release.Version, cur.Version):
 		return ownCatchUp(cur, has) // the job on file is for this version or a newer one
-	case has && cur.Todo == it.ID && cur.State != roDone:
+	case has && cur.Todo == it.ID && cur.State != RoDone:
 		return catchUpPlan{Why: "none"} // cancelled: the user's call stands
 	case has && cur.Todo == it.ID:
 		return catchUpPlan{Reopen: true, AddNew: true}
@@ -328,7 +328,7 @@ func (s *Service) startCatchUp(ctx context.Context, it Item) string {
 	cctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	v := it.Release.Version
-	hosts := s.rollout.ops.Hosts(cctx, v)
+	hosts := s.Rollout.Ops.Hosts(cctx, v)
 	behind := false
 	for _, h := range hosts {
 		behind = behind || (!h.Hub && !h.WithHub && !h.Current && hostUp(h) && h.Enabled)
@@ -336,24 +336,24 @@ func (s *Service) startCatchUp(ctx context.Context, it Item) string {
 	if !behind {
 		return "current"
 	}
-	bd, err := s.relBuild(cctx, it, relBuildTTL)
+	bd, err := s.RelBuild(cctx, it, RelBuildTTL)
 	if err != nil || bd.State != "success" {
 		return "build not green"
 	}
 	s.markWakeable(cctx, hosts)
-	dst, derr := s.rollout.ops.DeployStatus(cctx)
-	if derr == nil && dst.Record != nil && dst.Record.State == depRunning {
+	dst, derr := s.Rollout.Ops.DeployStatus(cctx)
+	if derr == nil && dst.Record != nil && dst.Record.State == DepRunning {
 		return "deploy running"
 	}
-	plan, err := rolloutPlan(hosts, nil, s.canaryName(), true, hubDeploys(hosts, dst, derr, s.cfg().Release.Host != ""))
+	plan, err := RolloutPlan(hosts, nil, s.CanaryName(), true, HubDeploys(hosts, dst, derr, s.cfg().Release.Host != ""))
 	if err != nil {
 		return "bad plan"
 	}
 	plan = skipStopped(plan, hosts)
-	if !actionable(plan) {
+	if !Actionable(plan) {
 		return "current"
 	}
-	j, err := s.rollout.StartCatchUp(it.ID, v, it.Release.Commit, autoRolloutBy, plan)
+	j, err := s.Rollout.StartCatchUp(it.ID, v, it.Release.Commit, AutoRolloutBy, plan)
 	if err != nil {
 		return "error: " + err.Error()
 	}

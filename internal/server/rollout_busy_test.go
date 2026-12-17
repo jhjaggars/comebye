@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/upgrade"
 )
 
@@ -19,7 +20,7 @@ func busyRig(t *testing.T, names ...string) *rolloutRig {
 	return r
 }
 
-func (r *rolloutRig) step(host string) RolloutStep {
+func (r *rolloutRig) step(host string) rollout.RolloutStep {
 	r.t.Helper()
 	j, _ := r.e.Get()
 	for _, st := range j.Plan {
@@ -28,14 +29,14 @@ func (r *rolloutRig) step(host string) RolloutStep {
 		}
 	}
 	r.t.Fatalf("no step for %s", host)
-	return RolloutStep{}
+	return rollout.RolloutStep{}
 }
 
 // A sign-in in progress holds the upgrade until it ends; then the host is
 // upgraded at once, and the step says it waited.
 func TestRolloutWaitsWhileASignInIsInProgress(t *testing.T) {
 	r := busyRig(t, "a", "b")
-	r.f.set("a", func(h *relHost) { h.Busy = []string{"claude sign-in"} })
+	r.f.set("a", func(h *rollout.RelHost) { h.Busy = []string{"claude sign-in"} })
 	r.start()
 	r.tick()
 	r.want("running a=pending b=pending")
@@ -61,7 +62,7 @@ func TestRolloutWaitsWhileASignInIsInProgress(t *testing.T) {
 		t.Fatalf("note = %q", j.Note)
 	}
 	// The sign-in ends: the upgrade starts on the next tick.
-	r.f.set("a", func(h *relHost) { h.Busy = nil })
+	r.f.set("a", func(h *rollout.RelHost) { h.Busy = nil })
 	r.f.advance(5 * time.Second)
 	r.tick()
 	r.want("running a=upgrading b=pending")
@@ -83,7 +84,7 @@ func TestRolloutWaitsWhileASignInIsInProgress(t *testing.T) {
 // A deploy running on the host (the release host's Bump hub) holds it too.
 func TestRolloutWaitsWhileADeployIsRunning(t *testing.T) {
 	r := busyRig(t, "a")
-	r.f.set("a", func(h *relHost) { h.Busy = []string{"deploy"} })
+	r.f.set("a", func(h *rollout.RelHost) { h.Busy = []string{"deploy"} })
 	r.start()
 	r.tick()
 	r.f.advance(3 * time.Minute)
@@ -92,7 +93,7 @@ func TestRolloutWaitsWhileADeployIsRunning(t *testing.T) {
 	if st := r.step("a"); st.Detail != "waiting: busy (deploy)" {
 		t.Fatalf("detail %q", st.Detail)
 	}
-	r.f.set("a", func(h *relHost) { h.Busy = nil })
+	r.f.set("a", func(h *rollout.RelHost) { h.Busy = nil })
 	r.tick()
 	r.want("running a=upgrading")
 }
@@ -101,7 +102,7 @@ func TestRolloutWaitsWhileADeployIsRunning(t *testing.T) {
 // the step keeps why.
 func TestRolloutGoesAheadAfterTheBusyLimit(t *testing.T) {
 	r := busyRig(t, "a")
-	r.f.set("a", func(h *relHost) { h.Busy = []string{"claude sign-in", "tagging"} })
+	r.f.set("a", func(h *rollout.RelHost) { h.Busy = []string{"claude sign-in", "tagging"} })
 	r.start()
 	r.tick()
 	r.f.advance(15*time.Minute - time.Second)
@@ -130,13 +131,13 @@ func TestRolloutGoesAheadAfterTheBusyLimit(t *testing.T) {
 // The wait survives a hub restart: the clock is the one saved in the step.
 func TestRolloutBusyWaitSurvivesAHubRestart(t *testing.T) {
 	r := busyRig(t, "a")
-	r.f.set("a", func(h *relHost) { h.Busy = []string{"claude sign-in"} })
+	r.f.set("a", func(h *rollout.RelHost) { h.Busy = []string{"claude sign-in"} })
 	r.start()
 	r.tick()
 	r.f.advance(14 * time.Minute)
 	r.tick()
 	r.e = r.engine()
-	r.e.resumeAfterRestart()
+	r.e.ResumeAfterRestart()
 	r.tick()
 	r.want("running a=pending")
 	r.f.advance(time.Minute)
@@ -147,7 +148,7 @@ func TestRolloutBusyWaitSurvivesAHubRestart(t *testing.T) {
 // A start that fails after the wait ended does not begin another wait.
 func TestRolloutBusyWaitIsNotRestartedByAFailedStart(t *testing.T) {
 	r := busyRig(t, "a")
-	r.f.set("a", func(h *relHost) { h.Busy = []string{"claude sign-in"} })
+	r.f.set("a", func(h *rollout.RelHost) { h.Busy = []string{"claude sign-in"} })
 	r.start()
 	r.tick()
 	r.f.advance(15 * time.Minute)
@@ -171,7 +172,7 @@ func (e errFake) Error() string { return string(e) }
 func TestHubWaveWaitsWhileTheHubIsBusy(t *testing.T) {
 	r := newHubRig(t, "a")
 	r.startWithHub("a")
-	r.f.set("hub", func(h *relHost) { h.Busy = []string{"claude sign-in"} })
+	r.f.set("hub", func(h *rollout.RelHost) { h.Busy = []string{"claude sign-in"} })
 	r.peersDone("a")
 	r.want("running a=ok hub=pending")
 	if r.f.deploys != 0 {
@@ -180,7 +181,7 @@ func TestHubWaveWaitsWhileTheHubIsBusy(t *testing.T) {
 	if st := r.step("hub"); st.Detail != "waiting: busy (claude sign-in)" {
 		t.Fatalf("detail %q", st.Detail)
 	}
-	r.f.set("hub", func(h *relHost) { h.Busy = nil })
+	r.f.set("hub", func(h *rollout.RelHost) { h.Busy = nil })
 	r.tick()
 	r.want("running a=ok hub=upgrading")
 	if r.f.deploys != 1 {
@@ -193,8 +194,8 @@ func TestHubWaveWaitsWhileTheHubIsBusy(t *testing.T) {
 func TestAutoRolloutWithABusyHostStillDoesNotWake(t *testing.T) {
 	r := busyRig(t, "a", "b")
 	r.f.stopped("b")
-	r.f.set("a", func(h *relHost) { h.Busy = []string{"claude sign-in"} })
-	plan, err := planRollout(r.f.Hosts(t.Context(), "v0.6.4"), nil, "")
+	r.f.set("a", func(h *rollout.RelHost) { h.Busy = []string{"claude sign-in"} })
+	plan, err := rollout.PlanRollout(r.f.Hosts(t.Context(), "v0.6.4"), nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +203,7 @@ func TestAutoRolloutWithABusyHostStillDoesNotWake(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.tick()
-	r.f.set("a", func(h *relHost) { h.Busy = nil })
+	r.f.set("a", func(h *rollout.RelHost) { h.Busy = nil })
 	r.tick()
 	r.f.finish("a", upgrade.RecOK, "v0.6.4")
 	r.tick()
@@ -228,7 +229,7 @@ func TestUpgradeStatusNamesWhatARestartWouldCut(t *testing.T) {
 		if w.Code != 200 {
 			t.Fatalf("status %d %s", w.Code, w.Body)
 		}
-		var st upgradeStatus
+		var st rollout.UpgradeStatus
 		if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil {
 			t.Fatal(err)
 		}
@@ -251,16 +252,16 @@ func TestUpgradeStatusNamesWhatARestartWouldCut(t *testing.T) {
 	if b := busy(); len(b) != 0 {
 		t.Fatalf("busy after the sign-in ended: %v", b)
 	}
-	s.ro.setTagging("t1", true)
-	s.ro.rel.deploying.Store(true)
+	s.ro.SetTagging("t1", true)
+	s.ro.Rel.Deploying.Store(true)
 	if b := busy(); strings.Join(b, ",") != "tagging,deploy" {
 		t.Fatalf("busy %v", b)
 	}
-	s.ro.setTagging("t1", false)
-	s.ro.rel.deploying.Store(false)
-	s.ro.rel.peerTagging.Store(true)
+	s.ro.SetTagging("t1", false)
+	s.ro.Rel.Deploying.Store(false)
+	s.ro.Rel.PeerTagging.Store(true)
 	if b := busy(); strings.Join(b, ",") != "tagging" {
 		t.Fatalf("busy %v", b)
 	}
-	s.ro.rel.peerTagging.Store(false)
+	s.ro.Rel.PeerTagging.Store(false)
 }

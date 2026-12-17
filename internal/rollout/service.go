@@ -1,4 +1,4 @@
-package server
+package rollout
 
 import (
 	"context"
@@ -14,20 +14,20 @@ import (
 // upgrades and the deploy, the rolling rollout and its alarms. It talks to
 // the rest of the server only through hub.
 type Service struct {
-	hub Hub
+	Hub Hub
 
-	rel *relState
+	Rel *relState
 	// rollout is the rolling rollout; only on the ledger host (see rollout.go).
-	rollout *rolloutEngine
+	Rollout *RolloutEngine
 	// rolloutPush tells the app a rollout ended (nil: no push).
-	rolloutPush func(todo, run, title, body string, stopped bool)
+	RolloutPush func(todo, run, title, body string, stopped bool)
 	// upgradePermits are the one-time permits of the upgrade runs this
 	// server started itself (deploygate.go).
-	upgradePermits permitStore
+	UpgradePermits permitStore
 	// relLoop is the release loop (releaseloop.go); relCache the fleet
 	// answer its steps share.
-	relLoop  *releaseLoop
-	relCache relHostsCache
+	RelLoop  *ReleaseLoop
+	RelCache relHostsCache
 }
 
 // ServiceConfig is the part of the server's configuration the release side
@@ -66,16 +66,16 @@ type Hub interface {
 	// Spawn runs f in a goroutine the server waits for when it stops.
 	Spawn(f func())
 	// MarkWakeable marks the offline hosts the rollout would start.
-	MarkWakeable(ctx context.Context, hosts []relHost)
+	MarkWakeable(ctx context.Context, hosts []RelHost)
 	// WakeAuto starts a stopped provisioned worker; WakeStatus is the wake
 	// book's word on a host.
-	WakeAuto(ctx context.Context, host, why, by, todo, veto, refuseTag, startDetail string) wakeVerdict
-	WakeStatus(host string) (wakeVerdict, bool)
+	WakeAuto(ctx context.Context, host, why, by, todo, veto, refuseTag, startDetail string) WakeVerdict
+	WakeStatus(host string) (WakeVerdict, bool)
 }
 
 // RolloutPrefs are the user's settings the rollout reads (nil: unset).
 type RolloutPrefs struct {
-	Rollout     *rolloutSettings
+	Rollout     *RolloutSettings
 	AutoRollout *bool
 }
 
@@ -130,38 +130,38 @@ type ItemStore interface {
 var (
 	// errItemClosed: the item is closed already (Close, or a Mutate whose
 	// fn refused).
-	errItemClosed = errors.New("already_closed")
+	ErrItemClosed = errors.New("already_closed")
 	// errItemDup: an alarm with that AutoKey exists already.
-	errItemDup = errors.New("auto_dup")
+	ErrItemDup = errors.New("auto_dup")
 	// errNoChange: a Mutate's fn found nothing to change.
 	errNoChange = errors.New("no change")
 )
 
 // The to-do list's limits, as the server keeps them.
 const (
-	itemMaxQuestion = 300
-	itemMaxContext  = 8 << 10
+	ItemMaxQuestion = 300
+	ItemMaxContext  = 8 << 10
 	// hubCreator closes and files the hub's own items.
-	hubCreator = "hub"
+	HubCreator = "hub"
 )
 
-func (s *Service) cfg() ServiceConfig    { return s.hub.Config() }
-func (s *Service) fleet() *fleet.Fleet   { return s.hub.Fleet() }
-func (s *Service) ledger() *ledger.Store { return s.hub.Ledger() }
-func (s *Service) todos() ItemStore      { return s.hub.Items() }
+func (s *Service) cfg() ServiceConfig    { return s.Hub.Config() }
+func (s *Service) fleet() *fleet.Fleet   { return s.Hub.Fleet() }
+func (s *Service) ledger() *ledger.Store { return s.Hub.Ledger() }
+func (s *Service) todos() ItemStore      { return s.Hub.Items() }
 func (s *Service) settings() RolloutPrefs {
-	return s.hub.Settings()
+	return s.Hub.Settings()
 }
-func (s *Service) Changed(kind string)         { s.hub.Changed(kind) }
-func (s *Service) auditBy(e ledger.AuditEvent) { s.hub.Audit(e) }
+func (s *Service) Changed(kind string)         { s.Hub.Changed(kind) }
+func (s *Service) auditBy(e ledger.AuditEvent) { s.Hub.Audit(e) }
 func (s *Service) holdIdle(name string, d time.Duration, reason string) {
-	s.hub.HoldIdle(name, d, reason)
+	s.Hub.HoldIdle(name, d, reason)
 }
-func (s *Service) clearIdleHold(name string) { s.hub.ClearIdleHold(name) }
-func (s *Service) spawn(f func())            { s.hub.Spawn(f) }
-func (s *Service) markWakeable(ctx context.Context, hosts []relHost) {
-	s.hub.MarkWakeable(ctx, hosts)
+func (s *Service) clearIdleHold(name string) { s.Hub.ClearIdleHold(name) }
+func (s *Service) spawn(f func())            { s.Hub.Spawn(f) }
+func (s *Service) markWakeable(ctx context.Context, hosts []RelHost) {
+	s.Hub.MarkWakeable(ctx, hosts)
 }
-func (s *Service) wakeAuto(ctx context.Context, host, why, by, todo, veto, refuseTag, startDetail string) wakeVerdict {
-	return s.hub.WakeAuto(ctx, host, why, by, todo, veto, refuseTag, startDetail)
+func (s *Service) wakeAuto(ctx context.Context, host, why, by, todo, veto, refuseTag, startDetail string) WakeVerdict {
+	return s.Hub.WakeAuto(ctx, host, why, by, todo, veto, refuseTag, startDetail)
 }

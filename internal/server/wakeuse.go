@@ -9,6 +9,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/provision"
+	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
 // Waking a stopped worker because it is used (issue #66, slice 3).
@@ -33,23 +34,23 @@ import (
 // the refusal for a caller who may not wake workers; it applies once the
 // host is known to be stopped. why names the cause in the wake book, and
 // startDetail is what the audit line says when a start is made.
-func (s *Server) wakeAuto(ctx context.Context, host, why, by, todo, veto, refuseTag, startDetail string) wakeVerdict {
+func (s *Server) wakeAuto(ctx context.Context, host, why, by, todo, veto, refuseTag, startDetail string) rollout.WakeVerdict {
 	if s.wake == nil || !provision.ValidName(host) {
-		return wakeVerdict{Kind: wakeNone}
+		return rollout.WakeVerdict{Kind: rollout.WakeNone}
 	}
-	if cur, ok := s.wake.get(host); ok && cur.State == wakeStarting {
+	if cur, ok := s.wake.get(host); ok && cur.State == rollout.WakeStarting {
 		if veto != "" {
-			return wakeVerdict{Kind: wakeRefused, Reason: veto, Code: "agent_forbidden"}
+			return rollout.WakeVerdict{Kind: rollout.WakeRefused, Reason: veto, Code: "agent_forbidden"}
 		}
-		return wakeVerdict{Kind: wakeStarting, Step: cur.Step} // one wake per host: join it
+		return rollout.WakeVerdict{Kind: rollout.WakeStarting, Step: cur.Step} // one wake per host: join it
 	}
 	owner, hv, amb := s.ownerOf(ctx, host, "")
 	if owner == "" || amb || hv == nil || hv.State != "stopped" {
-		return wakeVerdict{Kind: wakeNone} // not provisioned, or not stopped: a network fault is not ours to fix
+		return rollout.WakeVerdict{Kind: rollout.WakeNone} // not provisioned, or not stopped: a network fault is not ours to fix
 	}
-	refuse := func(code, msg string) wakeVerdict {
+	refuse := func(code, msg string) rollout.WakeVerdict {
 		s.auditBy(ledger.AuditEvent{By: by, Action: "provision.start_refused", Todo: todo, Host: owner, Detail: host + " " + refuseTag + ": " + oneLine(msg, 160)})
-		return wakeVerdict{Kind: wakeRefused, Reason: msg, Code: code}
+		return rollout.WakeVerdict{Kind: rollout.WakeRefused, Reason: msg, Code: code}
 	}
 	if veto != "" {
 		return refuse("agent_forbidden", veto)
@@ -73,7 +74,7 @@ func (s *Server) wakeAuto(ctx context.Context, host, why, by, todo, veto, refuse
 		go s.wakeRun(e.Host, owner, false, by, false)
 	}
 	v, _ := s.wake.get(host)
-	return wakeVerdict{Kind: wakeStarting, Step: v.Step}
+	return rollout.WakeVerdict{Kind: rollout.WakeStarting, Step: v.Step}
 }
 
 // wakeVetoFor is the refusal for a caller that may not wake a worker: any
@@ -88,9 +89,9 @@ func (s *Server) wakeVetoFor(c caller, host string) string {
 // wakeEnsure is the one call every routing point makes: wake.Ensure(host,
 // reason, by). A host that is up, or not a stopped worker, gives wakeNone and
 // the caller carries on as before.
-func (s *Server) wakeEnsure(ctx context.Context, r *http.Request, host, reason string) wakeVerdict {
+func (s *Server) wakeEnsure(ctx context.Context, r *http.Request, host, reason string) rollout.WakeVerdict {
 	if s.wake == nil || host == s.fleet.LocalName() || !s.fleet.HasPeer(host) || s.peerStatus(host) == "ok" {
-		return wakeVerdict{Kind: wakeNone}
+		return rollout.WakeVerdict{Kind: rollout.WakeNone}
 	}
 	by := s.by(r, "")
 	return s.wakeAuto(ctx, host, reason, by, "", s.wakeVetoFor(callerOf(r), host), "for "+reason, "started for "+reason+" (it was stopped)")
@@ -98,14 +99,14 @@ func (s *Server) wakeEnsure(ctx context.Context, r *http.Request, host, reason s
 
 // wakeAnswerFor writes the answer to a call that must wait for a wake (202
 // host_waking), or a refusal (409). It reports whether it wrote one.
-func (s *Server) wakeAnswerFor(w http.ResponseWriter, host string, v wakeVerdict) bool {
+func (s *Server) wakeAnswerFor(w http.ResponseWriter, host string, v rollout.WakeVerdict) bool {
 	switch v.Kind {
-	case wakeStarting:
+	case rollout.WakeStarting:
 		wv, _ := s.wake.get(host)
 		writeJSONStatus(w, http.StatusAccepted, map[string]any{"code": "host_waking", "host": host, "wake": wv,
 			"message": "starting " + host + "…: it was stopped. Try again when it is up."})
 		return true
-	case wakeRefused:
+	case rollout.WakeRefused:
 		code := v.Code
 		if code == "" {
 			code = "host_stopped"
@@ -137,9 +138,9 @@ func (s *Server) wakeWait(ctx context.Context, host string) error {
 	for {
 		v, ok := b.get(host)
 		switch {
-		case ok && v.State == wakeUp && s.peerStatus(host) == "ok":
+		case ok && v.State == rollout.WakeUp && s.peerStatus(host) == "ok":
 			return nil
-		case ok && v.State == wakeFailed:
+		case ok && v.State == rollout.WakeFailed:
 			return &wakeError{host: host, msg: "could not start " + host + ": " + v.Reason}
 		case !ok:
 			return &wakeError{host: host, msg: "the start of " + host + " was lost"}
@@ -163,7 +164,7 @@ func (e *wakeError) Error() string { return e.msg }
 func (s *Server) wakeForHandoff(ctx context.Context, r *http.Request, host string) (int, any, bool) {
 	v := s.wakeEnsure(ctx, r, host, "a handoff")
 	switch v.Kind {
-	case wakeRefused:
+	case rollout.WakeRefused:
 		code := v.Code
 		if code == "" {
 			code = "host_stopped"
@@ -173,7 +174,7 @@ func (s *Server) wakeForHandoff(ctx context.Context, r *http.Request, host strin
 			st = http.StatusForbidden
 		}
 		return st, map[string]any{"code": code, "host": host, "stopped": true, "message": v.Reason}, true
-	case wakeStarting:
+	case rollout.WakeStarting:
 		if err := s.wakeWait(ctx, host); err != nil {
 			return http.StatusBadGateway, map[string]any{"code": "host_wake_failed", "host": host, "stopped": true, "message": err.Error()}, true
 		}
@@ -270,7 +271,7 @@ func (g *sessionGoneWriter) Flush() {
 // recentlyWoke: the host came up from a wake of ours in the last while.
 func (s *Server) recentlyWoke(host string) bool {
 	v, ok := s.wake.get(host)
-	if !ok || v.State != wakeUp {
+	if !ok || v.State != rollout.WakeUp {
 		return false
 	}
 	t, err := time.Parse(time.RFC3339, v.Updated)
@@ -308,9 +309,9 @@ func (s *Server) queueForStopped(w http.ResponseWriter, r *http.Request, b queue
 	}
 	wv := s.wakeEnsure(r.Context(), r, host, "a queued prompt")
 	switch wv.Kind {
-	case wakeRefused:
+	case rollout.WakeRefused:
 		return s.wakeAnswerFor(w, host, wv)
-	case wakeStarting:
+	case rollout.WakeStarting:
 	default:
 		return false
 	}

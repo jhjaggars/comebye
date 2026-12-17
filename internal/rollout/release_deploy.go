@@ -1,4 +1,4 @@
-package server
+package rollout
 
 import (
 	"bytes"
@@ -46,10 +46,10 @@ const deployTimeout = 10 * time.Minute
 
 // Deploy record states.
 const (
-	depRunning = "running"
-	depOK      = "ok"
-	depFailed  = "failed"
-	depDryRun  = "dry_run"
+	DepRunning = "running"
+	DepOK      = "ok"
+	DepFailed  = "failed"
+	DepDryRun  = "dry_run"
 )
 
 // DeployRecord is the last run of the deploy command on a host.
@@ -68,7 +68,7 @@ type DeployRecord struct {
 	Error    string `json:"error,omitempty"`
 }
 
-type deployStatus struct {
+type DeployStatus struct {
 	Enabled bool          `json:"enabled"`
 	DryRun  bool          `json:"dry_run,omitempty"`
 	Label   string        `json:"label,omitempty"`
@@ -76,7 +76,7 @@ type deployStatus struct {
 	Record  *DeployRecord `json:"record,omitempty"`
 }
 
-type deployReq struct {
+type DeployReq struct {
 	Version string `json:"version"`
 	Commit  string `json:"commit,omitempty"`
 	Todo    string `json:"todo,omitempty"`
@@ -84,7 +84,7 @@ type deployReq struct {
 }
 
 // deployEnabled: this host has a deploy command (or is a -release-simulate demo).
-func (s *Service) deployEnabled() bool {
+func (s *Service) DeployEnabled() bool {
 	return len(s.cfg().Release.DeployCmd) > 0 || s.cfg().Release.Simulated
 }
 
@@ -103,7 +103,7 @@ func (s *Service) deployRecordPath() string {
 	return filepath.Join(s.cfg().StateDir, "release", "deploy.json")
 }
 
-func (s *Service) writeDeployRecord(rec DeployRecord) {
+func (s *Service) WriteDeployRecord(rec DeployRecord) {
 	p := s.deployRecordPath()
 	if p == "" {
 		return
@@ -124,9 +124,9 @@ func (s *Service) writeDeployRecord(rec DeployRecord) {
 }
 
 // deployStatusLocal is this host's own deploy command and its last run.
-func (s *Service) deployStatusLocal() deployStatus {
+func (s *Service) DeployStatusLocal() DeployStatus {
 	cfg := s.cfg().Release
-	st := deployStatus{Enabled: s.deployEnabled(), DryRun: cfg.DryRun, Label: cfg.DeployLabel}
+	st := DeployStatus{Enabled: s.DeployEnabled(), DryRun: cfg.DryRun, Label: cfg.DeployLabel}
 	if !st.Enabled {
 		return st
 	}
@@ -142,9 +142,9 @@ func (s *Service) deployStatusLocal() deployStatus {
 		if data, err := os.ReadFile(p); err == nil {
 			var rec DeployRecord
 			if json.Unmarshal(data, &rec) == nil && rec.Version != "" {
-				if rec.State == depRunning && !s.rel.deploying.Load() {
+				if rec.State == DepRunning && !s.Rel.Deploying.Load() {
 					now := time.Now().UTC()
-					rec.State, rec.Finished, rec.Error = depFailed, &now, "the deploy stopped without a verdict (this server restarted while it ran)"
+					rec.State, rec.Finished, rec.Error = DepFailed, &now, "the deploy stopped without a verdict (this server restarted while it ran)"
 				}
 				cleanDeployRecord(&rec)
 				st.Record = &rec
@@ -155,56 +155,56 @@ func (s *Service) deployStatusLocal() deployStatus {
 }
 
 // tailBuffer keeps the last max bytes written to it.
-type tailBuffer struct {
+type TailBuffer struct {
 	buf bytes.Buffer
-	max int
+	Max int
 }
 
-func (t *tailBuffer) Write(p []byte) (int, error) {
+func (t *TailBuffer) Write(p []byte) (int, error) {
 	t.buf.Write(p)
-	if over := t.buf.Len() - 2*t.max; over > 0 {
+	if over := t.buf.Len() - 2*t.Max; over > 0 {
 		t.buf.Next(over)
 	}
 	return len(p), nil
 }
 
-func (t *tailBuffer) String() string {
+func (t *TailBuffer) String() string {
 	b := t.buf.Bytes()
-	if len(b) > t.max {
-		b = b[len(b)-t.max:]
+	if len(b) > t.Max {
+		b = b[len(b)-t.Max:]
 	}
 	return string(b)
 }
 
 // startDeployLocal starts the deploy command for version in the background.
 // It returns the record, or an HTTP status and {code, message}.
-func (s *Service) startDeployLocal(by, todo, version string) (DeployRecord, int, [2]string) {
-	defer s.dropRelHosts()
+func (s *Service) StartDeployLocal(by, todo, version string) (DeployRecord, int, [2]string) {
+	defer s.DropRelHosts()
 	cfg := s.cfg().Release
-	if !s.deployEnabled() {
+	if !s.DeployEnabled() {
 		return DeployRecord{}, http.StatusConflict, [2]string{"deploy_disabled", "this host has no deploy command: start comebye with -release-deploy-cmd"}
 	}
 	if !release.VersionRE.MatchString(version) {
 		return DeployRecord{}, http.StatusBadRequest, [2]string{"bad_release", "the version is vMAJOR.MINOR.PATCH"}
 	}
-	if !s.rel.deploying.CompareAndSwap(false, true) {
+	if !s.Rel.Deploying.CompareAndSwap(false, true) {
 		return DeployRecord{}, http.StatusConflict, [2]string{"deploy_busy", "a deploy is already running: wait for it to finish"}
 	}
 	argv := append(append([]string{}, cfg.DeployCmd...), version)
 	if cfg.Simulated {
 		argv = []string{"simulated-bump.sh", version}
 	}
-	rec := DeployRecord{Version: version, State: depRunning, By: textclip.OneLine(by, 120), Todo: textclip.OneLine(todo, 40), Started: time.Now().UTC()}
+	rec := DeployRecord{Version: version, State: DepRunning, By: textclip.OneLine(by, 120), Todo: textclip.OneLine(todo, 40), Started: time.Now().UTC()}
 	if cfg.DryRun {
 		now := time.Now().UTC()
-		rec.State, rec.Finished = depDryRun, &now
+		rec.State, rec.Finished = DepDryRun, &now
 		rec.Output = "dry run: would run " + filepath.Base(argv[0]) + " " + strings.Join(argv[1:], " ")
-		s.writeDeployRecord(rec)
-		s.rel.deploying.Store(false)
+		s.WriteDeployRecord(rec)
+		s.Rel.Deploying.Store(false)
 		log.Printf("release: deploy %s (dry run): nothing run", version)
 		return rec, http.StatusAccepted, [2]string{}
 	}
-	s.writeDeployRecord(rec)
+	s.WriteDeployRecord(rec)
 	log.Printf("release: deploy %s started by %s: %s", version, rec.By, filepath.Base(argv[0]))
 	if cfg.Simulated {
 		s.spawn(func() { s.simulateDeploy(rec) })
@@ -217,7 +217,7 @@ func (s *Service) startDeployLocal(by, todo, version string) (DeployRecord, int,
 // simulateDeploy is -release-simulate's deploy: it runs nothing, takes
 // simDeployDelay, and fails for a patch number of 13.
 func (s *Service) simulateDeploy(rec DeployRecord) {
-	defer s.rel.deploying.Store(false)
+	defer s.Rel.Deploying.Store(false)
 	d := simDeployDelay
 	if s.cfg().TestMode {
 		d = simDeployDelayTest
@@ -226,22 +226,22 @@ func (s *Service) simulateDeploy(rec DeployRecord) {
 	now := time.Now().UTC()
 	rec.Finished = &now
 	if strings.HasSuffix(rec.Version, ".13") {
-		rec.State, rec.Error = depFailed, "simulated failure: the rollout did not finish"
+		rec.State, rec.Error = DepFailed, "simulated failure: the rollout did not finish"
 		rec.Output = "bump: edit      +0s attempt 1\nbump: push      +1s (simulated)\nflux: command not found\nbump: FAILED phase=reconcile reason=flux: command not found"
 	} else {
-		rec.State = depOK
+		rec.State = DepOK
 		rec.Output = "bump: edit      +0s attempt 1\nbump: push      +1s (simulated)\nbump: done      +2s " + rec.Version + " is serving\nbump: ok version=" + rec.Version + " total=2s"
 	}
 	cleanDeployRecord(&rec)
-	s.writeDeployRecord(rec)
+	s.WriteDeployRecord(rec)
 }
 
 func (s *Service) runDeploy(rec DeployRecord, argv []string) {
-	defer s.rel.deploying.Store(false)
+	defer s.Rel.Deploying.Store(false)
 	ctx, cancel := context.WithTimeout(context.Background(), deployTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	out := &tailBuffer{max: 2 * deployOutMax}
+	out := &TailBuffer{Max: 2 * DeployOutMax}
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.Env = append(os.Environ(), "COMEBYE_RELEASE_VERSION="+rec.Version, "COMEBYE_RELEASE_TODO="+rec.Todo, "COMEBYE_RELEASE_BY="+rec.By)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -249,17 +249,17 @@ func (s *Service) runDeploy(rec DeployRecord, argv []string) {
 	cmd.WaitDelay = 5 * time.Second
 	err := cmd.Run()
 	now := time.Now().UTC()
-	rec.Finished, rec.Output = &now, cleanDeployOutput(out.String())
+	rec.Finished, rec.Output = &now, CleanDeployOutput(out.String())
 	switch {
 	case err == nil:
-		rec.State = depOK
+		rec.State = DepOK
 	case ctx.Err() != nil:
-		rec.State, rec.Error = depFailed, fmt.Sprintf("timed out after %s", deployTimeout)
+		rec.State, rec.Error = DepFailed, fmt.Sprintf("timed out after %s", deployTimeout)
 	default:
-		rec.State, rec.Error = depFailed, textclip.OneLine(err.Error(), 300)
+		rec.State, rec.Error = DepFailed, textclip.OneLine(err.Error(), 300)
 	}
 	cleanDeployRecord(&rec)
-	s.writeDeployRecord(rec)
+	s.WriteDeployRecord(rec)
 	log.Printf("release: deploy %s finished: %s", rec.Version, rec.State)
 }
 
@@ -269,27 +269,27 @@ func (s *Service) runDeploy(rec DeployRecord, argv []string) {
 
 // deployStatusFor is the deploy status the page shows: this host's, or the
 // release host's.
-func (s *Service) deployStatusFor(ctx context.Context) (deployStatus, error) {
+func (s *Service) DeployStatusFor(ctx context.Context) (DeployStatus, error) {
 	host := s.cfg().Release.Host
 	if host == "" {
-		return s.deployStatusLocal(), nil
+		return s.DeployStatusLocal(), nil
 	}
 	code, body, err := s.fleet().CallHost(ctx, host, "release-deploy-status", nil, nil)
 	if err != nil {
-		return deployStatus{}, err
+		return DeployStatus{}, err
 	}
-	var st deployStatus
+	var st DeployStatus
 	switch {
 	case code == http.StatusNotFound || code == http.StatusMethodNotAllowed:
-		return deployStatus{}, nil // too old to know the route: not enabled there
+		return DeployStatus{}, nil // too old to know the route: not enabled there
 	case code != http.StatusOK:
 		// Any other answer is a failure to ask, not "no command": the
 		// rollout's hub wave must not be skipped on it (hubDeploys).
 		var e struct{ Code, Message string }
 		_ = json.Unmarshal(body, &e)
-		return deployStatus{}, fmt.Errorf("%s answered %d to the deploy status: %s", host, code, textclip.OneLine(e.Code+" "+e.Message, 160))
+		return DeployStatus{}, fmt.Errorf("%s answered %d to the deploy status: %s", host, code, textclip.OneLine(e.Code+" "+e.Message, 160))
 	case json.Unmarshal(body, &st) != nil:
-		return deployStatus{}, fmt.Errorf("%s sent a deploy status that is not one", host)
+		return DeployStatus{}, fmt.Errorf("%s sent a deploy status that is not one", host)
 	}
 	// a peer's text is shown, never trusted: bound it
 	st.Label, st.Command = textclip.OneLine(st.Label, 40), textclip.OneLine(st.Command, 80)
@@ -298,9 +298,9 @@ func (s *Service) deployStatusFor(ctx context.Context) (deployStatus, error) {
 		cleanDeployRecord(st.Record)
 		st.Record.By, st.Record.Todo = textclip.OneLine(st.Record.By, 160), textclip.OneLine(st.Record.Todo, 40)
 		switch st.Record.State {
-		case depRunning, depOK, depFailed, depDryRun:
+		case DepRunning, DepOK, DepFailed, DepDryRun:
 		default:
-			st.Record.State = depFailed
+			st.Record.State = DepFailed
 		}
 	}
 	return st, nil
@@ -308,16 +308,16 @@ func (s *Service) deployStatusFor(ctx context.Context) (deployStatus, error) {
 
 // settleDeployAudit records, once, how a deploy ended (the run outlives the
 // hub that asked for it, so the end is only seen when the page asks).
-func (s *Service) settleDeployAudit(st deployStatus) {
+func (s *Service) SettleDeployAudit(st DeployStatus) {
 	rec := st.Record
-	if s.ledger() == nil || rec == nil || rec.State == depRunning || rec.Todo == "" {
+	if s.ledger() == nil || rec == nil || rec.State == DepRunning || rec.Todo == "" {
 		return
 	}
 	key := rec.Version + "@" + rec.Started.UTC().Format(time.RFC3339Nano)
-	s.rel.cmu.Lock()
-	done := s.rel.deployAudited[key]
-	s.rel.deployAudited[key] = true
-	s.rel.cmu.Unlock()
+	s.Rel.Cmu.Lock()
+	done := s.Rel.deployAudited[key]
+	s.Rel.deployAudited[key] = true
+	s.Rel.Cmu.Unlock()
 	if done {
 		return
 	}
@@ -325,6 +325,6 @@ func (s *Service) settleDeployAudit(st deployStatus) {
 	if rec.Error != "" {
 		detail += ": " + rec.Error
 	}
-	s.auditBy(ledger.AuditEvent{By: "comebye", Todo: rec.Todo, Host: s.releaseHost(), Action: "deploy.result", OK: rec.State == depOK || rec.State == depDryRun, Detail: textclip.OneLine(detail, 400)})
+	s.auditBy(ledger.AuditEvent{By: "comebye", Todo: rec.Todo, Host: s.ReleaseHost(), Action: "deploy.result", OK: rec.State == DepOK || rec.State == DepDryRun, Detail: textclip.OneLine(detail, 400)})
 	s.alarmDeploy(*rec, st.Command) // a failure files the release's to-do, a success closes it (rollout_alarm.go)
 }

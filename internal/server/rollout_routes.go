@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/jhjaggars/comebye/internal/rollout"
 )
 
 // The rollout's routes. The user alone, with the page's CSRF token, naming
@@ -35,7 +37,7 @@ type rolloutStartBody struct {
 }
 
 func (s *Server) rolloutOff(w http.ResponseWriter) bool {
-	if s.ro.rollout == nil {
+	if s.ro.Rollout == nil {
 		relErr(w, http.StatusConflict, "rollout_disabled", "a rollout runs on the host that keeps the ledger, with -release-repo or -release-host set")
 		return true
 	}
@@ -45,11 +47,11 @@ func (s *Server) rolloutOff(w http.ResponseWriter) bool {
 // rolloutLive: a rollout is running, paused or stopped. Manual upgrades are
 // refused meanwhile, so a click and the loop never fight over a host.
 func (s *Server) rolloutLive() bool {
-	if s.ro.rollout == nil {
+	if s.ro.Rollout == nil {
 		return false
 	}
-	j, ok := s.ro.rollout.Get()
-	return ok && j.live()
+	j, ok := s.ro.Rollout.Get()
+	return ok && j.Live()
 }
 
 func (s *Server) handleRolloutStart(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +67,7 @@ func (s *Server) handleRolloutStart(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if it.Release.State != relTagged || it.Release.Dismissed {
+	if it.Release.State != rollout.RelTagged || it.Release.Dismissed {
 		relErr(w, http.StatusConflict, "not_released", "this release has not been tagged, or was dismissed")
 		return
 	}
@@ -83,7 +85,7 @@ func (s *Server) handleRolloutStart(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	if bd, err := s.ro.relBuild(ctx, asItem(it), 0); err != nil || bd.State != "success" {
+	if bd, err := s.ro.RelBuild(ctx, asItem(it), 0); err != nil || bd.State != "success" {
 		why := "the release build is " + bd.State
 		if err != nil {
 			why = err.Error()
@@ -91,29 +93,29 @@ func (s *Server) handleRolloutStart(w http.ResponseWriter, r *http.Request) {
 		relErr(w, http.StatusConflict, "build_not_green", why)
 		return
 	}
-	if cur, ok := s.ro.rollout.Get(); ok && cur.live() {
+	if cur, ok := s.ro.Rollout.Get(); ok && cur.Live() {
 		relErr(w, http.StatusConflict, "rollout_active", "a rollout of "+cur.Version+" is already in progress: finish or cancel it first")
 		return
 	}
-	hosts := s.ro.rollout.ops.Hosts(ctx, it.Release.Version)
+	hosts := s.ro.Rollout.Ops.Hosts(ctx, it.Release.Version)
 	if b.Hosts == nil {
 		b.Hosts = []string{}
 	}
-	dst, derr := s.ro.deployStatusFor(ctx)
-	if derr == nil && dst.Record != nil && dst.Record.State == depRunning {
+	dst, derr := s.ro.DeployStatusFor(ctx)
+	if derr == nil && dst.Record != nil && dst.Record.State == rollout.DepRunning {
 		relErr(w, http.StatusConflict, "deploy_running", "a deploy is running: wait for it to finish")
 		return
 	}
-	plan, err := rolloutPlan(hosts, b.Hosts, s.ro.canaryName(), b.Hub, hubDeploys(hosts, dst, derr, s.cfg.Release.Host != ""))
+	plan, err := rollout.RolloutPlan(hosts, b.Hosts, s.ro.CanaryName(), b.Hub, rollout.HubDeploys(hosts, dst, derr, s.cfg.Release.Host != ""))
 	if err != nil {
 		relErr(w, http.StatusConflict, "bad_plan", err.Error())
 		return
 	}
-	if !actionable(plan) {
+	if !rollout.Actionable(plan) {
 		why := "every host in the plan already runs " + it.Release.Version
 		var notes []string
 		for _, st := range plan {
-			if st.Phase == roSkipped {
+			if st.Phase == rollout.RoSkipped {
 				notes = append(notes, st.Host+": "+st.Detail)
 			}
 		}
@@ -123,20 +125,20 @@ func (s *Server) handleRolloutStart(w http.ResponseWriter, r *http.Request) {
 		relErr(w, http.StatusConflict, "bad_plan", why)
 		return
 	}
-	start := s.ro.rollout.Start
+	start := s.ro.Rollout.Start
 	if b.SkipSoak {
-		start = s.ro.rollout.StartSkipSoak
+		start = s.ro.Rollout.StartSkipSoak
 	}
 	job, err := start(it.ID, it.Release.Version, it.Release.Commit, s.by(r, ""), plan)
 	switch {
-	case errors.Is(err, errRolloutActive):
+	case errors.Is(err, rollout.ErrRolloutActive):
 		relErr(w, http.StatusConflict, "rollout_active", err.Error())
 		return
 	case err != nil:
 		relErr(w, http.StatusInternalServerError, "rollout_error", err.Error())
 		return
 	}
-	s.ro.closeOlderUnstarted(asItem(it))
+	s.ro.CloseOlderUnstarted(asItem(it))
 	writeJSONStatus(w, http.StatusAccepted, map[string]any{"rollout": job})
 }
 
@@ -157,7 +159,7 @@ func (s *Server) rolloutControl(op string, w http.ResponseWriter, r *http.Reques
 		http.Error(w, "invalid body", http.StatusBadRequest)
 		return
 	}
-	cur, ok := s.ro.rollout.Get()
+	cur, ok := s.ro.Rollout.Get()
 	if !ok {
 		relErr(w, http.StatusNotFound, "no_rollout", "there is no rollout")
 		return
@@ -167,27 +169,27 @@ func (s *Server) rolloutControl(op string, w http.ResponseWriter, r *http.Reques
 		return
 	}
 	by := s.by(r, "")
-	var job Rollout
+	var job rollout.Rollout
 	var err error
 	switch op {
 	case "pause":
-		job, err = s.ro.rollout.Pause(by)
+		job, err = s.ro.Rollout.Pause(by)
 	case "resume":
-		job, err = s.ro.rollout.Resume(by)
+		job, err = s.ro.Rollout.Resume(by)
 	case "cancel":
-		job, err = s.ro.rollout.Cancel(by)
+		job, err = s.ro.Rollout.Cancel(by)
 	case "skip-soak":
 		if cur.Auto {
 			relErr(w, http.StatusConflict, "soak_required", "an automatic rollout always soaks its canary: pause or cancel it instead")
 			return
 		}
-		job, err = s.ro.rollout.SkipSoak(by)
+		job, err = s.ro.Rollout.SkipSoak(by)
 	default:
 		http.NotFound(w, r)
 		return
 	}
 	switch {
-	case errors.Is(err, errRolloutState):
+	case errors.Is(err, rollout.ErrRolloutState):
 		relErr(w, http.StatusConflict, "bad_state", "the rollout is "+job.State+": that does not apply")
 		return
 	case err != nil:
@@ -199,29 +201,29 @@ func (s *Server) rolloutControl(op string, w http.ResponseWriter, r *http.Reques
 
 // rolloutView adds the rollout to a tagged release's view: the job when it
 // is this release's, and otherwise the plan the confirm would show.
-func (s *Server) rolloutView(out map[string]any, it Todo, hosts []relHost, dep *deployStatus, derr error) {
-	var st deployStatus
+func (s *Server) rolloutView(out map[string]any, it Todo, hosts []rollout.RelHost, dep *rollout.DeployStatus, derr error) {
+	var st rollout.DeployStatus
 	if dep != nil {
 		st = *dep
 	}
-	deployOn, label := hubDeploys(hosts, st, derr, s.cfg.Release.Host != ""), "Bump hub"
+	deployOn, label := rollout.HubDeploys(hosts, st, derr, s.cfg.Release.Host != ""), "Bump hub"
 	if dep != nil && dep.Label != "" {
 		label = dep.Label
 	}
-	if s.ro.rollout == nil || s.cfg.Release.Tool == nil {
+	if s.ro.Rollout == nil || s.cfg.Release.Tool == nil {
 		return
 	}
 	out["rollout_enabled"] = true
-	job, has := s.ro.rollout.Get()
+	job, has := s.ro.Rollout.Get()
 	if has && job.Todo == it.ID {
 		out["rollout_job"] = job
 		// A rollout in progress is the hub's work: it needs the user only when it stopped or waits for them.
 		switch job.State {
-		case roRunning:
+		case rollout.RoRunning:
 			out["needs_you"], out["needs_text"] = false, "Rolling out "+job.Version+": "+job.Note
-		case roPaused:
+		case rollout.RoPaused:
 			out["needs_you"], out["needs_text"] = true, "Rollout of "+job.Version+" is paused"
-		case roStopped:
+		case rollout.RoStopped:
 			why := ""
 			if job.Stop != nil {
 				why = " at " + job.Stop.Host + ": " + oneLine(job.Stop.Reason, 120)
@@ -229,11 +231,11 @@ func (s *Server) rolloutView(out map[string]any, it Todo, hosts []relHost, dep *
 			out["needs_you"], out["needs_text"] = true, "Rollout of "+job.Version+" stopped"+why
 		}
 	}
-	if has && job.live() {
+	if has && job.Live() {
 		return
 	}
-	out["rollout_soak_s"] = int(s.ro.rollout.soakDuration() / time.Second) // the soak a canary would get now
-	plan, err := rolloutPlan(hosts, nil, s.ro.canaryName(), true, deployOn)
+	out["rollout_soak_s"] = int(s.ro.Rollout.SoakDuration() / time.Second) // the soak a canary would get now
+	plan, err := rollout.RolloutPlan(hosts, nil, s.ro.CanaryName(), true, deployOn)
 	if err != nil {
 		out["rollout_plan_error"] = err.Error()
 		return
@@ -244,7 +246,7 @@ func (s *Server) rolloutView(out map[string]any, it Todo, hosts []relHost, dep *
 	if deployOn {
 		out["rollout_hub_label"] = label
 	}
-	if !actionable(plan) {
+	if !rollout.Actionable(plan) {
 		return
 	}
 	out["rollout_plan"] = plan
