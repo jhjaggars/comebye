@@ -85,6 +85,9 @@ type policy struct {
 	// why says how the handler keeps a tagged worker to its own host's work
 	// (for the routes a tagged worker reaches).
 	why string
+	// fields are the body fields that name work beyond the caller's host,
+	// each checked by nameRefusal (bodyfields.go).
+	fields []bodyField
 }
 
 // policyOf is the route's entry; a route with none is the user's alone.
@@ -252,7 +255,7 @@ var policies = map[string]policy{
 	"GET /api/queue":                                                   {agent: reachAny, tagged: reachOwnHost, why: "taggedQueue: prompts to or from its own host"},
 	"DELETE /api/queue/{id}":                                           {agent: reachAny, tagged: reachOwnHost, why: "what its own host queued"},
 	"POST /api/queue/{id}/release":                                     {gate: gateUser},
-	"POST /api/todos":                                                  {agent: reachAny, tagged: reachOwnHost, why: "no plan; Pages it sees; waits on itself or a coordinator"},
+	"POST /api/todos":                                                  {agent: reachAny, tagged: reachOwnHost, why: "no plan; Pages it sees; waits on itself or a coordinator", fields: []bodyField{fieldPlan, fieldPage, fieldWaiting}},
 	"POST /api/approvals":                                              {agent: reachAny, tagged: reachOwnHost, why: "its own host only"},
 	"GET /api/passkeys":                                                {agent: reachAny, tagged: reachAny, why: "names, no secrets"},
 	"POST /api/approvals/{id}/withdraw":                                {agent: reachAny, tagged: reachOwnHost, why: "what it asked for"},
@@ -323,7 +326,7 @@ var policies = map[string]policy{
 	"GET /api/provision/wake":                                          {},
 	"GET /api/provision/hosts":                                         {},
 	"POST /api/provision/hosts/{name}/destroy":                         {},
-	"POST /api/pages":                                                  {agent: reachAny, tagged: reachOwnHost, why: "its own Pages; no plan; its own host's handoffs"},
+	"POST /api/pages":                                                  {agent: reachAny, tagged: reachOwnHost, why: "its own Pages; no plan; its own host's handoffs", fields: []bodyField{fieldPlan, fieldHandoff}},
 	"GET /api/pages":                                                   {agent: reachAny, tagged: reachOwnHost, why: "pageWho.sees: its own host's"},
 	"GET /api/pages/{id}":                                              {agent: reachAny, tagged: reachOwnHost, chat: reachOwnPage, why: "pageWho.sees: its own host's"},
 	"GET /api/pages/{id}/preview":                                      {agent: reachAny, tagged: reachOwnHost, why: "pageWho.sees: its own host's"},

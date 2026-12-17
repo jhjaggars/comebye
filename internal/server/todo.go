@@ -187,9 +187,7 @@ func (s *Server) handleTodoAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	var page *todo.TodoPage
 	if b.Page != nil {
-		if p, ok := s.pageOf(b.Page.ID); ok && !s.pageCaller(r).sees(p) {
-			// As if there were none: the answer would echo its title.
-			bad("bad_page", "no such Page "+b.Page.ID)
+		if !s.mayName(w, r, fieldPage, b.Page.ID, "") {
 			return
 		}
 		if page, err = s.pageFor(b.Page.ID, b.Page.Version); err != nil {
@@ -216,8 +214,7 @@ func (s *Server) handleTodoAdd(w http.ResponseWriter, r *http.Request) {
 			bad("bad_set", err.Error())
 			return
 		}
-		if set.Plan != "" && callerOf(r).tagged {
-			workerForbidden(w, "a tagged worker cannot attach a set to a plan; ask the coordinator")
+		if !s.mayName(w, r, fieldPlan, set.Plan, "attach a set to a plan") {
 			return
 		}
 		if set.Plan != "" && s.ledger != nil {
@@ -250,8 +247,7 @@ func (s *Server) handleTodoAdd(w http.ResponseWriter, r *http.Request) {
 		// Whom an item waits on is who the hub later tells "the user answered".
 		// An agent may name itself or a coordinator; only the user or a
 		// coordinator may name anyone else.
-		if !s.selfOrCoord(c, waiting) && !s.waitingIsCoordinator(waiting) {
-			writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "waiting_forbidden", "message": "an agent can have a to-do wait on itself or on the coordinator only"})
+		if !s.mayName(w, r, fieldWaiting, waiting, "") {
 			return
 		}
 		if !s.scopeWriteWaiting(w, r, waiting) {
@@ -294,7 +290,7 @@ func (s *Server) handleTodoAdd(w http.ResponseWriter, r *http.Request) {
 		}
 		explicit := strings.TrimSpace(b.Waiting) != "" || b.NoWait
 		out, _, err = s.todos.AddReplacing(it, b.Replaces, func(old todo.Todo, it *todo.Todo) error {
-			return s.replaceSet(c, old, it, explicit, b.Page != nil)
+			return s.replaceSet(r, old, it, explicit, b.Page != nil)
 		})
 		if err != nil {
 			todoSetErr(w, err)

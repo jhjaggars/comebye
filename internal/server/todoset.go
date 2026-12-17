@@ -38,7 +38,8 @@ import (
 // decision's id and option labels are unchanged, marked as carried; the
 // waiting agent and the page unless the request gave them (explicitWait,
 // hasPage); and the plan, which the new set may not change.
-func (s *Server) replaceSet(c caller, old todo.Todo, it *todo.Todo, explicitWait, hasPage bool) error {
+func (s *Server) replaceSet(r *http.Request, old todo.Todo, it *todo.Todo, explicitWait, hasPage bool) error {
+	c := callerOf(r)
 	switch {
 	case old.Set == nil:
 		return todo.ReqErr(http.StatusConflict, "not_a_set", "the item to replace is not a decision set")
@@ -55,8 +56,8 @@ func (s *Server) replaceSet(c caller, old todo.Todo, it *todo.Todo, explicitWait
 	case old.Set.Plan != "" && ts.Plan != old.Set.Plan:
 		return todo.ReqErr(http.StatusConflict, "plan_mismatch", "the new set names another plan than the set it replaces ("+old.Set.Plan+")")
 	}
-	if ts.Plan != "" && c.tagged {
-		return todo.ReqErr(http.StatusForbidden, "worker_forbidden", "a tagged worker cannot replace a set on a plan; ask the coordinator")
+	if ref := s.nameRefusal(r, fieldPlan, ts.Plan, "replace a set on a plan"); ref != nil {
+		return todo.ReqErr(ref.Status, ref.Code, ref.Message)
 	}
 	ts.Replaces = old.ID
 	od := old.Set.Draft

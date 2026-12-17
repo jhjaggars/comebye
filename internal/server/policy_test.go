@@ -1,6 +1,10 @@
 package server
 
-import "testing"
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+)
 
 // Every registered route has an entry in the policy table, and every entry
 // is a registered route: a route added without saying who may reach it fails
@@ -47,5 +51,31 @@ func TestPolicyEntriesAreWellFormed(t *testing.T) {
 		if (p.tagged != reachNone && p.tagged != reachRefused) != (p.why != "") {
 			t.Errorf("%s: a route a tagged worker reaches says why it stays on its own host (why), and only such a route", pat)
 		}
+	}
+}
+
+// Every body field a route's entry lists is one nameRefusal checks.
+func TestPolicyFieldsAreKnown(t *testing.T) {
+	for pat, p := range policies {
+		for _, f := range p.fields {
+			if f.String() == "" {
+				t.Errorf("%s lists an unknown body field %d", pat, f)
+			}
+		}
+	}
+}
+
+// A handler that asks about a body field its route's entry does not list is
+// refused: the table must say what a route's body may reach.
+func TestAnUnlistedBodyFieldIsRefused(t *testing.T) {
+	s := &Server{}
+	r := httptest.NewRequest("POST", "/api/queue", nil)
+	r.Pattern = "POST /api/queue"
+	if ref := s.nameRefusal(r, fieldPlan, "p1", "queue on a plan"); ref == nil || ref.Status != http.StatusInternalServerError || ref.Code != "unlisted_field" {
+		t.Errorf("an unlisted field: %+v", ref)
+	}
+	r.Pattern = "POST /api/pages"
+	if ref := s.nameRefusal(r, fieldPlan, "p1", "file a Page on a plan"); ref != nil {
+		t.Errorf("the user names a listed field: %+v", ref)
 	}
 }

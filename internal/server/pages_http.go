@@ -210,22 +210,10 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := callerOf(r)
-	if plan := strings.TrimSpace(b.Plan); plan != "" && c.tagged {
-		workerForbidden(w, "a tagged worker cannot file a Page on a plan; ask the coordinator")
+	plan := strings.TrimSpace(b.Plan)
+	if !s.mayName(w, r, fieldPlan, plan, "file a Page on a plan") || !s.mayName(w, r, fieldHandoff, in.Handoff, "files a Page") {
 		return
 	}
-	if in.Handoff != "" && c.tagged {
-		var e ledger.Entry
-		ok := s.ledger != nil
-		if ok {
-			e, ok = s.ledger.Get(in.Handoff)
-		}
-		if !ok || !c.mayTouch(e.Host) {
-			workerForbidden(w, "a tagged worker files a Page only on its own host's handoffs")
-			return
-		}
-	}
-	plan := strings.TrimSpace(b.Plan)
 	if plan != "" {
 		if !todo.TodoHandoffRE.MatchString(plan) || s.ledger == nil {
 			bad("bad_plan", "not a plan id")
