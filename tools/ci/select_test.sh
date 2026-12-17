@@ -38,6 +38,11 @@ expect "the pages skill" "$o" merge_go true
 # web/app_test.go checks the vendored files' list in web/vendor/README.md.
 o="$(sel web/vendor/README.md)"
 case " $(key "$o" go) " in *" ./web "*) ok "the vendor list: go names ./web" ;; *) bad "the vendor list: go is '$(key "$o" go)'" ;; esac
+# Docs with generated blocks, the generator, and main.go (its flags): tools/docgen's check.
+for f in docs/api.md docs/setup.md docs/lifecycle.md docs/gen.go tools/docgen/docgen.go main.go; do
+  o="$(sel "$f")"
+  case " $(key "$o" go) " in *" ./tools/docgen "*) ok "$f: go names ./tools/docgen" ;; *) bad "$f: go is '$(key "$o" go)'" ;; esac
+done
 # A markdown file no test reads: nothing at all.
 o="$(sel deploy/notes.md)"
 expect "an unread doc" "$o" docs false

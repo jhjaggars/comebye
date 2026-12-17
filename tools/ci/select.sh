@@ -45,7 +45,10 @@ while IFS= read -r f; do
     # Files that Go tests of OTHER packages read straight from disk (os.ReadFile("../../...")): they are not
     # imports, so the importer walk below cannot see them. tools/ci/reads_test.go finds every such read and fails
     # when the rule for the file does not run the reading package (or, for internal/cli, the docs job).
-    docs/lifecycle.md) lint=true; merge_go=true; add_pkg ./internal/cli; add_pkg ./internal/server; add_pkg ./internal/ledger ;;
+    docs/lifecycle.md) lint=true; merge_go=true; add_pkg ./internal/cli; add_pkg ./internal/server; add_pkg ./internal/ledger; add_pkg ./tools/docgen ;;
+    # The docs with generated blocks (tools/docgen's test checks them), and the generator itself.
+    docs/api.md|docs/setup.md) docs=true; lint=true; merge_go=true; add_pkg ./tools/docgen ;;
+    docs/gen.go|tools/docgen/*) lint=true; merge_go=true; add_pkg ./tools/docgen ;;
     internal/playbook/*) lint=true; merge_go=true; add_pkg ./internal/playbook; add_pkg ./internal/server ;;
     internal/dialog/*) lint=true; merge_go=true; add_pkg ./internal/dialog; add_pkg ./internal/state; add_pkg ./internal/server ;;
     web/test/unlockinterop.mjs) lint=true; merge_browser=true; merge_go=true; add_script markdown; add_pkg ./internal/gpgunlock ;;
@@ -98,7 +101,8 @@ while IFS= read -r f; do
     # What the binary embeds, and how: everything the generic rule runs, plus the shell cache.
     web/embed.go) lint=true; smoke=true; visual=true; add_script shell; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit ;;
     web/*) lint=true; smoke=true; visual=true; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit ;;
-    main.go|announce.go|main_test.go) lint=true; smoke=true; merge_browser=true; merge_go=true; add_pkg . ;;
+    # tools/docgen reads main.go's flags for docs/setup.md's flag table.
+    main.go|announce.go|main_test.go) lint=true; smoke=true; merge_browser=true; merge_go=true; add_pkg .; add_pkg ./tools/docgen ;;
     # Push approvals (#3 slice 5b/5c): the card's script too.
     # OpenClaw sessions as agents: the package, the hub's routes for them, the fake gateway, and their browser check.
     internal/openclaw/*|internal/openclaw/openclawtest/*|internal/server/openclaw.go|internal/server/openclaw_test.go|tools/devserver/openclaw.go)
