@@ -397,6 +397,15 @@ func (s *Server) handleTodoAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cur, found := s.todos.Get(r.PathValue("id"))
+	kind := todo.Plain
+	ans := todo.Answer{By: s.by(r, ""), Agent: callerOf(r).agent(), Origin: func() string { return s.agentOrigin(r) }}
+	if found {
+		kind = todo.KindOf(cur)
+		if ref := kind.MayAnswer(cur, ans); ref != nil {
+			refused(w, ref)
+			return
+		}
+	}
 	if found && cur.Approval != nil {
 		writeJSONStatus(w, http.StatusConflict, map[string]string{"code": "approval_item", "message": "an approval is given with the passkey in the app, not answered with text"})
 		return
@@ -424,10 +433,20 @@ func (s *Server) handleTodoAnswer(w http.ResponseWriter, r *http.Request) {
 	if s.answerLabelsTodo(w, r, text) { // the labels proposal (labelpropose.go)
 		return
 	}
+	if via == "app" && found {
+		ans.Text = text
+		if out, handled, ref := kind.Answer(todoHub{s}, cur, ans); ref != nil {
+			refused(w, ref)
+			return
+		} else if handled {
+			writeJSON(w, map[string]any{"todo": s.todoGone(out)})
+			return
+		}
+	}
 	if via == "app" && s.answerBlockedTodo(w, r, text) {
 		return
 	}
-	it, err := s.todos.Answer(r.PathValue("id"), todo.TodoAnswer{Text: text, Choice: choice, By: s.by(r, ""), Via: via})
+	it, err := s.todos.Answer(r.PathValue("id"), todo.TodoAnswer{Text: text, Choice: choice, By: ans.By, Via: via})
 	if err != nil {
 		todoErr(w, err)
 		return
@@ -453,6 +472,27 @@ func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request, state string)
 	if s.todoOff(w, r) || !s.mayManage(w, r) {
 		return
 	}
+	var b struct {
+		Reason string `json:"reason"`
+		// SkipOffline: done for a release whose only hosts behind are
+		// offline peers (a laptop away for a while). They are named on the
+		// item, and a rollout's catch-up still upgrades them when they are back.
+		SkipOffline bool `json:"skip_offline"`
+	}
+	if r.ContentLength != 0 {
+		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&b)
+	}
+	id := r.PathValue("id")
+	c := todo.Close{Ctx: r.Context(), State: state, By: s.by(r, ""), Agent: s.giverOf(r).Agent, SkipOffline: b.SkipOffline}
+	kind := todo.Plain
+	if cur, ok := s.todos.Get(id); ok {
+		kind = todo.KindOf(cur)
+		var ref *todo.Refusal
+		if c, ref = kind.MayClose(todoHub{s}, cur, c); ref != nil {
+			refused(w, ref)
+			return
+		}
+	}
 	// An approval item is the user's to approve or turn down: closing it
 	// ("Not now") denies the host's request, so an agent may not, and the
 	// request stays pending (attribution.go).
@@ -464,16 +504,6 @@ func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request, state string)
 	if it, ok := s.todos.Get(r.PathValue("id")); ok && it.Release != nil && it.Release.State == rollout.RelTagging && s.ro.TagInFlight(it.ID) {
 		writeJSONStatus(w, http.StatusConflict, map[string]string{"code": "release_busy", "message": "the tag is being pushed: wait for it to finish"})
 		return
-	}
-	var b struct {
-		Reason string `json:"reason"`
-		// SkipOffline: done for a release whose only hosts behind are
-		// offline peers (a laptop away for a while). They are named on the
-		// item, and a rollout's catch-up still upgrades them when they are back.
-		SkipOffline bool `json:"skip_offline"`
-	}
-	if r.ContentLength != 0 {
-		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&b)
 	}
 	skipped := ""
 	if state == todo.TodoDone {
@@ -504,11 +534,12 @@ func (s *Server) closeTodo(w http.ResponseWriter, r *http.Request, state string)
 	if state == todo.TodoDropped {
 		reason = oneLine(b.Reason, 200)
 	}
-	it, err := s.todos.Close(r.PathValue("id"), state, s.by(r, ""), reason)
+	it, err := s.todos.Close(id, state, c.By, reason)
 	if err != nil {
 		todoErr(w, err)
 		return
 	}
+	it = kind.Closed(todoHub{s}, it, c)
 	if skipped != "" {
 		if got := s.ro.NoteSkippedOffline(asItem(it), skipped, s.by(r, "")); got.ID != "" {
 			if t, ok := s.todos.Get(got.ID); ok {

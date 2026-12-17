@@ -1,0 +1,29 @@
+package todo
+
+import "testing"
+
+// kindItems are items of each kind, as the hub files them.
+var kindItems = map[string]Todo{
+	"plain": {Question: "q", Kind: "decision"},
+}
+
+// TestKindOf: each item is the kind its fields say, and the table names
+// every kind once, with who may close it and what closing does.
+func TestKindOf(t *testing.T) {
+	seen := map[string]bool{}
+	for _, k := range Kinds {
+		r := k.Rule()
+		if seen[r.Kind] || r.Kind == "" || r.MayClose == "" || r.Closing == "" {
+			t.Errorf("table row %+v", r)
+		}
+		seen[r.Kind] = true
+		if _, ok := kindItems[r.Kind]; !ok {
+			t.Errorf("no item of kind %s", r.Kind)
+		}
+	}
+	for want, it := range kindItems {
+		if got := KindOf(it).Rule().Kind; got != want {
+			t.Errorf("KindOf(%s item) = %s", want, got)
+		}
+	}
+}

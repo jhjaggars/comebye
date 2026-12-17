@@ -1,0 +1,86 @@
+package server
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/jhjaggars/comebye/internal/todo"
+)
+
+// kindRow is one row of the table of kinds, as the server keeps it: an
+// item of the kind, what a coordinator's drop of it answers, and what
+// closing it did.
+type kindRow struct {
+	kind string
+	// file makes an item of the kind.
+	file func(t *testing.T, s *Server) todo.Todo
+	// coordinator is the status of a coordinator's drop; when it is
+	// refused, the user drops the item.
+	coordinator int
+	// closed checks what closing did (nil: nothing to see).
+	closed func(t *testing.T, s *Server, it todo.Todo)
+}
+
+// kindRows is the table, one row per kind in todo.Kinds.
+var kindRows = []kindRow{
+	{kind: "plain", coordinator: 200,
+		file: func(t *testing.T, s *Server) todo.Todo {
+			return addItem(t, s, todo.Todo{Question: "q", Kind: "decision"})
+		}},
+}
+
+// addItem files it straight into the store.
+func addItem(t *testing.T, s *Server, it todo.Todo) todo.Todo {
+	t.Helper()
+	out, _, err := s.todos.Add(it)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// TestTodoKindsTable: for each kind, who may close an item of it (a
+// coordinator, or the user only) and what closing it does.
+func TestTodoKindsTable(t *testing.T) {
+	var names []string
+	for _, k := range todo.Kinds {
+		names = append(names, k.Rule().Kind)
+	}
+	for _, row := range kindRows {
+		if !slices.Contains(names, row.kind) {
+			t.Errorf("row %q is not a kind of todo.Kinds %v", row.kind, names)
+		}
+		names = slices.DeleteFunc(names, func(n string) bool { return n == row.kind })
+	}
+	if len(names) > 0 {
+		t.Errorf("kinds with no row: %v", names)
+	}
+	for _, row := range kindRows {
+		t.Run(row.kind, func(t *testing.T) {
+			s, _, _ := todoServer(t)
+			it := row.file(t, s)
+			if k := todo.KindOf(it).Rule().Kind; k != row.kind {
+				t.Fatalf("KindOf = %s", k)
+			}
+			w := do(s, "POST", "/api/todos/"+it.ID+"/drop", agentHdr("w1:p1"), `{}`)
+			if w.Code != row.coordinator {
+				t.Fatalf("coordinator's drop = %d %s", w.Code, w.Body)
+			}
+			if w.Code != 200 {
+				if got, _ := s.todos.Get(it.ID); got.State != todo.TodoOpen {
+					t.Fatalf("refused drop left %s", got.State)
+				}
+				if w = do(s, "POST", "/api/todos/"+it.ID+"/drop", userHdr, `{}`); w.Code != 200 {
+					t.Fatalf("user's drop = %d %s", w.Code, w.Body)
+				}
+			}
+			got, _ := s.todos.Get(it.ID)
+			if got.State != todo.TodoDropped {
+				t.Fatalf("state = %s", got.State)
+			}
+			if row.closed != nil {
+				row.closed(t, s, got)
+			}
+		})
+	}
+}
