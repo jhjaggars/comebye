@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/driver"
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/pages"
@@ -641,7 +642,7 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	// Names must be unique among live agents: check herdr itself rather
 	// than the cache, which may lag a launch made a moment ago.
-	live, err := s.client.ListAgents(ctx)
+	live, err := s.drivers.Fallback().List(ctx)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -839,7 +840,7 @@ func (s *Server) startAgent(ctx context.Context, name, kind, pane string, args .
 	args = s.withStatusLine(kind, args)
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		a, err := s.client.StartAgent(ctx, name, kind, pane, launchStartTimeout.Milliseconds(), args...)
+		a, err := s.drivers.Fallback().Start(ctx, driver.StartRequest{Name: name, Kind: kind, Pane: pane, TimeoutMs: launchStartTimeout.Milliseconds(), Args: args})
 		if err == nil {
 			if ps := s.parkStore(); ps != nil {
 				ps.NoteLaunch(name, kind, args, time.Now()) // so a park can resume it the same way
@@ -887,7 +888,7 @@ func (s *Server) waitForNamedAgent(ctx context.Context, name string) error {
 	waitCtx, cancel := context.WithTimeout(ctx, s.agentReadyWait)
 	defer cancel()
 	for {
-		a, err := s.client.GetAgent(waitCtx, name)
+		a, err := s.drivers.Fallback().Get(waitCtx, name)
 		switch {
 		case err == nil && a.InteractiveReady:
 			return nil

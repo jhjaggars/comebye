@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/driver"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
@@ -86,8 +87,9 @@ func (s *Server) deliverPrompt(ctx context.Context, name, text string) error {
 		// prompt on a fresh agent): look at the pane right before sending.
 		// (And never over the user's half-typed message: wait for the box.)
 		var target herdr.AgentInfo
+		drv := s.driverOf(name)
 		for {
-			info, gerr := s.client.GetAgent(ctx, name)
+			info, gerr := drv.Get(ctx, name)
 			if gerr != nil {
 				break
 			}
@@ -113,7 +115,7 @@ func (s *Server) deliverPrompt(ctx context.Context, name, text string) error {
 		if target.PaneID != "" {
 			s.recordTyped(ctx, target, text) // the hub's, not the user's (typed.go)
 		}
-		a, err := s.client.Prompt(ctx, name, text, herdr.PromptOptions{
+		a, err := drv.Prompt(ctx, name, text, driver.PromptOptions{
 			// The wait makes the answer say whether the agent took the
 			// prompt: herdr's activity gate returns agent_prompt_stalled
 			// when no working/blocked activity follows the submission.
@@ -207,7 +209,7 @@ func dialogRefusal(err error) bool {
 // cannot be resolved, or a transcript that cannot be read (not written
 // yet), simply counts as not arrived.
 func (s *Server) briefArrived(ctx context.Context, name, marker string) (bool, error) {
-	a, err := s.client.GetAgent(ctx, name)
+	a, err := s.driverOf(name).Get(ctx, name)
 	if err != nil {
 		return false, err
 	}

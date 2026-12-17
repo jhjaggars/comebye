@@ -58,11 +58,12 @@ type Manager struct {
 	sources []Source
 }
 
-// Source is a set of agents herdr does not know, such as an OpenClaw
-// gateway's sessions. Every refresh appends its Agents after herdr's; a
-// source calls Refresh when they change.
+// Source is a set of agents herdr does not know: another driver's, such as
+// an OpenClaw gateway's sessions (internal/driver). Every refresh appends
+// what its List returns after herdr's; a source calls Refresh when they
+// change.
 type Source interface {
-	Agents() []herdr.AgentInfo
+	List(ctx context.Context) ([]herdr.AgentInfo, error)
 }
 
 // AddSource adds a source of agents. Call before Run.
@@ -297,7 +298,12 @@ func (m *Manager) refresh(ctx context.Context) error {
 	// Agents from other sources are not panes: no screen to read, so they
 	// skip the dialog checks above and carry their own status.
 	for _, src := range sources {
-		agents = append(agents, src.Agents()...)
+		more, err := src.List(ctx)
+		if err != nil {
+			log.Printf("agents from another driver: %v", err)
+			continue
+		}
+		agents = append(agents, more...)
 	}
 
 	m.mu.Lock()

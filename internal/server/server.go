@@ -28,11 +28,11 @@ import (
 	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/todo"
 
+	"github.com/jhjaggars/comebye/internal/driver"
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/gpgunlock"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
-	"github.com/jhjaggars/comebye/internal/openclaw"
 	"github.com/jhjaggars/comebye/internal/outbox"
 	"github.com/jhjaggars/comebye/internal/park"
 	"github.com/jhjaggars/comebye/internal/passkey"
@@ -65,9 +65,10 @@ type Config struct {
 	// GooseDir is where goose sessions are mirrored as files (default under
 	// the state directory); see internal/goose.
 	GooseDir string
-	// OpenClaw lists the OpenClaw gateways whose sessions this host shows
-	// as agents (internal/openclaw); their mirrors are under each one's Mirror.
-	OpenClaw []*openclaw.Gateway
+	// Drivers are the drivers of this host's agents besides herdr's (an
+	// OpenClaw gateway's sessions; internal/driver). The first that owns an
+	// agent drives it; herdr drives the rest.
+	Drivers []driver.Driver
 
 	// Version is the binary's release version (comebye -version); every
 	// API response carries it in X-Comebye-Version, so `comebye upgrade`
@@ -273,7 +274,13 @@ type Server struct {
 	recall *archive.Reader
 	// viewerKey signs the viewer value of /api/version (viewer.go).
 	viewerKey []byte
-	client    *herdr.Client
+	// client is herdr's, for the screen-bound work that still calls it
+	// directly (restart, park, reset, model switch, goose: herdrcalls_test.go
+	// lists those calls); everything else goes through drivers.
+	client *herdr.Client
+	// drivers drive the agents: list, start, prompt, answer, interrupt,
+	// read and stop (internal/driver).
+	drivers *driver.Set
 	// goose is the watch over goose panes (goose.go).
 	goose   gooseWatch
 	manager *state.Manager
@@ -487,7 +494,7 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 	if cfg.PingInterval <= 0 {
 		cfg.PingInterval = 15 * time.Second
 	}
-	s := &Server{cfg: cfg, recall: archive.NewReader(cfg.RecallIndex), client: client, manager: manager, fleet: f, mux: http.NewServeMux(),
+	s := &Server{cfg: cfg, recall: archive.NewReader(cfg.RecallIndex), client: client, drivers: driver.NewSet(driver.NewHerdr(client), cfg.Drivers...), manager: manager, fleet: f, mux: http.NewServeMux(),
 		agentReadyPoll: 200 * time.Millisecond, agentReadyWait: launchStartTimeout, switchGap: 700 * time.Millisecond, resetPoll: 500 * time.Millisecond, resetWait: 30 * time.Second,
 		restartPoll: 250 * time.Millisecond, restartWait: restartExitWait,
 		briefWait: 20 * time.Second, briefTries: 3, briefBackoff: 3 * time.Second, askPoll: askPoll, askWait: askWait, cleanupWait: cleanupWait,
@@ -1077,13 +1084,9 @@ func (s *Server) handleOutput(w http.ResponseWriter, r *http.Request) {
 			lines = n
 		}
 	}
-	if a := s.resolveAgent(target); a != nil && a.Agent == openclaw.Kind {
-		s.openclawOutput(r.Context(), w, *a)
-		return
-	}
-	// Resolve the target (agent name or pane id) to a pane id via the cache.
-	paneID := s.resolvePane(target)
-	if paneID == "" {
+	// Resolve the target (agent name or pane id) via the cache.
+	a := s.resolveAgent(target)
+	if a == nil {
 		http.Error(w, "unknown agent", http.StatusNotFound)
 		return
 	}
@@ -1092,7 +1095,7 @@ func (s *Server) handleOutput(w http.ResponseWriter, r *http.Request) {
 	if source == "visible" {
 		lines = 0 // the whole screen; a line count only applies to scrollback reads
 	}
-	read, err := s.client.ReadPane(ctx, paneID, source, lines)
+	read, err := s.driverFor(a).Read(ctx, *a, driver.ReadRequest{Source: source, Lines: lines})
 	if err != nil {
 		writeError(w, err)
 		return
@@ -1111,7 +1114,7 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request) {
 	}
 	s.syncOpencode(r.Context(), *agent, false)
 	s.syncGoose(r.Context(), *agent, false)
-	s.syncOpenclaw(r.Context(), *agent)
+	s.driverFor(agent).Sync(r.Context(), *agent)
 	path, err := transcript.SessionPath(*agent, s.manager.Agents())
 	if err != nil {
 		writeJSONStatus(w, http.StatusNotFound, map[string]string{"code": "no_session", "message": err.Error()})
@@ -1263,7 +1266,7 @@ func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "text is required", http.StatusBadRequest)
 		return
 	}
-	opts := herdr.PromptOptions{}
+	opts := driver.PromptOptions{}
 	if body.Wait {
 		opts.Wait = true
 		opts.Until = []herdr.AgentStatus{herdr.StatusIdle, herdr.StatusBlocked, herdr.StatusDone}
@@ -1285,21 +1288,12 @@ func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// forwarded from another host arrives at this handler), and for any
 	// target herdr knows, cached or not.
 	a := s.resolveAgent(target)
-	if a != nil {
-		if g := s.openclawGateway(*a); g != nil {
-			// An OpenClaw session: no screen to guard, no pane to type into.
-			if callerOf(r).agent() {
-				s.typed.record(originAgent, oneLine(s.by(r, ""), 100), a.ID, body.Text)
-			}
-			s.openclawPrompt(ctx, w, g, *a, body)
-			return
-		}
-	}
 	if a == nil {
-		if got, err := s.client.GetAgent(ctx, target); err == nil {
+		if got, err := s.drivers.Fallback().Get(ctx, target); err == nil {
 			a = &got
 		}
 	}
+	drv := s.driverFor(a)
 	if a != nil {
 		if err := s.guardPromptForce(ctx, *a, body.Force); err != nil {
 			writeError(w, err)
@@ -1312,7 +1306,7 @@ func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// Typed into an idle pane, the prompt is work no agent has picked up
 	// yet: keep the host from stopping as idle meanwhile (R2).
 	s.holdIdle("prompt", inFlightHold, "a prompt for "+oneLine(target, 80))
-	agent, err := s.client.Prompt(ctx, target, body.Text, opts)
+	agent, err := drv.Prompt(ctx, target, body.Text, opts)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -1345,13 +1339,7 @@ func (s *Server) handleKeys(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	if a := s.resolveAgent(target); a != nil {
-		if g := s.openclawGateway(*a); g != nil {
-			s.openclawKeys(ctx, w, g, *a, body.Keys)
-			return
-		}
-	}
-	if err := s.client.SendKeys(ctx, target, body.Keys); err != nil {
+	if err := s.driverFor(s.resolveAgent(target)).Keys(ctx, target, body.Keys); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -1466,6 +1454,20 @@ func (s *Server) resolvePane(target string) string {
 	return ""
 }
 
+// driverFor is the driver of a (nil: an agent not known yet, herdr's).
+func (s *Server) driverFor(a *herdr.AgentInfo) driver.Driver {
+	return s.drivers.For(a)
+}
+
+// driverOf is the driver of the agent target names (a name or pane id),
+// by the cached list; herdr's when it is not listed (yet).
+func (s *Server) driverOf(target string) driver.Driver {
+	if s.manager == nil {
+		return s.drivers.Fallback()
+	}
+	return s.drivers.For(s.resolveAgent(target))
+}
+
 // resolveAgent returns the cached AgentInfo for a target, if live.
 func (s *Server) resolveAgent(target string) *herdr.AgentInfo {
 	for _, a := range s.manager.Agents() {
@@ -1489,6 +1491,11 @@ func writeJSONStatus(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, err error) {
+	var de *driver.Error
+	if errors.As(err, &de) {
+		writeJSONStatus(w, de.Status, map[string]string{"code": de.Code, "message": de.Message})
+		return
+	}
 	var he *herdr.Error
 	if errors.As(err, &he) {
 		status := http.StatusBadGateway

@@ -227,7 +227,7 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 	wtPath := s.worktreeDir(repo, branch)
 	label := filepath.Base(repo) + "/" + branchDirName(branch)
 
-	live, err := s.client.ListAgents(ctx)
+	live, err := s.drivers.Fallback().List(ctx)
 	if err != nil {
 		return nil, herdrFailure("list agents", err)
 	}
@@ -415,7 +415,7 @@ func (s *Server) freePane(ctx context.Context, opened herdr.OpenedWorktree, reus
 	if err != nil {
 		return "", herdrFailure("list the workspace's panes", err)
 	}
-	live, err := s.client.ListAgents(ctx)
+	live, err := s.drivers.Fallback().List(ctx)
 	if err != nil {
 		return "", herdrFailure("list agents", err)
 	}
@@ -747,7 +747,7 @@ func (s *Server) removeSession(ctx context.Context, b removeBody) (*removeResult
 	if b.Agent == "" && b.WorkspaceID == "" && b.Worktree == "" {
 		return nil, &launchError{status: http.StatusBadRequest, code: "bad_request", message: "nothing to remove"}
 	}
-	live, err := s.client.ListAgents(ctx)
+	live, err := s.drivers.Fallback().List(ctx)
 	if err != nil {
 		return nil, herdrFailure("list agents", err)
 	}
@@ -843,7 +843,7 @@ func (s *Server) removeSession(ctx context.Context, b removeBody) (*removeResult
 		}
 		res.Closed, res.PaneID = "workspace", agent.PaneID
 	case agent != nil:
-		if err := s.client.ClosePane(ctx, agent.PaneID); err != nil {
+		if err := s.driverFor(agent).Stop(ctx, *agent); err != nil {
 			return nil, herdrFailure("close the pane", err)
 		}
 		res.Closed, res.PaneID = "pane", agent.PaneID

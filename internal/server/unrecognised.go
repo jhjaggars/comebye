@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/dialog"
+	"github.com/jhjaggars/comebye/internal/driver"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/state"
 	"github.com/jhjaggars/comebye/internal/transcript"
@@ -62,7 +63,8 @@ func (u *unrecCapture) savedScreen(key string) string {
 	return u.screen[key]
 }
 
-// recordingIO remembers what the last pane read returned.
+// recordingIO remembers what the last pane read returned (as a paneIO
+// wrapper, or told by a driver's DialogRequest.OnRead).
 type recordingIO struct {
 	paneIO
 	read bool
@@ -90,15 +92,17 @@ func (r *recordingIO) ReadPaneStyled(ctx context.Context, paneID, source string,
 
 // currentDialogCaptured is currentDialog plus the capture above.
 func (s *Server) currentDialogCaptured(ctx context.Context, agent herdr.AgentInfo, ask *transcript.Ask) (*dialog.Dialog, error) {
-	if g := s.openclawGateway(agent); g != nil {
-		d, _, err := openclawDialog(ctx, g, agent)
-		return d, err
-	}
+	drv := s.driverFor(&agent)
 	if s.unrec == nil {
-		return currentDialog(ctx, s.client, agent, ask)
+		return drv.Dialog(ctx, agent, driver.DialogRequest{Ask: ask})
 	}
-	rec := &recordingIO{paneIO: s.client}
-	d, err := currentDialog(ctx, rec, agent, ask)
+	rec := &recordingIO{}
+	d, err := drv.Dialog(ctx, agent, driver.DialogRequest{Ask: ask, OnRead: func(text string, err error) {
+		rec.read, rec.text, rec.err = true, text, err
+	}})
+	if !rec.read && !drv.HasScreen() {
+		return d, err // no screen, nothing to capture
+	}
 	s.unrec.observe(agent, rec, d)
 	return d, err
 }

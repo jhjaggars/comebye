@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/dialog"
+	"github.com/jhjaggars/comebye/internal/driver"
 	"github.com/jhjaggars/comebye/internal/herdr"
 )
 
@@ -155,7 +156,11 @@ func (s *Server) inputGuard(ctx context.Context, agent herdr.AgentInfo) error {
 	if t == nil {
 		return nil
 	}
-	read, err := s.client.ReadPaneStyled(ctx, agent.PaneID, "visible", 0)
+	drv := s.driverFor(&agent)
+	if !drv.HasScreen() {
+		return nil // no input box to type into
+	}
+	read, err := drv.Read(ctx, agent, driver.ReadRequest{Source: "visible", Styled: true})
 	if err != nil {
 		if t.warnOnce("read:" + agent.Agent) {
 			log.Printf("input guard: cannot read %s (%s): %v; sending without checking its input box", agent.PaneID, agent.Agent, err)

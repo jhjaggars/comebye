@@ -4,14 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/dialog"
+	"github.com/jhjaggars/comebye/internal/driver"
 	"github.com/jhjaggars/comebye/internal/herdr"
-	"github.com/jhjaggars/comebye/internal/openclaw"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
@@ -25,27 +24,12 @@ import (
 // fingerprint differs from the one the phone rendered, computes the keys
 // from the *current* highlight, and sends them in one agent.send_keys call.
 
-// paneIO is the slice of the herdr client the dialog endpoints use.
-type paneIO interface {
-	ReadPane(ctx context.Context, paneID, source string, lines int) (herdr.ReadResult, error)
-	SendKeys(ctx context.Context, target string, keys []string) error
-}
+// paneIO is the slice of the herdr client a dialog is read from and
+// answered through (driver.Screen).
+type paneIO = driver.Screen
 
 // styledPaneIO is a paneIO that can also read the screen with its styling.
-type styledPaneIO interface {
-	ReadPaneStyled(ctx context.Context, paneID, source string, lines int) (herdr.ReadResult, error)
-}
-
-// readDialogScreen reads the screen a dialog is parsed from. OpenCode draws
-// its selected button or row only with a background colour, which the text
-// screen drops, so its dialogs are read with the styling (the parser takes
-// both and gives the same dialog, the same fingerprint).
-func readDialogScreen(ctx context.Context, io paneIO, agent herdr.AgentInfo) (herdr.ReadResult, error) {
-	if sp, ok := io.(styledPaneIO); ok && agent.Agent == "opencode" {
-		return sp.ReadPaneStyled(ctx, agent.PaneID, "visible", 0)
-	}
-	return io.ReadPane(ctx, agent.PaneID, "visible", 0)
-}
+type styledPaneIO = driver.StyledScreen
 
 // answerDedupeWindow rejects a second answer to the same dialog content: the
 // screen can still show a just-answered dialog for a moment, and a double tap
@@ -105,34 +89,9 @@ func (s *Server) pendingAsk(agent herdr.AgentInfo) *transcript.Ask {
 	return t.Ask
 }
 
-// currentDialog detects the dialog the agent is waiting on. Only agents that
-// are actually waiting are examined: herdr says blocked, or a transcript
-// question is open. Claude Code's AskUserQuestion does not reliably flip
-// herdr to blocked (the coordinator showed "done" while stuck on one), so an
-// open question counts whatever the status. An idle agent's prompt box must
-// never be "answered" with an Enter, so without either signal nothing is read.
-func currentDialog(ctx context.Context, io paneIO, agent herdr.AgentInfo, ask *transcript.Ask) (*dialog.Dialog, error) {
-	if agent.Status != herdr.StatusBlocked && ask == nil {
-		return nil, nil
-	}
-	read, err := readDialogScreen(ctx, io, agent)
-	if err != nil {
-		return nil, err
-	}
-	d := dialog.Resolve(read.Text, agent.Agent, ask)
-	// A question the transcript still calls open but that is not on screen
-	// is only believable while the agent is working; on a finished agent it
-	// is a stale record (the session was killed or restarted).
-	if d != nil && d.Kind == dialog.KindAsk && agent.Status != herdr.StatusWorking && agent.Status != herdr.StatusBlocked {
-		return nil, nil
-	}
-	return d, nil
-}
-
-// errDialogOpen refuses free text for an agent that has a dialog on screen:
-// the text and Enter would be typed into the dialog (a permission prompt's
-// "Yes" row, a multi-select's free-text row) instead of reaching the prompt.
-var errDialogOpen = &herdr.Error{Code: "dialog_open", Message: "the agent is waiting at a dialog: answer it first (or cancel it), or queue the message with --queue"}
+// errDialogOpen refuses free text for an agent that has a dialog on screen
+// (driver.ErrDialogOpen).
+var errDialogOpen = driver.ErrDialogOpen
 
 // guardPrompt returns errDialogOpen when agent has a dialog on screen. It
 // runs on the host that owns the pane, immediately before keys are typed,
@@ -147,8 +106,10 @@ func (s *Server) guardPrompt(ctx context.Context, agent herdr.AgentInfo) error {
 // half-typed-text hold and a "blocked" status with nothing recognised on
 // screen no longer refuse (herdr's own TUI would have typed it). A dialog
 // that is recognised on screen still does: the text and Enter would answer it.
+// The agent's driver guards (driver.ScreenGuard for a pane; a session with
+// no screen has nothing to guard).
 func (s *Server) guardPromptForce(ctx context.Context, agent herdr.AgentInfo, force bool) error {
-	if err := promptGuardOpts(ctx, s.client, agent, s.pendingAsk(agent), force); err != nil {
+	if err := s.driverFor(&agent).Guard(ctx, agent, s.pendingAsk(agent), force); err != nil {
 		return err
 	}
 	if force {
@@ -156,36 +117,6 @@ func (s *Server) guardPromptForce(ctx context.Context, agent herdr.AgentInfo, fo
 	}
 	// Then the user's own half-typed message (typing.go).
 	return s.inputGuard(ctx, agent)
-}
-
-// promptGuard fails safe: a screen that cannot be read, or an agent that is
-// blocked on something no detector recognises, counts as a dialog.
-func promptGuard(ctx context.Context, io paneIO, agent herdr.AgentInfo, ask *transcript.Ask) error {
-	return promptGuardOpts(ctx, io, agent, ask, false)
-}
-
-func promptGuardOpts(ctx context.Context, io paneIO, agent herdr.AgentInfo, ask *transcript.Ask, force bool) error {
-	read, err := readDialogScreen(ctx, io, agent)
-	if err != nil {
-		return err
-	}
-	// A login, first-run or trust screen (an agent that is not signed in, or
-	// never ran on this host) takes no prompt: typed text is lost in it, or
-	// answers it. It is a dialog even when the parser sees no rows in it.
-	if dialog.DetectSetup(read.Text, agent.Agent) != nil {
-		return errDialogOpen
-	}
-	d := dialog.Resolve(read.Text, agent.Agent, ask)
-	if d != nil && d.Kind != dialog.KindAsk {
-		return errDialogOpen
-	}
-	// A transcript question that is not on screen is not typed into; the
-	// agent being blocked with nothing recognised is an unknown dialog.
-	if agent.Status == herdr.StatusBlocked && !force {
-		log.Printf("prompt guard: %s (%s) is blocked and no dialog is recognised on its screen; refusing", agent.PaneID, agent.Agent)
-		return errDialogOpen
-	}
-	return nil
 }
 
 func (s *Server) handleDialog(w http.ResponseWriter, r *http.Request) {
@@ -215,13 +146,14 @@ func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown agent", http.StatusNotFound)
 		return
 	}
-	if agent.Status != herdr.StatusWorking || agent.Agent == openclaw.Kind {
+	drv := s.driverFor(agent)
+	if agent.Status != herdr.StatusWorking || !drv.HasScreen() {
 		writeJSON(w, map[string]any{"activity": nil})
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	read, err := s.client.ReadPane(ctx, agent.PaneID, "visible", 0)
+	read, err := drv.Read(ctx, *agent, driver.ReadRequest{Source: "visible"})
 	if err != nil {
 		writeError(w, err)
 		return
@@ -258,27 +190,32 @@ func (s *Server) handleAnswer(w http.ResponseWriter, r *http.Request) {
 	writeJSONStatus(w, status, resp)
 }
 
-// answerAgentDialog answers agent's dialog: an OpenClaw session's through
-// its gateway, any other's with keys typed into its pane.
+// answerAgentDialog answers agent's dialog through its driver: keys typed
+// into a pane, or a gateway's approval or question resolved.
 func (s *Server) answerAgentDialog(ctx context.Context, agent herdr.AgentInfo, body answerBody) (int, any) {
-	if g := s.openclawGateway(agent); g != nil {
-		return answerOpenclaw(ctx, g, agent, body, answers, time.Now())
-	}
-	return answerDialog(ctx, s.client, agent, s.pendingAsk(agent), body, answers, time.Now())
+	return answerWith(ctx, s.driverFor(&agent), agent, s.pendingAsk(agent), body, answers, time.Now())
 }
 
-// answerDialog is the answer endpoint's logic, separated for tests. It
-// returns the HTTP status and JSON body.
-func answerDialog(ctx context.Context, io paneIO, agent herdr.AgentInfo, ask *transcript.Ask, body answerBody, dd *answerDedupe, now time.Time) (int, any) {
-	switch body.Action {
-	case dialog.ActionSelect, dialog.ActionToggle, dialog.ActionSubmit, dialog.ActionCancel, dialog.ActionReset:
-	default:
-		return http.StatusBadRequest, map[string]string{"code": "bad_answer", "message": "action must be select, toggle, submit, cancel or reset"}
+// answerer is the part of a driver that answers a dialog.
+type answerer interface {
+	CheckAnswer(action string) error
+	Dialog(ctx context.Context, a herdr.AgentInfo, req driver.DialogRequest) (*dialog.Dialog, error)
+	Answer(ctx context.Context, a herdr.AgentInfo, d *dialog.Dialog, action string, index int) ([]string, error)
+}
+
+// answerWith is the answer endpoint's logic. It returns the HTTP status
+// and JSON body. The answer is a check-then-send: the dialog is read again,
+// an answer to one the phone did not render is refused (dialog_changed),
+// and a second answer to the same one within the window is refused
+// (duplicate).
+func answerWith(ctx context.Context, drv answerer, agent herdr.AgentInfo, ask *transcript.Ask, body answerBody, dd *answerDedupe, now time.Time) (int, any) {
+	if err := drv.CheckAnswer(body.Action); err != nil {
+		return errorBody(err)
 	}
 	if body.Fingerprint == "" {
 		return http.StatusBadRequest, map[string]string{"code": "bad_answer", "message": "fingerprint is required"}
 	}
-	d, err := currentDialog(ctx, io, agent, ask)
+	d, err := drv.Dialog(ctx, agent, driver.DialogRequest{Ask: ask})
 	if err != nil {
 		return errorBody(err)
 	}
@@ -287,10 +224,6 @@ func answerDialog(ctx context.Context, io paneIO, agent herdr.AgentInfo, ask *tr
 	}
 	if d.Fingerprint != body.Fingerprint {
 		return http.StatusConflict, map[string]any{"code": "dialog_changed", "message": "the question changed", "dialog": d}
-	}
-	keys, err := dialog.Keys(d, body.Action, body.Index)
-	if err != nil {
-		return http.StatusBadRequest, map[string]any{"code": "bad_answer", "message": err.Error(), "dialog": d}
 	}
 	claimKey := agent.PaneID + "\x00" + d.Fingerprint
 	if body.Action == dialog.ActionReset {
@@ -301,26 +234,30 @@ func answerDialog(ctx context.Context, io paneIO, agent herdr.AgentInfo, ask *tr
 	if !dd.claim(claimKey, now) {
 		return http.StatusConflict, map[string]any{"code": "duplicate", "message": "already answered", "dialog": d}
 	}
-	err = io.SendKeys(ctx, agent.PaneID, keys)
-	var he *herdr.Error
-	if err != nil && d.Keys == dialog.KeysDigits && body.Action == dialog.ActionSelect && errors.As(err, &he) &&
-		he.Code != "pane_not_found" && he.Code != "agent_not_found" {
-		// herdr validates every key before writing any, so a structured
-		// refusal (e.g. digits unsupported) wrote nothing: use arrows.
-		if alt, aerr := dialog.ArrowKeys(d, body.Action, body.Index); aerr == nil {
-			keys = alt
-			err = io.SendKeys(ctx, agent.PaneID, keys)
-		}
-	}
+	keys, err := drv.Answer(ctx, agent, d, body.Action, body.Index)
 	if err != nil {
 		dd.release(claimKey)
+		var de *driver.Error
+		if errors.As(err, &de) {
+			switch de.Code {
+			case "bad_answer", "not_answerable", "dialog_changed":
+				return de.Status, map[string]any{"code": de.Code, "message": de.Message, "dialog": d}
+			}
+		}
 		return errorBody(err)
+	}
+	if keys == nil {
+		return http.StatusOK, map[string]any{"ok": true}
 	}
 	return http.StatusOK, map[string]any{"ok": true, "keys": keys}
 }
 
 // errorBody mirrors writeError for handlers that return (status, body).
 func errorBody(err error) (int, any) {
+	var de *driver.Error
+	if errors.As(err, &de) {
+		return de.Status, map[string]string{"code": de.Code, "message": de.Message}
+	}
 	var he *herdr.Error
 	if errors.As(err, &he) {
 		status := http.StatusBadGateway

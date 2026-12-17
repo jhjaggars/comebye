@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/dialog"
+	"github.com/jhjaggars/comebye/internal/driver"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/outbox"
@@ -594,12 +595,12 @@ func describeBlocked(d *dialog.Dialog, err error) (blockedOn, string) {
 		if x := strings.Join(labels, " / "); x != "" {
 			info.Label += " (" + oneLine(x, 70) + ")"
 		}
-	case openclawExecDialog, openclawPluginDialog:
+	case driver.ExecDialog, driver.PluginDialog:
 		info = blockedOn{Kind: "permission", Label: "approval"}
 		if x := first(strings.SplitN(d.Detail, "\n", 2)[0], d.Title); x != "" {
 			info.Label += " (" + x + ")"
 		}
-	case openclawQuestionDialog:
+	case driver.QuestionDialog:
 		info = blockedOn{Kind: "question", Label: "question"}
 		if x := first(d.Question, d.Title); x != "" {
 			info.Label += " (" + x + ")"

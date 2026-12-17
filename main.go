@@ -33,6 +33,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/agenttoken"
 	"github.com/jhjaggars/comebye/internal/cli"
 	"github.com/jhjaggars/comebye/internal/codexlimits"
+	"github.com/jhjaggars/comebye/internal/driver"
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/holder"
@@ -445,9 +446,15 @@ func serverMain(args []string, bare bool) {
 	if openclawDir == "" && *stateDir != defaultStateDir() {
 		openclawDir = filepath.Join(expandHome(*stateDir), "openclaw-sessions")
 	}
-	var openclawGateways []*openclaw.Gateway
+	// The drivers of agents that are not herdr panes (internal/driver):
+	// OpenClaw gateways' sessions. Their agents join the list (AddSource).
+	var drivers []driver.Driver
 	if !*hubOnly {
-		openclawGateways = startOpenClaw(*openclawConf, expandHome(*stateDir), openclawDir, buildVersion(), manager)
+		if gws := startOpenClaw(*openclawConf, expandHome(*stateDir), openclawDir, buildVersion(), manager); len(gws) > 0 {
+			oc := driver.NewOpenClaw(gws, manager.Agents, manager.Refresh)
+			manager.AddSource(oc)
+			drivers = append(drivers, oc)
+		}
 	}
 	if !*hubOnly {
 		go func() {
@@ -573,7 +580,7 @@ func serverMain(args []string, bare bool) {
 		ArchiveSources: acfg.Sources(),
 		OpencodeDir:    acfg.OpencodeDir,
 		GooseDir:       acfg.GooseDir,
-		OpenClaw:       openclawGateways,
+		Drivers:        drivers,
 		Usage: server.UsageConfig{Off: !*usageOn, Interval: *usageEvery, Sources: usageSources(acfg.Sources()),
 			// Codex's plan limits, read only where codex is installed.
 			LimitReaders: []server.LimitReader{&codexlimits.Reader{}}},
@@ -1219,8 +1226,8 @@ func statusLineExe() string {
 }
 
 // startOpenClaw connects to the OpenClaw gateways listed in conf (default
-// <stateDir>/openclaw.json, when it exists) and adds their sessions to the
-// agent list. A gateway that is down or not yet paired shows as one card
+// <stateDir>/openclaw.json, when it exists); the caller adds their
+// sessions to the agent list through the OpenClaw driver. A gateway that is down or not yet paired shows as one card
 // saying so; the server keeps trying.
 func startOpenClaw(conf, stateDir, mirrorDir, version string, manager *state.Manager) []*openclaw.Gateway {
 	if conf == "" {
@@ -1265,7 +1272,6 @@ func startOpenClaw(conf, stateDir, mirrorDir, version string, manager *state.Man
 			OnChange: manager.Refresh,
 			KeepFile: filepath.Join(stateDir, "openclaw", gc.Name+"-sessions.json"),
 		}
-		manager.AddSource(g)
 		go g.Start(context.Background())
 		log.Printf("openclaw %s: connecting to %s as device %s", gc.Name, gc.URL, id.DeviceID()[:12])
 		out = append(out, g)

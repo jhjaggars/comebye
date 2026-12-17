@@ -37,7 +37,7 @@ func (s *Server) archiveFlush(agent *herdr.AgentInfo, live []herdr.AgentInfo) st
 		s.syncGoose(context.Background(), *agent, true)
 	case "openclaw":
 		kind = "openclaw"
-		s.syncOpenclaw(context.Background(), *agent)
+		s.driverFor(agent).Sync(context.Background(), *agent)
 	default:
 		return ""
 	}
