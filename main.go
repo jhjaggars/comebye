@@ -57,6 +57,9 @@ import (
 // releaseScript is the release tagging script a person runs by hand
 // (docs/releasing.md); the server runs this same text, not a checkout's copy.
 //
+//go:embed deploy/comebye-agents.service
+var holderUnit string
+
 //go:embed tools/release/tag
 var releaseScript string
 
@@ -507,6 +510,15 @@ func serverMain(args []string, bare bool) {
 			drivers = append(drivers, oc)
 		}
 	}
+	// Streamed claude agents (internal/driver/claude, docs/agents.md
+	// "Claude over the stream"): listed whatever the claude_stream setting
+	// says, so one started while it was on stays in sight once it is off.
+	var stream server.StreamConfig
+	if !*hubOnly {
+		stream = newStream(expandHome(*stateDir), *addr, *throwawayRoot != "" || *testMode, manager)
+		manager.AddSource(stream.Driver)
+		drivers = append(drivers, stream.Driver)
+	}
 	if !*hubOnly {
 		go func() {
 			if err := manager.Run(context.Background()); err != nil {
@@ -632,6 +644,7 @@ func serverMain(args []string, bare bool) {
 		OpencodeDir:    acfg.OpencodeDir,
 		GooseDir:       acfg.GooseDir,
 		Drivers:        drivers,
+		Stream:         stream,
 		Throwaway:      *throwawayRoot,
 		Usage: server.UsageConfig{Off: !*usageOn, Interval: *usageEvery, Sources: usageSources(acfg.Sources()),
 			// Codex's plan limits, read only where codex is installed.
@@ -704,6 +717,20 @@ func serverMain(args []string, bare bool) {
 	}
 	if *announce {
 		go announceToHub(upstream, localAPI, *hostName, *announceURL)
+	}
+	if d := stream.Driver; d != nil {
+		changed := make(chan struct{}, 1)
+		d.OnChange = func() {
+			manager.Refresh()
+			select {
+			case changed <- struct{}{}:
+			default:
+			}
+		}
+		d.OnLimits = func(_ string, info claude.RateLimitInfo, at time.Time) { srv.StreamLimits(info, at) }
+		d.ExpectSubscription = srv.ExpectSubscription
+		go d.Run(context.Background())
+		go srv.RunStreamHolds(context.Background(), changed) // a host running a streamed agent never stops under it
 	}
 	go srv.RunWatch(context.Background())   // report, quiet, auto to-do, blocked relay, loop nudge, park suggest, reset
 	go srv.RunJanitor(context.Background()) // auto-clean, auto-remove, sweep, archive, auto-park, still needed, reask, scratch, ship
@@ -1342,4 +1369,42 @@ func startOpenClaw(conf, stateDir, mirrorDir, version string, manager *state.Man
 		out = append(out, g)
 	}
 	return out
+}
+
+// newStream is this host's streamed claude agents' driver: holders in
+// $COMEBYE_HOLDERS_DIR, else <state-dir>/holders; comebye's pinned claude
+// ($COMEBYE_CLAUDE_BIN overrides it: the fake claude, in the dev harness
+// and the browser tests). A throwaway or test hub runs the holders'
+// service itself; a real host installs comebye-agents.service.
+func newStream(stateDir, addr string, inProcess bool, manager *state.Manager) server.StreamConfig {
+	dir := os.Getenv("COMEBYE_HOLDERS_DIR")
+	if dir == "" {
+		dir = filepath.Join(stateDir, "holders")
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	d := &claude.Driver{
+		Dir: dir,
+		Bin: func() string {
+			if b := os.Getenv("COMEBYE_CLAUDE_BIN"); b != "" {
+				return b
+			}
+			return claude.BinPath(os.Getenv)
+		},
+		// The agent's own comebye CLI finds this host's comebye.
+		Env: []string{"COMEBYE_URL=http://" + net.JoinHostPort(host, port), "COMEBYE_STATE_DIR=" + stateDir},
+	}
+	sc := server.StreamConfig{Driver: d, Unit: holderUnit}
+	if inProcess {
+		sc.Daemon = func(ctx context.Context) error {
+			exe, err := os.Executable()
+			if err != nil {
+				return err
+			}
+			return holder.Daemon(ctx, holder.DaemonOptions{Dir: dir, Exe: exe})
+		}
+	}
+	return sc
 }

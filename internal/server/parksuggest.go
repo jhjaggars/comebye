@@ -161,6 +161,9 @@ func (s *Server) stampPark(agents []herdr.AgentInfo) {
 // holds.go): a Keep, standing, a loop, a background task or wakeup, a cron, a
 // to-do, a queued prompt. Parking by hand does not ask it.
 func (s *Server) parkBlock(ctx context.Context, a herdr.AgentInfo, after time.Duration, now time.Time, o holdOpts) string {
+	if isStreamed(a) {
+		return "it runs over the stream, and nothing parks a streamed agent yet"
+	}
 	if why := parkGuard(a, s.parkGuardsOf(a), after, now); why != "" {
 		return why
 	}

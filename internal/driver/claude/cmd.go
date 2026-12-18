@@ -12,7 +12,7 @@ import (
 // Main runs `comebye claude ...`: comebye's own pinned claude.
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
 	if len(args) == 0 {
-		usage(stderr)
+		printUsage(stderr)
 		return 2
 	}
 	fs := flag.NewFlagSet("comebye claude "+args[0], flag.ContinueOnError)
@@ -63,11 +63,11 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(
 	case "fake":
 		return RunFake(FakeOptions{Args: args[1:], Stdin: stdin, Stdout: stdout, Stderr: stderr, Getenv: getenv})
 	}
-	usage(stderr)
+	printUsage(stderr)
 	return 2
 }
 
-func usage(w io.Writer) {
+func printUsage(w io.Writer) {
 	fmt.Fprintf(w, `Usage: comebye claude <command>
 
 comebye's own copy of claude, pinned to %s, which streamed agents run:

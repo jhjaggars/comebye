@@ -208,11 +208,12 @@ func (d *Driver) follow(ctx context.Context, id string) {
 		c, err := holder.Dial(d.Dir, id, 2*time.Second)
 		if err == nil {
 			stop := context.AfterFunc(ctx, func() { c.Close() })
-			rerr := c.Read(after, true, func(a holder.Answer) error {
+			// The read ends when the holder ends or lets this reader go:
+			// either way, read on from where it got to.
+			_ = c.Read(after, true, func(a holder.Answer) error {
 				d.apply(id, a)
 				return ctx.Err()
 			})
-			_ = rerr // the holder ended, or let this reader go: read on
 			stop()
 			c.Close()
 		} else if evs, _, _, jerr := holder.ReadJournal(holder.JournalPath(d.Dir, id), after); jerr == nil {
@@ -377,7 +378,7 @@ func (t *tracked) info(id string) agent.AgentInfo {
 	a := agent.AgentInfo{
 		Name: t.spec.Labels[LabelName], PaneID: id, Agent: Kind, DisplayAgent: "Claude Code",
 		Status: s.Status(), CWD: t.spec.Dir, InteractiveReady: s.Running,
-		StateLabels:  map[string]string{"runtime": "stream", "claude_version": Version},
+		StateLabels:  map[string]string{"runtime": Runtime, "claude_version": Version},
 		AgentSession: &agent.AgentSessionInfo{Source: "stream", Agent: Kind, Kind: "id", Value: sid},
 		StatusNote:   t.note(),
 		Background:   slices.Clone(s.Background),

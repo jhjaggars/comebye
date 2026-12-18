@@ -135,9 +135,12 @@ type hostSettings struct {
 	// Summaries is the hub's activity summaries (summaries.go): nil is off,
 	// with the defaults. It holds no endpoint: that is the hub's environment.
 	Summaries *summariesSettings `json:"summaries,omitempty"`
-	Rev       int                `json:"rev"`
-	UpdatedBy string             `json:"updated_by,omitempty"`
-	UpdatedAt *time.Time         `json:"updated_at,omitempty"`
+	// ClaudeStream starts this host's new claude agents in a holder over
+	// stream-json instead of in herdr (stream.go): nil is off.
+	ClaudeStream *bool      `json:"claude_stream,omitempty"`
+	Rev          int        `json:"rev"`
+	UpdatedBy    string     `json:"updated_by,omitempty"`
+	UpdatedAt    *time.Time `json:"updated_at,omitempty"`
 }
 
 // settingsStore keeps settings.json. Safe for concurrent use; a nil store
@@ -260,6 +263,10 @@ func copySettings(h hostSettings) hostSettings {
 	if h.PushHook != nil {
 		v := *h.PushHook
 		h.PushHook = &v
+	}
+	if h.ClaudeStream != nil {
+		v := *h.ClaudeStream
+		h.ClaudeStream = &v
 	}
 	h.Rollout = rollout.CopyRolloutSettings(h.Rollout)
 	h.Summaries = copySummaries(h.Summaries)
@@ -520,7 +527,9 @@ type settingsView struct {
 	// reported, not enforced.
 	Tools      map[string]bool `json:"tools"`
 	ModelKinds []string        `json:"model_kinds"`
-	Launch     struct {
+	// ClaudeStream is the claude_stream setting's state on this host.
+	ClaudeStream streamView `json:"claude_stream"`
+	Launch       struct {
 		Enabled bool   `json:"enabled"`
 		Reason  string `json:"reason,omitempty"`
 	} `json:"launch"`
@@ -537,6 +546,7 @@ func (s *Server) settingsView() settingsView {
 		v.Effective.MaxWorkersPerRepoSource = "setting"
 	}
 	v.SweepLoop = s.sweepLoopView()
+	v.ClaudeStream = s.streamView()
 	v.AutoRollout.Enabled, v.AutoRollout.Hub = s.ro.AutoRolloutOn(), s.ro.Rollout != nil
 	v.Rollout = s.ro.RolloutSettingsView()
 	v.Summaries = s.summariesView()
@@ -616,6 +626,8 @@ type settingsBody struct {
 	// Summaries: absent keeps what is set (older clients do not send it);
 	// given, it replaces the block.
 	Summaries *summariesSettings `json:"summaries"`
+	// ClaudeStream: absent keeps what is set; true or false sets it.
+	ClaudeStream *bool `json:"claude_stream"`
 	// Rev, when given, must be the revision read; a later one is a 409.
 	Rev *int `json:"rev"`
 }
@@ -690,7 +702,16 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		sums = b.Summaries
 	}
-	n := normalizeSettings(hostSettings{Summaries: sums, DefaultKind: b.DefaultKind, AllowedKinds: b.AllowedKinds, Kinds: b.Kinds, MaxWorkersPerRepo: b.MaxWorkersPerRepo, SweepLoop: sweepLoop, PushlessFetch: pushless, AutoRollout: autoRollout, PushHook: pushHook, Rollout: roll, ReportCheck: reportCheck, SessionDecider: decider})
+	stream := s.settings.get().ClaudeStream
+	if b.ClaudeStream != nil {
+		if *b.ClaudeStream && s.cfg.Stream.Driver == nil {
+			badSettings(w, "claude_stream: this host cannot run streamed agents (it runs no agents)")
+			return
+		}
+		v := *b.ClaudeStream
+		stream = &v
+	}
+	n := normalizeSettings(hostSettings{Summaries: sums, DefaultKind: b.DefaultKind, AllowedKinds: b.AllowedKinds, Kinds: b.Kinds, MaxWorkersPerRepo: b.MaxWorkersPerRepo, SweepLoop: sweepLoop, PushlessFetch: pushless, AutoRollout: autoRollout, PushHook: pushHook, Rollout: roll, ReportCheck: reportCheck, SessionDecider: decider, ClaudeStream: stream})
 	if b.SweepLoop != nil && b.SweepLoop.EveryMinutes != nil && (*b.SweepLoop.EveryMinutes < int(minSweepEvery/time.Minute) || *b.SweepLoop.EveryMinutes > int(maxSweepEvery/time.Minute)) {
 		badSettings(w, fmt.Sprintf("sweep_loop.every_minutes: want %d to %d", int(minSweepEvery/time.Minute), int(maxSweepEvery/time.Minute)))
 		return
@@ -751,6 +772,11 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		log.Printf("settings: %v", err)
 		writeJSONStatus(w, http.StatusInternalServerError, map[string]string{"code": "settings_write", "message": "could not save the settings: " + errMessage(err)})
 		return
+	}
+	if s.streamOn() {
+		// Turning it on installs the pinned claude and starts the holders'
+		// service (stream.go); on already, it looks again.
+		s.prepareStream()
 	}
 	writeJSON(w, s.settingsView())
 }

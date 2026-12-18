@@ -653,6 +653,7 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 			taken[a.Name] = true
 		}
 	}
+	s.streamNames(ctx, taken)
 	switch {
 	case !named && body.Chat != "":
 		name = defaultAgentName(RoleChat, func(n string) bool { return taken[n] })
@@ -685,6 +686,12 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 				body.Prompt = playbook.FirstPrompt(kind)
 			}
 		}
+	}
+
+	if s.streamsKind(kind) && !body.Coordinator && body.Chat == "" {
+		// claude_stream is on: a holder over stream-json, no herdr pane (stream.go).
+		s.launchStreamed(w, ctx, name, dir, args, body.Prompt, choice)
+		return
 	}
 
 	if body.Chat != "" {

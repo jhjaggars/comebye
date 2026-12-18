@@ -119,6 +119,9 @@ func (s *Server) parkAgent(ctx context.Context, b parkBody, by string) (*parkRes
 	if b.Agent == "" {
 		return nil, &launchError{status: http.StatusBadRequest, code: "bad_request", message: "which agent? (agent: its pane id)"}
 	}
+	if lerr := s.streamedRefusal(b.Agent, "parking"); lerr != nil {
+		return nil, lerr
+	}
 	live, err := s.client.ListAgents(ctx)
 	if err != nil {
 		return nil, herdrFailure("list agents", err)

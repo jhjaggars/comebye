@@ -238,6 +238,8 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 			taken[a.Name] = true
 		}
 	}
+	s.streamNames(ctx, taken)
+	streamed := s.streamsKind(kind)
 	if !named {
 		name = defaultAgentName("/"+branchDirName(branch), func(n string) bool { return taken[n] })
 	} else if taken[name] {
@@ -264,8 +266,11 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 		if real, err := filepath.EvalSymlinks(path); err != nil || !withinAny(real, s.checkRoots()) {
 			return nil, &launchError{status: http.StatusForbidden, code: "outside_roots", message: "the branch's worktree is outside the launch and worktree roots"}
 		}
-		// Its workspace when one is open, else a new one.
-		if opened, err = s.worktreeWorkspace(ctx, path, label); err != nil {
+		// Its workspace when one is open, else a new one; a streamed
+		// agent opens none.
+		if streamed {
+			opened = openedWorkspace{Label: label, Path: path}
+		} else if opened, err = s.worktreeWorkspace(ctx, path, label); err != nil {
 			return nil, herdrFailure("open the branch's worktree", err)
 		}
 	} else {
@@ -278,15 +283,24 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 		} else if err != nil {
 			return nil, &launchError{status: http.StatusBadGateway, code: "worktree_failed", message: "could not create the worktree: " + errMessage(err)}
 		}
-		ws, err := s.createWorkspace(ctx, wtPath, label)
-		if err != nil {
-			return nil, herdrFailure("open the worktree's workspace", err)
+		if streamed {
+			opened = openedWorkspace{Label: label, Path: wtPath}
+		} else {
+			ws, err := s.createWorkspace(ctx, wtPath, label)
+			if err != nil {
+				return nil, herdrFailure("open the worktree's workspace", err)
+			}
+			opened = openedWorkspace{WorkspaceID: ws.WorkspaceID, Label: orDefault(ws.Label, label), RootPaneID: ws.RootPaneID, Path: wtPath}
 		}
-		opened = openedWorkspace{WorkspaceID: ws.WorkspaceID, Label: orDefault(ws.Label, label), RootPaneID: ws.RootPaneID, Path: wtPath}
 	}
 
 	if w := s.applyPushHook(ctx, opened.Path); w != "" {
 		choice.Warnings = append(choice.Warnings, w)
+	}
+	if streamed {
+		// claude_stream is on: a holder over stream-json in the worktree,
+		// its brief sent over the stream as it starts (stream.go).
+		return s.startStreamedWorker(ctx, name, branch, base, repo, reused, opened, b.Prompt, choice)
 	}
 	pane, lerr := s.freePane(ctx, opened, reused)
 	if lerr != nil {
@@ -803,6 +817,19 @@ func (s *Server) removeSession(ctx context.Context, b removeBody) (*removeResult
 			agent = &live[i]
 		}
 	}
+	// A streamed agent (stream.go) has no pane or workspace: its holder is
+	// stopped, and its worktree handled as a worker's.
+	streamed := false
+	if agent == nil {
+		if a := s.streamedAgent(ctx, b.Agent); a != nil {
+			live = append(live, *a)
+			agent, streamed = &live[len(live)-1], true
+			if b.RecordPark != "" {
+				log.Printf("remove: %s runs over the stream; it is removed without a park record (streamed agents are not parked yet)", agent.Name)
+				b.RecordPark = ""
+			}
+		}
+	}
 	wsID := b.WorkspaceID
 	if agent != nil {
 		if (b.Name != "" && agent.Name != b.Name) || (wsID != "" && agent.WorkspaceID != wsID) {
@@ -845,7 +872,7 @@ func (s *Server) removeSession(ctx context.Context, b removeBody) (*removeResult
 	}
 	var co worktree.Info
 	inGit := false
-	if ws != nil && wsDir != "" {
+	if (ws != nil || streamed) && wsDir != "" {
 		var gerr error
 		co, gerr = gitWT.Of(ctx, wsDir)
 		inGit = gerr == nil

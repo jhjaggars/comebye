@@ -197,6 +197,9 @@ func (s *Server) restartAgent(ctx context.Context, b restartBody, by string) (*r
 	if b.Agent == "" {
 		return nil, &launchError{status: http.StatusBadRequest, code: "bad_request", message: "which agent? (agent: its pane id)"}
 	}
+	if lerr := s.streamedRefusal(b.Agent, "a restart"); lerr != nil {
+		return nil, lerr
+	}
 	if !s.restart.begin(b.Agent) {
 		return nil, &launchError{status: http.StatusConflict, code: "restart_running", message: "a restart of that pane is already under way"}
 	}

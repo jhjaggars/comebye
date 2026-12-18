@@ -70,6 +70,9 @@ func (s *Server) switchModel(ctx context.Context, target string, b switchBody) (
 	if agent == nil {
 		return fail(http.StatusNotFound, "agent_not_found", "no such agent")
 	}
+	if lerr := s.streamedRefusal(target, "a model switch"); lerr != nil {
+		return fail(lerr.status, lerr.code, lerr.message)
+	}
 	var cat *modelCatalog
 	if agent.Agent == "pi" {
 		cat = s.modelCatalog(ctx, "pi")

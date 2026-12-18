@@ -69,6 +69,9 @@ type Config struct {
 	// OpenClaw gateway's sessions; internal/driver). The first that owns an
 	// agent drives it; herdr drives the rest.
 	Drivers []driver.Driver
+	// Stream is this host's streamed claude agents (stream.go): its driver
+	// is among Drivers too. Its zero value: none.
+	Stream StreamConfig
 	// Throwaway is a throwaway hub's root (-throwaway): main refused to
 	// start unless everything it uses lies under it, and every clean-up
 	// (the scratch prune, a worktree's removal, a chat's or parked
@@ -478,6 +481,13 @@ type Server struct {
 	typing *typingTracker
 	// watch is the agent-watch pass (watch.go).
 	watch *watcher
+	// stream, streamHolds and streamAcct are streamed agents' preparation,
+	// idle holds and account (stream.go).
+	stream      streamSetup
+	streamHolds streamHolds
+	streamAcct  streamAccount
+	// streamList, when set, replaces the driver's list in syncStreamHolds (tests).
+	streamList func(context.Context) ([]herdr.AgentInfo, error)
 	// janitor runs the clean-up stages (janitor.go); ship is its archive
 	// stage, nil where no archive is set up (archiveship.go).
 	janitor *janitor

@@ -26,6 +26,7 @@ type apiSettings struct {
 		MaxWorkers   *int                   `json:"max_workers_per_repo"`
 		Pushless     *apiPushless           `json:"pushless_fetch"`
 		PushHook     *bool                  `json:"push_hook"`
+		ClaudeStream *bool                  `json:"claude_stream"`
 		ReportCheck  string                 `json:"report_check"`
 		Decider      string                 `json:"session_decider"`
 		Summaries    *apiSummariesConf      `json:"summaries"`
@@ -33,6 +34,14 @@ type apiSettings struct {
 		UpdatedBy    string                 `json:"updated_by"`
 		UpdatedAt    *time.Time             `json:"updated_at"`
 	} `json:"settings"`
+	Stream struct {
+		Available bool   `json:"available"`
+		Version   string `json:"claude_version"`
+		Installed bool   `json:"installed"`
+		Holders   bool   `json:"holders_running"`
+		State     string `json:"state"`
+		Message   string `json:"message"`
+	} `json:"claude_stream"`
 	Effective struct {
 		DefaultKind   string   `json:"default_kind"`
 		DefaultSource string   `json:"default_source"`
@@ -229,6 +238,9 @@ func printSettings(e *Env, s apiSettings) {
 		fmt.Fprintf(w, "  push-less fetch: %s\n", pushlessLabel(p))
 	}
 	fmt.Fprintf(w, "  push checks:   %s\n", pushHookLabel(s.Settings.PushHook))
+	if s.Stream.Available {
+		fmt.Fprintf(w, "  claude stream: %s\n", streamLabel(s))
+	}
 	if s.Settings.ReportCheck == "off" {
 		fmt.Fprintln(w, "  report check:  off (the hub records reports not in the handoff's format)")
 	}
@@ -319,6 +331,7 @@ type settingsOpts struct {
 	maxWorkers                         int
 	plFetch, plHosts, plVia            string
 	pushHook                           string
+	claudeStream                       string
 	reportCheck                        string
 	decider                            string
 	sumOn, sumPersonal, sumWork        string
@@ -347,6 +360,7 @@ func (o *settingsOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.plHosts, "pushless-hosts", "", "set: the push-less hosts (comma-separated; 'none' empties the list)")
 	fs.StringVar(&o.plVia, "pushless-via", "", "set: the provisioner node to ask ('none': the one that reports the host)")
 	fs.StringVar(&o.decider, "session-decider", "", "set: shadow (the default) also asks the new session decider at each place the hub decides what happens to a session, and logs where it differs (`comebye log --kind decision-diff`); old asks only the rules in force")
+	fs.StringVar(&o.claudeStream, "claude-stream", "", "set: on starts this host's new claude agents in a holder over stream-json (comebye's pinned claude) instead of in herdr, and installs and starts the holders' service; off starts them in herdr again (docs/agents.md, \"Claude over the stream\")")
 	fs.StringVar(&o.pushHook, "push-hook", "", "set: on puts a pre-push hook into the worktrees this host starts workers in, refusing a forced push, the delete of another branch and a push to the default branch unless landing; off takes it out (at the next start or push)")
 	fs.StringVar(&o.reportCheck, "report-check", "", "set: off makes the hub record a worker's report that is not in the handoff's format instead of refusing it (hub only; on is the default)")
 	fs.StringVar(&o.sumOn, "summaries", "", "set: the hub sends each agent's recent activity to a model and keeps a one-line summary (hub only; off is the default; `comebye summaries --dry-run AGENT` shows what would be sent)")
@@ -369,6 +383,7 @@ var settingsSpec = &cmdSpec{
 		"allow":              listOf(append(append([]string{}, herdr.LaunchKinds...), "any")...),
 		"pushless-fetch":     oneOf("on", "off"),
 		"push-hook":          oneOf("on", "off"),
+		"claude-stream":      oneOf("on", "off"),
 		"report-check":       oneOf("on", "off"),
 		"session-decider":    oneOf("shadow", "old"),
 		"summaries":          oneOf("on", "off"),
@@ -391,7 +406,7 @@ var settingsSpec = &cmdSpec{
 		{name: "show", summary: "the host's settings and where each comes from",
 			examples: []string{`comebye settings show --host myhost`, `comebye settings show --json`}},
 		{name: "set", summary: "change some of them (the user's alone)",
-			flags: []string{"default-kind", "allow", "model", "thinking", "purpose-model", "purpose-thinking", "pin", "pin-until", "max-workers", "pushless-fetch", "pushless-hosts", "pushless-via", "push-hook", "report-check", "session-decider",
+			flags: []string{"default-kind", "allow", "model", "thinking", "purpose-model", "purpose-thinking", "pin", "pin-until", "max-workers", "pushless-fetch", "pushless-hosts", "pushless-via", "push-hook", "claude-stream", "report-check", "session-decider",
 				"summaries", "summaries-interval", "summaries-call-tokens", "summaries-daily-tokens", "summaries-personal", "summaries-work"},
 			examples: []string{
 				`comebye settings set --allow claude,pi --max-workers 3 --login you@example.com`,
@@ -441,8 +456,8 @@ func cmdSettings(e *Env, args []string) error {
 		return usageErr("--pin-until goes with --pin KIND=MODEL")
 	case verb != "set" && purposeSet:
 		return usageErr("--purpose-model, --purpose-thinking, --pin and --pin-until go with settings set")
-	case verb == "set" && *defKind == "" && *allow == "" && len(models) == 0 && len(thinkings) == 0 && *maxWorkers < 0 && !plSet && !purposeSet && o.pushHook == "" && o.reportCheck == "" && o.decider == "" && !o.summariesSet():
-		return usageErr("settings set wants --default-kind, --allow, --model, --thinking, --purpose-model, --pin, --max-workers, --push-hook, --report-check, --session-decider, or a --pushless-* or --summaries* flag")
+	case verb == "set" && *defKind == "" && *allow == "" && len(models) == 0 && len(thinkings) == 0 && *maxWorkers < 0 && !plSet && !purposeSet && o.pushHook == "" && o.claudeStream == "" && o.reportCheck == "" && o.decider == "" && !o.summariesSet():
+		return usageErr("settings set wants --default-kind, --allow, --model, --thinking, --purpose-model, --pin, --max-workers, --push-hook, --claude-stream, --report-check, --session-decider, or a --pushless-* or --summaries* flag")
 	case verb != "set" && o.summariesSet():
 		return usageErr("the --summaries* flags go with settings set")
 	case o.reportCheck != "" && o.reportCheck != "on" && o.reportCheck != "off":
@@ -457,6 +472,10 @@ func cmdSettings(e *Env, args []string) error {
 		return usageErr("--push-hook is on or off")
 	case verb != "set" && o.pushHook != "":
 		return usageErr("--push-hook goes with settings set")
+	case o.claudeStream != "" && o.claudeStream != "on" && o.claudeStream != "off":
+		return usageErr("--claude-stream is on or off")
+	case verb != "set" && o.claudeStream != "":
+		return usageErr("--claude-stream goes with settings set")
 	case *plFetch != "" && *plFetch != "on" && *plFetch != "off":
 		return usageErr("--pushless-fetch is on or off")
 	case verb != "set" && plSet:
@@ -530,6 +549,9 @@ func cmdSettings(e *Env, args []string) error {
 		}
 		if o.pushHook != "" {
 			body["push_hook"] = o.pushHook == "on"
+		}
+		if o.claudeStream != "" {
+			body["claude_stream"] = o.claudeStream == "on"
 		}
 		if o.reportCheck != "" {
 			body["report_check"] = o.reportCheck
@@ -681,4 +703,23 @@ func fetchSettings(c *client, host string) *apiSettings {
 		return nil
 	}
 	return &s
+}
+
+// streamLabel is the claude_stream setting and how its host stands.
+func streamLabel(s apiSettings) string {
+	if s.Settings.ClaudeStream == nil || !*s.Settings.ClaudeStream {
+		return "off (new claude agents start in herdr)"
+	}
+	out := "on: new claude agents start over the stream (claude " + s.Stream.Version
+	switch {
+	case s.Stream.State == "failed":
+		return out + "); not ready: " + s.Stream.Message
+	case s.Stream.State == "preparing":
+		return out + "); preparing (installing claude, starting the holders' service)"
+	case !s.Stream.Installed:
+		return out + "); not ready: claude is not installed"
+	case !s.Stream.Holders:
+		return out + "); not ready: the holders' service is not running"
+	}
+	return out + ", holders running)"
 }

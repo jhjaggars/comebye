@@ -1421,6 +1421,76 @@ A new claude version is a change of its own, tested before anything uses it:
 Until step 2 has run, `TestPinIsRecorded` fails, and a comebye built with
 that pin refuses to start a streamed agent (`claude_pin_untested`).
 
+### Turning it on
+
+The host setting `claude_stream` (off by default) chooses where this
+host starts new claude agents. It lives in the host's settings like the
+others:
+
+```
+comebye settings set --claude-stream on --host HOST --login you@example.com
+```
+
+or `PUT /api/settings` with `"claude_stream": true`. Turning it on
+installs the pinned claude when it is missing (checked against the pin's
+SHA-256) and installs and starts the holders' service
+(`~/.config/systemd/user/comebye-agents.service`, enabled with
+`systemctl --user enable --now`); `comebye settings` and
+`GET /api/settings` (`claude_stream`) say whether the host is ready. A
+throwaway or test hub runs the holders' service in its own process instead.
+Off, nothing changes: claude agents start in herdr, as before, and
+streamed agents already running keep running and stay in the list until
+they are removed.
+
+With it on, a claude launch and a claude worker (a handoff) start in a
+holder in their directory or worktree, with no herdr workspace: the same
+arguments (model, the worker's `--allowedTools`), hooks, mods and settings
+as a herdr agent, never `--bare`. The status line, a terminal thing, is
+left out. Coordinators and chat helpers still start in herdr: a
+coordinator's fresh start and a helper's pane-bound token need what a
+streamed agent does not have yet. Other kinds are not affected.
+
+A streamed agent is in the same list and chat as the others, under an id
+of its own (`held-…`, its `$COMEBYE_AGENT_ID`, so its comebye CLI
+reports, prompts and is guarded as any agent's), with its true status:
+working from the prompt it takes to its turn's result, blocked while a
+permission or question waits, idle otherwise. It can be handed work,
+prompted, interrupted (Esc or Ctrl+C in the app, `POST /api/agents/{target}/keys`), have a
+permission or question answered in the app, and be removed (its holder
+stops; its worktree is handled as a worker's). A background task it
+started keeps it in the list's *background* until it ends and wakes it.
+
+**Refused.** comebye refuses to start a streamed agent, with a message
+saying why, when the pin has no recording (`claude_pin_untested`), the
+pinned claude is not installed (`claude_not_installed`), the holders'
+service is not running (`holders_not_running`), claude is signed out
+(`claude_signed_out`), or claude reports an API key on a host that runs
+on the subscription (`claude_api_key`; a key that appears only at the
+session's start stops the agent at once). Until plan slice H10, park,
+restart, reset (a fresh start) and a model switch refuse a streamed agent
+(`409 streamed_agent`: remove it and start a new one), and nothing parks
+one by itself (no park suggestion, no automatic park).
+
+**The host stays up.** A host running a streamed agent never stops as idle
+under it: while it works, or has a background task running, it holds the
+host (an idle hold, `stream-<id>`, renewed every minute); while it waits on
+the user (a permission, a question), for up to a day from when it began to
+wait; idle, done or gone, the hold is cleared. The VM's idle check
+(`idle-check.sh`) and `comebye idle` honour these holds as they do every
+other.
+
+**Plan limits** come from the stream's rate-limit events (its five-hour
+and seven-day windows), recorded under the account `claude auth status`
+names, as the status line records a herdr agent's.
+
+**Live check.** `tools/livecheck/realherdr.sh check --stream` drives a
+real, signed-in claude on a throwaway hub with the setting on: a herdr
+agent with it off, a handoff from brief to report, a prompt, a background
+task that wakes it, a command the hub's send guard refuses, an interrupt,
+the idle holds (`idle-check.sh`, dry), the refusals and the removal.
+`check --stream long-start` and, an hour later, `long-end` keep one
+session for over an hour and compact it.
+
 ## Do not use tmux
 
 Agents run inside herdr panes. Nesting `tmux` there breaks key handling

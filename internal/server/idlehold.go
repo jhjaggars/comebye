@@ -28,6 +28,16 @@ func (s *Server) holdIdle(name string, d time.Duration, reason string) {
 	}
 }
 
+// holdIdleUntil is holdIdle to a time.
+func (s *Server) holdIdleUntil(name string, until time.Time, reason string) {
+	if s.cfg.StateDir == "" {
+		return
+	}
+	if err := idle.SetHold(idle.HoldsDir(s.cfg.StateDir), name, until, reason); err != nil {
+		slog.Warn("idle hold", "name", name, "err", err)
+	}
+}
+
 func (s *Server) clearIdleHold(name string) {
 	if s.cfg.StateDir == "" {
 		return

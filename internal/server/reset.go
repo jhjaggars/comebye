@@ -237,6 +237,9 @@ func (s *Server) resetLocal(ctx context.Context, target string, b resetBody) (in
 	if a == nil {
 		return failJSON(http.StatusNotFound, "agent_not_found", "no such agent")
 	}
+	if lerr := s.streamedRefusal(target, "a fresh start (reset)"); lerr != nil {
+		return failJSON(lerr.status, lerr.code, lerr.message)
+	}
 	if a.Agent != "claude" {
 		return failJSON(http.StatusConflict, "reset_unsupported", "an in-place reset needs Claude Code (this agent is "+a.Agent+")")
 	}
