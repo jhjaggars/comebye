@@ -68,6 +68,11 @@ type Driver interface {
 	// target. A driver with no keyboard maps the keys that stop an agent
 	// (Escape, Ctrl+C) to Interrupt and refuses the rest (code bad_key).
 	Keys(ctx context.Context, target string, keys []string) error
+	// Type types text into the agent's screen as it is, with no Enter, and
+	// not as a prompt (herdr's agent.prompt refuses a blocked agent): what
+	// a setup screen's field takes, such as Claude's sign-in code. A driver
+	// whose agents have no screen refuses it (code no_screen).
+	Type(ctx context.Context, a agent.AgentInfo, text string) error
 
 	// Read is what the agent shows: its screen, or for an agent with none
 	// its newest messages as text.

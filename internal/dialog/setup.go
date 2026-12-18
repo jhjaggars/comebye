@@ -27,6 +27,11 @@ const (
 	SetupTrust = "trust"
 )
 
+// ScreenSigninCode is the Screen of Claude's sign-in code screen: the link to
+// open and "Paste code here if prompted". The code the user pastes is the one
+// text it takes (server/signincode.go).
+const ScreenSigninCode = "sign-in code"
+
 // Setup is a setup screen on an agent's pane.
 type Setup struct {
 	// Kind is SetupSignIn, SetupFirstRun or SetupTrust.
@@ -57,7 +62,7 @@ type setupRule struct {
 
 var claudeSetup = []setupRule{
 	{SetupSignIn, "login method", "Select login method:", []string{"1. Claude account with subscription", "2. Anthropic Console account"}},
-	{SetupSignIn, "sign-in code", "Paste code here if prompted", []string{"esc to go back", "Browser didn't open?"}},
+	{SetupSignIn, ScreenSigninCode, "Paste code here if prompted", []string{"esc to go back", "Browser didn't open?"}},
 	{SetupFirstRun, "text style", "Choose the text style that looks best with your terminal", []string{"To change this later, run /theme"}},
 	{SetupFirstRun, "API key", "Detected a custom API key in your environment", []string{"Do you want to use this API key?"}},
 	{SetupFirstRun, "security notes", "Security notes:", []string{"Press Enter to continue"}},
@@ -129,4 +134,30 @@ func inputBoxBelow(lines []string, i int) bool {
 		}
 	}
 	return false
+}
+
+// SigninURL is the link on Claude's sign-in code screen, whole: Claude draws
+// a link longer than the pane is wide over several lines, which are joined
+// back up to the blank line after it. "" when the screen shows none. The
+// caller checks where it points.
+func SigninURL(screen string) string {
+	lines := normalizeScreen(screen)
+	lines = lines[max(0, len(lines)-setupWindow):]
+	for i, l := range lines {
+		t := strings.TrimSpace(l)
+		if !strings.HasPrefix(t, "https://") || strings.ContainsAny(t, " \t") {
+			continue
+		}
+		var b strings.Builder
+		b.WriteString(t)
+		for _, next := range lines[i+1:] {
+			n := strings.TrimSpace(next)
+			if n == "" || strings.ContainsAny(n, " \t") {
+				break
+			}
+			b.WriteString(n)
+		}
+		return b.String()
+	}
+	return ""
 }

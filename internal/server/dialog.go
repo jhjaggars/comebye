@@ -132,6 +132,12 @@ func (s *Server) handleDialog(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	if d == nil {
+		if u := s.signinLink(ctx, *agent); u != "" {
+			writeJSON(w, map[string]any{"dialog": d, "signin": map[string]string{"url": u}})
+			return
+		}
+	}
 	writeJSON(w, map[string]any{"dialog": d})
 }
 

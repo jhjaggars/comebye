@@ -152,6 +152,8 @@ func (f *fakeLaunchHerdr) answerLocked(method string, params map[string]any) (an
 			text = "● Done.\n\n❯ \n"
 		}
 		return map[string]any{"type": "pane_read", "read": map[string]any{"text": text, "source": params["source"]}}, nil
+	case "pane.send_text", "pane.send_keys", "agent.send_keys":
+		return map[string]any{"type": "ok"}, nil
 	case "agent.prompt":
 		return map[string]any{"type": "agent_prompted", "agent": map[string]any{"name": params["target"], "pane_id": "w9:p1", "agent_status": "working"}}, nil
 	}

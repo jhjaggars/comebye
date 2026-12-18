@@ -32,6 +32,7 @@ type HerdrClient interface {
 	StartAgent(ctx context.Context, name, kind, paneID string, timeoutMs int64, args ...string) (agent.AgentInfo, error)
 	Prompt(ctx context.Context, target, text string, opts herdr.PromptOptions) (agent.AgentInfo, error)
 	ClosePane(ctx context.Context, paneID string) error
+	SendText(ctx context.Context, paneID, text string) error
 }
 
 // Herdr drives agents that run in herdr's panes.
@@ -93,6 +94,11 @@ func (h *Herdr) Interrupt(ctx context.Context, a agent.AgentInfo) error {
 
 func (h *Herdr) Keys(ctx context.Context, target string, keys []string) error {
 	return h.Client.SendKeys(ctx, target, keys)
+}
+
+// Type writes text to the agent's pane (pane.send_text).
+func (h *Herdr) Type(ctx context.Context, a agent.AgentInfo, text string) error {
+	return h.Client.SendText(ctx, a.PaneID, text)
 }
 
 func (h *Herdr) Read(ctx context.Context, a agent.AgentInfo, req ReadRequest) (ReadResult, error) {

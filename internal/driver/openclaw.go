@@ -334,6 +334,11 @@ func (o *OpenClaw) Keys(ctx context.Context, target string, keys []string) error
 	return Errorf(http.StatusBadRequest, "bad_key", "an OpenClaw session takes no keys but Escape or Ctrl+C (stop)")
 }
 
+// Type is refused: a session has no screen to type into.
+func (o *OpenClaw) Type(context.Context, agent.AgentInfo, string) error {
+	return Errorf(http.StatusConflict, "no_screen", "an OpenClaw session has no screen to type into")
+}
+
 // Read is the "terminal" of an OpenClaw session, which has none: its
 // newest messages as text, so a reader of /output (the CLI's `comebye
 // read`, a coordinator) still sees what it said.

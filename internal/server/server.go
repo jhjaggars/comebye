@@ -1315,6 +1315,9 @@ func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
 			a = &got
 		}
 	}
+	if a != nil && !callerOf(r).agent() && s.typeSigninCode(ctx, w, *a, body.Text) {
+		return // Claude's sign-in code screen: the code the user pasted (signincode.go)
+	}
 	drv := s.driverFor(a)
 	if a != nil {
 		if err := s.guardPromptForce(ctx, *a, body.Force); err != nil {

@@ -2373,6 +2373,7 @@ const answer = {
   pane: null,      // pane the dialog below belongs to
   dialog: null,    // last GET /dialog result (null: none recognized)
   loaded: false,   // a /dialog response has arrived for this pane
+  signin: "",      // the link on Claude's sign-in code screen (GET /dialog: signin.url), "" for none
   inflight: false, // taps are being sent (answer.queue is not empty)
   queue: [],       // taps already shown on the card, sent one at a time: {action, index, label, want}
   server: null,    // the last dialog the server reported (what a failed tap rolls back to)
@@ -2408,6 +2409,7 @@ function updateAnswerCard() {
     answer.shown = false;
     answer.sig = "";
     answer.dialog = null;
+    answer.signin = "";
     answer.loaded = false;
     answer.pane = null;
     answer.queue = []; answer.inflight = false; answer.hold = null; answer.err = ""; answer.server = null;
@@ -2417,6 +2419,7 @@ function updateAnswerCard() {
   if (answer.pane !== state.selected) {
     answer.pane = state.selected;
     answer.dialog = null;
+    answer.signin = "";
     answer.loaded = false;
     answer.queue = []; answer.inflight = false; answer.hold = null; answer.err = ""; answer.server = null;
     answer.moreOpen = false;
@@ -2434,7 +2437,7 @@ function renderAnswerCard(a) {
   const el = $("answer");
   const d = answer.dialog;
   const sig = JSON.stringify([answer.loaded, d && d.fingerprint, d && d.selected, d && d.insert, d && d.options && d.options.map((o) => (o.checked ? 1 : 0)).join(""),
-    answer.queue.map((q) => q.action + q.index), answer.hold && answer.hold.index, answer.err, a.agent_status, a.state_labels, state.ask && state.ask.tool_call_id]);
+    answer.queue.map((q) => q.action + q.index), answer.hold && answer.hold.index, answer.err, answer.signin, a.agent_status, a.state_labels, state.ask && state.ask.tool_call_id]);
   // A live note (the auto-block countdown) ticks without re-rendering the card.
   const noteEl = el.querySelector(".ans-note");
   if (noteEl && d && d.note && noteEl.textContent !== d.note) noteEl.textContent = d.note;
@@ -2512,6 +2515,13 @@ function answerCardHTML(a, d) {
     if (h.after) html += `<div class="ans-hint">${esc(h.after)}</div>`;
   } else if (!answer.loaded) {
     html += '<div class="ans-hint">Reading the dialog…</div>';
+  } else if (answer.signin) {
+    // Claude's sign-in code screen (/login): the link whole and tappable (Claude draws it over several lines
+    // of the terminal), and the code goes back through the message box, which types it into the screen.
+    html += '<div class="ans-q">Claude needs signing in</div>' +
+      '<div class="ans-hint">Open the link and sign in, then paste the code the page shows into the message box below and send it.</div>' +
+      `<a class="ans-link" href="${escAttr(answer.signin)}" target="_blank" rel="noopener noreferrer">${esc(answer.signin)}</a>` +
+      cpOut(".ans-link", "Copy link", "Copy the sign-in link");
   } else {
     const label = (a.state_labels && a.state_labels.blocked) || "";
     html += `<div class="ans-hint">${label ? esc(label) + " — " : ""}the agent is waiting on a dialog this app doesn't recognize. Use the keys below; the screen shows the current highlight.</div>`;
@@ -2523,7 +2533,7 @@ function answerCardHTML(a, d) {
   }
   // The key pad and snapshot: primary when nothing usable was recognized,
   // otherwise tucked under "More keys…".
-  const open = !usable ? answer.loaded : (answer.moreOpen || !d.answerable);
+  const open = !usable ? (answer.loaded && (!answer.signin || answer.moreOpen)) : (answer.moreOpen || !d.answerable); // a sign-in link leads
   html += `<details class="ans-more"${open ? " open" : ""}><summary>More keys…</summary>`;
   html += `<div class="ans-hint">${esc(dialogHints(usable ? d : null).pad)}</div>`;
   html += '<div class="pad">' + PAD_KEYS.map(([label, key]) =>
@@ -2782,6 +2792,7 @@ async function refreshDialog() {
   try {
     const res = await api(`${pathFor(pane)}/dialog`);
     if (answer.inflight) return; // an answer started meanwhile; its result wins
+    if (state.selected === pane && answer.pane === pane) answer.signin = (res.signin && res.signin.url) || "";
     setDialog(pane, res.dialog || null);
   } catch (e) {
     if (e.status === 404) return; // agent gone; the SSE list update closes the view
@@ -2933,6 +2944,7 @@ function refusalNote(e) {
   if (e.code === "input_busy") return "Not sent: " + m.replace(/^held: /, "");
   if (e.code === "dialog_open") return "Not sent: the agent is waiting at a dialog. Answer it first, or queue the message.";
   if (e.code === "agent_blocked") return "Not sent: the agent says it is waiting for input. Answer it, or queue the message.";
+  if (e.code === "signin_code") return "Not sent: " + (m || "Claude is waiting for its sign-in code: send only the code");
   return "Not sent: " + (m || "the agent refused the message");
 }
 
@@ -2943,7 +2955,7 @@ function refusalActions(e, job) {
   const forceable = e.code === "input_busy" || e.code === "agent_blocked" || e.code === "dialog_open";
   if (forceable && e.code !== "dialog_open") acts.push({ label: "Send anyway", fn: () => resendPrompt(job, true) });
   const a = agentById(job.pane);
-  if (a) acts.push({ label: "Queue", fn: () => queuePrompt(job, a) });
+  if (a && e.code !== "signin_code") acts.push({ label: "Queue", fn: () => queuePrompt(job, a) }); // a code waits for nothing
   return acts;
 }
 

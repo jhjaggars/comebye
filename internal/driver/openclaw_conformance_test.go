@@ -109,6 +109,9 @@ func (w *openclawWorld) Interrupted(t *testing.T, target string) bool {
 	return slices.ContainsFunc(w.fake.Calls(), func(c string) bool { return strings.HasPrefix(c, "chat.abort") })
 }
 
+// Typed is empty: a session has no screen (Type is refused).
+func (w *openclawWorld) Typed(*testing.T, string) string { return "" }
+
 func TestOpenClawConformance(t *testing.T) {
 	drivertest.Run(t, newOpenclawWorld)
 }

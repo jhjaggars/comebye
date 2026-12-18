@@ -43,6 +43,7 @@ type agent struct {
 	screen  []string
 	prompts []string // everything typed to the agent with agent.prompt, in order
 	keys    []string
+	typed   string // everything written to the pane with pane.send_text
 }
 
 type pane struct {
@@ -422,6 +423,14 @@ func (f *fake) answer(method string, p map[string]any) (any, *rpcErr) {
 		}
 		a.Revision++
 		return map[string]any{"type": "ok"}, nil
+	case "pane.send_text": // {pane_id, text}: typed as it is, whatever the agent's status
+		a := f.agentOf(target)
+		if a == nil {
+			return nil, &rpcErr{"pane_not_found", target}
+		}
+		a.typed += str(p, "text")
+		a.Revision++
+		return map[string]any{"type": "ok"}, nil
 	case "agent.prompt":
 		a := f.agentOf(target)
 		if a == nil {
@@ -453,7 +462,7 @@ func (f *fake) answer(method string, p map[string]any) (any, *rpcErr) {
 		if a == nil {
 			return nil, &rpcErr{"agent_not_found", target}
 		}
-		return map[string]any{"prompts": a.prompts, "keys": a.keys}, nil
+		return map[string]any{"prompts": a.prompts, "keys": a.keys, "typed": a.typed}, nil
 	case "smoke.screen": // {target, text}: what the agent's pane shows (a half-typed input box, say); no event, as herdr sends none for a keystroke
 		a := f.agentOf(target)
 		if a == nil {

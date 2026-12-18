@@ -412,6 +412,8 @@ if want peers; then FAKE_SOCK="$tmp/h.sock" COMEBYE_BIN="$tmp/comebye" node peer
 if want testruns; then FAKE_SOCK="$tmp/h.sock" COMEBYE_BIN="$tmp/comebye" node testruns.mjs "$out" || rc=1 ; fi
 # Signing an agent in from a peer's page: a hub, a peer and the fake claude (never a real sign-in).
 if want signin; then FAKE_SOCK="$tmp/h.sock" COMEBYE_BIN="$tmp/comebye" node signin.mjs "$out" || rc=1 ; fi
+# Signing an agent back in from its chat (/login): the link on the answer card, the code typed into the pane.
+if want signincode; then FAKE_HERDR="$tmp/fake-herdr" COMEBYE_BIN="$tmp/comebye" node signincode.mjs "$out" || rc=1 ; fi
 # The rolling rollout end to end: a simulated hub and three simulated peers, the hub killed and restarted mid-rollout.
 if want rolloutlive; then FAKE_SOCK="$tmp/h.sock" COMEBYE_BIN="$tmp/comebye" node rolloutlive.mjs "$out" || rc=1 ; fi
 if want changed; then FAKE_SOCK="$tmp/h.sock" COMEBYE_BIN="$tmp/comebye" node changed.mjs "$out" || rc=1 ; fi

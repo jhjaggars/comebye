@@ -132,6 +132,7 @@ func (w *herdrWorld) Say(t *testing.T, target, text string) {
 type sent struct {
 	Prompts []string `json:"prompts"`
 	Keys    []string `json:"keys"`
+	Typed   string   `json:"typed"`
 }
 
 func (w *herdrWorld) sent(t *testing.T, target string) sent {
@@ -160,6 +161,8 @@ func (w *herdrWorld) Answered(t *testing.T, target string) bool {
 func (w *herdrWorld) Interrupted(t *testing.T, target string) bool {
 	return slices.Contains(w.sent(t, target).Keys, "esc")
 }
+
+func (w *herdrWorld) Typed(t *testing.T, target string) string { return w.sent(t, target).Typed }
 
 func TestHerdrConformance(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {

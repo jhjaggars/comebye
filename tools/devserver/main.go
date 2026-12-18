@@ -52,6 +52,7 @@ type agent struct {
 	checkout   string   // ... and its checkout path
 	linked     bool     // ... and whether that is a linked worktree
 	trust      bool     // shows the trust prompt until an Enter arrives
+	typed      string   // pane.send_text input not yet submitted with Enter
 	screen     []string // pane text (bravo; alpha mirrors its transcript here)
 	transcript string   // JSONL path ("" for none)
 	n          int
@@ -333,11 +334,29 @@ func (f *fake) answer(method string, p map[string]any) (any, *rpcErr) {
 		if a.trust && slices.Contains(ks, any("enter")) {
 			a.screen = []string{"pi ready"} // the prompt is answered
 		}
+		submitTyped(a, ks)
 		// Recorded on the screen, so a check can see which keys arrived.
 		for _, k := range ks {
 			f.record(a, "assistant", fmt.Sprintf("[keys] %v", k))
 		}
 
+		return map[string]any{"type": "ok"}, nil
+	case "pane.send_text":
+		// Typed input, submitted by a later Enter (agent.send_keys or pane.send_keys).
+		a := f.find(target)
+		if a == nil {
+			return nil, &rpcErr{"pane_not_found", target}
+		}
+		text, _ := p["text"].(string)
+		a.typed += text
+		return map[string]any{"type": "ok"}, nil
+	case "pane.send_keys":
+		a := f.find(target)
+		if a == nil {
+			return nil, &rpcErr{"pane_not_found", target}
+		}
+		ks, _ := p["keys"].([]any)
+		submitTyped(a, ks)
 		return map[string]any{"type": "ok"}, nil
 	case "workspace.close", "pane.close":
 		kept := f.agents[:0]
@@ -523,4 +542,22 @@ func gitWorktrees(cwd string) []map[string]any {
 		}
 	}
 	return out
+}
+
+// submitTyped is an Enter among ks: it submits what pane.send_text typed.
+func submitTyped(a *agent, ks []any) {
+	if slices.Contains(ks, any("enter")) {
+		// On Claude's sign-in code screen, GOOD-CODE signs it in (a stand-in:
+		// no real sign-in); another code is refused, as Claude does. The
+		// code itself is never recorded.
+		if slices.ContainsFunc(a.screen, func(l string) bool { return strings.Contains(l, "Paste code here if prompted") }) {
+			if a.typed == "GOOD-CODE" {
+				a.screen = []string{"Login successful. Press Enter to continue", "", strings.Repeat("─", 40), "❯ ", strings.Repeat("─", 40)}
+			} else {
+				a.screen = append(a.screen, "OAuth error: invalid code")
+			}
+			a.Revision++
+		}
+		a.typed = ""
+	}
 }

@@ -37,6 +37,9 @@ type World interface {
 	Answered(t *testing.T, target string) bool
 	// Interrupted reports whether the agent's turn was stopped.
 	Interrupted(t *testing.T, target string) bool
+	// Typed is everything Type wrote to the agent's screen, in order (none
+	// for a driver with no screen).
+	Typed(t *testing.T, target string) string
 }
 
 // Run runs the suite: newWorld makes a fresh world for each subtest.
@@ -160,6 +163,33 @@ func Run(t *testing.T, newWorld func(t *testing.T) World) {
 		}
 		if slices.Contains(w.Sent(t, w.Agent()), text) {
 			t.Errorf("the prompt reached the agent")
+		}
+	})
+
+	t.Run("TypeAtADialog", func(t *testing.T) {
+		// A setup screen's field (Claude's sign-in code) is typed into
+		// while the agent is blocked, where a prompt is refused.
+		w := newWorld(t)
+		w.Ask(t, w.Agent())
+		var a agent.AgentInfo
+		eventually(t, "the agent is blocked", func() bool {
+			a = get(t, w, w.Agent())
+			return a.Status == agent.StatusBlocked
+		})
+		const text = "conformance-typed-code"
+		err := w.Driver().Type(ctx(t), a, text)
+		if !w.Driver().HasScreen() {
+			if !driver.IsCode(err, "no_screen") {
+				t.Fatalf("Type with no screen = %v; want no_screen", err)
+			}
+		} else {
+			if err != nil {
+				t.Fatalf("Type: %v", err)
+			}
+			eventually(t, "the text was typed", func() bool { return strings.Contains(w.Typed(t, w.Agent()), text) })
+		}
+		if slices.Contains(w.Sent(t, w.Agent()), text) {
+			t.Errorf("Type sent the text as a prompt")
 		}
 	})
 
