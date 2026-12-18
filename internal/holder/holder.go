@@ -29,6 +29,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 // Version is this binary's comebye version (main sets it); a holder says it
@@ -216,7 +217,7 @@ func (h *holder) start(argv []string, reason string) (<-chan error, *sync.WaitGr
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = h.spec.Dir
-	cmd.Env = AgentEnv(h.o.Env, h.o.ID)
+	cmd.Env = append(AgentEnv(h.o.Env, h.o.ID), h.spec.Env...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = inR, outW, errW
 	cmd.SysProcAttr = agentAttr()
 	started := make(chan error, 1)
@@ -262,16 +263,39 @@ func (h *holder) start(argv []string, reason string) (<-chan error, *sync.WaitGr
 	return waited, pumps, nil
 }
 
-// pump journals what the agent writes, a line at a time (a line longer
-// than maxData in pieces).
+// pump journals what the agent writes, a line at a time. A line longer
+// than one event is journalled in pieces, each but the last with kind+"+"
+// (out+, err+), and cut only between whole characters, so the pieces join
+// back into the line exactly.
 func (h *holder) pump(r io.Reader, kind string) {
-	br := bufio.NewReaderSize(r, maxData)
+	// Room for the few bytes of a character carried over from a piece.
+	br := bufio.NewReaderSize(r, maxData-utf8.UTFMax)
+	var carry []byte
 	for {
 		line, err := br.ReadSlice('\n')
-		if len(line) > 0 {
-			h.append(kind, strings.TrimSuffix(string(line), "\n"))
+		full := errors.Is(err, bufio.ErrBufferFull)
+		piece := append(carry, line...)
+		carry = nil
+		if full {
+			// End the piece on a whole character; the rest starts the next.
+			for i := len(piece) - 1; i >= 0 && i >= len(piece)-utf8.UTFMax; i-- {
+				if utf8.RuneStart(piece[i]) {
+					if !utf8.FullRune(piece[i:]) {
+						carry = append([]byte(nil), piece[i:]...)
+						piece = piece[:i]
+					}
+					break
+				}
+			}
 		}
-		if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
+		if len(piece) > 0 {
+			k := kind
+			if full {
+				k += "+" // a piece: the line goes on in the next event
+			}
+			h.append(k, strings.TrimSuffix(string(piece), "\n"))
+		}
+		if err != nil && !full {
 			return
 		}
 	}
@@ -436,9 +460,9 @@ func (h *holder) serve(c net.Conn) {
 			if !more {
 				return
 			}
-		case "send":
+		case "send", "write":
 			var e Event
-			if e, err = h.send(req.Text); err != nil {
+			if e, err = h.send(req.Text, req.Op == "write" && req.More); err != nil {
 				err = fail("send_failed", err.Error())
 			} else {
 				err = send(Answer{OK: true, Seq: e.Seq})
@@ -533,8 +557,9 @@ func (h *holder) read(c net.Conn, dec *json.Decoder, send func(Answer) error, re
 }
 
 // send writes text and a newline to the agent's standard input, journalled
-// first.
-func (h *holder) send(text string) (Event, error) {
+// first. With more (write's), text is a piece of a longer line: it is
+// written as it is, with no newline, and journalled as in+.
+func (h *holder) send(text string, more bool) (Event, error) {
 	if len(text) > maxData {
 		return Event{}, fmt.Errorf("the text is longer than %d bytes", maxData)
 	}
@@ -545,12 +570,16 @@ func (h *holder) send(text string) (Event, error) {
 		h.mu.Unlock()
 		return Event{}, errors.New("the agent is not running")
 	}
-	e, err := h.appendLocked(KindIn, text)
+	kind := KindIn
+	if more {
+		kind = KindInPart
+	}
+	e, err := h.appendLocked(kind, text)
 	h.mu.Unlock()
 	if err != nil {
 		return Event{}, err
 	}
-	if !strings.HasSuffix(text, "\n") {
+	if !more && !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
 	_ = h.stdin.SetWriteDeadline(time.Now().Add(10 * time.Second))

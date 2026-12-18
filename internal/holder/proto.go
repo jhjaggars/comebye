@@ -34,6 +34,20 @@ import "time"
 //	send {"text":"..."}         -> {"ok":true,"seq":N}: the text and a newline to the
 //	                               agent's standard input
 //	stop                        -> {"ok":true}: the agent is stopped and not started again
+//
+// and, listed in hello's ops by holders that have it (a client checks the
+// list, so the version stays 1):
+//
+//	write {"text":"...","more":b} -> {"ok":true,"seq":N}: send's, for a line longer than
+//	                               one event: with more, the text is a piece written as
+//	                               it is (journalled in+), and the line goes on in the
+//	                               next write; without, it is the last piece, and a
+//	                               newline follows it. One client writes a line's pieces
+//	                               one after the other (the claude driver serialises its
+//	                               writes to an agent).
+//
+// and journals an output line longer than one event as out+ (err+) pieces
+// before its last piece (journal.go), so a reader joins them exactly.
 
 // Proto is the protocol version this binary speaks.
 const Proto = 1
@@ -42,7 +56,7 @@ const Proto = 1
 const MinProto = 1
 
 // Ops are the ops a holder of this version serves.
-var Ops = []string{"hello", "read", "send", "stop"}
+var Ops = []string{"hello", "read", "send", "stop", "write"}
 
 // Request is one request to a holder.
 type Request struct {
@@ -51,6 +65,7 @@ type Request struct {
 	After  uint64 `json:"after,omitempty"`
 	Follow bool   `json:"follow,omitempty"`
 	Text   string `json:"text,omitempty"`
+	More   bool   `json:"more,omitempty"`
 }
 
 // Gap is a run of event numbers a reader cannot have: rolled out of the

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // ErrUnsupported: the holder runs an older comebye that has no such op.
@@ -104,6 +105,32 @@ func (c *Conn) Send(text string) (seq uint64, err error) {
 	}
 	a, err := c.call(Request{Op: "send", Text: text})
 	return a.Seq, err
+}
+
+// SendLine sends text, which may be longer than one event, as one line to
+// the agent's standard input: one send when it fits, else write's pieces
+// (a holder that lists no write op is older: ErrUnsupported). seq is
+// the last piece's number.
+func (c *Conn) SendLine(text string) (seq uint64, err error) {
+	if len(text) <= maxData {
+		return c.Send(text)
+	}
+	if !c.has("write") {
+		return 0, ErrUnsupported
+	}
+	for len(text) > 0 {
+		n := min(len(text), maxData)
+		// Cut on a rune boundary: each piece is journalled as JSON text.
+		for n < len(text) && n > 0 && !utf8.RuneStart(text[n]) {
+			n--
+		}
+		a, err := c.call(Request{Op: "write", Text: text[:n], More: n < len(text)})
+		if err != nil {
+			return 0, err
+		}
+		seq, text = a.Seq, text[n:]
+	}
+	return seq, nil
 }
 
 // Stop stops the agent for good.

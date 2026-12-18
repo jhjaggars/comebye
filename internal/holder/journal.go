@@ -45,9 +45,15 @@ const (
 	KindOut   = "out"   // a line the agent wrote to its standard output
 	KindErr   = "err"   // a line it wrote to its standard error
 	KindIn    = "in"    // a line sent to its standard input
-	KindExit  = "exit"  // the agent ended (Data: how)
-	KindStop  = "stop"  // stopped on request; it is not started again
-	KindDown  = "down"  // the holder was told to stop (a signal); the agent comes back when the holder is started again
+	// A line longer than one event can carry is journalled in pieces: every
+	// piece but the last has the kind with "+" (out+, err+, in+), so a
+	// reader joins them back into the line exactly.
+	KindOutPart = "out+"
+	KindErrPart = "err+"
+	KindInPart  = "in+"
+	KindExit    = "exit" // the agent ended (Data: how)
+	KindStop    = "stop" // stopped on request; it is not started again
+	KindDown    = "down" // the holder was told to stop (a signal); the agent comes back when the holder is started again
 )
 
 // Event is one thing that happened to a held agent.

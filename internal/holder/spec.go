@@ -38,10 +38,18 @@ type Spec struct {
 	// command that resumes the agent's own session.
 	Resume []string `json:"resume,omitempty"`
 	// Dir is the agent's working directory ("": the holder's).
-	Dir          string    `json:"dir,omitempty"`
-	State        string    `json:"state"`
-	Created      time.Time `json:"created"`
-	JournalLimit int64     `json:"journal_limit,omitempty"`
+	Dir string `json:"dir,omitempty"`
+	// Env is added to the agent's environment ("KEY=value"; a key already
+	// there takes this value), after AgentEnv: what the driver that started
+	// the agent wants it to have (its updater off, the comebye it reports
+	// to).
+	Env []string `json:"env,omitempty"`
+	// Labels are the driver's own notes on the agent (its name, which
+	// driver it is); the holder keeps them and reads none.
+	Labels       map[string]string `json:"labels,omitempty"`
+	State        string            `json:"state"`
+	Created      time.Time         `json:"created"`
+	JournalLimit int64             `json:"journal_limit,omitempty"`
 }
 
 // DefaultDir is the holders directory: $COMEBYE_HOLDERS_DIR, else holders
