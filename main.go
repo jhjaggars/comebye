@@ -156,6 +156,10 @@ func serverMain(args []string, bare bool) {
 		releaseCanary  = flag.String("release-canary", getenv("COMEBYE_RELEASE_CANARY"), "the rollout's canary: this peer is upgraded first, alone, and soaks (10 minutes by default) before the others; the hub setting rollout.canary wins over it (default: the -release-host peer)")
 		releaseDepLbl  = flag.String("release-deploy-label", getenv("COMEBYE_RELEASE_DEPLOY_LABEL"), "the name of that button (default Deploy)")
 		testArchive    = flag.Duration("test-archive-after", 0, "with -test-mode only (the dev harness): the sweep loop archives finished work after this idle time instead of days, and re-runs the archived proof every 2 s; 0 keeps the settings")
+		summaryURL     = flag.String("summary-url", envOr("COMEBYE_SUMMARY_URL", ""), "hub: the activity summaries' homelab endpoint, an OpenAI-compatible API base on the private network (https on *.ts.net, such as https://llm.example.ts.net/v1; loopback over http for tests); from the environment only, never the settings, and never shown")
+		summaryModel   = flag.String("summary-model", envOr("COMEBYE_SUMMARY_MODEL", ""), "hub: the model name the homelab endpoint is asked for")
+		summaryKeyFile = flag.String("summary-key-file", envOr("COMEBYE_SUMMARY_KEY_FILE", ""), "hub: a mode 0600 file holding the homelab endpoint's key (empty: none sent)")
+		testSummary    = flag.Duration("test-summary-every", 0, "with -test-mode only (live checks): the activity summaries' interval (a third of it the early-growth gap), looked at every second; 0 keeps the settings")
 		testPark       = flag.Duration("test-park-after", 0, "with -test-mode only (live checks): suggest parking, and park automatically, an agent idle this long instead of a day; 0 keeps the settings")
 		testNeeded     = flag.Duration("test-still-needed-after", 0, "with -test-mode only (the dev harness and live checks): ask \"Is NAME still needed?\" of a standing worker after this time without a progress note or a report instead of 7 days, and look every 2 s; 0 keeps the settings")
 		testReady      = flag.Bool("test-agents-ready", false, "with -test-mode only (browser checks): every agent kind counts as ready (signed in, first run done), so a throwaway HOME's signed-out Claude does not refuse a chat; ignored without -test-mode")
@@ -642,6 +646,8 @@ func serverMain(args []string, bare bool) {
 		TestArchiveAfter:     *testArchive,
 		TestStillNeededAfter: *testNeeded,
 		TestParkAfter:        *testPark,
+		TestSummaryEvery:     *testSummary,
+		Summary:              server.SummaryConfig{URL: *summaryURL, Model: *summaryModel, KeyFile: expandHome(*summaryKeyFile)},
 		TestAgentsReady:      *testReady,
 		PasskeyGate:          gated,
 		Push:                 pushSvc,
@@ -698,6 +704,7 @@ func serverMain(args []string, bare bool) {
 	transcript.DefaultResolver.OpencodeDir = acfg.OpencodeDir
 	transcript.DefaultResolver.GooseDir = acfg.GooseDir
 	go srv.RunUsage(context.Background())
+	go srv.RunSummaries(context.Background()) // the hub's activity summaries: off until the user turns them on
 	go srv.RunOpencodeMirror(context.Background())
 	if sockPath != "" {
 		go srv.RunGooseWatch(context.Background()) // goose: herdr neither starts nor recognises it

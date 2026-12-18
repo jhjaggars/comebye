@@ -318,6 +318,30 @@ func usageKindOf(agent string) string {
 	return "claude"
 }
 
+// ---- calls the hub makes itself ----
+
+// The labels of the model calls the hub makes itself, recorded with
+// usage.Record (a session of kind call per role, purpose and project): the
+// role is the hub, the purpose what the call was for.
+const (
+	usageRoleHub          = "hub"
+	usagePurposeSummaries = "summaries" // the activity summaries (summaries.go)
+)
+
+// recordHubCall counts one model call the hub made itself for purpose, by
+// project and model. The homelab's calls are recorded under the model name
+// "homelab", which has no price, so they carry no dollars (and the
+// endpoint's own model name is never shown).
+func (s *Server) recordHubCall(purpose, project, model string, t usage.Tokens) {
+	if s.usage == nil {
+		return
+	}
+	if project == "" {
+		project = "?"
+	}
+	s.usage.store.Record(usage.Call{Model: model, Role: usageRoleHub, Purpose: purpose, Project: project, T: t})
+}
+
 // ---- prices ----
 
 type usagePrices struct {

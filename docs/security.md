@@ -884,6 +884,66 @@ that is not a coordinator get 403: spend is the coordinator's to watch, and a
 worker has no use for it. Only you change the price table, and prices are
 estimates. `-usage=false` turns the counting off on a host.
 
+## Activity summaries
+
+The hub can summarise what each agent is doing, for you alone (plan
+h90faa797c101, slice Q2). It is **off by default**: `summaries.on` in the
+hub's settings turns it on, and only you can write the settings.
+
+**What is read.** Once a minute the hub reads each agent's newest messages
+through the transcript route it already uses for peers (a local agent's
+session file directly), and only when a summary is due: 15 minutes and new
+text, about 5k tokens of new text at least 5 minutes after the last summary,
+or the agent stopped working (once). An agent with nothing new is never sent.
+One call's input is capped at about 5k tokens; the input format and the
+prompt are `internal/summary`'s, which masks secrets before it cuts text.
+
+**Where it goes.** The hub decides for every call, from the labels as they
+are at that moment, which side the agent's text is on:
+
+| Host, model and project | Counts as | Goes to |
+|---|---|---|
+| All three labelled personal | personal | the homelab, then Haiku on the hub while the homelab is down |
+| Any of them labelled work | work | the homelab, no fallback |
+| Any unlabelled, or no labels file | work | the homelab, no fallback |
+
+Each side has its model in the settings (`homelab`, `haiku` or `none`,
+default `homelab`). A side set to `none` is not summarised, and neither is
+the work side set to `haiku`: the hub's Claude account would be a new place
+for a work agent's text. After three homelab failures in a row the homelab
+is tried again every 10 minutes; meanwhile personal agents use Haiku on the
+hub (`claude -p --model haiku`, no tools, no settings, no MCP servers, no
+saved session) and work and unlabelled agents wait.
+
+**The endpoint.** The homelab is an OpenAI-compatible endpoint on the private
+network (https on a `*.ts.net` name, such as `https://llm.example.ts.net/v1`;
+loopback only for tests). Its address, model name and key come from the
+hub's environment alone (`COMEBYE_SUMMARY_URL`, `COMEBYE_SUMMARY_MODEL`,
+`COMEBYE_SUMMARY_KEY_FILE`, or the matching flags), never from
+`settings.json`, which agents may read; the app can neither set nor see them,
+and no answer of the API holds them (a refused address is logged on the hub
+only). The key lives in a mode 0600 file, is read at each call, goes only in
+the Authorization header, and is scrubbed from any error. Each request asks a
+LiteLLM gateway not to log it (`"no-log": true`).
+
+**Limits.** One homelab call and one Haiku call in flight, 60 s each, and a
+daily cap of input tokens (3M by default): at the cap nothing is sent until
+midnight and `GET /api/summaries`'s status says why. A peer that does not
+answer is skipped within seconds and holds up no one else.
+
+**Who sees a summary.** The results are kept 24 hours in `summaries.json`
+(mode 0600) in the hub's state directory, with the agent, the time, the
+three fields, the model used and its side, and survive a restart.
+`GET /api/summaries` serves them to you alone: the policy table refuses
+every agent role, coordinators included, and a tagged node and a chat helper.
+A summary never goes into anything a worker or a peer can fetch, nor into a
+push, a to-do, parking, a sweep, a digest or a prompt; the only thing it is
+fed to is the next summary of the same agent's session (as "your previous
+summary"). The app's `changed` event of kind `summaries` carries the kind
+alone. Every call is counted in usage as role `hub`, purpose `summaries`, by
+project and model; the homelab's calls are recorded as model `homelab`,
+which has no price, so they carry no dollars and its model name is not shown.
+
 ## Published pages
 
 `comebye publish` lets any agent put an HTML or Markdown page on the hub for

@@ -191,6 +191,9 @@ type Config struct {
 	// before parking is suggested and the hub parks it, in place of a day
 	// (parksuggest.go).
 	TestParkAfter time.Duration
+	// TestSummaryEvery (with TestMode, live checks): the summaries'
+	// interval (a third of it the early-growth gap), looked at every second.
+	TestSummaryEvery time.Duration
 	// TestAgentsReady (with TestMode only, browser checks): every agent kind
 	// counts as ready, so a throwaway HOME's signed-out Claude does not
 	// refuse a chat (readiness.go). Ignored without TestMode.
@@ -266,6 +269,9 @@ type Config struct {
 	HubOnly bool
 	// Usage configures token counting (usage.go).
 	Usage UsageConfig
+	// Summary is the homelab endpoint of the activity summaries
+	// (summaries.go): the hub's environment's, never its settings'.
+	Summary SummaryConfig
 	// LockErr, when set, is the single-hub lock's health (hublock.Lock.Err);
 	// /readyz fails while it returns an error.
 	LockErr func() error
@@ -481,6 +487,9 @@ type Server struct {
 	steward *stewarder
 	// usage counts tokens (usage.go); nil when off.
 	usage *usageState
+	// summaries is the hub's activity-summary loop and its store
+	// (summaries.go); nil on a host that is not the hub.
+	summaries *summarizer
 }
 
 // maxStreams caps concurrent SSE clients. A phone holds one or two and a
@@ -614,6 +623,7 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 		}
 	}
 	s.initUsage()
+	s.initSummaries(cfg)
 	if cfg.StateDir != "" {
 		p := filepath.Join(cfg.StateDir, "chat-tokens.json")
 		var terr error
@@ -728,6 +738,7 @@ func (s *Server) routeTable(app http.HandlerFunc) []route {
 		// Host settings: read by the user, a coordinator (any host) and a tagged
 		// node (its own host); written by the user alone.
 		{"GET /api/settings", s.settingsGuard(s.handleGetSettings)},
+		{"GET /api/summaries", s.handleSummaries},
 		{"PUT /api/settings", s.userGated("a host's settings", s.handlePutSettings)},
 		{"GET /api/hosts/{host}/settings", s.settingsGuard(s.onHostLaunch("settings", s.handleGetSettings))},
 		{"PUT /api/hosts/{host}/settings", s.userGated("a host's settings", s.onHostLaunch("settings-set", s.handlePutSettings))},

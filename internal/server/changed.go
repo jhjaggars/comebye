@@ -23,6 +23,7 @@ import (
 //	parked    this host's park records (a peer's are relayed by the hub)
 //	releases  the rollout, the deploy record, a release's to-do item
 //	usage     the token counts
+//	summaries the activity summaries (summaries.go), the user's alone
 //	job:<id>  a provision job (the provisioner's and the hub's copy), a
 //	          sign-in, job:wake for the hub's book of host starts, or
 //	          job:provision-hosts for a provisioner's book of its hosts
@@ -70,6 +71,9 @@ func (s *Server) wireChanged() {
 	}
 	if s.usage != nil {
 		s.usage.store.OnSave(func() { s.Changed(state.ChangedUsage) })
+	}
+	if s.summaries != nil {
+		s.summaries.store.onSave = func() { s.Changed(state.ChangedSummaries) } // only the kind: the app reads them from GET /api/summaries
 	}
 	job := func(id string) { s.Changed(state.ChangedJobPrefix + id) }
 	if s.ph.Pjobs != nil {

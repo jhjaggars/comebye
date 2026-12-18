@@ -138,9 +138,10 @@ for f in $(sed -n '/^var Shell = \[\]string{/,/}/p' web/assets.go | grep -o '"[^
   case " $(key "$(sel "web/$f")" go) " in *" ./internal/vocab "*) ok "web/$f: go names ./internal/vocab" ;; *) bad "web/$f: go does not name ./internal/vocab" ;; esac
 done
 
-# The summariser: its own Go tests only, no browser; a change to internal/usage selects it too (it imports usage).
+# The summariser: its own Go tests and its importers' (the hub's loop in internal/server, since Q2), no browser; a change
+# to internal/usage selects it too (it imports usage).
 o="$(sel internal/summary/openai.go internal/summary/testdata/prompt.txt)"
-expect "the summariser" "$o" go "./internal/report ./internal/summary"
+expect "the summariser" "$o" go ". ./internal/report ./internal/server ./internal/summary ./tools/chatspike/args ./tools/docgen"
 expect "the summariser" "$o" lint true
 expect "the summariser" "$o" merge_go true
 expect "the summariser" "$o" smoke false
@@ -152,7 +153,7 @@ case " $(key "$(sel internal/usage/store.go)" go) " in *" ./internal/summary "*)
 for f in internal/summary/recent.go internal/fleet/x.go main.go tools/genicon/x.go; do
   case " $(key "$(sel "$f")" go) " in *" ./internal/report "*) ok "$f: go names ./internal/report" ;; *) bad "$f: go does not name ./internal/report (its repo-wide lint)" ;; esac
 done
-expect "a summariser test" "$(sel internal/summary/recent_test.go)" go ./internal/summary
+expect "a summariser test" "$(sel internal/summary/recent_test.go)" go ". ./internal/server ./internal/summary ./tools/chatspike/args ./tools/docgen"
 expect "a doc" "$(sel docs/x.md)" go none
 
 # The CI scripts no test job runs, and the selection itself (select_test.sh, in lint): lint only, no browser.

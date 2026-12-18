@@ -12,8 +12,8 @@ import (
 // the same API as before, with the same access checks.
 //
 // Kinds: ledger (handoffs, marks, roles, archived), todos, pages, parked,
-// releases, usage, transcript:<agent id> and job:<id> (a provision job or a
-// sign-in).
+// releases, usage, summaries, transcript:<agent id> and job:<id> (a provision
+// job or a sign-in).
 const (
 	ChangedLedger   = "ledger"
 	ChangedTodos    = "todos"
@@ -21,6 +21,9 @@ const (
 	ChangedParked   = "parked"
 	ChangedReleases = "releases"
 	ChangedUsage    = "usage"
+	// ChangedSummaries: the hub's activity summaries. The event carries the
+	// kind alone, as every kind does; only the user may read the summaries.
+	ChangedSummaries = "summaries"
 	// ChangedTranscriptPrefix + an agent's qualified id ("host/pane").
 	ChangedTranscriptPrefix = "transcript:"
 	// ChangedJobPrefix + a job's id.
@@ -28,7 +31,7 @@ const (
 )
 
 // ChangedKinds are the fixed kinds (the prefixed ones carry an id).
-var ChangedKinds = []string{ChangedLedger, ChangedTodos, ChangedPages, ChangedParked, ChangedReleases, ChangedUsage}
+var ChangedKinds = []string{ChangedLedger, ChangedTodos, ChangedPages, ChangedParked, ChangedReleases, ChangedUsage, ChangedSummaries}
 
 // ValidChangedKind reports whether kind is one the browser knows, with a
 // short, printable id for the prefixed kinds.

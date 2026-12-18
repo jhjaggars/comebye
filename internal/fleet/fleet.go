@@ -13,6 +13,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -942,6 +943,33 @@ func (p *peer) fetchLatest(ctx context.Context, pane string) *transcript.Latest 
 	l := transcript.LatestFromMessages(t.Messages)
 	l.Input = t.Input // a peer too old to send it leaves it nil
 	return l
+}
+
+// AgentTranscript reads the newest limit messages of a peer agent's
+// transcript as the hub itself, through the transcript route the hub
+// already reads peers' excerpts with (the activity summaries' look).
+func (f *Fleet) AgentTranscript(ctx context.Context, host, pane string, limit int) (*transcript.Transcript, error) {
+	p := f.lookup(host)
+	if p == nil {
+		return nil, errors.New("no such host: " + host)
+	}
+	if !ValidTarget(pane) {
+		return nil, errors.New("invalid agent")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	body, code, err := p.get(ctx, []string{"api", "agents", pane, "transcript"}, url.Values{"limit": {strconv.Itoa(limit)}}, 8<<20)
+	if err != nil {
+		return nil, err
+	}
+	if code != http.StatusOK {
+		return nil, fmt.Errorf("%s: transcript: HTTP %d", host, code)
+	}
+	var t transcript.Transcript
+	if err := json.Unmarshal(body, &t); err != nil {
+		return nil, err
+	}
+	return &t, nil
 }
 
 // clipRepoDamage bounds what a peer reports about its repositories.

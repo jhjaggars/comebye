@@ -40,6 +40,7 @@ var storeKinds = map[string]string{
 	"parks":      state.ChangedParked,
 	"ro.Rollout": state.ChangedReleases, // the release side (Server.ro)
 	"usage":      state.ChangedUsage,
+	"summaries":  state.ChangedSummaries, // the activity summaries (summarystore.go)
 	"ph.Pjobs":   state.ChangedJobPrefix + "*",
 	"ph.Hjobs":   state.ChangedJobPrefix + "*",
 
@@ -232,6 +233,10 @@ func TestChangedWritesEmitKind(t *testing.T) {
 		}},
 		{"parks", state.ChangedParked, func() error {
 			return s.parkStore().Add(park.Record{ID: park.NewID(), Name: "w", Kind: "claude", Host: "kube", PaneID: "w5:p1", Worktree: "/wt/w", ParkedAt: time.Now()})
+		}},
+		{"summaries", state.ChangedSummaries, func() error {
+			s.summaries.store.add(summaryResult{Agent: "kube/w1:p1", At: time.Now(), Doing: "d", Flag: "none", Model: summaryHomelab, Side: SideWork})
+			return s.summaries.store.save()
 		}},
 		{"ro.Rollout", state.ChangedReleases, func() error { return s.ro.Rollout.Save(&rollout.Rollout{ID: "ro_1", Version: "v9.9.9"}) }},
 		{"deploy record", state.ChangedReleases, func() error {

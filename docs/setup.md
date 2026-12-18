@@ -610,6 +610,27 @@ next health check; no restart needed.
 the hub acts with its owner's identity. Keep the hub's allowlist as tight as
 each peer's.
 
+## Activity summaries (hub, off by default)
+
+The hub can summarise each agent's recent activity for you (see
+[security](security.md#activity-summaries) for what is sent where). Point
+it at an OpenAI-compatible endpoint on your tailnet through the hub's
+environment, never its settings:
+
+```sh
+# in the hub's environment file (systemd: Environment= or EnvironmentFile=)
+COMEBYE_SUMMARY_URL=https://llm.example.ts.net/v1
+COMEBYE_SUMMARY_MODEL=your-model-name
+COMEBYE_SUMMARY_KEY_FILE=~/.config/comebye/summary.key   # mode 0600; omit for no key
+```
+
+The flags `-summary-url`, `-summary-model` and `-summary-key-file` do the
+same and default to these variables. Then turn the summaries on in the hub's
+settings (`PUT /api/settings` with `{"summaries": {"on": true}}`), where you
+can also change the interval, the per-call and daily caps, and each side's
+model (`homelab`, `haiku` or `none`). Without labels every agent counts as
+work and goes to the homelab only. Read them with `GET /api/summaries`.
+
 ## A hub with no herdr (containers, Kubernetes)
 
 A hub does not have to run agents itself. `-hub-only` (`COMEBYE_HUB_ONLY=true`)
@@ -1195,11 +1216,15 @@ variable that sets it. Flags take precedence over environment variables.
 | `-sock` | `COMEBYE_SOCK` | `~/.config/herdr/herdr.sock` | herdr API socket path (default $COMEBYE_SOCK, else $HERDR_SOCKET_PATH, else herdr's default) |
 | `-state-dir` | `COMEBYE_STATE_DIR` | `~/.local/state/comebye` | directory for the VAPID key and push subscriptions (created mode 0700) |
 | `-steward` | `COMEBYE_STEWARD` |  | the steward's config (tools/steward/config.example.json): run the steward's rule-based pass hourly in the server and act on it (comebye steward pass --post: a message to the coordinator it names, once per finding); set it on the one host that keeps that config; off when empty (default) |
+| `-summary-key-file` | `COMEBYE_SUMMARY_KEY_FILE` |  | hub: a mode 0600 file holding the homelab endpoint's key (empty: none sent) |
+| `-summary-model` | `COMEBYE_SUMMARY_MODEL` |  | hub: the model name the homelab endpoint is asked for |
+| `-summary-url` | `COMEBYE_SUMMARY_URL` |  | hub: the activity summaries' homelab endpoint, an OpenAI-compatible API base on the private network (https on *.ts.net, such as https://llm.example.ts.net/v1; loopback over http for tests); from the environment only, never the settings, and never shown |
 | `-test-agents-ready` |  | `false` | with -test-mode only (browser checks): every agent kind counts as ready (signed in, first run done), so a throwaway HOME's signed-out Claude does not refuse a chat; ignored without -test-mode |
 | `-test-archive-after` |  | `0` | with -test-mode only (the dev harness): the sweep loop archives finished work after this idle time instead of days, and re-runs the archived proof every 2 s; 0 keeps the settings |
 | `-test-mode` |  | `false` | browser tests and the dev server only, never on a real hub: the app polls every 300 ms instead of every 3 to 20 s, a down peer is retried every 2 s at most instead of 30 s, the hub's background loops (sweep, janitor, archive, release, origin checks) tick in seconds, the to-do list, page publishing and approvals have no per-minute limit, automatic rollouts default to off, passkeys and GPG unlock accept a localhost origin, and a test approval action is offered |
 | `-test-park-after` |  | `0` | with -test-mode only (live checks): suggest parking, and park automatically, an agent idle this long instead of a day; 0 keeps the settings |
 | `-test-still-needed-after` |  | `0` | with -test-mode only (the dev harness and live checks): ask "Is NAME still needed?" of a standing worker after this time without a progress note or a report instead of 7 days, and look every 2 s; 0 keeps the settings |
+| `-test-summary-every` |  | `0` | with -test-mode only (live checks): the activity summaries' interval (a third of it the early-growth gap), looked at every second; 0 keeps the settings |
 | `-throwaway` |  |  | run as a throwaway hub (a live check, a browser check, the dev harness) rooted at this directory: it refuses to start if it could reach the real hub or the real host's state (its HOME, every path it uses and its agents' CLI state must lie under the root; no HERDR_* and no COMEBYE_* that names a hub, a credential or a path outside the root; not on the real hub's address), the scratch directory defaults to &lt;root&gt;/tmp, and every clean-up stays under the root (internal/throwaway) |
 | `-tmp-limit` | `COMEBYE_TMP_LIMIT` |  | the most -scratch-dir may hold when it is a size-limited volume on a bigger disk (a Kubernetes emptyDir's sizeLimit, written the same way: 256Mi, 1Gi): Status then measures the directory against it, and reports the disk under it on its own; empty: the directory's filesystem is its limit |
 | `-tmp-max-age` | `COMEBYE_TMP_MAX_AGE` | `48h0m0s` | how long a tmp.* or hl.* directory of this user must be untouched before the prune removes it; negative leaves them alone |

@@ -131,10 +131,13 @@ type hostSettings struct {
 	// SessionDecider is how the session decision runs (shadow.go): "" or
 	// "shadow" asks internal/lifecycle beside the rules in force and logs
 	// any difference; "old" asks only the rules in force.
-	SessionDecider string     `json:"session_decider,omitempty"`
-	Rev            int        `json:"rev"`
-	UpdatedBy      string     `json:"updated_by,omitempty"`
-	UpdatedAt      *time.Time `json:"updated_at,omitempty"`
+	SessionDecider string `json:"session_decider,omitempty"`
+	// Summaries is the hub's activity summaries (summaries.go): nil is off,
+	// with the defaults. It holds no endpoint: that is the hub's environment.
+	Summaries *summariesSettings `json:"summaries,omitempty"`
+	Rev       int                `json:"rev"`
+	UpdatedBy string             `json:"updated_by,omitempty"`
+	UpdatedAt *time.Time         `json:"updated_at,omitempty"`
 }
 
 // settingsStore keeps settings.json. Safe for concurrent use; a nil store
@@ -196,6 +199,7 @@ func normalizeSettings(h hostSettings) hostSettings {
 	h.PushlessFetch = normalizePushless(h.PushlessFetch)
 	h.Rollout = rollout.NormalizeRolloutSettings(h.Rollout)
 	h.ReportCheck = normalizeReportCheck(h.ReportCheck)
+	h.Summaries = normalizeSummaries(h.Summaries)
 	if h.SessionDecider = strings.ToLower(strings.TrimSpace(h.SessionDecider)); h.SessionDecider == DeciderShadow {
 		h.SessionDecider = "" // the default
 	}
@@ -258,6 +262,7 @@ func copySettings(h hostSettings) hostSettings {
 		h.PushHook = &v
 	}
 	h.Rollout = rollout.CopyRolloutSettings(h.Rollout)
+	h.Summaries = copySummaries(h.Summaries)
 	h.AllowedKinds = slices.Clone(h.AllowedKinds)
 	if h.Kinds != nil {
 		m := make(map[string]kindSettings, len(h.Kinds))
@@ -499,8 +504,11 @@ type settingsView struct {
 	} `json:"auto_rollout"`
 	// Rollout is the canary and the soak in force, and where the canary
 	// comes from; only the hub runs a rollout.
-	Rollout        rollout.RolloutSettingsView `json:"rollout"`
-	InstalledKinds []string                    `json:"installed_kinds"`
+	Rollout rollout.RolloutSettingsView `json:"rollout"`
+	// Summaries is the activity summaries' block in force (the defaults
+	// where unset). The homelab's address, model and key are never shown.
+	Summaries      summariesView `json:"summaries"`
+	InstalledKinds []string      `json:"installed_kinds"`
 	// AgentAuth is each installed agent's sign-in state and method (no account),
 	// probed on this host and kept for a minute.
 	AgentAuth map[string]signin.AuthInfo `json:"agent_auth"`
@@ -531,6 +539,7 @@ func (s *Server) settingsView() settingsView {
 	v.SweepLoop = s.sweepLoopView()
 	v.AutoRollout.Enabled, v.AutoRollout.Hub = s.ro.AutoRolloutOn(), s.ro.Rollout != nil
 	v.Rollout = s.ro.RolloutSettingsView()
+	v.Summaries = s.summariesView()
 	if v.Effective.AllowedKinds == nil {
 		v.Effective.AllowedKinds = []string{}
 	}
@@ -604,6 +613,9 @@ type settingsBody struct {
 	ReportCheck *string `json:"report_check"`
 	// SessionDecider: absent keeps what is set; "shadow" or "old".
 	SessionDecider *string `json:"session_decider"`
+	// Summaries: absent keeps what is set (older clients do not send it);
+	// given, it replaces the block.
+	Summaries *summariesSettings `json:"summaries"`
 	// Rev, when given, must be the revision read; a later one is a 409.
 	Rev *int `json:"rev"`
 }
@@ -670,7 +682,15 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		reportCheck = *b.ReportCheck
 	}
-	n := normalizeSettings(hostSettings{DefaultKind: b.DefaultKind, AllowedKinds: b.AllowedKinds, Kinds: b.Kinds, MaxWorkersPerRepo: b.MaxWorkersPerRepo, SweepLoop: sweepLoop, PushlessFetch: pushless, AutoRollout: autoRollout, PushHook: pushHook, Rollout: roll, ReportCheck: reportCheck, SessionDecider: decider})
+	sums := s.settings.get().Summaries
+	if b.Summaries != nil {
+		if msg := checkSummaries(b.Summaries); msg != "" {
+			badSettings(w, msg)
+			return
+		}
+		sums = b.Summaries
+	}
+	n := normalizeSettings(hostSettings{Summaries: sums, DefaultKind: b.DefaultKind, AllowedKinds: b.AllowedKinds, Kinds: b.Kinds, MaxWorkersPerRepo: b.MaxWorkersPerRepo, SweepLoop: sweepLoop, PushlessFetch: pushless, AutoRollout: autoRollout, PushHook: pushHook, Rollout: roll, ReportCheck: reportCheck, SessionDecider: decider})
 	if b.SweepLoop != nil && b.SweepLoop.EveryMinutes != nil && (*b.SweepLoop.EveryMinutes < int(minSweepEvery/time.Minute) || *b.SweepLoop.EveryMinutes > int(maxSweepEvery/time.Minute)) {
 		badSettings(w, fmt.Sprintf("sweep_loop.every_minutes: want %d to %d", int(minSweepEvery/time.Minute), int(maxSweepEvery/time.Minute)))
 		return

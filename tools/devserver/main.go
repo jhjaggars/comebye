@@ -56,9 +56,10 @@ type agent struct {
 	transcript string   // JSONL path ("" for none)
 	n          int
 
-	ctxTok, ctxStep int    // the context in use, written as usage on each reply and grown by ctxStep per reply (0: no usage)
-	ctxModel        string // the model those replies name
-	ctxPi           bool   // the transcript is a Pi session (usage under message.usage with input/cacheRead)
+	ctxTok, ctxStep int      // the context in use, written as usage on each reply and grown by ctxStep per reply (0: no usage)
+	ctxModel        string   // the model those replies name
+	said            []string // every text recorded, for the stub model to recognise (-model-stub)
+	ctxPi           bool     // the transcript is a Pi session (usage under message.usage with input/cacheRead)
 }
 
 type fake struct {
@@ -100,6 +101,8 @@ func main() {
 	openclawAddr := flag.String("openclaw-fake", "", "serve a fake OpenClaw gateway on this address instead (ws://ADDR/; POST /control/approval or /control/ask raises a command approval or a question in its main session) and nothing else")
 	openclawToken := flag.String("openclaw-token", "devtoken", "with -openclaw-fake: the gateway token it accepts")
 	claudeLogin := flag.String("claude-login", "", "a file: while it exists, every claude agent agent.start starts shows its text as its screen (put Claude's login screen in it) and is reported idle; fake.set_screen {target, text} replaces a pane's screen (the user signed it in)")
+	modelStub := flag.String("model-stub", "", "also serve a stub OpenAI-compatible model endpoint on this address (http://ADDR/v1/chat/completions) for the hub's activity summaries (-summary-url http://ADDR/v1): it answers every request with a fixed summary and logs which fixture agents' text arrived")
+	modelStubLog := flag.String("model-stub-log", "", "with -model-stub: also append its log lines to this file")
 	tsFake := flag.String("tailscaled-fake", "", "serve a fake tailscaled LocalAPI on this unix socket instead, whose WhoIs makes every tailnet address the tagged node -tagged-node (dev.sh --tagged), and nothing else")
 	taggedNode := flag.String("tagged-node", "127.0.0.1", "with -tailscaled-fake: the node WhoIs names (a peer's address host makes the caller that peer)")
 	flag.Parse()
@@ -179,6 +182,9 @@ func main() {
 	}
 	if *autoBlock && !*fixtures {
 		f.addAutoBlock()
+	}
+	if *modelStub != "" {
+		go func() { log.Fatal(f.serveModelStub(*modelStub, *modelStubLog)) }()
 	}
 	_ = os.Remove(*sock)
 	l, err := net.Listen("unix", *sock)
@@ -444,6 +450,7 @@ func (f *fake) setStatus(a *agent, st string) {
 // record appends one line to the agent's screen and, if it has one, its
 // Claude-format transcript. Callers hold f.mu (or are single-threaded).
 func (f *fake) record(a *agent, role, text string) {
+	a.said = append(a.said, text)
 	a.n++
 	a.Revision++
 	if role == "user" {
