@@ -129,6 +129,9 @@ func (w *fakeWorld) Interrupted(t *testing.T, target string) bool {
 	})
 }
 
+// Typed is empty: a streamed agent has no screen (Type is refused).
+func (w *fakeWorld) Typed(*testing.T, string) string { return "" }
+
 func TestStreamConformance(t *testing.T) {
 	drivertest.Run(t, newFakeWorld)
 }

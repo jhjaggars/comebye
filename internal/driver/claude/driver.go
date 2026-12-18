@@ -798,6 +798,11 @@ func (d *Driver) Keys(ctx context.Context, target string, keys []string) error {
 	return driver.Errorf(http.StatusBadRequest, "bad_key", "a streamed claude takes no keys but Escape or Ctrl+C (stop)")
 }
 
+// Type is refused: a streamed agent has no screen to type into.
+func (d *Driver) Type(context.Context, agent.AgentInfo, string) error {
+	return driver.Errorf(http.StatusConflict, "no_screen", "a streamed claude has no screen to type into")
+}
+
 // Read is the "screen" of an agent that has none: its newest conversation
 // as text.
 func (d *Driver) Read(_ context.Context, a agent.AgentInfo, req driver.ReadRequest) (driver.ReadResult, error) {
