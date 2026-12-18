@@ -28,6 +28,7 @@ type apiSettings struct {
 		PushHook     *bool                  `json:"push_hook"`
 		ReportCheck  string                 `json:"report_check"`
 		Decider      string                 `json:"session_decider"`
+		Summaries    *apiSummariesConf      `json:"summaries"`
 		Rev          int                    `json:"rev"`
 		UpdatedBy    string                 `json:"updated_by"`
 		UpdatedAt    *time.Time             `json:"updated_at"`
@@ -41,11 +42,40 @@ type apiSettings struct {
 		MaxSource     string   `json:"max_workers_per_repo_source"`
 		Notice        string   `json:"notice"`
 	} `json:"effective"`
-	InstalledKinds []string `json:"installed_kinds"`
+	// Summaries is the activity summaries' block in force (nil: a host too
+	// old to have it); Settings.Summaries is only what was set.
+	Summaries      *apiSummariesConf `json:"summaries"`
+	InstalledKinds []string          `json:"installed_kinds"`
 	Launch         struct {
 		Enabled bool   `json:"enabled"`
 		Reason  string `json:"reason"`
 	} `json:"launch"`
+}
+
+// apiSummariesConf is the hub's activity-summaries block. It holds no
+// endpoint: that is the hub's environment's.
+type apiSummariesConf struct {
+	On              *bool  `json:"on,omitempty"`
+	IntervalMinutes *int   `json:"interval_minutes,omitempty"`
+	CallTokens      *int   `json:"call_tokens,omitempty"`
+	DailyTokens     *int   `json:"daily_tokens,omitempty"`
+	Personal        string `json:"personal,omitempty"`
+	Work            string `json:"work,omitempty"`
+}
+
+func summariesLabel(s *apiSummariesConf) string {
+	n := func(p *int) int {
+		if p == nil {
+			return 0
+		}
+		return *p
+	}
+	l := "off"
+	if s.On != nil && *s.On {
+		l = "on"
+	}
+	return fmt.Sprintf("%s (every %d min; at most %d input tokens a call, %d a day; personal agents: %s, work agents: %s)",
+		l, n(s.IntervalMinutes), n(s.CallTokens), n(s.DailyTokens), dash(s.Personal), dash(s.Work))
 }
 
 // apiPushless is the hub fetching branches back from push-less hosts.
@@ -203,6 +233,9 @@ func printSettings(e *Env, s apiSettings) {
 		fmt.Fprintln(w, "  report check:  off (the hub records reports not in the handoff's format)")
 	}
 	fmt.Fprintf(w, "  session decider: %s\n", deciderLabel(s.Settings.Decider))
+	if s.Summaries != nil {
+		fmt.Fprintf(w, "  summaries:     %s\n", summariesLabel(s.Summaries))
+	}
 	if s.Launch.Enabled {
 		fmt.Fprintln(w, "  launching:     on")
 	} else {
@@ -288,6 +321,13 @@ type settingsOpts struct {
 	pushHook                           string
 	reportCheck                        string
 	decider                            string
+	sumOn, sumPersonal, sumWork        string
+	sumInterval, sumCall, sumDaily     int
+}
+
+// summariesSet: a --summaries flag was given.
+func (o *settingsOpts) summariesSet() bool {
+	return o.sumOn != "" || o.sumPersonal != "" || o.sumWork != "" || o.sumInterval >= 0 || o.sumCall >= 0 || o.sumDaily >= 0
 }
 
 func (o *settingsOpts) bind(fs *flag.FlagSet) {
@@ -309,7 +349,13 @@ func (o *settingsOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.decider, "session-decider", "", "set: shadow (the default) also asks the new session decider at each place the hub decides what happens to a session, and logs where it differs (`comebye log --kind decision-diff`); old asks only the rules in force")
 	fs.StringVar(&o.pushHook, "push-hook", "", "set: on puts a pre-push hook into the worktrees this host starts workers in, refusing a forced push, the delete of another branch and a push to the default branch unless landing; off takes it out (at the next start or push)")
 	fs.StringVar(&o.reportCheck, "report-check", "", "set: off makes the hub record a worker's report that is not in the handoff's format instead of refusing it (hub only; on is the default)")
-	fs.StringVar(&o.field, "field", "", "clear: only this one (default: everything but pushless)")
+	fs.StringVar(&o.sumOn, "summaries", "", "set: the hub sends each agent's recent activity to a model and keeps a one-line summary (hub only; off is the default; `comebye summaries --dry-run AGENT` shows what would be sent)")
+	fs.IntVar(&o.sumInterval, "summaries-interval", -1, "set: minutes between an agent's summaries")
+	fs.IntVar(&o.sumCall, "summaries-call-tokens", -1, "set: the most input tokens one summary sends")
+	fs.IntVar(&o.sumDaily, "summaries-daily-tokens", -1, "set: the most input tokens all summaries send in a day")
+	fs.StringVar(&o.sumPersonal, "summaries-personal", "", "set: the model for personal agents")
+	fs.StringVar(&o.sumWork, "summaries-work", "", "set: the model for work agents (they never go to Haiku: haiku here means they are not summarised)")
+	fs.StringVar(&o.field, "field", "", "clear: only this one (default: everything but pushless and summaries)")
 }
 
 var settingsSpec = &cmdSpec{
@@ -319,18 +365,22 @@ var settingsSpec = &cmdSpec{
 	common:      []string{"json", "host", "login"},
 	defaultVerb: "show",
 	enums: map[string]enum{
-		"default-kind":    oneOf(herdr.LaunchKinds...),
-		"allow":           listOf(append(append([]string{}, herdr.LaunchKinds...), "any")...),
-		"pushless-fetch":  oneOf("on", "off"),
-		"push-hook":       oneOf("on", "off"),
-		"report-check":    oneOf("on", "off"),
-		"session-decider": oneOf("shadow", "old"),
-		"field":           oneOf("default-kind", "allowed", "models", "purposes", "pin", "max-workers", "pushless"),
+		"default-kind":       oneOf(herdr.LaunchKinds...),
+		"allow":              listOf(append(append([]string{}, herdr.LaunchKinds...), "any")...),
+		"pushless-fetch":     oneOf("on", "off"),
+		"push-hook":          oneOf("on", "off"),
+		"report-check":       oneOf("on", "off"),
+		"session-decider":    oneOf("shadow", "old"),
+		"summaries":          oneOf("on", "off"),
+		"summaries-personal": oneOf("homelab", "haiku", "none"),
+		"summaries-work":     oneOf("homelab", "haiku", "none"),
+		"field":              oneOf("default-kind", "allowed", "models", "purposes", "pin", "max-workers", "pushless", "summaries"),
 	},
 	placeholders: map[string]string{
 		"host": "HOST", "login": "LOGIN", "default-kind": "KIND", "allow": "KIND[,…]|any", "model": "KIND=MODEL", "thinking": "pi=LEVEL", "max-workers": "N",
 		"purpose-model": "KIND:PURPOSE=MODEL", "purpose-thinking": "pi:PURPOSE=LEVEL", "pin": "KIND=MODEL", "pin-until": "DATE|DURATION|none",
 		"pushless-hosts": "HOST[,…]|none", "pushless-via": "NODE|none",
+		"summaries-interval": "MINUTES", "summaries-call-tokens": "N", "summaries-daily-tokens": "N",
 	},
 	examples: []string{
 		`comebye settings`,
@@ -341,13 +391,15 @@ var settingsSpec = &cmdSpec{
 		{name: "show", summary: "the host's settings and where each comes from",
 			examples: []string{`comebye settings show --host myhost`, `comebye settings show --json`}},
 		{name: "set", summary: "change some of them (the user's alone)",
-			flags: []string{"default-kind", "allow", "model", "thinking", "purpose-model", "purpose-thinking", "pin", "pin-until", "max-workers", "pushless-fetch", "pushless-hosts", "pushless-via", "push-hook", "report-check", "session-decider"},
+			flags: []string{"default-kind", "allow", "model", "thinking", "purpose-model", "purpose-thinking", "pin", "pin-until", "max-workers", "pushless-fetch", "pushless-hosts", "pushless-via", "push-hook", "report-check", "session-decider",
+				"summaries", "summaries-interval", "summaries-call-tokens", "summaries-daily-tokens", "summaries-personal", "summaries-work"},
 			examples: []string{
 				`comebye settings set --allow claude,pi --max-workers 3 --login you@example.com`,
 				`comebye settings set --purpose-model claude:research=opus --purpose-model claude:work=sonnet --login you@example.com`,
 				`comebye settings set --pin claude=opus --pin-until 72h --login you@example.com`,
 				`comebye settings set --thinking pi=high --login you@example.com`,
 				`comebye settings set --push-hook on --login you@example.com`,
+				`comebye settings set --summaries on --summaries-interval 30 --login you@example.com`,
 			}},
 		{name: "clear", summary: "go back to the defaults (the user's alone)", flags: []string{"field"},
 			examples: []string{`comebye settings clear --login you@example.com`, `comebye settings clear --field pushless --login you@example.com`}},
@@ -389,8 +441,10 @@ func cmdSettings(e *Env, args []string) error {
 		return usageErr("--pin-until goes with --pin KIND=MODEL")
 	case verb != "set" && purposeSet:
 		return usageErr("--purpose-model, --purpose-thinking, --pin and --pin-until go with settings set")
-	case verb == "set" && *defKind == "" && *allow == "" && len(models) == 0 && len(thinkings) == 0 && *maxWorkers < 0 && !plSet && !purposeSet && o.pushHook == "" && o.reportCheck == "" && o.decider == "":
-		return usageErr("settings set wants --default-kind, --allow, --model, --thinking, --purpose-model, --pin, --max-workers, --push-hook, --report-check, --session-decider or a --pushless-* flag")
+	case verb == "set" && *defKind == "" && *allow == "" && len(models) == 0 && len(thinkings) == 0 && *maxWorkers < 0 && !plSet && !purposeSet && o.pushHook == "" && o.reportCheck == "" && o.decider == "" && !o.summariesSet():
+		return usageErr("settings set wants --default-kind, --allow, --model, --thinking, --purpose-model, --pin, --max-workers, --push-hook, --report-check, --session-decider, or a --pushless-* or --summaries* flag")
+	case verb != "set" && o.summariesSet():
+		return usageErr("the --summaries* flags go with settings set")
 	case o.reportCheck != "" && o.reportCheck != "on" && o.reportCheck != "off":
 		return usageErr("--report-check is on or off")
 	case verb != "set" && o.reportCheck != "":
@@ -409,8 +463,8 @@ func cmdSettings(e *Env, args []string) error {
 		return usageErr("the --pushless-* flags go with settings set")
 	case verb != "clear" && *field != "":
 		return usageErr("--field goes with settings clear")
-	case verb == "clear" && *field != "" && !slices.Contains([]string{"default-kind", "allowed", "models", "purposes", "pin", "max-workers", "pushless"}, *field):
-		return usageErr("--field is default-kind, allowed, models, purposes, pin, max-workers or pushless")
+	case verb == "clear" && *field != "" && !slices.Contains([]string{"default-kind", "allowed", "models", "purposes", "pin", "max-workers", "pushless", "summaries"}, *field):
+		return usageErr("--field is default-kind, allowed, models, purposes, pin, max-workers, pushless or summaries")
 	case verb != "set" && (*defKind != "" || *allow != "" || len(models) > 0 || len(thinkings) > 0 || *maxWorkers >= 0):
 		return usageErr("--default-kind, --allow, --model, --thinking and --max-workers go with settings set")
 	}
@@ -482,6 +536,34 @@ func cmdSettings(e *Env, args []string) error {
 		}
 		if o.decider != "" {
 			body["session_decider"] = o.decider
+		}
+		if o.summariesSet() {
+			if cur.Summaries == nil {
+				return fmt.Errorf("%s runs a comebye too old to have summaries: upgrade it first", dash(cur.Host))
+			}
+			b := apiSummariesConf{}
+			if cur.Settings.Summaries != nil {
+				b = *cur.Settings.Summaries // what is not named stays
+			}
+			if o.sumOn != "" {
+				on := o.sumOn == "on"
+				b.On = &on
+			}
+			for _, f := range []struct {
+				to  **int
+				val *int
+			}{{&b.IntervalMinutes, &o.sumInterval}, {&b.CallTokens, &o.sumCall}, {&b.DailyTokens, &o.sumDaily}} {
+				if *f.val >= 0 {
+					*f.to = f.val
+				}
+			}
+			if o.sumPersonal != "" {
+				b.Personal = o.sumPersonal
+			}
+			if o.sumWork != "" {
+				b.Work = o.sumWork
+			}
+			body["summaries"] = b
 		}
 		if plSet {
 			p := apiPushless{}
@@ -574,6 +656,8 @@ func cmdSettings(e *Env, args []string) error {
 			capSet = nil
 		case "pushless":
 			body["pushless_fetch"] = apiPushless{}
+		case "summaries":
+			body["summaries"] = apiSummariesConf{}
 		}
 	}
 	body["default_kind"], body["allowed_kinds"], body["kinds"] = dk, allowed, kinds

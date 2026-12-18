@@ -388,6 +388,98 @@ try {
         same(await dupIds(), [], "ids in the document more than once (back in the panel)");
       });
 
+      // The Summaries card (the hub's activity summaries, off by default), on the full screen and beside the chat. This hub
+      // has no endpoint; the states that need one (the cap reached, the endpoint failing) are laid over the hub's answer.
+      const putSum = (b) => fetch(base + "/api/settings").then((r) => r.json()).then(({ settings: s }) => fetch(base + "/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ default_kind: s.default_kind || "", allowed_kinds: s.allowed_kinds || [], kinds: s.kinds || {}, max_workers_per_repo: s.max_workers_per_repo, summaries: b }) }));
+      const hubSum = async () => (await (await fetch(base + "/api/settings")).json()).summaries;
+      const openSum = async () => {
+        await page.goto("about:blank");
+        await page.goto(base + "/#/settings", { waitUntil: "load" });
+        await page.waitForSelector("#sx-view #sx-sum");
+      };
+      const picked = () => page.evaluate(() => Object.fromEntries(["sumon", "sumpersonal", "sumwork"].map((k) => [k, document.querySelector(`#sx-sum [data-sx="${k}"][aria-checked="true"]`)?.dataset.val])));
+      const problem = async () => (await page.locator('#sx-sum [data-sum="problem"]').allInnerTexts()).join(" ");
+      const saved = async (fn, what) => { const end = Date.now() + 8000; for (;;) { const s = await hubSum(); if (fn(s)) return; if (Date.now() > end) throw new Error(what + ": the hub has " + JSON.stringify(s)); await page.waitForTimeout(50); } };
+      const noSide = async (what) => same(await page.evaluate(() => { const b = document.querySelector("#sx-body"); return [document.documentElement.scrollWidth - innerWidth, b.scrollWidth - b.clientWidth]; }), [0, 0], "sideways overflow, " + what);
+
+      await check(`${tag}: the Summaries card is off by default, says what turning it on does and that no endpoint is configured`, async () => {
+        await putSum({});
+        await openSum();
+        same(await picked(), { sumon: "", sumpersonal: "homelab", sumwork: "homelab" }, "the choices");
+        const t = await page.locator("#sx-sum").innerText();
+        for (const w of ["Every 15 minutes the hub sends each agent's recent activity to the model below and shows a one-line summary", "Today: 0 of 3.0M input tokens", "Work agents never go to Haiku", "comebye summaries --dry-run"]) if (!t.includes(w)) throw new Error(`the card lacks "${w}": ${t}`);
+        const p = await problem();
+        for (const w of ["No endpoint is configured", "COMEBYE_SUMMARY_URL", "COMEBYE_SUMMARY_MODEL", "COMEBYE_SUMMARY_KEY_FILE"]) if (!p.includes(w)) throw new Error(`the problem lacks "${w}": ${p}`);
+        same(await page.locator('#sx-sum [data-sx="sumwork"][data-val="haiku"]').count(), 0, "Haiku offered for work agents");
+        await noSide("off");
+        await page.locator("#sx-sum").scrollIntoViewIfNeeded();
+        await shot("sum-off");
+      });
+
+      await check(`${tag}: switching summaries on and off saves and survives a reload, and leaves the other settings alone`, async () => {
+        const other = async () => { const s = (await (await fetch(base + "/api/settings")).json()).settings; delete s.summaries; delete s.rev; delete s.updated_at; delete s.updated_by; return s; };
+        const before = await other();
+        await page.click("#sx-sumon-on");
+        same((await picked()).sumon, "on", "the switch at once");
+        await saved((s) => s.on === true, "switched on");
+        await openSum();
+        same((await picked()).sumon, "on", "on after a reload");
+        await page.click("#sx-sumon-default");
+        await saved((s) => s.on === false, "switched off");
+        await openSum();
+        same((await picked()).sumon, "", "off after a reload");
+        same(await other(), before, "the other settings");
+      });
+
+      await check(`${tag}: the interval, the caps and the models save; a refused value says which and is not kept`, async () => {
+        await page.click("#sx-sumpersonal-haiku");
+        await page.click("#sx-sumwork-none");
+        await saved((s) => s.personal === "haiku" && s.work === "none", "the models");
+        await page.fill("#sx-sum-interval_minutes", "30");
+        await page.fill("#sx-sum-call_tokens", "4000");
+        await page.fill("#sx-sum-daily_tokens", "1,000,000");
+        await page.click("#sx-sum-save");
+        await saved((s) => s.interval_minutes === 30 && s.call_tokens === 4000 && s.daily_tokens === 1000000, "the numbers");
+        await openSum();
+        same(await picked(), { sumon: "", sumpersonal: "haiku", sumwork: "none" }, "the models after a reload");
+        same(await page.evaluate(() => ["interval_minutes", "call_tokens", "daily_tokens"].map((k) => document.querySelector("#sx-sum-" + k).value)), ["30", "4000", "1000000"], "the numbers after a reload");
+        if (!(await page.locator("#sx-sum").innerText()).includes("Every 30 minutes")) throw new Error("the line does not follow the interval");
+        await page.fill("#sx-sum-interval_minutes", "1");
+        await page.press("#sx-sum-interval_minutes", "Enter");
+        await until(page, () => /interval_minutes: want 5 to 240/.test(document.querySelector('#sx-sum [data-sum="msg"]')?.textContent || ""), null, { what: "the refusal never showed: " });
+        same((await hubSum()).interval_minutes, 30, "the interval after a refused value");
+      });
+
+      await check(`${tag}: at the daily cap the card says so, and a failing endpoint says when it is tried next`, async () => {
+        await putSum({ on: true });
+        const lay = (fn) => page.route(/\/api\/summaries$/, async (r) => { try { const resp = await r.fetch(), j = await resp.json(); fn(j.status); await r.fulfill({ response: resp, json: j }); } catch {} });
+        await lay((s) => { s.state = "capped"; s.day_in = 3000400; s.homelab = { configured: true, failures: 0, down: false }; });
+        await openSum();
+        const cap = await problem();
+        if (!cap.includes("Today's cap is reached") || /endpoint/i.test(cap)) throw new Error("at the cap: " + cap);
+        if (!(await page.locator('#sx-sum [data-sum="today"]').innerText()).includes("3.0M of 3.0M")) throw new Error("today's use at the cap");
+        await noSide("capped");
+        await page.unroute(/\/api\/summaries$/);
+        await lay((s) => { s.homelab = { configured: true, failures: 3, down: true, next_try: new Date(Date.now() + 420000).toISOString() }; });
+        await openSum();
+        const down = await problem();
+        if (!/failing \(3 calls in a row\)\. It is tried again at \d/.test(down) || !/work agents wait/.test(down)) throw new Error("failing: " + down);
+        await noSide("failing");
+        await page.unroute(/\/api\/summaries$/);
+      });
+
+      await check(`${tag}: beside the chat the Summaries card draws too, with nothing scrolling sideways`, async () => {
+        await putSum({});
+        await openAgent(A);
+        if (!(await panel()).open) await page.click("#sp-btn");
+        await page.click("#sp-tab-settings");
+        await page.waitForSelector("#sp-sx #sx-sum");
+        same(await page.locator("#sx-sum").count(), 1, "cards in the document");
+        same(await dupIds(), [], "ids in the document more than once");
+        same(await page.evaluate(() => { const b = document.querySelector("#sp-body"); return [document.documentElement.scrollWidth - innerWidth, b.scrollWidth - b.clientWidth]; }), [0, 0], "sideways overflow in the panel");
+      });
+
       await check(`${tag}: no page errors`, async () => { same(errs, [], "page errors"); });
     } finally {
       await browser.close();

@@ -315,7 +315,9 @@ type summaryJob struct {
 	cur    summaryCursor
 	msgs   []transcript.Message
 	newest time.Time
-	why    string // interval, grew, stopped or first
+	// why is summaryDue's reason; newTokens about how much new text there is.
+	why       string
+	newTokens int
 }
 
 // summariesOnce is one pass: look at every agent, then make the summaries
@@ -410,7 +412,23 @@ func (s *Server) summariesOnce(ctx context.Context) {
 // whether a summary is due (nil when not).
 func (s *Server) summaryLook(ctx context.Context, a herdr.AgentInfo, now time.Time, conf summaryConf) *summaryJob {
 	z := s.summaries
+	j, due, err := s.summaryRead(ctx, a, now, conf)
+	z.store.setCursor(a.ID, j.cur)
+	if err != nil || !due {
+		return nil
+	}
+	return j
+}
+
+// summaryRead reads one agent as a look does: its cursor as the look would
+// keep it, its newest messages, and whether a summary is due (j.why says why,
+// or why not). It keeps nothing: the look stores the cursor, the preview
+// (summarypreview.go) does not.
+func (s *Server) summaryRead(ctx context.Context, a herdr.AgentInfo, now time.Time, conf summaryConf) (j *summaryJob, due bool, err error) {
+	z := s.summaries
 	c := z.store.cursor(a.ID)
+	j = &summaryJob{a: a}
+	defer func() { j.cur = c }()
 	working := a.Status == herdr.StatusWorking
 	if c.Working && !working {
 		c.Stopped = true
@@ -419,13 +437,11 @@ func (s *Server) summaryLook(ctx context.Context, a herdr.AgentInfo, now time.Ti
 		c.Stopped = false
 	}
 	c.Working, c.LookedAt = working, now
-	defer func() { z.store.setCursor(a.ID, c) }()
 
 	lctx, cancel := context.WithTimeout(ctx, z.lookTime)
-	msgs, err := z.fetch(lctx, a)
-	cancel()
-	if err != nil {
-		return nil
+	defer cancel()
+	if j.msgs, err = z.fetch(lctx, a); err != nil {
+		return j, false, err
 	}
 	if sess := summarySession(a); sess != c.Session {
 		if c.Session != "" { // a cleared session: start afresh
@@ -433,12 +449,13 @@ func (s *Server) summaryLook(ctx context.Context, a herdr.AgentInfo, now time.Ti
 		}
 		c.Session = sess
 	}
-	lines, tok := summaryNew(msgs, c.Seen, now)
-	due, why := summaryDue(c, len(lines), tok, now, conf, z.failWait)
-	if !due {
-		return nil
+	lines, tok := summaryNew(j.msgs, c.Seen, now)
+	if len(lines) > 0 {
+		j.newest = lines[len(lines)-1].At
 	}
-	return &summaryJob{a: a, cur: c, msgs: msgs, newest: lines[len(lines)-1].At, why: why}
+	j.newTokens = tok
+	due, j.why = summaryDue(c, len(lines), tok, now, conf, z.failWait)
+	return j, due, nil
 }
 
 // summarySession names an agent's session: its session file when known.
@@ -467,13 +484,15 @@ func summaryNew(msgs []transcript.Message, seen, now time.Time) ([]summary.Line,
 // summaryDue says whether a summary is due, and why: there is new text, the
 // agent's last call did not fail recently, and the interval has passed, the
 // agent has stopped since the last summary, or about the per-call cap of new
-// text has built up at least the gap after the last summary.
+// text has built up at least the gap after the last summary. The reason is
+// first, interval, stopped or grew, or when none is due: nothing (no new
+// text), failed (waiting after a failed call) or early.
 func summaryDue(c summaryCursor, newLines, newTokens int, now time.Time, conf summaryConf, failWait time.Duration) (bool, string) {
 	if newLines == 0 {
-		return false, ""
+		return false, "nothing"
 	}
 	if !c.FailedAt.IsZero() && now.Sub(c.FailedAt) < failWait {
-		return false, ""
+		return false, "failed"
 	}
 	if c.LastAt.IsZero() {
 		return true, "first"
@@ -487,7 +506,7 @@ func summaryDue(c summaryCursor, newLines, newTokens int, now time.Time, conf su
 	case newTokens >= conf.CallTokens && since >= conf.Gap:
 		return true, "grew"
 	}
-	return false, ""
+	return false, "early"
 }
 
 // summarySide is the side of an agent's text now, from the labels now.
@@ -519,6 +538,20 @@ func (s *Server) summaryRole(a herdr.AgentInfo) (role, brief string) {
 	return "home", ""
 }
 
+// summaryRequest is what a call for j's agent sends, capped, and about how
+// many input tokens it is. The loop and the preview both build it here.
+func (s *Server) summaryRequest(j *summaryJob, conf summaryConf, now time.Time) (summary.Request, int) {
+	role, brief := s.summaryRole(j.a)
+	title, intent := summary.TaskOf(brief)
+	req := summary.Request{Role: role, Working: j.a.Status == herdr.StatusWorking, Anchor: summary.Anchor(title, intent, j.msgs, now),
+		Previous: j.cur.Prev, Activity: summary.Messages(j.msgs), Now: now}
+	if !req.Working && j.a.StatusSince != nil {
+		req.StoppedAt = *j.a.StatusSince
+	}
+	est := capSummaryInput(&req, conf.CallTokens)
+	return req, est
+}
+
 // summaryCall makes one agent's summary on backend, if its side may still
 // use it (the labels and the homelab's health are read again now).
 func (s *Server) summaryCall(ctx context.Context, j *summaryJob, backend string, conf summaryConf) {
@@ -532,14 +565,7 @@ func (s *Server) summaryCall(ctx context.Context, j *summaryJob, backend string,
 	if b, _ := summaryRoute(side, conf.Personal, conf.Work, z.homelab != nil, z.homelabUp(now)); b != backend {
 		return // the labels or the homelab changed meanwhile: the next look decides again
 	}
-	role, brief := s.summaryRole(j.a)
-	title, intent := summary.TaskOf(brief)
-	req := summary.Request{Role: role, Working: j.a.Status == herdr.StatusWorking, Anchor: summary.Anchor(title, intent, j.msgs, now),
-		Previous: j.cur.Prev, Activity: summary.Messages(j.msgs), Now: now}
-	if !req.Working && j.a.StatusSince != nil {
-		req.StoppedAt = *j.a.StatusSince
-	}
-	est := capSummaryInput(&req, conf.CallTokens)
+	req, est := s.summaryRequest(j, conf, now)
 
 	var b summary.Backend
 	switch backend {
@@ -724,6 +750,15 @@ func (s *Server) summariesStatus() summariesStatus {
 	return st
 }
 
+// summaryAgentParam is the request's ?agent=HOST/PANE.
+func summaryAgentParam(r *http.Request) string {
+	agent := strings.TrimSpace(r.URL.Query().Get("agent"))
+	if a, err := url.PathUnescape(agent); err == nil {
+		agent = a
+	}
+	return agent
+}
+
 // handleSummaries is GET /api/summaries: the summaries of the last 24 hours,
 // newest first (?agent=HOST/PANE for one agent's), and the loop's status.
 // The user's alone: the policy table refuses every agent role.
@@ -732,9 +767,5 @@ func (s *Server) handleSummaries(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusNotFound, map[string]string{"code": "summaries_off", "message": "summaries are made on the hub only"})
 		return
 	}
-	agent := strings.TrimSpace(r.URL.Query().Get("agent"))
-	if a, err := url.PathUnescape(agent); err == nil {
-		agent = a
-	}
-	writeJSON(w, map[string]any{"summaries": s.summaries.store.results(s.summaries.now(), agent), "status": s.summariesStatus()})
+	writeJSON(w, map[string]any{"summaries": s.summaries.store.results(s.summaries.now(), summaryAgentParam(r)), "status": s.summariesStatus()})
 }

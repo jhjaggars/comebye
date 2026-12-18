@@ -739,6 +739,7 @@ func (s *Server) routeTable(app http.HandlerFunc) []route {
 		// node (its own host); written by the user alone.
 		{"GET /api/settings", s.settingsGuard(s.handleGetSettings)},
 		{"GET /api/summaries", s.handleSummaries},
+		{"GET /api/summaries/preview", s.handleSummaryPreview},
 		{"PUT /api/settings", s.userGated("a host's settings", s.handlePutSettings)},
 		{"GET /api/hosts/{host}/settings", s.settingsGuard(s.onHostLaunch("settings", s.handleGetSettings))},
 		{"PUT /api/hosts/{host}/settings", s.userGated("a host's settings", s.onHostLaunch("settings-set", s.handlePutSettings))},

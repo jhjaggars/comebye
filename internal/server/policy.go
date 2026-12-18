@@ -130,6 +130,7 @@ var policies = map[string]policy{
 	"GET /api/usage/limits":                                            {},
 	"GET /api/usage/prices":                                            {},
 	"GET /api/summaries":                                               {}, // the user's alone: every agent role is refused, coordinators too
+	"GET /api/summaries/preview":                                       {}, // what would be sent for an agent: the user's alone too
 	"PUT /api/usage/prices":                                            {},
 	"GET /api/version":                                                 {agent: reachAny, tagged: reachAny, local: true, why: "no host data"},
 	"GET /api/test-mode":                                               {},

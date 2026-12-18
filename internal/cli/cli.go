@@ -108,6 +108,7 @@ func init() {
 		{"reask", "", "", cmdReask},             // reaskSpec
 		{"usage", "", "", cmdUsage},             // usageSpec
 		{"statusline", "", "", cmdStatusline},   // statuslineSpec
+		{"summaries", "", "", cmdSummaries},     // summariesSpec
 		{"settings", "", "", cmdSettings},       // settingsSpec
 		{"labels", "", "", cmdLabels},           // labelsSpec
 		{"peer", "", "", cmdPeer},               // peerSpec
@@ -183,6 +184,7 @@ var specs = map[string]*cmdSpec{
 	"sweep":       sweepSpec,
 	"unmark":      unmarkSpec,
 	"reask":       reaskSpec,
+	"summaries":   summariesSpec,
 	"settings":    settingsSpec,
 	"labels":      labelsSpec,
 	"peer":        peerSpec,

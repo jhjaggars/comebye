@@ -10,6 +10,7 @@
 import { launch } from "./lib.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -41,6 +42,18 @@ function start(name, args, env) {
 }
 const up = async (url) => { for (let i = 0; i < 80; i++) { try { if ((await fetch(url)).ok) return; } catch {} await sleep(100); } throw new Error(url + " did not start"); };
 
+// A stub model endpoint for the hub's activity summaries (off until the last check): a fixed answer, and a count.
+let stubCalls = 0;
+const stub = http.createServer((q, r) => {
+  q.resume();
+  q.on("end", () => {
+    stubCalls++;
+    r.setHeader("Content-Type", "application/json");
+    r.end(JSON.stringify({ model: "stub", choices: [{ message: { role: "assistant", content: JSON.stringify({ doing: "the fixture task is in progress", finished: "", flag: "none" }) } }], usage: { prompt_tokens: 40000, completion_tokens: 20 } }));
+  });
+});
+await new Promise((r) => stub.listen(0, "127.0.0.1", r));
+
 const hubPort = await freePort(), kubePort = await freePort();
 const base = `http://127.0.0.1:${hubPort}`;
 let browser;
@@ -50,8 +63,8 @@ try {
   start("kube", [bin, "serve", "-sock", path.join(work, "h.sock"), "-addr", `127.0.0.1:${kubePort}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", path.join(work, "state-kube"), "-host-name", "kube", "-ledger=false"],
     { COMEBYE_ARCHIVE_CLAUDE_DIR: path.join(work, "usage/peer/claude"), COMEBYE_ARCHIVE_PI_DIR: path.join(work, "usage/peer/pi") });
   await up(`http://127.0.0.1:${kubePort}/api/agents`);
-  start("hub", [bin, "serve", "-sock", path.join(work, "h.sock"), "-addr", `127.0.0.1:${hubPort}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", path.join(work, "state-hub"), "-host-name", "devbox", "-peers", `kube=http://127.0.0.1:${kubePort}`],
-    { COMEBYE_ARCHIVE_CLAUDE_DIR: path.join(work, "usage/hub/claude"), COMEBYE_ARCHIVE_PI_DIR: path.join(work, "usage/hub/pi") });
+  start("hub", [bin, "serve", "-sock", path.join(work, "h.sock"), "-addr", `127.0.0.1:${hubPort}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", path.join(work, "state-hub"), "-host-name", "devbox", "-peers", `kube=http://127.0.0.1:${kubePort}`, "-test-summary-every", "2s"],
+    { COMEBYE_SUMMARY_URL: `http://127.0.0.1:${stub.address().port}/v1`, COMEBYE_SUMMARY_MODEL: "stub", COMEBYE_ARCHIVE_CLAUDE_DIR: path.join(work, "usage/hub/claude"), COMEBYE_ARCHIVE_PI_DIR: path.join(work, "usage/hub/pi") });
   await up(base + "/api/agents");
   const j = (m, p, body) => fetch(base + p, { method: m, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
   const { body: ag } = await j("GET", "/api/agents");
@@ -336,6 +349,28 @@ try {
     browser = null;
   }
 
+  // The hub's activity summaries: each call is counted under role hub, purpose summaries, and the screen shows the row.
+  await check("the summaries purpose shows on the Usage screen, on both widths", async () => {
+    if (stubCalls) throw new Error(`${stubCalls} model calls with summaries off`);
+    const put = await j("PUT", "/api/settings", { summaries: { on: true } });
+    if (put.status !== 200) throw new Error("switching on: " + JSON.stringify(put));
+    let row;
+    for (let i = 0; i < 150 && !row; i++) { row = ((await api("/api/usage?by=purpose&since=14d")).groups || []).find((g) => g.key === "summaries"); if (!row) await sleep(200); }
+    await j("PUT", "/api/settings", { summaries: { on: false } });
+    if (!row || !row.fresh || !stubCalls) throw new Error("no summaries row in the API: " + JSON.stringify(row));
+    for (const width of [1280, 390]) {
+      const { browser: b, page } = await launch({ width, height: 844, dark });
+      browser = b;
+      await page.goto(base + "/#/usage", { waitUntil: "load" });
+      await page.waitForSelector("#us-chart svg");
+      await page.getByRole("button", { name: "Purpose", exact: true }).click();
+      await page.waitForFunction(() => /summaries/.test(document.querySelector("#us-view").innerText), null, { timeout: 8000 });
+      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error(`${width}px: the page scrolls sideways`);
+      await page.screenshot({ path: `${out}/usage-${width}-summaries.png` }).catch(() => {});
+      await b.close();
+      browser = null;
+    }
+  });
   await check("the transcript text never reaches the hub's store", async () => {
     const f = fs.readFileSync(path.join(work, "state-hub/usage.json"), "utf8");
     if (/"text"|"content"|"message"/.test(f)) throw new Error("usage.json has message fields");
@@ -347,6 +382,7 @@ try {
 } finally {
   if (browser) await browser.close().catch(() => {});
   for (const p of procs) p.kill();
+  stub.close();
   fs.rmSync(work, { recursive: true, force: true });
 }
 

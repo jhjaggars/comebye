@@ -62,6 +62,7 @@ GET /api/launch/dirs | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 a
 GET /api/models | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
 GET /api/settings | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in>403 read_forbidden
 GET /api/summaries | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+GET /api/summaries/preview | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
 PUT /api/settings | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
 GET /api/hosts/{host}/settings | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in>403 read_forbidden
 PUT /api/hosts/{host}/settings | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
@@ -328,6 +329,7 @@ GET /api/launch/dirs | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 40
 GET /api/models | 401 | in | fwd | fwd | 403 chat_role
 GET /api/settings | 401 | in | fwd | fwd | 403 chat_role
 GET /api/summaries | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+GET /api/summaries/preview | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
 PUT /api/settings | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
 GET /api/hosts/{host}/settings | 401 | in | fwd | fwd | 403 chat_role
 PUT /api/hosts/{host}/settings | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role

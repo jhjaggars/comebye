@@ -21,7 +21,7 @@
 //   peers: peersHostsChanged peersLoadAll prs renderPeers syncPeers
 //   provisioning: launchHostSync loadProvHosts ph renderWakeBanner wakeOf
 //   releases: loadReleases relNeedsYou relWanted rls rlsSrc
-//   settings: CT applyTheme haptic pushState sx sxAssert sxLoad sxRow sxSupported syncSettings themeHint
+//   settings: CT applyTheme haptic pushState sx sxAssert sxLoad sxRow sxSumLoad sxSupported syncSettings themeHint
 //             toggleNotifyPanel toggleThemePanel
 //   launch: launch syncLaunch
 "use strict";
@@ -2863,7 +2863,7 @@ function onNavClick(ev) {
 /* ---------- "changed": one event per store ---------- */
 //
 // The hub says which store has new data (changed{kind} on the stream, issue #143), and the screen that shows it
-// reads it again: ledger, todos, pages, parked, releases, usage, transcript:<agent id> (the open chat) and
+// reads it again: ledger, todos, pages, parked, releases, usage, summaries, transcript:<agent id> (the open chat) and
 // job:<id> (a job a screen follows). No screen polls for its data. One slow safety read covers an event lost on
 // the way, and a reconnect (or coming back from the background) reads everything that is open.
 const SAFETY_MS = 60000;
@@ -2880,6 +2880,7 @@ function changed(kind) {
     case "pages": if (pgs.route || (window.SP && window.SP.pagesShown())) pagesLoad(); return; // the side panel's Pages tab follows new versions
     case "parked": loadParked(); return;
     case "releases": if (relWanted()) loadReleases(false); return;
+    case "summaries": if (sx.on()) sxSumLoad(); return; // the Settings card's use and last problem
     case "usage":
       if (uchip.inflight) afterInflight(uchip, () => { uchip.at = 0; return loadUsageChips(); });
       else { uchip.at = 0; loadUsageChips(); }
@@ -2903,7 +2904,7 @@ function afterInflight(st, load) {
 // changedAll reads everything an open screen shows: after a reconnect, back from the background, and as the
 // safety poll.
 function changedAll() {
-  for (const k of ["ledger", "todos", "pages", "parked", "releases", "usage"]) changed(k);
+  for (const k of ["ledger", "todos", "pages", "parked", "releases", "usage", "summaries"]) changed(k);
   if (state.selected) onTranscriptChanged(state.selected);
   jobsCatchUp();
 }

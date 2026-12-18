@@ -926,6 +926,11 @@ only). The key lives in a mode 0600 file, is read at each call, goes only in
 the Authorization header, and is scrubbed from any error. Each request asks a
 LiteLLM gateway not to log it (`"no-log": true`).
 
+**Seeing it first.** `comebye summaries --dry-run AGENT` (`GET
+/api/summaries/preview`, yours alone like the summaries) prints the exact text
+that would be sent for an agent and which model it would go to. It is built by
+the loop's own code and sends nothing, also while summaries are off.
+
 **Limits.** One homelab call and one Haiku call in flight, 60 s each, and a
 daily cap of input tokens (3M by default): at the cap nothing is sent until
 midnight and `GET /api/summaries`'s status says why. A peer that does not

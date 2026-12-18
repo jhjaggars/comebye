@@ -625,11 +625,26 @@ COMEBYE_SUMMARY_KEY_FILE=~/.config/comebye/summary.key   # mode 0600; omit for n
 ```
 
 The flags `-summary-url`, `-summary-model` and `-summary-key-file` do the
-same and default to these variables. Then turn the summaries on in the hub's
-settings (`PUT /api/settings` with `{"summaries": {"on": true}}`), where you
-can also change the interval, the per-call and daily caps, and each side's
-model (`homelab`, `haiku` or `none`). Without labels every agent counts as
-work and goes to the homelab only. Read them with `GET /api/summaries`.
+same and default to these variables. The on/off switch, the interval, the
+per-call and daily caps and each side's model (`homelab`, `haiku` or `none`)
+are in the app under Settings, Summaries, and in `comebye settings set
+--summaries...`. Without labels every agent counts as work and goes to the
+homelab only.
+
+### Switching summaries on
+
+1. Set the three variables and restart the hub.
+2. Run `comebye summaries --dry-run AGENT` for one agent on each side, and
+   read what would be sent and where. It sends nothing.
+3. If the gateway keeps request logs or traces (LiteLLM logging callbacks, for
+   example), make sure it honours the per-request no-log field: for LiteLLM,
+   leave `global_disable_no_log_param` unset or false. Switch summaries on
+   (`comebye settings set --summaries on`, or the Summaries card in the app),
+   wait for one summary, and check in the gateway's log or tracing view that
+   the summary calls do not appear.
+4. Check the Summaries card and `comebye usage --by purpose`.
+5. To switch off: the same switch. Deleting `summaries.json` from the hub's
+   state directory removes what was kept.
 
 ## A hub with no herdr (containers, Kubernetes)
 

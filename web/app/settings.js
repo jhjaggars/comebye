@@ -222,6 +222,122 @@ async function sxForget() {
   sx.forgot = true;
   renderSettings();
 }
+
+/* ---------- Settings: summaries (the hub's alone) ---------- */
+//
+// The hub's activity summaries: GET /api/summaries says how the loop stands (404 on a host that is not the hub, and
+// then there is no card), GET /api/settings holds the block. A choice shows at once (sxSum.opt), is saved behind it
+// in order, and is taken back with an error when the hub refuses. The endpoint's address, model name and key never
+// reach this page: the hub does not send them.
+const sxSum = { state: "loading", st: null, conf: null, opt: {}, pending: 0, seq: 0, chain: Promise.resolve(), draft: {}, msg: "", msgErr: false };
+const SX_SUM_NUMS = [["interval_minutes", "Minutes between an agent's summaries"], ["call_tokens", "Most input tokens in one summary"], ["daily_tokens", "Most input tokens in a day"]];
+const SX_SUM_ON = [{ id: "", name: "Off", sub: "the default: nothing is sent" }, { id: "on", name: "On", sub: "agents' activity is sent" }];
+const SX_SUM_MODELS = {
+  homelab: { id: "homelab", name: "Homelab model", sub: "your own endpoint" },
+  haiku: { id: "haiku", name: "Haiku", sub: "through claude on the hub" },
+  none: { id: "none", name: "None", sub: "not summarised" },
+};
+const sxTok = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e4 ? (n / 1e3).toFixed(n < 1e5 ? 1 : 0) + "k" : String(n));
+const sxSumNum = (v) => v.replace(/[\s,]/g, "");
+
+async function sxSumLoad() {
+  const seq = ++sxSum.seq;
+  try {
+    const [a, s] = await Promise.all([api("/api/summaries"), api("/api/settings")]);
+    if (seq !== sxSum.seq) return; // a later read or a save has newer data
+    Object.assign(sxSum, { state: "ok", st: a.status, conf: s.summaries });
+  } catch (e) {
+    if (seq !== sxSum.seq || (sxSum.conf && e.status !== 404)) return; // a read that failed leaves the card as it was
+    sxSum.state = e.status === 404 ? "off" : "err";
+    if (sxSum.state === "err") sxSum.msg = e.message;
+  }
+  renderSettings();
+}
+
+// sxSumSave changes part of the block. PUT /api/settings replaces the document, so it sends back the one just read,
+// with its revision; what it leaves out (the sweep, the rollout, …) the hub keeps.
+function sxSumSave(patch, done) {
+  Object.assign(sxSum.opt, patch);
+  sxSum.pending++; sxSum.msg = ""; sxSum.msgErr = false;
+  renderSettings();
+  sxSum.chain = sxSum.chain.then(async () => {
+    try {
+      const s = (await api("/api/settings")).settings || {};
+      const body = { default_kind: s.default_kind || "", allowed_kinds: s.allowed_kinds || [], kinds: s.kinds || {}, rev: s.rev || 0, summaries: { ...(s.summaries || {}), ...patch } };
+      if (s.max_workers_per_repo != null) body.max_workers_per_repo = s.max_workers_per_repo;
+      const v = await api("/api/settings", { method: "PUT", body: JSON.stringify(body) });
+      sxSum.seq++;
+      sxSum.conf = v.summaries;
+      if (done) done();
+    } catch (e) {
+      for (const k of Object.keys(patch)) if (sxSum.opt[k] === patch[k]) delete sxSum.opt[k];
+      sxSum.msg = e.code === "rev_conflict" ? "Someone else changed the settings at the same time. Try again." : "Not saved: " + e.message;
+      sxSum.msgErr = true;
+    }
+    if (--sxSum.pending === 0) { sxSum.opt = {}; renderSettings(); await sxSumLoad(); }
+    renderSettings();
+  });
+}
+
+function sxSumSaveNums() {
+  const patch = {};
+  for (const [k, label] of SX_SUM_NUMS) {
+    if (!(k in sxSum.draft)) continue;
+    const v = sxSumNum(sxSum.draft[k]);
+    if (!/^\d+$/.test(v)) { sxSum.msg = `${label}: enter a whole number.`; sxSum.msgErr = true; renderSettings(); return; }
+    patch[k] = Number(v);
+  }
+  if (!Object.keys(patch).length) return;
+  sxSumSave(patch, () => {
+    for (const k of Object.keys(patch)) if (k in sxSum.draft && Number(sxSumNum(sxSum.draft[k])) === patch[k]) delete sxSum.draft[k];
+    sxSum.msg = "Saved."; sxSum.msgErr = false;
+  });
+}
+
+function sxSumInput(ev) {
+  const k = ev.target.dataset && ev.target.dataset.sxSum;
+  if (k) sxSum.draft[k] = ev.target.value;
+}
+
+// The last problem, in plain words ("" when there is none).
+function sxSumProblem(c) {
+  const st = sxSum.st, h = st.homelab || {}, out = [];
+  if (c.on && st.day_in >= c.daily_tokens) out.push("Today's cap is reached: nothing is sent until midnight.");
+  if (h.problem) out.push("The endpoint in the hub's environment was refused. The hub's log says why.");
+  else if (!h.configured) out.push("No endpoint is configured, so the homelab model cannot be used. The hub needs three environment variables: COMEBYE_SUMMARY_URL, COMEBYE_SUMMARY_MODEL and COMEBYE_SUMMARY_KEY_FILE. Set them and restart the hub.");
+  else if (h.down) {
+    const t = Date.parse(h.next_try || "");
+    const when = t > Date.now() ? "at " + new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "at the next call";
+    out.push(`The homelab endpoint is failing (${h.failures} calls in a row). It is tried again ${when}. Until it answers, ${c.personal === "homelab" ? "personal agents use Haiku and " : ""}work agents wait.`);
+  } else if (h.failures) out.push(`The last ${h.failures === 1 ? "call" : h.failures + " calls"} to the homelab endpoint failed.`);
+  return out.map((p) => `<p class="sx-note warn" data-sum="problem" role="status">${esc(p)}</p>`).join("");
+}
+
+function sxSummaries() {
+  if (sxSum.state === "off" || sxSum.state === "loading") return "";
+  const head = "<h2>Summaries</h2>";
+  if (sxSum.state === "err") return head + `<p class="sx-msg err" role="alert">${esc(sxSum.msg)}</p>`;
+  const c = { ...sxSum.conf, ...sxSum.opt }, st = sxSum.st, M = SX_SUM_MODELS;
+  const num = ([k, label]) => `<label class="sx-num"><span>${esc(label)}</span><input type="text" inputmode="numeric" id="sx-sum-${k}" data-sx-sum="${k}" value="${escAttr(sxSum.draft[k] ?? String(c[k]))}" maxlength="12" autocomplete="off" enterkeyhint="done"></label>`;
+  return head + `<div id="sx-sum" class="sx-sum">
+    <div class="sx-field"><div class="sx-lbl" id="sx-sumon-lbl">Summarise agents' activity</div>
+      ${sxRadios("sumon", "sx-sumon-lbl", SX_SUM_ON, c.on ? "on" : "")}
+      <p class="sx-note">${c.interval_minutes === 1 ? "Every minute" : `Every ${esc(String(c.interval_minutes))} minutes`} the hub sends each agent's recent activity to the model below and shows a one-line summary.</p>
+      <p class="sx-note" data-sum="today">Today: ${esc(sxTok(st.day_in))} of ${esc(sxTok(c.daily_tokens))} input tokens.</p>
+      ${sxSumProblem(c)}
+      <p class="sx-note">To read exactly what would be sent for an agent, without sending it: <code>comebye summaries --dry-run AGENT</code></p></div>
+    <div class="sx-field"><div class="sx-lbl" id="sx-sumpersonal-lbl">Model for personal agents</div>
+      ${sxRadios("sumpersonal", "sx-sumpersonal-lbl", [M.homelab, M.haiku, M.none], c.personal)}
+      <p class="sx-note">An agent is personal when its host, model and project are all labelled personal. With the homelab model chosen, Haiku stands in while the endpoint is down.</p></div>
+    <div class="sx-field"><div class="sx-lbl" id="sx-sumwork-lbl">Model for work agents</div>
+      ${sxRadios("sumwork", "sx-sumwork-lbl", [M.homelab, M.none], c.work === "haiku" ? "none" : c.work)}
+      <p class="sx-note">Work agents never go to Haiku. An agent with anything labelled work, or not labelled, counts as work.</p></div>
+    <div class="sx-field"><div class="sx-lbl">Interval and caps</div>
+      <form class="sx-nums" data-sx-form="sumnums">${SX_SUM_NUMS.map(num).join("")}
+      <div class="sx-acts"><button type="submit" class="btn" id="sx-sum-save"${sxSum.pending ? " disabled" : ""}>Save</button></div></form></div>
+    ${sxSum.msg ? `<p class="sx-msg${sxSum.msgErr ? " err" : ""}" data-sum="msg" role="${sxSum.msgErr ? "alert" : "status"}">${esc(sxSum.msg)}</p>` : ""}</div>`;
+}
+
 function sxSay(msg, isErr) { sx.msg = msg; sx.msgErr = !!isErr; renderSettings(); }
 
 function sxAgo(iso) { const t = Date.parse(iso); return Number.isNaN(t) ? "" : fmtAgo(t) + " ago"; }
@@ -388,7 +504,8 @@ function sxFitPreview() {
 }
 
 // The choice for a radio group by its kind ("col", "rs", "sp"): the list, and how to save it.
-const SX_PREFS = () => ({ col: [CT.COLS, CT.colSet], rs: [CT.RSS, CT.rsSet], sp: [CT.SPS, CT.spSet], wrap: [CT.WRAPS, CT.wrapSet], depth: [CT.DEPTHS, CT.depthSet], font: [CT.FONTS, CT.fontSet], openthink: [CT.ONOFF, (v) => CT.openPart("think", !!v)], opentools: [CT.ONOFF, (v) => CT.openPart("tools", !!v)], vibrate: [VIBRATES, vibrateSet] });
+const SX_PREFS = () => ({ col: [CT.COLS, CT.colSet], rs: [CT.RSS, CT.rsSet], sp: [CT.SPS, CT.spSet], wrap: [CT.WRAPS, CT.wrapSet], depth: [CT.DEPTHS, CT.depthSet], font: [CT.FONTS, CT.fontSet], openthink: [CT.ONOFF, (v) => CT.openPart("think", !!v)], opentools: [CT.ONOFF, (v) => CT.openPart("tools", !!v)], vibrate: [VIBRATES, vibrateSet],
+  sumon: [SX_SUM_ON, (v) => sxSumSave({ on: !!v })], sumpersonal: [Object.values(SX_SUM_MODELS), (v) => sxSumSave({ personal: v })], sumwork: [[SX_SUM_MODELS.homelab, SX_SUM_MODELS.none], (v) => sxSumSave({ work: v })] });
 function sxPick(kind, val) {
   const p = SX_PREFS()[kind];
   if (!p) return;
@@ -415,7 +532,7 @@ function sxColKey(ev) {
 function renderSettings() {
   const el = sxHost();
   if (!el) return;
-  let h = sxAppearance() + sxSaved() + `<h2>Passkeys</h2><p class="sx-note">A passkey approves a sensitive action. Any passkey works if it supports PRF: Apple Passwords passkeys do (in iOS, turn on Passwords under Settings, General, AutoFill &amp; Passwords, AutoFill From).</p>`;
+  let h = sxAppearance() + sxSaved() + sxSummaries() + `<h2>Passkeys</h2><p class="sx-note">A passkey approves a sensitive action. Any passkey works if it supports PRF: Apple Passwords passkeys do (in iOS, turn on Passwords under Settings, General, AutoFill &amp; Passwords, AutoFill From).</p>`;
   if (sx.status === "loading") h += `<div class="empty">Loading…</div>`;
   else if (sx.status === "off") h += `<div class="empty"><b>Passkeys live on the hub</b><span>Open the hub's app to manage them.</span></div>`;
   else if (sx.status === "err") h += `<p class="sx-msg err" role="alert">${esc(sx.err)}</p>`;
@@ -433,9 +550,11 @@ function renderSettings() {
   if (el._html === h) return;
   el._html = h;
   const focus = document.activeElement && document.activeElement.id;
+  const caret = /^sx-sum-/.test(focus || "") ? document.activeElement.selectionStart : null;
   el.innerHTML = h;
   const f = (sx.rename && $("sx-rename")) || (focus && $(focus));
-  if (focus && /^sx-(col|rs|sp|wrap|openthink|opentools|vibrate)-/.test(focus)) { const g = $(focus) && $(focus).closest(".sx-radios"), c = g && g.querySelector('.sx-radio[aria-checked="true"]'); if (c) c.focus({ preventScroll: true }); }
+  if (focus && /^sx-(col|rs|sp|wrap|openthink|opentools|vibrate|sumon|sumpersonal|sumwork)-/.test(focus)) { const g = $(focus) && $(focus).closest(".sx-radios"), c = g && g.querySelector('.sx-radio[aria-checked="true"]'); if (c) c.focus({ preventScroll: true }); }
+  if (/^sx-sum-/.test(focus || "") && $(focus)) { const i = $(focus); i.focus({ preventScroll: true }); if (caret != null && i.setSelectionRange) i.setSelectionRange(caret, caret); }
   sxFitPreview();
   if (f && f !== document.activeElement && (sx.rename || focus === "sx-name")) { f.focus({ preventScroll: true }); if (sx.rename) f.select(); }
 }
@@ -549,6 +668,7 @@ function settingsClick(ev) {
   const id = b.closest("[data-id]") ? b.closest("[data-id]").dataset.id : "";
   switch (b.dataset.sx) {
     case "col": case "rs": case "sp": case "wrap": case "depth": case "font": case "openthink": case "opentools": case "vibrate": sxPick(b.dataset.sx, b.dataset.val); if (b.dataset.sx === "vibrate") haptic(); break;
+    case "sumon": case "sumpersonal": case "sumwork": if (b.getAttribute("aria-checked") !== "true") sxPick(b.dataset.sx, b.dataset.val); break;
     case "theme": sxOpenPanel(b.dataset.sx); break;
     case "reset": sxReset(); break;
     case "rename": sx.rename = id; sx.confirm = ""; sx.msg = ""; renderSettings(); break;
@@ -563,7 +683,7 @@ function settingsSubmit(ev) {
   const f = ev.target.closest("[data-sx-form]");
   if (!f) return;
   ev.preventDefault();
-  if (f.dataset.sxForm === "add") sxAdd(); else if (f.dataset.sxForm === "rename") sxRenameSave();
+  if (f.dataset.sxForm === "add") sxAdd(); else if (f.dataset.sxForm === "rename") sxRenameSave(); else if (f.dataset.sxForm === "sumnums") sxSumSaveNums();
 }
 
 function syncSettings() {
@@ -579,6 +699,7 @@ function syncSettings() {
     sxBesideSync();
     sxFresh($("sx-view"));
     sxLoad();
+    sxSumLoad();
     ($("sx-back").offsetParent ? $("sx-back") : $("sx-body")).focus({ preventScroll: true });
   }
   renderSettings();
@@ -587,6 +708,7 @@ function syncSettings() {
 // sxFresh: Settings is shown anew in a host: no message, rename or confirm left from before, and the passkeys read again.
 function sxFresh(host) {
   sx.status = "loading"; sx.msg = ""; sx.rename = ""; sx.confirm = ""; sx.forgot = false;
+  sxSum.draft = {}; sxSum.msg = "";
   host._html = "";
 }
 
@@ -595,6 +717,7 @@ function sxBind(host) {
   host.addEventListener("click", settingsClick);
   host.addEventListener("keydown", sxColKey);
   host.addEventListener("submit", settingsSubmit);
+  host.addEventListener("input", sxSumInput);
 }
 
 // sxPanel: the side panel made its Settings host (#sp-sx). Bind it, start fresh and read the passkeys, as opening the
@@ -610,6 +733,7 @@ function sxPanel(host) {
   sxFresh(host);
   renderSettings();
   sxLoad();
+  sxSumLoad();
 }
 window.sxPanel = sxPanel;
 window.renderSettings = renderSettings;
