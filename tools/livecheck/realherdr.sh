@@ -4,6 +4,9 @@
 #   env -i HOME="$HOME" PATH="$PATH" tools/livecheck/realherdr.sh start    build, then start a herdr session and a hub
 #   tools/livecheck/realherdr.sh check [--answer]       hand off a real Claude worker, prompt it, read it, (answer a
 #                                                        permission,) interrupt it and remove it, through the hub's API
+#   tools/livecheck/realherdr.sh check --stream [long-start|long-end]
+#                                                        the same and more with the claude_stream setting on: a real
+#                                                        claude over stream-json in a holder (tools/livecheck/stream.py)
 #   tools/livecheck/realherdr.sh env | url | logs | stop
 #
 # Everything lives under one throwaway root (mktemp), recorded in tools/livecheck/.run (git-ignored):
@@ -15,7 +18,8 @@
 #   - the hub runs as comebye serve -throwaway <root>, which checks all of that again, refuses the real hub's
 #     address, and keeps every clean-up (the scratch prune, worktree removal) under the root;
 #   - the only thing copied in from the real home is Claude's sign-in (~/.claude/.credentials.json) and its
-#     first-run answers, so the worker is a real, signed-in Claude; stop removes the whole root.
+#     first-run answers, so the worker is a real, signed-in Claude (with comebye's mods, written from this build,
+#     and this build's comebye first on its PATH); stop removes the whole root.
 # Needs go, git, python3, curl and herdr (0.9.5 or later).
 set -Eeuo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -31,6 +35,8 @@ free_port() { python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0)
 do_stop() {
   local r; r="$(run_root)"
   [ -n "$r" ] && [ -d "$r" ] || { rm -f "$rec"; return 0; }
+  # Streamed agents' holders (comebye holder run --dir <root>/state/holders): detached, so stopped by their path.
+  pkill -f -- "$r/comebye holder run" 2>/dev/null || true
   # The session's own HOME, so this names the throwaway herdr session and never a real one.
   env -i HOME="$r/home" PATH="$PATH" herdr --session "$session" server stop >/dev/null 2>&1 || true
   if [ -f "$r/pids" ]; then
@@ -54,6 +60,10 @@ start)
   echo "$r" >"$rec"
   trap 'do_stop' EXIT # a start that fails part-way leaves nothing behind
   (cd "$repo" && go build -o "$r/comebye" .)
+  pin="$(cd "$repo" && go run ./tools/livecheck/pin 2>/dev/null || true)" # before HOME moves: the real go cache
+  # The agents' comebye is this build, not the host's installed release (which may predate what is checked).
+  mkdir -p "$r/bin" && ln -s "$r/comebye" "$r/bin/comebye"
+  PATH="$r/bin:$PATH"
   throwaway_env "$r" # HOME=$r/home, nothing inherited from the real environment
   mkdir -p "$r/tmp" "$r/state" "$r/code" "$HOME/.claude"
   chmod 700 "$r" "$HOME"
@@ -73,6 +83,18 @@ out.setdefault("hasCompletedOnboarding", True)
 json.dump(out, open(sys.argv[2], "w"))
 PY
   chmod 600 "$HOME/.claude.json"
+  # comebye's own Claude Code mods (the band, the guard that refuses what the worker brief forbids), as a host
+  # has them: today's hooks and mods, written from this build into the throwaway HOME.
+  "$r/comebye" mod install >"$r/mods.log" 2>&1 || echo "realherdr: comebye mod install failed (see $r/mods.log): the agents run without comebye's mods" >&2
+  # comebye's pinned claude for streamed agents (check --stream): the real home's copy of that version when its
+  # checksum is the pin's, else the hub downloads it when the setting is turned on.
+  if [ -n "$pin" ]; then
+    set -- $pin # version sha256
+    src="$real_home/.local/share/claude/versions/$1"
+    if [ -f "$src" ] && [ "$(sha256sum "$src" | cut -d' ' -f1)" = "$2" ]; then
+      install -D -m 755 "$src" "$r/claude/$1/claude"
+    fi
+  fi
   # Ask before tools run (the account may default to auto mode), so check --answer has a permission to answer.
   echo '{"permissions":{"defaultMode":"default"}}' >"$HOME/.claude/settings.json"
   git config --global user.name "Live Check"; git config --global user.email "livecheck@example.invalid"
@@ -92,7 +114,7 @@ PY
   echo "$!" >>"$r/pids"
   for _ in $(seq 100); do [ -S "$sock" ] && break; sleep 0.1; done
   [ -S "$sock" ] || { echo "realherdr: herdr did not start (logs in $r)" >&2; exit 1; }
-  setsid nohup env TMPDIR="$r/tmp" "$r/comebye" serve -throwaway "$r" -sock "$sock" -addr "127.0.0.1:$port" \
+  setsid nohup env TMPDIR="$r/tmp" COMEBYE_CLAUDE_DIR="$r/claude" "$r/comebye" serve -throwaway "$r" -sock "$sock" -addr "127.0.0.1:$port" \
     -insecure-no-auth -test-mode -push=false -host-name livecheck -launch-root "$r/code" >"$r/hub.log" 2>&1 </dev/null &
   echo "$!" >>"$r/pids"
   for _ in $(seq 150); do curl -sf "$url/api/agents" >/dev/null && break; sleep 0.2; done
@@ -101,10 +123,13 @@ PY
   echo "throwaway hub: $url   herdr session: $session (socket $sock)"
   echo "  root: $r   logs: $r/*.log   check: $0 check   stop: $0 stop"
   ;;
-check) need_root; python3 -I "$here/check.py" "$(cat "$r/url")" "$r/code/proj" "$@" ;;
+check)
+  need_root
+  if [ "${1:-}" = --stream ]; then shift; python3 -I "$here/stream.py" "$(cat "$r/url")" "$r/code/proj" "$r" "$@"
+  else python3 -I "$here/check.py" "$(cat "$r/url")" "$r/code/proj" "$@"; fi ;;
 env) need_root; echo "export HOME=$r/home TMPDIR=$r/tmp COMEBYE_URL=$(cat "$r/url") COMEBYE_STATE_DIR=$r/state" ;;
 url) need_root; cat "$r/url" ;;
 logs) need_root; tail -n 40 "$r"/*.log ;;
 stop) do_stop; echo stopped ;;
-*) echo "usage: realherdr.sh start | check [--answer] | env | url | logs | stop" >&2; exit 2 ;;
+*) echo "usage: realherdr.sh start | check [--answer] | check --stream [long-start|long-end] | env | url | logs | stop" >&2; exit 2 ;;
 esac
