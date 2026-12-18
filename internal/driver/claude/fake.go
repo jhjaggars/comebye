@@ -1,0 +1,461 @@
+package claude
+
+import (
+	"bufio"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/jhjaggars/comebye/internal/transcript"
+)
+
+// The fake claude (`comebye claude fake`, and tools/smoke/fakeclaude): it
+// speaks the stream as the pinned version does, from that version's
+// recorded messages, with no sign-in and no model. Each user message is a
+// turn; words in it choose what the turn does:
+//
+//	[[permission]] CMD  asks to run CMD with Bash (as recorded), runs nothing,
+//	                    and says whether it was allowed
+//	[[question]]        asks AskUserQuestion's question, says the answer
+//	[[long]]            works (thinking) until it is interrupted, or for
+//	                    $FAKE_CLAUDE_LONG (a duration, default 1m)
+//	[[background]]      starts a background task that ends
+//	                    $FAKE_CLAUDE_BACKGROUND later (default 2s) and
+//	                    wakes it for a second turn
+//	[[say]] TEXT        says TEXT
+//	/compact            compacts, as recorded
+//	anything else       says "echo: " and the text
+//
+// It keeps a session file in Claude Code's place for it
+// (~/.claude/projects/<cwd>/<session>.jsonl), so comebye's chat view reads
+// it as a real one. `auth status` answers signed in to the subscription;
+// FAKE_CLAUDE_AUTH=api_key answers an API key (and every turn's init says
+// so), FAKE_CLAUDE_AUTH=signed_out signed out.
+
+// FakeOptions are a fake claude's.
+type FakeOptions struct {
+	Args   []string
+	Stdin  io.Reader
+	Stdout io.Writer
+	Stderr io.Writer
+	Getenv func(string) string
+}
+
+type fake struct {
+	o     FakeOptions
+	sid   string
+	cwd   string
+	auth  string
+	out   sync.Mutex
+	tmpl  map[string]map[string]any
+	lines chan string
+	queue []string
+	file  string
+	long  time.Duration
+	bg    time.Duration
+}
+
+// RunFake runs a fake claude; it answers the exit status.
+func RunFake(o FakeOptions) int {
+	if o.Getenv == nil {
+		o.Getenv = os.Getenv
+	}
+	f := &fake{o: o, auth: o.Getenv("FAKE_CLAUDE_AUTH"), long: time.Minute, bg: 2 * time.Second}
+	if d, err := time.ParseDuration(o.Getenv("FAKE_CLAUDE_LONG")); err == nil {
+		f.long = d
+	}
+	if d, err := time.ParseDuration(o.Getenv("FAKE_CLAUDE_BACKGROUND")); err == nil {
+		f.bg = d
+	}
+	args := o.Args
+	if len(args) > 0 && args[0] == "--version" {
+		fmt.Fprintln(o.Stdout, versionLine(Version))
+		return 0
+	}
+	if len(args) >= 2 && args[0] == "auth" && args[1] == "status" {
+		switch f.auth {
+		case "api_key":
+			fmt.Fprintln(o.Stdout, `{"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty","apiKeySource":"ANTHROPIC_API_KEY"}`)
+		case "signed_out":
+			fmt.Fprintln(o.Stdout, `{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}`)
+			return 1
+		default:
+			fmt.Fprintln(o.Stdout, `{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"max"}`)
+		}
+		return 0
+	}
+	for i := 0; i+1 < len(args); i++ {
+		switch args[i] {
+		case "--session-id", "--resume":
+			f.sid = args[i+1]
+		}
+	}
+	if f.sid == "" {
+		f.sid = NewSessionID()
+	}
+	f.cwd, _ = os.Getwd()
+	if err := f.load(); err != nil {
+		fmt.Fprintf(o.Stderr, "fake claude: %v\n", err)
+		return 1
+	}
+	f.file = f.sessionFile()
+	f.lines = make(chan string, 64)
+	go func() {
+		sc := bufio.NewScanner(o.Stdin)
+		sc.Buffer(make([]byte, 0, 1<<20), 64<<20)
+		for sc.Scan() {
+			f.lines <- sc.Text()
+		}
+		close(f.lines)
+	}()
+	for {
+		var line string
+		if len(f.queue) > 0 {
+			line, f.queue = f.queue[0], f.queue[1:]
+		} else {
+			l, ok := <-f.lines
+			if !ok {
+				return 0
+			}
+			line = l
+		}
+		f.handle(line)
+	}
+}
+
+// load reads the templates: the first recorded line of each key.
+func (f *fake) load() error {
+	if !Recorded(Version) {
+		return fmt.Errorf("no recording of claude %s", Version)
+	}
+	f.tmpl = map[string]map[string]any{}
+	for _, sc := range Scenarios(Version) {
+		lines, err := Recording(Version, sc)
+		if err != nil {
+			return err
+		}
+		for _, l := range lines {
+			if l.Dir != "out" {
+				continue
+			}
+			var m map[string]any
+			if json.Unmarshal([]byte(l.Line), &m) != nil {
+				continue
+			}
+			if k := tmplKey(m); k != "" {
+				if _, ok := f.tmpl[k]; !ok {
+					f.tmpl[k] = m
+				}
+			}
+		}
+	}
+	for _, k := range []string{"system/init", "assistant/text", "result/success", "rate_limit_event",
+		"control_request/Bash", "control_request/" + AskTool, "user/tool_result", "result/error_during_execution"} {
+		if f.tmpl[k] == nil {
+			return fmt.Errorf("the recording of claude %s has no %s", Version, k)
+		}
+	}
+	return nil
+}
+
+// tmplKey is the key a recorded line is a template for.
+func tmplKey(m map[string]any) string {
+	t, _ := m["type"].(string)
+	switch t {
+	case "system":
+		st, _ := m["subtype"].(string)
+		return "system/" + st
+	case "result":
+		st, _ := m["subtype"].(string)
+		return "result/" + st
+	case "control_request":
+		r, _ := m["request"].(map[string]any)
+		tool, _ := r["tool_name"].(string)
+		return "control_request/" + tool
+	case "control_response", "rate_limit_event":
+		return t
+	case "assistant", "user":
+		msg, _ := m["message"].(map[string]any)
+		if s, ok := msg["content"].(string); ok {
+			if strings.HasPrefix(s, "<local-command") {
+				return t + "/local"
+			}
+			return t + "/string"
+		}
+		bs, _ := msg["content"].([]any)
+		if len(bs) == 0 {
+			return ""
+		}
+		b, _ := bs[0].(map[string]any)
+		bt, _ := b["type"].(string)
+		if t == "user" && bt == "text" {
+			return "user/interrupted"
+		}
+		return t + "/" + bt
+	}
+	return ""
+}
+
+func randHex(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// emit writes the template key, changed by edit.
+func (f *fake) emit(key string, edit func(m map[string]any)) {
+	t := f.tmpl[key]
+	if t == nil {
+		return
+	}
+	b, _ := json.Marshal(t)
+	var m map[string]any
+	_ = json.Unmarshal(b, &m)
+	if _, ok := m["session_id"]; ok {
+		m["session_id"] = f.sid
+	}
+	if _, ok := m["uuid"]; ok {
+		m["uuid"] = NewSessionID()
+	}
+	if edit != nil {
+		edit(m)
+	}
+	f.write(m)
+}
+
+func (f *fake) write(m map[string]any) {
+	b, _ := json.Marshal(m)
+	f.out.Lock()
+	defer f.out.Unlock()
+	fmt.Fprintf(f.o.Stdout, "%s\n", b)
+}
+
+func (f *fake) say(text string) {
+	f.emit("assistant/text", func(m map[string]any) {
+		msg := m["message"].(map[string]any)
+		msg["id"] = "msg_fake" + randHex(8)
+		msg["content"] = []any{map[string]any{"type": "text", "text": text}}
+	})
+	f.record("assistant", []any{map[string]any{"type": "text", "text": text}})
+}
+
+func (f *fake) result(subtype, text string) {
+	f.emit("result/"+subtype, func(m map[string]any) {
+		if _, ok := m["result"]; ok || subtype == "success" {
+			m["result"] = text
+		}
+	})
+}
+
+func (f *fake) init() {
+	f.emit("system/init", func(m map[string]any) {
+		m["cwd"] = f.cwd
+		m["claude_code_version"] = Version
+		m["apiKeySource"] = "none"
+		if f.auth == "api_key" {
+			m["apiKeySource"] = "ANTHROPIC_API_KEY"
+		}
+	})
+}
+
+// handle is one line from comebye.
+func (f *fake) handle(line string) {
+	var m struct {
+		Type      string          `json:"type"`
+		RequestID string          `json:"request_id"`
+		Request   json.RawMessage `json:"request"`
+		Message   *APIMessage     `json:"message"`
+	}
+	if json.Unmarshal([]byte(line), &m) != nil {
+		return
+	}
+	switch m.Type {
+	case "control_request":
+		var r struct {
+			Subtype string `json:"subtype"`
+		}
+		_ = json.Unmarshal(m.Request, &r)
+		f.controlOK(m.RequestID, nil) // an interrupt with no turn running: nothing to stop
+	case "user":
+		var text string
+		for _, b := range m.Message.Blocks() {
+			text += b.Text
+		}
+		f.record("user", text)
+		f.turn(text)
+	}
+}
+
+func (f *fake) controlOK(id string, resp map[string]any) {
+	if resp == nil {
+		resp = map[string]any{}
+	}
+	f.write(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": id, "response": resp}})
+}
+
+// await waits, while a turn runs, for the answer to request id, or an
+// interrupt. User messages that come meanwhile wait for the next turn.
+func (f *fake) await(id string, d time.Duration) (answer map[string]any, interrupted bool) {
+	var timeout <-chan time.Time
+	if d > 0 {
+		timeout = time.After(d)
+	}
+	for {
+		select {
+		case line, ok := <-f.lines:
+			if !ok {
+				return nil, true
+			}
+			var m struct {
+				Type      string          `json:"type"`
+				RequestID string          `json:"request_id"`
+				Request   json.RawMessage `json:"request"`
+				Response  struct {
+					RequestID string         `json:"request_id"`
+					Response  map[string]any `json:"response"`
+				} `json:"response"`
+			}
+			if json.Unmarshal([]byte(line), &m) != nil {
+				continue
+			}
+			switch {
+			case m.Type == "control_request":
+				f.controlOK(m.RequestID, map[string]any{"still_queued": []any{}})
+				return nil, true
+			case m.Type == "control_response" && id != "" && m.Response.RequestID == id:
+				return m.Response.Response, false
+			case m.Type == "user":
+				f.queue = append(f.queue, line)
+			}
+		case <-timeout:
+			return nil, false
+		}
+	}
+}
+
+func (f *fake) interrupted() {
+	f.emit("user/interrupted", nil)
+	f.result("error_during_execution", "")
+}
+
+func (f *fake) turn(text string) {
+	f.init()
+	switch {
+	case strings.TrimSpace(text) == "/compact":
+		f.emit("system/status", func(m map[string]any) { m["status"] = "compacting" })
+		time.Sleep(100 * time.Millisecond)
+		f.emit("system/status", func(m map[string]any) { m["status"] = nil; m["compact_result"] = "success" })
+		f.emit("system/compact_boundary", nil)
+		f.result("success", "")
+		return
+	case strings.Contains(text, "[[permission]]"):
+		cmd := strings.TrimSpace(text[strings.Index(text, "[[permission]]")+len("[[permission]]"):])
+		if cmd == "" {
+			cmd = "touch fake.txt"
+		}
+		id := randHex(16)
+		f.emit("control_request/Bash", func(m map[string]any) {
+			m["request_id"] = id
+			r := m["request"].(map[string]any)
+			r["input"] = map[string]any{"command": cmd, "description": "Run " + cmd}
+			r["description"] = "Run " + cmd
+			r["tool_use_id"] = "toolu_fake" + randHex(8)
+		})
+		ans, intr := f.await(id, 0)
+		if intr {
+			f.interrupted()
+			return
+		}
+		if b, _ := ans["behavior"].(string); b == "allow" {
+			f.emit("user/tool_result", nil)
+			f.say("allowed: " + cmd)
+		} else {
+			f.say("denied: " + cmd)
+		}
+	case strings.Contains(text, "[[question]]"):
+		id := randHex(16)
+		var input any
+		f.emit("control_request/"+AskTool, func(m map[string]any) {
+			m["request_id"] = id
+			input = m["request"].(map[string]any)["input"]
+		})
+		ans, intr := f.await(id, 0)
+		if intr {
+			f.interrupted()
+			return
+		}
+		if b, _ := ans["behavior"].(string); b != "allow" {
+			f.say("no answer")
+		} else {
+			up, _ := ans["updatedInput"].(map[string]any)
+			a, _ := json.Marshal(up["answers"])
+			f.emit("user/tool_result", nil)
+			f.say("answered: " + string(a))
+		}
+		_ = input
+	case strings.Contains(text, "[[long]]"):
+		deadline := time.Now().Add(f.long)
+		for time.Now().Before(deadline) {
+			f.emit("system/thinking_tokens", nil)
+			if _, intr := f.await("", 100*time.Millisecond); intr {
+				f.interrupted()
+				return
+			}
+		}
+		f.say("done thinking")
+	case strings.Contains(text, "[[background]]"):
+		task := map[string]any{"task_id": "b" + randHex(4), "task_type": "local_bash", "description": "a fake background task", "start_time": time.Now().UnixMilli()}
+		f.emit("system/background_tasks_changed", func(m map[string]any) { m["tasks"] = []any{task} })
+		f.say("started a background task")
+		f.result("success", "started a background task")
+		if _, intr := f.await("", f.bg); intr {
+			return
+		}
+		f.emit("system/task_notification", nil)
+		f.emit("system/background_tasks_changed", func(m map[string]any) { m["tasks"] = []any{} })
+		f.init()
+		f.say("the background task finished")
+	case strings.Contains(text, "[[say]]"):
+		f.say(strings.TrimSpace(text[strings.Index(text, "[[say]]")+len("[[say]]"):]))
+	default:
+		first, _, _ := strings.Cut(text, "\n")
+		f.say("echo: " + oneLine(first, 200))
+	}
+	f.emit("rate_limit_event", nil)
+	f.result("success", "")
+}
+
+// sessionFile is Claude Code's session file for the session.
+func (f *fake) sessionFile() string {
+	dir := f.o.Getenv("CLAUDE_CONFIG_DIR")
+	if dir == "" {
+		dir = filepath.Join(f.o.Getenv("HOME"), ".claude")
+	}
+	return filepath.Join(dir, "projects", transcript.ClaudeProjectSlug(f.cwd), f.sid+".jsonl")
+}
+
+// record appends a message to the session file, as Claude Code writes it.
+func (f *fake) record(role string, content any) {
+	if f.file == "" {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(f.file), 0o700)
+	fh, err := os.OpenFile(f.file, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		return
+	}
+	defer fh.Close()
+	b, _ := json.Marshal(map[string]any{
+		"type": role, "sessionId": f.sid, "cwd": f.cwd, "uuid": NewSessionID(),
+		"timestamp": time.Now().UTC().Format(time.RFC3339Nano), "version": Version,
+		"message": map[string]any{"role": role, "content": content},
+	})
+	fmt.Fprintf(fh, "%s\n", b)
+}

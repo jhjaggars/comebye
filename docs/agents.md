@@ -1355,6 +1355,72 @@ branch it); the chat view shows records in file order, so a rewound branch
 stays visible. Transcripts are parsed once and then incrementally as they
 grow, so large sessions stay cheap to poll.
 
+## Claude over the stream
+
+comebye can run a claude agent itself, without herdr: claude's stream-json
+interface (`claude -p --input-format stream-json --output-format
+stream-json`), one agent per holder (`internal/holder`, the
+`comebye-agents` service), driven by `internal/driver/claude`. It is plan
+"Drop herdr", slice H6 (issue 166), and it is off unless a host turns it on
+(see *Turning it on* below).
+
+### The pinned claude
+
+The stream has no public schema: its flags are documented, but the messages
+for permissions and interrupts are not, and there is no Go SDK (the Python
+and TypeScript SDKs wrap the same stream; their source is the nearest thing
+to a contract). So comebye speaks it in one package, against one claude
+version, and a message it does not know is logged once and passed over,
+never guessed at.
+
+- **The pin** is `Version` in `internal/driver/claude/version.go`, with the
+  SHA-256 of each platform's build from that release's manifest. A streamed
+  agent runs comebye's own copy, by full path, with its updater off
+  (`DISABLE_AUTOUPDATER=1`): `~/.local/share/comebye/claude/<version>/claude`
+  (`$COMEBYE_CLAUDE_DIR`), or in the sandbox image
+  `/usr/local/lib/comebye/claude/<version>/claude`. comebye's `claude` word
+  (outside the CLI's commands, like its `holder` word) looks after it:
+
+  ```
+  ~/.local/bin/comebye claude install   # download it; refuse a wrong checksum
+  ~/.local/bin/comebye claude version   # the pin, recorded or not, the copy
+  ~/.local/bin/comebye claude path      # where it is
+  ```
+
+  Worker VMs install it at bootstrap (when claude is one of
+  their agents), the sandbox image carries it. herdr's agents keep the
+  claude they have (`~/.local/bin/claude`, which updates itself).
+- **The recording.** `internal/driver/claude/recorded/<version>/` holds what
+  the pinned version wrote and was sent in each scenario, with the machine's
+  paths and the account's connectors, plugins and other usage scopes taken
+  out. The live conformance test writes it.
+- **The fake claude** (`tools/smoke/fakeclaude`, or comebye's `claude fake`)
+  replays those messages, so CI runs the H3 conformance suite
+  (`internal/driver/drivertest`) and the scenarios on what the pinned
+  version really says, with no sign-in. Words in a prompt choose what a turn
+  does: `[[permission]] CMD`, `[[question]]`, `[[long]]` (works until
+  interrupted), `[[background]]` (a task that wakes it), `[[say]] TEXT`,
+  `/compact`; anything else is echoed.
+
+### Changing the pin
+
+A new claude version is a change of its own, tested before anything uses it:
+
+1. Set `Version` and the checksums (from
+   `https://downloads.claude.ai/claude-code-releases/<version>/manifest.json`).
+2. Run the live conformance test against it, signed in to the subscription:
+   `COMEBYE_CLAUDE_LIVE=1 COMEBYE_CLAUDE_RECORD=1 go test ./internal/driver/claude -run TestPinnedClaude -v`.
+   It installs the new version (checking its checksum), then drives it
+   through start, prompt, echo, a permission allowed and one denied, a
+   question, an interrupt, a resume after its holder was stopped, `/compact`,
+   a background task that wakes it, and the plan's limits, and records the
+   stream.
+3. Read the recording's diff: a new message type fails
+   `TestRecordedMessagesAreKnown` until `protocol.go` knows it.
+
+Until step 2 has run, `TestPinIsRecorded` fails, and a comebye built with
+that pin refuses to start a streamed agent (`claude_pin_untested`).
+
 ## Do not use tmux
 
 Agents run inside herdr panes. Nesting `tmux` there breaks key handling

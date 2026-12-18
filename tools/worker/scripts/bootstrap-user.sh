@@ -147,4 +147,10 @@ systemctl --user enable --now herdr.service
 systemctl --user enable --now comebye.service
 installed=$("$HOME/.local/bin/comebye" -version 2>&1 | head -1)
 case "$installed" in *"$WK_VERSION"*) ;; *) echo "comebye reports '$installed', wanted $WK_VERSION" >&2; exit 1 ;; esac
+# comebye's own claude, at the version this comebye pins (internal/driver/claude):
+# what a streamed agent runs, by full path, with its updater off. Checked against
+# the pin's SHA-256 as it lands. The claude above, herdr's agents', is left as it is.
+case ",$WK_AGENTS," in *,claude,*)
+  "$HOME/.local/bin/comebye" claude install >/dev/null ||
+    echo "warning: installing comebye's pinned claude failed; a streamed agent cannot start here until it is installed" >&2 ;; esac
 echo "bootstrap-user: comebye $WK_VERSION, herdr, agents ready"

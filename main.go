@@ -35,6 +35,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/cli"
 	"github.com/jhjaggars/comebye/internal/codexlimits"
 	"github.com/jhjaggars/comebye/internal/driver"
+	"github.com/jhjaggars/comebye/internal/driver/claude"
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/holder"
@@ -69,6 +70,11 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "holder" {
 		holder.Version = cli.Version
 		os.Exit(holder.Main(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
+	}
+	// comebye claude: comebye's own pinned claude, which streamed agents
+	// run (internal/driver/claude): install it, find it, the fake.
+	if len(os.Args) > 1 && os.Args[1] == "claude" {
+		os.Exit(claude.Main(os.Args[2:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 	}
 	os.Exit(cli.Front(os.Args[1:], cli.OSEnv(), func(args []string, bare bool) int {
 		serverMain(args, bare)

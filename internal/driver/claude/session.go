@@ -1,0 +1,335 @@
+package claude
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jhjaggars/comebye/internal/agent"
+	"github.com/jhjaggars/comebye/internal/holder"
+)
+
+// Session is what one streamed agent is doing, read from its holder's
+// journal: what comebye sent it (in) and what claude wrote (out), plus the
+// holder's own start, exit and stop. The journal is the truth: after a
+// restart of comebye, Session is rebuilt by reading it again from the start.
+type Session struct {
+	// SessionID, Model, CWD, Version and APIKeySource are the last
+	// system/init's.
+	SessionID    string
+	Model        string
+	CWD          string
+	Version      string
+	APIKeySource string
+
+	// Running: the holder runs claude now (started and not ended).
+	Running bool
+	// Ended says how claude last ended ("" while it runs or before it ran).
+	Ended string
+	// turn: a turn runs (a user message sent, or claude at work, and no
+	// result since).
+	turn bool
+	// Pending are the tool requests claude waits on, oldest first.
+	Pending []Pending
+	// Background are its running background tasks.
+	Background []agent.BackgroundTask
+	// Compacting: claude is compacting the conversation.
+	Compacting bool
+	// Limits is the newest rate_limit_event, and LimitsAt when it came.
+	Limits   *RateLimitInfo
+	LimitsAt time.Time
+	// LastActive is the time of the newest event that was the agent's own
+	// work (or a message to it).
+	LastActive time.Time
+	// LastResult is the newest result's subtype ("success", "error_during_execution"),
+	// and Results how many turns have ended.
+	LastResult string
+	Results    int
+	// Interrupts counts the interrupts sent; Answers the tool requests answered.
+	Interrupts int
+	Answers    int
+	// Lines are the conversation as text, newest last, for Read.
+	Lines []string
+	// Unknown counts the lines of a type this package does not know, by
+	// type; Bad the lines that are not JSON.
+	Unknown map[string]int
+	Bad     int
+	// Seq is the newest journal event applied.
+	Seq uint64
+
+	part map[string]string // a line's pieces so far, by kind (out, in)
+	// onUnknown is told of the first line of each unknown type.
+	onUnknown func(key, line string)
+}
+
+// Pending is one tool request claude waits on.
+type Pending struct {
+	ID      string
+	Tool    ToolRequest
+	Since   time.Time
+	SeqSeen uint64
+}
+
+// maxLines is how many lines of conversation Read can show.
+const maxLines = 400
+
+// Status is the agent's status: blocked while claude waits on an answer,
+// working while a turn runs (or it compacts), idle between turns, done
+// once claude has ended and is not coming back, unknown before it ran.
+func (s *Session) Status() agent.AgentStatus {
+	switch {
+	case !s.Running && s.Ended != "":
+		return agent.StatusDone
+	case !s.Running:
+		return agent.StatusUnknown
+	case len(s.Pending) > 0:
+		return agent.StatusBlocked
+	case s.turn || s.Compacting:
+		return agent.StatusWorking
+	}
+	return agent.StatusIdle
+}
+
+// Note says what the status alone does not.
+func (s *Session) Note() string {
+	switch {
+	case !s.Running && s.Ended != "":
+		return "claude ended: " + s.Ended
+	case len(s.Pending) > 0 && s.Pending[0].Tool.ToolName == AskTool:
+		return "asks the user a question"
+	case len(s.Pending) > 0:
+		return "asks to use " + toolName(s.Pending[0].Tool)
+	case s.Compacting:
+		return "compacting its conversation"
+	}
+	return ""
+}
+
+func toolName(t ToolRequest) string {
+	if t.DisplayName != "" {
+		return t.DisplayName
+	}
+	return t.ToolName
+}
+
+// Apply reads one journal event.
+func (s *Session) Apply(e holder.Event) {
+	if e.Seq <= s.Seq && s.Seq != 0 {
+		return
+	}
+	s.Seq = e.Seq
+	switch e.Kind {
+	case holder.KindStart:
+		s.Running, s.Ended, s.turn, s.Compacting = true, "", false, false
+		s.Pending, s.Background = nil, nil
+		s.part = nil
+	case holder.KindExit, holder.KindDown:
+		s.Running, s.Ended, s.turn, s.Compacting = false, e.Data, false, false
+		s.Pending, s.Background = nil, nil
+		if e.Kind == holder.KindDown {
+			s.Ended = "" // it comes back when its holder does
+		}
+	case holder.KindStop:
+		s.Ended = "stopped"
+	case holder.KindOutPart, holder.KindInPart:
+		k := strings.TrimSuffix(e.Kind, "+")
+		if s.part == nil {
+			s.part = map[string]string{}
+		}
+		s.part[k] += e.Data
+	case holder.KindOut, holder.KindIn:
+		text := e.Data
+		if p := s.part[e.Kind]; p != "" {
+			text = p + text
+			delete(s.part, e.Kind)
+		}
+		if e.Kind == holder.KindIn {
+			s.applyIn(text, e)
+		} else {
+			s.applyOut(text, e)
+		}
+	}
+}
+
+// Gap is told of journal events that cannot be read (rolled over): a line
+// in pieces across it is lost.
+func (s *Session) Gap() { s.part = nil }
+
+func (s *Session) applyIn(text string, e holder.Event) {
+	m, err := Parse(text)
+	if err != nil {
+		return // comebye wrote it: nothing to learn
+	}
+	switch m.Type {
+	case "user":
+		s.turn = true
+		s.LastActive = e.Time
+		for _, b := range m.Message.Blocks() {
+			if b.Type == "text" {
+				s.addLine("> " + strings.ReplaceAll(b.Text, "\n", "\n> "))
+			}
+		}
+	case "control_request":
+		var r struct {
+			Subtype string `json:"subtype"`
+		}
+		_ = json.Unmarshal(m.Request, &r)
+		if r.Subtype == "interrupt" {
+			s.Interrupts++
+		}
+	case "control_response":
+		var r struct {
+			RequestID string `json:"request_id"`
+		}
+		_ = json.Unmarshal(m.Response, &r)
+		if s.drop(r.RequestID) {
+			s.Answers++
+		}
+	}
+}
+
+func (s *Session) drop(id string) bool {
+	for i, p := range s.Pending {
+		if p.ID == id {
+			s.Pending = append(s.Pending[:i:i], s.Pending[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Session) applyOut(text string, e holder.Event) {
+	m, err := Parse(text)
+	if err != nil {
+		s.Bad++
+		return
+	}
+	if !m.Known() {
+		if s.Unknown == nil {
+			s.Unknown = map[string]int{}
+		}
+		s.Unknown[m.Key()]++
+		if s.Unknown[m.Key()] == 1 && s.onUnknown != nil {
+			s.onUnknown(m.Key(), text)
+		}
+		return
+	}
+	switch m.Key() {
+	case "system/init":
+		s.SessionID, s.Model, s.CWD = m.SessionID, m.Model, m.CWD
+		s.Version, s.APIKeySource = m.ClaudeCodeVersion, m.APIKeySource
+		s.turn = true
+		s.LastActive = e.Time
+	case "assistant":
+		s.turn = true
+		s.LastActive = e.Time
+		if m.ParentToolUseID != nil && *m.ParentToolUseID != "" {
+			return // a subagent's: the work shows, its words do not
+		}
+		for _, b := range m.Message.Blocks() {
+			switch b.Type {
+			case "text":
+				if strings.TrimSpace(b.Text) != "" {
+					s.addLine(b.Text)
+				}
+			case "tool_use":
+				s.addLine("[" + b.Name + "] " + oneLine(toolSummary(b.Name, b.Input), 200))
+			}
+		}
+	case "user", "system/thinking_tokens", "system/compact_boundary":
+		s.turn = true
+		s.LastActive = e.Time
+	case "result":
+		s.turn, s.Compacting = false, false
+		s.LastResult = m.Subtype
+		s.Results++
+		s.LastActive = e.Time
+		s.Pending = nil // a request still open when the turn ended is answered by no one
+	case "control_request":
+		var r ToolRequest
+		if json.Unmarshal(m.Request, &r) != nil || r.Subtype != "can_use_tool" {
+			if s.Unknown == nil {
+				s.Unknown = map[string]int{}
+			}
+			key := "control_request/" + r.Subtype
+			s.Unknown[key]++
+			if s.Unknown[key] == 1 && s.onUnknown != nil {
+				s.onUnknown(key, text)
+			}
+			return
+		}
+		s.turn = true
+		s.LastActive = e.Time
+		s.Pending = append(s.Pending, Pending{ID: m.RequestID, Tool: r, Since: e.Time, SeqSeen: e.Seq})
+	case "control_cancel_request":
+		s.drop(m.RequestID)
+	case "rate_limit_event":
+		s.Limits, s.LimitsAt = m.RateLimitInfo, e.Time
+	case "system/background_tasks_changed":
+		s.Background = nil
+		for _, t := range m.Tasks {
+			bt := agent.BackgroundTask{Kind: taskKind(t.TaskType), Label: oneLine(t.Description, 60)}
+			if t.StartTime > 0 {
+				bt.Since = time.UnixMilli(t.StartTime).UTC().Format(time.RFC3339)
+			}
+			s.Background = append(s.Background, bt)
+		}
+	case "system/status":
+		s.Compacting = m.Status != nil && *m.Status == "compacting"
+		if s.Compacting {
+			s.LastActive = e.Time
+		}
+	}
+}
+
+// taskKind names a background task's kind as the session reader does
+// (bash, monitor, agent).
+func taskKind(t string) string {
+	switch {
+	case strings.Contains(t, "bash"):
+		return "bash"
+	case strings.Contains(t, "agent"):
+		return "agent"
+	case strings.Contains(t, "monitor"):
+		return "monitor"
+	}
+	return t
+}
+
+func toolSummary(name string, input json.RawMessage) string {
+	var m map[string]any
+	if json.Unmarshal(input, &m) != nil {
+		return ""
+	}
+	for _, k := range []string{"command", "file_path", "pattern", "url", "description", "prompt"} {
+		if v, ok := m[k].(string); ok && v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func (s *Session) addLine(l string) {
+	s.Lines = append(s.Lines, l)
+	if len(s.Lines) > maxLines {
+		s.Lines = append([]string(nil), s.Lines[len(s.Lines)-maxLines:]...)
+	}
+}
+
+// Text is the newest n lines of conversation as one text.
+func (s *Session) Text(n int) string {
+	lines := s.Lines
+	if n > 0 && len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	var b strings.Builder
+	for _, l := range lines {
+		b.WriteString(l)
+		b.WriteString("\n\n")
+	}
+	if note := s.Note(); note != "" {
+		fmt.Fprintf(&b, "(%s)\n", note)
+	}
+	return b.String()
+}

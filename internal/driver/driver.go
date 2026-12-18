@@ -95,8 +95,12 @@ type StartRequest struct {
 	TimeoutMs int64
 	Args      []string
 	// Prompt is the first message, for a driver that takes it with the
-	// start (OpenClaw); herdr's caller sends it after the start.
+	// start (OpenClaw, a streamed claude); herdr's caller sends it after the
+	// start.
 	Prompt string
+	// Dir is the agent's working directory, for a driver whose agents have
+	// no pane to start in (a streamed claude).
+	Dir string
 }
 
 // PromptOptions is the optional wait of a prompt.
