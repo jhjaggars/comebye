@@ -1946,11 +1946,12 @@ const tapThen = (clickJs, snapJs) => page.evaluate(([c, s]) => {
   return new Promise((r) => requestAnimationFrame(() => r([new Function("return (" + s + ")")(), Math.round(performance.now() - t0)])));
 }, [clickJs, snapJs]);
 const inFrame = ([, ms], what) => { if (ms > FRAME_MS) throw new Error(`${what}: took ${ms}ms, not one frame (the request is held ${SLOW}ms)`); };
-// hold routes a request: after ms it is refused (fail: message), answered (json) or sent on.
+// hold routes a request: after ms it is refused (fail: message), answered (json) or sent on. ms may be a promise: the
+// request then stays out until it settles, for a check that must look while the server has not heard of the tap.
 async function hold(re, method, ms, { fail, json } = {}) {
   const h = async (r) => {
     if (r.request().method() !== method) return r.fallback();
-    await sleep(ms);
+    await (typeof ms === "number" ? sleep(ms) : ms);
     if (fail) return r.fulfill({ status: 500, json: { message: fail } });
     if (json) return r.fulfill({ json });
     return r.continue();
@@ -2067,7 +2068,10 @@ await check("latency: ticking several boxes quickly shows each at once and sends
 await check("latency: a sent prompt leaves the box and shows as sending in a frame, survives a transcript poll, and comes back if refused", async () => {
   await openAgent("alpha");
   await page.waitForFunction(() => document.querySelector("#chat")?.innerText.includes("alpha says hi"), null, { timeout: 5000 });
-  const off = await hold(/\/prompt$/, "POST", SLOW);
+  // Held until release(), not for a time: once the agent has the prompt, its own message rightly takes the bubble's place,
+  // as soon as the hub's next look at the session file (each second, at any moment of this check) says so.
+  let release;
+  const off = await hold(/\/prompt$/, "POST", new Promise((r) => { release = r; }));
   try {
     await page.locator("#prompt-text").click(); await page.keyboard.type("lat one");
     const t = await tapThen(`document.querySelector('#btn-send').click()`, `[document.querySelector('#prompt-text').innerText, document.querySelector('#chat .msg.pending .msgtime')?.textContent, document.querySelector('#btn-send').disabled].join("|")`);
@@ -2085,9 +2089,10 @@ await check("latency: a sent prompt leaves the box and shows as sending in a fra
     const t2 = await tapThen(`document.querySelector('#btn-send').click()`, `document.querySelectorAll('#chat .msg.pending').length + "|" + document.querySelector('#prompt-text').innerText`);
     inFrame(t2, "second send");
     if (t2[0] !== "2|") throw new Error("second message not shown at once: " + t2[0]);
-    await sleep(SLOW * 2 + 500);
-  } finally { await off(); }
-  await page.waitForFunction(() => document.querySelector("#chat")?.innerText.includes("reply to: lat two"), null, { timeout: 12000 });
+    // Let go: both go out in order, and each bubble gives way to the agent's own copy of the message.
+    release();
+    await page.waitForFunction(() => document.querySelector("#chat")?.innerText.includes("reply to: lat two") && !document.querySelector("#chat .msg.pending"), null, { timeout: 12000 });
+  } finally { release(); await off(); }
   // Refused: the text is back in the box, the bubble is gone, the error is shown.
   const bad = await hold(/\/prompt$/, "POST", 500, { fail: "agent unreachable" });
   try {
