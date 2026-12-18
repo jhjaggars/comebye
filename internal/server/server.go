@@ -191,6 +191,10 @@ type Config struct {
 	// before parking is suggested and the hub parks it, in place of a day
 	// (parksuggest.go).
 	TestParkAfter time.Duration
+	// TestAgentsReady (with TestMode only, browser checks): every agent kind
+	// counts as ready, so a throwaway HOME's signed-out Claude does not
+	// refuse a chat (readiness.go). Ignored without TestMode.
+	TestAgentsReady bool
 	// PasskeyGate lists the actions that need the user's passkey each time
 	// (gate.go: push, peer-add, peer-remove, remove); empty gates nothing.
 	PasskeyGate []string

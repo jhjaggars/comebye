@@ -158,6 +158,7 @@ func serverMain(args []string, bare bool) {
 		testArchive    = flag.Duration("test-archive-after", 0, "with -test-mode only (the dev harness): the sweep loop archives finished work after this idle time instead of days, and re-runs the archived proof every 2 s; 0 keeps the settings")
 		testPark       = flag.Duration("test-park-after", 0, "with -test-mode only (live checks): suggest parking, and park automatically, an agent idle this long instead of a day; 0 keeps the settings")
 		testNeeded     = flag.Duration("test-still-needed-after", 0, "with -test-mode only (the dev harness and live checks): ask \"Is NAME still needed?\" of a standing worker after this time without a progress note or a report instead of 7 days, and look every 2 s; 0 keeps the settings")
+		testReady      = flag.Bool("test-agents-ready", false, "with -test-mode only (browser checks): every agent kind counts as ready (signed in, first run done), so a throwaway HOME's signed-out Claude does not refuse a chat; ignored without -test-mode")
 		testMode       = flag.Bool("test-mode", false, testModeHelp)
 		releaseSim     = flag.Bool("release-simulate", false, "demo and browser tests: the release button runs nothing at all and answers with canned results")
 		landTurn       = flag.Duration("land-turn-timeout", envDuration("COMEBYE_LAND_TURN_TIMEOUT", server.DefaultLandTurnTimeout), "how long a worker may hold its turn in a landing queue before the slot is released and its coordinator told; negative never. Hub only")
@@ -641,6 +642,7 @@ func serverMain(args []string, bare bool) {
 		TestArchiveAfter:     *testArchive,
 		TestStillNeededAfter: *testNeeded,
 		TestParkAfter:        *testPark,
+		TestAgentsReady:      *testReady,
 		PasskeyGate:          gated,
 		Push:                 pushSvc,
 		Presence:             presence,

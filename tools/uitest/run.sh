@@ -306,12 +306,13 @@ if want pagechat; then COMEBYE_BIN="$tmp/comebye" COMEBYE_STATE_DIR="$tmp/state"
 # The chat may edit its Page (#164 slice 3): the "Let it edit" switch, a refused and a granted edit by the helper's CLI,
 # "Page is now vN · Restore", the version menu's "by <chat> for you" and Restore of an older version.
 # It needs a hub that starts agents (a real chat record holds the grant), so it has its own, with a launch root.
+# -test-agents-ready: its throwaway HOME has no Claude sign-in, and a claude on the host's PATH would say so and refuse the chat.
 if [ -z "${SCRIPTS:-}" ] || [[ " $SCRIPTS " == *" chatedit "* ]]; then
   "$tmp/fake-herdr" -sock "$tmp/ce.sock" -dir "$tmp/ce" -fixtures >"$out/fake-herdr-ce.log" 2>&1 &
   for _ in $(seq 300); do [ -S "$tmp/ce.sock" ] && break; sleep 0.1; done
   ceport=$((port + 410)); mkdir -p "$tmp/ce-root"
   "$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/ce.sock" -addr "127.0.0.1:$ceport" -insecure-no-auth -test-mode -push=false \
-    -launch-root "$tmp/ce-root" -state-dir "$tmp/state-ce" -host-name uitest >"$out/comebye-ce.log" 2>&1 &
+    -launch-root "$tmp/ce-root" -state-dir "$tmp/state-ce" -host-name uitest -test-agents-ready >"$out/comebye-ce.log" 2>&1 &
   for _ in $(seq 300); do curl -sf "http://127.0.0.1:$ceport/api/agents" >/dev/null && break; sleep 0.1; done
 fi
 if want chatedit; then COMEBYE_BIN="$tmp/comebye" COMEBYE_STATE_DIR="$tmp/state-ce" node chatedit.mjs "http://127.0.0.1:$ceport" "$out" || rc=1 ; fi

@@ -66,6 +66,9 @@ func (s *Server) readyOf(ctx context.Context, kind string) agentReady {
 	if s.kindReady != nil {
 		return s.kindReady(ctx, kind)
 	}
+	if s.cfg.TestMode && s.cfg.TestAgentsReady { // a browser check's throwaway hub: its HOME has no sign-in
+		return agentReady{Ready: true}
+	}
 	host := s.fleet.LocalName()
 	switch kind {
 	case "claude":

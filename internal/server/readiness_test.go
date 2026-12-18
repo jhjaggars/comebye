@@ -134,3 +134,35 @@ func TestReadyOfUnknownIsReady(t *testing.T) {
 		t.Fatalf("pi with no models: %+v", r)
 	}
 }
+
+// -test-agents-ready makes every kind ready on a -test-mode hub (a browser
+// check's throwaway HOME has no Claude sign-in), and is ignored without
+// -test-mode, so a real hub still refuses a signed-out Claude.
+func TestAgentsReadyOverrideOnlyInTestMode(t *testing.T) {
+	fakeClaudeHost(t) // signed out
+	root, _, wtRoot := workerTree(t)
+	_, client := startFakeLaunchHerdr(t)
+	for _, c := range []struct {
+		name            string
+		testMode, ready bool
+		want            bool
+	}{
+		{"override in test mode", true, true, true},
+		{"override without test mode", false, true, false},
+		{"test mode without override", true, false, false},
+	} {
+		s := newWorkerServer(t, client, root, wtRoot)
+		s.kindReady = nil
+		s.cfg.TestMode, s.cfg.TestAgentsReady = c.testMode, c.ready
+		r := s.readyOf(context.Background(), "claude")
+		if r.Ready != c.want {
+			t.Fatalf("%s: ready %v, want %v (%+v)", c.name, r.Ready, c.want, r)
+		}
+		if !c.want && r.Reason != notReadySignIn {
+			t.Fatalf("%s: reason %q", c.name, r.Reason)
+		}
+		if e := s.notReadyError(context.Background(), "claude"); (e == nil) != c.want {
+			t.Fatalf("%s: refusal %v", c.name, e)
+		}
+	}
+}
