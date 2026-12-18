@@ -706,7 +706,7 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 	if named || body.Coordinator || body.Chat != "" {
 		label = name
 	}
-	ws, err := s.client.CreateWorkspace(ctx, dir, label, false)
+	ws, err := s.createWorkspace(ctx, dir, label)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -921,6 +921,13 @@ func (s *Server) waitForNamedAgent(ctx context.Context, name string) error {
 		case <-time.After(s.agentReadyPoll):
 		}
 	}
+}
+
+// createWorkspace opens a plain herdr workspace, unfocused, in dir, which
+// must exist: a launch, a worker's worktree (made with git first) or a
+// resumed agent's.
+func (s *Server) createWorkspace(ctx context.Context, dir, label string) (herdr.CreatedWorkspace, error) {
+	return s.client.CreateWorkspace(ctx, dir, label, false)
 }
 
 // launchFailed reports a launch that failed after its workspace was

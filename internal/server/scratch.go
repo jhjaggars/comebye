@@ -98,7 +98,7 @@ func (s *Server) livePaths(ctx context.Context) ([]string, error) {
 	}
 	for _, repo := range repoDirs(s.checkRoots()) {
 		add(repo)
-		wts, err := s.client.ListWorktrees(ctx, repo)
+		wts, err := gitWT.List(ctx, repo)
 		if err != nil {
 			return nil, err
 		}

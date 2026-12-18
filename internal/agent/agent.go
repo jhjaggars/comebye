@@ -115,9 +115,9 @@ type ParkHint struct {
 	Since time.Time `json:"since"`
 }
 
-// WorktreeInfo describes the repository checkout hosting a workspace.
-// Branch is the trailing path segment of a linked worktree's checkout
-// (any worktree layout: the trailing segments name the branch); it is empty for the main
+// WorktreeInfo describes the repository checkout an agent works in, as
+// git reads it from the agent's directory. Branch is a linked worktree's
+// branch (its directory's name when detached); it is empty for the main
 // checkout.
 type WorktreeInfo struct {
 	RepoName     string `json:"repo"`

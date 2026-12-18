@@ -1,8 +1,7 @@
 package server
 
 import (
-	"path/filepath"
-
+	"github.com/jhjaggars/comebye/internal/worktree"
 	"github.com/jhjaggars/comebye/internal/wtpath"
 )
 
@@ -23,13 +22,11 @@ const (
 // local path, an ssh alias for a host, a nested owner such as a GitLab
 // subgroup) "origin" falls back to the "name" shape.
 func (s *Server) worktreeDir(repo, branch string) string {
-	name := branchDirName(branch)
+	origin := ""
 	if s.cfg.WorktreeLayout == LayoutOrigin {
-		if host, owner, r, ok := wtpath.OriginDirs(gitOrigin(repo)); ok {
-			return filepath.Join(s.worktreeRoot(), host, owner, r, name)
-		}
+		origin = gitOrigin(repo)
 	}
-	return filepath.Join(s.worktreeRoot(), filepath.Base(repo), name)
+	return worktree.Dir(s.worktreeRoot(), s.cfg.WorktreeLayout, repo, origin, branch)
 }
 
 // worktreeOfDir reports the repository and branch a directory in a

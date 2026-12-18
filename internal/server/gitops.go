@@ -9,6 +9,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/landed"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/repoconf"
+	"github.com/jhjaggars/comebye/internal/worktree"
 	"log"
 	"os"
 	"os/exec"
@@ -105,7 +106,7 @@ func gitRefFormatOK(ctx context.Context, b string) bool {
 
 // branchDirName is a branch's worktree directory name: slashes become '-'
 // (the last segment of every worktree layout; see worktreepath.go).
-func branchDirName(b string) string { return strings.ReplaceAll(b, "/", "-") }
+func branchDirName(b string) string { return worktree.BranchDir(b) }
 
 // gitDirs returns a checkout's top level, git dir and common dir, all
 // absolute with symlinks resolved.
@@ -1143,9 +1144,12 @@ func capText(s string, n int) (string, bool) {
 // removeWorktree removes a linked worktree with git (no --force: git
 // refuses a dirty one too). The branch stays.
 func removeWorktree(ctx context.Context, repo, path string) error {
-	_, err := runGit(ctx, repo, "worktree", "remove", "--end-of-options", path)
-	return err
+	return gitWT.Remove(ctx, repo, path, false)
 }
+
+// gitWT is the worktree package's git, run through runGit (which notices a
+// damaged repository).
+var gitWT = worktree.Git(runGit)
 
 // discardWorktree throws a worker's work away, for a removal the user
 // confirmed as a discard: it aborts an unfinished rebase, merge,
@@ -1164,7 +1168,7 @@ func discardWorktree(ctx context.Context, c worktreeChecks, branch string) (bran
 			return false, err
 		}
 	}
-	if _, err := runGit(ctx, c.Repo, "worktree", "remove", "--force", "--end-of-options", c.Path); err != nil {
+	if err := gitWT.Remove(ctx, c.Repo, c.Path, true); err != nil {
 		return false, err
 	}
 	if branch == "" || !branchExists(ctx, c.Repo, branch) {

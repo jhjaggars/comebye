@@ -144,12 +144,13 @@ func TestWorkerCreate(t *testing.T) {
 	if agent["id"] != "desk/w9:p1" || agent["name"] != "fix-login" || agent["agent"] != "pi" {
 		t.Fatalf("agent = %v", agent)
 	}
-	if got := strings.Join(fh.methods(), ","); got != "agent.list,worktree.list,worktree.create,agent.start,agent.get,agent.get,pane.read,pane.read,agent.prompt" {
+	// git makes the worktree; herdr only opens a plain workspace in it.
+	if got := strings.Join(fh.methods(), ","); got != "agent.list,workspace.create,agent.start,agent.get,agent.get,pane.read,pane.read,agent.prompt" {
 		t.Fatalf("calls = %s", got)
 	}
-	c := fh.call("worktree.create").Params
-	if c["cwd"] != repo || c["branch"] != "fix/login" || c["base"] != "main" || c["path"] != want || c["label"] != "proj/fix-login" || c["focus"] != false {
-		t.Fatalf("worktree.create params = %v", c)
+	c := fh.call("workspace.create").Params
+	if c["cwd"] != want || c["label"] != "proj/fix-login" || c["focus"] != false {
+		t.Fatalf("workspace.create params = %v", c)
 	}
 	if p := fh.call("agent.prompt").Params; p["target"] != "fix-login" || p["text"] != "work in "+want+" from main" {
 		t.Fatalf("agent.prompt params = %v", p)
@@ -162,19 +163,17 @@ func TestWorkerCreate(t *testing.T) {
 	// pane now runs the worker, another free pane is used...
 	wts = append(wts, map[string]any{"path": want, "branch": "fix/login", "is_linked_worktree": true, "label": "fix-login", "open_workspace_id": "w9"})
 	panes := []map[string]any{
-		{"pane_id": "w9:p1", "workspace_id": "w9", "agent": "pi"},
-		{"pane_id": "w9:p2", "workspace_id": "w9"},
+		{"pane_id": "w9:p1", "workspace_id": "w9", "agent": "pi", "cwd": want},
+		{"pane_id": "w9:p2", "workspace_id": "w9", "cwd": want},
 	}
 	fh.set(func(f *fakeLaunchHerdr) { f.calls = nil; f.hook = worktreeHook(t, &wts, panes) })
 	code, r = startWorkerReq(t, s, `{"repo":"`+repo+`","branch":"fix/login","kind":"pi","name":"second"}`)
 	if code != 200 || r["reused"] != true || r["agent"].(map[string]any)["pane_id"] != "w9:p2" {
 		t.Fatalf("reuse = %d %v", code, r)
 	}
-	if got := strings.Join(fh.methods(), ","); got != "agent.list,worktree.list,worktree.open,pane.list,agent.list,agent.start,agent.get" {
+	// Its workspace (w9, whose panes are in it) is open: found, not opened again.
+	if got := strings.Join(fh.methods(), ","); got != "agent.list,pane.list,pane.list,agent.list,agent.start,agent.get" {
 		t.Fatalf("calls = %s", got)
-	}
-	if o := fh.call("worktree.open").Params; o["path"] != want || o["cwd"] != repo || o["focus"] != false || o["base"] != nil {
-		t.Fatalf("worktree.open params = %v", o)
 	}
 	// ...and with every pane busy, nothing is started.
 	fh.set(func(f *fakeLaunchHerdr) { f.calls = nil })
@@ -322,10 +321,10 @@ func TestRemoveKeepsWorkspaceWithOtherPanes(t *testing.T) {
 	fh.set(func(f *fakeLaunchHerdr) {
 		f.hook = func(method string, p map[string]any) (any, *herdr.Error, bool) {
 			res, herr, ok := inner(method, p)
-			if method == "worktree.list" {
-				// herdr reports the worktree as still open in w9.
-				return map[string]any{"type": "worktree_list", "worktrees": []any{
-					map[string]any{"path": wt, "open_workspace_id": "w9"},
+			if method == "pane.list" {
+				// The worktree is still open in w9: a shell's pane is in it.
+				return map[string]any{"type": "pane_list", "panes": []any{
+					map[string]any{"pane_id": "w9:p2", "workspace_id": "w9", "cwd": wt},
 				}}, nil, true
 			}
 			if method == "workspace.list" {

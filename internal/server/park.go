@@ -23,6 +23,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/scratch"
 	"github.com/jhjaggars/comebye/internal/state"
 	"github.com/jhjaggars/comebye/internal/transcript"
+	"github.com/jhjaggars/comebye/internal/worktree"
 )
 
 // Park and resume. Parking closes an agent's pane and keeps its worktree,
@@ -328,11 +329,10 @@ func (s *Server) recreateWorktree(ctx context.Context, rec park.Record, roots []
 		return bad("path_exists", path+" exists again but is not a worktree of the record's repository")
 	}
 	fetchOrigin(ctx, repo)
-	var out string
 	var err error
 	var note string
 	if refExists(ctx, repo, "refs/heads/"+rec.Branch) {
-		out, err = runGit(ctx, repo, "worktree", "add", "--", path, rec.Branch)
+		err = gitWT.Add(ctx, repo, path, rec.Branch, "")
 		note = "Your worktree was removed when your work had landed; it was recreated on your branch " + rec.Branch + "."
 	} else {
 		start := ""
@@ -345,11 +345,14 @@ func (s *Server) recreateWorktree(ctx context.Context, rec park.Record, roots []
 		if start == "" {
 			return bad("not_resumable", "the branch "+rec.Branch+" and the commit its work landed in are both gone")
 		}
-		out, err = runGit(ctx, repo, "worktree", "add", "-b", rec.Branch, "--", path, start)
+		err = gitWT.Add(ctx, repo, path, rec.Branch, start)
 		note = "Your worktree and branch were removed when your work had landed; they were recreated as branch " + rec.Branch + " at " + shortSHA(start) + " (" + orDefault(rec.BaseRef, "origin's default branch") + ", where your work is)."
 	}
 	if err != nil {
-		return bad("worktree_failed", "could not recreate the worktree: "+clip(out+" "+err.Error(), 300))
+		if errors.Is(err, worktree.ErrPathExists) {
+			return bad("path_exists", path+" exists again but is not a worktree of the record's repository")
+		}
+		return bad("worktree_failed", "could not recreate the worktree: "+clip(err.Error(), 300))
 	}
 	return note, nil
 }
@@ -592,7 +595,7 @@ func (s *Server) resumeAgent(ctx context.Context, b resumeBody) (*resumeResult, 
 	// The scratchpad before the agent, so it finds it where it left it.
 	scratchNote := moveScratchBack(rec)
 
-	ws, err := s.client.CreateWorkspace(ctx, dir, rec.Name, false)
+	ws, err := s.createWorkspace(ctx, dir, rec.Name)
 	if err != nil {
 		return nil, herdrFailure("open a workspace", err)
 	}

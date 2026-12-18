@@ -15,7 +15,6 @@ goose.go SendText 1
 handoff.go ListAgents 1
 launch.go CreateWorkspace 1
 launch.go ListPanes 1
-park.go CreateWorkspace 1
 park.go ListAgents 2
 park.go ListPanes 1
 reset.go GetAgent 2
@@ -30,11 +29,7 @@ restart.go RenameAgent 1
 restart.go SendKeys 2
 scratch.go ListAgents 1
 scratch.go ListWorkspaces 1
-scratch.go ListWorktrees 1
 switch.go Prompt 1
 worker.go CloseWorkspace 2
-worker.go CreateWorktree 1
 worker.go ListPanes 1
 worker.go ListWorkspaces 1
-worker.go ListWorktrees 2
-worker.go OpenWorktree 1

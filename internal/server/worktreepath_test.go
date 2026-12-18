@@ -123,8 +123,8 @@ func TestWorkerCreateUnderEachLayout(t *testing.T) {
 			if code != 200 || r["worktree"] != want {
 				t.Fatalf("worker = %d %v, want worktree %s", code, r, want)
 			}
-			if p := fh.call("worktree.create").Params; p["path"] != want {
-				t.Fatalf("worktree.create path = %v", p["path"])
+			if p := fh.call("workspace.create").Params; p["cwd"] != want {
+				t.Fatalf("workspace.create cwd = %v", p["cwd"])
 			}
 			if git(t, want, "symbolic-ref", "--short", "HEAD") != "fix/login" {
 				t.Fatal("worktree not on its branch")

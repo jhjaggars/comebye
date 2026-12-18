@@ -22,6 +22,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/pushhook"
 	"github.com/jhjaggars/comebye/internal/scratch"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/worktree"
 )
 
 // Workers: an agent in its own git worktree, on its own branch. These are
@@ -32,14 +33,14 @@ import (
 // A worker's worktree lives at <worktree root>/<repo>/<branch>, or at
 // <worktree root>/<host>/<owner>/<repo>/<branch> with -worktree-layout=origin
 // (worktreepath.go; slashes in the branch become '-'; the root is
-// ~/.worktrees by default) and opens as
-// a herdr workspace nested under the repository's primary workspace, the
-// way herdr's own worktree flow does. The repository must be a primary
-// checkout inside the launch roots; checks and removals also accept paths
-// in the worktree root.
+// ~/.worktrees by default). git makes, finds and removes it
+// (internal/worktree); herdr only opens a plain workspace in it, which its
+// window shows beside the repository's, not nested. The repository must be
+// a primary checkout inside the launch roots; checks and removals also
+// accept paths in the worktree root.
 
 const (
-	// workerTimeout bounds a worker start: git, worktree.create (which may
+	// workerTimeout bounds a worker start: git, git worktree add (which may
 	// check out a large tree) and the agent's start.
 	workerTimeout = 150 * time.Second
 	// removeTimeout bounds a removal.
@@ -243,70 +244,45 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 		return nil, &launchError{status: http.StatusConflict, code: "agent_name_taken", message: "an agent named " + name + " is already running"}
 	}
 
-	wts, err := s.client.ListWorktrees(ctx, repo)
+	// git makes or finds the worktree; herdr only opens a workspace in it.
+	wts, err := gitWT.List(ctx, repo)
 	if err != nil {
-		return nil, herdrFailure("list the repository's worktrees", err)
+		return nil, &launchError{status: http.StatusBadGateway, code: "worktree_failed", message: "could not list the repository's worktrees: " + errMessage(err)}
 	}
 	hint := ""
 	if b.Worktree != "" {
 		hint = filepath.Clean(b.Worktree)
 	}
-	var existing *herdr.Worktree
-	for i, wt := range wts {
-		if hint != "" {
-			if filepath.Clean(wt.Path) == hint {
-				existing = &wts[i]
-				break
-			}
-			continue
-		}
-		if wt.Branch == branch || wt.Branch == "refs/heads/"+branch || filepath.Clean(wt.Path) == wtPath {
-			existing = &wts[i]
-			break
-		}
-	}
-	var opened herdr.OpenedWorktree
+	var opened openedWorkspace
+	existing := worktree.Find(wts, branch, wtPath, hint)
 	reused := existing != nil
 	if reused {
-		path := filepath.Clean(existing.Path)
-		if live := strings.TrimPrefix(existing.Branch, "refs/heads/"); hint != "" && existing.IsLinked && live != "" && live != branch {
-			// The worker renamed its branch: it is the same worker.
-			if !validBranch(live) {
-				return nil, &launchError{status: http.StatusConflict, code: "path_taken", message: path + " is on branch " + live + ", which comebye cannot manage"}
-			}
-			branch = live
-		}
-		switch {
-		case !existing.IsLinked:
-			return nil, &launchError{status: http.StatusConflict, code: "branch_in_primary", message: "branch " + branch + " is checked out in the primary checkout; a worker needs its own branch"}
-		case strings.TrimPrefix(existing.Branch, "refs/heads/") != branch:
-			return nil, &launchError{status: http.StatusConflict, code: "path_taken", message: path + " is a worktree for another branch"}
+		path := existing.Path
+		if branch, err = worktree.Reuse(*existing, branch, hint != "", validBranch); err != nil {
+			return nil, worktreeRefusal(err)
 		}
 		if real, err := filepath.EvalSymlinks(path); err != nil || !withinAny(real, s.checkRoots()) {
 			return nil, &launchError{status: http.StatusForbidden, code: "outside_roots", message: "the branch's worktree is outside the launch and worktree roots"}
 		}
-		opened, err = s.client.OpenWorktree(ctx, herdr.WorktreeRequest{CWD: repo, Path: path, Label: label})
-		if err != nil {
+		// Its workspace when one is open, else a new one.
+		if opened, err = s.worktreeWorkspace(ctx, path, label); err != nil {
 			return nil, herdrFailure("open the branch's worktree", err)
 		}
-		if opened.Path == "" {
-			opened.Path = path
-		}
 	} else {
-		if _, err := os.Lstat(wtPath); err == nil {
-			return nil, &launchError{status: http.StatusConflict, code: "path_exists", message: wtPath + " exists but is not a worktree of this repository"}
-		}
-		req := herdr.WorktreeRequest{CWD: repo, Branch: branch, Path: wtPath, Label: label}
+		start := ""
 		if !branchExists(ctx, repo, branch) {
-			req.Base = base
+			start = base
 		}
-		opened, err = s.client.CreateWorktree(ctx, req)
+		if err := gitWT.Add(ctx, repo, wtPath, branch, start); errors.Is(err, worktree.ErrPathExists) {
+			return nil, &launchError{status: http.StatusConflict, code: "path_exists", message: wtPath + " exists but is not a worktree of this repository"}
+		} else if err != nil {
+			return nil, &launchError{status: http.StatusBadGateway, code: "worktree_failed", message: "could not create the worktree: " + errMessage(err)}
+		}
+		ws, err := s.createWorkspace(ctx, wtPath, label)
 		if err != nil {
-			return nil, herdrFailure("create the worktree", err)
+			return nil, herdrFailure("open the worktree's workspace", err)
 		}
-		if opened.Path == "" {
-			opened.Path = wtPath
-		}
+		opened = openedWorkspace{WorkspaceID: ws.WorkspaceID, Label: orDefault(ws.Label, label), RootPaneID: ws.RootPaneID, Path: wtPath}
 	}
 
 	if w := s.applyPushHook(ctx, opened.Path); w != "" {
@@ -404,14 +380,84 @@ func (s *Server) applyPushHook(ctx context.Context, wt string) string {
 	return ""
 }
 
+// openedWorkspace is the workspace a worker starts in, open in its
+// worktree at Path.
+type openedWorkspace struct {
+	WorkspaceID string
+	Label       string
+	// RootPaneID is a new workspace's first pane ("" for one found open).
+	RootPaneID string
+	Path       string
+}
+
+// worktreeRefusal turns the worktree package's refusal into a launchError.
+func worktreeRefusal(err error) *launchError {
+	var we *worktree.Error
+	if errors.As(err, &we) {
+		return &launchError{status: http.StatusConflict, code: we.Code, message: we.Message}
+	}
+	return &launchError{status: http.StatusConflict, code: "path_taken", message: errMessage(err)}
+}
+
+// workspaces lists herdr's workspaces (workspace.list).
+func (s *Server) workspaces(ctx context.Context) ([]herdr.Workspace, error) {
+	return s.client.ListWorkspaces(ctx)
+}
+
+// panes lists herdr's panes, of one workspace or (wsID "") of all.
+func (s *Server) panes(ctx context.Context, wsID string) ([]herdr.PaneInfo, error) {
+	return s.client.ListPanes(ctx, wsID)
+}
+
+// paneIn is the first pane (outside workspace skip, other than skipPane)
+// whose directory is inside the checkout at path: its workspace has the
+// worktree open. herdr keeps no worktree record for a plain workspace, so
+// a pane's directory is what says where it is.
+func paneIn(panes []herdr.PaneInfo, path, skip, skipPane string) *herdr.PaneInfo {
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		real = filepath.Clean(path)
+	}
+	for i, p := range panes {
+		if p.WorkspaceID == "" || p.WorkspaceID == skip || p.CWD == "" || (skipPane != "" && p.PaneID == skipPane) {
+			continue
+		}
+		cwd, err := filepath.EvalSymlinks(p.CWD)
+		if err != nil {
+			cwd = filepath.Clean(p.CWD)
+		}
+		if within(cwd, real) {
+			return &panes[i]
+		}
+	}
+	return nil
+}
+
+// worktreeWorkspace finds the workspace open in an existing worktree, or
+// opens a plain one in it: the reused worktree of a handoff.
+func (s *Server) worktreeWorkspace(ctx context.Context, path, label string) (openedWorkspace, error) {
+	panes, err := s.panes(ctx, "")
+	if err != nil {
+		return openedWorkspace{}, err
+	}
+	if p := paneIn(panes, path, "", ""); p != nil {
+		return openedWorkspace{WorkspaceID: p.WorkspaceID, Label: label, Path: path}, nil
+	}
+	ws, err := s.createWorkspace(ctx, path, label)
+	if err != nil {
+		return openedWorkspace{}, err
+	}
+	return openedWorkspace{WorkspaceID: ws.WorkspaceID, Label: orDefault(ws.Label, label), RootPaneID: ws.RootPaneID, Path: path}, nil
+}
+
 // freePane picks the pane to start a worker in: a new worktree's root
 // pane, else a pane of the workspace that hosts no live agent (starting
 // over a running agent would clobber it).
-func (s *Server) freePane(ctx context.Context, opened herdr.OpenedWorktree, reused bool) (string, *launchError) {
+func (s *Server) freePane(ctx context.Context, opened openedWorkspace, reused bool) (string, *launchError) {
 	if !reused && opened.RootPaneID != "" {
 		return opened.RootPaneID, nil
 	}
-	panes, err := s.client.ListPanes(ctx, opened.WorkspaceID)
+	panes, err := s.panes(ctx, opened.WorkspaceID)
 	if err != nil {
 		return "", herdrFailure("list the workspace's panes", err)
 	}
@@ -767,7 +813,7 @@ func (s *Server) removeSession(ctx context.Context, b removeBody) (*removeResult
 		}
 		wsID = agent.WorkspaceID
 	}
-	workspaces, err := s.client.ListWorkspaces(ctx)
+	workspaces, err := s.workspaces(ctx)
 	if err != nil {
 		return nil, herdrFailure("list workspaces", err)
 	}
@@ -777,13 +823,41 @@ func (s *Server) removeSession(ctx context.Context, b removeBody) (*removeResult
 			ws = &workspaces[i]
 		}
 	}
-	linkedWS := ws != nil && ws.Worktree != nil && ws.Worktree.IsLinked
-	primaryWS := ws != nil && ws.Worktree != nil && !ws.Worktree.IsLinked
+	// The checkout is read from git: the agent's directory, else the
+	// directory of the workspace's first pane (herdr keeps no worktree
+	// record for a plain workspace).
+	wsDir := ""
+	switch {
+	case agent != nil && agent.CWD != "":
+		wsDir = agent.CWD
+	case ws != nil:
+		if panes, err := s.panes(ctx, wsID); err == nil {
+			for _, p := range panes {
+				if p.CWD != "" {
+					wsDir = p.CWD
+					break
+				}
+			}
+		}
+		if wsDir == "" && ws.Worktree != nil {
+			wsDir = ws.Worktree.CheckoutPath
+		}
+	}
+	var co worktree.Info
+	inGit := false
+	if ws != nil && wsDir != "" {
+		var gerr error
+		co, gerr = gitWT.Of(ctx, wsDir)
+		inGit = gerr == nil
+	}
+	linkedWS := inGit && co.Linked
+	// Never a repository's home, whichever of git or herdr says so.
+	primaryWS := (inGit && !co.Linked) || (ws != nil && ws.Worktree != nil && !ws.Worktree.IsLinked)
 
 	res := &removeResult{WorkspaceID: wsID}
 	wt := b.Worktree
 	if wt == "" && linkedWS {
-		wt = ws.Worktree.CheckoutPath
+		wt = co.Top
 	}
 	var checks worktreeChecks
 	if wt != "" {
@@ -847,7 +921,7 @@ func (s *Server) removeSession(ctx context.Context, b removeBody) (*removeResult
 			return nil, herdrFailure("close the pane", err)
 		}
 		res.Closed, res.PaneID = "pane", agent.PaneID
-	case wholeWS && linkedWS && sameDir(ws.Worktree.CheckoutPath, wt):
+	case wholeWS && linkedWS && sameDir(co.Top, wt):
 		// The agent is gone but its worktree's workspace (a shell) is
 		// still open.
 		if err := s.client.CloseWorkspace(ctx, wsID); err != nil {
@@ -994,14 +1068,12 @@ func (s *Server) worktreeInUse(ctx context.Context, c worktreeChecks, live []her
 			return "another agent (" + a.DisplayName() + ") works in it"
 		}
 	}
-	wts, err := s.client.ListWorktrees(ctx, c.Repo)
+	panes, err := s.panes(ctx, "")
 	if err != nil {
-		return "could not list the repository's worktrees: " + errMessage(err)
+		return "could not list the open panes: " + errMessage(err)
 	}
-	for _, wt := range wts {
-		if sameDir(wt.Path, c.Path) && wt.OpenWorkspaceID != "" && wt.OpenWorkspaceID != closedWS {
-			return "a workspace (" + wt.OpenWorkspaceID + ") still has it open"
-		}
+	if p := paneIn(panes, c.Path, closedWS, closedPane); p != nil {
+		return "a workspace (" + p.WorkspaceID + ") still has it open"
 	}
 	return ""
 }

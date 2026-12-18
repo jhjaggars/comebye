@@ -17,6 +17,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/worktree"
 )
 
 // Manager owns the agent view and the event stream.
@@ -50,6 +51,8 @@ type Manager struct {
 	pollEvery time.Duration
 
 	hub *Hub
+	// checkouts reads agents' repositories and branches from git.
+	checkouts *checkouts
 
 	annotate func([]herdr.AgentInfo)
 
@@ -91,6 +94,7 @@ func New(client *herdr.Client, notifier *Notifier) *Manager {
 		pollEvery: 30 * time.Second,
 		tracker:   NewTracker(),
 		hub:       NewHub(),
+		checkouts: newCheckouts(worktree.Exec),
 	}
 	m.stream = herdr.NewStream(client, m.onEvent, m.onResync)
 	return m
@@ -260,25 +264,18 @@ func (m *Manager) runScheduledRefresh() {
 // when this server itself changed the agent set (a launch).
 func (m *Manager) Refresh() { m.scheduleRefresh() }
 
-// refresh re-reads agent.list, enriches agents with workspace worktree
-// info from the session snapshot, applies status transitions (with
-// notifications), and broadcasts the new list to SSE clients.
+// refresh re-reads agent.list, enriches agents with the repository and
+// branch git reads from their working directories, applies status
+// transitions (with notifications), and broadcasts the new list to SSE
+// clients.
 func (m *Manager) refresh(ctx context.Context) error {
 	agents, err := m.client.ListAgents(ctx)
 	if err != nil {
 		return err
 	}
-	worktrees, wtErr := m.client.WorkspaceWorktrees(ctx)
-	if wtErr != nil {
-		// Non-fatal: the UI falls back to the cwd-derived label.
-		log.Printf("workspace worktrees: %v", wtErr)
-		worktrees = nil
-	}
-	for i := range agents {
-		if wt, ok := worktrees[agents[i].WorkspaceID]; ok {
-			agents[i].Worktree = wt
-		}
-	}
+	// The repository and branch each agent works in, from git (an agent
+	// outside any checkout keeps none: the UI falls back to its directory).
+	m.checkouts.fill(ctx, agents)
 	sort.Slice(agents, func(i, j int) bool {
 		if agents[i].PaneID != agents[j].PaneID {
 			return agents[i].PaneID < agents[j].PaneID

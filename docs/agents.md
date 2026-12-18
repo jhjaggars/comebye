@@ -57,11 +57,14 @@ checkout; **workers** each get their own git worktree at
 `~/.worktrees/<host>/<owner>/<repo>/<branch>` from the repository's origin
 URL (slashes in the branch become `-`; see
 [Worktree layout and git config per forge](setup.md#worktree-layout-and-git-config-per-forge)) — and a
-herdr workspace nested under the repository's primary workspace, the way
-herdr's own worktree flow does it. The branch is the worker's identity.
-The agent list groups agents by project (from herdr's checkout info, a
-worker's ledger entry, or the worktree's path in either shape, else
-the directory's name): home agents first, then the workers, indented, with
+plain herdr workspace opened in it. comebye makes, finds, lists and removes
+worktrees with git itself (internal/worktree); herdr only opens a workspace
+in a directory that already exists, so herdr's own window lists a worker's
+workspace beside its repository's rather than nested under it. The branch
+is the worker's identity.
+The agent list groups agents by project (from the repository and branch git
+reads in the agent's directory, a worker's ledger entry, or the worktree's
+path in either shape, else the directory's name): home agents first, then the workers, indented, with
 their branch and handoff status. Tap a project's heading to collapse it
 (remembered per browser).
 
@@ -71,9 +74,11 @@ optional base (default: the repository's default branch, i.e. origin's
 `HEAD`, else `main` or `master`), agent kind and a brief. The hub then, on
 the owning host:
 
-1. creates the branch's worktree with `worktree.create` (the branch is made
-   from the base if it does not exist yet), or reopens an existing one with
-   `worktree.open`, without focusing it;
+1. creates the branch's worktree with `git worktree add` (the branch is made
+   from the base if it does not exist yet) and opens a workspace in it
+   (`workspace.create`, without focusing it), or, for a branch whose worktree
+   exists, finds the workspace open in it (a pane whose directory is inside
+   it) or opens one;
 2. starts the agent in a pane of that workspace that runs no agent
    (`agent.start`); if every pane is busy it refuses rather than start over
    a running agent;

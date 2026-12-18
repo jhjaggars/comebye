@@ -1658,7 +1658,7 @@ class WorktreeDetail(Record):
 
 
 class WorktreeInfo(Record):
-    "Describes the repository checkout hosting a workspace. (Go: agent.WorktreeInfo)"
+    "Describes the repository checkout an agent works in, as git reads it from the agent's directory. (Go: agent.WorktreeInfo)"
     _go = "agent.WorktreeInfo"
     _fields = {
         "repo": ("repo", "str"),

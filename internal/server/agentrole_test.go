@@ -579,8 +579,11 @@ func TestIdempotentHandoff(t *testing.T) {
 		r3.Entry.AgentID != "desk/w9:p2" || r3.Entry.Worktree != wt || r3.Entry.Brief != "Do A again." || !r3.Worker.Reused || starts() != 2 {
 		t.Fatalf("restart = %d %s", w.Code, w.Body)
 	}
-	if fh.call("worktree.open") == nil {
-		t.Fatal("the worktree was not reopened")
+	// git found the worktree again; herdr was only asked to open a workspace in it.
+	for _, m := range fh.methods() {
+		if strings.HasPrefix(m, "worktree.") {
+			t.Fatalf("herdr was asked for %s", m)
+		}
 	}
 	if n := len(s.ledger.Entries()); n != 1 {
 		t.Fatalf("%d entries, want 1", n)
