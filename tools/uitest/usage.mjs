@@ -65,19 +65,28 @@ try {
     { COMEBYE_SUMMARY_URL: `http://127.0.0.1:${stub.address().port}/v1`, COMEBYE_SUMMARY_MODEL: "stub", COMEBYE_ARCHIVE_CLAUDE_DIR: path.join(work, "usage/hub/claude"), COMEBYE_ARCHIVE_PI_DIR: path.join(work, "usage/hub/pi") });
   await up(base + "/api/agents");
   const j = (m, p, body) => fetch(base + p, { method: m, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
-  const { body: ag } = await j("GET", "/api/agents");
-  const lah = (ag.agents || []).find((a) => a.name === "lab");
-  if (!lah) throw new Error("fixture agent lab missing");
-  await j("POST", "/api/roles", { agent_id: lah.id, role: "coordinator" });
+  // The hub's own lab: the peer runs on the same fake herdr, so it has one too, and a hub that has just started can list
+  // the peer's agents before its own. A coordinator on the peer would leave the hub's sessions unlabelled for good.
+  let lah;
+  for (let i = 0; i < 100 && !lah; i++) {
+    lah = ((await j("GET", "/api/agents")).body.agents || []).find((a) => a.name === "lab" && a.host === "devbox");
+    if (!lah) await sleep(100);
+  }
+  if (!lah) throw new Error("fixture agent lab missing on the hub");
+  const role = await j("POST", "/api/roles", { agent_id: lah.id, role: "coordinator" });
+  if (role.status !== 200) throw new Error("making lab the coordinator: " + JSON.stringify(role));
   // wait until the hub has gathered the peer and labelled the coordinator
-  for (let i = 0; i < 100; i++) {
+  let ready = false, seen = "";
+  for (let i = 0; i < 100 && !ready; i++) {
     const r = await j("GET", "/api/usage?by=role&since=14d");
     const gs = Object.fromEntries((r.body.groups || []).map((g) => [g.key, g.fresh]));
     const kube = (r.body.hosts || []).find((h) => h.name === "kube");
     const prov = new Set((r.body.limits || []).map((l) => l.provider));
-    if (gs.coordinator && gs.worker && kube && kube.gathered && prov.has("codex")) break;
-    await sleep(200);
+    ready = !!(gs.coordinator && gs.worker && kube && kube.gathered && prov.has("codex"));
+    seen = JSON.stringify({ roles: Object.keys(gs), kube, limits: [...prov] });
+    if (!ready) await sleep(200);
   }
+  if (!ready) throw new Error("the hub never gathered the peer and labelled the coordinator: " + seen);
 
   async function check(name, fn) {
     try { await fn(); results.push([name, true, ""]); }
