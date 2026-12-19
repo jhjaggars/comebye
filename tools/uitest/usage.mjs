@@ -7,7 +7,7 @@
 //   node usage.mjs OUT_DIR   (env: COMEBYE_BIN, FAKE_HERDR, SCHEME=dark|light)
 //
 // Each check runs at 1280 (desktop) and 390 (phone).
-import { launch, freePort, shotOf } from "./lib.mjs";
+import { launch, freePort, settled, shotOf } from "./lib.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -23,6 +23,19 @@ const dark = process.env.SCHEME !== "light";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "usage-ui-"));
 const results = [], log = [], procs = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// launchUsage: lib.mjs's launch, with a page that does not read usage again by itself. The hub says "usage changed" after
+// each gather from a peer (every 2 s here, whether or not a count moved), and the screen is then rebuilt: a bar focused
+// for the keyboard lost its focus before the Enter, and a click can press one node and release on another. The event is
+// not what these checks are about; every read they ask for (opening, a switch, Save) still happens.
+const launchUsage = async (opts) => {
+  const l = await launch(opts);
+  await l.page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => {
+    if (typeof changed !== "function") return;
+    const real = changed;
+    changed = (kind) => { if (kind !== "usage") real(kind); };
+  }));
+  return l;
+};
 
 spawnSync("node", [path.join(here, "usagefix.mjs"), path.join(work, "usage")], { stdio: "ignore" });
 fs.mkdirSync(path.join(work, "state-hub"), { recursive: true });
@@ -98,7 +111,7 @@ try {
     const tag = width >= 1100 ? "desktop" : "phone";
     // The first check runs under the server's real Content-Security-Policy (script-src 'self'): the charts are drawn
     // by hand and nothing is loaded. The driver's own waits need eval, so the rest run with the policy bypassed.
-    let { browser: b, page } = await launch({ width, height: width >= 1100 ? 900 : 844, dark, bypassCSP: false });
+    let { browser: b, page } = await launchUsage({ width, height: width >= 1100 ? 900 : 844, dark, bypassCSP: false });
     browser = b;
     page.on("console", (m) => log.push(`console.${m.type()}: ${m.text()}`));
     page.on("pageerror", (e) => log.push(`pageerror: ${e.message}`));
@@ -108,8 +121,10 @@ try {
       const w = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth, document.querySelector("#us-body").scrollWidth, document.querySelector("#us-body").clientWidth]);
       if (w[0] > w[1] || w[2] > w[3]) throw new Error("horizontal overflow " + w.join("/"));
     };
+    // press a switch and wait for the read it starts: the next click or key would otherwise meet the redraw it ends with
+    const press = async (name) => { await page.getByRole("button", { name, exact: true }).click(); await settled(page); };
     const legend = () => page.locator("#us-legend").innerText();
-    const open = async (hash) => { await page.goto(base + "/" + hash, { waitUntil: "load" }); await page.waitForSelector("#us-chart svg"); };
+    const open = async (hash) => { await page.goto(base + "/" + hash, { waitUntil: "load" }); await page.waitForSelector("#us-chart svg"); await settled(page); };
 
     await check(`${tag}: the screen opens with tiles, a stacked chart and the numbers match the API`, async () => {
       await open("#/usage");
@@ -131,7 +146,7 @@ try {
     await check(`${tag}: no Content-Security-Policy violation drew the screen`, async () => {
       if (log.some((l) => /Content Security Policy|Refused to/.test(l))) throw new Error(log.find((l) => /Content Security Policy|Refused to/.test(l)));
       await page.close(); await browser.close();
-      ({ browser: b, page } = await launch({ width, height: width >= 1100 ? 900 : 844, dark }));
+      ({ browser: b, page } = await launchUsage({ width, height: width >= 1100 ? 900 : 844, dark }));
       browser = b;
       page.on("console", (m) => log.push(`console.${m.type()}: ${m.text()}`));
       page.on("pageerror", (e) => log.push(`pageerror: ${e.message}`));
@@ -169,32 +184,32 @@ try {
       // never an email, and the account shows only a short hash
       if (/@/.test(await card.innerText())) throw new Error("an @ in the card");
       await noHScroll();
-      // Not card.screenshot: the hub says "usage changed" whenever it has counted or gathered more, and the screen is then
-      // rebuilt, which under a held element failed this check with "Element is not attached to the DOM".
+      // Not card.screenshot: it holds the element, and a rebuild of the screen meanwhile (see launchUsage) failed this
+      // check with "Element is not attached to the DOM".
       await shotOf(page, ".us-limits", `${out}/usage-${tag}-limits.png`);
     });
 
     await check(`${tag}: the category switcher regroups the chart (model, host, token type)`, async () => {
-      await page.getByRole("button", { name: "Model", exact: true }).click();
+      await press("Model");
       await page.waitForFunction(() => document.querySelector("#us-legend").innerText.includes("claude-opus-5-5"));
       let lg = await legend();
       if (!lg.includes("homelab/glm-5-3")) throw new Error("model legend: " + lg);
-      await page.getByRole("button", { name: "Host", exact: true }).click();
+      await press("Host");
       await page.waitForFunction(() => document.querySelector("#us-legend").innerText.includes("kube"));
       lg = await legend();
       if (!lg.includes("devbox")) throw new Error("host legend: " + lg);
-      await page.getByRole("button", { name: "Token type", exact: true }).click();
+      await press("Token type");
       await page.waitForFunction(() => document.querySelector("#us-legend").innerText.includes("cache write"));
       lg = await legend();
       if (!lg.includes("input") || !lg.includes("output")) throw new Error("token legend: " + lg);
       if (!(await page.url()).includes("d=token")) throw new Error("the URL does not follow the switcher: " + page.url());
-      await page.getByRole("button", { name: "Role", exact: true }).click();
+      await press("Role");
       await page.waitForFunction(() => document.querySelector("#us-legend").innerText.includes("coordinator"));
-      await page.getByRole("button", { name: "Purpose", exact: true }).click();
+      await press("Purpose");
       await page.waitForFunction(() => /build/.test(document.querySelector("#us-legend").innerText));
       lg = await legend();
       if (!lg.includes("review")) throw new Error("the handoff --purpose review is missing: " + lg);
-      await page.getByRole("button", { name: "Agent", exact: true }).click();
+      await press("Agent");
     });
 
     await check(`${tag}: a bar can be picked for its numbers (tap or keyboard)`, async () => {
@@ -207,12 +222,12 @@ try {
     });
 
     await check(`${tag}: the measure switch shows all tokens and dollars`, async () => {
-      await page.getByRole("button", { name: "All tokens", exact: true }).click();
+      await press("All tokens");
       await page.waitForFunction(() => /\d(\.\d)?[MB]/.test(document.querySelector("#us-legend").innerText));
-      await page.getByRole("button", { name: "Est. dollars", exact: true }).click();
+      await press("Est. dollars");
       await page.waitForFunction(() => /\$/.test(document.querySelector("#us-legend").innerText));
       if (!(await page.url()).includes("m=cost")) throw new Error("URL: " + page.url());
-      await page.getByRole("button", { name: "Fresh tokens", exact: true }).click();
+      await press("Fresh tokens");
     });
 
     await check(`${tag}: drill down project, handoff, session and back`, async () => {
@@ -248,9 +263,9 @@ try {
     });
 
     await check(`${tag}: a range switch reloads (24 hours is by the hour)`, async () => {
-      await page.getByRole("button", { name: "24h", exact: true }).click();
+      await press("24h");
       await page.waitForFunction(() => document.querySelectorAll("#us-chart g[data-i]").length >= 24);
-      await page.getByRole("button", { name: "14 days", exact: true }).click();
+      await press("14 days");
       await page.waitForFunction(() => document.querySelectorAll("#us-chart g[data-i]").length < 24);
     });
 
@@ -368,7 +383,7 @@ try {
     await j("PUT", "/api/settings", { summaries: { on: false } });
     if (!row || !row.fresh || !stubCalls) throw new Error("no summaries row in the API: " + JSON.stringify(row));
     for (const width of [1280, 390]) {
-      const { browser: b, page } = await launch({ width, height: 844, dark });
+      const { browser: b, page } = await launchUsage({ width, height: 844, dark });
       browser = b;
       await page.goto(base + "/#/usage", { waitUntil: "load" });
       await page.waitForSelector("#us-chart svg");
