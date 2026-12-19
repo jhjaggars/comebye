@@ -132,6 +132,7 @@ for (const width of [390, 1280]) {
   await page.goto(base + "/", { waitUntil: "load" });
   await page.waitForFunction(() => state.agents.length > 0 && ledger.on === true, null, { timeout: 15000 });
   await lay(page, await page.evaluate(() => state.localHost));
+  await page.evaluate(() => loadBoard()); // the app may have read the hub's own board before it was laid over, and keeps it for 20 s
   await page.evaluate(() => { location.hash = "#/status"; });
   await page.waitForSelector(box + " .st", { timeout: 15000 });
 
