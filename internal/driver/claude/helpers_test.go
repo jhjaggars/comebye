@@ -16,6 +16,7 @@ import (
 // binary as comebye), stopped and emptied at the end of the test.
 func holders(t *testing.T) string {
 	t.Helper()
+	t.TempDir()                       // made first, so removed last: the agents stopped below write in the test's HOME
 	d, err := os.MkdirTemp("", "hld") // a socket's path is at most 107 bytes
 	if err != nil {
 		t.Fatal(err)
