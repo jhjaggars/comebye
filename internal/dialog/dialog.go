@@ -120,6 +120,14 @@ type Dialog struct {
 	// Questions is the number of questions in the pending transcript ask
 	// (multi-question questionnaires answer one tab at a time).
 	Questions int `json:"questions,omitempty"`
+	// Request is the request's own id, for a dialog that is one (see
+	// request.go): an answer names it. Parts are a question's questions (one
+	// or more), Plan the plan (Markdown) an approval is about, and Asker says
+	// who asks when it is not the agent itself (a subagent of it).
+	Request string `json:"request,omitempty"`
+	Parts   []Part `json:"parts,omitempty"`
+	Plan    string `json:"plan,omitempty"`
+	Asker   string `json:"asker,omitempty"`
 	// Fingerprint identifies the dialog's content (kind, text, options,
 	// checkbox states), not the highlight position. An answer must quote it.
 	Fingerprint string `json:"fingerprint"`

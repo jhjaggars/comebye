@@ -8,6 +8,7 @@
 //         vtLeave whyBlocked
 //   list: BOARD_STATUS emptyHtml isDesktop landLabel ledger progressNote quietMs quietTitle syncRail
 //   chat: closeDetail openChatPick openDetail renderPlanStrip
+//   requests: reqHtml reqTodos
 //   removals: agentById
 //   pages: pageFrameHtml pageFrameWire pageHash pagesLoad pagesSrc pgc pgcItems pgcKey pgcOpen pgcRender pgs
 //          pgsMarkOpened pgsPlanSync pgsScheme
@@ -1263,12 +1264,13 @@ function todoItemHtml(t, pfx, asPanel) {
     const dhead = `<div class="td-dh"><div class="td-dtop"><span class="td-kind">${esc(TODO_KIND[t.kind] || t.kind)}</span>${todoSrcChip(t)}${todoReplChip(t, true)}${ans ? todoStateChip(t) : `<span class="td-chip st-open">open</span>`}</div>
         <h3 class="td-dtitle">${t.push ? esc(pcTitle(t)) : renderInline(t.question.replace(/\s*\n\s*/g, " "), false)}</h3>${strip}</div>`;
     const isRel = t.kind === "release" && !!t.release;
-    const after = ans || isRel || todoIsReview(t) || t.kind === "approval" ? "" : `<div class="td-after">${who ? `Goes to ${esc(who)} through the coordinator. ` : ""}${nx ? `Next: ${esc(nx.question.replace(/\s*\n\s*/g, " ").slice(0, 70))}` : "That clears the queue."}</div>`;
+    const after = ans || isRel || todoIsReview(t) || t.kind === "approval" ? "" : `<div class="td-after">${who ? (t.dialog && t.dialog.request ? `Goes straight to ${esc(who)}. ` : `Goes to ${esc(who)} through the coordinator. `) : ""}${nx ? `Next: ${esc(nx.question.replace(/\s*\n\s*/g, " ").slice(0, 70))}` : "That clears the queue."}</div>`;
     const kept = ans && draft ? todoKeptHtml(t.id, todoDraft(t.id), "Not sent: this was answered before you sent yours.") : "";
     const busy = "";
     const isRev = todoIsReview(t);
     const isAp = t.kind === "approval" && !!t.approval;
-    const form = ans || isRel || isRev || isAp ? ""
+    const rq = t.dialog && t.dialog.request; // what a streamed claude waits on, answered by its id (requests.js)
+    const form = ans || isRel || isRev || isAp || rq ? ""
       : `<textarea class="td-text" id="${pfx}-answer-${escAttr(t.id)}" rows="2" maxlength="4000" placeholder="Your answer" aria-label="Your answer">${esc(todoDraft(t.id))}</textarea>`;
     panel = `<div class="td-panel" id="${escAttr(pid)}" role="region" aria-labelledby="${escAttr(rid)}">
         ${dhead}
@@ -1280,20 +1282,20 @@ function todoItemHtml(t, pfx, asPanel) {
           ${isRev && !asPanel ? reviewThumbHtml(t) : ""}
           ${isRev && t.context ? `<div class="rv-tryh">What to try</div>` : ""}
           ${t.risk ? todoRiskHtml(t.risk) : ""}
-          ${t.set ? setBodyHtml(t) : t.push ? pushCardHtml(t) : t.context ? `<div class="md td-ctx">${renderMarkdown(t.context, "todo:" + t.id + ":" + t.updated_at)}</div>` : ""}
+          ${t.set ? setBodyHtml(t) : rq ? reqHtml(rq, { todo: t.id }, ans) : t.push ? pushCardHtml(t) : t.context ? `<div class="md td-ctx">${renderMarkdown(t.context, "todo:" + t.id + ":" + t.updated_at)}</div>` : ""}
           ${links.length ? `<div class="td-links">${links.join("")}</div>` : ""}
           ${repBody}
           <div class="td-cprow">${copyBtnHtml("todo:" + t.id, t.question + (t.context ? "\n\n" + t.context : ""), "Copy question and context", "Copy the question and its context as Markdown")}</div>
           ${answered}${kept}${isRev && ans ? reviewDoneHtml(t) : ""}
         </div>
-        ${t.set ? setBarHtml(t) : isAp && t.push ? pushBarHtml(t) : isAp ? approvalBarHtml(t) : isRev && !ans ? reviewBarHtml(t) : `<div class="td-form">${ans || isRel ? "" : todoOptsHtml(t)}${form}
-          ${ans || isRel ? "" : sttStatusHtml("todo:" + t.id)}
+        ${t.set ? setBarHtml(t) : isAp && t.push ? pushBarHtml(t) : isAp ? approvalBarHtml(t) : isRev && !ans ? reviewBarHtml(t) : `<div class="td-form">${ans || isRel || rq ? "" : todoOptsHtml(t)}${form}
+          ${ans || isRel || rq ? "" : sttStatusHtml("todo:" + t.id)}
           <div class="td-acts">
-            ${ans || isRel ? "" : sttMicHtml("todo:" + t.id)}
+            ${ans || isRel || rq ? "" : sttMicHtml("todo:" + t.id)}
             ${t.suggested && !ans ? `<button type="button" class="td-keep" title="Make this a real item">Keep</button><button type="button" class="td-dismiss" data-why="not_a_question">Not a question</button><button type="button" class="td-dismiss" data-why="already_handled">Already handled</button>` : ""}
-            ${ans || isRel ? "" : `<button type="button" class="td-answer-btn"${busy}>Answer</button>`}
+            ${ans || isRel || rq ? "" : `<button type="button" class="td-answer-btn"${busy}>Answer</button>`}
             ${todoOpenBtn(t)}
-            ${todoClosed(t) ? "" : `<button type="button" class="td-done"${busy}>Done</button>`}
+            ${todoClosed(t) || rq ? "" : `<button type="button" class="td-done"${busy}>Done</button>`}
             ${todoClosed(t) ? "" : `<button type="button" class="td-drop"${busy}>Drop</button>`}
           </div>${after}
         </div>`}
@@ -1573,7 +1575,7 @@ function todoFollowRefresh() {
       if (todos.openId) todos.lastId = todos.openId;
       todos.follow = todoHasFocus();
       moved = true;
-      const mine = guItems.has(id); // closed by this page's own passkey prompt: no "elsewhere" notice
+      const mine = guItems.has(id) || reqTodos.has(id); // closed by this page's own passkey prompt or answer: no "elsewhere" notice
       if (!mine && (todos.follow || (isDesktop() && state.view === "todo"))) {
         toast((t ? "That item was answered elsewhere." : "That item was closed elsewhere.") + (kept ? " Your unsent answer is kept." : ""));
       }
@@ -1923,7 +1925,7 @@ function onTodoClick(ev) {
     return;
   }
   const item = ev.target.closest(".td-item");
-  if (!item) return;
+  if (!item || ev.target.closest(".rq")) return; // a request's form answers for itself (requests.js)
   const id = item.dataset.id;
   const ob = ev.target.closest(".td-open, .td-alink[data-agent]");
   if (ob) { if (ob.tagName === "A") { if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button) return; ev.preventDefault(); } todoOpenSession(ob); return; }

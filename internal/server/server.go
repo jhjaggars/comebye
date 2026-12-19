@@ -740,7 +740,7 @@ func (s *Server) routeTable(app http.HandlerFunc) []route {
 		{"POST /api/hosts/{host}/agents/{target}/keys", s.onHost("keys", s.handleKeys)},
 		{"GET /api/hosts/{host}/agents/{target}/dialog", s.onHost("dialog", s.handleDialog)},
 		{"GET /api/hosts/{host}/agents/{target}/activity", s.onHost("activity", s.handleActivity)},
-		{"POST /api/hosts/{host}/agents/{target}/answer", s.onHost("answer", s.handleAnswer)},
+		{"POST /api/hosts/{host}/agents/{target}/answer", s.handleHostAnswer(s.onHost("answer", s.handleAnswer))},
 		{"POST /api/hosts/{host}/agents/{target}/image", s.onHost("image", s.handleImage)},
 		{"GET /api/launch/options", s.handleLaunchOptions},
 		{"GET /api/launch/dirs", s.handleLaunchDirs},

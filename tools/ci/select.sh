@@ -134,6 +134,8 @@ while IFS= read -r f; do
     internal/cli/gpg.go|internal/cli/passkeys.go)
       lint=true; add_script pagesjourney; add_script starters; add_script gpgunlock; merge_browser=true; merge_go=true; add_pkg ./internal/cli ;;
     internal/server/pushgate.go|internal/server/pushgate_test.go) lint=true; smoke=true; add_script pushcard; merge_browser=true; merge_go=true; add_pkg ./internal/server ;;
+    internal/server/requests.go|internal/server/claudetrust.go|internal/server/stream.go|internal/todo/request.go)
+      lint=true; smoke=true; add_script streamasks; merge_browser=true; merge_go=true; add_pkg "$(pkg_of "$f")" ;;
     internal/server/*|internal/herdr/*|internal/agent/*|internal/state/*)
       lint=true; smoke=true; merge_browser=true; merge_go=true; add_pkg "$(pkg_of "$f")" ;;
     internal/pageskit/*) lint=true; smoke=true; add_script pagesjourney; add_script starters; merge_browser=true; merge_go=true; add_pkg ./internal/pageskit ;;
@@ -151,6 +153,8 @@ while IFS= read -r f; do
     internal/summary/*) lint=true; merge_go=true; add_pkg ./internal/summary ;;
     internal/release/*|internal/upgrade/*) lint=true; add_script releaseauto; merge_browser=true; merge_go=true; add_pkg "$(pkg_of "$f")" ;;
     # The day-in-the-life smoke (tools/smoke) runs whenever the browser smoke set does (see ci.yml); its own files run it.
+    # What a streamed claude asks, answered in the browser: the driver and the hub's side of it.
+    internal/driver/claude/*) lint=true; add_script streamasks; merge_browser=true; merge_go=true; add_pkg ./internal/driver/... ;;
     tools/smoke/*) lint=true; smoke=true; merge_browser=true; merge_go=true; add_pkg ./tools/smoke/fakeherdr; add_pkg ./tools/smoke/fakeclaude; add_pkg ./internal/driver ;;
     # The helper the GPG scripts share: both of them, and (through tools/smoke/day.mjs) the day in the life.
     tools/uitest/gpghelp.mjs) lint=true; smoke=true; merge_browser=true; add_script gpgunlock ;;

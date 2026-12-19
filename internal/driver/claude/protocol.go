@@ -130,6 +130,11 @@ type ToolRequest struct {
 	Description string          `json:"description,omitempty"`
 	ToolUseID   string          `json:"tool_use_id,omitempty"`
 	BlockedPath string          `json:"blocked_path,omitempty"`
+	// AgentID is the subagent that asks ("" for the agent itself).
+	AgentID string `json:"agent_id,omitempty"`
+	// Suggestions are the standing permissions claude offers with a yes; one
+	// sent back (AllowAlwaysLine) takes effect.
+	Suggestions []json.RawMessage `json:"permission_suggestions,omitempty"`
 }
 
 // Question is one of AskUserQuestion's questions.
@@ -143,8 +148,12 @@ type Question struct {
 	} `json:"options"`
 }
 
-// AskTool is the tool claude asks the user a question with.
-const AskTool = "AskUserQuestion"
+// AskTool is the tool claude asks the user a question with, and PlanTool the
+// one it asks for a plan's approval with (its input's plan, Markdown).
+const (
+	AskTool  = "AskUserQuestion"
+	PlanTool = "ExitPlanMode"
+)
 
 // known are the message types and system subtypes this package reads.
 var known = map[string]bool{
@@ -218,6 +227,13 @@ func ControlLine(id, subtype string) string {
 func AllowLine(id string, input json.RawMessage) string {
 	return line(map[string]any{"type": "control_response", "response": map[string]any{
 		"subtype": "success", "request_id": id, "response": map[string]any{"behavior": "allow", "updatedInput": input}}})
+}
+
+// AllowAlwaysLine is AllowLine that also grants perms (permission updates,
+// as a request's Suggestions) from now on.
+func AllowAlwaysLine(id string, input json.RawMessage, perms []json.RawMessage) string {
+	return line(map[string]any{"type": "control_response", "response": map[string]any{
+		"subtype": "success", "request_id": id, "response": map[string]any{"behavior": "allow", "updatedInput": input, "updatedPermissions": perms}}})
 }
 
 // DenyLine answers a can_use_tool request: do not run the tool, and tell

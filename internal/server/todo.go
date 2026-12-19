@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/outbox"
@@ -388,6 +389,8 @@ func (s *Server) handleTodoAnswer(w http.ResponseWriter, r *http.Request) {
 	var b struct {
 		Text   string `json:"text"`
 		Choice []int  `json:"choice"`
+		// Reply answers a request's item (requests.go).
+		Reply *dialog.Reply `json:"reply"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&b); err != nil {
 		http.Error(w, "invalid body", http.StatusBadRequest)
@@ -402,6 +405,23 @@ func (s *Server) handleTodoAnswer(w http.ResponseWriter, r *http.Request) {
 			refused(w, ref)
 			return
 		}
+	}
+	if found && cur.RequestID() != "" {
+		if ans.Agent {
+			writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "request_user_only", "message": "only the user answers what an agent asks here: the item stays open for them"})
+			return
+		}
+		if b.Reply == nil {
+			writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_answer", "message": "answer this with its own buttons (reload the app if it shows none)"})
+			return
+		}
+		out, ref := s.answerRequestTodo(r.Context(), cur, *b.Reply, ans.By)
+		if ref != nil {
+			refused(w, ref)
+			return
+		}
+		writeJSON(w, map[string]any{"todo": s.todoGone(out)})
+		return
 	}
 	text := block(b.Text, todo.TodoMaxAnswer)
 	var choice []int

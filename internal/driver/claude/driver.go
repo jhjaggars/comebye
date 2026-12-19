@@ -2,8 +2,6 @@ package claude
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,7 +15,6 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/agent"
-	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/driver"
 	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/transcript"
@@ -38,6 +35,7 @@ const (
 const (
 	PermissionDialog = "claude-stream-permission"
 	QuestionDialog   = "claude-stream-question"
+	PlanDialog       = "claude-stream-plan"
 )
 
 // Driver drives claude agents that run in holders over the stream. It is
@@ -82,6 +80,9 @@ type tracked struct {
 	cancel  context.CancelFunc
 	refused string // why comebye stopped it (an API key where the subscription is expected)
 	limits  time.Time
+	claimed map[string]bool // request ids whose answer is being sent (requests.go)
+	asks    string          // the request ids last written to the asks file
+	replay  bool            // the journal is being read from its start
 }
 
 var _ driver.Driver = (*Driver)(nil)
@@ -170,19 +171,24 @@ func (d *Driver) scan(ctx context.Context) {
 			d.agents = map[string]*tracked{}
 		}
 		t, ok := d.agents[id]
+		fctx := ctx
 		if !ok {
-			fctx, cancel := context.WithCancel(ctx)
+			var cancel context.CancelFunc
+			fctx, cancel = context.WithCancel(ctx)
 			t = &tracked{spec: s, cancel: cancel}
 			t.sess.onUnknown = func(key, line string) {
 				d.logf("claude %s: an unknown message (%s), passed over: %.300s", id, key, line)
 			}
 			d.agents[id] = t
-			go d.follow(fctx, id)
 		} else {
 			t.spec = s
 		}
 		d.mu.Unlock()
 		if !ok {
+			// What it did so far first, so that no reader sees it without the
+			// requests it waits on.
+			d.replay(id)
+			go d.follow(fctx, id)
 			gone = true // a new one: the list changed
 		}
 	}
@@ -241,13 +247,13 @@ func (d *Driver) seq(id string) uint64 {
 type view struct {
 	status  agent.AgentStatus
 	note    string
-	pending int
+	pending string
 	bg      int
 	session string
 }
 
 func (t *tracked) view() view {
-	return view{t.sess.Status(), t.note(), len(t.sess.Pending), len(t.sess.Background), t.sess.SessionID}
+	return view{t.sess.Status(), t.note(), strings.Join(t.sess.requestIDs(), " "), len(t.sess.Background), t.sess.SessionID}
 }
 
 func (t *tracked) note() string {
@@ -267,6 +273,7 @@ func (d *Driver) apply(id string, a holder.Answer) {
 	before := t.view()
 	if a.Gap != nil {
 		t.sess.Gap()
+		t.sess.restore(d.readAsks(id), a.Gap.To)
 		if a.Gap.To > t.sess.Seq {
 			t.sess.Seq = a.Gap.To
 		}
@@ -286,7 +293,8 @@ func (d *Driver) apply(id string, a holder.Answer) {
 		refuse = t.sess.APIKeySource
 	}
 	resume := t.sess.SessionID != "" && len(t.spec.Resume) == 0 && t.spec.State == holder.StateRun
-	spec := t.spec
+	spec, quiet := t.spec, t.replay // scan says it changed once it is read
+	d.saveAsks(id, t)
 	d.mu.Unlock()
 	if limits != nil && d.OnLimits != nil {
 		d.OnLimits(id, *limits, at)
@@ -298,7 +306,7 @@ func (d *Driver) apply(id string, a holder.Answer) {
 		d.refuseKey(id, refuse)
 		after.note = "x" // changed
 	}
-	if before != after {
+	if before != after && !quiet {
 		d.changed()
 	}
 }
@@ -382,6 +390,7 @@ func (t *tracked) info(id string) agent.AgentInfo {
 		AgentSession: &agent.AgentSessionInfo{Source: "stream", Agent: Kind, Kind: "id", Value: sid},
 		StatusNote:   t.note(),
 		Background:   slices.Clone(s.Background),
+		Requests:     s.requestIDs(),
 	}
 	if t.refused != "" {
 		a.Status = agent.StatusDone
@@ -646,119 +655,6 @@ func sleepCtx(ctx context.Context, dur time.Duration) {
 	case <-ctx.Done():
 	case <-time.After(dur):
 	}
-}
-
-// pendingDialog is the dialog of p, as the app shows it.
-func pendingDialog(p Pending) *dialog.Dialog {
-	d := &dialog.Dialog{Source: "stream", Agent: Kind, Selected: -1, Keys: "stream", Answerable: true}
-	if p.Tool.ToolName == AskTool {
-		var in struct {
-			Questions []Question `json:"questions"`
-		}
-		_ = json.Unmarshal(p.Tool.Input, &in)
-		d.Kind, d.Title, d.CancelLabel = QuestionDialog, "Claude asks", "Decline"
-		if len(in.Questions) > 0 {
-			q := in.Questions[0]
-			d.Header, d.Question, d.Multi = q.Header, q.Question, q.MultiSelect
-			for _, o := range q.Options {
-				d.Options = append(d.Options, dialog.Option{Label: o.Label, Description: o.Description})
-			}
-			// One question, one choice: the rest is answered in H7.
-			d.Answerable = len(in.Questions) == 1 && !q.MultiSelect && len(q.Options) > 0
-			d.Questions = len(in.Questions)
-		} else {
-			d.Answerable = false
-		}
-	} else {
-		d.Kind, d.Title, d.CancelLabel = PermissionDialog, "Allow "+toolName(p.Tool)+"?", "No"
-		d.Question = p.Tool.Description
-		d.Detail = toolSummary(p.Tool.ToolName, p.Tool.Input)
-		if d.Question == "" {
-			d.Question = "Claude wants to use " + toolName(p.Tool)
-		}
-		d.Options = []dialog.Option{{Label: "Yes"}, {Label: "No"}}
-	}
-	d.Finish()
-	sum := sha256.Sum256([]byte(d.Fingerprint + "\x00" + p.ID))
-	d.Fingerprint = hex.EncodeToString(sum[:])[:16]
-	return d
-}
-
-// Dialog is the tool request claude waits on, oldest first: a permission
-// (Yes / No) or AskUserQuestion's question.
-func (d *Driver) Dialog(_ context.Context, a agent.AgentInfo, _ driver.DialogRequest) (*dialog.Dialog, error) {
-	_, t := d.lookup(a.PaneID)
-	if t == nil {
-		return nil, driver.ErrNotFound(a.PaneID)
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if len(t.sess.Pending) == 0 {
-		return nil, nil
-	}
-	return pendingDialog(t.sess.Pending[0]), nil
-}
-
-func (d *Driver) CheckAnswer(action string) error {
-	switch action {
-	case dialog.ActionSelect, dialog.ActionCancel:
-		return nil
-	}
-	return driver.Errorf(http.StatusBadRequest, "bad_answer", "a streamed claude's permission or question takes select or cancel")
-}
-
-// Answer answers the request behind dg: a permission's Yes runs the tool
-// and No (or cancel) does not; a question's option is the answer, and
-// cancel declines it.
-func (d *Driver) Answer(_ context.Context, a agent.AgentInfo, dg *dialog.Dialog, action string, index int) ([]string, error) {
-	if err := d.CheckAnswer(action); err != nil {
-		return nil, err
-	}
-	id, t := d.lookup(a.PaneID)
-	if t == nil {
-		return nil, driver.ErrNotFound(a.PaneID)
-	}
-	d.mu.Lock()
-	var p *Pending
-	for i := range t.sess.Pending {
-		if pendingDialog(t.sess.Pending[i]).Fingerprint == dg.Fingerprint {
-			x := t.sess.Pending[i]
-			p = &x
-			break
-		}
-	}
-	d.mu.Unlock()
-	if p == nil {
-		return nil, driver.Errorf(http.StatusConflict, "dialog_changed", "the question changed")
-	}
-	cur := pendingDialog(*p)
-	var line string
-	switch {
-	case action == dialog.ActionCancel && cur.Kind == QuestionDialog:
-		line = DenyLine(p.ID, "The user declined to answer.")
-	case action == dialog.ActionCancel:
-		line = DenyLine(p.ID, "The user said no.")
-	case !cur.Answerable:
-		return nil, driver.Errorf(http.StatusConflict, "not_answerable", "this question has several parts: answer it in a later comebye (H7), or cancel it")
-	case index < 0 || index >= len(cur.Options):
-		return nil, driver.Errorf(http.StatusBadRequest, "bad_answer", "no option %d", index)
-	case cur.Kind == QuestionDialog:
-		in, err := answerInput(p.Tool.Input, map[string]string{cur.Question: cur.Options[index].Label})
-		if err != nil {
-			return nil, driver.Errorf(http.StatusBadGateway, "bad_question", "%v", err)
-		}
-		line = AllowLine(p.ID, in)
-	case index == 0:
-		line = AllowLine(p.ID, p.Tool.Input)
-	default:
-		line = DenyLine(p.ID, "The user said no.")
-	}
-	seq, err := d.send(id, line)
-	if err != nil {
-		return nil, err
-	}
-	d.waitSeen(context.Background(), id, seq)
-	return nil, nil
 }
 
 func (d *Driver) interrupt(id string) error {

@@ -498,6 +498,9 @@ type launchBody struct {
 	// ChatWritable, with Chat, is the user's explicit "start it anyway" for a
 	// kind with no read-only mode. Only the user may send it.
 	ChatWritable bool `json:"chat_writable,omitempty"`
+	// Trust is the user's yes to starting a streamed claude in a folder this
+	// host has not seen (409 folder_not_trusted without it, claudetrust.go).
+	Trust bool `json:"trust,omitempty"`
 }
 
 // coordinatorDir is where the Coordinator preset starts agents, symlinks
@@ -690,6 +693,10 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 
 	if s.streamsKind(kind) && !body.Coordinator && body.Chat == "" {
 		// claude_stream is on: a holder over stream-json, no herdr pane (stream.go).
+		if lerr := s.askFolderTrust(ctx, dir, body.Trust); lerr != nil {
+			writeLaunchError(w, lerr)
+			return
+		}
 		s.launchStreamed(w, ctx, name, dir, args, body.Prompt, choice)
 		return
 	}

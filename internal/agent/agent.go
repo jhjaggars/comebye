@@ -81,6 +81,10 @@ type AgentInfo struct {
 	// host that owns it. Not from herdr: comebye stamps it on the full
 	// records a hub reads, and the hub passes a peer's through.
 	Background []BackgroundTask `json:"background,omitempty"`
+	// Requests are the ids of the permissions, questions and plan approvals
+	// a streamed agent waits on, oldest first. Not from herdr: the driver
+	// reads them from the stream.
+	Requests []string `json:"requests,omitempty"`
 	// Cron is set when the agent's session has a recurring in-session cron
 	// in force (a Claude Code CronCreate not deleted since: a /loop), read
 	// from its session by the host that owns it, like Background. It holds

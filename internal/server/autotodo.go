@@ -84,6 +84,8 @@ type autoTodo struct {
 	// readDialog and viewing are replaced by tests.
 	readDialog func(ctx context.Context, a herdr.AgentInfo) (*dialog.Dialog, error)
 	viewing    func(a herdr.AgentInfo) bool
+	// readRequests reads what a streamed agent waits on (requests.go).
+	readRequests func(ctx context.Context, a herdr.AgentInfo) ([]*dialog.Dialog, error)
 	// active reports that the user viewed or typed in the agent within
 	// autoActiveWindow of now.
 	active func(a herdr.AgentInfo, now time.Time) bool
@@ -105,6 +107,7 @@ func (s *Server) initAutoTodo(cfg AutoTodoConfig) {
 		return s.latestOf(ctx, a.Host, a.PaneID)
 	}
 	s.auto.readDialog = s.autoReadDialog
+	s.auto.readRequests = s.readRequests
 	s.auto.viewing = func(a herdr.AgentInfo) bool {
 		p := s.cfg.Presence
 		return p.Viewing(state.AgentKey(&a)) || (s.isLocalAgent(a) && p.Viewing(a.PaneID))
@@ -226,9 +229,12 @@ func (s *Server) autoTodoStep(ctx context.Context, agents []herdr.AgentInfo, now
 		byID[state.AgentKey(&a)] = a
 		hosts[idHost(state.AgentKey(&a))] = true
 	}
+	if au.cfg.Blocked > 0 {
+		s.requestTodoStep(ctx, agents)
+	}
 	// 1. Close what is over.
 	for _, it := range s.todos.List("") {
-		if it.State != todo.TodoOpen || it.Waiting == nil {
+		if it.State != todo.TodoOpen || it.Waiting == nil || it.RequestID() != "" {
 			continue
 		}
 		a, ok := byID[it.Waiting.ID]
@@ -282,8 +288,8 @@ func (s *Server) autoTodoStep(ctx context.Context, agents []herdr.AgentInfo, now
 				continue
 			}
 		}
-		if a.Status != herdr.StatusBlocked || au.cfg.Blocked <= 0 {
-			continue
+		if a.Status != herdr.StatusBlocked || au.cfg.Blocked <= 0 || len(a.Requests) > 0 {
+			continue // an agent that asks by id has an item per request
 		}
 		since := autoSince(a)
 		if since == nil || now.Sub(*since) < s.autoBlockedAfter(a) {

@@ -24,6 +24,9 @@ import (
 //	[[permission]] CMD  asks to run CMD with Bash (as recorded), runs nothing,
 //	                    and says whether it was allowed
 //	[[question]]        asks AskUserQuestion's question, says the answer
+//	[[questions]]       asks two at once: one choice, and several
+//	[[plan]]            asks to approve a plan, says what came back
+//	[[two]]             two permissions at once, the second a subagent's
 //	[[long]]            works (thinking) until it is interrupted, or for
 //	                    $FAKE_CLAUDE_LONG (a duration, default 1m)
 //	[[background]]      starts a background task that ends
@@ -379,6 +382,8 @@ func (f *fake) turn(text string) {
 		} else {
 			f.say("denied: " + cmd)
 		}
+	case strings.Contains(text, "[[questions]]"), strings.Contains(text, "[[plan]]"), strings.Contains(text, "[[two]]"):
+		f.requests(text)
 	case strings.Contains(text, "[[question]]"):
 		id := randHex(16)
 		var input any
@@ -458,4 +463,89 @@ func (f *fake) record(role string, content any) {
 		"message": map[string]any{"role": role, "content": content},
 	})
 	fmt.Fprintf(fh, "%s\n", b)
+}
+
+// request asks to use tool with input, as the recorded Bash request does,
+// and returns the request's id. sub: a subagent asks.
+func (f *fake) request(tool, description string, input map[string]any, sub bool) string {
+	id := randHex(16)
+	f.emit("control_request/Bash", func(m map[string]any) {
+		m["request_id"] = id
+		r := m["request"].(map[string]any)
+		r["tool_name"], r["display_name"], r["input"], r["description"] = tool, tool, input, description
+		r["tool_use_id"] = "toolu_fake" + randHex(8)
+		if tool != "Bash" {
+			delete(r, "permission_suggestions")
+			delete(r, "blocked_path")
+		}
+		if sub {
+			r["agent_id"] = "a" + randHex(8)
+		}
+	})
+	return id
+}
+
+// requests are the turns whose requests the recording does not have: their
+// shapes are the pinned version's, seen live.
+func (f *fake) requests(text string) {
+	type ask struct{ name, id string }
+	var asks []ask
+	switch {
+	case strings.Contains(text, "[[questions]]"):
+		opts := func(labels ...string) (out []any) {
+			for _, l := range labels {
+				out = append(out, map[string]any{"label": l, "description": "About " + l})
+			}
+			return out
+		}
+		asks = append(asks, ask{"answered", f.request(AskTool, "", map[string]any{"questions": []any{
+			map[string]any{"header": "Color", "question": "Which color?", "multiSelect": false, "options": opts("Red", "Blue")},
+			map[string]any{"header": "Extras", "question": "Which extras?", "multiSelect": true, "options": opts("Tests", "Docs", "CI")},
+		}}, false)})
+	case strings.Contains(text, "[[plan]]"):
+		asks = append(asks, ask{"plan", f.request(PlanTool, "", map[string]any{"plan": "# Add a license\n\n1. Write `LICENSE`.\n2. Name it in the README.\n", "planFilePath": "/tmp/plan.md"}, false)})
+	default:
+		asks = append(asks,
+			ask{"first", f.request("Bash", "Run touch first.txt", map[string]any{"command": "touch first.txt"}, false)},
+			ask{"second", f.request("Bash", "Run touch second.txt", map[string]any{"command": "touch second.txt"}, true)})
+	}
+	said := make([]string, len(asks))
+	for left := len(asks); left > 0; {
+		line, ok := <-f.lines
+		if !ok {
+			return
+		}
+		var m struct {
+			Type      string `json:"type"`
+			RequestID string `json:"request_id"`
+			Response  struct {
+				RequestID string          `json:"request_id"`
+				Response  json.RawMessage `json:"response"`
+			} `json:"response"`
+		}
+		if json.Unmarshal([]byte(line), &m) != nil {
+			continue
+		}
+		switch m.Type {
+		case "user":
+			f.queue = append(f.queue, line)
+		case "control_request": // an interrupt: claude gives its requests up
+			f.controlOK(m.RequestID, map[string]any{"still_queued": []any{}})
+			for i, a := range asks {
+				if said[i] == "" {
+					f.write(map[string]any{"type": "control_cancel_request", "request_id": a.id})
+				}
+			}
+			f.interrupted()
+			return
+		case "control_response":
+			for i, a := range asks {
+				if a.id == m.Response.RequestID && said[i] == "" {
+					said[i] = a.name + ": " + string(m.Response.Response)
+					left--
+				}
+			}
+		}
+	}
+	f.say(strings.Join(said, "\n"))
 }

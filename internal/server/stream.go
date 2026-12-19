@@ -136,6 +136,29 @@ func (s *Server) startStreamed(ctx context.Context, name, dir string, args []str
 	return a, nil
 }
 
+// askFolderTrust refuses a launch into a folder this host has not seen until
+// the user said yes to it (trust), which it records. A host that could not
+// start the agent anyway says that first (Driver.Start), and asks nothing.
+func (s *Server) askFolderTrust(ctx context.Context, dir string, trust bool) *launchError {
+	d := s.cfg.Stream.Driver
+	if d.Bin == nil || d.Bin() == "" || !holder.DaemonRunning(d.Dir) {
+		return nil
+	}
+	known, scope := folderTrust(ctx, dir)
+	if known {
+		return nil
+	}
+	if !trust {
+		return &launchError{status: http.StatusConflict, code: "folder_not_trusted", message: fmt.Sprintf(
+			"claude has not worked in %s on %s before. It can read, edit and run files there, and the folder's own settings can run commands. Start it only if you trust what is in it.",
+			homeLabel(scope), s.fleet.LocalName())}
+	}
+	if err := trustClaudeFolder(scope); err != nil {
+		log.Printf("stream: could not record that %s is trusted: %v", scope, err)
+	}
+	return nil
+}
+
 // launchStreamed is POST /api/launch's start of a streamed agent: no
 // workspace, the first prompt sent over the stream.
 func (s *Server) launchStreamed(w http.ResponseWriter, ctx context.Context, name, dir string, args []string, prompt string, choice *agentChoice) {

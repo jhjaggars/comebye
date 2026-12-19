@@ -58,6 +58,9 @@ type Session struct {
 	// Seq is the newest journal event applied.
 	Seq uint64
 
+	answeredIDs []string // the newest requests answered (requests.go)
+	gapped      bool     // events before this were lost: what they said of its start is not known
+
 	part map[string]string // a line's pieces so far, by kind (out, in)
 	// onUnknown is told of the first line of each unknown type.
 	onUnknown func(key, line string)
@@ -154,7 +157,7 @@ func (s *Session) Apply(e holder.Event) {
 
 // Gap is told of journal events that cannot be read (rolled over): a line
 // in pieces across it is lost.
-func (s *Session) Gap() { s.part = nil }
+func (s *Session) Gap() { s.part, s.gapped = nil, true }
 
 func (s *Session) applyIn(text string, e holder.Event) {
 	m, err := Parse(text)
@@ -185,6 +188,7 @@ func (s *Session) applyIn(text string, e holder.Event) {
 		_ = json.Unmarshal(m.Response, &r)
 		if s.drop(r.RequestID) {
 			s.Answers++
+			s.noteAnswered(r.RequestID)
 		}
 	}
 }
@@ -200,6 +204,9 @@ func (s *Session) drop(id string) bool {
 }
 
 func (s *Session) applyOut(text string, e holder.Event) {
+	if s.gapped && !s.Running && s.Ended == "" {
+		s.Running = true // it writes: its start was among the lost events
+	}
 	m, err := Parse(text)
 	if err != nil {
 		s.Bad++
@@ -245,7 +252,7 @@ func (s *Session) applyOut(text string, e holder.Event) {
 		s.LastResult = m.Subtype
 		s.Results++
 		s.LastActive = e.Time
-		s.Pending = nil // a request still open when the turn ended is answered by no one
+		s.endTurn()
 	case "control_request":
 		var r ToolRequest
 		if json.Unmarshal(m.Request, &r) != nil || r.Subtype != "can_use_tool" {

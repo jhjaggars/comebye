@@ -159,6 +159,7 @@ class Agent(Record):
         "status_note": ("status_note", "str"),
         "setup": ("setup", "str"),
         "background": ("background", "[HerdrBackgroundTask]"),
+        "requests": ("requests", "[str]"),
         "quiet_since": ("quiet_since", "time?"),
         "park_hint": ("park_hint", "ParkHint?"),
         "chat": ("chat", "ChatMark?"),
@@ -468,6 +469,34 @@ class DeliveredView(Record):
     }
 
 
+class Dialog(Record):
+    "A recognized, possibly answerable, dialog. (Go: dialog.Dialog)"
+    _go = "dialog.Dialog"
+    _fields = {
+        "kind": ("kind", "str"),
+        "source": ("source", "str"),
+        "agent": ("agent", "str"),
+        "title": ("title", "str"),
+        "header": ("header", "str"),
+        "question": ("question", "str"),
+        "detail": ("detail", "str"),
+        "note": ("note", "str"),
+        "options": ("options", "[Option]"),
+        "insert": ("insert", "bool"),
+        "selected": ("selected", "int"),
+        "multi": ("multi", "bool"),
+        "keys": ("keys", "str"),
+        "answerable": ("answerable", "bool"),
+        "cancel_label": ("cancel_label", "str"),
+        "questions": ("questions", "int"),
+        "request": ("request", "str"),
+        "parts": ("parts", "[Part]"),
+        "plan": ("plan", "str"),
+        "asker": ("asker", "str"),
+        "fingerprint": ("fingerprint", "str"),
+    }
+
+
 class Entry(Record):
     "A ledger entry with live hints. (Go: server.entryView)"
     _go = "server.entryView"
@@ -769,6 +798,17 @@ class MovedView(Record):
     }
 
 
+class Option(Record):
+    "One row of a dialog. (Go: dialog.Option)"
+    _go = "dialog.Option"
+    _fields = {
+        "label": ("label", "str"),
+        "description": ("description", "str"),
+        "checked": ("checked", "bool?"),
+        "role": ("role", "str"),
+    }
+
+
 class OriginCheck(Record):
     "Compares a branch with origin's copy of the repository's default branch only, after a fetch that worked: not with the local branch (a checkout's own main... (Go: server.originCheck)"
     _go = "server.originCheck"
@@ -864,6 +904,17 @@ class ParkHint(Record):
     _go = "agent.ParkHint"
     _fields = {
         "since": ("since", "time"),
+    }
+
+
+class Part(Record):
+    "One question of a request that asks several at once, or one. (Go: dialog.Part)"
+    _go = "dialog.Part"
+    _fields = {
+        "header": ("header", "str"),
+        "question": ("question", "str"),
+        "multi": ("multi", "bool"),
+        "options": ("options", "[Option]"),
     }
 
 
@@ -1386,6 +1437,7 @@ class TodoDialog(Record):
     _fields = {
         "fingerprint": ("fingerprint", "str"),
         "rows": ("rows", "[int]"),
+        "request": ("request", "Dialog?"),
     }
 
 
@@ -1702,6 +1754,7 @@ RECORDS = {
     "Coordinator": Coordinator,
     "DeliveredPage": DeliveredPage,
     "DeliveredView": DeliveredView,
+    "Dialog": Dialog,
     "Entry": Entry,
     "Event": Event,
     "Fields": Fields,
@@ -1718,6 +1771,7 @@ RECORDS = {
     "Mark": Mark,
     "MemberView": MemberView,
     "MovedView": MovedView,
+    "Option": Option,
     "OriginCheck": OriginCheck,
     "Page": Page,
     "PageMatch": PageMatch,
@@ -1725,6 +1779,7 @@ RECORDS = {
     "PageVersion": PageVersion,
     "ParkEvent": ParkEvent,
     "ParkHint": ParkHint,
+    "Part": Part,
     "PlanView": PlanView,
     "Progress": Progress,
     "Push": Push,

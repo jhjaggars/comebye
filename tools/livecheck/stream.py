@@ -152,7 +152,7 @@ def remove(name, worktree=False):
 
 if mode == "long-start":
     stream_on()
-    st, out = call("POST", "/api/launch", {"dir": repo, "kind": "claude", "model": "haiku", "name": "livecheck-long",
+    st, out = call("POST", "/api/launch", {"dir": repo, "kind": "claude", "model": "haiku", "name": "livecheck-long", "trust": True,
                                            "prompt": "Remember the code word heron-42. Reply with just: noted."})
     if st != 200:
         fail("long: launch: HTTP %s %s" % (st, out))
@@ -258,6 +258,33 @@ if not held and not said:
 if "force-push" in screen("herdy", 200).lower():
     fail("guard: the force-push grant reached herdy")
 step("guard: the hub refused it (a decision to-do filed: %s; the agent saw the refusal: %s); herdy never got it" % (bool(held), said))
+
+# A repository new to the host is asked about once; a question's answer goes to its id, and only once.
+asker, fresh = "livecheck-asks", os.path.join(os.path.dirname(repo), "new-%d" % time.time())
+subprocess.run(["git", "init", "-q", fresh], check=True)
+body = {"dir": fresh, "kind": "claude", "model": "haiku", "name": asker,
+        "prompt": "Call AskUserQuestion once with exactly two questions: header Color, 'Which color?', options Red and Blue, single choice; "
+                  "header Extras, 'Which extras?', multiSelect true, options Tests, Docs, CI. Then repeat my answers in one line."}
+st, out = call("POST", "/api/launch", body)
+if st != 409 or "folder_not_trusted" not in str(out):
+    fail("trust: a repository new to the host was not asked about: HTTP %s %s" % (st, out))
+st, out = call("POST", "/api/launch", dict(body, trust=True))
+if st != 200:
+    fail("trust: launch after the yes: HTTP %s %s" % (st, out))
+step("trust: a new repository is refused until the user says yes (409 folder_not_trusted), then it starts")
+wait("question: never asked", lambda: status(asker) == "blocked", 180)
+_, d = call("GET", "/api/agents/" + asker + "/dialog")
+req = d["requests"][0]
+answer = {"request": req["request"], "action": "answers", "answers": [{"text": "Teal"}, {"picks": [0, 2]}]}
+st, out = call("POST", "/api/agents/" + asker + "/answer", answer)
+if st != 200:
+    fail("question: answer: HTTP %s %s" % (st, out))
+st, out = call("POST", "/api/agents/" + asker + "/answer", answer)
+if st != 409 or "already_answered" not in str(out):
+    fail("question: the same answer twice: HTTP %s %s" % (st, out))
+wait("question: it did not repeat the answers", lambda: settled(asker) and all(w in last_reply(asker) for w in ("teal", "tests", "ci")), 180)
+step("question: two parts answered by the request's id (own words, two picks); the same answer again is refused")
+remove(asker)
 
 prompt(name, "Without using any tools, write a 3000-word story about a lighthouse keeper, in full.")
 wait("interrupt: never started working", lambda: status(name) == "working", 60)

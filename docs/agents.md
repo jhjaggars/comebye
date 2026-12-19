@@ -1284,7 +1284,8 @@ after checking it lies inside the launch and worktree roots) as trusted in
 Claude's config (`~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json`), the
 entry Claude writes when you answer Yes, so a fresh host's first worker does
 not stop at the prompt. Nothing else is trusted: not the worktree root, not
-the repository, not a plain launch's directory. If the config cannot be
+the repository, not a plain launch's directory (a streamed claude's launch asks
+you instead: see [what it asks](#what-a-streamed-claude-asks)). If the config cannot be
 written the worker starts anyway with a warning, and the brief is queued
 behind the dialog as before.
 
@@ -1400,7 +1401,9 @@ never guessed at.
   version really says, with no sign-in. Words in a prompt choose what a turn
   does: `[[permission]] CMD`, `[[question]]`, `[[long]]` (works until
   interrupted), `[[background]]` (a task that wakes it), `[[say]] TEXT`,
-  `/compact`; anything else is echoed.
+  `/compact`; anything else is echoed. `[[questions]]` (two at once), `[[plan]]`
+  and `[[two]]` (two requests at once) are not in the recording: they are
+  written in the shapes the pinned version was seen to send.
 
 ### Changing the pin
 
@@ -1460,6 +1463,43 @@ permission or question answered in the app, and be removed (its holder
 stops; its worktree is handled as a worker's). A background task it
 started keeps it in the list's *background* until it ends and wakes it.
 
+#### What a streamed claude asks
+
+A permission, a question (`AskUserQuestion`, one or several at once) and a
+plan's approval reach comebye as data, each with the id claude gave it. Several
+can wait at once: a background subagent asks beside its agent.
+
+- **Where you see it.** Each request has a to-do item of its own as soon as the
+  hub sees it, whether or not you have the agent open, and the agent's chat
+  shows the oldest one ("1 more after this"). Both show what is asked in full:
+  the command, the file and what goes in it, every question with its options,
+  the plan. An item keeps the first 32 KB of a long one and says so.
+- **What you can answer.** A permission: yes, no (with a note on what to do
+  instead), or, when claude offers it, a standing yes whose button says exactly
+  what it allows and where that is kept. comebye offers claude's rules for that
+  request, accepting edits for the session, or the folder, and never another
+  permission mode. A question: one option, several where the question takes
+  several, or your own words. A plan: yes, yes and accept edits for the
+  session, or no with what to change.
+- **Who.** You alone, as for any dialog. A coordinator's answer is refused
+  (`403 request_user_only`), and agents see only that an item exists.
+- **To that request or to none.** The answer names the request's id. One that
+  was answered already (`409 already_answered`) or that claude gave up, as
+  after an interrupt (`409 request_gone`), is refused, and is never given to
+  the request that waits now.
+- **A restart loses none.** The request is in the holder's journal and, since
+  a journal rolls over, in `<id>.asks` beside it. An item the hub dropped while
+  it could not see the agent opens again when the request is seen again; one
+  you dropped stays dropped (the chat still shows it).
+
+A streamed claude cannot ask whether you trust a folder, so comebye asks in its
+place: a launch into a folder Claude's config does not trust (nor a parent of
+it, nor the repository it is a worktree of) is refused with
+`409 folder_not_trusted`; the app shows the question and, on your yes, sends the
+launch again with `"trust": true`, which records the repository as trusted.
+So each repository is asked about once per host. A worker's worktree is recorded
+as above, with no question.
+
 **Refused.** comebye refuses to start a streamed agent, with a message
 saying why, when the pin has no recording (`claude_pin_untested`), the
 pinned claude is not installed (`claude_not_installed`), the holders'
@@ -1487,7 +1527,8 @@ names, as the status line records a herdr agent's.
 real, signed-in claude on a throwaway hub with the setting on: a herdr
 agent with it off, a handoff from brief to report, a prompt, a background
 task that wakes it, a command the hub's send guard refuses, an interrupt,
-the idle holds (`idle-check.sh`, dry), the refusals and the removal.
+a launch into a repository new to the host, a two-part question answered by its
+id, the idle holds (`idle-check.sh`, dry), the refusals and the removal.
 `check --stream long-start` and, an hour later, `long-end` keep one
 session for over an hour and compact it.
 

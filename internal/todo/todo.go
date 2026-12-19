@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	reportpkg "github.com/jhjaggars/comebye/internal/report"
 	"github.com/jhjaggars/comebye/internal/rollout"
@@ -129,6 +130,18 @@ type TodoAgent struct {
 type TodoDialog struct {
 	Fingerprint string `json:"fingerprint"`
 	Rows        []int  `json:"rows"`
+	// Request is the request itself, for a dialog that is one (it has an id:
+	// a streamed claude's permission, question or plan approval). The app
+	// draws it, and the answer goes to that id.
+	Request *dialog.Dialog `json:"request,omitempty"`
+}
+
+// RequestID is the id of the request the item stands for, "" for none.
+func (t *Todo) RequestID() string {
+	if t.Dialog == nil || t.Dialog.Request == nil {
+		return ""
+	}
+	return t.Dialog.Request.Request
 }
 
 // TodoAnswer is the answer to an item. Via is "app" (the user typed it in

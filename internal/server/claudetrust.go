@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +21,12 @@ import (
 // "Yes". Only the worktree comebye just created or reopened is marked, never
 // its parent or the worktree root, and only after it was checked to lie
 // inside the launch and worktree roots.
+//
+// A streamed claude never asks (the stream has no such request), so for a
+// launch into any other folder comebye asks in its place: a folder Claude's
+// config does not trust answers folder_not_trusted, and the same launch with
+// trust: true (the user's yes) records its repository and starts. So a
+// repository is asked about once per host.
 
 var claudeTrustMu sync.Mutex
 
@@ -129,4 +136,83 @@ func trustClaudeFolder(dir string) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), cfg)
+}
+
+// trustedClaudeFolders are the folders Claude's config trusts, as it names
+// them. An unreadable config trusts none.
+func trustedClaudeFolders() map[string]bool {
+	out := map[string]bool{}
+	cfg, err := claudeConfigPath()
+	if err != nil {
+		return out
+	}
+	raw, err := os.ReadFile(cfg)
+	if err != nil {
+		return out
+	}
+	var top struct {
+		Projects map[string]struct {
+			Trusted bool `json:"hasTrustDialogAccepted"`
+		} `json:"projects"`
+	}
+	if err := json.Unmarshal(raw, &top); err != nil {
+		return out
+	}
+	for p, e := range top.Projects {
+		if e.Trusted {
+			out[filepath.Clean(p)] = true
+		}
+	}
+	return out
+}
+
+// folderTrust reports whether claude may start in dir without asking (it or
+// a parent is trusted, or it is in a worktree of a trusted repository), and
+// the folder a yes is recorded for: its repository's top, else dir itself.
+func folderTrust(ctx context.Context, dir string) (known bool, scope string) {
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	folders := trustedClaudeFolders()
+	trusted := func(p string) bool {
+		for ; ; p = filepath.Dir(p) {
+			if folders[p] {
+				return true
+			}
+			if p == filepath.Dir(p) {
+				return false
+			}
+		}
+	}
+	if trusted(dir) {
+		return true, dir
+	}
+	in, err := gitWT.Of(ctx, dir)
+	if err != nil {
+		return false, dir
+	}
+	if in.Linked && listsWorktree(ctx, in.RepoRoot, in.Top) {
+		// The repository itself says this is its worktree. The worktree's own
+		// word is not enough: anyone can write a .git file that names a
+		// trusted repository.
+		return trusted(in.RepoRoot), in.RepoRoot
+	}
+	return false, in.Top
+}
+
+func listsWorktree(ctx context.Context, repo, top string) bool {
+	ws, err := gitWT.List(ctx, repo)
+	if err != nil {
+		return false
+	}
+	for _, w := range ws {
+		p := w.Path
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			p = real
+		}
+		if p == top {
+			return true
+		}
+	}
+	return false
 }

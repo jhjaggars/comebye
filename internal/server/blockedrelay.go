@@ -11,6 +11,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/driver"
+	"github.com/jhjaggars/comebye/internal/driver/claude"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/outbox"
@@ -85,7 +86,7 @@ const (
 
 // blockedOn is what a blocked agent is blocked on, as the list shows it.
 type blockedOn struct {
-	// Kind: permission, question, safeguard (Claude Code's safeguards
+	// Kind: permission, question, plan (a plan to approve), safeguard (Claude Code's safeguards
 	// stopped the agent and it asks which model to go on with), choice,
 	// confirm, or unknown (a dialog the app does not recognise, or none
 	// readable).
@@ -603,6 +604,21 @@ func describeBlocked(d *dialog.Dialog, err error) (blockedOn, string) {
 	case driver.QuestionDialog:
 		info = blockedOn{Kind: "question", Label: "question"}
 		if x := first(d.Question, d.Title); x != "" {
+			info.Label += " (" + x + ")"
+		}
+	case claude.PermissionDialog:
+		info = blockedOn{Kind: "permission", Label: "permission"}
+		if x := first(d.Detail, d.Question); x != "" {
+			info.Label += " (" + x + ")"
+		}
+	case claude.QuestionDialog:
+		info = blockedOn{Kind: "question", Label: "question"}
+		if x := first(d.Question); x != "" {
+			info.Label += " (" + x + ")"
+		}
+	case claude.PlanDialog:
+		info = blockedOn{Kind: "plan", Label: "plan approval"}
+		if x := first(strings.TrimLeft(d.Plan, "# \n")); x != "" {
 			info.Label += " (" + x + ")"
 		}
 	case dialog.KindConfirm:

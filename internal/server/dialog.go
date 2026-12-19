@@ -19,6 +19,8 @@ import (
 //	GET  /api/agents/{target}/dialog → {"dialog": Dialog|null}
 //	POST /api/agents/{target}/answer   {"action","index","fingerprint"}
 //
+// A streamed claude asks by request id instead: see requests.go.
+//
 // The answer is a check-then-send: the server re-reads the screen (and the
 // transcript), re-detects the dialog, refuses with 409 dialog_changed if its
 // fingerprint differs from the one the phone rendered, computes the keys
@@ -127,6 +129,10 @@ func (s *Server) handleDialog(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
+	if drv, ok := s.driverFor(agent).(driver.Asker); ok {
+		serveRequests(ctx, w, drv, *agent)
+		return
+	}
 	d, err := s.currentDialogCaptured(ctx, *agent, s.pendingAsk(*agent))
 	if err != nil {
 		writeError(w, err)
@@ -172,6 +178,10 @@ type answerBody struct {
 	Action      string `json:"action"`
 	Index       int    `json:"index"`
 	Fingerprint string `json:"fingerprint"`
+	// Request, Answers and Text answer a request by its id (requests.go).
+	Request string              `json:"request,omitempty"`
+	Answers []dialog.PartAnswer `json:"answers,omitempty"`
+	Text    string              `json:"text,omitempty"`
 }
 
 func (s *Server) handleAnswer(w http.ResponseWriter, r *http.Request) {
@@ -193,12 +203,18 @@ func (s *Server) handleAnswer(w http.ResponseWriter, r *http.Request) {
 		// dialog was answered.
 		s.manager.Refresh()
 	}
+	if status == http.StatusOK {
+		s.requestAnswered(body, s.by(r, ""))
+	}
 	writeJSONStatus(w, status, resp)
 }
 
 // answerAgentDialog answers agent's dialog through its driver: keys typed
 // into a pane, or a gateway's approval or question resolved.
 func (s *Server) answerAgentDialog(ctx context.Context, agent herdr.AgentInfo, body answerBody) (int, any) {
+	if drv, ok := s.driverFor(&agent).(driver.Asker); ok {
+		return answerRequest(ctx, drv, agent, body)
+	}
 	return answerWith(ctx, s.driverFor(&agent), agent, s.pendingAsk(agent), body, answers, time.Now())
 }
 

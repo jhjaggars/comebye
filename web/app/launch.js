@@ -593,7 +593,14 @@ async function submitLaunch() {
   renderLaunchForm();
   let r;
   try {
-    r = await apiWake(host, launchBase(host), { method: "POST", timeout: 180000, body: JSON.stringify(body) }, (h) => { $("ln-status").textContent = `Starting ${h}…`; });
+    const post = () => apiWake(host, launchBase(host), { method: "POST", timeout: 180000, body: JSON.stringify(body) }, (h) => { $("ln-status").textContent = `Starting ${h}…`; });
+    try { r = await post(); } catch (e) {
+      // A folder new to the host: asked about once, then the same launch again with the yes.
+      if (e.code !== "folder_not_trusted") throw e;
+      if (!confirm("Trust this folder?\n\n" + e.message)) { $("ln-status").textContent = ""; return; }
+      body.trust = true;
+      r = await post();
+    }
   } catch (e) {
     toast(e.message, true);
     $("ln-status").textContent = "";

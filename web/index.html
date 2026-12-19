@@ -2052,6 +2052,30 @@
     .rk-why li span { color: var(--text); }
     .rk-hub { margin-top: var(--sp-8); font-size: var(--fs-12); }
     .rk-n { font-variant-numeric: tabular-nums; }
+    /* What a streamed claude asks (app/requests.js): the same form in the chat's answer card and in To do. */
+    .rq { display: flex; flex-direction: column; gap: var(--sp-8); min-width: 0; }
+    .rq-asker, .rq-head { color: var(--muted); font-size: var(--fs-12); font-weight: 600; }
+    .rq-title { font-weight: 700; overflow-wrap: anywhere; }
+    .rq-q { font-weight: 600; overflow-wrap: anywhere; }
+    .rq-title + .rq-q { font-weight: 400; }
+    .rq-hint, .rq-cut { color: var(--muted); font-size: var(--fs-12); }
+    .rq-detail { background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--r-8); margin: 0; padding: var(--sp-6) var(--sp-8); max-height: 30vh; overflow: auto; font: var(--fs-12)/1.4 var(--ff-code); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--code-text); }
+    .rq-plan { border: 1px solid var(--border); border-radius: var(--r-8); background: var(--bg); padding: var(--sp-8) var(--sp-12); max-height: 40vh; overflow: auto; }
+    .rq-part { display: flex; flex-direction: column; gap: var(--sp-6); }
+    .rq-part + .rq-part { border-top: 1px solid var(--border); padding-top: var(--sp-10); }
+    .rq-opts { display: flex; flex-direction: column; gap: var(--sp-6); }
+    .rq-opt { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; min-height: var(--hit-44); justify-content: center; padding: var(--sp-8) var(--sp-12); text-align: left; border: 1px solid var(--border); border-radius: var(--r-10); background: var(--panel); color: var(--text); font: inherit; cursor: pointer; overflow-wrap: anywhere; }
+    .rq-opt.on { background: var(--chip-blue); border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+    .rq-ol { font-weight: 600; }
+    .rq-od { color: var(--muted); font-size: var(--fs-13); }
+    .rq-text, .rq-note { width: 100%; box-sizing: border-box; min-height: var(--hit-44); padding: var(--sp-8) var(--sp-12); border: 1px solid var(--border); border-radius: var(--r-10); background: var(--bg); color: var(--text); font: inherit; font-size: var(--fs-16); }
+    .rq-acts { display: flex; flex-wrap: wrap; gap: var(--sp-8); }
+    .rq-acts button { min-height: var(--hit-44); padding: var(--sp-6) var(--sp-14); border: 1px solid var(--border); border-radius: var(--r-10); background: var(--panel); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+    .rq-acts .rq-send { border-color: var(--green); color: var(--green); }
+    .rq button:disabled, .rq input:disabled { opacity: 0.55; cursor: default; }
+    .rq-opt.on:disabled { opacity: 1; }
+    .rq-done { color: var(--green); font-size: var(--fs-13); font-weight: 600; overflow-wrap: anywhere; }
+    .rq-err { color: var(--red); font-size: var(--fs-13); }
     /* Choices from the question's numbered list. */
     .td-opts { display: flex; flex-wrap: wrap; gap: var(--sp-6); }
     .td-opt { display: inline-flex; align-items: center; gap: var(--sp-8); min-height: var(--hit-36); padding: var(--sp-4) var(--sp-12); border-radius: var(--r-10); border: 1px solid var(--border); background: var(--panel2); color: var(--text); font: inherit; font-size: var(--fs-14); font-weight: 600; cursor: pointer; text-align: left; min-width: 0; }
@@ -4487,6 +4511,7 @@
   <script src="app/core.js"></script>
   <script src="app/list.js"></script>
   <script src="app/chat.js"></script>
+  <script src="app/requests.js"></script>
   <script src="app/todo.js"></script>
   <script src="app/removals.js"></script>
   <script src="app/pages.js"></script>

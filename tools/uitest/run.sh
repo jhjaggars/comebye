@@ -70,6 +70,7 @@ export GNUPGHOME="$tmp/gnupg"; mkdir -p "$GNUPGHOME"; chmod 700 "$GNUPGHOME"
 cleanup() {
   local pids i
   gpgconf --kill gpg-agent 2>/dev/null || true
+  pkill -f -- "$tmp/comebye holder run" 2>/dev/null || true # a streamed agent's holder is detached (streamasks)
   pids="$(jobs -p)"
   if [ -n "$pids" ]; then
     # shellcheck disable=SC2086
@@ -330,6 +331,19 @@ if [ -z "${SCRIPTS:-}" ] || [[ " $SCRIPTS " == *" openclaw "* ]]; then
   for _ in $(seq 300); do curl -sf "http://127.0.0.1:$ocport/api/agents" | grep -q '"lab-main"' && break; sleep 0.1; done
 fi
 if want openclaw; then node openclaw.mjs "http://127.0.0.1:$ocport" "$out" "http://127.0.0.1:$ocgw" || rc=1 ; fi
+# What a streamed claude asks (docs/agents.md "Claude over the stream"): a hub of its own whose claude is the fake one.
+if want streamasks; then
+  (cd "$app" && go build -o "$tmp/fake-claude" ./tools/smoke/fakeclaude)
+  for w in 390 1280; do
+    git init -q "$tmp/sa-root/new$w"
+    git -C "$tmp/sa-root/new$w" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m initial
+  done
+  saport=$((port + 430))
+  COMEBYE_CLAUDE_BIN="$tmp/fake-claude" "$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/h.sock" -addr "127.0.0.1:$saport" -insecure-no-auth -test-mode -push=false \
+    -launch-root "$tmp/sa-root" -state-dir "$tmp/state-sa" -host-name uitest -test-agents-ready >"$out/comebye-sa.log" 2>&1 &
+  for _ in $(seq 300); do curl -sf "http://127.0.0.1:$saport/api/agents" >/dev/null && break; sleep 0.1; done
+  node streamasks.mjs "http://127.0.0.1:$saport" "$out" "$tmp/sa-root" || rc=1
+fi
 # A release item closes itself once the fleet runs its version: a second build with a version stamped in, its own state.
 if want releaseauto; then
   (cd "$app" && go build -ldflags "-X main.version=v100.0.0" -o "$tmp/comebye-stamped" .)

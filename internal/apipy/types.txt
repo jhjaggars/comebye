@@ -92,6 +92,7 @@ Agent  (server.browserAgent)
   status_note str                   Herdr said blocked, the screen shows no dialog and a running spinner, so the agent is reported as working (state.verifyBlocked).
   setup str                         The agent is blocked on a setup screen (sign_in, first_run or trust; state.surfaceDialogs), and StatusNote says which.
   background [HerdrBackgroundTask]  An idle or done agent's running background tasks (a test run, a CI watch, a Monitor), which will wake it when they end.
+  requests [str]                    The ids of what a streamed agent waits on (requests.go); the app reads them again when they change.
   quiet_since time?                 A working handoff worker has written nothing for a long time (quiet.go).
   park_hint ParkHint?               The hub suggests parking this agent (parksuggest.go).
   chat ChatMark?                    This agent is a "Chat about this" helper (chat.go); the app shows the strip and the chip.
@@ -222,7 +223,7 @@ AutoVerdictView  (server.autoVerdictView)  The automatic removal's verdict on on
   reask bool  An old SAFE answer would be asked again.
 
 BlockedOn  (server.blockedOn)  What a blocked agent is blocked on, as the list shows it.
-  kind str   Permission, question, safeguard (Claude Code's safeguards stopped the agent and it asks which model to go on with), choice, confirm, or unknown (a dialog...
+  kind str   Permission, question, plan (a plan to approve), safeguard (Claude Code's safeguards stopped the agent and it asks which model to go on with), choice,...
   label str  The card's words: "permission prompt (git push origin x)".
 
 CI  (ledger.CI)  The CI state of a landed commit (gh run list --commit).
@@ -298,6 +299,29 @@ DeliveredView  (server.deliveredView)  What the review shows of an item's delive
   file_list [str]
   commits int
   commit_list [str]
+
+Dialog  (dialog.Dialog)  A recognized, possibly answerable, dialog.
+  kind str
+  source str        Screen | transcript | transcript+screen
+  agent str         Herdr's agent kind ("pi", "claude", ...), for wording hints.
+  title str         The dialog's heading ("Permission required", a select title).
+  header str        The short questionnaire chip ("Cache").
+  question str      The line asked right above the options.
+  detail str        Context shown above the question (the command a permission prompt is about), already dedented.
+  note str          A live warning shown with the dialog (Claude's "will automatically block this request in 1:17" and the classifier's reason).
+  options [Option]
+  insert bool       Set when the highlighted row is a free-text field in vim INSERT mode: it swallows arrows and Enter until one Esc leaves it.
+  selected int      The highlighted option index, -1 when unknown.
+  multi bool
+  keys str          The strategy used to answer (see Keys*).
+  answerable bool   Reports whether tapping an option can be turned into keys.
+  cancel_label str  Names what Esc does here ("Block", "Cancel"); empty when Esc is not a meaningful answer (line prompts).
+  questions int     The number of questions in the pending transcript ask (multi-question questionnaires answer one tab at a time).
+  request str       The request's own id, for a dialog that is one (see request.go): an answer names it.
+  parts [Part]
+  plan str
+  asker str
+  fingerprint str   Identifies the dialog's content (kind, text, options, checkbox states), not the highlight position.
 
 Entry  (server.entryView)  A ledger entry with live hints.
   id str
@@ -520,6 +544,12 @@ MovedView  (server.movedView)  Where a moved member's slice went: the handoff th
   plan_title str
   outcome str
 
+Option  (dialog.Option)  One row of a dialog.
+  label str
+  description str
+  checked bool?    Set for multi-select rows.
+  role str
+
 OriginCheck  (server.originCheck)  Compares a branch with origin's copy of the repository's default branch only, after a fetch that worked: not with the local branch (a checkout's own main...
   ref str               "origin/<default>"; "" when it could not be compared.
   fetched bool          A fetch of origin succeeded, so Ref is as fresh as origin.
@@ -582,6 +612,12 @@ ParkEvent  (ledger.ParkEvent)  One park or resume of a worker.
 
 ParkHint  (agent.ParkHint)  Says an agent can be parked: it has been idle since Since and nothing stands in the way (no open question, background task, half-typed text or uncommitted...
   since time
+
+Part  (dialog.Part)  One question of a request that asks several at once, or one.
+  header str
+  question str
+  multi bool
+  options [Option]
 
 PlanView  (server.planView)  A plan with its members, for the app and CLI.
   id str
@@ -929,6 +965,7 @@ TodoApproval  (todo.TodoApproval)  The public part of a kind "approval" item: wh
 TodoDialog  (todo.TodoDialog)  The dialog a hub-blocked item stands for: its fingerprint when filed, and Rows[i] the dialog row of the item's option i+1.
   fingerprint str
   rows [int]
+  request Dialog?  The request itself, for a dialog that is one (it has an id: a streamed claude's permission, question or plan approval).
 
 TodoGuard  (todo.TodoGuard)  Set on the to-do the send guard files when it refuses a text: the approval it asks for is of that text, from that sender, to that target, once.
   hash str       Binds the approval: sha256 of sender, target and the text.

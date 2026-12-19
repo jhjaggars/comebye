@@ -86,6 +86,19 @@ type Driver interface {
 	Stop(ctx context.Context, a agent.AgentInfo) error
 }
 
+// Asker is a driver whose agents ask by request id (a streamed claude): what
+// an agent waits on is data, several may wait at once, and an answer goes to
+// the request it names or to none.
+type Asker interface {
+	// Requests is every request a waits on, oldest first; each has its
+	// Request id.
+	Requests(ctx context.Context, a agent.AgentInfo) ([]*dialog.Dialog, error)
+	// Reply answers the request r names. A request that is no longer waited
+	// on is refused (codes already_answered, request_gone), and nothing is
+	// sent; so is an answer that does not fit it (bad_answer).
+	Reply(ctx context.Context, a agent.AgentInfo, r dialog.Reply) error
+}
+
 // StartRequest is what Start needs. Pane is where the agent starts: a
 // herdr pane id, or for OpenClaw the gateway's name ("" for the first).
 type StartRequest struct {

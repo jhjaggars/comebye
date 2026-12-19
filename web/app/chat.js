@@ -4,12 +4,13 @@
 // Names from the other app scripts (web/crossfile_test.go holds this list to the code):
 //   core: $ API_TIMEOUT_MS PAGE_ID_RE POLL_AFTER_SEND_MS SETTLE_MS UNAUTHORIZED_MSG agentHash agentId agentPath api
 //         connectEvents copyBtnHtml copySrc cpOut esc escAttr flash fmtAgo fmtClock fmtMs fmtTime hostOf hostStatus
-//         hubBlocked maybeReload mdOnOpen multiListed noteOf parseRoute pathFor pathForSend popClosed popItems
-//         popOpened refreshAgents renderMarkdown reportPresence setConn setUnauthorized setView sinceMs state
+//         hubBlocked maybeReload mdOnOpen multiListed noteOf parseRoute patchHTML pathFor pathForSend popClosed
+//         popItems popOpened refreshAgents renderMarkdown reportPresence setConn setUnauthorized setView sinceMs state
 //         syncScreens toast toastActions whyBlocked
 //   list: UNMARKED_NOTE_MS agentStatusCls bgRunning bgSinceMs bgTitle bgWhy isCoordinator isDesktop keptOf keptText
 //         ledger ledgerEntry ledgerOpt loadLedger markSelectedRow noteHtml quietMs quietText quietTitle redrawMarks
 //         unmarkedOf unmarkedText
+//   requests: reqHtml
 //   todo: planPhase planSetItem plansOfAgent setDone
 //   removals: agentById canPark
 //   pages: pagesLoad pgs
@@ -2378,14 +2379,18 @@ const answer = {
   queue: [],       // taps already shown on the card, sent one at a time: {action, index, label, want}
   server: null,    // the last dialog the server reported (what a failed tap rolls back to)
   hold: null,      // after a sent tap: {fp, until}: refreshes still showing that dialog are stale
+  more: 0,         // a streamed agent's requests that wait behind the one shown
   err: "",         // why the last tap failed (shown on the card until the next tap)
   moreOpen: false, // "More keys…" disclosure state (kept across re-renders)
   snapText: "loading screen…",
 };
 
+function streamedAgent(a) { return !!(a && a.state_labels && a.state_labels.runtime === "stream"); }
+
 function needsAnswer(a) {
   if (!a) return false;
   if (a.agent_status === "blocked") return true;
+  if (streamedAgent(a)) return false; // what it asks is data (requests.js): its transcript need not be guessed from
   // Claude's AskUserQuestion does not reliably flip herdr to "blocked" (a
   // finished-looking coordinator sat on a multi-select), so an open question
   // counts whatever the status. A stale one (nothing on screen) is hidden by
@@ -2437,12 +2442,13 @@ function renderAnswerCard(a) {
   const el = $("answer");
   const d = answer.dialog;
   const sig = JSON.stringify([answer.loaded, d && d.fingerprint, d && d.selected, d && d.insert, d && d.options && d.options.map((o) => (o.checked ? 1 : 0)).join(""),
-    answer.queue.map((q) => q.action + q.index), answer.hold && answer.hold.index, answer.err, answer.signin, a.agent_status, a.state_labels, state.ask && state.ask.tool_call_id]);
+    answer.queue.map((q) => q.action + q.index), answer.hold && answer.hold.index, answer.err, answer.signin, a.agent_status, a.state_labels, answer.more, state.ask && state.ask.tool_call_id]);
   // A live note (the auto-block countdown) ticks without re-rendering the card.
   const noteEl = el.querySelector(".ans-note");
   if (noteEl && d && d.note && noteEl.textContent !== d.note) noteEl.textContent = d.note;
   if (answer.shown && sig === answer.sig) return;
   answer.sig = sig;
+  if (d && d.request) { patchHTML(el, answerCardHTML(a, d)); return; } // a kept form keeps the box being typed in
   el.innerHTML = answerCardHTML(a, d);
   el.querySelectorAll(".pad .btn").forEach((b) =>
     b.addEventListener("click", () => padPress(b.dataset.key, b.textContent, b)));
@@ -2456,7 +2462,12 @@ function renderAnswerCard(a) {
 }
 
 function answerCardHTML(a, d) {
+  if (d && d.request) {
+    const more = answer.more ? ` <span class="ans-chip">${answer.more} more after this</span>` : "";
+    return `<div class="ans-head">Needs your answer${more}</div>` + reqHtml(d, { pane: a.id || agentId(a) });
+  }
   let html = '<div class="ans-head">Needs your answer</div>';
+  if (streamedAgent(a) && !(d && d.options && d.options.length)) return html + `<div class="ans-hint">${answer.loaded ? "It no longer waits for an answer." : "Reading what it asks…"}</div>`;
   const usable = d && d.options && d.options.length;
   if (usable) {
     if (d.header) html += `<span class="ans-chip">${esc(d.header)}</span>`;
@@ -2793,6 +2804,7 @@ async function refreshDialog() {
     const res = await api(`${pathFor(pane)}/dialog`);
     if (answer.inflight) return; // an answer started meanwhile; its result wins
     if (state.selected === pane && answer.pane === pane) answer.signin = (res.signin && res.signin.url) || "";
+    answer.more = Math.max(0, (res.requests || []).length - 1);
     setDialog(pane, res.dialog || null);
   } catch (e) {
     if (e.status === 404) return; // agent gone; the SSE list update closes the view
