@@ -256,6 +256,11 @@ if want vibrate; then
   fixture_hub vibrate 286
   node vibrate.mjs "http://127.0.0.1:$fxport" "$out" || rc=1
 fi
+# Messages to a streamed agent carry an id, kept over a lost answer.
+if want streamsend; then
+  fixture_hub streamsend 296
+  node streamsend.mjs "http://127.0.0.1:$fxport" "$out" || rc=1
+fi
 # Keyed redraws (#139 slice 4): a poll patches the agent list, so a row stays the same element; focus, scroll and a press across a redraw hold.
 if want keyed; then
   fixture_hub keyed 284

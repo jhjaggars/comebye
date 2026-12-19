@@ -65,6 +65,9 @@ type Driver struct {
 	Logf func(format string, args ...any)
 	// Poll is how often Run looks for new specs and holders (1 s).
 	Poll time.Duration
+	// SessionFile is an agent's session file; default
+	// transcript.SessionPath.
+	SessionFile func(a agent.AgentInfo) (string, error)
 	// Unrecorded lets Start run a pin with no recording: only the live
 	// conformance test, which records it.
 	Unrecorded bool
@@ -85,7 +88,10 @@ type tracked struct {
 	replay  bool            // the journal is being read from its start
 }
 
-var _ driver.Driver = (*Driver)(nil)
+var (
+	_ driver.Driver       = (*Driver)(nil)
+	_ driver.Acknowledger = (*Driver)(nil)
+)
 
 // New is a driver over the holders in dir.
 func New(dir string) *Driver { return &Driver{Dir: dir} }
@@ -249,11 +255,12 @@ type view struct {
 	note    string
 	pending string
 	bg      int
+	taken   int
 	session string
 }
 
 func (t *tracked) view() view {
-	return view{t.sess.Status(), t.note(), strings.Join(t.sess.requestIDs(), " "), len(t.sess.Background), t.sess.SessionID}
+	return view{t.sess.Status(), t.note(), strings.Join(t.sess.requestIDs(), " "), len(t.sess.Background), t.sess.taken, t.sess.SessionID}
 }
 
 func (t *tracked) note() string {
@@ -430,10 +437,11 @@ func (d *Driver) Get(ctx context.Context, target string) (agent.AgentInfo, error
 }
 
 // StartArgs are the words before the caller's arguments in a streamed
-// claude's command: the stream both ways, and permissions and questions
-// asked over it (--permission-prompt-tool stdio, as the SDKs ask).
+// claude's command: the stream both ways, permissions and questions asked
+// over it (--permission-prompt-tool stdio, as the SDKs ask), and each
+// message echoed when claude takes it (Send).
 func StartArgs() []string {
-	return []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio"}
+	return []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--permission-prompt-tool", "stdio", "--replay-user-messages"}
 }
 
 // Start starts claude in a holder: req.Dir is its working directory,
@@ -469,7 +477,12 @@ func (d *Driver) Start(ctx context.Context, req driver.StartRequest) (agent.Agen
 			return agent.AgentInfo{}, driver.Errorf(http.StatusConflict, "agent_name_taken", "an agent named %s is already running", req.Name)
 		}
 	}
-	id, sid := holder.NewID(), NewSessionID()
+	id, sid := req.ID, NewSessionID()
+	if id == "" {
+		id = holder.NewID()
+	} else if !holder.ValidID(id) {
+		return agent.AgentInfo{}, driver.Errorf(http.StatusBadRequest, "bad_agent_id", "%q is not a held agent's id", id)
+	}
 	argv := append(append(append([]string{bin}, StartArgs()...), "--session-id", sid), req.Args...)
 	s := holder.Spec{ID: id, Argv: argv, Dir: req.Dir, State: holder.StateRun, Created: time.Now().UTC(), Env: env,
 		Labels: map[string]string{LabelDriver: DriverLabel, LabelName: req.Name, LabelSession: sid}}
@@ -496,7 +509,7 @@ func (d *Driver) Start(ctx context.Context, req driver.StartRequest) (agent.Agen
 	var seq uint64
 	if req.Prompt != "" {
 		var err error
-		if seq, err = d.send(id, UserLine(req.Prompt)); err != nil {
+		if seq, err = d.send(id, MessageLine(NewMessageID(), req.Prompt)); err != nil {
 			return agent.AgentInfo{}, err
 		}
 	}
@@ -575,14 +588,23 @@ func runAuthStatus(ctx context.Context, bin string, env []string) ([]byte, error
 
 // send writes one line to id's claude; seq is its journal event's number.
 func (d *Driver) send(id, line string) (uint64, error) {
-	mu, _ := d.sendMu.LoadOrStore(id, &sync.Mutex{})
-	mu.(*sync.Mutex).Lock()
-	defer mu.(*sync.Mutex).Unlock()
+	defer d.lockSend(id)()
 	c, err := holder.Dial(d.Dir, id, 5*time.Second)
 	if err != nil {
 		return 0, driver.Errorf(http.StatusServiceUnavailable, "agent_not_running", "%s's holder does not answer: %v", id, err)
 	}
 	defer c.Close()
+	return writeLine(c, id, line)
+}
+
+// lockSend takes id's write lock; the answer releases it.
+func (d *Driver) lockSend(id string) func() {
+	mu, _ := d.sendMu.LoadOrStore(id, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	return mu.(*sync.Mutex).Unlock
+}
+
+func writeLine(c *holder.Conn, id, line string) (uint64, error) {
 	seq, err := c.SendLine(line)
 	if err != nil {
 		if errors.Is(err, holder.ErrUnsupported) {
@@ -624,11 +646,17 @@ func (d *Driver) Prompt(ctx context.Context, target, text string, opts driver.Pr
 	case !running:
 		return agent.AgentInfo{}, driver.Errorf(http.StatusConflict, "agent_not_running", "%s is not running", target)
 	}
-	seq, err := d.send(id, UserLine(text))
+	seq, err := d.send(id, MessageLine(NewMessageID(), text))
 	if err != nil {
 		return agent.AgentInfo{}, err
 	}
 	d.waitSeen(ctx, id, seq)
+	return d.Settle(ctx, id, opts)
+}
+
+// Settle is the agent named by target, with a wait once it has settled (or
+// the timeout passed, 10 minutes by default).
+func (d *Driver) Settle(ctx context.Context, id string, opts driver.PromptOptions) (agent.AgentInfo, error) {
 	if opts.Wait {
 		timeout := 10 * time.Minute
 		if opts.TimeoutMs > 0 {
@@ -758,6 +786,6 @@ func (d *Driver) Session(id string) (Session, bool) {
 	s := t.sess
 	s.Pending = slices.Clone(s.Pending)
 	s.Background = slices.Clone(s.Background)
-	s.Lines = nil
+	s.Lines, s.msgs = nil, nil
 	return s, true
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/driver/claude"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/holder"
+	"github.com/jhjaggars/comebye/internal/outbox"
 	"github.com/jhjaggars/comebye/internal/playbook"
 	"github.com/jhjaggars/comebye/internal/signin"
 	"github.com/jhjaggars/comebye/internal/state"
@@ -121,8 +122,25 @@ func (s *Server) startStreamed(ctx context.Context, name, dir string, args []str
 			log.Printf("stream: could not pre-trust %s: %v", dir, err)
 		}
 	}
-	a, err := s.cfg.Stream.Driver.Start(ctx, driver.StartRequest{Name: name, Kind: "claude", Dir: dir, Args: args, Prompt: prompt})
+	// The prompt is kept before the agent exists, under the id it will have:
+	// comebye stopped anywhere from here on still gives it to the agent.
+	id, msg := holder.NewID(), claude.NewMessageID()
+	if prompt != "" {
+		s.msgStarting.Store(messageKey(msg), true)
+		defer s.msgStarting.Delete(messageKey(msg))
+		s.messages.Put(outbox.Record{Key: messageKey(msg), To: state.QualifiedID(s.fleet.LocalName(), id),
+			State: outbox.Pending, Ack: true, Tag: msg, Mark: -1, Text: prompt})
+	}
+	a, err := s.cfg.Stream.Driver.Start(ctx, driver.StartRequest{ID: id, Name: name, Kind: "claude", Dir: dir, Args: args})
+	if err == nil && prompt != "" {
+		if _, err = s.handMessage(ctx, s.cfg.Stream.Driver, a, msg, prompt, s.ackWait); err == nil {
+			if got, gerr := s.cfg.Stream.Driver.Get(ctx, id); gerr == nil {
+				a = got
+			}
+		}
+	}
 	if err != nil {
+		s.messages.Drop(messageKey(msg))
 		var de *driver.Error
 		if errors.As(err, &de) {
 			return a, &launchError{status: de.Status, code: de.Code, message: de.Message}

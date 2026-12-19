@@ -2946,7 +2946,31 @@ function sendPrompt() {
   const terminal = !!(state.chat && state.chat.terminal);
   if (terminal) echoInOutput(text);
   updateSendButton();
-  sendChain = sendChain.then(() => postPrompt({ text, pane, path, pending, terminal }));
+  const id = messageIdFor(cur, pane, text);
+  sendChain = sendChain.then(() => postPrompt({ text, pane, path, pending, terminal, id }));
+}
+
+// A streamed agent takes a message id once (docs/agents.md, "A message is
+// sent once"): a message whose answer was lost keeps its id for a while, so
+// sending it again from the box makes no second copy. Other agents get none.
+const LOST_SEND_MS = 10 * 60 * 1000;
+const lostSends = new Map(); // pane + text -> { id, at }
+
+function messageIdFor(a, pane, text) {
+  if (!a || !a.state_labels || a.state_labels.runtime !== "stream") return undefined;
+  const lost = lostSends.get(pane + "\n" + text);
+  if (lost && Date.now() - lost.at < LOST_SEND_MS) return lost.id;
+  const b = crypto.getRandomValues(new Uint8Array(16)); // randomUUID needs https
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("").replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
+}
+
+// keepMessageId: ok when the host answered that it has the message.
+function keepMessageId({ id, pane, text }, ok) {
+  if (!id) return;
+  if (ok) lostSends.delete(pane + "\n" + text);
+  else lostSends.set(pane + "\n" + text, { id, at: Date.now() });
 }
 
 // refusalNote: what a 409 from the prompt route means, said plainly. The
@@ -2972,9 +2996,10 @@ function refusalActions(e, job) {
 }
 
 async function resendPrompt(job, force) {
-  const { text, pane, path } = job;
+  const { text, pane, path, id } = job;
   try {
-    await api(`${path}/prompt`, { method: "POST", body: JSON.stringify({ text, force }) });
+    await api(`${path}/prompt`, { method: "POST", body: JSON.stringify({ text, force, id }) });
+    keepMessageId(job, true);
     if (state.selected === pane && promptValue().trim() === text.trim()) setPromptValue("");
     toast("sent");
     state.pollUntil = Date.now() + POLL_AFTER_SEND_MS;
@@ -2995,10 +3020,11 @@ async function queuePrompt(job, a) {
 }
 
 async function postPrompt(job) {
-  const { text, pane, path, pending, terminal } = job;
+  const { text, pane, path, pending, terminal, id } = job;
   try {
     // A stopped worker is started by the send (the hub answers 202 host_waking); the text waits here.
-    await apiWake(hostOf(pane), `${path}/prompt`, { method: "POST", body: JSON.stringify({ text }) }, (h) => { if (pending) { pending.waking = h; renderPending(); } });
+    await apiWake(hostOf(pane), `${path}/prompt`, { method: "POST", body: JSON.stringify({ text, id }) }, (h) => { if (pending) { pending.waking = h; renderPending(); } });
+    keepMessageId(job, true);
     if (pending) delete pending.waking;
     if (pending) { pending.sending = false; if (state.selected === pane) renderPending(); }
     state.pollUntil = Date.now() + POLL_AFTER_SEND_MS;
@@ -3007,6 +3033,7 @@ async function postPrompt(job) {
     if (state.chat && !state.chat.terminal) setTimeout(() => loadChat(false), 800);
     else setTimeout(() => refreshOutput(true), 600);
   } catch (e) {
+    keepMessageId(job, false);
     if (state.selected === pane) {
       dropPending(pending);
       if (terminal) refreshOutput(true); // replaces the echo with what the pane shows

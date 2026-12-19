@@ -49,6 +49,7 @@ var storeKinds = map[string]string{
 	"passkeys":   "-read once when Settings opens; only the user changes them, from that screen",
 	"typed":      "-marks on transcript lines; the transcript's own kind covers what it shows",
 	"outbox":     "-the hub's record of which notices it sent; no screen shows it",
+	"messages":   "-messages on their way to streamed agents; the transcript's own kind covers what it shows",
 	"sweeps":     "-the sweep loop's schedule, read with the host's settings",
 	"ph.pseen":   "-what the hub already filed about provisioned hosts",
 	"ph.Phosts":  state.ChangedJobPrefix + provHostsJobID,

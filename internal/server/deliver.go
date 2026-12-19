@@ -66,8 +66,18 @@ func promptMarker(text string) string {
 // it, retrying a bounded number of times. It returns nil only once the
 // agent was observed working (or blocked) on the prompt, or the prompt
 // turned up in its session transcript; a late arrival counts as delivered
-// and is never sent twice.
+// and is never sent twice. A streamed agent's echo says it instead, and one
+// that has not come to the prompt yet is seen to in the background (ack.go).
 func (s *Server) deliverPrompt(ctx context.Context, name, text string) error {
+	if k, ok := s.driverOf(name).(driver.Acknowledger); ok {
+		// A streamed agent says itself that it took the prompt.
+		a, err := k.Settle(ctx, name, driver.PromptOptions{})
+		if err != nil {
+			return err
+		}
+		_, err = s.sendStreamed(ctx, a, text)
+		return err
+	}
 	marker := promptMarker(text)
 	var last error
 	for try := 1; try <= s.briefTries; try++ {

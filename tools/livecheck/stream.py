@@ -8,9 +8,13 @@ claude runs in a holder over stream-json, beside a herdr agent.
                                           dry); park, restart and a model switch refused; removal
   stream.py HUB_URL REPO ROOT long-start  start a streamed agent to keep for an hour (livecheck-long)
   stream.py HUB_URL REPO ROOT long-end    an hour on: /compact it, check it still answers, remove it
+  stream.py HUB_URL REPO ROOT restarts [SEED]
+                                          50 numbered messages to a streamed agent while the throwaway hub is killed
+                                          and started again at random; then claude ended with a message in its queue.
+                                          Each number must be in claude's transcript once
 
 Prints one line per step; exits 1 on the first failure."""
-import json, os, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import collections, glob, json, os, random, re, signal, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request, uuid
 
 hub, repo, root = sys.argv[1], sys.argv[2], sys.argv[3]
 mode = (sys.argv[4:] or ["run"])[0]
@@ -120,6 +124,26 @@ def idle_check():
     return (out.stdout + out.stderr).strip()
 
 
+def status_safe(name):
+    """status, None while the hub is down (restarts)."""
+    try:
+        return status(name)
+    except (OSError, urllib.error.URLError, ValueError):
+        return None
+
+
+def allow(name):
+    """Answers yes to whatever permission waits; nothing when none does, or the hub is down."""
+    try:
+        _, d = call("GET", "/api/agents/" + name + "/dialog")
+        d = d.get("dialog") if isinstance(d, dict) else None
+        if d and d.get("answerable"):
+            yes = next((i for i, o in enumerate(d["options"]) if o["label"].lower().startswith("yes")), 0)
+            call("POST", "/api/agents/" + name + "/answer", {"action": "select", "index": yes, "fingerprint": d["fingerprint"]})
+    except (OSError, urllib.error.URLError, ValueError):
+        pass
+
+
 def stream_on():
     _, cur = call("GET", "/api/settings")
     rev = cur["settings"]["rev"]
@@ -173,6 +197,135 @@ if mode == "long-end":
     step("long: compacted, and after it still answers (it remembered the code word)")
     remove(name)
     step("long: removed")
+    print("PASS")
+    sys.exit(0)
+
+
+
+def given(session):
+    """How often claude was given each numbered message, from its own transcript: a user message, or one it took from
+    its queue in the middle of a turn (an attachment). Its notes about the queue itself are not counted."""
+    n = collections.Counter()
+    for f in glob.glob(os.path.join(root, "home", ".claude", "projects", "*", session + ".jsonl")):
+        for line in open(f):
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            att = d.get("attachment") or {}
+            if d.get("type") == "user":
+                body = json.dumps(d.get("message", {}).get("content", ""))
+            elif d.get("type") == "attachment" and att.get("type") == "queued_command":
+                body = json.dumps(att.get("prompt", ""))
+            else:
+                continue
+            n.update(int(x) for x in re.findall(r"Numbered message (\d+) of", body))
+    return n
+
+
+if mode == "restarts":
+    total = 50
+    seed = int(sys.argv[5]) if len(sys.argv) > 5 else random.randrange(10 ** 6)
+    rnd = random.Random(seed)
+    name = "livecheck-restarts"
+    if agent(name):
+        remove(name)
+    stream_on()
+    st, out = call("POST", "/api/launch", {"dir": repo, "kind": "claude", "model": "haiku", "name": name, "prompt": "Reply with just: ready."})
+    if st != 200:
+        fail("restarts: launch: HTTP %s %s" % (st, out))
+    pane = out["agent"]["pane_id"]
+    wait("restarts: never settled", lambda: settled(name), 180)
+    if not streamed(name):
+        fail("restarts: not a streamed agent")
+    session = wait("restarts: no session id", lambda: ((agent(name, True) or {}).get("agent_session") or {}).get("value"), 60)
+    step("restarts: %s is streamed (pane %s), seed %d" % (name, pane, seed))
+
+    done, kills = threading.Event(), []
+
+    def killer():
+        while not done.is_set():
+            time.sleep(rnd.uniform(0.3, 5))
+            r = subprocess.run(["bash", os.path.join(here, "realherdr.sh"), "restart-hub"], capture_output=True, text=True)
+            if r.returncode:
+                print("restart-hub:", r.stderr, flush=True)
+                os._exit(1)
+            kills.append(time.time())
+    t = threading.Thread(target=killer, daemon=True)
+    t.start()
+
+    def send(i, text):
+        """One message under one id, asked again until the hub answers (as comebye prompt and the app do)."""
+        mid, asked = str(uuid.uuid4()), 0
+        end = time.time() + 120
+        while time.time() < end:
+            asked += 1
+            try:
+                st, out = call("POST", "/api/agents/" + pane + "/prompt", {"text": text, "id": mid}, 30)
+            except (OSError, urllib.error.URLError, ValueError) as e:
+                time.sleep(0.2)
+                continue
+            if st == 200:
+                return asked, out["message"]["state"]
+            if st == 409 and "dialog_open" in str(out):  # refused, not kept: a permission waits
+                allow(name)
+                time.sleep(0.5)
+                continue
+            fail("restarts: message %d: HTTP %s %s" % (i, st, out))
+        fail("restarts: message %d was never accepted" % i)
+
+    states, again = collections.Counter(), 0
+    for i in range(1, total + 1):
+        text = "Numbered message %d of %d. " % (i, total)
+        text += "Run exactly this with the Bash tool: sleep 6; echo step-%d . Then reply with just %d." % (i, i) if i % 7 == 0 else "Reply with just %d." % i
+        asked, state = send(i, text)
+        states[state] += 1
+        again += asked > 1
+        time.sleep(rnd.choice((0, 0, 0.5, 2, 4)))
+        if status_safe(name) == "blocked":
+            allow(name)
+    end = time.time() + 600
+    while time.time() < end and len(given(session)) < total:
+        if status_safe(name) == "blocked":
+            allow(name)
+        time.sleep(1)
+    done.set()
+    t.join()
+    wait("restarts: never settled after the messages", lambda: (status(name) != "blocked" or allow(name)) and settled(name), 300)
+    time.sleep(5)  # anything sent twice would come now
+    n = given(session)
+    wrong = {i: n[i] for i in range(1, total + 1) if n[i] != 1}
+    if wrong:
+        fail("restarts: not once: %s" % wrong)
+    step("restarts: %d messages, the hub killed and started %d times; %d had to be asked again, answers %s: each number is in the transcript once"
+         % (total, len(kills), again, dict(states)))
+
+    # claude ended (its holder too) with a message waiting in its queue, which dies with it.
+    prompt(name, "Numbered message 51 of 52. Run exactly this with the Bash tool: sleep 30 . Then reply with just 51.")
+    wait("claude ended: never started working", lambda: status(name) in ("working", "blocked"), 60)
+    for _ in range(20):
+        if status(name) == "blocked":
+            allow(name)
+        time.sleep(0.5)
+    st, out = call("POST", "/api/agents/" + pane + "/prompt", {"text": "Numbered message 52 of 52. Reply with just 52."})
+    if st != 200 or out["message"]["state"] != "sending":
+        fail("claude ended: the message did not wait: HTTP %s %s" % (st, out))
+    held = subprocess.run(["pgrep", "-f", "%s/comebye holder run .* %s$" % (root, pane)], capture_output=True, text=True).stdout.split()
+    if len(held) != 1:
+        fail("claude ended: holders of %s: %s" % (pane, held))
+    os.kill(int(held[0]), signal.SIGKILL)
+    wait("claude ended: the message never arrived", lambda: given(session)[52] and settled(name), 180)
+    time.sleep(5)
+    n = given(session)
+    if n[51] != 1 or n[52] != 1 or any(n[i] != 1 for i in range(1, total + 1)):
+        fail("claude ended: not once: %s" % {i: c for i, c in n.items() if c != 1})
+    step("claude ended: its holder was killed with message 52 in claude's queue; the claude that came back got it once")
+    kept = json.load(open(os.path.join(root, "home", ".local", "state", "comebye", "messages.json")))
+    recs = kept["notices"]
+    if any(r["state"] != "sent" or r.get("text") for r in recs):
+        fail("messages.json: not all sent: %s" % [r for r in recs if r["state"] != "sent" or r.get("text")])
+    step("messages.json: %d messages, all sent, no text kept" % len(recs))
+    remove(name)
     print("PASS")
     sys.exit(0)
 

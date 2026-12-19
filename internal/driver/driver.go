@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/jhjaggars/comebye/internal/agent"
 	"github.com/jhjaggars/comebye/internal/dialog"
@@ -99,6 +100,21 @@ type Asker interface {
 	Reply(ctx context.Context, a agent.AgentInfo, r dialog.Reply) error
 }
 
+// Acknowledger is a driver whose agents acknowledge each message by the id
+// it was sent with (a streamed claude echoes it). Its messages are not
+// looked for in a transcript, and need no free input box.
+type Acknowledger interface {
+	// Send gives the agent message id (a UUID its sender keeps) with text,
+	// unless it has it already, and waits up to wait for the
+	// acknowledgement. taken reports it. An error means the message did not
+	// arrive and is not on its way; neither, that the agent has it and has
+	// not come to it yet, or has to be asked again: Send with the same id
+	// never makes a second message.
+	Send(ctx context.Context, target, id, text string, wait time.Duration) (taken bool, err error)
+	// Settle is the agent, with opts.Wait once it has settled.
+	Settle(ctx context.Context, target string, opts PromptOptions) (agent.AgentInfo, error)
+}
+
 // StartRequest is what Start needs. Pane is where the agent starts: a
 // herdr pane id, or for OpenClaw the gateway's name ("" for the first).
 type StartRequest struct {
@@ -111,6 +127,9 @@ type StartRequest struct {
 	// start (OpenClaw, a streamed claude); herdr's caller sends it after the
 	// start.
 	Prompt string
+	// ID is the new agent's id, for a driver whose caller may choose it
+	// before the start (a streamed claude); "" for a fresh one.
+	ID string
 	// Dir is the agent's working directory, for a driver whose agents have
 	// no pane to start in (a streamed claude).
 	Dir string

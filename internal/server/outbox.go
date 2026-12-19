@@ -5,12 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/driver/claude"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/outbox"
 )
@@ -77,9 +79,26 @@ func (p noticePane) Type(ctx context.Context, tag string) error {
 // deliverNotice sends text to a once, as the notice key, through the
 // outbox. send types it (nil: promptAgent). resend sends again a notice
 // whose earlier send was cut short where its arrival cannot be checked.
+// The outcome Flying also says that a streamed agent has the notice and has
+// not taken it yet: the caller looks again later, as for any send.
 func (s *Server) deliverNotice(ctx context.Context, key string, a herdr.AgentInfo, text string, send func(context.Context, herdr.AgentInfo, string) error, resend bool) (outbox.Outcome, outbox.Record, error) {
 	if send == nil {
 		send = s.promptAgent
+	}
+	if s.acknowledges(a) {
+		// A streamed agent echoes the message's id: no tag in the text, and
+		// no look at its transcript.
+		return s.outbox.Deliver(ctx, outbox.Send{
+			Key: key, To: a.ID, Tag: claude.NewMessageID(),
+			Acker: ackFunc(func(ctx context.Context, id string) (bool, error) {
+				err := send(withMessageID(ctx, id), a, text)
+				if errors.Is(err, errUnacked) {
+					return false, nil
+				}
+				return err == nil, err
+			}),
+			NotTyped: isDialogErr,
+		})
 	}
 	wait := s.noticeArriveWait
 	if wait <= 0 {

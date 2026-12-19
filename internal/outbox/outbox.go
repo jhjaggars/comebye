@@ -18,6 +18,13 @@
 // is sent now. Either way the recipient gets it once. Only when the
 // transcript cannot be read (no session file, a peer that does not answer)
 // is the answer unknown, and the caller says what to do with it (Resend).
+//
+// A recipient that acknowledges what it is sent (an Acker: a streamed
+// agent) needs neither the transcript nor the mark. The record keeps the
+// message's id, written before the first send, and the recipient is handed
+// that id until it acknowledges it: it takes an id once, however often it
+// is handed over. "sending" then means it has the message, or lost it with
+// the process that had it, and the next Deliver finds out which.
 package outbox
 
 import (
@@ -51,6 +58,7 @@ const (
 // Proofs of arrival.
 const (
 	ProofAck        = "ack"        // the pane took the prompt without an error
+	ProofEcho       = "echo"       // the recipient acknowledged the message's id
 	ProofTranscript = "transcript" // its tag was found in the recipient's transcript
 	ProofQueue      = "queue"      // the prompt queue typed it
 	ProofLog        = "log"        // a routine line for the event log: nothing is typed
@@ -75,6 +83,11 @@ type Record struct {
 	// when it could not be read.
 	Tag  string `json:"tag,omitempty"`
 	Mark int64  `json:"mark"`
+	// Ack: Tag is the message id an Acker is handed. Text is the message,
+	// kept until it is sent, where the record is all there is of it
+	// (Send.Text).
+	Ack  bool   `json:"ack,omitempty"`
+	Text string `json:"text,omitempty"`
 	// Proof says how a sent notice is known to have arrived; Ref is the
 	// prompt queue's id of a queued one.
 	Proof string    `json:"proof,omitempty"`
@@ -135,7 +148,9 @@ func (b *Box) pruneLocked() {
 	if len(b.recs) > Max {
 		all := b.sortedLocked()
 		for _, r := range all[:len(all)-Max] {
-			delete(b.recs, r.Key)
+			if r.Text == "" { // else a message still to be sent
+				delete(b.recs, r.Key)
+			}
 		}
 	}
 }
@@ -274,6 +289,15 @@ type Pane interface {
 	Type(ctx context.Context, tag string) error
 }
 
+// Acker is a recipient that acknowledges each message by its id.
+type Acker interface {
+	// Send hands it message id, unless it has it, and reports whether it
+	// acknowledged it. It may be called again with the same id at any time
+	// and never makes a second message. An error means the message did not
+	// arrive and is not on its way.
+	Send(ctx context.Context, id string) (acked bool, err error)
+}
+
 // Send is one send of a notice.
 type Send struct {
 	Key string
@@ -282,6 +306,12 @@ type Send struct {
 	// a later send of the same notice reuses the first one's.
 	Tag  string
 	Pane Pane
+	// Acker is the recipient instead of Pane, when it acknowledges; Tag is
+	// then the message id.
+	Acker Acker
+	// Text, with an Acker, is kept in the record until the message is sent,
+	// for a message nobody but the outbox would send again after a restart.
+	Text string
 	// Wait is how long, after a send that errored, the transcript is
 	// watched for the tag (the harness may write it a moment later).
 	Wait time.Duration
@@ -305,7 +335,9 @@ const (
 	// Failed: the send failed and the notice did not arrive; a later call
 	// sends it again (and first looks for this send's late arrival).
 	Failed
-	// Flying: another send of this process is working on it.
+	// Flying: it is on its way: another send of this process is working on
+	// it, or an Acker has it and has not acknowledged it yet. A later call
+	// says how it went.
 	Flying
 	// QueuedNow: it waits on the prompt queue.
 	QueuedNow
@@ -366,6 +398,9 @@ func (b *Box) Deliver(ctx context.Context, sd Send) (Outcome, Record, error) {
 		b.mu.Unlock()
 	}()
 
+	if sd.Acker != nil {
+		return b.deliverAcked(ctx, sd, r)
+	}
 	if !ok {
 		r = Record{Key: sd.Key, To: sd.To, State: Pending, Mark: -1}
 	}
@@ -386,7 +421,7 @@ func (b *Box) Deliver(ctx context.Context, sd Send) (Outcome, Record, error) {
 			r.Mark = n
 		}
 	}
-	r.To, r.State = sd.To, Sending
+	r.To, r.State, r.Ack = sd.To, Sending, false
 	r.Tries++
 	b.put(r)
 	hook(sd.Key, "sending")
@@ -425,9 +460,57 @@ func (b *Box) Deliver(ctx context.Context, sd Send) (Outcome, Record, error) {
 	return Failed, r, err
 }
 
+// deliverAcked is Deliver to an Acker; r is the notice's record, if it has
+// one. The caller holds the key's flight.
+func (b *Box) deliverAcked(ctx context.Context, sd Send, r Record) (Outcome, Record, error) {
+	if !r.Ack || r.To != sd.To {
+		r = Record{Key: sd.Key, To: sd.To, Tag: sd.Tag, Ack: true, Mark: -1, Text: sd.Text, Tries: r.Tries}
+	}
+	// Asking again after one that is on its way is not another try.
+	if r.State != Sending {
+		r.State = Sending
+		r.Tries++
+		b.put(r)
+	}
+	hook(sd.Key, "sending")
+	acked, err := sd.Acker.Send(ctx, r.Tag)
+	hook(sd.Key, "typed")
+	switch {
+	case err != nil && r.Text != "":
+		// The caller keeps the message or drops it; nothing to write down.
+		return Failed, r, err
+	case err != nil:
+		r.State = Pending
+		if sd.NotTyped != nil && sd.NotTyped(err) {
+			r.Tries--
+		}
+		b.put(r)
+		return Failed, r, err
+	case !acked:
+		return Flying, r, nil
+	}
+	r.State, r.Proof, r.Text = Sent, ProofEcho, ""
+	b.put(r)
+	hook(sd.Key, "sent")
+	return Delivered, r, nil
+}
+
 // deliverBare sends with no record: the nil Box.
 func (b *Box) deliverBare(ctx context.Context, sd Send) (Outcome, Record, error) {
 	r := Record{Key: sd.Key, To: sd.To, Tag: sd.Tag, Mark: -1, State: Sent, Proof: ProofAck}
+	if sd.Acker != nil {
+		r.Ack, r.Proof = true, ProofEcho
+		acked, err := sd.Acker.Send(ctx, sd.Tag)
+		switch {
+		case err != nil:
+			r.State = Pending
+			return Failed, r, err
+		case !acked:
+			r.State = Sending
+			return Flying, r, nil
+		}
+		return Delivered, r, nil
+	}
 	if err := sd.Pane.Type(ctx, sd.Tag); err != nil {
 		r.State = Pending
 		return Failed, r, err

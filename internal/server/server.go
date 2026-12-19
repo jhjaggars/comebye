@@ -29,6 +29,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/todo"
 
 	"github.com/jhjaggars/comebye/internal/driver"
+	"github.com/jhjaggars/comebye/internal/driver/claude"
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/gpgunlock"
 	"github.com/jhjaggars/comebye/internal/herdr"
@@ -414,6 +415,14 @@ type Server struct {
 	sweeps     *sweepLoop // the scheduled sweep's state (sweeploop.go)
 	auto       *autoTodo
 	relay      *blockedRelay
+
+	// messages are the messages this host's streamed agents were sent, kept
+	// until each is echoed; msgStarting the first ones of agents being
+	// started; ackWait how long a background sender waits (ack.go).
+	messages    *outbox.Box
+	msgStarting sync.Map
+	ackWait     time.Duration
+
 	// ph is the provisioning side: the provisioner's jobs and hosts, the
 	// hub's view of them (provhub.Service).
 	ph             *provhub.Service
@@ -554,7 +563,9 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 		s.health = &healthProbe{dir: cfg.StateDir, now: time.Now}
 	}
 	s.coord = coord{checks: map[string]cachedChecks{}, checking: map[string]bool{}, reporting: map[string]time.Time{}, starting: map[string]bool{}, started: map[string]time.Time{}, quiet: map[string]time.Time{}, calling: map[string]time.Time{}, landSched: map[string]landSched{}, bg: map[string]bgCache{}}
+	s.ackWait = ackWait
 	if cfg.StateDir != "" {
+		s.messages = outbox.Open(messagesPath(cfg.StateDir))
 		s.kinds = openKinds(kindsPath(cfg.StateDir))
 		s.unrec = newUnrecCapture(cfg.StateDir, s.fleet.LocalName())
 		s.settings = openSettings(settingsPath(cfg.StateDir))
@@ -1282,6 +1293,10 @@ type promptBody struct {
 	// Force is the app's "Send anyway": skip the typing hold and the
 	// unrecognised-blocked refusal (a recognised dialog still refuses).
 	Force bool `json:"force,omitempty"`
+	// ID is the message's id (a UUID in lower case), for a sender that may
+	// send it again when it lost the answer: a streamed agent takes an id
+	// once. Other agents ignore it.
+	ID string `json:"id,omitempty"`
 }
 
 // handlePrompt sends a prompt to an agent. By default it returns as soon as
@@ -1320,6 +1335,27 @@ func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// forwarded from another host arrives at this handler), and for any
 	// target herdr knows, cached or not.
 	a := s.resolveAgent(target)
+	if a == nil && s.cfg.Stream.Driver != nil {
+		// Not in the list yet: comebye has only just started.
+		if got, err := s.cfg.Stream.Driver.Get(ctx, target); err == nil {
+			a = &got
+		}
+	}
+	if a != nil {
+		if k := s.ackerOf(*a); k != nil {
+			if body.ID != "" && !claude.ValidMessageID(body.ID) {
+				writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_message_id", "message": "id must be a UUID in lower case"})
+				return
+			}
+			from := ""
+			if callerOf(r).agent() {
+				from = oneLine(s.by(r, ""), 100)
+			}
+			s.holdIdle("prompt", inFlightHold, "a prompt for "+oneLine(target, 80))
+			s.promptStreamed(w, ctx, k, *a, body, opts, from)
+			return
+		}
+	}
 	if a == nil {
 		if got, err := s.drivers.Fallback().Get(ctx, target); err == nil {
 			a = &got

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,12 @@ import (
 //	[[say]] TEXT        says TEXT
 //	/compact            compacts, as recorded
 //	anything else       says "echo: " and the text
+//
+// A message with a uuid is acknowledged as the pinned version does: "queued"
+// when it is read, echoed (with --replay-user-messages) when its turn
+// starts, "completed" after it; a second copy of one is dropped, and one
+// already taken is echoed again. A fake started again (--resume) knows none
+// of the ids it took before: the real one does not know them all.
 //
 // It keeps a session file in Claude Code's place for it
 // (~/.claude/projects/<cwd>/<session>.jsonl), so comebye's chat view reads
@@ -63,6 +70,10 @@ type fake struct {
 	file  string
 	long  time.Duration
 	bg    time.Duration
+	// echo: --replay-user-messages was given. ids are the messages read,
+	// true once taken.
+	echo bool
+	ids  map[string]bool
 }
 
 // RunFake runs a fake claude; it answers the exit status.
@@ -70,7 +81,8 @@ func RunFake(o FakeOptions) int {
 	if o.Getenv == nil {
 		o.Getenv = os.Getenv
 	}
-	f := &fake{o: o, auth: o.Getenv("FAKE_CLAUDE_AUTH"), long: time.Minute, bg: 2 * time.Second}
+	f := &fake{o: o, auth: o.Getenv("FAKE_CLAUDE_AUTH"), long: time.Minute, bg: 2 * time.Second, ids: map[string]bool{}}
+	f.echo = slices.Contains(o.Args, "--replay-user-messages")
 	if d, err := time.ParseDuration(o.Getenv("FAKE_CLAUDE_LONG")); err == nil {
 		f.long = d
 	}
@@ -127,6 +139,9 @@ func RunFake(o FakeOptions) int {
 			if !ok {
 				return 0
 			}
+			if !f.read(l) {
+				continue
+			}
 			line = l
 		}
 		f.handle(line)
@@ -160,7 +175,7 @@ func (f *fake) load() error {
 		}
 	}
 	for _, k := range []string{"system/init", "assistant/text", "result/success", "rate_limit_event",
-		"control_request/Bash", "control_request/" + AskTool, "user/tool_result", "result/error_during_execution"} {
+		"user/replay", "command_lifecycle/queued", "control_request/Bash", "control_request/" + AskTool, "user/tool_result", "result/error_during_execution"} {
 		if f.tmpl[k] == nil {
 			return fmt.Errorf("the recording of claude %s has no %s", Version, k)
 		}
@@ -182,6 +197,9 @@ func tmplKey(m map[string]any) string {
 		r, _ := m["request"].(map[string]any)
 		tool, _ := r["tool_name"].(string)
 		return "control_request/" + tool
+	case "command_lifecycle":
+		st, _ := m["state"].(string)
+		return t + "/" + st
 	case "control_response", "rate_limit_event":
 		return t
 	case "assistant", "user":
@@ -189,6 +207,9 @@ func tmplKey(m map[string]any) string {
 		if s, ok := msg["content"].(string); ok {
 			if strings.HasPrefix(s, "<local-command") {
 				return t + "/local"
+			}
+			if m["isReplay"] == true {
+				return t + "/replay"
 			}
 			return t + "/string"
 		}
@@ -268,10 +289,42 @@ func (f *fake) init() {
 	})
 }
 
-// handle is one line from comebye.
+// read is a line as it is read, before its turn: false for a user message
+// this process has already (a second copy of it).
+func (f *fake) read(line string) bool {
+	m, err := Parse(line)
+	if err != nil || m.Type != "user" || m.UUID == "" {
+		return true
+	}
+	if taken, ok := f.ids[m.UUID]; ok {
+		if taken {
+			f.replay(m.UUID, m.Message)
+		}
+		return false
+	}
+	f.ids[m.UUID] = false
+	f.lifecycle(m.UUID, "queued")
+	return true
+}
+
+func (f *fake) lifecycle(id, state string) {
+	if id != "" {
+		f.emit("command_lifecycle/queued", func(m map[string]any) { m["command_uuid"], m["state"] = id, state })
+	}
+}
+
+// replay echoes message id.
+func (f *fake) replay(id string, msg *APIMessage) {
+	if id != "" && f.echo {
+		f.emit("user/replay", func(m map[string]any) { m["uuid"], m["message"] = id, msg })
+	}
+}
+
+// handle is one line from comebye, when its turn comes.
 func (f *fake) handle(line string) {
 	var m struct {
 		Type      string          `json:"type"`
+		UUID      string          `json:"uuid"`
 		RequestID string          `json:"request_id"`
 		Request   json.RawMessage `json:"request"`
 		Message   *APIMessage     `json:"message"`
@@ -291,8 +344,15 @@ func (f *fake) handle(line string) {
 		for _, b := range m.Message.Blocks() {
 			text += b.Text
 		}
-		f.record("user", text)
+		f.lifecycle(m.UUID, "started")
+		f.recordAs(m.UUID, "user", text)
+		f.init()
+		if m.UUID != "" {
+			f.ids[m.UUID] = true
+		}
+		f.replay(m.UUID, m.Message)
 		f.turn(text)
+		f.lifecycle(m.UUID, "completed")
 	}
 }
 
@@ -334,7 +394,7 @@ func (f *fake) await(id string, d time.Duration) (answer map[string]any, interru
 				return nil, true
 			case m.Type == "control_response" && id != "" && m.Response.RequestID == id:
 				return m.Response.Response, false
-			case m.Type == "user":
+			case m.Type == "user" && f.read(line):
 				f.queue = append(f.queue, line)
 			}
 		case <-timeout:
@@ -349,7 +409,6 @@ func (f *fake) interrupted() {
 }
 
 func (f *fake) turn(text string) {
-	f.init()
 	switch {
 	case strings.TrimSpace(text) == "/compact":
 		f.emit("system/status", func(m map[string]any) { m["status"] = "compacting" })
@@ -447,7 +506,13 @@ func (f *fake) sessionFile() string {
 }
 
 // record appends a message to the session file, as Claude Code writes it.
-func (f *fake) record(role string, content any) {
+func (f *fake) record(role string, content any) { f.recordAs("", role, content) }
+
+// recordAs is record with the message's uuid ("": a fresh one).
+func (f *fake) recordAs(id, role string, content any) {
+	if id == "" {
+		id = NewSessionID()
+	}
 	if f.file == "" {
 		return
 	}
@@ -458,7 +523,7 @@ func (f *fake) record(role string, content any) {
 	}
 	defer fh.Close()
 	b, _ := json.Marshal(map[string]any{
-		"type": role, "sessionId": f.sid, "cwd": f.cwd, "uuid": NewSessionID(),
+		"type": role, "sessionId": f.sid, "cwd": f.cwd, "uuid": id,
 		"timestamp": time.Now().UTC().Format(time.RFC3339Nano), "version": Version,
 		"message": map[string]any{"role": role, "content": content},
 	})

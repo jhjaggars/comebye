@@ -104,6 +104,10 @@ type client struct {
 	// workSideOnly: a read was answered for a caller the hub cannot match to
 	// an agent, so it saw only the work side (workSideNote).
 	workSideOnly bool
+	// once: the requests carry an id the server acts on once, so one whose
+	// answer was lost is sent again like a read (a prompt to a streamed
+	// agent).
+	once bool
 	// sleep is the wait between tries through a restart (tests replace it).
 	sleep func(time.Duration)
 	// approval, when set, rides on the request as the header Approval:
@@ -340,7 +344,8 @@ const (
 //   - a refused connection, for every call: the request never reached the
 //     server, so sending it again cannot do anything twice;
 //   - a connection reset or closed before an answer, only for GET and HEAD:
-//     the server may have read the request, and only a read may be repeated.
+//     the server may have read the request, and only a read may be repeated,
+//     or a request with an id the server acts on once (c.once).
 //
 // Any answer from the server, an error status included, is final; so is a
 // timeout, since a slow server is not a restarting one.
@@ -352,7 +357,8 @@ func (c *client) do(method, u string, payload []byte) (*http.Response, error) {
 			return nil, err
 		}
 		resp, err := c.http.Do(req)
-		if err == nil || !retryable(method, err) || waited+gap > retryFor {
+		again := retryable(method, err) || c.once && retryable(http.MethodGet, err)
+		if err == nil || !again || waited+gap > retryFor {
 			return resp, err
 		}
 		c.sleep(gap)
@@ -442,7 +448,13 @@ type apiAgent struct {
 	LastActive *time.Time    `json:"last_active"`
 	Instance   string        `json:"instance"`
 	QuietSince *time.Time    `json:"quiet_since"`
+	// StateLabels carries runtime=stream for an agent comebye runs itself.
+	StateLabels map[string]string `json:"state_labels"`
 }
+
+// streamed: comebye runs the agent itself (docs/agents.md, "Claude over the
+// stream"), and it takes a message id once.
+func (a *apiAgent) streamed() bool { return a != nil && a.StateLabels["runtime"] == "stream" }
 
 type apiHost struct {
 	Name   string `json:"name"`

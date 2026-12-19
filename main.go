@@ -729,7 +729,9 @@ func serverMain(args []string, bare bool) {
 		}
 		d.OnLimits = func(_ string, info claude.RateLimitInfo, at time.Time) { srv.StreamLimits(info, at) }
 		d.ExpectSubscription = srv.ExpectSubscription
+		d.Scan(context.Background()) // its agents are known before the first request
 		go d.Run(context.Background())
+		go srv.RunMessages(context.Background())             // messages streamed agents have not taken yet
 		go srv.RunStreamHolds(context.Background(), changed) // a host running a streamed agent never stops under it
 	}
 	go srv.RunWatch(context.Background())   // report, quiet, auto to-do, blocked relay, loop nudge, park suggest, reset

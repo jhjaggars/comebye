@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/buildout"
+	"github.com/jhjaggars/comebye/internal/driver/claude"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/park"
 	"github.com/jhjaggars/comebye/internal/report"
@@ -1991,6 +1992,11 @@ func sendPrompt(e *Env, c *client, t target, text string, queue, asJSON bool, ap
 	if approved != "" {
 		body["approved"] = approved
 	}
+	if t.Live.streamed() {
+		body["id"] = claude.NewMessageID()
+		c.once = true
+		defer func() { c.once = false }()
+	}
 	data, err := c.raw("POST", hostPath(t, "prompt"), nil, body)
 	var ae *apiError
 	if errors.As(err, &ae) && ae.code == "input_busy" {
@@ -2010,6 +2016,13 @@ func sendPrompt(e *Env, c *client, t target, text string, queue, asJSON bool, ap
 	}
 	if asJSON {
 		return rawJSON(e, data)
+	}
+	var ans struct {
+		Message struct{ State string }
+	}
+	if json.Unmarshal(data, &ans) == nil && ans.Message.State == "sending" {
+		fmt.Fprintf(e.Stdout, "Handed to %s: it is working, and takes the message at its next step.\n", t.label())
+		return nil
 	}
 	fmt.Fprintf(e.Stdout, "Sent to %s.\n", t.label())
 	return nil

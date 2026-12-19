@@ -59,7 +59,12 @@ type Session struct {
 	Seq uint64
 
 	answeredIDs []string // the newest requests answered (requests.go)
-	gapped      bool     // events before this were lost: what they said of its start is not known
+	// msgs are the messages sent with an id, by id; run counts the starts of
+	// claude, and gapped says part of the journal could not be read.
+	msgs   map[string]sentMsg
+	taken  int // how many of them claude took
+	run    int
+	gapped bool
 
 	part map[string]string // a line's pieces so far, by kind (out, in)
 	// onUnknown is told of the first line of each unknown type.
@@ -72,6 +77,37 @@ type Pending struct {
 	Tool    ToolRequest
 	Since   time.Time
 	SeqSeen uint64
+}
+
+// sentMsg is where one message is.
+type sentMsg struct {
+	run    int       // the start of claude it was last written to
+	at     time.Time // when it was last written
+	queued bool      // that claude said it has read it
+	taken  bool      // claude took it into the conversation
+}
+
+// setMsg changes message id's record; a message not seen yet gets one.
+func (s *Session) setMsg(id string, f func(*sentMsg)) {
+	if id == "" {
+		return
+	}
+	m := s.msgs[id]
+	f(&m)
+	if s.msgs == nil {
+		s.msgs = map[string]sentMsg{}
+	}
+	s.msgs[id] = m
+}
+
+// take notes that claude took message id.
+func (s *Session) take(id string) {
+	s.setMsg(id, func(m *sentMsg) {
+		if !m.taken {
+			m.taken = true
+			s.taken++
+		}
+	})
 }
 
 // maxLines is how many lines of conversation Read can show.
@@ -125,6 +161,7 @@ func (s *Session) Apply(e holder.Event) {
 	switch e.Kind {
 	case holder.KindStart:
 		s.Running, s.Ended, s.turn, s.Compacting = true, "", false, false
+		s.run++
 		s.Pending, s.Background = nil, nil
 		s.part = nil
 	case holder.KindExit, holder.KindDown:
@@ -166,8 +203,19 @@ func (s *Session) applyIn(text string, e holder.Event) {
 	}
 	switch m.Type {
 	case "user":
+		prev, again := s.msgs[m.UUID]
+		s.setMsg(m.UUID, func(p *sentMsg) {
+			p.queued = p.queued && p.run == s.run
+			p.run, p.at = s.run, e.Time
+		})
+		if again && prev.taken && prev.run == s.run {
+			return // a second copy: claude drops it, and no turn starts
+		}
 		s.turn = true
 		s.LastActive = e.Time
+		if again {
+			return // sent again to a claude that lost it: shown already
+		}
 		for _, b := range m.Message.Blocks() {
 			if b.Type == "text" {
 				s.addLine("> " + strings.ReplaceAll(b.Text, "\n", "\n> "))
@@ -244,7 +292,22 @@ func (s *Session) applyOut(text string, e holder.Event) {
 				s.addLine("[" + b.Name + "] " + oneLine(toolSummary(b.Name, b.Input), 200))
 			}
 		}
+	case "command_lifecycle":
+		switch m.State {
+		case "queued":
+			s.setMsg(m.CommandUUID, func(p *sentMsg) { p.queued = true })
+		case "completed", "cancelled":
+			// Its turn is over. A claude started without
+			// --replay-user-messages (an older comebye's) says only this.
+			s.take(m.CommandUUID)
+		}
 	case "user", "system/thinking_tokens", "system/compact_boundary":
+		if m.IsReplay && m.UUID != "" {
+			if s.msgs[m.UUID].taken {
+				return // a second copy, dropped: it starts nothing
+			}
+			s.take(m.UUID)
+		}
 		s.turn = true
 		s.LastActive = e.Time
 	case "result":

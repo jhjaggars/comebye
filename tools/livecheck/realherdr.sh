@@ -7,6 +7,8 @@
 #   tools/livecheck/realherdr.sh check --stream [long-start|long-end]
 #                                                        the same and more with the claude_stream setting on: a real
 #                                                        claude over stream-json in a holder (tools/livecheck/stream.py)
+#   tools/livecheck/realherdr.sh check --stream restarts  50 numbered messages while the throwaway hub is killed and
+#                                                        started again at random (restart-hub): each arrives once
 #   tools/livecheck/realherdr.sh env | url | logs | stop
 #
 # Everything lives under one throwaway root (mktemp), recorded in tools/livecheck/.run (git-ignored):
@@ -48,6 +50,16 @@ do_stop() {
   fi
   if [ -n "${KEEP:-}" ]; then echo "kept $r"; else rm -rf "$r"; fi
   rm -f "$rec"
+}
+
+# start_hub ROOT SOCK PORT: the throwaway hub, in the environment throwaway_env made (HOME=<root>/home).
+start_hub() {
+  local r="$1" sock="$2" port="$3" url="http://127.0.0.1:$3"
+  setsid nohup env TMPDIR="$r/tmp" COMEBYE_CLAUDE_DIR="$r/claude" "$r/comebye" serve -throwaway "$r" -sock "$sock" -addr "127.0.0.1:$port" \
+    -insecure-no-auth -test-mode -push=false -host-name livecheck -launch-root "$r/code" >>"$r/hub.log" 2>&1 </dev/null &
+  echo "$!" >"$r/hub.pid"; echo "$!" >>"$r/pids"
+  for _ in $(seq 150); do curl -sf "$url/api/agents" >/dev/null && break; sleep 0.2; done
+  curl -sf "$url/api/agents" >/dev/null || { echo "realherdr: the hub did not start:" >&2; tail -20 "$r/hub.log" >&2; exit 1; }
 }
 
 cmd="${1:-}"; shift || true
@@ -114,11 +126,7 @@ PY
   echo "$!" >>"$r/pids"
   for _ in $(seq 100); do [ -S "$sock" ] && break; sleep 0.1; done
   [ -S "$sock" ] || { echo "realherdr: herdr did not start (logs in $r)" >&2; exit 1; }
-  setsid nohup env TMPDIR="$r/tmp" COMEBYE_CLAUDE_DIR="$r/claude" "$r/comebye" serve -throwaway "$r" -sock "$sock" -addr "127.0.0.1:$port" \
-    -insecure-no-auth -test-mode -push=false -host-name livecheck -launch-root "$r/code" >"$r/hub.log" 2>&1 </dev/null &
-  echo "$!" >>"$r/pids"
-  for _ in $(seq 150); do curl -sf "$url/api/agents" >/dev/null && break; sleep 0.2; done
-  curl -sf "$url/api/agents" >/dev/null || { echo "realherdr: the hub did not start:" >&2; tail -20 "$r/hub.log" >&2; exit 1; }
+  start_hub "$r" "$sock" "$port"
   trap - EXIT
   echo "throwaway hub: $url   herdr session: $session (socket $sock)"
   echo "  root: $r   logs: $r/*.log   check: $0 check   stop: $0 stop"
@@ -127,9 +135,15 @@ check)
   need_root
   if [ "${1:-}" = --stream ]; then shift; python3 -I "$here/stream.py" "$(cat "$r/url")" "$r/code/proj" "$r" "$@"
   else python3 -I "$here/check.py" "$(cat "$r/url")" "$r/code/proj" "$@"; fi ;;
+restart-hub) # kill -9 the throwaway hub and start it again; its agents, herdr session and state stay (check --stream restarts)
+  need_root
+  kill -9 "$(cat "$r/hub.pid")" 2>/dev/null || true
+  url="$(cat "$r/url")"
+  throwaway_env "$r"; PATH="$r/bin:$PATH"
+  start_hub "$r" "$HOME/.config/herdr/sessions/$session/herdr.sock" "${url##*:}" ;;
 env) need_root; echo "export HOME=$r/home TMPDIR=$r/tmp COMEBYE_URL=$(cat "$r/url") COMEBYE_STATE_DIR=$r/state" ;;
 url) need_root; cat "$r/url" ;;
 logs) need_root; tail -n 40 "$r"/*.log ;;
 stop) do_stop; echo stopped ;;
-*) echo "usage: realherdr.sh start | check [--answer] | check --stream [long-start|long-end] | env | url | logs | stop" >&2; exit 2 ;;
+*) echo "usage: realherdr.sh start | check [--answer] | check --stream [restarts|long-start|long-end] | restart-hub | env | url | logs | stop" >&2; exit 2 ;;
 esac

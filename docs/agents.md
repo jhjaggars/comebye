@@ -1500,6 +1500,28 @@ launch again with `"trust": true`, which records the repository as trusted.
 So each repository is asked about once per host. A worker's worktree is recorded
 as above, with no question.
 
+**A message is sent once.** A message to a streamed agent counts as sent
+when claude takes it, not when its text turns up in a transcript. comebye
+writes each with an id of its own (a UUID) and runs claude with
+`--replay-user-messages`, so claude echoes the id when it takes the message:
+at once when it is idle, at its next step while it works (until then the
+message waits in claude's own queue). The agent's host keeps every message
+it accepted in `messages.json` in its state directory, with its text, until
+the echo, and hands over what is still there once a second and after a
+restart. Before it writes a message it looks whether the agent has it: in
+the holder's record of the stream (written, waiting, echoed), and, when
+claude itself ended since, in claude's session file. So a message arrives
+once whether comebye, the holder or claude restarts before the write, after
+it or after the echo. One that claude's queue lost with the process is sent
+to the claude that comes back; one whose agent is gone for a minute is
+dropped. This goes for every sender: the app, `comebye prompt`, notices,
+the prompt queue, a worker's brief. A sender that may ask twice passes the
+id itself (`id` in `POST /api/agents/{target}/prompt`): the CLI and the app
+do, and send a message again under its id when the answer was lost. There
+is no input box, so nothing waits for the user to stop typing, and a notice
+carries no `[notice …]` tag. A permission or question still refuses a
+message (`409 dialog_open`). Agents in herdr are sent to as before.
+
 **Refused.** comebye refuses to start a streamed agent, with a message
 saying why, when the pin has no recording (`claude_pin_untested`), the
 pinned claude is not installed (`claude_not_installed`), the holders'
@@ -1530,7 +1552,10 @@ task that wakes it, a command the hub's send guard refuses, an interrupt,
 a launch into a repository new to the host, a two-part question answered by its
 id, the idle holds (`idle-check.sh`, dry), the refusals and the removal.
 `check --stream long-start` and, an hour later, `long-end` keep one
-session for over an hour and compact it.
+session for over an hour and compact it. `check --stream restarts` sends
+one agent 50 numbered messages while the throwaway hub is killed and
+started again at random, ends claude with a message in its queue, and
+counts each number in claude's own transcript.
 
 ## Do not use tmux
 

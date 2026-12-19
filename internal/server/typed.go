@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -50,6 +51,9 @@ type typedRec struct {
 	To     string    `json:"to"`             // the agent the text went to
 	Hash   string    `json:"hash"`
 	At     time.Time `json:"at"`
+	// ID is the message's id, to a streamed agent: it is recorded once,
+	// however often it is handed over.
+	ID string `json:"id,omitempty"`
 }
 
 type typedStore struct {
@@ -130,13 +134,19 @@ func (s *typedStore) saveLocked() {
 
 // record notes that the hub typed text into agent to, as origin (name is the
 // sending agent's, for origin agent). A nil store records nothing.
-func (s *typedStore) record(origin, name, to, text string) {
+func (s *typedStore) record(origin, name, to, text string) { s.recordID("", origin, name, to, text) }
+
+// recordID is record for message id ("": one with no id).
+func (s *typedStore) recordID(id, origin, name, to, text string) {
 	if s == nil || to == "" || strings.TrimSpace(text) == "" {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.recs = append(s.recs, typedRec{Origin: origin, Name: name, To: to, Hash: typedHash(text), At: s.now().UTC()})
+	if id != "" && slices.ContainsFunc(s.recs, func(r typedRec) bool { return r.ID == id }) {
+		return
+	}
+	s.recs = append(s.recs, typedRec{Origin: origin, Name: name, To: to, Hash: typedHash(text), At: s.now().UTC(), ID: id})
 	s.pruneLocked()
 	s.saveLocked()
 }
@@ -196,6 +206,11 @@ func withOrigin(ctx context.Context, origin, name string) context.Context {
 // own text is origin hub (relay when it is a relayed answer) unless the
 // context says another.
 func (s *Server) recordTyped(ctx context.Context, a herdr.AgentInfo, text string) {
+	s.recordTypedAs(ctx, a, "", text)
+}
+
+// recordTypedAs is recordTyped for message msgID.
+func (s *Server) recordTypedAs(ctx context.Context, a herdr.AgentInfo, msgID, text string) {
 	if s.typed == nil {
 		return
 	}
@@ -211,5 +226,5 @@ func (s *Server) recordTyped(ctx context.Context, a herdr.AgentInfo, text string
 		// Straight from herdr (GetAgent): not qualified yet.
 		id = state.QualifiedID(s.fleet.LocalName(), a.PaneID)
 	}
-	s.typed.record(ov.origin, ov.name, id, text)
+	s.typed.recordID(msgID, ov.origin, ov.name, id, text)
 }

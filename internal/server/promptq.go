@@ -608,7 +608,14 @@ func (s *Server) sendQueued(it QueuedPrompt, target herdr.AgentInfo) {
 	default:
 		ctx = withOrigin(ctx, originApp, "")
 	}
-	err := send(ctx, target, queueText(it))
+	// A streamed agent takes a message id once: this prompt is one message,
+	// also when the hub stops between the send and the settle below.
+	err := send(withMessageID(ctx, messageIDFor("queue", it.ID)), target, queueText(it))
+	if errors.Is(err, errUnacked) {
+		s.pq.setHeld(it.ID, "")
+		s.pq.tried(it.ID) // it has it: settled once it took it
+		return
+	}
 	if isInputBusy(err) {
 		// Not a failure: the user is typing in that pane. Held, and tried
 		// again once it clears (typing.go).
@@ -684,7 +691,7 @@ func (s *Server) sendNotice(agents []herdr.AgentInfo, it QueuedPrompt, now time.
 		if send == nil {
 			send = s.promptAgent
 		}
-		err := send(ctx, *from, noticeText(it)+goneNote(gone))
+		err := send(withMessageID(ctx, messageIDFor("queue-notice", it.ID)), *from, noticeText(it)+goneNote(gone))
 		s.pq.mu.Lock()
 		delete(s.pq.sending, key)
 		s.pq.mu.Unlock()

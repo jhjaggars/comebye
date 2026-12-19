@@ -503,6 +503,9 @@ func (s *Server) isSelf(c caller, host, target string) bool {
 
 // promptAgent sends text to an agent on any host.
 func (s *Server) promptAgent(ctx context.Context, a herdr.AgentInfo, text string) error {
+	if handled, err := s.sendStreamed(ctx, a, text); handled {
+		return err
+	}
 	if a.Host == "" || a.Host == s.fleet.LocalName() {
 		if err := s.guardPrompt(ctx, a); err != nil {
 			return err

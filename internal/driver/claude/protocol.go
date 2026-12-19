@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -26,6 +27,15 @@ import (
 //	system/background_tasks_changed, task_*   background work, which wakes it
 //	system/status                compacting; system/compact_boundary
 //	system/thinking_tokens, commands_changed  progress and the command list
+//	command_lifecycle            where a message sent with a uuid is: queued (claude
+//	                             has read it), started, completed or cancelled
+//
+// A user message carries a uuid, the message's id. With
+// --replay-user-messages claude writes it back (a user line with isReplay and
+// that uuid) when it takes it into the conversation: at once when idle, at
+// the turn's next step when it works. That echo is the acknowledgement
+// (Driver.Send). One claude process takes a uuid once and drops a second
+// copy; a claude started again may take it a second time.
 //
 // Anything else is unknown: Session counts it and the driver logs it once,
 // and it changes nothing.
@@ -35,6 +45,13 @@ type Message struct {
 	Type      string `json:"type"`
 	Subtype   string `json:"subtype,omitempty"`
 	SessionID string `json:"session_id,omitempty"`
+	// UUID is the line's own id; a user message's is the id it was sent
+	// with, in both directions.
+	UUID string `json:"uuid,omitempty"`
+
+	// command_lifecycle: the message it is about, and where that is.
+	CommandUUID string `json:"command_uuid,omitempty"`
+	State       string `json:"state,omitempty"`
 
 	// assistant, user
 	Message         *APIMessage `json:"message,omitempty"`
@@ -162,6 +179,7 @@ var known = map[string]bool{
 	"system/task_started": true, "system/task_updated": true, "system/task_notification": true,
 	"assistant": true, "user": true, "result": true, "rate_limit_event": true,
 	"control_request": true, "control_cancel_request": true, "control_response": true,
+	"command_lifecycle": true,
 }
 
 // Key is m's type, and its subtype for a system message ("system/init").
@@ -217,6 +235,20 @@ func line(v any) string {
 func UserLine(text string) string {
 	return line(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}, "parent_tool_use_id": nil})
 }
+
+// MessageLine is UserLine with the message's id, which claude echoes when it
+// takes the message.
+func MessageLine(id, text string) string {
+	return line(map[string]any{"type": "user", "uuid": id, "message": map[string]any{"role": "user", "content": text}, "parent_tool_use_id": nil})
+}
+
+// NewMessageID is a fresh message id (a version 4 UUID).
+func NewMessageID() string { return NewSessionID() }
+
+var messageIDRE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// ValidMessageID reports whether id can be a message's: a UUID in lower case.
+func ValidMessageID(id string) bool { return messageIDRE.MatchString(id) }
 
 // ControlLine is a control request with id.
 func ControlLine(id, subtype string) string {

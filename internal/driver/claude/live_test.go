@@ -227,6 +227,55 @@ func TestPinnedClaude(t *testing.T) {
 		}
 	})
 
+	// A message counts as sent when claude echoes it, and its id makes it
+	// one message: sent to an idle claude, to one that works (it waits in
+	// claude's queue, and is taken at the next step), and sent again.
+	t.Run("Ack", func(t *testing.T) {
+		a, err := drv.Start(ctx, driver.StartRequest{Name: "live-ack", Kind: Kind, Dir: repo, Args: []string{"--allowedTools", "Bash(sleep:*)"},
+			Prompt: "Reply with just: ready."})
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := a.PaneID
+		ids["ack"] = id
+		waitStatus(t, drv, id, turn, agent.StatusIdle)
+		send := func(msg, text string, wait time.Duration) bool {
+			t.Helper()
+			taken, err := drv.Send(ctx, id, msg, text, wait)
+			if err != nil {
+				t.Fatalf("Send: %v", err)
+			}
+			return taken
+		}
+		idle, busy := NewMessageID(), NewMessageID()
+		if !send(idle, "Run the Bash command: sleep 12 . Then reply with just: slept.", turn) {
+			t.Fatal("a message to an idle claude was not echoed")
+		}
+		waitUntil(t, "the command to run", turn, func() bool { return strings.Contains(read(id), "[Bash]") })
+		if send(busy, "ack-busy-message: reply with just: seen.", 500*time.Millisecond) {
+			t.Log("the message was taken at once: the command had ended")
+		}
+		send(busy, "ack-busy-message: reply with just: seen.", 0)
+		if !send(busy, "ack-busy-message: reply with just: seen.", turn) {
+			t.Fatal("a message sent while claude worked was never echoed")
+		}
+		waitStatus(t, drv, id, turn, agent.StatusIdle)
+		for _, m := range []string{idle, busy} {
+			if !send(m, "a second copy", time.Second) {
+				t.Errorf("message %s is not known as taken", m)
+			}
+		}
+		n := 0
+		for _, l := range journalLines(t, dir, id) {
+			if l.Dir == "in" && strings.Contains(l.Line, "ack-busy-message") {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("the message was written %d times", n)
+		}
+	})
+
 	t.Run("Background", func(t *testing.T) {
 		id := start("live-background", "Use the Bash tool with run_in_background set to true to run: sleep 15; echo bg-finished . Then reply 'started' and end your turn without waiting for it.")
 		ids["background"] = id
