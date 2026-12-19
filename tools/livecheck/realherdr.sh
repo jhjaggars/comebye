@@ -9,6 +9,8 @@
 #                                                        claude over stream-json in a holder (tools/livecheck/stream.py)
 #   tools/livecheck/realherdr.sh check --stream restarts  50 numbered messages while the throwaway hub is killed and
 #                                                        started again at random (restart-hub): each arrives once
+#   tools/livecheck/realherdr.sh check --takeover         comebye attach and watch on ptys: a streamed claude taken over
+#                                                        in a terminal, handed back, dropped (tools/livecheck/takeover.py)
 #   tools/livecheck/realherdr.sh env | url | logs | stop
 #
 # Everything lives under one throwaway root (mktemp), recorded in tools/livecheck/.run (git-ignored):
@@ -133,7 +135,8 @@ PY
   ;;
 check)
   need_root
-  if [ "${1:-}" = --stream ]; then shift; python3 -I "$here/stream.py" "$(cat "$r/url")" "$r/code/proj" "$r" "$@"
+  if [ "${1:-}" = --takeover ]; then python3 "$here/takeover.py" "$(cat "$r/url")" "$r/code/proj" "$r"
+  elif [ "${1:-}" = --stream ]; then shift; python3 -I "$here/stream.py" "$(cat "$r/url")" "$r/code/proj" "$r" "$@"
   else python3 -I "$here/check.py" "$(cat "$r/url")" "$r/code/proj" "$@"; fi ;;
 restart-hub) # kill -9 the throwaway hub and start it again; its agents, herdr session and state stay (check --stream restarts)
   need_root
@@ -145,5 +148,5 @@ env) need_root; echo "export HOME=$r/home TMPDIR=$r/tmp COMEBYE_URL=$(cat "$r/ur
 url) need_root; cat "$r/url" ;;
 logs) need_root; tail -n 40 "$r"/*.log ;;
 stop) do_stop; echo stopped ;;
-*) echo "usage: realherdr.sh start | check [--answer] | check --stream [restarts|long-start|long-end] | restart-hub | env | url | logs | stop" >&2; exit 2 ;;
+*) echo "usage: realherdr.sh start | check [--answer] | check --stream [restarts|long-start|long-end] | check --takeover | restart-hub | env | url | logs | stop" >&2; exit 2 ;;
 esac

@@ -1213,6 +1213,13 @@ they change:
   a holder's socket can type to its agent and read everything it said, so the
   socket is no wider than the agent token's file. A process of the same user
   can still do both, as it can in a herdr pane.
+- **Taking over** (`comebye attach`, and `comebye watch`) is the user's alone.
+  The CLI refuses when it runs in an agent, and the holder refuses when the
+  process that asks (`SO_PEERCRED`, Linux) or one above it was started for a
+  held agent, also when that dropped its variables. As with the socket itself,
+  a process of the same user that sets out to get past this can. The terminal's
+  claude runs with the holder's environment, not the shell's, and is still the
+  agent to comebye (`COMEBYE_AGENT_ID`).
 - **The journal** keeps everything the agent printed and was sent, in plain
   text on disk, like a session transcript. It is bounded: a file rolls over
   at 8 MiB and two are kept (`--journal-limit`); what rolls out is gone.

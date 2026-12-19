@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/agent"
@@ -29,6 +30,10 @@ import (
 //     journalled). claude does not know every id again once it is resumed,
 //     so this is looked up, never left to it;
 //   - the journal does not have it: it was never sent.
+//
+// While a terminal has the agent, or waits for its turn to end to take it
+// (takeover.go), nothing is written: the message waits with its sender, who
+// asks again, and is written once the holder has the agent back.
 //
 // Only a message that did not arrive is written, so a sender may ask as
 // often as it likes.
@@ -55,6 +60,9 @@ func (d *Driver) Send(ctx context.Context, target, id, text string, wait time.Du
 		taken, err := d.hand(ctx, pane, id, text)
 		if taken {
 			return true, nil
+		}
+		if errors.Is(err, errWithTerminal) {
+			return false, nil // sent when the terminal is done
 		}
 		if err != nil {
 			if _, sent := d.message(pane, id); sent {
@@ -95,11 +103,17 @@ func (d *Driver) message(pane, id string) (v msgView, sent bool) {
 	return msgView{m, t.sess.Running && m.run == t.sess.run && (m.queued || time.Since(m.at) < confirmWait)}, ok
 }
 
+// errWithTerminal: a terminal has the agent, or waits to take it.
+var errWithTerminal = errors.New("a terminal has the agent")
+
 // hand writes message id to claude unless it arrived or is on its way. One
 // writer at a time, and only once the journal has been read to its end:
 // what it says of id is then all there is.
 func (d *Driver) hand(ctx context.Context, pane, id, text string) (taken bool, err error) {
 	defer d.lockSend(pane)()
+	if holder.TermHeld(d.Dir, pane) {
+		return false, errWithTerminal
+	}
 	c, err := holder.Dial(d.Dir, pane, 5*time.Second)
 	if err != nil {
 		return false, driver.Errorf(http.StatusServiceUnavailable, "agent_not_running", "%s's holder does not answer: %v", pane, err)
@@ -120,9 +134,10 @@ func (d *Driver) hand(ctx context.Context, pane, id, text string) (taken bool, e
 	}
 	a, blocked, running := t.info(pane), len(t.sess.Pending) > 0, t.sess.Running
 	lost := sent && m.run != t.sess.run || !sent && t.sess.gapped
+	earlier := strings.Fields(t.spec.Labels[LabelEarlier])
 	d.mu.Unlock()
 	if lost {
-		in, err := d.inSession(a, id)
+		in, err := d.inSessions(a, earlier, id)
 		if err != nil {
 			return false, driver.Errorf(http.StatusServiceUnavailable, "session_unreadable", "%s's session file cannot be read, so whether the message arrived is not known: %v", pane, err)
 		}
@@ -160,6 +175,18 @@ func (d *Driver) readTo(ctx context.Context, pane string, seq uint64) bool {
 		time.Sleep(10 * time.Millisecond)
 	}
 	return true
+}
+
+// inSessions is inSession for a's session and those it had before it.
+func (d *Driver) inSessions(a agent.AgentInfo, earlier []string, id string) (bool, error) {
+	in, err := d.inSession(a, id)
+	for i := len(earlier) - 1; i >= 0 && !in && err == nil; i-- {
+		s := *a.AgentSession
+		s.Value = earlier[i]
+		a.AgentSession = &s
+		in, err = d.inSession(a, id)
+	}
+	return in, err
 }
 
 // inSession reports whether claude's session file names message id: as a

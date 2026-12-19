@@ -23,9 +23,9 @@ type sendRig struct {
 	id   string
 }
 
-func newSendRig(t *testing.T) (*sendRig, *Driver) {
+func newSendRig(t *testing.T, env ...string) (*sendRig, *Driver) {
 	t.Helper()
-	drv, dir := newFakeDriver(t)
+	drv, dir := newFakeDriver(t, env...)
 	r := &sendRig{t: t, dir: dir}
 	for _, e := range drv.Env {
 		if h, ok := strings.CutPrefix(e, "HOME="); ok {

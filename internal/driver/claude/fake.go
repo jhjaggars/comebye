@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -48,6 +49,11 @@ import (
 // it as a real one. `auth status` answers signed in to the subscription;
 // FAKE_CLAUDE_AUTH=api_key answers an API key (and every turn's init says
 // so), FAKE_CLAUDE_AUTH=signed_out signed out.
+
+// Without -p it is claude in a terminal, as far as comebye attach needs one:
+// it runs the SessionStart hook of its --settings, answers each line it reads
+// as above (no stream), and takes /clear (a new session), /resume SESSION and
+// /exit.
 
 // FakeOptions are a fake claude's.
 type FakeOptions struct {
@@ -121,6 +127,15 @@ func RunFake(o FakeOptions) int {
 		return 1
 	}
 	f.file = f.sessionFile()
+	if i := slices.Index(args, "--resume"); i >= 0 {
+		if _, err := os.Stat(f.file); err != nil {
+			fmt.Fprintf(o.Stderr, "No conversation found with session ID: %s\n", f.sid)
+			return 1
+		}
+	}
+	if !slices.Contains(args, "-p") {
+		return f.terminal()
+	}
 	f.lines = make(chan string, 64)
 	go func() {
 		sc := bufio.NewScanner(o.Stdin)
@@ -146,6 +161,73 @@ func RunFake(o FakeOptions) int {
 		}
 		f.handle(line)
 	}
+}
+
+// terminal is claude's normal interface.
+func (f *fake) terminal() int {
+	hook := f.sessionHook()
+	source := "startup"
+	if slices.Contains(f.o.Args, "--resume") {
+		source = "resume"
+	}
+	move := func(source string) {
+		f.file = f.sessionFile()
+		if source != "startup" {
+			f.record("system", "") // the session has a file from the start
+		}
+		if hook != "" {
+			cmd := exec.Command("sh", "-c", hook)
+			cmd.Stdin = strings.NewReader(fmt.Sprintf(`{"hook_event_name":"SessionStart","session_id":%q,"source":%q}`, f.sid, source))
+			cmd.Stderr = f.o.Stderr
+			_ = cmd.Run()
+		}
+		fmt.Fprintf(f.o.Stdout, "fake claude %s in a terminal, session %s\r\n", Version, f.sid)
+	}
+	move(source)
+	sc := bufio.NewScanner(f.o.Stdin)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		sid, resumes := strings.CutPrefix(line, "/resume ")
+		switch {
+		case line == "":
+		case line == "/exit":
+			return 0
+		case line == "/clear":
+			f.sid = NewSessionID()
+			move("clear")
+		case resumes:
+			f.sid = sid
+			move("resume")
+		default:
+			f.record("user", line)
+			f.record("assistant", []any{map[string]any{"type": "text", "text": "echo: " + line}})
+			fmt.Fprintf(f.o.Stdout, "echo: %s\r\n", line)
+		}
+	}
+	return 0
+}
+
+// sessionHook is the SessionStart command in --settings ("": none).
+func (f *fake) sessionHook() string {
+	var s struct {
+		Hooks struct {
+			SessionStart []struct {
+				Hooks []struct {
+					Command string `json:"command"`
+				} `json:"hooks"`
+			}
+		} `json:"hooks"`
+	}
+	i := slices.Index(f.o.Args, "--settings")
+	if i < 0 || i+1 >= len(f.o.Args) || json.Unmarshal([]byte(f.o.Args[i+1]), &s) != nil {
+		return ""
+	}
+	for _, g := range s.Hooks.SessionStart {
+		for _, h := range g.Hooks {
+			return h.Command
+		}
+	}
+	return ""
 }
 
 // load reads the templates: the first recorded line of each key.

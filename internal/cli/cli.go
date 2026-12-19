@@ -86,6 +86,8 @@ func init() {
 		{"report", "", "", cmdReport},           // reportSpec
 		{"push", "", "", cmdPush},               // pushSpec
 		{"prompt", "", "", cmdPrompt},           // promptSpec
+		{"attach", "", "", cmdAttach},           // attachSpec
+		{"watch", "", "", cmdWatch},             // watchSpec
 		{"land", "", "", cmdLand},               // landSpec
 		{"queue", "", "", cmdQueue},             // queueSpec
 		{"todo", "", "", cmdTodo},               // args and summary: todoSpec
@@ -146,6 +148,8 @@ var specs = map[string]*cmdSpec{
 	"land":        landSpec,
 	"handoff":     handoffSpec,
 	"prompt":      promptSpec,
+	"attach":      attachSpec,
+	"watch":       watchSpec,
 	"report":      reportSpec,
 	"push":        pushSpec,
 	"read":        readSpec,
@@ -2021,6 +2025,10 @@ func sendPrompt(e *Env, c *client, t target, text string, queue, asJSON bool, ap
 		Message struct{ State string }
 	}
 	if json.Unmarshal(data, &ans) == nil && ans.Message.State == "sending" {
+		if t.Live.Taken != nil {
+			fmt.Fprintf(e.Stdout, "Held for %s: the user has taken it over in a terminal, and it gets the message when they hand it back.\n", t.label())
+			return nil
+		}
 		fmt.Fprintf(e.Stdout, "Handed to %s: it is working, and takes the message at its next step.\n", t.label())
 		return nil
 	}

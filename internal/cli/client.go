@@ -450,6 +450,10 @@ type apiAgent struct {
 	QuietSince *time.Time    `json:"quiet_since"`
 	// StateLabels carries runtime=stream for an agent comebye runs itself.
 	StateLabels map[string]string `json:"state_labels"`
+	// Taken is set while the user has it in a terminal (comebye attach).
+	Taken *struct {
+		Since time.Time `json:"since"`
+	} `json:"taken"`
 }
 
 // streamed: comebye runs the agent itself (docs/agents.md, "Claude over the

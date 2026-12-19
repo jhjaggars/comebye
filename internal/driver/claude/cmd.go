@@ -60,6 +60,17 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(
 		}
 		fmt.Fprintf(stdout, "claude %s (pinned; %s)\n%s\n", Version, recorded, installed)
 		return 0
+	case "session":
+		// The SessionStart hook of a claude in a terminal (TerminalArgv).
+		holders := fs.String("holders", "", "the holders directory")
+		if fs.Parse(args[1:]) != nil || fs.NArg() != 1 || *holders == "" {
+			return 2
+		}
+		if err := sessionHook(*holders, fs.Arg(0), stdin); err != nil {
+			fmt.Fprintf(stderr, "comebye claude session: %v\n", err)
+			return 1
+		}
+		return 0
 	case "fake":
 		return RunFake(FakeOptions{Args: args[1:], Stdin: stdin, Stdout: stdout, Stderr: stderr, Getenv: getenv})
 	}
@@ -75,6 +86,7 @@ comebye's own copy of claude, pinned to %s, which streamed agents run:
   install [--dir DIR]   download it and check its SHA-256 (into %s)
   path                  where it is
   version               the pin, whether it was recorded, and the copy's state
+  session ID            records the session a taken-over claude is on (its hook)
   fake ARGS...          the fake claude the tests and the dev server run
 `, Version, "~/.local/share/comebye/claude")
 }

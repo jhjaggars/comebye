@@ -187,6 +187,9 @@ func (d *Driver) scan(ctx context.Context) {
 			}
 			d.agents[id] = t
 		} else {
+			if t.spec.Labels[LabelSession] != s.Labels[LabelSession] {
+				gone = true // a terminal's /clear or /resume: it has another session
+			}
 			t.spec = s
 		}
 		d.mu.Unlock()
@@ -257,10 +260,11 @@ type view struct {
 	bg      int
 	taken   int
 	session string
+	takenBy bool // a terminal has it
 }
 
 func (t *tracked) view() view {
-	return view{t.sess.Status(), t.note(), strings.Join(t.sess.requestIDs(), " "), len(t.sess.Background), t.sess.taken, t.sess.SessionID}
+	return view{t.sess.Status(), t.note(), strings.Join(t.sess.requestIDs(), " "), len(t.sess.Background), t.sess.taken, t.sess.SessionID, t.sess.Taken}
 }
 
 func (t *tracked) note() string {
@@ -398,6 +402,9 @@ func (t *tracked) info(id string) agent.AgentInfo {
 		StatusNote:   t.note(),
 		Background:   slices.Clone(s.Background),
 		Requests:     s.requestIDs(),
+	}
+	if s.Taken {
+		a.Taken = &agent.Taken{Since: s.TakenAt}
 	}
 	if t.refused != "" {
 		a.Status = agent.StatusDone
@@ -589,6 +596,9 @@ func runAuthStatus(ctx context.Context, bin string, env []string) ([]byte, error
 // send writes one line to id's claude; seq is its journal event's number.
 func (d *Driver) send(id, line string) (uint64, error) {
 	defer d.lockSend(id)()
+	if d.isTaken(id) {
+		return 0, errTaken(id, "it is answered and stopped")
+	}
 	c, err := holder.Dial(d.Dir, id, 5*time.Second)
 	if err != nil {
 		return 0, driver.Errorf(http.StatusServiceUnavailable, "agent_not_running", "%s's holder does not answer: %v", id, err)
@@ -638,9 +648,11 @@ func (d *Driver) Prompt(ctx context.Context, target, text string, opts driver.Pr
 		return agent.AgentInfo{}, driver.ErrNotFound(target)
 	}
 	d.mu.Lock()
-	blocked, running := len(t.sess.Pending) > 0, t.sess.Running
+	blocked, running, taken := len(t.sess.Pending) > 0, t.sess.Running, t.sess.Taken
 	d.mu.Unlock()
 	switch {
+	case taken:
+		return agent.AgentInfo{}, errTaken(target, "it is written to")
 	case blocked:
 		return agent.AgentInfo{}, driver.ErrDialogOpen
 	case !running:

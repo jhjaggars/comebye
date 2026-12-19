@@ -25,6 +25,9 @@ type Session struct {
 
 	// Running: the holder runs claude now (started and not ended).
 	Running bool
+	// Taken: a terminal runs claude now, since TakenAt (takeover.go).
+	Taken   bool
+	TakenAt time.Time
 	// Ended says how claude last ended ("" while it runs or before it ran).
 	Ended string
 	// turn: a turn runs (a user message sent, or claude at work, and no
@@ -69,6 +72,8 @@ type Session struct {
 	part map[string]string // a line's pieces so far, by kind (out, in)
 	// onUnknown is told of the first line of each unknown type.
 	onUnknown func(key, line string)
+	// onLine is told of each new line of Lines (Watch).
+	onLine func(string)
 }
 
 // Pending is one tool request claude waits on.
@@ -118,6 +123,8 @@ const maxLines = 400
 // once claude has ended and is not coming back, unknown before it ran.
 func (s *Session) Status() agent.AgentStatus {
 	switch {
+	case s.Taken:
+		return agent.StatusWorking // the user's, so nothing parks, marks or removes it
 	case !s.Running && s.Ended != "":
 		return agent.StatusDone
 	case !s.Running:
@@ -133,6 +140,8 @@ func (s *Session) Status() agent.AgentStatus {
 // Note says what the status alone does not.
 func (s *Session) Note() string {
 	switch {
+	case s.Taken:
+		return "taken over in a terminal"
 	case !s.Running && s.Ended != "":
 		return "claude ended: " + s.Ended
 	case len(s.Pending) > 0 && s.Pending[0].Tool.ToolName == AskTool:
@@ -159,12 +168,18 @@ func (s *Session) Apply(e holder.Event) {
 	}
 	s.Seq = e.Seq
 	switch e.Kind {
+	case holder.KindTaken:
+		s.Running, s.Ended, s.turn, s.Compacting = false, "", false, false
+		s.Taken, s.TakenAt = true, e.Time
+		s.Pending, s.Background, s.part = nil, nil, nil
 	case holder.KindStart:
+		s.Taken = false
 		s.Running, s.Ended, s.turn, s.Compacting = true, "", false, false
 		s.run++
 		s.Pending, s.Background = nil, nil
 		s.part = nil
 	case holder.KindExit, holder.KindDown:
+		s.Taken = false
 		s.Running, s.Ended, s.turn, s.Compacting = false, e.Data, false, false
 		s.Pending, s.Background = nil, nil
 		if e.Kind == holder.KindDown {
@@ -218,7 +233,7 @@ func (s *Session) applyIn(text string, e holder.Event) {
 		}
 		for _, b := range m.Message.Blocks() {
 			if b.Type == "text" {
-				s.addLine("> " + strings.ReplaceAll(b.Text, "\n", "\n> "))
+				s.addLine(userLine(b.Text))
 			}
 		}
 	case "control_request":
@@ -289,7 +304,7 @@ func (s *Session) applyOut(text string, e holder.Event) {
 					s.addLine(b.Text)
 				}
 			case "tool_use":
-				s.addLine("[" + b.Name + "] " + oneLine(toolSummary(b.Name, b.Input), 200))
+				s.addLine(toolLine(b.Name, b.Input))
 			}
 		}
 	case "command_lifecycle":
@@ -381,6 +396,9 @@ func toolSummary(name string, input json.RawMessage) string {
 }
 
 func (s *Session) addLine(l string) {
+	if s.onLine != nil {
+		s.onLine(l)
+	}
 	s.Lines = append(s.Lines, l)
 	if len(s.Lines) > maxLines {
 		s.Lines = append([]string(nil), s.Lines[len(s.Lines)-maxLines:]...)

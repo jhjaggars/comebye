@@ -1037,6 +1037,8 @@ id "x"; `comebye agents` lists them".
 | `comebye peer show NAME` | One peer as the hub sees it (status, version, address), its installed agent kinds and models, and its settings. `peer list` has a DEFAULT column with each peer's default agent (`?`: the peer is down or too old to have settings). |
 | `comebye models [--host H] [--kind K] [--json [--fields F]]` | The models each installed agent kind can start with on a host (default: this one), where the list came from and which is the default (`GET /api/models`). |
 | `comebye prompt AGENT TEXT\|-` | Send an agent a message. TEXT is sent as is: a TEXT that is an existing file is refused (send a file with `comebye prompt AGENT - < file`). If the agent has a dialog open (permission prompt, question, menu) the prompt is refused with `dialog_open` (exit non-zero) and nothing is typed: the host that owns the pane checks the screen right before sending. It is refused rather than held automatically, so the caller always knows the message did not arrive; use `--queue` to hold it. The hub labels what an agent sends: the target reads `From agent NAME (host/pane), not the user and not the hub: TEXT`, and TEXT whose line starts like a hub message (`Comebye (hub notice)`, `Comebye (hub relay)`) is refused. Control and escape characters are removed from any prompt. |
+| `comebye attach AGENT [--now] [--yes]` | Take a streamed agent over in this terminal, in claude's normal interface, and hand it back by quitting ([Taking over from a terminal](#taking-over-from-a-terminal)). Waits for its turn to end; `--now` interrupts it. Asks first when a background task would be stopped (`--yes`: does not). The user's alone, on the agent's host. |
+| `comebye watch AGENT [--lines N]` | A streamed agent's conversation live in this terminal, its last N messages first (default 20), until Ctrl+C. Read-only. The user's alone, on the agent's host; agents use `comebye read`. |
 | `comebye reask AGENT [--item N]` | Ask a marked session again what is left to finish. The old answer stands until it replies; `comebye ledger` shows each UNSAFE answer's items as the hub last checked them, with the answer's age. |
 | `comebye mark AGENT --reason R [--discard] [--no-ask] [--wait]` / `comebye unmark AGENT` | Propose a session for removal (a reason is required), or discarding its work as well; or withdraw it (unmark keeps it: nothing automatic marks it again until its next round of work ends). Marking an idle session asks it whether it is safe to remove (see below); `--wait` waits for and prints the answer, `--no-ask` skips asking. |
 | `comebye scratch [--dry-run] [--json]` | Prune this host's temporary directory (see [Scratch space](#scratch-space-tmp)): scratchpads whose worktree is gone and your old `tmp.*` / `hl.*` directories, never a live agent's. `--dry-run` lists what would go, how big it is and which processes would be stopped, and changes nothing. |
@@ -1522,6 +1524,54 @@ is no input box, so nothing waits for the user to stop typing, and a notice
 carries no `[notice …]` tag. A permission or question still refuses a
 message (`409 dialog_open`). Agents in herdr are sent to as before.
 
+#### Taking over from a terminal
+
+On the host the agent runs on (over ssh: `ssh -t HOST comebye attach NAME`),
+in a terminal of your own:
+
+```
+comebye attach fix-login          # wait for its turn to end, then take over
+comebye attach fix-login --now    # interrupt the turn instead
+comebye watch fix-login           # look on, read-only
+```
+
+`attach` opens claude's normal interface, the same pinned claude with the
+agent's own environment, on the same session: you see the conversation so far
+and go on in it. Quit claude (`/exit`, or Ctrl+C twice) and the agent is
+comebye's again, on the conversation as you left it. It is a switch, never two
+at once: the holder's claude stops, the terminal's runs, and back.
+
+- **While you have it** the app shows *you took over* on the agent. Messages to it, from you, agents or the hub, are
+  held and sent once you hand it back, each once. The app's Esc and answers are
+  refused (`409 taken_over`): the keyboard is yours. The agent counts as
+  working, so nothing parks or removes it by itself, and it is never marked
+  quiet. It keeps the host up for up to a day.
+- **Background tasks do not survive it.** A shell command or subagent running
+  in the background belongs to the claude process that started it, and ends
+  with it (found with claude 2.1.352: a `sleep` was gone within a second, and the
+  next claude is told that the task stopped). So `attach` lists what is running
+  and asks first; a no leaves the agent as it was. The same holds the other way: what
+  you start in the background in the terminal ends when you quit.
+- **If the terminal dies** (the window closed, ssh dropped, `attach` killed),
+  the holder ends what is left of its claude and takes the agent back by itself.
+  When the network goes silently, that is when sshd notices, which its
+  `ClientAliveInterval` decides; until then the agent waits for you. A holder or
+  host that restarts meanwhile leaves the agent with a terminal that still has it.
+- **`/clear` and `/resume`** in the terminal move the agent to another session.
+  claude says so through a `SessionStart` hook that `attach` gives it, and the
+  agent goes on there when you quit.
+- **One terminal at a time.** A second `attach` is refused. `watch` can run
+  in as many as you like, also while another terminal has the agent.
+- **Yours alone.** An agent is refused: the CLI looks at the agents it was
+  started from, and the holder looks at the process that asks. Agents send a
+  message (`comebye prompt`) and read (`comebye read`).
+
+Agents in herdr have no need of it: open their pane in herdr.
+
+Who has the agent is a file lock (`<id>.term` beside the journal) that the
+terminal's comebye holds from before it asks until it is done. The kernel lets
+it go however that process ends, so there is no lease to renew or to forget.
+
 **Refused.** comebye refuses to start a streamed agent, with a message
 saying why, when the pin has no recording (`claude_pin_untested`), the
 pinned claude is not installed (`claude_not_installed`), the holders'
@@ -1555,7 +1605,9 @@ id, the idle holds (`idle-check.sh`, dry), the refusals and the removal.
 session for over an hour and compact it. `check --stream restarts` sends
 one agent 50 numbered messages while the throwaway hub is killed and
 started again at random, ends claude with a message in its queue, and
-counts each number in claude's own transcript.
+counts each number in claude's own transcript. `check --takeover` takes an
+agent over on a pty: it attaches, types, hands back, drops and kills the
+terminal, and counts the messages sent meanwhile.
 
 ## Do not use tmux
 
