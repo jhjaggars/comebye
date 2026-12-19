@@ -494,11 +494,12 @@ func TestAnswerOpencodePermission(t *testing.T) {
 	}
 }
 
-// Claude's login and first-run screens take no prompt, even "forced" (Send
+// Claude's login, first-run, trust and auto-mode screens take no prompt, even "forced" (Send
 // anyway) and with herdr calling the agent idle: the brief would be lost in
 // them, or answer them.
 func TestPromptGuardRefusesSetupScreens(t *testing.T) {
-	for _, f := range []string{"claude_setup_login.txt", "claude_setup_paste_code.txt", "claude_setup_theme.txt", "claude_setup_api_key.txt", "claude_setup_security.txt"} {
+	for _, f := range []string{"claude_setup_login.txt", "claude_setup_paste_code.txt", "claude_setup_theme.txt", "claude_setup_api_key.txt", "claude_setup_security.txt",
+		"claude_trust_initial.txt", "claude_trust_353.txt", "claude_setup_auto_mode.txt"} {
 		b, err := os.ReadFile("../dialog/testdata/" + f)
 		if err != nil {
 			t.Fatal(err)

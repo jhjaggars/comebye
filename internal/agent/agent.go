@@ -71,8 +71,9 @@ type AgentInfo struct {
 	// command"). Empty otherwise.
 	StatusNote string `json:"status_note,omitempty"`
 	// Setup is set when the agent is blocked on a setup screen: "sign_in"
-	// (its login screens), "first_run" (its first-run setup) or "trust" (it
-	// asks whether to trust the folder), from dialog.DetectSetup; StatusNote
+	// (its login screens), "first_run" (its first-run setup), "trust" (it asks
+	// whether to trust the folder) or "auto_mode" (it asks whether to make auto
+	// mode its default), from dialog.DetectSetup; StatusNote
 	// then says which screen. Not from herdr: the host that owns the agent
 	// stamps it, and the hub holds work for that host while it is set.
 	Setup string `json:"setup,omitempty"`

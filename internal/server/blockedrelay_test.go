@@ -437,6 +437,7 @@ func TestDescribeBlocked(t *testing.T) {
 		{"ask", &dialog.Dialog{Kind: dialog.KindAsk, Header: "Cache"}, nil, "question", "question (Cache)"},
 		{"confirm", &dialog.Dialog{Kind: dialog.KindConfirm, Question: "Overwrite? [y/N]"}, nil, "confirm", "confirmation (Overwrite? [y/N])"},
 		{"pi select", &dialog.Dialog{Kind: dialog.KindPiSelect, Title: "Trust project folder?"}, nil, "choice", "choice (Trust project folder?)"},
+		{"claude auto mode", &dialog.Dialog{Kind: dialog.KindClaudeAutoMode, Title: "Make auto mode your default permission mode?", Question: "Auto mode lets Claude …"}, nil, "choice", "choice (Make auto mode your default permission mode?)"},
 		{"none", nil, nil, "unknown", "dialog (not recognised)"},
 		{"error", nil, fmt.Errorf("boom"), "unknown", "dialog (not recognised)"},
 		{"long", &dialog.Dialog{Kind: dialog.KindClaudePermission, Detail: strings.Repeat("x", 300)}, nil, "permission", "permission prompt (" + strings.Repeat("x", 70) + ")"},

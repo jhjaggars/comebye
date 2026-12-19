@@ -90,7 +90,7 @@ Agent  (server.browserAgent)
   instance str                      The host's incarnation (the hub's peer registry).
   blocked_on BlockedOn?             Says what a blocked agent is blocked on, once the hub has read its dialog.
   status_note str                   Herdr said blocked, the screen shows no dialog and a running spinner, so the agent is reported as working (state.verifyBlocked).
-  setup str                         The agent is blocked on a setup screen (sign_in, first_run or trust; state.surfaceDialogs), and StatusNote says which.
+  setup str                         The agent is blocked on a setup screen (sign_in, first_run, trust or auto_mode; state.surfaceDialogs), and StatusNote says which.
   background [HerdrBackgroundTask]  An idle or done agent's running background tasks (a test run, a CI watch, a Monitor), which will wake it when they end.
   requests [str]                    The ids of what a streamed agent waits on (requests.go); the app reads them again when they change.
   quiet_since time?                 A working handoff worker has written nothing for a long time (quiet.go).

@@ -418,55 +418,96 @@ func detectChevron(lines []string, i, c int, agentKind string) *Dialog {
 		if d := detectClaudeTrust(lines, i, c); d != nil {
 			return d
 		}
+		if d := detectClaudeAutoMode(lines, i, c); d != nil {
+			return d
+		}
 	}
 	return detectPiGate(lines, i, c)
 }
 
+// claudeTrustRe matches the heading of Claude Code's startup trust dialog:
+// "Accessing workspace:" up to 2.1.352, "Trust this folder?" from 2.1.353
+// (whose bundle also has "Trust this repository?" and "Trust this repository
+// and your home folder?").
+var claudeTrustRe = regexp.MustCompile(`(?i)^(accessing workspace:|trust this (folder|repository)\b.*\?)$`)
+
 // detectClaudeTrust handles Claude Code's startup "trust this folder"
 // dialog: an unnumbered "❯ " list ("No, exit" is the default highlight,
-// "Yes, I trust this folder") under a "Accessing workspace:" heading and
-// a "Quick safety check" paragraph, with an "Enter to confirm · Esc to
-// cancel" footer. There are no digit shortcuts, so it is answered with
-// arrows and Enter. Esc exits Claude, like "No, exit".
+// "Yes, I trust this folder") under its heading, the folder and a warning.
+// Esc exits Claude, like "No, exit".
 func detectClaudeTrust(lines []string, i, c int) *Dialog {
-	rows, start, end := collectRows(lines, i, c, markerChevron, false, nil)
-	if len(rows) < 2 {
+	d, body := claudeStartupList(lines, i, c, claudeTrustRe)
+	if d == nil {
 		return nil
 	}
-	if n, _ := activeIndex(rows); n != 1 {
+	d.Kind, d.Title, d.CancelLabel = KindClaudeTrust, "Trust this folder?", "Exit"
+	// The folder (and, for some folders, an extra warning) follows the
+	// heading; the rest is the question, without its link to the docs.
+	if len(body) > 0 {
+		d.Detail = body[0]
+		q, _, _ := strings.Cut(strings.Join(body[1:], " "), "Learn more:")
+		d.Question = strings.TrimSpace(q)
+	}
+	return d
+}
+
+// claudeAutoModeRe matches the heading of detectClaudeAutoMode's dialog.
+var claudeAutoModeRe = regexp.MustCompile(`(?i)^make auto mode your default permission mode\?$`)
+
+// detectClaudeAutoMode handles the dialog a fresh Claude Code (2.1.353)
+// opens its first session with, "Make auto mode your default permission
+// mode?": "Yes, set auto mode …" is the default highlight, "No, keep manual
+// mode" is below it, and Esc declines. The choice is the user's, so it is
+// only shown, never answered here.
+func detectClaudeAutoMode(lines []string, i, c int) *Dialog {
+	d, body := claudeStartupList(lines, i, c, claudeAutoModeRe)
+	if d == nil {
 		return nil
+	}
+	d.Kind, d.Title, d.CancelLabel = KindClaudeAutoMode, "Make auto mode your default permission mode?", "Decline"
+	d.Question = strings.Join(body, " ")
+	return d
+}
+
+// claudeStartupList reads one of Claude Code's startup dialogs: an
+// unnumbered "❯ " list under a line heading matches, with a footer below. It
+// has no digit shortcuts, so it is answered with arrows and Enter. The
+// caller names the dialog; body is the text between the heading and the
+// rows, one entry a line.
+func claudeStartupList(lines []string, i, c int, heading *regexp.Regexp) (d *Dialog, body []string) {
+	rows, start, end := collectRows(lines, i, c, markerChevron, false, nil)
+	if len(rows) < 2 {
+		return nil, nil
+	}
+	if n, _ := activeIndex(rows); n != 1 {
+		return nil, nil
 	}
 	header := -1
 	for j := start - 1; j >= 0 && j >= start-contextAbove; j-- {
-		if strings.Contains(strings.ToLower(lines[j]), "accessing workspace") {
+		if heading.MatchString(strings.TrimSpace(lines[j])) {
 			header = j
 			break
 		}
 	}
 	if header < 0 {
-		return nil
+		return nil, nil
 	}
-	if !containsAny(window(lines, end, end+4), "enter to confirm") {
-		return nil
+	// After keys it did not take as an answer (text typed into it), the
+	// footer says "Not answered yet · ↑/↓ to choose · esc to decline".
+	if !containsAny(window(lines, end, end+4), "enter to confirm", "not answered yet") {
+		return nil, nil
 	}
-	d := &Dialog{Kind: KindClaudeTrust, Source: "screen", Title: "Trust this folder?", Keys: KeysArrows, Answerable: true, CancelLabel: "Exit"}
+	d = &Dialog{Source: "screen", Keys: KeysArrows, Answerable: true}
 	_, d.Selected = activeIndex(rows)
 	for _, r := range rows {
 		d.Options = append(d.Options, Option{Label: r.text})
 	}
-	// The folder (and, for some folders, an extra warning) follows the
-	// heading; the safety-check paragraph is the question.
-	var body []string
 	for _, l := range lines[header+1 : start] {
 		if t := strings.TrimSpace(l); t != "" && !isRule(l) && !strings.Contains(t, "Security guide") {
 			body = append(body, t)
 		}
 	}
-	if len(body) > 0 {
-		d.Detail = body[0]
-		d.Question = strings.Join(body[1:], " ")
-	}
-	return d
+	return d, body
 }
 
 func detectPiGate(lines []string, i, c int) *Dialog {

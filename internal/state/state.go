@@ -492,6 +492,12 @@ func (m *Manager) applyStatus(paneID string, status herdr.AgentStatus) {
 		if a.PaneID != paneID {
 			continue
 		}
+		// An agent on a setup screen stays blocked until the refresh that
+		// follows has read its screen: herdr calls most of those screens
+		// idle, and idle would say its turn is over.
+		if a.Setup != "" && status != herdr.StatusWorking {
+			break
+		}
 		found = true
 		a.Status = status
 		key := AgentKey(a)

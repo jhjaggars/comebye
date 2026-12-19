@@ -20,6 +20,9 @@ func TestDetectSetupClaudeScreens(t *testing.T) {
 		{"claude_setup_security.txt", SetupFirstRun, "security notes"},
 		{"claude_trust_initial.txt", SetupTrust, "trust folder"},
 		{"claude_trust_home.txt", SetupTrust, "trust folder"},
+		{"claude_trust_353.txt", SetupTrust, "trust folder"},
+		{"claude_trust_353_home.txt", SetupTrust, "trust folder"},
+		{"claude_setup_auto_mode.txt", SetupAutoMode, "auto mode"},
 	} {
 		got := DetectSetup(fixture(t, c.file), "claude")
 		if got == nil || got.Kind != c.kind || got.Screen != c.screen {

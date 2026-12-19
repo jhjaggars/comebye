@@ -39,6 +39,11 @@ const (
 	// dialog: unnumbered "❯ " rows ("No, exit" is the default), arrows +
 	// Enter, Esc exits Claude.
 	KindClaudeTrust = "claude_trust"
+	// KindClaudeAutoMode is the dialog a fresh Claude Code opens its first
+	// session with, "Make auto mode your default permission mode?":
+	// unnumbered "❯ " rows ("Yes, set auto mode …" is the default), arrows +
+	// Enter, Esc declines.
+	KindClaudeAutoMode = "claude_auto_mode"
 	// KindClaudeSafeguard is Claude Code's "Session paused" dialog: the
 	// model's safeguards stopped a response twice in a row (the first stop
 	// continues on its own) and, with "Switch models when a message is

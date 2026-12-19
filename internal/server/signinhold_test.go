@@ -114,8 +114,9 @@ func TestHeldHandoffWaitsWhileAPaneShowsALoginScreen(t *testing.T) {
 	if s.notReadyDue(e, login, time.Now()) {
 		t.Fatal("due while a pane on kube shows a login screen")
 	}
-	if !s.notReadyDue(e, nil, time.Now()) {
-		t.Fatal("not due with nothing on a setup screen")
+	login[0].Setup = "auto_mode" // Claude's auto-mode question: signed in, so the host can take work
+	if !s.notReadyDue(e, login, time.Now()) {
+		t.Fatal("not due with nothing on a login screen")
 	}
 	if s.notReadyDue(e, nil, time.Now()) {
 		t.Fatal("due twice in one retry interval")

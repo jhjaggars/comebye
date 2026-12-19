@@ -6,12 +6,14 @@ import "strings"
 // fresh host's Claude Code opens on its first-run screens (the text style, a
 // key found in the environment, the security notes) and, when it is not
 // signed in, on its login screens; any Claude asks once per folder whether to
-// trust it. None of them is a turn the agent finished: a pane showing one is
+// trust it, and a fresh 2.1.353 asks once whether to make auto mode the
+// default. None of them is a turn the agent finished: a pane showing one is
 // blocked on the user. Text typed into one is lost (or answers it), so a
 // brief must never be sent to it.
 //
 // The screens were captured from Claude Code 2.1.349 over a pseudo-terminal
-// with an empty CLAUDE_CONFIG_DIR (testdata/claude_setup_*.txt). Each is
+// with an empty CLAUDE_CONFIG_DIR (testdata/claude_setup_*.txt), the trust
+// and auto-mode ones of 2.1.353 in a real herdr pane. Each is
 // recognised by two lines it always shows, near the bottom of the screen,
 // and only when no input box is drawn below them: an agent at its prompt
 // that printed the same words (a worker reading these fixtures) is not on a
@@ -25,6 +27,8 @@ const (
 	SetupFirstRun = "first_run"
 	// SetupTrust: the agent asks whether to trust the folder.
 	SetupTrust = "trust"
+	// SetupAutoMode: the agent asks whether to make auto mode its default.
+	SetupAutoMode = "auto_mode"
 )
 
 // ScreenSigninCode is the Screen of Claude's sign-in code screen: the link to
@@ -34,7 +38,7 @@ const ScreenSigninCode = "sign-in code"
 
 // Setup is a setup screen on an agent's pane.
 type Setup struct {
-	// Kind is SetupSignIn, SetupFirstRun or SetupTrust.
+	// Kind is SetupSignIn, SetupFirstRun, SetupTrust or SetupAutoMode.
 	Kind string `json:"kind"`
 	// Screen names the screen ("login method", "security notes", ...).
 	Screen string `json:"screen"`
@@ -47,6 +51,8 @@ func (s *Setup) Note() string {
 		return "not signed in: Claude shows its " + s.Screen + " screen"
 	case SetupFirstRun:
 		return "first-run setup: Claude shows its " + s.Screen + " screen"
+	case SetupAutoMode:
+		return "Claude asks whether to make auto mode its default"
 	default:
 		return "Claude asks whether to trust this folder"
 	}
@@ -68,6 +74,9 @@ var claudeSetup = []setupRule{
 	{SetupFirstRun, "security notes", "Security notes:", []string{"Press Enter to continue"}},
 	{SetupTrust, "trust folder", "Quick safety check: Is this a project you created or one you trust?", []string{"Yes, I trust this folder"}},
 	{SetupTrust, "trust folder", "Do you trust the files in this folder?", []string{"Yes, proceed", "Yes, I trust this folder"}},
+	{SetupTrust, "trust folder", "Trust this folder?", []string{"Yes, I trust this "}},
+	{SetupTrust, "trust folder", "Trust this repository", []string{"Yes, I trust this "}},
+	{SetupAutoMode, "auto mode", "Make auto mode your default permission mode?", []string{"Yes, set auto mode"}},
 }
 
 // setupWindow is how many lines from the bottom a setup screen's lines may
