@@ -9,10 +9,9 @@
 //
 // A part of fleetjourney.mjs (journey.mjs): the script as it was, as the body of run(process); `process` is the one the
 // journey gives it (its own argv and env), and process.exit ends the part.
-import { launch } from "./lib.mjs";
+import { launch, freePort } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,7 +24,6 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const dark = process.env.SCHEME !== "light";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "provhosts-ui-"));
 const results = [], log = [], procs = [];
-const freePort = () => new Promise((res) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
 
 const wdir = path.join(work, "worker");
 fs.mkdirSync(wdir);

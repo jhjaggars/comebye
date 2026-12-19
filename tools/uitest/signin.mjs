@@ -6,10 +6,9 @@
 //
 // Click Sign in, read the link, type a wrong code (failed, Try again), try again with GOOD-CODE and expect green chips.
 // Each width (1280, then the 390 phone) starts on fresh servers: a host's sign-in state is cached for a minute.
-import { clickStable, launch, readInPage } from "./lib.mjs";
+import { clickStable, launch, readInPage, freePort } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,7 +23,6 @@ const results = [];
 const log = [];
 let procs = [];
 
-const freePort = () => new Promise((res) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
 const binDir = path.join(work, "bin");
 fs.mkdirSync(binDir);
 fs.copyFileSync(fakeClaude, path.join(binDir, "claude"));

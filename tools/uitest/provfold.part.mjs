@@ -7,10 +7,9 @@
 //   (a part of fleetjourney.mjs) provfold OUT_DIR       (env: COMEBYE_BIN, FAKE_SOCK; SCHEME=dark|light)
 //
 // Each check runs at 1280 and at 390.
-import { launch } from "./lib.mjs";
+import { launch, freePort } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
@@ -21,7 +20,6 @@ if (!bin || !sock) { console.error("provfold.mjs: set COMEBYE_BIN and FAKE_SOCK"
 const dark = process.env.SCHEME !== "light";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "provfold-ui-"));
 const results = [], log = [], procs = {};
-const freePort = () => new Promise((res) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
 
 // A stand-in for comebye-worker that answers the preflight (nothing here asks it for more).
 const wdir = path.join(work, "worker");
