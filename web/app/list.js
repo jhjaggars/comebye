@@ -5,7 +5,7 @@
 //         closePop copyBtnHtml esc escAttr fmtAgo fmtTime frozenAt isSheet ledgerSrc listedHosts lsGet lsSet
 //         multiListed newerReplyHtml noteOf openPage patchHTML placePop popClosed popItems popOpened renderFleetMenu
 //         renderMarkdown renderNav repoLabel reportAgeHtml sinceMs srcFail srcOk srcStale srcWaitHtml state subLine
-//         todosSrc vtOpenAgent whyBlocked
+//         takenChipHtml takenOver todosSrc vtOpenAgent whyBlocked
 //   chat: openDetail openRowMenu renderDetailMenu renderDetailNote
 //   todo: TODO_KIND loadTodos openPlan planFocusChanged planPhase plansOfAgent renderPlans renderTodos todoRepSig todos
 //   removals: ARCHIVED_HASH arch archSrc bindParkedRows boardPark loadArchived openParkAll parkBannerHTML parked

@@ -6,7 +6,7 @@
 //         connectEvents copyBtnHtml copySrc cpOut esc escAttr flash fmtAgo fmtClock fmtMs fmtTime hostOf hostStatus
 //         hubBlocked maybeReload mdOnOpen multiListed noteOf parseRoute patchHTML pathFor pathForSend popClosed
 //         popItems popOpened refreshAgents renderMarkdown reportPresence setConn setUnauthorized setView sinceMs state
-//         syncScreens toast toastActions whyBlocked
+//         syncScreens takenChipHtml takenOver toast toastActions whyBlocked
 //   list: UNMARKED_NOTE_MS agentStatusCls bgRunning bgSinceMs bgTitle bgWhy isCoordinator isDesktop keptOf keptText
 //         ledger ledgerEntry ledgerOpt loadLedger markSelectedRow noteHtml quietMs quietText quietTitle redrawMarks
 //         unmarkedOf unmarkedText
