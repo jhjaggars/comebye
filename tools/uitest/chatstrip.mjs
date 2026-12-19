@@ -119,20 +119,27 @@ try {
       });
 
       await check(`not read-only at ${tag}: a helper started with the override is marked in the list and in its conversation`, async () => {
-        // The hub marks it from chats.json (unit-tested); here the agents answer says writable, and the app shows it.
+        // The hub marks it from chats.json (unit-tested); here every agents answer (the poll's and the event stream's, both
+        // through setAgents) says writable, and the app shows it. Setting it once on the app's state is not enough: the
+        // next answer, which can come before the read, takes it away.
         const p3 = (await (async () => { const b = await launch({ width, height: width > 500 ? 800 : 844, dark, bypassCSP: false }); p3b = b.browser; return b.page; })());
         await p3.route(/\/api\/pages\/[^/]+\/chat-options$/, (r) => r.fulfill({ json: { ok: true, kind: "claude" } }));
         try {
           await p3.goto(base + "/", { waitUntil: "load" });
           await p3.waitForSelector(`.agent[data-id="${chatAgent.id}"]`, { state: "attached", timeout: 15000 });
-          await p3.evaluate((id) => { state.agents.find((a) => a.id === id).chat.writable = true; renderList(); }, chatAgent.id);
+          await p3.evaluate((id) => {
+            const mark = (agents) => { const a = (agents || []).find((x) => x.id === id); if (a && a.chat) a.chat.writable = true; };
+            const real = setAgents;
+            setAgents = (d) => { mark(d.agents); real(d); };
+            mark(state.agents); renderList();
+          }, chatAgent.id);
+          await p3.evaluate(() => refreshAgents()); // a fresh answer keeps the mark
           await p3.waitForSelector(`.agent[data-id="${chatAgent.id}"] .cp-rwchip`, { state: "attached", timeout: 15000 });
           const t = (await p3.locator(`.agent[data-id="${chatAgent.id}"] .cp-rwchip`).first().textContent()).trim();
           if (t !== "not read-only") throw new Error("chip: " + t);
           await p3.locator(`.agent[data-id="${chatAgent.id}"]`).first().scrollIntoViewIfNeeded();
           await p3.screenshot({ path: `${out}/chatstrip-notro-list-${width}-${dark ? "dark" : "light"}.png` });
           await p3.locator(`.agent[data-id="${chatAgent.id}"]`).first().click();
-          await p3.evaluate((id) => { state.agents.find((a) => a.id === id).chat.writable = true; renderChatStrip(agentById(id)); }, chatAgent.id);
           await p3.waitForSelector("#d-chatstrip .cp-rwchip", { timeout: 8000 });
           const g = await p3.evaluate(() => { const s = document.getElementById("d-chatstrip"); return { text: s.innerText.replace(/\s+/g, " ").trim(), over: s.scrollWidth > s.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth }; });
           if (!/not read-only/.test(g.text) || g.over) throw new Error("strip: " + JSON.stringify(g));
