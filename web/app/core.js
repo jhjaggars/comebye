@@ -17,6 +17,7 @@
 //   pages: pagesLoad pagesSrc pgs pgsPop syncPages
 //   transcripts: openRecall rc syncRecall
 //   status: STATUS_HASH closeStatusScreen reducedMotion renderStatus repoDamageOf syncRunLog syncStatusScreen
+//   summaries: sumsSoon
 //   usage: loadUsageChips syncUsage uchip us usageChipHtml usageLoad usageSrc
 //   peers: peersHostsChanged peersLoadAll prs renderPeers syncPeers
 //   provisioning: launchHostSync loadProvHosts ph renderWakeBanner wakeOf
@@ -2880,7 +2881,7 @@ function changed(kind) {
     case "pages": if (pgs.route || (window.SP && window.SP.pagesShown())) pagesLoad(); return; // the side panel's Pages tab follows new versions
     case "parked": loadParked(); return;
     case "releases": if (relWanted()) loadReleases(false); return;
-    case "summaries": if (sx.on()) sxSumLoad(); return; // the Settings card's use and last problem
+    case "summaries": sumsSoon(); if (sx.on()) sxSumLoad(); return; // Status's lines; the Settings card's use and last problem
     case "usage":
       if (uchip.inflight) afterInflight(uchip, () => { uchip.at = 0; return loadUsageChips(); });
       else { uchip.at = 0; loadUsageChips(); }

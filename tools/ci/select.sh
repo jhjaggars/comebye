@@ -115,6 +115,8 @@ while IFS= read -r f; do
     web/vendor/LICENSE-*) ;;                                           # licence texts: nothing to test
     # What the binary embeds, and how: everything the generic rule runs, plus the shell cache.
     web/embed.go) lint=true; smoke=true; visual=true; add_script shell; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit ;;
+    # The hub's summaries on Status: the app's rule, and their own script.
+    web/app/summaries.js) app_rule; add_script summaries ;;
     web/*) if is_page_script "$f"; then app_rule
            else lint=true; smoke=true; visual=true; merge_browser=true; merge_go=true; add_pkg ./web; add_pkg ./internal/server; add_pkg ./internal/pageskit; fi ;;
     # tools/docgen reads main.go's flags for docs/setup.md's flag table.

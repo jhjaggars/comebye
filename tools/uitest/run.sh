@@ -283,6 +283,8 @@ if want proposer; then
 fi
 if want seenidle; then node seenidle.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 if want notes; then node notes.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
+# The hub's summaries on Status: the line on a card and the Last hour section (the API's answers are laid over).
+if want summaries; then node summaries.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 if want refused; then node refused.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 if want versionbanner; then node versionbanner.mjs "http://127.0.0.1:$port" "$out" || rc=1 ; fi
 # The Pages checks publish with the real CLI, so they need the binary and its state.

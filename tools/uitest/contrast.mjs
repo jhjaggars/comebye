@@ -41,6 +41,7 @@ const TEXT = [
   ["muted", "blocked-bg", AA, "muted line on a blocked row"],
   ["muted", "bg", AA, "muted text"], ["muted", "panel", AA, "muted on cards"], ["muted", "panel2", AA, "muted on raised"],
   ["muted", "code-bg", AA, "muted on code"], 
+  ["dim", "bg", AA, "stale text"], ["dim", "panel", AA, "stale text on cards"], ["dim", "s1", AA, "stale text on s1"],
   ["quote", "bg", AA, "quote"], ["quote", "panel", AA, "quote on cards"], ["snip", "panel", AA, "snippet"], ["snip", "rc-out", AA, "snippet on output"],
   ["blocked-name", "blocked-bg", AA, "blocked agent name"], ["rcmark-text", "rcmark-bg", AA, "search highlight"],
   ["blue", "chip-blue", AA, "chip: info/open"], ["purple", "chip-purple", AA, "chip: sub-agent"], ["red", "chip-red", AA, "chip: failed/error"],

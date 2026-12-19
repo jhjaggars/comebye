@@ -330,8 +330,18 @@
       blue: "#9ccfd8", orange: "#f6c177", green: "#31748f", purple: "#c4a7e7", red: "#eb6f92", yellow: "#ebbcba", teal: "#9ccfd8" }),
   ];
 
+  // --dim: muted text that has gone stale, a step quieter than --muted: mixed toward the card as far as it still reads
+  // (4.5:1) on the page, the cards and the first surface. Where --muted only just reads the step is small, so what uses
+  // it says so another way too (italics).
+  const dim = (v) => {
+    let c = v.muted;
+    for (let t = 0.99; t > 0.6; t -= 0.01) { const x = mix(v.muted, v.panel, t); if ([v.bg, v.panel, v.s1].some((b) => contrast(x, b) < 4.5)) break; c = x; }
+    return c;
+  };
+
   const byId = {};
   THEMES.forEach((t) => {
+    if (!t.vars.dim) t.vars.dim = dim(t.vars);
     if (!t.vars["nav-bg"]) t.vars["nav-bg"] = navBg(t.vars.bg, t.mode === "dark");
     for (const [k, c] of Object.entries(gradient(t.vars, t.mode === "dark"))) if (!(k in t.vars)) t.vars[k] = c;
     byId[t.id] = t;

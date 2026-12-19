@@ -1918,6 +1918,18 @@
     .bd-age { color: var(--muted); font-size: var(--fs-12); }
     .bd-tag { padding-top: 0; padding-bottom: 0; font-size: var(--fs-12); font-weight: 400; }
     .bd-d { color: var(--muted); font-size: var(--fs-13); overflow-wrap: anywhere; }
+    /* The hub's summaries (app/summaries.js): a model's hint, so muted and tagged, never a state colour. An old one on a working agent is dimmer still. */
+    .sum-line { margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-13); min-width: 0; overflow-wrap: anywhere; }
+    .sum-line.old { color: var(--dim); font-style: italic; }
+    .sum-tag { font-weight: 600; }
+    .sum-a { white-space: nowrap; }
+    .sum-hour { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+    .sum-note { margin: 0 var(--sp-2); color: var(--muted); font-size: var(--fs-13); }
+    .sum-p { color: var(--muted); font-size: var(--fs-13); overflow-wrap: anywhere; }
+    .st button.sum-open { font-size: var(--fs-14); font-weight: 600; text-align: left; overflow-wrap: anywhere; min-width: 0; }
+    .st .sum-more { padding: 0; border-top: 0; }
+    @media (pointer: coarse) { .sum-hour .bd-lane li { padding-top: 0; } .sum-hour .bd-line + .sum-line { margin-top: 0; } } /* the name's 44px tap height is the gap */
+    .st .sum-more > summary { align-items: center; color: var(--blue); font-size: var(--fs-13); }
     .bd-todo { display: block; width: 100%; min-height: var(--hit-44); padding: var(--sp-2) 0; text-align: left; background: none; border: 0; color: var(--text); font: inherit; cursor: pointer; overflow-wrap: anywhere; }
     .bd-q { font-weight: 600; }
     .bd-id { margin-left: var(--sp-6); color: var(--muted); font-size: var(--fs-12); }
@@ -3608,8 +3620,8 @@
          the same). Six need 390px: on a narrower phone (375, 360) the quick theme switch goes, and is Theme in the ⋮ menu. */
       @media (max-width: 480px) { #list header .bell:not(#btn-fleet) { min-width: var(--tap-hit); } }
       @media (max-width: 389px) { #list header #btn-theme-q { display: none; } }
-      .pal-it, #sp .sp-bar :is(select, button), .pgs-seg button, .empty button.empty-act, .tds-none button, .st details > summary, .hf-chip { min-height: var(--tap-hit); }
-      .pgs-seg button, .pop .pop-x, .hf-chip { min-width: var(--tap-hit); min-height: var(--tap-hit); }
+      .pal-it, #sp .sp-bar :is(select, button), .pgs-seg button, .empty button.empty-act, .tds-none button, .st details > summary, .st button.sum-open, .hf-chip { min-height: var(--tap-hit); }
+      .pgs-seg button, .pop .pop-x, .st button.sum-open, .hf-chip { min-width: var(--tap-hit); min-height: var(--tap-hit); }
       /* A text field can't have a ::before, so the list's filter and the palette's search are 44 tall themselves. */
       .lf-q, #pal-q { min-height: var(--tap-hit); }
       .lf-q { padding-right: var(--tap-hit); }
@@ -4517,6 +4529,7 @@
   <script src="app/pages.js"></script>
   <script src="app/transcripts.js"></script>
   <script src="app/status.js"></script>
+  <script src="app/summaries.js"></script>
   <script src="app/usage.js"></script>
   <script src="app/peers.js"></script>
   <script src="app/provisioning.js"></script>

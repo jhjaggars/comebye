@@ -12,6 +12,7 @@
 //             parkedEntries parkedSectionHTML parkedShown renderArchived
 //   pages: pageHash
 //   status: closeStatusScreen renderStatus statusUi testingHtml
+//   summaries: sumCardHtml sumHourHtml
 //   usage: loadUsageChips usageChipHtml
 //   peers: fmtWhen peersHostsChanged
 //   provisioning: wakeAction wakeChip wakeOf wakeWhat
@@ -1156,7 +1157,7 @@ function boardItemHtml(it, laneKey, showLane) {
   // The worker's latest progress note (comebye report --progress), as in the Agents list: running and landing work only.
   const ag = it.agent && it.type !== "todo" ? state.agents.find((a) => agentId(a) === it.agent) : null;
   const note = ag ? noteHtml(ag).replace("pnote", "pnote st-note") : "";
-  return `<li><div class="bd-line"><b class="bd-n">${esc(it.title)}</b>${mark}${lane}${standingChipHtml(it.standing)}${paused}${usage}${when}${open}</div>${it.detail ? `<div class="bd-d">${esc(it.detail)}</div>` : ""}${note}${rep}</li>`;
+  return `<li><div class="bd-line"><b class="bd-n">${esc(it.title)}</b>${mark}${lane}${standingChipHtml(it.standing)}${paused}${usage}${when}${open}</div>${it.detail ? `<div class="bd-d">${esc(it.detail)}</div>` : ""}${note}${sumCardHtml(it)}${rep}</li>`;
 }
 
 // boardLaneHtml is one lane, or one project card when inner (its items under their lane headings) is given.
@@ -1204,7 +1205,7 @@ function boardHtml() {
   for (const l of lanes) for (const it of l.items || []) if (boardMark(it.id, l.key)) fresh++;
   const seen = fresh ? `<button type="button" class="bd-seen" data-bd-seen>${fresh} new or moved · Mark seen</button>` : "";
   return `<section class="bd" aria-label="Board">` +
-    (needs.count ? boardLaneHtml("needs_you", "Needs you", needs.count, needs.items, board.open.has("needs_you"), false) : `<p class="bd-clear">Nothing needs you.</p>`) +
+    (needs.count ? boardLaneHtml("needs_you", "Needs you", needs.count, needs.items, board.open.has("needs_you"), false) : `<p class="bd-clear">Nothing needs you.</p>`) + sumHourHtml() +
     `<div class="bd-bar"><span class="bd-sum">${esc(total ? counts : "Nothing else in flight.")}</span><span class="bd-seg" role="group" aria-label="Group by">${sw}</span>${seen}</div>${body}` +
     (foot ? `<p class="bd-foot">${foot}</p>` : "") + `</section>`;
 }

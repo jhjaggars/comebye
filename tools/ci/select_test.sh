@@ -138,6 +138,10 @@ for f in $(sed -n '/^var Shell = \[\]string{/,/}/p' web/assets.go | grep -o '"[^
   case " $(key "$(sel "web/$f")" go) " in *" ./internal/vocab "*) ok "web/$f: go names ./internal/vocab" ;; *) bad "web/$f: go does not name ./internal/vocab" ;; esac
 done
 
+# The hub's summaries on Status: their script on top of what every app script runs; the script alone for its own change.
+expect "the summaries screen" "$(sel web/app/summaries.js)" scripts "$(key "$app" scripts) summaries"
+expect "the summaries check" "$(sel tools/uitest/summaries.mjs)" scripts summaries
+
 # The summariser: its own Go tests and its importers' (the hub's loop in internal/server, since Q2), no browser; a change
 # to internal/usage selects it too (it imports usage).
 o="$(sel internal/summary/openai.go internal/summary/testdata/prompt.txt)"

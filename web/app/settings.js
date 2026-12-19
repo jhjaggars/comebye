@@ -4,6 +4,7 @@
 //   core: $ POPS agentHash agentId api cache cacheBytes cacheForget closePop esc escAttr fleetAction fmtAgo lsGet lsSet
 //         patchHTML placePop popClosed popItems popOpened state toast vtLeave
 //   removals: agentById fmtBytes
+//   summaries: sumsSoon
 "use strict";
 
 /* ---------- theme: System or one of the themes in themes.js ---------- */
@@ -268,6 +269,7 @@ function sxSumSave(patch, done) {
       const v = await api("/api/settings", { method: "PUT", body: JSON.stringify(body) });
       sxSum.seq++;
       sxSum.conf = v.summaries;
+      sumsSoon();
       if (done) done();
     } catch (e) {
       for (const k of Object.keys(patch)) if (sxSum.opt[k] === patch[k]) delete sxSum.opt[k];

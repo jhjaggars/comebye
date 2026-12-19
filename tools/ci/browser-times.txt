@@ -22,6 +22,7 @@ todonav 23
 pullrefresh 23
 decisionsets 22
 seenidle 22
+summaries 20
 slimheader 21
 copytap 21
 chatswitch 20

@@ -8,6 +8,7 @@
 //   chat: openDetail
 //   removals: fmtBytes openParkSheet
 //   transcripts: rcLastSeen
+//   summaries: loadSums
 "use strict";
 
 // ---- Test runs (#138): a test VM reports its busy slots (tools/ci/remote.sh writes one record per run on the VM,
@@ -429,6 +430,7 @@ function renderStatus() {
     else if (!desktop && !sts.open) continue;
     if (Date.now() - board.at > 20000) loadBoard();
     loadIdx();
+    loadSums();
     const html = statusHTML();
     if (el._html === html) continue;
     el._html = html;

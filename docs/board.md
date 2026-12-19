@@ -41,11 +41,45 @@ dot, are the live source for what the user must do next.
 
 ## In the app
 
-The Status page is the board and nothing else (above it, only what needs
-repair, the scratch space and the transcript index): the app has no rules of
+The Status page is the board (above it, only what needs repair, the scratch
+space and the transcript index; in it, the hub summaries when they are on): the app has no rules of
 its own about what is in progress or finished, so it and `comebye board`
 always agree, and each item is shown once. The line at the top counts the
 board's Running and Needs you lanes.
+
+### Hub summaries
+
+When the hub's [activity summaries](security.md#activity-summaries) are on,
+Status also shows them. They are **hints from a model**: one line it wrote from
+an agent's recent activity, which can be wrong or late. A summary never changes
+an agent's state, a lane, a count or a to-do, and never sends a push; it is not
+part of `GET /api/board` or `comebye board`. The app joins it to a card by the
+agent's id.
+
+- **The line on a card** is under the worker's own progress note, in muted
+  text, tagged *hub summary* with its age: what the agent is doing, what it
+  finished, and "looks stuck" or "looks like it is waiting on you" when the
+  model thought so. Only the colour and lane of the card say what the agent's
+  state really is. A line over 30 minutes old on an agent that is working is
+  dimmer and in italics. A summary made before the card's handoff began, or of
+  another agent now in the same pane, is not shown. After a session is cleared
+  in place, the last line stays until the next summary: its age is the sign.
+- **Last hour**, after *Needs you*, has every agent summarised in the last
+  hour, also those with no card (coordinators, home agents), grouped by the
+  agent's real state: *Needs input*, *Running*, *Stopped*, and *Closed* for one
+  whose pane is gone. Each has its newest line, and *Finished earlier* opens what else it
+  finished in that hour. Tap a name to open the agent. The section is folded at
+  first.
+- **Gaps are said** under the section, also while it is folded: "not
+  summarised: work" (or personal) when that side's model is off, and one line
+  when the homelab model is missing or not answering, or the day's token cap is
+  reached.
+
+Nothing is shown while summaries are off, on a host that is not the hub, or
+when they cannot be read. The app keeps them in memory only, not in the data
+it saves on the device.
+
+### Grouping
 
 Needs you is open at first and is the same in both groupings. The rest is
 grouped *by status* (the lanes above) or *by project* (the ledger's repository;
