@@ -85,6 +85,9 @@ type AgentInfo struct {
 	// a streamed agent waits on, oldest first. Not from herdr: the driver
 	// reads them from the stream.
 	Requests []string `json:"requests,omitempty"`
+	// Taken is set while the user has taken a streamed agent over in a
+	// terminal (comebye attach). Not from herdr: the driver stamps it.
+	Taken *Taken `json:"taken,omitempty"`
 	// Cron is set when the agent's session has a recurring in-session cron
 	// in force (a Claude Code CronCreate not deleted since: a /loop), read
 	// from its session by the host that owns it, like Background. It holds
@@ -110,6 +113,11 @@ type BackgroundTask struct {
 	Kind  string `json:"kind"`
 	Label string `json:"label,omitempty"`
 	Since string `json:"since,omitempty"`
+}
+
+// Taken says since when a terminal has the agent.
+type Taken struct {
+	Since time.Time `json:"since"`
 }
 
 // ParkHint says an agent can be parked: it has been idle since Since and nothing

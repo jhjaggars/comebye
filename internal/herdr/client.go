@@ -136,6 +136,7 @@ type (
 	AgentInfo        = agent.AgentInfo
 	BackgroundTask   = agent.BackgroundTask
 	ParkHint         = agent.ParkHint
+	Taken            = agent.Taken
 	WorktreeInfo     = agent.WorktreeInfo
 )
 

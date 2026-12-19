@@ -46,6 +46,15 @@ import "time"
 //	                               one after the other (the claude driver serialises its
 //	                               writes to an agent).
 //
+//	take {"after":N}            -> {"ok":true,"env":[...]}: the agent is stopped for a
+//	                               terminal that holds its lock (term.go), and env is
+//	                               the environment it ran in. "moved" when the journal
+//	                               has an event after N (the caller decided on what it
+//	                               had read: it reads on and asks again), "not_yours"
+//	                               when no terminal holds the lock or the caller is an
+//	                               agent. The holder starts the agent again when the
+//	                               lock is let go
+//
 // and journals an output line longer than one event as out+ (err+) pieces
 // before its last piece (journal.go), so a reader joins them exactly.
 
@@ -56,7 +65,7 @@ const Proto = 1
 const MinProto = 1
 
 // Ops are the ops a holder of this version serves.
-var Ops = []string{"hello", "read", "send", "stop", "write"}
+var Ops = []string{"hello", "read", "send", "stop", "take", "write"}
 
 // Request is one request to a holder.
 type Request struct {
@@ -81,7 +90,7 @@ type Status struct {
 	Version   string    `json:"version,omitempty"` // the holder's comebye version
 	HolderPID int       `json:"holder_pid"`
 	AgentPID  int       `json:"agent_pid,omitempty"`
-	State     string    `json:"state"` // running, exited, stopping
+	State     string    `json:"state"` // running, exited, stopping, taken (a terminal runs it)
 	Started   time.Time `json:"started"`
 	Argv      []string  `json:"argv,omitempty"`
 	Last      uint64    `json:"last"`    // the last event's number
@@ -102,7 +111,9 @@ type Answer struct {
 	First uint64 `json:"first,omitempty"`
 	Last  uint64 `json:"last,omitempty"`
 	Seq   uint64 `json:"seq,omitempty"`
-	Ev    *Event `json:"ev,omitempty"`
-	Gap   *Gap   `json:"gap,omitempty"`
-	End   bool   `json:"end,omitempty"`
+	// Env answers take.
+	Env []string `json:"env,omitempty"`
+	Ev  *Event   `json:"ev,omitempty"`
+	Gap *Gap     `json:"gap,omitempty"`
+	End bool     `json:"end,omitempty"`
 }

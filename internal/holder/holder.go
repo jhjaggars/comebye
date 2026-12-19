@@ -46,6 +46,16 @@ type Options struct {
 	Logf func(format string, args ...any)
 }
 
+// ComeBack, when set (main, by the driver), is the command that brings an
+// agent back on its own session, worked out when it is needed: after a
+// terminal had the agent, its session may be another one, or have nothing in
+// it yet. nil from it: Spec.Resume, else Spec.Argv.
+var ComeBack func(Spec) []string
+
+// CallerAgents are the agents that the process asking to take an agent over
+// was started for (tests replace it: they may run in an agent themselves).
+var CallerAgents = func(pid int) []string { return AgentsAbove("/proc", pid) }
+
 // stopGrace is how long an agent has to end after SIGTERM before SIGKILL.
 const stopGrace = 5 * time.Second
 
@@ -61,6 +71,8 @@ type holder struct {
 	st      Status
 	ended   bool // the agent is gone and its last event written
 	stopReq bool
+	taking  chan struct{} // closed when a terminal may have the agent; nil: none asked
+	takeReq chan struct{} // told that one asked
 
 	inMu  sync.Mutex
 	stdin *os.File
@@ -110,7 +122,7 @@ func Run(ctx context.Context, o Options) error {
 	if j.Torn > 0 || j.Damaged > 0 {
 		o.Logf("holder %s: journal: cut a torn last record (%d bytes), %d damaged records skipped", o.ID, j.Torn, j.Damaged)
 	}
-	h := &holder{o: o, spec: spec, j: j, subs: map[*sub]struct{}{}, exited: make(chan struct{})}
+	h := &holder{o: o, spec: spec, j: j, subs: map[*sub]struct{}{}, exited: make(chan struct{}), takeReq: make(chan struct{}, 1)}
 	h.st = Status{ID: o.ID, Version: Version, HolderPID: os.Getpid(), State: "starting", Last: j.Next() - 1, Damaged: j.Damaged}
 
 	reason, argv := "new", spec.Argv
@@ -121,6 +133,9 @@ func Run(ctx context.Context, o Options) error {
 	case KindDown:
 		reason = "back after its holder was stopped"
 		argv = resumeArgv(spec)
+	case KindTaken:
+		reason = "back from the terminal"
+		argv = nil // worked out once the terminal is done
 	default:
 		reason = "back after its holder was lost (killed, or the machine went down)"
 		argv = resumeArgv(spec)
@@ -141,32 +156,82 @@ func Run(ctx context.Context, o Options) error {
 		return err
 	}
 
-	waited, pumps, err := h.start(argv, reason)
-	if err != nil {
-		h.append(KindExit, "could not start: "+err.Error())
-		h.markSpec(StateExited)
-		return err
+	accepting := false
+	accept := func() {
+		if !accepting {
+			accepting = true
+			go h.accept()
+		}
 	}
-	go h.accept()
 	stopSync := h.syncer()
 	defer stopSync()
 
+	const downText = "the holder was told to stop: the agent is stopped, and comes back when its holder starts again"
 	var werr error
 	down := false
-	select {
-	case werr = <-waited:
-	case <-ctx.Done():
-		down = true
-		h.append(KindDown, "the holder was told to stop: the agent is stopped, and comes back when its holder starts again")
-		werr = h.terminate(waited)
+	// A terminal may have the agent still: its comebye outlived the holder
+	// before this one.
+	taken := TermHeld(o.Dir, o.ID)
+	if taken {
+		h.append(KindTaken, "a terminal runs the agent, and did before this holder started")
+	}
+run:
+	for {
+		if taken {
+			h.setState("taken")
+			accept()
+			if !h.awaitTerm(ctx) {
+				if down = ctx.Err() != nil; down {
+					h.append(KindDown, downText)
+				}
+				break run
+			}
+			reason, argv = "back from the terminal", nil
+		}
+		endTermProcess(o.Dir, o.ID)
+		if argv == nil {
+			if s, err := ReadSpec(o.Dir, o.ID); err == nil {
+				h.mu.Lock()
+				h.spec = s // the session may be another one now
+				h.mu.Unlock()
+			}
+			argv = resumeArgv(h.spec)
+		}
+		waited, pumps, err := h.start(argv, reason)
+		if err != nil {
+			h.append(KindExit, "could not start: "+err.Error())
+			h.markSpec(StateExited)
+			h.end()
+			return err
+		}
+		accept()
+		taken = false
+		select {
+		case werr = <-waited:
+		case <-h.takeReq:
+			taken = true
+			_ = h.terminate(waited)
+		case <-ctx.Done():
+			down = true
+			h.append(KindDown, downText)
+			werr = h.terminate(waited)
+		}
+		pumpsDone := make(chan struct{})
+		go func() { pumps.Wait(); close(pumpsDone) }()
+		select {
+		case <-pumpsDone:
+		case <-time.After(2 * time.Second): // a child of the agent keeps its output open
+		}
+		if !taken {
+			break
+		}
+		h.append(KindTaken, "a terminal runs the agent now")
+		h.mu.Lock()
+		close(h.taking)
+		h.taking = nil
+		h.mu.Unlock()
 	}
 	close(h.exited)
-	pumpsDone := make(chan struct{})
-	go func() { pumps.Wait(); close(pumpsDone) }()
-	select {
-	case <-pumpsDone:
-	case <-time.After(2 * time.Second): // a child of the agent keeps its output open
-	}
 	if !down {
 		h.append(KindExit, exitText(werr))
 		h.mu.Lock()
@@ -180,7 +245,77 @@ func Run(ctx context.Context, o Options) error {
 	return nil
 }
 
+// awaitTerm waits until the terminal that has the agent is done with it;
+// false when the holder is to end instead (ctx, or the agent was stopped).
+func (h *holder) awaitTerm(ctx context.Context) bool {
+	t := time.NewTicker(200 * time.Millisecond)
+	defer t.Stop()
+	for {
+		h.mu.Lock()
+		stopped := h.stopReq
+		h.mu.Unlock()
+		switch {
+		case stopped:
+			endTermProcess(h.o.Dir, h.o.ID)
+			return false
+		case ctx.Err() != nil:
+			return false
+		case !TermHeld(h.o.Dir, h.o.ID):
+			return true
+		}
+		select {
+		case <-ctx.Done():
+		case <-t.C:
+		}
+	}
+}
+
+func (h *holder) setState(state string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.st.State, h.st.AgentPID, h.st.Argv = state, 0, nil
+}
+
+// take stops the agent for the terminal that holds its lock, if the journal
+// has nothing after after; code says why not.
+func (h *holder) take(after uint64, caller int) (env []string, code, msg string) {
+	if !TermHeld(h.o.Dir, h.o.ID) {
+		return nil, "not_yours", "no terminal holds this agent's lock"
+	}
+	for _, id := range CallerAgents(caller) {
+		if ValidID(id) {
+			return nil, "not_yours", "taking an agent over is the user's alone, and this was asked for held agent " + id
+		}
+	}
+	h.mu.Lock()
+	switch {
+	case h.ended || h.stopReq || h.taking != nil || h.st.State != "running":
+		h.mu.Unlock()
+		return nil, "not_running", "the agent is not running"
+	case h.st.Last != after:
+		h.mu.Unlock()
+		return nil, "moved", "the agent has moved on"
+	}
+	done := make(chan struct{})
+	h.taking = done
+	h.st.State = "taken" // nothing more is sent to it
+	env = append(AgentEnv(h.o.Env, h.o.ID), h.spec.Env...)
+	h.mu.Unlock()
+	h.takeReq <- struct{}{}
+	select {
+	case <-done:
+		return env, "", ""
+	case <-h.exited:
+		return nil, "not_running", "the agent ended"
+	}
+}
+
 func resumeArgv(s Spec) []string {
+	if ComeBack != nil {
+		if argv := ComeBack(s); len(argv) > 0 {
+			return argv
+		}
+	}
 	if len(s.Resume) > 0 {
 		return s.Resume
 	}
@@ -243,7 +378,12 @@ func (h *holder) start(argv []string, reason string) (<-chan error, *sync.WaitGr
 		errR.Close()
 		return nil, nil, err
 	}
+	h.inMu.Lock()
+	if h.stdin != nil { // of the agent before a terminal had it
+		h.stdin.Close()
+	}
 	h.stdin = inW
+	h.inMu.Unlock()
 	h.mu.Lock()
 	h.st.AgentPID, h.st.State, h.st.Started, h.st.Argv = cmd.Process.Pid, "running", time.Now().UTC(), argv
 	h.appendLocked(KindStart, fmt.Sprintf("%s: pid %d: %s", reason, cmd.Process.Pid, strings.Join(argv, " ")))
@@ -467,6 +607,12 @@ func (h *holder) serve(c net.Conn) {
 			} else {
 				err = send(Answer{OK: true, Seq: e.Seq})
 			}
+		case "take":
+			if env, code, msg := h.take(req.After, peerPID(c)); code != "" {
+				err = fail(code, msg)
+			} else {
+				err = send(Answer{OK: true, Env: env})
+			}
 		case "stop":
 			h.stop()
 			err = send(Answer{OK: true})
@@ -602,13 +748,17 @@ func (h *holder) stop() {
 	h.appendLocked(KindStop, "stopped on request")
 	h.mu.Unlock()
 	h.markSpec(StateStopped)
-	signalGroup(pid, syscall.SIGTERM)
+	if pid != 0 { // 0: a terminal runs it, and awaitTerm ends that
+		signalGroup(pid, syscall.SIGTERM)
+	}
 	select {
 	case <-h.exited:
 		return
 	case <-time.After(stopGrace):
 	}
-	signalGroup(pid, syscall.SIGKILL)
+	if pid != 0 {
+		signalGroup(pid, syscall.SIGKILL)
+	}
 	select {
 	case <-h.exited:
 	case <-time.After(stopGrace):

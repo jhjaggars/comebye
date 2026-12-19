@@ -142,6 +142,23 @@ func (c *Conn) Stop() error {
 	return err
 }
 
+// ErrMoved: the agent did something since the event take was asked after.
+var ErrMoved = errors.New("the agent has moved on")
+
+// Take stops the agent for the terminal that holds its lock (LockTerm), if
+// nothing happened since event after (else ErrMoved), and answers the
+// environment it ran in.
+func (c *Conn) Take(after uint64) ([]string, error) {
+	if !c.has("take") {
+		return nil, ErrUnsupported
+	}
+	a, err := c.call(Request{Op: "take", After: after})
+	if a.Code == "moved" {
+		return nil, ErrMoved
+	}
+	return a.Env, err
+}
+
 // Read reads the events after after, handing each event or gap to fn, to
 // the end of the journal, or with follow for as long as the agent runs. A
 // following read the holder let go for falling behind is ErrBehind.

@@ -15,6 +15,7 @@ import (
 //	<id>.json        the spec: what to run, and whether it is wanted
 //	<id>.lock        held (flock) by the agent's holder for as long as it runs
 //	<id>.sock        the holder's socket (proto.go)
+//	<id>.term        held (flock) by the terminal that takes the agent over (term.go)
 //	<id>.journal     the journal, and <id>.journal.1 the part rolled over
 //	<id>.log         the holder's own errors
 //

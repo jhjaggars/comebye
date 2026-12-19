@@ -441,39 +441,8 @@ func holdsFD(dir, want string) bool {
 // panesOfProcess are the HERDR_PANE_IDs and COMEBYE_AGENT_IDs of pid and
 // its parents (at most 64 steps up), nearest first.
 func panesOfProcess(pid int) []string {
-	var out []string
-	for i := 0; pid > 1 && i < 64; i++ {
-		if env, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(pid), "environ")); err == nil {
-			for _, kv := range strings.Split(string(env), "\x00") {
-				v, ok := strings.CutPrefix(kv, "HERDR_PANE_ID=")
-				if !ok {
-					v, ok = strings.CutPrefix(kv, holder.EnvAgentID+"=")
-				}
-				if ok && cleanID(v) != "" && !slices.Contains(out, v) {
-					out = append(out, v)
-				}
-			}
-		}
-		pid = parentPID(pid)
-	}
-	return out
+	return slices.DeleteFunc(holder.AgentsAbove(procRoot, pid), func(v string) bool { return cleanID(v) == "" })
 }
 
 // parentPID reads a process's parent from /proc/PID/stat (0 when unknown).
-func parentPID(pid int) int {
-	b, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(pid), "stat"))
-	if err != nil {
-		return 0
-	}
-	// pid (comm) state ppid …; comm may hold spaces and parentheses.
-	i := strings.LastIndexByte(string(b), ')')
-	if i < 0 {
-		return 0
-	}
-	fs := strings.Fields(string(b[i+1:]))
-	if len(fs) < 2 {
-		return 0
-	}
-	ppid, _ := strconv.Atoi(fs[1])
-	return ppid
-}
+func parentPID(pid int) int { return holder.ParentPID(procRoot, pid) }
