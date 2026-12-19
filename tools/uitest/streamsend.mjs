@@ -1,13 +1,13 @@
 // Sending to a streamed agent (claude over the stream): the app gives each message an id, and sends a message whose answer
 // was lost again under the same id, so the host makes no second copy. The fixture agent alpha (fx1:p1) is marked as
-// streamed in the hub's answers; its prompt route is answered here.
+// streamed in the page; its prompt route is answered here.
 //   - a message carries a UUID; two different sends carry two;
 //   - a send whose connection drops puts the text back in the box, and Send again posts the same id;
 //   - once it went out, the same text typed again is a new message (a new id);
 //   - an agent in herdr gets no id.
 //
 //   node streamsend.mjs BASE OUT_DIR      (env: SCHEME; BASE is a fixture hub)
-import { launch, clickStable } from "./lib.mjs";
+import { launch } from "./lib.mjs";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -30,12 +30,6 @@ const assert = (ok, msg) => { if (!ok) throw new Error(msg); };
 
 let streamed = true, drop = false;
 const sent = [];
-await page.route(/\/api\/agents(\?|$)/, async (r) => {
-  const res = await r.fetch();
-  const body = await res.json();
-  for (const a of body.agents || []) if (streamed && a.pane_id === "fx1:p1") a.state_labels = { ...a.state_labels, runtime: "stream" };
-  await r.fulfill({ response: res, json: body });
-});
 await page.route(/\/prompt$/, async (r) => {
   sent.push(JSON.parse(r.request().postData()));
   if (drop) { drop = false; return r.abort("connectionreset"); }
@@ -43,14 +37,18 @@ await page.route(/\/prompt$/, async (r) => {
 });
 const open = async () => {
   await page.goto(base + "/#/agent/" + encodeURIComponent("fx1:p1"), { waitUntil: "load" });
-  await page.reload({ waitUntil: "load" });
-  await page.waitForFunction((s) => document.body.classList.contains("has-detail") && ((agentById(state.selected) || {}).state_labels || {}).runtime === (s ? "stream" : undefined), streamed);
+  await page.waitForFunction(() => document.body.classList.contains("has-detail") && agentById(state.selected));
 };
+// The fixture hub's agent list, polled and pushed, has no label: it is set in the same step as the press.
 const send = async (text) => {
   const n = sent.length;
-  if (text) await page.evaluate((t) => setPromptValue(t), text);
-  await page.evaluate(() => updateSendButton());
-  await clickStable(page, "#btn-send");
+  await page.evaluate(([text, streamed]) => {
+    const a = agentById(state.selected);
+    a.state_labels = streamed ? { runtime: "stream" } : null;
+    if (text) setPromptValue(text);
+    updateSendButton();
+    document.querySelector("#btn-send").click();
+  }, [text, streamed]);
   for (let i = 0; i < 100 && sent.length === n; i++) await page.waitForTimeout(50);
   assert(sent.length === n + 1, "the send posted " + (sent.length - n) + " times");
   await page.waitForFunction(() => state.sending === 0);
