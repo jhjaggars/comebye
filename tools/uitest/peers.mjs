@@ -7,11 +7,10 @@
 //   node peers.mjs OUT_DIR       (env: COMEBYE_BIN, FAKE_SOCK; SCHEME=dark|light)
 //
 // Each check runs at 1280 (two panes) and at 390 (a list, then one host).
-import { launch } from "./lib.mjs";
+import { launch, freePort } from "./lib.mjs";
 import { releaseView } from "./relfix.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
@@ -24,7 +23,6 @@ const results = [];
 const log = [];
 const procs = [];
 
-const freePort = () => new Promise((res) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
 // Agents the peers can start: stand-ins on PATH, so the checks do not depend on what is installed here.
 const binDir = path.join(work, "bin");
 fs.mkdirSync(binDir);

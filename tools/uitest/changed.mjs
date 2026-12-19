@@ -11,10 +11,9 @@
 //     lost) and comes back, the open Pages gallery and the to-dos catch up by themselves, long before any safety read.
 //
 //   node changed.mjs OUT_DIR       (env: COMEBYE_BIN, FAKE_SOCK; SCHEME=dark|light)
-import { launch } from "./lib.mjs";
+import { launch, freePort } from "./lib.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
@@ -23,7 +22,6 @@ const bin = process.env.COMEBYE_BIN, sock = process.env.FAKE_SOCK;
 if (!bin || !sock) { console.error("changed.mjs: set COMEBYE_BIN and FAKE_SOCK"); process.exit(2); }
 const dark = process.env.SCHEME !== "light";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "changed-"));
-const freePort = () => new Promise((res) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // What "at once" means here: the event, a fetch and a redraw on a loaded CI runner. The polls this replaces were
 // 15 s (to-dos), 20 s (pages), 15–30 s (releases) and 30 s (parked).

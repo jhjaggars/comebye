@@ -12,10 +12,9 @@
 // colour, duration, age, agent link and temperatures; "Log" opens the run's output, read from the VM through the hub;
 // the agent's row shows its last result once its runs have ended. Then the VM goes down: the hub keeps its history,
 // and its log says the VM is not answering.
-import { launch } from "./lib.mjs";
+import { launch, freePort } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
@@ -26,7 +25,6 @@ const dark = process.env.SCHEME !== "light";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "testruns-ui-"));
 const results = [], log = [], procs = [];
 
-const freePort = () => new Promise((res) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
 async function serve(name, port, extra = []) {
   const dir = path.join(work, "state-" + name);
   const lf = path.join(out, `testruns-${name}.log`);

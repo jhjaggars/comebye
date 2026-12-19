@@ -110,6 +110,8 @@ Where the time went, and the rules that keep it from coming back:
   `fleetjourney`) runs several parts (`NAME.part.mjs`, each once a script of its own) one after the other in one
   process, so they share one Chrome and the hub run.sh started for it (`tools/uitest/journey.mjs`). A part keeps its
   checks and their names; `PARTS="a b"` runs only those parts. A new check for one of these areas goes into its part.
+- **A server a script starts gets its port from `freePort()`** in `tools/uitest/lib.mjs`, which keeps the port the script's
+  until it ends. Listening on `:0` and closing again can give two servers the same port.
 - `UITEST_PROFILE=FILE` logs every Chrome start; the `== script NAME: N s` lines give each script's time.
 
 ## Sharding the browser job

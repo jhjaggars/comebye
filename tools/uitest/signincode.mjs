@@ -4,7 +4,7 @@
 // herdr (-fixtures) and hub; the fake herdr stands in for Claude: GOOD-CODE signs the pane in, no real sign-in.
 //
 //   node signincode.mjs OUT_DIR       (env: COMEBYE_BIN, FAKE_HERDR; SCHEME=dark|light)
-import { launch } from "./lib.mjs";
+import { launch, freePort } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -24,7 +24,6 @@ async function check(name, fn) {
   try { await fn(); results.push({ name, ok: true }); console.log("ok   " + name); }
   catch (e) { results.push({ name, ok: false }); console.log("FAIL " + name + "\n     " + String(e.message).split("\n").join("\n     ")); }
 }
-const freePort = () => new Promise((res) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
 const herdr = (method, params) => new Promise((res, rej) => {
   const c = net.createConnection(sock);
   let buf = "";

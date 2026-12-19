@@ -7,11 +7,10 @@
 //   node usage.mjs OUT_DIR   (env: COMEBYE_BIN, FAKE_HERDR, SCHEME=dark|light)
 //
 // Each check runs at 1280 (desktop) and 390 (phone).
-import { launch } from "./lib.mjs";
+import { launch, freePort } from "./lib.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +22,6 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const dark = process.env.SCHEME !== "light";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "usage-ui-"));
 const results = [], log = [], procs = [];
-const freePort = () => new Promise((res) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 spawnSync("node", [path.join(here, "usagefix.mjs"), path.join(work, "usage")], { stdio: "ignore" });

@@ -9,11 +9,10 @@
 // stops (issue #141, slice 5), none after the hub restart, the Retry or the catch-up.
 //
 //   node rolloutlive.mjs OUT_DIR       (env: COMEBYE_BIN, FAKE_SOCK; SCHEME=dark|light)
-import { launch } from "./lib.mjs";
+import { launch, freePort } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 
@@ -23,7 +22,6 @@ if (!bin || !sock) { console.error("rolloutlive.mjs: set COMEBYE_BIN and FAKE_SO
 const dark = process.env.SCHEME !== "light";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "rollout-live-"));
 const SHA = "a3f9c1e5d2b7480cf6e1a9b34d70c8e2f15a6b09";
-const freePort = () => new Promise((res) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const procs = {};
 const results = [];

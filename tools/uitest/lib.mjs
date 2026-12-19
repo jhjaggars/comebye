@@ -16,6 +16,7 @@
 //     sized for a fast laptop.
 // When a check is about a redraw under the user's finger, force the redraw (call the app's render function between
 // the press and the release, as reviewcard.mjs does) instead of hoping a poll lands there.
+import net from "node:net";
 import { chromium } from "playwright-core";
 
 export const CHROME = process.env.CHROME || "/usr/bin/google-chrome";
@@ -104,6 +105,33 @@ export async function launch({ width = 390, height = 844, dark, bypassCSP = true
     },
   });
   return { browser, ctx, page: await ctx.newPage() };
+}
+
+// freePort picks a port for a server the script starts, and keeps it the script's until the process ends. Listening on :0
+// and closing again does not: the kernel may hand the same port to the next pick (fleetjourney's wake part gave two of its
+// servers one port), or to any connection made before the server starts, which for a worker that "boots" is much later.
+// So the port comes from below the kernel's own range (ip_local_port_range, 32768 up) and above what Chrome refuses
+// (10080), clear of run.sh's ports (18741 up), and is claimed by name: an abstract unix socket, which one process at a
+// time can hold and which goes with the process, so there is nothing to clean up. Scripts running side by side ask for
+// the same names, so none gets another's port.
+const PORT_LO = 11000, PORT_HI = 18000;
+const claimed = new Map(); // port -> the server holding its name
+const listens = (opts) => new Promise((res, rej) => { const s = net.createServer(); s.once("error", rej); s.listen(opts, () => res(s)); });
+export async function freePort() {
+  for (let i = 0; i < 1000; i++) {
+    const port = PORT_LO + Math.floor(Math.random() * (PORT_HI - PORT_LO));
+    if (claimed.has(port)) continue;
+    claimed.set(port, null); // before the first await: two picks at once in this process
+    let name;
+    try { name = await listens({ path: "\0comebye-uitest-port-" + port }); }
+    catch (e) { if (e.code === "EADDRINUSE") continue; throw e; }
+    try { const s = await listens({ port, host: "127.0.0.1", exclusive: true }); await new Promise((r) => s.close(r)); }
+    catch { name.close(); continue; } // something that is not a script listens there
+    name.unref(); // never keeps the script running
+    claimed.set(port, name);
+    return port;
+  }
+  throw new Error(`no free port in ${PORT_LO}-${PORT_HI}`);
 }
 
 // The flag that turns on the app's "settled" signal (web/app.js, settle): set in every page before its scripts run.
