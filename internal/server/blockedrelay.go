@@ -626,6 +626,9 @@ func describeBlocked(d *dialog.Dialog, err error) (blockedOn, string) {
 		if x := first(d.Question); x != "" {
 			info.Label += " (" + x + ")"
 		}
+	case dialog.KindClaudeTrust, dialog.KindClaudeAutoMode:
+		// The title asks; the question is the explanation under it.
+		info = blockedOn{Kind: "choice", Label: "choice (" + first(d.Title) + ")"}
 	default:
 		info = blockedOn{Kind: "choice", Label: "choice"}
 		if x := first(d.Question, d.Title, d.Detail); x != "" {

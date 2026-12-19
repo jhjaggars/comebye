@@ -2600,6 +2600,10 @@ function dialogHints(d) {
       h.cancel = "Esc · Exit Claude";
       h.pad = "↑/↓ choose, Enter confirms, Esc exits Claude.";
       break;
+    case "claude_auto_mode":
+      h.cancel = "Esc · Decline, keep the current mode";
+      h.pad = "↑/↓ choose, Enter confirms, Esc declines.";
+      break;
     case "claude_permission":
       h.cancel = "Esc · Tell Claude what to do instead";
       h.pad = "Press an option's number, or ↑/↓ then Enter; Esc cancels.";

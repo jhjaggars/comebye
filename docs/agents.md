@@ -1315,9 +1315,12 @@ answer is kept for a minute and dropped when you sign in from the app.
 - **A login or first-run screen is "blocked", never "finished".** The host
   reads an idle (or unknown) Claude pane's screen and recognises Claude's
   login screens (login method, "Paste code here"), first-run screens (text
-  style, API key found, security notes) and the trust prompt. The agent is
-  reported `blocked`, with `setup` (`sign_in`, `first_run`, `trust`) and a
-  note the card shows ("blocked: not signed in: Claude shows its login method
+  style, API key found, security notes), the trust prompt and the question a
+  fresh Claude opens its first session with, "Make auto mode your default
+  permission mode?". The last two are answered from the app like any dialog;
+  comebye never turns auto mode on by itself. The agent is
+  reported `blocked`, with `setup` (`sign_in`, `first_run`, `trust`,
+  `auto_mode`) and a note the card shows ("blocked: not signed in: Claude shows its login method
   screen"). A blocked agent's turn never ends, so the ledger sends no
   "finished" notice for it.
 - **The brief is kept.** Nothing is typed into those screens: the send guard

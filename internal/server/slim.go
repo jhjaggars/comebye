@@ -38,8 +38,8 @@ type browserAgent struct {
 	// StatusNote: herdr said blocked, the screen shows no dialog and a
 	// running spinner, so the agent is reported as working (state.verifyBlocked).
 	StatusNote string `json:"status_note,omitempty"`
-	// Setup: the agent is blocked on a setup screen (sign_in, first_run or
-	// trust; state.surfaceDialogs), and StatusNote says which.
+	// Setup: the agent is blocked on a setup screen (sign_in, first_run,
+	// trust or auto_mode; state.surfaceDialogs), and StatusNote says which.
 	Setup string `json:"setup,omitempty"`
 	// Background: an idle or done agent's running background tasks (a test
 	// run, a CI watch, a Monitor), which will wake it when they end.

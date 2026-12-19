@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/state"
@@ -113,10 +114,11 @@ func (s *Server) notReadyTodo(host, kind, reason string, e ledger.Entry) {
 // notReadyDue says whether held handoff e may be tried again now: its host
 // was not asked within notReadyRetry, and no agent there sits on a setup
 // screen (a worker that started into one says the host is not ready, what
-// ever its check said). It takes the host's turn when it says yes.
+// ever its check said; the trust and auto-mode questions do not say that).
+// It takes the host's turn when it says yes.
 func (s *Server) notReadyDue(e ledger.Entry, agents []herdr.AgentInfo, now time.Time) bool {
 	for _, a := range agents {
-		if a.Setup != "" && a.Setup != "trust" && sameHost(a.Host, e.Host) {
+		if a.Setup != "" && a.Setup != dialog.SetupTrust && a.Setup != dialog.SetupAutoMode && sameHost(a.Host, e.Host) {
 			return false
 		}
 	}
