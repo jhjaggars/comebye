@@ -81,6 +81,10 @@ for (const width of [390, 1280]) {
     term.stdin.write("typed in the terminal\n");
     await shows("echo: typed in the terminal");
     assert(!/echo: Also check/.test(drawn), "the message reached the terminal's claude");
+    await page.locator("#chat", { hasText: "echo: typed in the terminal" }).waitFor();
+    const last = await page.evaluate(() => [...document.querySelectorAll("#chat .msg")].at(-1).textContent);
+    assert(last.includes("Also check"), "what waits is not below what was said meanwhile: " + last);
+    await shot("held-last");
     assert((await agentNamed(name)).taken, "no longer taken over");
   });
 

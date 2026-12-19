@@ -1087,6 +1087,7 @@ function renderTranscript(t, reset) {
     appended = true;
     if (m.kind === "user") settlePending(m.text);
   }
+  if (appended) chatEl.appendChild(jumpAnchor()); // new messages came after it: what waits goes below them
   renderPending();
 
   if (t.messages.length) {
@@ -2155,8 +2156,9 @@ function renderPending() {
   // Once the agent is idle, anything still unmatched after a minute was
   // rendered differently (a slash command, say) or not recorded: drop it.
   if (!working) chat.pending = chat.pending.filter((p) => Date.now() - p.at < 60000);
-  // Keep them above the activity row and the jump button.
-  const before = chatEl.querySelector(".activity") || chatEl.querySelector(".jump-anchor");
+  // Keep them above the activity row and the jump button, and below every message.
+  const jump = chatEl.querySelector(".jump-anchor"), act = chatEl.querySelector(".activity");
+  const before = act && act.nextElementSibling === jump ? act : jump;
   for (const p of chat.pending) {
     const div = document.createElement("div");
     div.className = "msg user pending";
