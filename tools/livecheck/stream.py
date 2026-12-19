@@ -106,6 +106,22 @@ def answer_yes(name, what):
     return d
 
 
+def past_startup(name):
+    """Settled, once claude's startup dialogs are answered as a user would: trust the folder, decline auto mode."""
+    a = agent(name)
+    if a and a.get("setup") in ("trust", "auto_mode"):
+        _, d = call("GET", "/api/agents/" + name + "/dialog")
+        d = (d.get("dialog") if isinstance(d, dict) else None) or {}
+        want = "yes" if a["setup"] == "trust" else "no"
+        i = next((i for i, o in enumerate(d.get("options", [])) if o["label"].lower().startswith(want)), None)
+        if i is not None:
+            st, _ = call("POST", "/api/agents/" + name + "/answer", {"action": "select", "index": i, "fingerprint": d["fingerprint"]})
+            if st == 200:
+                step("%s: %r answered with %r" % (name, d.get("title"), d["options"][i]["label"]))
+        return False
+    return settled(name)
+
+
 def idle_check():
     """The VM's idle-check.sh, dry, reading this hub's holds: its one line."""
     conf = os.path.join(root, "tmp", "idle.conf")
@@ -342,7 +358,7 @@ st, out = call("POST", "/api/launch", {"dir": repo, "kind": "claude", "model": "
                                        "prompt": "Reply with just: here."})
 if st != 200:
     fail("herdr agent: launch: HTTP %s %s" % (st, out))
-wait("herdr agent: never settled", lambda: settled("herdy"), 180)
+wait("herdr agent: never settled", lambda: past_startup("herdy"), 180)
 if streamed("herdy"):
     fail("herdr agent: started over the stream with the setting off")
 step("off: a claude launch is a herdr pane as before (herdy in %s)" % agent("herdy")["pane_id"])

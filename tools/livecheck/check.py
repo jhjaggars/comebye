@@ -54,7 +54,27 @@ st, ho = call("POST", "/api/handoffs", {"host": "livecheck", "repo": repo, "bran
                                          "model": "haiku", "purpose": "test", "brief": "Reply with the single word ready, then stop. Do nothing else."}, 300)
 if st != 200:
     fail("hand off: HTTP %s %s" % (st, ho))
-a = wait(name, lambda a: a and a.get("agent_status") in ("idle", "done"), "hand off: the worker never settled")
+a = wait(name, lambda a: a and (a.get("agent_status") in ("idle", "done") or a.get("setup")), "hand off: the worker never settled")
+if a.get("setup") == "auto_mode":
+    # A fresh HOME's first claude (2.1.353) asks whether to make auto mode the default: decline it, as a user would in
+    # the app. The brief waited on the prompt queue and goes once the dialog is gone.
+    note = ho.get("worker", {}).get("prompt_note", "")
+    if "queued" not in note:
+        fail("auto mode: the brief was not queued: %s" % ho)
+    _, d = call("GET", "/api/agents/" + name + "/dialog")
+    d = d.get("dialog") if isinstance(d, dict) else None
+    no = next((i for i, o in enumerate((d or {}).get("options", [])) if o["label"].startswith("No")), None)
+    if no is None:
+        fail("auto mode: no answerable dialog: %s" % d)
+    st, out = call("POST", "/api/agents/" + name + "/answer", {"action": "select", "index": no, "fingerprint": d["fingerprint"]})
+    if st != 200:
+        fail("auto mode: HTTP %s %s" % (st, out))
+    wait(name, lambda a: a and a.get("agent_status") in ("idle", "done") and "⏺ ready" in screen(name).lower().replace("●", "⏺"),
+         "auto mode: the brief was not answered after the dialog")
+    step("auto mode: the startup dialog showed as blocked, %r answered it, and the queued brief was delivered" % d["options"][no]["label"])
+    a = agent(name)
+elif a.get("setup"):
+    fail("hand off: the worker is at a setup screen: %s" % a.get("status_note"))
 step("hand off: %s in pane %s (entry %s)" % (name, a.get("pane_id"), ho.get("entry", {}).get("id")))
 
 st, out = call("POST", "/api/agents/" + name + "/prompt", {"text": "Reply with exactly the word pong and nothing else."})
