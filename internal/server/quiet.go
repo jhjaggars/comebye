@@ -119,7 +119,7 @@ func (s *Server) quietStep(ctx context.Context, agents []herdr.AgentInfo, now ti
 		// Only a running handoff worker, working for longer than the threshold
 		// (a fresh turn has written its prompt a moment ago).
 		e, ok := s.ledger.ByAgent(id)
-		candidate := ok && e.Status == ledger.Running && a.Status == herdr.StatusWorking &&
+		candidate := ok && e.Status == ledger.Running && a.Status == herdr.StatusWorking && a.Taken == nil &&
 			a.StatusSince != nil && now.Sub(*a.StatusSince) >= q.after
 		if !candidate {
 			if st != nil {

@@ -119,6 +119,14 @@ func TestQuietSkips(t *testing.T) {
 	if a := r.step(60*time.Minute, herdr.StatusWorking, 0); a[0].QuietSince != nil {
 		t.Fatal("quiet without an mtime")
 	}
+	// The user has it in a terminal (comebye attach): how long it says nothing is theirs.
+	r = newQuietRig(t)
+	mine := rAgent("w9:p1", "feat-x", herdr.StatusWorking, autoT0)
+	mine.Taken = &herdr.Taken{Since: autoT0}
+	r.s.quietStep(context.Background(), []herdr.AgentInfo{mine}, autoT0.Add(60*time.Minute))
+	if len(r.open()) != 0 || r.reads != 0 {
+		t.Fatal("quiet while taken over")
+	}
 	// Not a handoff worker: no mark.
 	r = newQuietRig(t)
 	now := autoT0.Add(60 * time.Minute)

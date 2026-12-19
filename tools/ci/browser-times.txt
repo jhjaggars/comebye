@@ -74,3 +74,4 @@ gradients 9
 passkeygate 32
 pagechat 25
 streamasks 30
+takeover 20

@@ -47,6 +47,9 @@ type browserAgent struct {
 	// Requests: the ids of what a streamed agent waits on (requests.go); the
 	// app reads them again when they change.
 	Requests []string `json:"requests,omitempty"`
+	// Taken: the user has taken this streamed agent over in a terminal
+	// (comebye attach), since when; what is sent to it waits.
+	Taken *herdr.Taken `json:"taken,omitempty"`
 	// QuietSince: a working handoff worker has written nothing for a long time (quiet.go).
 	QuietSince *time.Time `json:"quiet_since,omitempty"`
 	// ParkHint: the hub suggests parking this agent (parksuggest.go).
@@ -184,7 +187,7 @@ func (s *Server) slimAgents(agents []herdr.AgentInfo) []browserAgent {
 			StateLabels: a.StateLabels, CWD: a.CWD, TerminalTitle: a.TitleStripped,
 			Worktree: a.Worktree, LastActive: a.LastActive, StatusSince: a.StatusSince, Instance: a.Instance,
 			BlockedOn: s.blockedOnOf(a), StatusNote: a.StatusNote, Setup: a.Setup, Background: s.backgroundOfAgent(a),
-			Requests: a.Requests, QuietSince: a.QuietSince, ParkHint: a.ParkHint,
+			Requests: a.Requests, Taken: a.Taken, QuietSince: a.QuietSince, ParkHint: a.ParkHint,
 			Chat:  s.chatMarkOf(a, roles),
 			Owner: s.ownerIDOf(a),
 		}

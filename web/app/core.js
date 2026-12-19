@@ -759,8 +759,12 @@ function whyBlocked(a) {
   if (a && a.agent_status === "blocked" && a.setup && a.status_note) return "blocked: " + a.status_note;
   return b && b.label ? "blocked: " + b.label : "";
 }
+// takenOver: the user runs this streamed agent in a terminal (comebye attach) until they quit claude there.
+function takenOver(a) { return !!(a && a.taken); }
+function takenChipHtml(a) { return `<span class="chip yellow taken-chip" title="${escAttr(noteOf(a))}">you took over</span>`; }
 // noteOf: herdr said blocked but the screen shows no dialog and a running step.
 function noteOf(a) {
+  if (takenOver(a)) return "You took over in a terminal. Messages to it wait until you quit claude there.";
   return a && a.agent_status === "working" && a.status_note ? "working (" + a.status_note + ")" : "";
 }
 

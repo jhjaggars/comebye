@@ -276,6 +276,20 @@ func TestStreamHolds(t *testing.T) {
 	if h := hold(tb); h != nil {
 		t.Fatalf("blocked past a day: still held %+v", h)
 	}
+	// Taken over in a terminal: a day from when, in case it is forgotten.
+	tt := time.Now()
+	mu.Lock()
+	agents = []herdr.AgentInfo{{PaneID: "held-0123456789ab", Name: "streamy", Agent: "claude", Status: herdr.StatusWorking,
+		StateLabels: map[string]string{"runtime": claude.Runtime}, Taken: &herdr.Taken{Since: tt}}}
+	mu.Unlock()
+	s.syncStreamHolds(tt)
+	if h := hold(tt); h == nil || !strings.Contains(h.Reason, "taken over in a terminal") || h.Until.Sub(tt) < 23*time.Hour {
+		t.Fatalf("taken over: %+v", h)
+	}
+	s.syncStreamHolds(tt.Add(25 * time.Hour))
+	if h := hold(tt); h != nil {
+		t.Fatalf("taken over for more than a day: still held %+v", h)
+	}
 	// Gone: its hold goes too.
 	set(herdr.StatusWorking, 0)
 	s.syncStreamHolds(time.Now())

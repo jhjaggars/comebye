@@ -160,6 +160,7 @@ class Agent(Record):
         "setup": ("setup", "str"),
         "background": ("background", "[HerdrBackgroundTask]"),
         "requests": ("requests", "[str]"),
+        "taken": ("taken", "Taken?"),
         "quiet_since": ("quiet_since", "time?"),
         "park_hint": ("park_hint", "ParkHint?"),
         "chat": ("chat", "ChatMark?"),
@@ -1326,6 +1327,14 @@ class SweepDone(Record):
     }
 
 
+class Taken(Record):
+    "Says since when a terminal has the agent. (Go: agent.Taken)"
+    _go = "agent.Taken"
+    _fields = {
+        "since": ("since", "time"),
+    }
+
+
 class TestRun(Record):
     "One suite running in a slot of a test VM, as tools/ci/remote.sh records it on the VM. (Go: state.TestRun)"
     _go = "state.TestRun"
@@ -1809,6 +1818,7 @@ RECORDS = {
     "SetRisk": SetRisk,
     "SetRule": SetRule,
     "SweepDone": SweepDone,
+    "Taken": Taken,
     "TestRun": TestRun,
     "Todo": Todo,
     "TodoAgent": TodoAgent,

@@ -701,7 +701,8 @@ function renderDetail() {
   const why = $("d-why"), wt = whyBlocked(a) || (quietMs(a) ? quietText(a) : "") || noteOf(a) || (bgRunning(a) ? bgWhy(a) : "");
   why.classList.toggle("quiet", !whyBlocked(a) && !quietMs(a));
   why.classList.toggle("stuck", !whyBlocked(a) && !!quietMs(a));
-  why.textContent = wt;
+  if (takenOver(a)) why.innerHTML = takenChipHtml(a) + " in a terminal; messages wait";
+  else why.textContent = wt;
   why.title = quietMs(a) && !whyBlocked(a) ? quietTitle(a) : bgRunning(a) && !whyBlocked(a) && !noteOf(a) ? bgTitle(a) : wt;
   why.hidden = !wt;
   renderDetailNote();
@@ -1140,7 +1141,7 @@ function updateJump() {
 
 const activity = { timer: null, seenAt: 0, pane: null, open: false, panelTimer: null, panelTicks: 0, panelSig: "", subSteps: new Map(), status: null, statusPane: null };
 
-function isWorking(a) { return !!a && a.agent_status === "working" && !state.ask; }
+function isWorking(a) { return !!a && a.agent_status === "working" && !takenOver(a) && !state.ask; }
 
 // activityStep describes what the agent is doing: the tool it is running
 // (from the newest message), else what its own status line says
@@ -2160,7 +2161,7 @@ function renderPending() {
     const div = document.createElement("div");
     div.className = "msg user pending";
     div.innerHTML = `<div class="bubble">${esc(p.text)}</div>` +
-      `<div class="msgtime">${p.sending ? (p.waking ? "starting " + esc(p.waking) + "…" : "sending…") : working ? "queued — the agent picks it up at its next step" : "sent"}</div>`;
+      `<div class="msgtime">${p.sending ? (p.waking ? "starting " + esc(p.waking) + "…" : "sending…") : takenOver(a) ? "held — sent when you hand the agent back" : working ? "queued — the agent picks it up at its next step" : "sent"}</div>`;
     chatEl.insertBefore(div, before);
   }
 }
@@ -2863,7 +2864,7 @@ function stopAnswerPoll() {
 // own cancel button in the answer card.
 function stopMode() {
   const a = agentById(state.selected);
-  return !!a && a.agent_status === "working" && !state.ask && !state.sending &&
+  return !!a && a.agent_status === "working" && !takenOver(a) && !state.ask && !state.sending &&
     !promptValue().trim();
 }
 
@@ -2879,7 +2880,7 @@ function updateSendButton() {
   btn.setAttribute("aria-label", stop ? "Stop the agent (Esc)" : "Send prompt");
   // While the agent works, a sent prompt waits for its next step.
   const a = agentById(state.selected);
-  $("prompt-text").dataset.placeholder = a && a.agent_status === "working" && !state.ask
+  $("prompt-text").dataset.placeholder = takenOver(a) ? "Send when you hand it back…" : a && a.agent_status === "working" && !state.ask
     ? "Queue a message for its next step…" : "Send a prompt…";
 }
 

@@ -422,6 +422,15 @@ func (s *Server) syncStreamHolds(now time.Time) {
 			who = a.PaneID
 		}
 		switch {
+		case a.Taken != nil:
+			// The user has it, and may have forgotten the terminal: a day.
+			if until := a.Taken.Since.Add(streamWaitHold); until.After(now) {
+				s.holdIdleUntil(name, until, "streamed agent "+who+" is taken over in a terminal")
+				h.held[name] = true
+			} else if h.held[name] {
+				s.clearIdleHold(name)
+				delete(h.held, name)
+			}
 		case a.Status == herdr.StatusBlocked:
 			since, ok := h.waiting[name]
 			if !ok {
