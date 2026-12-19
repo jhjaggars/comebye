@@ -7,7 +7,7 @@
 //   node usage.mjs OUT_DIR   (env: COMEBYE_BIN, FAKE_HERDR, SCHEME=dark|light)
 //
 // Each check runs at 1280 (desktop) and 390 (phone).
-import { launch, freePort } from "./lib.mjs";
+import { launch, freePort, shotOf } from "./lib.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -160,7 +160,9 @@ try {
       // never an email, and the account shows only a short hash
       if (/@/.test(await card.innerText())) throw new Error("an @ in the card");
       await noHScroll();
-      await card.screenshot({ path: `${out}/usage-${tag}-limits.png` });
+      // Not card.screenshot: the hub says "usage changed" whenever it has counted or gathered more, and the screen is then
+      // rebuilt, which under a held element failed this check with "Element is not attached to the DOM".
+      await shotOf(page, ".us-limits", `${out}/usage-${tag}-limits.png`);
     });
 
     await check(`${tag}: the category switcher regroups the chart (model, host, token type)`, async () => {
