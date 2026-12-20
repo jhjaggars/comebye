@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -38,8 +37,6 @@ func startWith(t *testing.T, fake *openclawtest.Gateway, c *openclaw.Client) *op
 	t.Helper()
 	srv, url := fake.Server()
 	t.Cleanup(srv.Close)
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
 	g := &openclaw.Gateway{
 		Name:     "lab",
 		Client:   c,
@@ -47,7 +44,7 @@ func startWith(t *testing.T, fake *openclawtest.Gateway, c *openclaw.Client) *op
 		KeepFile: filepath.Join(t.TempDir(), "keep.json"),
 	}
 	c.URL, c.Identity, c.Version = url, newIdentity(t), "test"
-	go g.Start(ctx)
+	openclawtest.Start(t, g)
 	return g
 }
 
@@ -239,13 +236,17 @@ func TestOlderRefreshDoesNotReplaceNewer(t *testing.T) {
 			fake := openclawtest.New("tok")
 			// question.list is a refresh's last call. Once armed, the next
 			// one's answer is held until release closes.
-			var armed atomic.Bool
+			var armed, answered atomic.Bool
 			held, release := make(chan struct{}), make(chan struct{})
 			fake.HoldReply = func(method string) <-chan struct{} {
-				if method == "question.list" && armed.CompareAndSwap(true, false) {
+				if method != "question.list" {
+					return nil
+				}
+				if armed.CompareAndSwap(true, false) {
 					close(held)
 					return release
 				}
+				answered.Store(true)
 				return nil
 			}
 			g := start(t, fake, "tok")
@@ -255,7 +256,7 @@ func TestOlderRefreshDoesNotReplaceNewer(t *testing.T) {
 				}
 				return ""
 			}
-			waitFor(t, "the refresh on connect", func() bool { return slices.Contains(fake.Calls(), "question.list") })
+			waitFor(t, "the refresh on connect", answered.Load)
 			if c.before != nil {
 				c.before(t, fake, g)
 				waitFor(t, "blocked", func() bool { return status() == herdr.StatusBlocked })

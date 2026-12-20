@@ -27,9 +27,7 @@ func openclawLab(t *testing.T) (*openclawtest.Gateway, *openclaw.Gateway, herdr.
 		Mirror:   &openclaw.Mirror{Dir: t.TempDir()},
 		KeepFile: filepath.Join(t.TempDir(), "keep.json"),
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go g.Start(ctx)
+	openclawtest.Start(t, g)
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		for _, a := range g.Agents() {
