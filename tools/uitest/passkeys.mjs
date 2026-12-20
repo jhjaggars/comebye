@@ -7,7 +7,7 @@
 //
 // WebAuthn needs a registrable host name: 127.0.0.1 does not do, so the page is opened as localhost (the hub
 // allows that only under -test-mode).
-import { launch } from "./lib.mjs";
+import { launch, settled } from "./lib.mjs";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -64,8 +64,15 @@ for (const width of [390, 1280]) {
     }
     await page.evaluate(() => loadTodos()); // the list refreshes every few seconds: ask now
     await page.waitForSelector(`${scope} .td-item[data-id="${id}"] .td-row`, { state: "visible", timeout: 15000 });
-    await page.locator(`${scope} .td-item[data-id="${id}"] .td-row`).click();
-    await page.waitForSelector(`${scope} .td-item.open[data-id="${id}"] .ap-go`, { state: "visible", timeout: 8000 });
+    // The app opens the next item by itself when a refresh takes the open one off the list (the approval before this
+    // one), and a click on an open row folds it: click only a closed row, and again if the two crossed.
+    const opened = page.locator(`${scope} .td-item.open[data-id="${id}"] .ap-go`);
+    for (const end = Date.now() + 15000; ;) {
+      await settled(page, { why: "open to-do" });
+      if (await opened.isVisible()) break;
+      if (Date.now() > end) throw new Error(`the to-do ${id} did not open`);
+      await page.locator(`${scope} .td-item:not(.open)[data-id="${id}"] .td-row`).click({ timeout: 2000 }).catch(() => {});
+    }
   };
   const body = () => page.locator("#sx-view").innerText();
   const open = async () => {
@@ -140,7 +147,10 @@ for (const width of [390, 1280]) {
     if ((await listKeys()).passkeys.length !== 2) throw new Error("Cancel removed it");
     await page.locator('.sx-card:has-text("Travel key") [data-sx="remove"]').click();
     await page.locator('[data-sx="remove-go"]').click();
-    await page.waitForFunction(() => document.querySelectorAll(".sx-card[data-fp]").length === 1);
+    // "Removed." comes after the hub's answer. The number of [data-fp] cards does not say that: the card that asks to
+    // confirm has none, so one is left before the request is even sent.
+    await page.waitForFunction(() => /Removed\./.test(document.querySelector("#sx-view").innerText), null, { timeout: 12000 });
+    if (await page.locator(".sx-card").count() !== 1) throw new Error("cards after the removal: " + await page.locator(".sx-card").count());
     if ((await listKeys()).passkeys.length !== 1) throw new Error("not removed on the hub");
   });
 
