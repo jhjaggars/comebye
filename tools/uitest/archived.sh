@@ -10,8 +10,9 @@
 # The hub runs with -test-mode -test-archive-after 3s, so its loop ticks every second and archives
 # after 3 s. Then, through the CLI binary only: all four are archived; their worktree source and
 # branches are still there; target/ is gone and `comebye archived --json` reports about 50 MB
-# freed; their fake panes are closed, with park records; `comebye archived restore pi-a --resume`
-# brings one back. The CLI talks to the throwaway hub alone (COMEBYE_URL and its state dir).
+# freed; their fake panes are closed, with park records. A coordinator restores pi-a and is refused
+# `restore pi-b --resume` (resuming is the user's alone); the user resumes pi-a's parked pane and
+# runs `restore pi-b --resume`. The CLI talks to the throwaway hub alone (COMEBYE_URL and its state dir).
 #
 #   tools/uitest/archived.sh      (needs go, git, python3, jq)
 set -Eeuo pipefail
@@ -122,14 +123,45 @@ board="$(curl -sf "http://127.0.0.1:$port/api/board")"
 jq -e '[.lanes[] | select(.key != "hub_did") | .items[] | select(.type=="handoff")] | length == 0' <<<"$board" >/dev/null || fail "an archived entry is in a lane"
 echo "--- hub did"; jq -r '.lanes[] | select(.key=="hub_did") | .items[] | .title' <<<"$board" | head -8
 
-# Restore one, with its pane.
-echo "--- comebye archived restore pi-a --resume"; cb archived restore pi-a --resume
-st="$(cb ledger --json --limit 0 | jq -r '.items[] | select(.agent_name=="pi-a") | .status')"
-[ "$st" = finished ] || [ "$st" = running ] || fail "pi-a is $st after restore"
-for _ in $(seq 20); do
-  curl -sf "http://127.0.0.1:$port/api/agents" | jq -e '[.. | objects | select(.name? == "pi-a")] | length > 0' >/dev/null && break; sleep 0.5
-done
-curl -sf "http://127.0.0.1:$port/api/agents" | jq -e '[.. | objects | select(.name? == "pi-a")] | length > 0' >/dev/null || fail "pi-a was not resumed"
-[ "$(cb archived --json | jq '.total')" = 3 ] || fail "want 3 archived after the restore"
+# From here the loop archives nothing more: 3 s after its restore a session would be due again.
+curl -sf -X PUT "http://127.0.0.1:$port/api/settings" -H 'Content-Type: application/json' \
+  -d '{"sweep_loop":{"enabled":false,"every_minutes":15}}' >/dev/null || fail "PUT /api/settings"
+# The same CLI as the user, from their own terminal: a login and no pane (the hub is -insecure-no-auth).
+cb_user() { env -u HERDR_PANE_ID COMEBYE_LOGIN=me@example.com COMEBYE_URL="http://127.0.0.1:$port" COMEBYE_STATE_DIR="$state" "$d/comebye" "$@"; }
+status_of() { cb ledger --json --limit 0 | jq -r --arg n "$1" '.items[] | select(.agent_name==$n) | .status'; }
+has_pane() { curl -sf "http://127.0.0.1:$port/api/agents" | jq -e --arg n "$1" '[.. | objects | select(.name? == $n)] | length > 0' >/dev/null; }
+wait_pane() { for _ in $(seq 20); do has_pane "$1" && return 0; sleep 0.5; done; return 1; }
+want_back() { # want_back NAME: out of the archive
+  local st; st="$(status_of "$1")"
+  [ "$st" = finished ] || [ "$st" = running ] || fail "$1 is $st after restore"
+}
+park_a="$(jq -r '.items[] | select(.name=="pi-a") | .archive.park_id' "$d/archived.json")"
+
+# The coordinator restores one; its pane stays parked.
+echo "--- coordinator: comebye archived restore pi-a"; cb archived restore pi-a
+want_back pi-a
+! has_pane pi-a || fail "pi-a has a pane after a restore without --resume"
+# Resuming is the user's alone: the coordinator is refused, and nothing changed.
+echo "--- coordinator: comebye archived restore pi-b --resume"
+if cb archived restore pi-b --resume >"$d/refused" 2>&1; then cat "$d/refused"; fail "an agent resumed a parked agent"; fi
+cat "$d/refused"
+grep -q "resuming a parked agent is the user's alone" "$d/refused" || fail "refused for another reason"
+[ "$(status_of pi-b)" = archived ] || fail "pi-b is $(status_of pi-b) after the refused restore"
+! has_pane pi-b || fail "pi-b has a pane after the refused restore"
+# The user resumes the restored one, as the app's Resume does, and restores and resumes another in one go.
+echo "--- user: resume pi-a ($park_a)"
+curl -sS --fail-with-body -X POST "http://127.0.0.1:$port/api/resume" -H 'Content-Type: application/json' -d "{\"id\":\"$park_a\"}" >"$d/resumed" || { cat "$d/resumed"; fail "the user could not resume pi-a"; }
+wait_pane pi-a || fail "pi-a was not resumed"
+echo "--- user: comebye archived restore pi-b --resume"; cb_user archived restore pi-b --resume | tee "$d/restored"
+grep -q '^Resumed as ' "$d/restored" || fail "pi-b was not resumed"
+want_back pi-b
+wait_pane pi-b || fail "pi-b has no pane after the resume"
+
+# What is left: two archived, in the CLI's lists and on the board.
+echo "--- comebye archived"; cb archived
+[ "$(cb archived --json | jq -r '[.items[].name] | sort | join(",")')" = pi-c,pi-d ] || fail "want pi-c and pi-d archived after the restores"
+echo "--- comebye ledger --archived"; cb ledger --archived
+board="$(curl -sf "http://127.0.0.1:$port/api/board")"
+[ "$(jq '.loose.archived' <<<"$board")" = 2 ] || fail "board loose.archived = $(jq '.loose' <<<"$board") after the restores"
 decision_diffs "http://127.0.0.1:$port" "$state" || fail "decision differences"
-echo "OK: 4 archived, source and branches kept, target/ cleared ($freed bytes), panes parked, pi-a restored and resumed"
+echo "OK: 4 archived, source and branches kept, target/ cleared ($freed bytes), panes parked, pi-a and pi-b restored, resumed by the user only"
