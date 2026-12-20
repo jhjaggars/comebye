@@ -60,11 +60,12 @@ function sumsSoon() {
 // sumSameAgent: a live agent is the one a ledger entry is about, not a later one in the same pane (herdr reuses pane ids).
 function sumSameAgent(a, e) { return !e.agent_name || !a.name || e.agent_name === a.name; }
 
-// sumsOf: an agent's summaries, newest first. Those made before its handoff began are an earlier agent's in the same
-// pane. A session cleared in place cannot be told apart here: a summary does not name its session.
-function sumsOf(id) {
-  const e = ledger.byAgent.get(id), from = e ? Date.parse(e.created_at) : NaN;
-  return (sums.by.get(id) || []).filter((s) => !(Date.parse(s.at) < from));
+// sumsOf: an agent's summaries, newest first; a is the live agent, if there is one. Those made before its handoff began
+// are an earlier agent's in the same pane, and those of another session are from before it was cleared. Where either
+// session is not known (an older hub's summary, an agent that reports none) the summary stays.
+function sumsOf(id, a) {
+  const e = ledger.byAgent.get(id), from = e ? Date.parse(e.created_at) : NaN, now = a && a.session;
+  return (sums.by.get(id) || []).filter((s) => !(Date.parse(s.at) < from) && !(now && s.session && s.session !== now));
 }
 
 // sumLineHtml is one summary as a muted line: the tag, what it does, what it finished, the flag in words, the age.
@@ -84,7 +85,7 @@ function sumCardHtml(it) {
   if (!sums.data || !it.agent || (it.type !== "handoff" && it.type !== "dialog")) return "";
   const a = state.agents.find((x) => agentId(x) === it.agent), e = ledger.byAgent.get(it.agent);
   if (!a || !e || e.id !== it.id || !sumSameAgent(a, e)) return "";
-  const s = sumsOf(it.agent)[0];
+  const s = sumsOf(it.agent, a)[0];
   return s ? sumLineHtml(s, a) : "";
 }
 
@@ -132,9 +133,9 @@ function sumHourHtml() {
   const from = Date.now() - SUM_HOUR_MS, groups = new Map(SUM_GROUPS.map((g) => [g, []]));
   let n = 0;
   for (const id of sums.by.keys()) {
-    const list = sumsOf(id).filter((s) => Date.parse(s.at) >= from);
-    if (!list.length) continue;
     const a = state.agents.find((x) => agentId(x) === id);
+    const list = sumsOf(id, a).filter((s) => Date.parse(s.at) >= from);
+    if (!list.length) continue;
     groups.get(sumGroup(a)).push(sumRowHtml(id, list, a));
     n++;
   }

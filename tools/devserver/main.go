@@ -81,6 +81,7 @@ type fake struct {
 	// duration in it (Go syntax, default 10s), so a check can stop the hub
 	// between the typing and its record of it.
 	slowPrompt string
+	cleared    int // sessions cleared so far (fake.clear_session), for their files' names
 }
 
 func main() {
@@ -418,6 +419,25 @@ func (f *fake) answer(method string, p map[string]any) (any, *rpcErr) {
 		text, _ := p["text"].(string)
 		a.screen = strings.Split(text, "\n")
 		a.Revision++
+		return map[string]any{"type": "ok"}, nil
+	case "fake.clear_session":
+		// Not herdr's: the agent's session is cleared in place, so it goes on in a new, empty session file.
+		a := f.find(target)
+		if a == nil || a.transcript == "" {
+			return nil, &rpcErr{"agent_not_found", target}
+		}
+		f.cleared++
+		file := fmt.Sprintf("%s-cleared-%d.jsonl", strings.TrimSuffix(a.transcript, ".jsonl"), f.cleared)
+		if err := os.WriteFile(file, nil, 0o644); err != nil {
+			return nil, &rpcErr{"internal", err.Error()}
+		}
+		a.transcript, a.said = file, nil
+		a.Session = map[string]string{"source": "fake", "agent": a.Agent, "kind": "path", "value": file}
+		a.Revision++
+		ev, _ := json.Marshal(map[string]any{"event": "pane.updated", "data": map[string]any{"pane_id": a.PaneID, "workspace_id": a.Workspace}})
+		for _, c := range f.subs {
+			c.Write(append(ev, '\n'))
+		}
 		return map[string]any{"type": "ok"}, nil
 	case "agent.prompt":
 		a := f.find(target)

@@ -1,9 +1,12 @@
 package server
 
 import (
+	"path/filepath"
+	"strings"
+	"time"
+
 	"github.com/jhjaggars/comebye/internal/pages"
 	"github.com/jhjaggars/comebye/internal/scratch"
-	"time"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/state"
@@ -30,6 +33,9 @@ type browserAgent struct {
 	Worktree      *herdr.WorktreeInfo `json:"worktree,omitempty"`
 	LastActive    *time.Time          `json:"last_active,omitempty"`
 	StatusSince   *time.Time          `json:"status_since,omitempty"`
+	// Session: the id of the agent's current session (sessionID), absent when not known. A new one in the same pane
+	// is a cleared session, or another agent.
+	Session string `json:"session,omitempty"`
 	// Instance is the host's incarnation (the hub's peer registry).
 	Instance string `json:"instance,omitempty"`
 	// BlockedOn says what a blocked agent is blocked on, once the hub has
@@ -184,7 +190,7 @@ func (s *Server) slimAgents(agents []herdr.AgentInfo) []browserAgent {
 		out[i] = browserAgent{
 			ID: a.ID, Host: a.Host, PaneID: a.PaneID, Name: a.Name,
 			Agent: a.Agent, DisplayAgent: a.DisplayAgent, Status: a.Status,
-			StateLabels: a.StateLabels, CWD: a.CWD, TerminalTitle: a.TitleStripped,
+			StateLabels: a.StateLabels, CWD: a.CWD, TerminalTitle: a.TitleStripped, Session: sessionID(a),
 			Worktree: a.Worktree, LastActive: a.LastActive, StatusSince: a.StatusSince, Instance: a.Instance,
 			BlockedOn: s.blockedOnOf(a), StatusNote: a.StatusNote, Setup: a.Setup, Background: s.backgroundOfAgent(a),
 			Requests: a.Requests, Taken: a.Taken, QuietSince: a.QuietSince, ParkHint: a.ParkHint,
@@ -193,6 +199,19 @@ func (s *Server) slimAgents(agents []herdr.AgentInfo) []browserAgent {
 		}
 	}
 	return out
+}
+
+// sessionID is the id of a's session as browsers see it: the one its host reported, or its session file's name
+// without the directory and .jsonl. "" when not known.
+func sessionID(a herdr.AgentInfo) string {
+	sess := a.AgentSession
+	if sess == nil || sess.Value == "" {
+		return ""
+	}
+	if sess.Kind == "path" {
+		return strings.TrimSuffix(filepath.Base(sess.Value), ".jsonl")
+	}
+	return sess.Value
 }
 
 // ownerIDOf is the id of the coordinator that owns a (see Owner); "" when a is a coordinator itself or nobody does.

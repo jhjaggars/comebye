@@ -199,7 +199,7 @@ func TestEventsSlimDedupedGzip(t *testing.T) {
 
 	hub.Broadcast(state.Event{Type: "agents", Agents: []herdr.AgentInfo{agent(1, herdr.StatusWorking)}})
 	b, f := next(browser), next(full)
-	if !strings.Contains(b, `"agent_status":"working"`) || strings.Contains(b, "session") || strings.Contains(b, "terminal_id") || strings.Contains(b, "revision") {
+	if !strings.Contains(b, `"agent_status":"working"`) || strings.Contains(b, "/secret/") || strings.Contains(b, "agent_session") || strings.Contains(b, "terminal_id") || strings.Contains(b, "revision") {
 		t.Fatalf("browser event = %s", b)
 	}
 	if !strings.Contains(f, "/secret/session.jsonl") {

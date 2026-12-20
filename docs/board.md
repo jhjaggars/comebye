@@ -62,8 +62,13 @@ agent's id.
   model thought so. Only the colour and lane of the card say what the agent's
   state really is. A line over 30 minutes old on an agent that is working is
   dimmer and in italics. A summary made before the card's handoff began, or of
-  another agent now in the same pane, is not shown. After a session is cleared
-  in place, the last line stays until the next summary: its age is the sign.
+  another agent now in the same pane, is not shown.
+- **Only the current session's.** Each summary names the session it was made
+  from. When an agent's session is cleared in place, or its pane is reused, the
+  old session's lines go once the hub sees the new one, here and in *Last
+  hour*, and there is none until the new session is summarised. A summary whose
+  session is not known (made by an older hub, or of an agent that reports none)
+  stays: its age is the sign.
 - **Last hour**, after *Needs you*, has every agent summarised in the last
   hour, also those with no card (coordinators, home agents), grouped by the
   agent's real state: *Needs input*, *Running*, *Stopped*, and *Closed* for one

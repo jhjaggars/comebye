@@ -942,8 +942,8 @@ midnight and `GET /api/summaries`'s status says why. A peer that does not
 answer is skipped within seconds and holds up no one else.
 
 **Who sees a summary.** The results are kept 24 hours in `summaries.json`
-(mode 0600) in the hub's state directory, with the agent, the time, the
-three fields, the model used and its side, and survive a restart.
+(mode 0600) in the hub's state directory, with the agent, its session's id, the time,
+the three fields, the model used and its side, and survive a restart.
 `GET /api/summaries` serves them to you alone: the policy table refuses
 every agent role, coordinators included, and a tagged node and a chat helper.
 A summary never goes into anything a worker or a peer can fetch, nor into a

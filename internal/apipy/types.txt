@@ -87,6 +87,7 @@ Agent  (server.browserAgent)
   worktree WorktreeInfo?
   last_active time?
   status_since time?
+  session str                       The id of the agent's current session (sessionID), absent when not known.
   instance str                      The host's incarnation (the hub's peer registry).
   blocked_on BlockedOn?             Says what a blocked agent is blocked on, once the hub has read its dialog.
   status_note str                   Herdr said blocked, the screen shows no dialog and a running spinner, so the agent is reported as working (state.verifyBlocked).

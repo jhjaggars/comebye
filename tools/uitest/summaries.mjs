@@ -48,7 +48,7 @@ const SUMS = [
 ];
 
 // What the laid-over API answers; each check sets what it needs.
-const fresh = () => ({ mode: "ok", on: true, state: "running", homelab: { configured: true, failures: 0, down: false }, personal: "homelab", work: "homelab", sums: SUMS });
+const fresh = () => ({ mode: "ok", on: true, state: "running", homelab: { configured: true, failures: 0, down: false }, personal: "homelab", work: "homelab", sums: SUMS, session: (pane) => "s1-" + pane });
 let api = fresh(), hits = 0;
 
 async function lay(page, host) {
@@ -57,7 +57,7 @@ async function lay(page, host) {
     if (api.mode === "404") return r.fulfill({ status: 404, json: { code: "summaries_off", message: "summaries are made on the hub only" } });
     if (api.mode === "500") return r.fulfill({ status: 500, body: "broken" });
     if (api.mode === "junk") return r.fulfill({ json: { summaries: [null, 7, { agent: "x" }, { agent: "y", at: "no", doing: "z" }], status: { on: true } } });
-    r.fulfill({ json: { summaries: api.sums.map(([p, m, doing, finished, flag]) => ({ agent: host + "/" + p, at: ago(m), doing, finished, flag, model: "homelab", side: "work" })),
+    r.fulfill({ json: { summaries: api.sums.map(([p, m, doing, finished, flag, session]) => ({ agent: host + "/" + p, at: ago(m), doing, finished, flag, model: "homelab", side: "work", session: session || api.session(p) })),
       status: { on: api.on, state: api.on ? api.state : "off", why: "", day_in: 1200, daily_tokens: 3000000, homelab: api.homelab } } });
   });
   await page.route(/\/api\/settings$/, async (r) => {
@@ -77,9 +77,9 @@ const SETUP = ([fleet, extra]) => {
   window.setAgents = () => {};
   const back = (m) => new Date(Date.now() - m * 60000).toISOString();
   const host = state.localHost, proto = state.agents[0];
-  state.agents = fleet.map(([pane, name, st, project]) => ({ ...proto, host, pane_id: pane, id: host + "/" + pane, name, agent_status: st, status_since: back(30), last_active: back(1),
+  state.agents = fleet.map(([pane, name, st, project]) => ({ ...proto, host, pane_id: pane, id: host + "/" + pane, name, session: "s1-" + pane, agent_status: st, status_since: back(30), last_active: back(1),
     cwd: "/home/u/code/" + project, worktree: undefined, quiet_since: undefined, background: undefined, blocked_on: undefined, setup: undefined }));
-  for (let i = 0; i < extra; i++) state.agents.push({ ...state.agents[5], pane_id: "fy" + i + ":p1", id: host + "/fy" + i + ":p1", name: "helper-" + i });
+  for (let i = 0; i < extra; i++) state.agents.push({ ...state.agents[5], pane_id: "fy" + i + ":p1", session: "s1-fy" + i + ":p1", id: host + "/fy" + i + ":p1", name: "helper-" + i });
   const entries = fleet.filter((f) => f[4]).map(([pane, name, , project, status, age]) => ({ id: "hs-" + pane, agent_id: host + "/" + pane, agent_name: name, host, repo_name: project, status, created_at: back(age),
     progress: status === "running" ? { text: "Note from " + name + ": the tests come next.", at: back(9) } : undefined }));
   setLedger({ entries, marks: [], roles: {} });
@@ -201,6 +201,40 @@ for (const width of [390, 1280]) {
     if (v.cards["new-tenant"].sum) throw new Error("an earlier agent's line on new-tenant: " + v.cards["new-tenant"].sum.text);
     same(v.cards["cache-layer"].lane, "needs_you", "the blocked agent's lane");
   });
+  await check(`${tag}: a session cleared in place takes its lines away at once, and the new session's line shows`, async () => {
+    await show(); await unfold();
+    const rows = (v) => Object.values(v.groups).flat().map((r) => r.name);
+    let v = await read();
+    if (!v.cards["api-retry"].sum || !rows(v).includes("api-retry") || !rows(v).includes("planner")) throw new Error("before: " + JSON.stringify(v));
+    // The hub's next agents event says both have a new session: no read of the summaries is needed.
+    const n = hits;
+    await page.evaluate(() => {
+      for (const a of state.agents) if (a.name === "api-retry" || a.name === "planner") a.session = "s2-" + a.pane_id;
+      renderList();
+    });
+    await page.waitForFunction((b) => !document.querySelector(b + ' .sum-open[data-agent$="/fx81:p1"]'), box, { timeout: 5000 });
+    same(hits, n, "reads");
+    v = await read();
+    same([v.cards["api-retry"].sum, v.cards["api-retry"].note.startsWith("Note from api-retry")], [null, true], "the cleared agent's line, its own note");
+    same(rows(v).sort(), ["cache-layer", "docs-sweep", "notes-helper", "odd-text", "schema-check"], "Last hour");
+    if (!v.cards["docs-sweep"].sum) throw new Error("another agent lost its line");
+    await page.screenshot({ path: `${out}/summaries-cleared-${width}-${scheme}.png` });
+    // The new session is summarised: its line alone, and nothing of the old one under "Finished earlier".
+    api = { ...fresh(), sums: [["fx81:p1", 0, "Writing the release notes", "", "none", "s2-fx81:p1"], ...SUMS] };
+    await page.evaluate(() => changed("summaries"));
+    await page.waitForFunction((b) => document.querySelector(b + ' .sum-open[data-agent$="/fx81:p1"]'), box, { timeout: 10000 });
+    v = await read();
+    if (!/Writing the release notes/.test(v.cards["api-retry"].sum.text)) throw new Error(v.cards["api-retry"].sum.text);
+    same(v.groups.Running.find((r) => r.name === "api-retry").more, "", "finished earlier");
+  });
+  await check(`${tag}: where a session is not known, on either side, the line stays`, async () => {
+    await show({ session: () => undefined });
+    if (!(await read()).cards["api-retry"].sum) throw new Error("an older hub's summary is gone");
+    await show();
+    await page.evaluate(() => { for (const a of state.agents) delete a.session; });
+    await page.evaluate(REDRAW);
+    if (!(await read()).cards["api-retry"].sum) throw new Error("an agent that reports no session lost its line");
+  });
   await check(`${tag}: a blocked agent stays under Needs input whatever its flag says`, async () => {
     for (const flag of ["none", "stuck", "waiting"]) {
       await show({ sums: SUMS.map((s) => (s[0] === "fx83:p1" || s[0] === "fx86:p1" ? [...s.slice(0, 4), flag] : s)) });
@@ -295,8 +329,8 @@ for (const width of [390, 1280]) {
     // A real agent of this hub (the made-up ones have no session to open).
     await page.reload({ waitUntil: "load" });
     await page.waitForFunction(() => state.agents.length > 0 && ledger.on === true, null, { timeout: 15000 });
-    const id = await page.evaluate(() => agentId(state.agents[0]));
-    api = { ...fresh(), sums: [[id.split("/").slice(1).join("/"), 2, "Answering a made-up question", "", "none"]] };
+    const [id, session] = await page.evaluate(() => [agentId(state.agents[0]), state.agents[0].session]);
+    api = { ...fresh(), session: () => session, sums: [[id.split("/").slice(1).join("/"), 2, "Answering a made-up question", "", "none"]] };
     await page.evaluate(() => { location.hash = "#/status"; sumsSoon(); });
     await page.waitForSelector(`${box} .sum-open[data-agent="${id}"]`, { state: "attached", timeout: 15000 });
     await unfold();

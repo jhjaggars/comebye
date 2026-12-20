@@ -154,6 +154,7 @@ class Agent(Record):
         "worktree": ("worktree", "WorktreeInfo?"),
         "last_active": ("last_active", "time?"),
         "status_since": ("status_since", "time?"),
+        "session": ("session", "str"),
         "instance": ("instance", "str"),
         "blocked_on": ("blocked_on", "BlockedOn?"),
         "status_note": ("status_note", "str"),

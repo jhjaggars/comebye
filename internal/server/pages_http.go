@@ -12,7 +12,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -611,18 +610,11 @@ func (s *Server) pageSession(r *http.Request) *pages.PageSession {
 }
 
 func sessionStamp(a herdr.AgentInfo, host string) *pages.PageSession {
-	sess := a.AgentSession
-	if sess == nil || sess.Value == "" {
-		return nil
-	}
 	kind := a.Agent
 	if kind != "claude" && kind != "pi" && kind != "opencode" {
 		return nil
 	}
-	id := sess.Value
-	if sess.Kind == "path" {
-		id = strings.TrimSuffix(filepath.Base(id), ".jsonl")
-	}
+	id := sessionID(a)
 	if cleanID(id) == "" {
 		return nil
 	}

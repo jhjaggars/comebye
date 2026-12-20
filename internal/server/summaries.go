@@ -624,7 +624,7 @@ func (s *Server) summaryCall(ctx context.Context, j *summaryJob, backend string,
 		z.fails = 0
 		z.mu.Unlock()
 	}
-	z.store.add(summaryResult{Agent: j.a.ID, At: now, Doing: sum.Doing, Finished: sum.Finished, Flag: sum.Flag, Model: model, Side: side})
+	z.store.add(summaryResult{Agent: j.a.ID, Session: sessionID(j.a), At: now, Doing: sum.Doing, Finished: sum.Finished, Flag: sum.Flag, Model: model, Side: side})
 	c.LastAt, c.Seen, c.Stopped, c.FailedAt = now, j.newest, false, time.Time{}
 	p := sum
 	c.Prev = &p

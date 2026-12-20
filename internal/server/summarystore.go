@@ -26,7 +26,11 @@ const summaryKeep = 24 * time.Hour
 
 // summaryResult is one summary as it is kept and served.
 type summaryResult struct {
-	Agent    string    `json:"agent"` // host/pane
+	Agent string `json:"agent"` // host/pane
+	// Session is the id of the session it was made from (sessionID, as in
+	// the agent's own record): the app shows it only while that session is
+	// the agent's. "" when not known, as in those made before it was kept.
+	Session  string    `json:"session,omitempty"`
 	At       time.Time `json:"at"`
 	Doing    string    `json:"doing"`
 	Finished string    `json:"finished"`

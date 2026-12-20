@@ -710,6 +710,78 @@ func TestSummaryTriggerClearedSession(t *testing.T) {
 	}
 }
 
+// Every summary names the session it was made from, by the id the agent's own
+// record has while that session lasts: once the session is cleared the two
+// differ (the app then hides the old line), until the new one is summarised.
+func TestSummaryNamesItsSession(t *testing.T) {
+	r := newSumRig(t, Config{})
+	sumHomelab(r)
+	r.settings(nil)
+	current := func() string {
+		for _, a := range r.s.slimAgents(r.z.agents()) {
+			if a.ID == sumWork {
+				return a.Session
+			}
+		}
+		t.Fatal("no agent")
+		return ""
+	}
+	r.say(sumWork, "the old session")
+	r.pass()
+	if got := r.results(sumWork); len(got) != 1 || got[0].Session != "job-1" || current() != "job-1" {
+		t.Fatalf("before: %+v, the agent's %q", got, current())
+	}
+
+	const sid = "9f1c2d3e-aaaa-bbbb-cccc-0123456789ab"
+	r.mu.Lock()
+	r.msgs[sumWork] = nil
+	r.mu.Unlock()
+	r.setAgent(sumWork, func(a *herdr.AgentInfo) {
+		a.AgentSession = &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: sid}
+	})
+	r.advance(defaultSummaryEvery)
+	r.pass()
+	if got := r.results(sumWork); len(got) != 1 || got[0].Session == current() {
+		t.Fatalf("the old line still passes for the new session's: %+v, the agent's %q", got, current())
+	}
+
+	r.say(sumWork, "the new session")
+	r.pass()
+	if got := r.results(sumWork); len(got) != 2 || got[0].Session != sid || got[1].Session != "job-1" || current() != sid {
+		t.Fatalf("after: %+v, the agent's %q", got, current())
+	}
+
+	// As served, and as kept: the id alone, never the session file's path.
+	w := httptest.NewRecorder()
+	r.s.handleSummaries(w, httptest.NewRequest("GET", "/api/summaries", nil))
+	if b := w.Body.String(); !strings.Contains(b, `"session":"`+sid+`"`) || !strings.Contains(b, `"session":"job-1"`) || strings.Contains(b, "/s/job") {
+		t.Fatalf("served: %s", b)
+	}
+}
+
+// An agent that reports no session, and a summary kept by a hub from before
+// sessions were recorded: the field is absent, and nothing is lost.
+func TestSummaryWithoutASession(t *testing.T) {
+	dir := t.TempDir()
+	old := `{"results":[{"agent":"` + sumWork + `","at":"` + time.Date(2026, 12, 18, 9, 50, 0, 0, time.Local).Format(time.RFC3339) + `","doing":"an older hub's line","finished":"","flag":"none","model":"homelab","side":"work"}]}`
+	if err := os.WriteFile(summariesPath(dir), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := newSumRig(t, Config{StateDir: dir})
+	sumHomelab(r)
+	r.settings(nil)
+	r.setAgent(sumWork, func(a *herdr.AgentInfo) { a.AgentSession = nil })
+	r.say(sumWork, "a session nobody named")
+	r.pass()
+	got := r.results(sumWork)
+	if len(got) != 2 || got[0].Session != "" || got[1].Session != "" || got[1].Doing != "an older hub's line" {
+		t.Fatalf("%+v", got)
+	}
+	if b, _ := json.Marshal(got); strings.Contains(string(b), "session\"") {
+		t.Fatalf("an unknown session is served: %s", b)
+	}
+}
+
 // ---- caps and recovery ----
 
 // The daily cap: at the cap nothing is sent until midnight, and the status
