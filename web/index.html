@@ -2135,10 +2135,8 @@
     .plan.partial { border-color: color-mix(in srgb, var(--orange) 55%, var(--border)); }
     .plan.done { border-color: color-mix(in srgb, var(--green) 45%, var(--border)); }
     .plan { position: relative; }
-    .plan-head { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-6); min-width: 0; }
-    .plan.settled .plan-head { padding-right: 26px; }
-    .plan.collapsed { padding-top: var(--sp-6); padding-bottom: var(--sp-6); }
-    .plan.collapsed .plan-head { flex-direction: row; align-items: center; gap: var(--sp-8); }
+    .plan.settled .plan-tl { padding-right: 26px; }
+    .plan.collapsed { padding-top: var(--sp-6); padding-bottom: var(--sp-8); }
     .plan-check { color: var(--green); font-weight: 700; margin-right: var(--sp-4); }
     .plan-title {
       font: inherit; font-weight: 600; color: var(--text); text-align: left; min-width: 0; max-width: 100%;
@@ -2156,10 +2154,17 @@
     @media (hover: hover) { .plan-chev:hover { background: var(--panel2); color: var(--text); } }
     .plan-chev:focus:not(:focus-visible) { outline: none; }
     a.plan-title { text-decoration: none; }
-    .plan.early .plan-state { color: var(--purple); border-color: color-mix(in srgb, var(--purple) 45%, var(--border)); }
-    .plan.collapsed .plan-tl { flex: 0 1 auto; }
-    .plan.collapsed .plan-title { flex: 0 1 auto; }
-    .plan.collapsed .plan-state { flex: none; }
+    /* Under the title: how far it is and what needs the user, then what it waits on (two lines at most until opened) and who works. */
+    .plan-line { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--sp-8); margin-top: var(--sp-2); min-width: 0; font-size: var(--fs-12); }
+    .plan-bad { color: var(--red); font-weight: 600; }
+    a.plan-need { margin: -4px -6px -4px auto; padding: var(--sp-4) var(--sp-6); border-radius: var(--r-8); color: var(--orange); font-weight: 600; text-decoration: none; white-space: nowrap; }
+    .plan-wait, .plan-work { margin-top: var(--sp-2); font-size: var(--fs-12); color: var(--muted); overflow-wrap: anywhere; }
+    .plan.collapsed .plan-wait { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+    .plan.collapsed .plan-work { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    a.plan-all { display: flex; align-items: center; gap: var(--sp-4); min-height: var(--hit-36); margin: var(--sp-4) -4px -6px; padding: 0 var(--sp-4); border-radius: var(--r-8); color: var(--blue); font-size: var(--fs-13); text-decoration: none; }
+    a.plan-need:active, a.plan-all:active { background: var(--panel2); }
+    @media (hover: hover) { a.plan-need:hover, a.plan-all:hover { background: var(--panel2); } }
+    .plan.early .plan-state { color: var(--purple); }
     .plan-x {
       position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--r-8);
       background: none; color: var(--muted); font: inherit; font-size: var(--fs-18); line-height: 1; cursor: pointer;
@@ -2173,9 +2178,9 @@
     @media (hover: hover) { .plan-title:hover, .plan-members a.pm:hover { background: var(--panel2); } }
     .plan-title:focus:not(:focus-visible), .plan-members a.pm:focus:not(:focus-visible) { outline: none; }
 
-    .plan-state { font-size: var(--fs-11); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); padding: 0 var(--sp-8); border-radius: var(--r-pill); border: 1px solid var(--border); }
-    .plan.done .plan-state { color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, var(--border)); }
-    .plan.partial .plan-state { color: var(--orange); border-color: color-mix(in srgb, var(--orange) 55%, var(--border)); }
+    .plan-state { font-weight: 600; color: var(--text); }
+    .plan.done .plan-state { color: var(--green); }
+    .plan.partial .plan-state { color: var(--orange); }
     .plan-meta { margin-top: var(--sp-4); font-size: var(--fs-12); color: var(--muted); }
     .plan-members { margin: var(--sp-6) 0 0; padding: 0; list-style: none; font-size: var(--fs-13); color: var(--muted); }
     .plan-members li { padding: 0; min-width: 0; }
@@ -2191,6 +2196,7 @@
     .plan-members .pm-live { flex: none; font-size: var(--fs-11); font-weight: 600; padding: 0 var(--sp-6); border-radius: var(--r-8); border: 1px solid currentColor; align-self: center; }
     .plan-members .pm-live.working, .plan-members .pm-live.landing { color: var(--blue); }
     .pm-detail { font-size: var(--fs-12); padding: 0 0 var(--sp-4); color: var(--muted); overflow-wrap: anywhere; }
+    .pm-detail a.pm-tr { color: var(--blue); }
     .pm-rep summary { cursor: pointer; padding: var(--sp-2) 0; }
 
     .pm-rep .md { color: var(--text); max-height: 40vh; overflow: auto; }

@@ -6,7 +6,7 @@
 //         patchHTML pollMs renderInline renderMarkdown renderNav reportAgeHtml route setView srcDown srcFail srcOk
 //         srcQuietHtml srcStale srcWaitHtml state syncScreens toast toastAction todoDeepClean todoDeepResolve todosSrc
 //         vtLeave whyBlocked
-//   list: BOARD_STATUS emptyHtml isDesktop landLabel ledger progressNote quietMs quietTitle syncRail
+//   list: BOARD_STATUS bgRunning emptyHtml isDesktop landLabel ledger progressNote quietMs quietTitle syncRail
 //   chat: closeDetail openChatPick openDetail renderPlanStrip
 //   requests: reqHtml reqTodos
 //   removals: agentById
@@ -19,8 +19,9 @@
 //   launch: pagesChat pgsChatGate pgsChatOff
 "use strict";
 // renderPlans shows the plans (several workers, one change) that are open
-// or settled within the last day: how many workers finished and where each
-// stands. The hub pushes when a plan settles; this is for looking.
+// or settled within the last day, one short card each: how far it is, what it
+// waits on, who works and what needs the user (planOverview). The slices show
+// when it is opened. The hub pushes when a plan settles; this is for looking.
 const PLAN_SHOWN_MS = 24 * 3600 * 1000;
 const planOpen = new Set(); // plans whose card is expanded (the page's own state)
 
@@ -72,10 +73,122 @@ function planMemberHtml(m, p, open) {
   if (m.followup === "landing") live = `<span class="pm-live landing">landing</span>`;
   else if (t.live && t.live.agent_status === "working" && m.outcome !== "pending") live = `<span class="pm-live working">working</span>`;
   const e = open ? ledger.entries.find((x) => x.id === m.id) : null;
-  const when = e && Date.parse(e.created_at) ? ` · started ${fmtAgo(Date.parse(e.created_at))} ago` : "";
+  const when = e && Date.parse(e.created_at) ? ` · ${m.status === "waiting" ? "queued" : "started"} ${fmtAgo(Date.parse(e.created_at))} ago` : "";
   const trans = m.id && t.live ? ` · <a class="pm-tr" href="#/search/for?ledger=${encodeURIComponent(m.id)}">Transcript</a>` : "";
-  const detail = open ? `<div class="pm-detail">${esc(m.host || "")}${m.host ? " · " : ""}${esc(m.status)}${esc(when)}${trans}${e && e.final_report ? `<details class="pm-rep"><summary>Report${reportAgeHtml(e)}</summary>${copyBtnHtml("rep:" + e.id, e.final_report, "Copy report", "Copy report as Markdown", "cpb-rep")}<div class="md">${renderMarkdown(e.final_report, "pm" + e.id)}</div>${newerReplyHtml(e, "pm" + e.id)}</details>` : ""}</div>` : "";
-  return `<li><a class="pm${t.live ? "" : " gone"}" href="${esc(t.hash)}" title="${esc(t.tip)}"><span class="pm-name">${esc(m.repo_name || "?")}/${esc(m.branch)}</span><span class="pm-${esc(m.outcome)}">${esc(m.outcome === "pending" ? m.status : m.outcome)}</span>${live}</a>${detail}</li>`;
+  const detail = open ? `<div class="pm-detail">${esc(m.host || "")}${m.host ? " · " : ""}${m.status === "waiting" ? "" : esc(m.status)}${esc(m.status === "waiting" ? when.replace(/^ · /, "") : when)}${trans}${e && e.final_report ? `<details class="pm-rep"><summary>Report${reportAgeHtml(e)}</summary>${copyBtnHtml("rep:" + e.id, e.final_report, "Copy report", "Copy report as Markdown", "cpb-rep")}<div class="md">${renderMarkdown(e.final_report, "pm" + e.id)}</div>${newerReplyHtml(e, "pm" + e.id)}</details>` : ""}</div>` : "";
+  return `<li data-key="pm:${escAttr(m.id || "")}"><a class="pm${t.live ? "" : " gone"}" href="${esc(t.hash)}" title="${esc(t.tip)}"><span class="pm-name">${esc(m.repo_name || "?")}/${esc(m.branch)}</span><span class="pm-${esc(m.outcome)}">${esc(m.outcome === "pending" ? (m.status === "waiting" ? "queued" : m.status) : m.outcome)}</span>${live}</a>${detail}</li>`;
+}
+
+// What the plan card says at a glance (planOverview): how far the plan is, what it waits on, who works, what needs the
+// user. The whole plan is one tap away (#/plan/<id>: its Page, its decisions, every slice).
+const planShort = (m) => String((m && m.branch) || (m && m.id) || "?").replace(/^.*\//, "");
+const planNames = (xs) => { const n = xs.map(planShort); return n.length > 3 ? n.slice(0, 2).join(", ") + " and " + (n.length - 2) + " more" : n.length > 1 ? n.slice(0, -1).join(", ") + " and " + n[n.length - 1] : n[0] || ""; };
+const planNote = (e) => (e && e.progress && e.progress.text ? e.progress.text.replace(/\s+/g, " ").trim() : "");
+const planSlices = (n, one, many) => n + (n === 1 ? " slice " + one : " slices " + many);
+
+// planNeeds: what of this plan waits on the user, the open to-dos first (its decision set, or one its agents wait on), then
+// an agent at a dialog that no to-do covers: {text, hash, tip}, or null. Only an agent still on the board is matched: the
+// pane of a removed one may be another agent's by now.
+function planNeeds(p) {
+  const ids = new Set();
+  for (const x of [...p.members, planEntry(p.shepherd), planEntry(p.planner)]) if (x && x.agent_id && BOARD_STATUS.has(x.status)) ids.add(x.agent_id);
+  const mine = (t) => (t.set && t.set.plan ? t.set.plan === p.id : !!(t.waiting && ids.has(t.waiting.id)));
+  const tds = todos.on === true ? todos.items.filter((t) => t.state === "open" && !(t.set && t.set.submitted_at) && mine(t)) : [];
+  if (tds.length) return { text: tds.length === 1 ? "1 to-do for you" : tds.length + " to-dos for you", hash: "#/todo/" + tds[0].id, tip: tds.map((t) => t.question).join("\n") };
+  const stuck = [...ids].map((id) => agentById(id)).filter((a) => a && a.agent_status === "blocked");
+  if (!stuck.length) return null;
+  return { text: stuck.length === 1 ? "1 agent is blocked" : stuck.length + " agents are blocked", hash: agentHash(stuck[0]), tip: stuck.map((a) => (a.name || agentId(a)) + ": " + (whyBlocked(a) || "blocked")).join("\n") };
+}
+
+// planWaits: what the plan waits on, in words. A queued slice waits for the step at the head of its queue (not for the
+// queued one before it); a step that is idle itself says why in its progress note, and so does the shepherd for slices
+// nobody was given yet. The hub keeps no date for a hold: the notes are where one is said.
+function planWaits(p, total) {
+  const by = new Map(p.members.map((m) => [m.id, m]));
+  const find = (id) => by.get(id) || planEntry(id);
+  const agentOf = (m) => (m && m.agent_id ? agentById(m.agent_id) : null);
+  const busy = (m) => { const a = agentOf(m); return !!a && (a.agent_status === "working" || a.agent_status === "blocked" || bgRunning(a)); };
+  const over = (m) => m.outcome === "ok" || m.outcome === "failed" || m.outcome === "moved" || !!m.final_report || /^(finished|landing|landed|ready_to_remove|removed|failed)$/.test(m.status);
+  const heads = (m, seen = new Set()) => {
+    const out = new Map(), e = planEntry(m.id);
+    for (const id of m.after || (e && e.after) || []) {
+      const x = find(id);
+      if (!x || seen.has(id) || over(x)) continue;
+      seen.add(id);
+      const up = x.status === "waiting" ? heads(x, seen) : null;
+      if (up && up.size) for (const [k, v] of up) out.set(k, v); else out.set(id, x);
+    }
+    return out;
+  };
+  const groups = new Map(), holding = new Set();
+  let tellWhy = false;
+  for (const m of p.members) {
+    if (m.status !== "waiting" || over(m)) continue;
+    const hs = [...heads(m).values()], e = planEntry(m.id);
+    let why = "to start";
+    if (hs.length) {
+      hs.forEach((h) => holding.add(h.id));
+      const idle = hs.length === 1 && !busy(hs[0]), note = idle ? planNote(planEntry(hs[0].id)) : "";
+      if (idle && !note) tellWhy = true;
+      why = "for " + planNames(hs) + (note ? ": " + note : "");
+    } else if (planPhase(p) === "deciding") why = "for the plan's decisions";
+    else if (e && e.wait_kind === "cap") why = "for a free worker slot";
+    else if (e && e.wait_note) why = "to start: " + e.wait_note;
+    groups.set(why, (groups.get(why) || 0) + 1);
+  }
+  const out = [...groups].map(([why, n]) => planSlices(n, "waits ", "wait ") + why);
+  // A slice at rest that holds nobody up, and that no to-do explains.
+  const rest = p.members.filter((m) => m.status === "running" && !over(m) && !busy(m) && !holding.has(m.id) &&
+    !(todos.on === true && todos.items.some((t) => t.state === "open" && t.waiting && t.waiting.id === m.agent_id)));
+  if (rest.length === 1) { const n = planNote(planEntry(rest[0].id)); out.push(planShort(rest[0]) + (agentOf(rest[0]) ? " is idle" : " has no agent") + (n ? ": " + n : "")); }
+  else if (rest.length) out.push(rest.length + " slices are idle: " + planNames(rest));
+  const left = p.state === "open" ? total - p.members.length : 0;
+  if (left > 0 && planPhase(p) === "building") { out.push(planSlices(left, "is", "are") + " not handed off yet"); tellWhy = true; }
+  const said = tellWhy ? planNote(planEntry(p.shepherd)) : "";
+  return out.join("; ") + (said ? ". Shepherd: " + said : "");
+}
+
+// planOverview: {state, bad, waits, work, needs} for the card. "landed" only when every finished slice is known to have
+// landed; a plan whose slices only report (or whose landing the hub did not see) says "finished".
+function planOverview(p) {
+  const ph = planPhase(p), ms = p.members;
+  const total = Math.max(p.size || 0, ms.length);
+  const landed = (m) => { const e = planEntry(m.id), lc = e && e.land_check; return m.status === "landed" || !!(lc && (lc.state || (lc.ok ? "landed" : "")) === "landed"); };
+  const ok = ms.filter((m) => m.outcome === "ok");
+  const word = p.done === ok.length && ok.every(landed) ? "landed" : "finished";
+  const failed = ms.filter((m) => m.outcome === "failed").length;
+  const follow = [p.landing ? p.landing + " landing" : "", p.working ? p.working + " working" : ""].filter(Boolean).join(", ");
+  const count = follow || (total ? p.done + " of " + total + " " + word : "");
+  const lead = p.state === "done" ? "Done" : p.state === "partial" ? "Needs a look" : ph === "drafting" ? "Drafting" : ph === "deciding" ? "Deciding" : "";
+  const state = [lead, lead === "Drafting" || lead === "Deciding" ? "" : count].filter(Boolean).join(" · ") || "Building";
+  const open = p.state === "open";
+  const busy = open ? ms.filter((m) => { const a = m.agent_id && BOARD_STATUS.has(m.status) ? agentById(m.agent_id) : null; return a && (a.agent_status === "working" || bgRunning(a)); }) : [];
+  return { state, bad: failed ? failed + " failed" : "", waits: open ? planWaits(p, total) : "", work: busy.length ? "Working: " + planNames(busy) : "", needs: planNeeds(p) };
+}
+
+function planCardHtml(p) {
+  const open = planOpen.has(p.id), settled = p.state !== "open", ph = planPhase(p);
+  const early = !settled && (ph === "drafting" || ph === "deciding");
+  const o = planOverview(p), nm = p.members.length, created = Date.parse(p.created_at);
+  const href = "#/plan/" + escAttr(encodeURIComponent(p.id));
+  // The title opens the plan's focus (#/plan/<id>); the chevron shows and hides the slices.
+  const chev = nm ? `<button type="button" class="plan-chev" data-plan-tog="${esc(p.id)}" aria-expanded="${open}" aria-label="${escAttr((open ? "Hide" : "Show") + " the slices of " + p.title)}" title="${open ? "Hide the slices" : "Show the slices"}"><span aria-hidden="true">${open ? "▾" : "▸"}</span></button>` : "";
+  let body = "";
+  if (open) {
+    // Opened, the card lists what is left; the finished slices of a plan under way are on the plan itself.
+    const rows = p.state === "done" ? p.members : p.members.filter((m) => m.outcome !== "ok"), hid = nm - rows.length;
+    body = `<div class="plan-meta">${[p.moved ? `${p.moved} moved to another plan` : "", created ? `started ${fmtAgo(created)} ago` : "", p.by ? `by ${esc(p.by)}` : ""].filter(Boolean).join(" · ")}</div>
+      ${rows.length ? `<ul class="plan-members">${rows.map((m) => planMemberHtml(m, p, true)).join("")}</ul>` : ""}
+      <a class="plan-all" href="${href}" data-plan="${esc(p.id)}">${hid ? `Open the whole plan (${hid} finished slice${hid === 1 ? "" : "s"} not shown)` : "Open the whole plan"} <span aria-hidden="true">›</span></a>`;
+  }
+  return `<div class="plan ${esc(p.state)}${open ? "" : " collapsed"}${settled ? " settled" : ""}${early ? " early" : ""}" data-phase="${esc(ph)}" data-key="plan:${esc(p.id)}">
+      <div class="plan-tl">${chev}<a class="plan-title" href="${href}" data-plan="${esc(p.id)}" title="${esc(p.title + "\nOpen the plan: its Page, decisions and slices")}">${p.state === "done" ? `<span class="plan-check" aria-hidden="true">✓</span> ` : ""}${esc(p.title)}</a></div>
+      ${settled ? `<button type="button" class="plan-x" data-dismiss="${esc(p.id)}" aria-label="Dismiss this plan" title="Dismiss (hides it in this browser)">×</button>` : ""}
+      <div class="plan-line"><span class="plan-state">${esc(o.state)}</span>${o.bad ? `<span class="plan-bad">${esc(o.bad)}</span>` : ""}${o.needs ? `<a class="plan-need" href="${escAttr(o.needs.hash)}" title="${escAttr(o.needs.tip)}">${esc(o.needs.text)} <span aria-hidden="true">›</span></a>` : ""}</div>
+      ${o.waits ? `<div class="plan-wait" title="${escAttr(o.waits)}">${esc(o.waits)}</div>` : ""}
+      ${o.work ? `<div class="plan-work" title="${escAttr(o.work)}">${esc(o.work)}</div>` : ""}
+      ${body}
+    </div>`;
 }
 
 function renderPlans() {
@@ -90,52 +203,26 @@ function renderPlans() {
     const at = Date.parse(p.settled_at);
     return !Number.isNaN(at) && now - at < PLAN_SHOWN_MS;
   });
-  const sig = JSON.stringify([shown.map((p) => [p.id, p.state, planPhase(p), p.title, p.done, p.landing, p.working, planOpen.has(p.id), planDismissed.size, p.members.map((m) => [m.id, m.outcome, m.status, m.followup, m.moved_to && [m.moved_to.plan_title, m.moved_to.outcome], m.agent_id, m.reported, !!(m.agent_id && agentById(m.agent_id)), m.agent_id && agentById(m.agent_id)?.agent_status])]), ledger.entries.length]);
-  if (el.dataset.sig === sig) return;
-  el.dataset.sig = sig;
   el.hidden = !shown.length;
-  const label = { open: "in progress", done: "done", partial: "needs a look" };
-  // Before its set is submitted a plan has no slices yet: the card says where it stands (drafting, deciding) instead of "0 of 0".
-  const phaseLabel = { drafting: "drafting", deciding: "deciding", building: "building" };
-  // The plan card keeps keyboard focus across a re-render. After a mouse
-  // click nothing is restored: a script's focus() would draw the ring.
-  const ae = document.activeElement;
-  const focus = el.contains(ae) && ae.matches(":focus-visible") ? (ae.dataset.planTog ? "tog:" + ae.dataset.planTog : ae.getAttribute("href")) : null;
-  el.innerHTML = shown.map((p) => {
-    const open = planOpen.has(p.id);
-    const settled = p.state !== "open";
-    const collapsed = p.state === "done" && !open; // done: one line until opened; partial never collapses
-    const follow = [p.landing ? `${p.landing} landing` : "", p.working ? `${p.working} working` : ""].filter(Boolean).join(", ");
-    const created = Date.parse(p.created_at);
-    const ph = planPhase(p), early = !settled && (ph === "drafting" || ph === "deciding");
-    const count = follow ? ` · ${follow}` : p.size || p.done ? ` · ${p.done} of ${p.size}` : "";
-    const state = early ? phaseLabel[ph] : `${(!settled && phaseLabel[ph]) || label[p.state] || p.state}${count}`;
-    const nm = p.members.length;
-    // The title opens the plan's focus (#/plan/<id>); the chevron shows and hides the members.
-    const chev = nm ? `<button type="button" class="plan-chev" data-plan-tog="${esc(p.id)}" aria-expanded="${open}" aria-label="${escAttr((open ? "Hide" : "Show") + " the slices of " + p.title)}" title="${open ? "Hide the branches and reports" : collapsed ? "Show the members" : "Show branches and reports"}"><span aria-hidden="true">${open ? "▾" : "▸"}</span></button>` : "";
-    return `<div class="plan ${esc(p.state)}${collapsed ? " collapsed" : ""}${settled ? " settled" : ""}${early ? " early" : ""}" data-phase="${esc(ph)}">
-      <div class="plan-head"><div class="plan-tl">${chev}<a class="plan-title" href="#/plan/${escAttr(encodeURIComponent(p.id))}" data-plan="${esc(p.id)}" title="${esc(p.title + "\nOpen the plan: its Page, decisions and slices")}">${p.state === "done" ? `<span class="plan-check" aria-hidden="true">✓</span> ` : ""}${esc(p.title)}</a></div><span class="plan-state">${esc(state)}</span></div>
-      ${settled ? `<button type="button" class="plan-x" data-dismiss="${esc(p.id)}" aria-label="Dismiss this plan" title="Dismiss (hides it in this browser)">×</button>` : ""}
-      ${open ? `<div class="plan-meta">${p.done} of ${p.size} finished${p.moved ? ` · ${p.moved} moved to another plan` : ""}${created ? ` · started ${fmtAgo(created)} ago` : ""}${p.by ? ` · by ${esc(p.by)}` : ""}</div>` : ""}
-      ${collapsed || !nm ? "" : `<ul class="plan-members">${p.members.map((m) => planMemberHtml(m, p, open)).join("")}</ul>`}
-    </div>`;
-  }).join("");
-  if (focus) {
-    const again = [...el.querySelectorAll("[data-plan-tog], a.plan-title, a.pm")].find((x) => (x.dataset.planTog && "tog:" + x.dataset.planTog === focus) || x.getAttribute("href") === focus);
-    if (again) again.focus({ preventScroll: true });
-  }
+  const html = shown.map(planCardHtml).join("");
+  if (el._html === html) return;
+  el._html = html;
+  const reps = [...el.querySelectorAll("li[data-key] .pm-rep[open]")].map((d) => d.closest("li").dataset.key);
+  patchHTML(el, html); // patched, so the focus and a tap in progress stay
+  for (const k of reps) { const d = el.querySelector(`li[data-key="${CSS.escape(k)}"] .pm-rep`); if (d) d.open = true; }
 }
 
 function initPlans() {
   $("plans").addEventListener("click", (ev) => {
     const x = ev.target.closest("button.plan-x");
     if (x) {
+      x.blur(); // its card goes: the focus must not pass to the next one
       planDismissed.add(x.dataset.dismiss);
       savePlanDismissed();
       renderPlans();
       return;
     }
-    const t = ev.target.closest("a.plan-title");
+    const t = ev.target.closest("a.plan-title, a.plan-all");
     if (t && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && ev.button === 0) { ev.preventDefault(); openPlan(t.dataset.plan); return; }
     const b = ev.target.closest("button.plan-chev");
     if (!b) return;
@@ -472,6 +559,7 @@ function planFocusBind(host) {
 // and a #/plan/<id> waiting for them is taken up.
 function planFocusChanged(force) {
   if (plf.mode === "wait" && parsePlanRoute() !== null) planRouteResolve();
+  renderPlans();
   pgsPlanSync();
   renderPlanStrip();
   if (plf.route) renderPlanScreen(force);
