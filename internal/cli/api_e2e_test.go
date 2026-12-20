@@ -215,9 +215,13 @@ func TestAPIRunAgainstAHub(t *testing.T) {
 func TestHeldAgentAsTheUserOfAHub(t *testing.T) {
 	h := startAPIHub(t, nil, nil)
 	held := []string{"COMEBYE_AGENT_ID=held-0123456789ab"}
-	if code, out, errs := h.cli(".", "", held, "agents", "--login", "me@example.com"); code != 0 || !strings.Contains(out, "needs-input") {
-		t.Errorf("a throwaway hub: exit %d\n%s%s", code, out, errs)
-	}
+	h.waitFor("the hub's agents, read as the user", func() bool { // a hub that just started lists none yet
+		code, out, errs := h.cli(".", "", held, "agents", "--login", "me@example.com")
+		if code != 0 {
+			t.Fatalf("a throwaway hub: exit %d\n%s%s", code, out, errs)
+		}
+		return strings.Contains(out, "needs-input")
+	})
 	for i, mode := range [][]string{{"-test-mode"}, nil} {
 		addr, state := freeAddr(t), filepath.Join(h.dir, fmt.Sprintf("real-state-%d", i))
 		h.start("real hub", h.comebye, append([]string{"serve", "-sock", h.sock, "-addr", addr, "-insecure-no-auth", "-push=false", "-state-dir", state, "-host-name", "devbox"}, mode...)...)
