@@ -4,18 +4,17 @@
 // herdr (-fixtures) and hub; the fake herdr stands in for Claude: GOOD-CODE signs the pane in, no real sign-in.
 //
 //   node signincode.mjs OUT_DIR       (env: COMEBYE_BIN, FAKE_HERDR; SCHEME=dark|light)
-import { launch, freePort } from "./lib.mjs";
+import { launch, freePort, throwaway, workDir } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
-import os from "node:os";
 import path from "node:path";
 
 const [out] = process.argv.slice(2);
 const bin = process.env.COMEBYE_BIN, fakeBin = process.env.FAKE_HERDR;
 if (!bin || !fakeBin) { console.error("signincode.mjs: set COMEBYE_BIN and FAKE_HERDR"); process.exit(2); }
 const dark = process.env.SCHEME !== "light";
-const work = fs.mkdtempSync(path.join(os.tmpdir(), "signincode-"));
+const work = workDir("signincode-");
 const sock = path.join(work, "h.sock");
 const PANE = "fx8:p1";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -51,7 +50,7 @@ try {
   const home = path.join(work, "home");
   fs.mkdirSync(home);
   const lo = fs.openSync(path.join(out, "signincode-comebye.log"), "w");
-  procs.push(spawn(bin, ["serve", "-sock", sock, "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false",
+  procs.push(spawn(bin, ["serve", ...throwaway, "-sock", sock, "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false",
     "-state-dir", path.join(work, "state"), "-host-name", "uitest", "-launch-root", work],
     { env: { PATH: process.env.PATH, HOME: home }, stdio: ["ignore", lo, lo] }));
   for (let i = 0; i < 300; i++) { try { if ((await fetch(base + "/api/agents")).ok) break; } catch {} await sleep(100); }

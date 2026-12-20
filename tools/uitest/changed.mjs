@@ -11,17 +11,16 @@
 //     lost) and comes back, the open Pages gallery and the to-dos catch up by themselves, long before any safety read.
 //
 //   node changed.mjs OUT_DIR       (env: COMEBYE_BIN, FAKE_SOCK; SCHEME=dark|light)
-import { launch, freePort } from "./lib.mjs";
+import { launch, freePort, throwaway, workDir } from "./lib.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 const [out] = process.argv.slice(2);
 const bin = process.env.COMEBYE_BIN, sock = process.env.FAKE_SOCK;
 if (!bin || !sock) { console.error("changed.mjs: set COMEBYE_BIN and FAKE_SOCK"); process.exit(2); }
 const dark = process.env.SCHEME !== "light";
-const work = fs.mkdtempSync(path.join(os.tmpdir(), "changed-"));
+const work = workDir("changed-");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // What "at once" means here: the event, a fetch and a redraw on a loaded CI runner. The polls this replaces were
 // 15 s (to-dos), 20 s (pages), 15–30 s (releases) and 30 s (parked).
@@ -35,7 +34,7 @@ async function check(name, fn) {
 
 function start(name, port, extra) {
   const log = fs.openSync(path.join(out, `changed-${name}.log`), "a");
-  const p = spawn(bin, ["serve", "-sock", sock, "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", path.join(work, "state-" + name), "-host-name", name, "-release-simulate", ...extra], {
+  const p = spawn(bin, ["serve", ...throwaway, "-sock", sock, "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", path.join(work, "state-" + name), "-host-name", name, "-release-simulate", ...extra], {
     env: { ...process.env, COMEBYE_TEST_INSECURE_PEERS: "1", COMEBYE_SCRATCH_DIR: path.join(work, "scratch") }, stdio: ["ignore", log, log] });
   procs.push(p);
 }

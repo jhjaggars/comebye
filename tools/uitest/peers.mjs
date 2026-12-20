@@ -7,18 +7,17 @@
 //   node peers.mjs OUT_DIR       (env: COMEBYE_BIN, FAKE_SOCK; SCHEME=dark|light)
 //
 // Each check runs at 1280 (two panes) and at 390 (a list, then one host).
-import { launch, freePort } from "./lib.mjs";
+import { launch, freePort, throwaway, workDir } from "./lib.mjs";
 import { releaseView } from "./relfix.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 const [out] = process.argv.slice(2);
 const bin = process.env.COMEBYE_BIN, sock = process.env.FAKE_SOCK;
 if (!bin || !sock) { console.error("peers.mjs: set COMEBYE_BIN and FAKE_SOCK"); process.exit(2); }
 const dark = process.env.SCHEME !== "light";
-const work = fs.mkdtempSync(path.join(os.tmpdir(), "peers-ui-"));
+const work = workDir("peers-ui-");
 const results = [];
 const log = [];
 const procs = [];
@@ -31,7 +30,7 @@ fs.mkdirSync(path.join(work, "code/proj/.git"), { recursive: true });
 
 async function serve(name, port, extra = []) {
   const dir = path.join(work, "state-" + name);
-  const p = spawn(bin, ["serve", "-sock", sock, "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", dir, "-host-name", name,
+  const p = spawn(bin, ["serve", ...throwaway, "-sock", sock, "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", dir, "-host-name", name,
     "-launch-root", path.join(work, "code"), ...extra], {
     env: { ...process.env, PATH: binDir + ":" + process.env.PATH, COMEBYE_TEST_INSECURE_PEERS: "1" }, stdio: ["ignore", fs.openSync(path.join(out, `peers-${name}.log`), "w"), fs.openSync(path.join(out, `peers-${name}.log`), "a")] });
   procs.push(p);

@@ -60,6 +60,7 @@ out="${2:-$(mktemp -d)}"
 port="${PORT:-18741}"
 tmp="$(mktemp -d)"
 throwaway_env "$tmp" # HOME=$tmp/home, nothing inherited from the real environment
+export THROWAWAY_ROOT="$tmp" # the hubs the scripts start themselves are rooted here too (lib.mjs, throwaway)
 # The servers started here must never prune the real /tmp (their fake herdr has no live agents).
 export COMEBYE_SCRATCH_DIR="$tmp/scratch"; mkdir -p "$COMEBYE_SCRATCH_DIR"
 mkdir -p "$out"

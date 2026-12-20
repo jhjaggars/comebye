@@ -7,11 +7,10 @@
 //   node usage.mjs OUT_DIR   (env: COMEBYE_BIN, FAKE_HERDR, SCHEME=dark|light)
 //
 // Each check runs at 1280 (desktop) and 390 (phone).
-import { launch, freePort, settled, shotOf } from "./lib.mjs";
+import { launch, freePort, settled, shotOf, throwaway, workDir } from "./lib.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,7 +19,7 @@ const bin = process.env.COMEBYE_BIN, fakeHerdr = process.env.FAKE_HERDR;
 if (!bin || !fakeHerdr) { console.error("usage.mjs: set COMEBYE_BIN and FAKE_HERDR"); process.exit(2); }
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dark = process.env.SCHEME !== "light";
-const work = fs.mkdtempSync(path.join(os.tmpdir(), "usage-ui-"));
+const work = workDir("usage-ui-");
 const results = [], log = [], procs = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // launchUsage: lib.mjs's launch, with a page that does not read usage again by itself. The hub says "usage changed" after
@@ -71,11 +70,11 @@ let browser;
 try {
   start("herdr", [fakeHerdr, "-sock", path.join(work, "h.sock"), "-dir", path.join(work, "tx"), "-fixtures"]);
   for (let i = 0; i < 50 && !fs.existsSync(path.join(work, "h.sock")); i++) await sleep(100);
-  start("kube", [bin, "serve", "-sock", path.join(work, "h.sock"), "-addr", `127.0.0.1:${kubePort}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", path.join(work, "state-kube"), "-host-name", "kube", "-ledger=false"],
+  start("kube", [bin, "serve", ...throwaway, "-sock", path.join(work, "h.sock"), "-addr", `127.0.0.1:${kubePort}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", path.join(work, "state-kube"), "-host-name", "kube", "-ledger=false"],
     { COMEBYE_ARCHIVE_CLAUDE_DIR: path.join(work, "usage/peer/claude"), COMEBYE_ARCHIVE_PI_DIR: path.join(work, "usage/peer/pi") });
   await up(`http://127.0.0.1:${kubePort}/api/agents`);
-  start("hub", [bin, "serve", "-sock", path.join(work, "h.sock"), "-addr", `127.0.0.1:${hubPort}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", path.join(work, "state-hub"), "-host-name", "devbox", "-peers", `kube=http://127.0.0.1:${kubePort}`, "-test-summary-every", "2s"],
-    { COMEBYE_SUMMARY_URL: `http://127.0.0.1:${stub.address().port}/v1`, COMEBYE_SUMMARY_MODEL: "stub", COMEBYE_ARCHIVE_CLAUDE_DIR: path.join(work, "usage/hub/claude"), COMEBYE_ARCHIVE_PI_DIR: path.join(work, "usage/hub/pi") });
+  start("hub", [bin, "serve", ...throwaway, "-sock", path.join(work, "h.sock"), "-addr", `127.0.0.1:${hubPort}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", path.join(work, "state-hub"), "-host-name", "devbox", "-peers", `kube=http://127.0.0.1:${kubePort}`, "-test-summary-every", "2s", "-summary-url", `http://127.0.0.1:${stub.address().port}/v1`, "-summary-model", "stub"],
+    { COMEBYE_ARCHIVE_CLAUDE_DIR: path.join(work, "usage/hub/claude"), COMEBYE_ARCHIVE_PI_DIR: path.join(work, "usage/hub/pi") });
   await up(base + "/api/agents");
   const j = (m, p, body) => fetch(base + p, { method: m, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
   // The hub's own lab: the peer runs on the same fake herdr, so it has one too, and a hub that has just started can list

@@ -105,7 +105,7 @@ func TestOnlyAThrowawayHubIgnoresOthersHeldAgents(t *testing.T) {
 		{"-test-mode alone", "", true, &claude.Driver{Dir: holders}, false},
 		{"holders outside the root", root, true, &claude.Driver{Dir: elsewhere}, false},
 		{"relative holders directory", root, true, &claude.Driver{Dir: "holders"}, false},
-		{"no holders of its own", root, true, nil, false},
+		{"a real hub-only hub", "", true, nil, false},
 		{"a throwaway hub", root, false, &claude.Driver{Dir: holders}, true},
 	} {
 		s.cfg.Throwaway, s.cfg.TestMode, s.cfg.Stream.Driver = c.throwaway, c.testMode, c.driver
@@ -121,6 +121,12 @@ func TestOnlyAThrowawayHubIgnoresOthersHeldAgents(t *testing.T) {
 			}
 		}
 	}
+	// A hub-only throwaway hub (no driver) has no held agents of its own.
+	s.cfg.Stream.Driver = nil
+	if got := asks("GET", "/api/agents", "", foreign); got != [2]int{http.StatusOK, http.StatusOK} {
+		t.Errorf("a hub-only throwaway hub for another hub's held agent = %v", got)
+	}
+	s.cfg.Stream.Driver = &claude.Driver{Dir: holders}
 	// The throwaway hub was itself started by a held agent, so its own held
 	// agent's process has both ids above it: refused for its own.
 	s.connPane = func(*http.Request) ([]string, int) { return []string{foreign, own}, 4242 }

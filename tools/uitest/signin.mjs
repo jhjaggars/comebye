@@ -6,10 +6,9 @@
 //
 // Click Sign in, read the link, type a wrong code (failed, Try again), try again with GOOD-CODE and expect green chips.
 // Each width (1280, then the 390 phone) starts on fresh servers: a host's sign-in state is cached for a minute.
-import { clickStable, launch, readInPage, freePort } from "./lib.mjs";
+import { clickStable, launch, readInPage, freePort, throwaway, workDir } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -18,7 +17,7 @@ const bin = process.env.COMEBYE_BIN, sock = process.env.FAKE_SOCK;
 if (!bin || !sock) { console.error("signin.mjs: set COMEBYE_BIN and FAKE_SOCK"); process.exit(2); }
 const dark = process.env.SCHEME !== "light";
 const fakeClaude = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../internal/signin/testdata/claude");
-const work = fs.mkdtempSync(path.join(os.tmpdir(), "signin-ui-"));
+const work = workDir("signin-ui-");
 const results = [];
 const log = [];
 let procs = [];
@@ -35,7 +34,7 @@ async function serve(tag, name, port, extra = []) {
   // Claude has run on this host before (its first-run screens answered): only the sign-in is missing.
   fs.writeFileSync(path.join(home, ".claude.json"), '{"hasCompletedOnboarding":true}');
   const o = fs.openSync(path.join(out, `signin-${tag}-${name}.log`), "w");
-  const p = spawn(bin, ["serve", "-sock", sock, "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", path.join(work, `state-${tag}-${name}`), "-host-name", name,
+  const p = spawn(bin, ["serve", ...throwaway, "-sock", sock, "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", path.join(work, `state-${tag}-${name}`), "-host-name", name,
     "-launch-root", path.join(work, "code"), ...extra], {
     env: { ...process.env, HOME: home, PATH: binDir + ":" + process.env.PATH, COMEBYE_TEST_INSECURE_PEERS: "1", ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "" }, stdio: ["ignore", o, o] });
   procs.push(p);

@@ -7,10 +7,9 @@
 //   (a part of fleetjourney.mjs) provfold OUT_DIR       (env: COMEBYE_BIN, FAKE_SOCK; SCHEME=dark|light)
 //
 // Each check runs at 1280 and at 390.
-import { launch, freePort } from "./lib.mjs";
+import { launch, freePort, throwaway, workDir } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 export async function run(process) {
@@ -18,7 +17,7 @@ const [out] = process.argv.slice(2);
 const bin = process.env.COMEBYE_BIN, sock = process.env.FAKE_SOCK;
 if (!bin || !sock) { console.error("provfold.mjs: set COMEBYE_BIN and FAKE_SOCK"); process.exit(2); }
 const dark = process.env.SCHEME !== "light";
-const work = fs.mkdtempSync(path.join(os.tmpdir(), "provfold-ui-"));
+const work = workDir("provfold-ui-");
 const results = [], log = [], procs = {};
 
 // A stand-in for comebye-worker that answers the preflight (nothing here asks it for more).
@@ -35,7 +34,7 @@ fs.writeFileSync(path.join(work, "worker.conf"), "# stand-in config\n");
 
 async function serve(name, port, args) {
   const logf = path.join(out, `provfold-${name}.log`);
-  const p = spawn(bin, ["serve", "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", path.join(work, "state-" + name), "-host-name", name, ...args], {
+  const p = spawn(bin, ["serve", ...throwaway, "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", path.join(work, "state-" + name), "-host-name", name, ...args], {
     env: { ...process.env, COMEBYE_TEST_INSECURE_PEERS: "1" }, stdio: ["ignore", fs.openSync(logf, "w"), fs.openSync(logf, "a")] });
   procs[name] = p;
   for (let i = 0; i < 300; i++) {

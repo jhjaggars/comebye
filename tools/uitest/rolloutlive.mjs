@@ -9,18 +9,17 @@
 // stops (issue #141, slice 5), none after the hub restart, the Retry or the catch-up.
 //
 //   node rolloutlive.mjs OUT_DIR       (env: COMEBYE_BIN, FAKE_SOCK; SCHEME=dark|light)
-import { launch, freePort } from "./lib.mjs";
+import { launch, freePort, throwaway, workDir } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
-import os from "node:os";
 import path from "node:path";
 
 const [out] = process.argv.slice(2);
 const bin = process.env.COMEBYE_BIN, sock = process.env.FAKE_SOCK;
 if (!bin || !sock) { console.error("rolloutlive.mjs: set COMEBYE_BIN and FAKE_SOCK"); process.exit(2); }
 const dark = process.env.SCHEME !== "light";
-const work = fs.mkdtempSync(path.join(os.tmpdir(), "rollout-live-"));
+const work = workDir("rollout-live-");
 const SHA = "a3f9c1e5d2b7480cf6e1a9b34d70c8e2f15a6b09";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const procs = {};
@@ -36,7 +35,7 @@ const rolloutNotes = (v) => notes.filter((n) => (n.title || "").startsWith(v + "
 
 function start(name, port, extra) {
   const log = fs.openSync(path.join(out, `rollout-${name}.log`), "a");
-  const p = spawn(bin, ["serve", "-sock", sock, "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", path.join(work, "state-" + name), "-host-name", name, "-release-simulate", ...extra], {
+  const p = spawn(bin, ["serve", ...throwaway, "-sock", sock, "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", path.join(work, "state-" + name), "-host-name", name, "-release-simulate", ...extra], {
     env: { ...process.env, COMEBYE_TEST_INSECURE_PEERS: "1" }, stdio: ["ignore", log, log] });
   procs[name] = p;
   return p;

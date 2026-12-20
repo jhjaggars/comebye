@@ -12,23 +12,22 @@
 // colour, duration, age, agent link and temperatures; "Log" opens the run's output, read from the VM through the hub;
 // the agent's row shows its last result once its runs have ended. Then the VM goes down: the hub keeps its history,
 // and its log says the VM is not answering.
-import { launch, freePort } from "./lib.mjs";
+import { launch, freePort, throwaway, workDir } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 const [out] = process.argv.slice(2);
 const bin = process.env.COMEBYE_BIN, sock = process.env.FAKE_SOCK;
 if (!bin || !sock) { console.error("testruns.mjs: set COMEBYE_BIN and FAKE_SOCK"); process.exit(2); }
 const dark = process.env.SCHEME !== "light";
-const work = fs.mkdtempSync(path.join(os.tmpdir(), "testruns-ui-"));
+const work = workDir("testruns-ui-");
 const results = [], log = [], procs = [];
 
 async function serve(name, port, extra = []) {
   const dir = path.join(work, "state-" + name);
   const lf = path.join(out, `testruns-${name}.log`);
-  const p = spawn(bin, ["serve", "-sock", sock, "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", dir, "-host-name", name, ...extra], {
+  const p = spawn(bin, ["serve", ...throwaway, "-sock", sock, "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", dir, "-host-name", name, ...extra], {
     env: { ...process.env, COMEBYE_TEST_INSECURE_PEERS: "1" }, stdio: ["ignore", fs.openSync(lf, "w"), fs.openSync(lf, "a")] });
   procs.push(p);
   for (let i = 0; i < 300; i++) {
