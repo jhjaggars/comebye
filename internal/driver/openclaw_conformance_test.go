@@ -1,7 +1,6 @@
 package driver_test
 
 import (
-	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"path/filepath"
@@ -36,18 +35,7 @@ func newOpenclawWorld(t *testing.T) drivertest.World {
 		Mirror:   &openclaw.Mirror{Dir: t.TempDir()},
 		KeepFile: filepath.Join(t.TempDir(), "keep.json"),
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	stopped := make(chan struct{})
-	go func() {
-		defer close(stopped)
-		g.Start(ctx)
-	}()
-	// Registered after the TempDirs, so it runs before they are removed.
-	t.Cleanup(func() {
-		cancel()
-		<-stopped
-		waitForMirror(g)
-	})
+	openclawtest.Start(t, g)
 	w := &openclawWorld{fake: fake, g: g, drv: driver.NewOpenClaw([]*openclaw.Gateway{g}, nil, nil), asks: map[string]string{}}
 	w.drv.Poll = 10 * time.Millisecond
 	deadline := time.Now().Add(5 * time.Second)
@@ -61,32 +49,6 @@ func newOpenclawWorld(t *testing.T) drivertest.World {
 			t.Fatal("the gateway never listed its main session")
 		}
 		time.Sleep(10 * time.Millisecond)
-	}
-}
-
-// waitForMirror returns once nothing will write to g's mirror again. Call
-// it after g.Start has returned: an event's sync runs in a goroutine of its
-// own that Start does not wait for, and one that has already fetched its
-// history still writes the file. It does so holding the session's lock, so
-// holding that lock once outlasts it; any sync after it cannot fetch
-// (the client is disconnected), and so writes nothing.
-func waitForMirror(g *openclaw.Gateway) {
-	for _, a := range g.Agents() {
-		if a.AgentSession == nil {
-			continue
-		}
-		path := a.AgentSession.Value
-		id := strings.TrimSuffix(filepath.Base(path), ".jsonl")
-		// Sync calls fetch with the lock held, but skips a session synced
-		// a moment ago: forget that, until fetch is reached.
-		for locked := false; !locked; {
-			g.Mirror.Forget(path)
-			g.Mirror.Sync(context.Background(), g.Name, id, "", time.Time{},
-				func(context.Context, int, int) (*openclaw.HistoryPage, error) {
-					locked = true
-					return nil, openclaw.ErrNotConnected
-				})
-		}
 	}
 }
 
