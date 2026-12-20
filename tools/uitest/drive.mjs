@@ -1686,7 +1686,8 @@ for (const width of [1280, 390]) {
     await page.route(/\/api\/ledger$/, (r) => r.fulfill({ json: PLAN_SHORT }));
     try {
       await desktopList(width, "#/status");
-      await page.waitForSelector("#plans .plan .pm", { state: "visible", timeout: 8000 });
+      await page.waitForSelector("#plans .plan", { state: "visible", timeout: 8000 });
+      if (await page.locator("#plans .pm").count()) throw new Error("a plan under way shows its slices before it is opened");
       const title = page.locator("#plans .plan-title");
       const lines = await title.evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)));
       if (lines !== 1) throw new Error(`title takes ${lines} lines`);
@@ -1719,7 +1720,7 @@ const PLAN_MANY = { marks: [], roles: {}, entries: [], plans: [
   { id: "o1", title: "Still going", size: 2, state: "open", done: 0, created_at: ago(20), members: [mk("e1", "running", "pending"), mk("e2", "running", "pending")] },
 ] };
 for (const width of [1280, 390]) {
-  await check(`plan card: at ${width}px a done plan collapses to a line, dismisses per browser, hides once landed; a partial one never does`, async () => {
+  await check(`plan card: at ${width}px every plan starts collapsed; a done one dismisses per browser, hides once landed; a partial one is never hidden by itself`, async () => {
     await page.route(/\/api\/ledger$/, (r) => r.fulfill({ json: PLAN_MANY }));
     try {
       await desktopList(width, "#/status");
@@ -1733,8 +1734,10 @@ for (const width of [1280, 390]) {
       const dt = await d1.innerText();
       if (!dt.includes("✓") || !/done · 3 of 3/i.test(dt)) throw new Error("collapsed line: " + dt);
       const dh = await d1.evaluate((e) => e.getBoundingClientRect().height);
-      if (dh > 60) throw new Error("collapsed plan is " + dh + "px tall");
-      if (await p1.evaluate((e) => e.classList.contains("collapsed")) || !(await p1.locator(".pm").count())) throw new Error("a partial plan collapsed");
+      if (dh > 64) throw new Error("collapsed plan is " + dh + "px tall");
+      const pt = (await p1.innerText()).replace(/\s+/g, " ");
+      if (await page.locator("#plans .pm").count()) throw new Error("slices show before a plan is opened");
+      if (!/Needs a look · 1 of 2 landed 1 failed/.test(pt)) throw new Error("the partial plan's line: " + pt);
       if (await o1.locator(".plan-x").count()) throw new Error("an open plan can be dismissed");
       await page.locator("#plans").screenshot({ path: `${out}/plan-card-collapsed-${width}.png` });
       // The chevron: click opens, click closes.
@@ -1766,6 +1769,29 @@ for (const width of [1280, 390]) {
       if (info.length !== 2 || info.some((i) => i.lines !== 1)) throw new Error("not one line: " + JSON.stringify(info));
       if (!info[1].cut || !info[1].tip.includes("push it past")) throw new Error("long title not cut with a tooltip: " + JSON.stringify(info));
       await page.locator("#plans").screenshot({ path: `${out}/plan-card-longtitle-${width}.png` });
+    } finally { await page.unroute(/\/api\/ledger$/); }
+  });
+}
+// What a plan waits on, in words (planOverview): slices held by a free slot, slices nobody was given yet (the shepherd's
+// note says why), and a size smaller than the members. The held plan with a live hub is in planfocus.mjs.
+const PLAN_WAITS = { marks: [], roles: {}, entries: [
+  { id: "w1", host: "uitest", repo_name: "comebye", branch: "feat/w1", status: "waiting", wait_kind: "cap", wait_note: "waiting for a free slot: 4 of 4", plan_id: "pw1", created_at: ago(60), brief: "x" },
+  { id: "sh", host: "uitest", repo_name: "comebye", branch: "shepherd/pw2", status: "running", created_at: ago(90), brief: "x", loop: "shepherd", progress: { text: "the last four are held for a shadow period until Dec 24", at: ago(30) } },
+], plans: [
+  { id: "pw1", title: "Waits for a slot", size: 1, state: "open", phase: "building", done: 1, created_at: ago(90), members: [mk("w0", "landed"), mk("w1", "waiting", "pending")] },
+  { id: "pw2", title: "Held for a shadow period", size: 6, state: "open", phase: "building", done: 2, created_at: ago(90), shepherd: "sh", members: [mk("x1", "landed"), mk("x2", "landed")] },
+] };
+for (const width of [1280, 390]) {
+  await check(`plan card: at ${width}px it says in words what the plan waits on`, async () => {
+    await page.route(/\/api\/ledger$/, (r) => r.fulfill({ json: PLAN_WAITS }));
+    try {
+      await desktopList(width, "#/status");
+      await page.waitForSelector('#plans [data-plan="pw2"]', { state: "visible", timeout: 8000 });
+      const got = await page.locator("#plans .plan").evaluateAll((es) => es.map((e) => [e.querySelector(".plan-state").textContent, e.querySelector(".plan-wait")?.textContent]));
+      const want = [["1 of 2 landed", "1 slice waits for a free worker slot"], ["2 of 6 landed", "4 slices are not handed off yet. Shepherd: the last four are held for a shadow period until Dec 24"]];
+      if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error("the cards say " + JSON.stringify(got));
+      if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw new Error("page scrolls sideways");
+      await page.locator("#plans").screenshot({ path: `${out}/plan-card-waits-${width}.png` });
     } finally { await page.unroute(/\/api\/ledger$/); }
   });
 }

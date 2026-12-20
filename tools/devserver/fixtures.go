@@ -287,13 +287,14 @@ const autoBlockScreen = `    kill $(cat $T/cbpid) $(sed -n 1p $T/pids) 2>/dev/nu
 
 // addPlanAgents adds the panes of a building plan (#151; planfix.mjs writes the plan and its handoffs into the hub's
 // ledger): its shepherd, and three members at work: one working, one working with no note for hours (stalled) and one
-// idle that asks the user something.
+// idle that asks the user something. decider-shadow is a member of the held plan: idle while its shadow period runs.
 func (f *fake) addPlanAgents(dir string) {
 	for _, x := range []struct{ name, pane, status, title string }{
 		{"plan-shepherd", "fx60:p1", "idle", "shepherd of the cache plan"},
 		{"cache-store", "fx61:p1", "working", "the cache store"},
 		{"cache-evict", "fx62:p1", "working", "eviction"},
 		{"cache-metrics", "fx63:p1", "idle", "cache metrics"},
+		{"decider-shadow", "fx64:p1", "idle", "the new decider in shadow"},
 	} {
 		ws := x.pane[:len(x.pane)-3]
 		cwd := "/home/u/.worktrees/comebye/" + x.name

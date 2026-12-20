@@ -13,6 +13,9 @@
 //     and on a phone the plan chip, a glass chip in the row under the chat's left capsule (#142; it opens the sheet on Plan);
 //   - a plan whose slices moved to another plan (PLAN_MOVED): the hub reads it as done, and its card says done, each
 //     moved slice "moved → <the other plan>" (no "failed"), a link to that plan;
+//   - a long plan whose last slices are held (PLAN_HELD): its card is a few lines that say how far it is and what it waits
+//     on until when; opened, it lists what is left and links to the whole plan; its text meets AA; a plan with an open
+//     to-do links to it;
 //   - the CLI: `todo set create` naming the plan and `plan link` print the plan's URL;
 //   - a building plan (PLAN_BUILD, #151 slice 7): #/plan/<id> opens its shepherd's chat (not the planner's), the stepper
 //     on Building, and Slices shows the shepherd's latest note, the tracking issue and each member's live state (landed,
@@ -21,7 +24,7 @@
 //
 //   node planfocus.mjs BASE OUT_DIR       (env: COMEBYE_BIN, COMEBYE_STATE_DIR, SCHEME, WIDTHS)
 import { launch } from "./lib.mjs";
-import { PLAN_LIVE, PLAN_GONE, PLANNER_GONE, PLANNER_PANE, PLAN_BUILD, SHEPHERD_PANE, BUILD_MEMBERS, ASKING_PANE, PLAN_MOVED, PLAN_MOVED_TO, MOVED_MEMBERS } from "./planfix.mjs";
+import { PLAN_LIVE, PLAN_GONE, PLANNER_GONE, PLANNER_PANE, PLAN_BUILD, SHEPHERD_PANE, BUILD_MEMBERS, ASKING_PANE, PLAN_MOVED, PLAN_MOVED_TO, MOVED_MEMBERS, PLAN_HELD, HELD_LANDED, HELD_QUEUED, heldUntil } from "./planfix.mjs";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -184,7 +187,7 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
       await t.waitFor({ state: "visible", timeout: 15000 });
       const st = (await page.locator(`#plans .plan:has([data-plan="${PLAN_LIVE}"]) .plan-state`).innerText()).trim().toLowerCase();
       const ph = (await plan(PLAN_LIVE)).phase;
-      if (!st.startsWith(ph)) throw new Error(`the card says ${st}, the hub's phase is ${ph}`);
+      if (ph === "building" ? !/^(building|\d+ of \d+ (landed|finished))$/.test(st) : !st.startsWith(ph)) throw new Error(`the card says ${st}, the hub's phase is ${ph}`);
       await page.locator("#plans").screenshot({ path: shot("card") });
       await t.click();
       await landed("the plan card");
@@ -205,11 +208,55 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
         mv: [...c.querySelectorAll("a.pm-mv")].map((a) => [a.getAttribute("href"), a.querySelector(".pm-moved").textContent]) }));
       const want = JSON.stringify([0, [["#/plan/" + PLAN_MOVED_TO, "moved → Lifecycle ladder on kv1"], ["#/plan/" + PLAN_MOVED_TO, "moved → Lifecycle ladder on kv1"]]]);
       if (JSON.stringify([rows.failed, rows.mv]) !== want) throw new Error("rows: " + JSON.stringify(rows));
-      if (!/3 of 3 finished · 2 moved to another plan/.test(rows.meta || "")) throw new Error("meta: " + rows.meta);
+      if (!/3 of 3 finished$/.test(st) || !/^2 moved to another plan/.test(rows.meta || "")) throw new Error("meta: " + rows.meta);
       if (!(await noOverflow())) throw new Error("the page scrolls sideways");
       await card.screenshot({ path: shot("moved-card") });
       await card.locator("a.pm-mv").first().click();
       await until(page, (id) => location.hash.includes(encodeURIComponent(id)) || location.hash.startsWith("#/plan/" + id), PLAN_MOVED_TO);
+    });
+    await check(`${tag}: a long plan held for a shadow period is a few lines that say so; opened, it lists what is left`, async () => {
+      await cold(listHash);
+      const card = page.locator(`#plans .plan[data-key="plan:${PLAN_HELD}"]`);
+      await card.waitFor({ state: "visible", timeout: 15000 });
+      const total = HELD_LANDED + 1 + HELD_QUEUED.length;
+      await until(page, (k) => /shadow period/.test(document.querySelector(`#plans [data-key="${k}"] .plan-wait`)?.textContent || ""), "plan:" + PLAN_HELD);
+      const r = await card.evaluate((c) => ({ h: c.getBoundingClientRect().height, rows: c.querySelectorAll(".pm").length, state: c.querySelector(".plan-state").textContent, wait: c.querySelector(".plan-wait").textContent, need: !!c.querySelector(".plan-need") }));
+      if (r.rows || r.h > 110) throw new Error("collapsed: " + JSON.stringify(r));
+      if (r.state !== `${HELD_LANDED} of ${total} landed`) throw new Error("state " + r.state);
+      if (!r.wait.startsWith(`${HELD_QUEUED.length} slices wait for decider-shadow: shadow period until ${heldUntil()}`)) throw new Error("waits: " + r.wait);
+      if (r.need) throw new Error("it says it needs the user");
+      await card.scrollIntoViewIfNeeded();
+      await card.screenshot({ path: shot("held-card") });
+      await card.locator("button.plan-chev").click();
+      await card.locator("a.pm").first().waitFor({ state: "visible" });
+      const names = await card.locator(".pm-name").allInnerTexts();
+      if (names.length !== 1 + HELD_QUEUED.length || names.some((n) => /review-/.test(n))) throw new Error("opened, it lists " + names.join(", "));
+      const low = await card.evaluate((c) => {
+        const rgb = (s) => (s.match(/[\d.]+/g) || []).map(Number), lum = (v) => { const [r, g, b] = v.map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const bg = rgb(getComputedStyle(c).backgroundColor);
+        if (bg.length < 3 || (bg.length > 3 && bg[3] < 1)) return ["the card's background is " + getComputedStyle(c).backgroundColor];
+        return [...c.querySelectorAll("a, span, div")].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.trim())).map((e) => {
+          const a = lum(rgb(getComputedStyle(e).color).slice(0, 3)), b = lum(bg.slice(0, 3));
+          return [e.className + " " + e.textContent.slice(0, 20), (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)];
+        }).filter(([, k]) => k < 4.5);
+      });
+      if (low.length) throw new Error("text under 4.5:1: " + JSON.stringify(low));
+      if (!(await noOverflow())) throw new Error("the page scrolls sideways");
+      await card.screenshot({ path: shot("held-card-open") });
+      await card.locator("a.plan-all").click();
+      await page.waitForSelector("#planf .pfs-list", { state: "visible" });
+      const all = await page.locator("#planf .pfs-m").count();
+      if (all !== total) throw new Error(`the whole plan lists ${all} slices, not ${total}`);
+      await until(page, () => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity)); // slid in
+      await page.screenshot({ path: shot("held-plan") });
+    });
+    await check(`${tag}: a plan card links to the to-do that waits on the user`, async () => {
+      await cold(listHash);
+      const need = page.locator(`#plans .plan[data-key="plan:${PLAN_BUILD}"] a.plan-need`);
+      await need.waitFor({ state: "visible", timeout: 15000 });
+      if (!/^1 to-do for you/.test(await need.innerText())) throw new Error("the link says " + (await need.innerText()));
+      await need.click();
+      await until(page, (id) => [...document.querySelectorAll(`.td-item.open[data-id="${id}"]`)].some((e) => e.offsetWidth), askTodo);
     });
     await check(`${tag}: the planner's "plan" chip in Agents lands there too (and the coordinator has none)`, async () => {
       await cold(listHash);

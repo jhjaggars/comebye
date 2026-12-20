@@ -6,6 +6,8 @@
 //              each state: landed, working (fx61:p1, with a note), stalled (fx62:p1, working with no note for hours),
 //              asking (fx63:p1, idle; the test files a to-do from it), queued behind two others, and failed. Its panes
 //              come from the fake herdr's -plan-agents.
+//   PLAN_HELD  "Review fixes: the remaining slices": 28 slices, 23 landed, one idle while its shadow period runs (fx64:p1,
+//              its note says until when), and four queued behind it. The compact plan card's case.
 // The planner is a handoff (a ledger entry); a plan names it by its handoff id. The Page and the set come later, through
 // the hub's API (seed.mjs for dev.sh, planfocus.mjs for the test): a Page published with plan=PLAN_LIVE, and a decision
 // set naming the plan.
@@ -33,13 +35,18 @@ export const ASKING_PANE = "fx63:p1";
 // was written as the hub left it before moves were read (PLAN_MOVED partial): the hub reads it as done.
 export const PLAN_MOVED = "h5eed0000a04", PLAN_MOVED_TO = "h5eed0000a05";
 export const MOVED_MEMBERS = { kept: "h5eed0000e01", moved: ["h5eed0000e02", "h5eed0000e03"], there: ["h5eed0000e04", "h5eed0000e05"] };
-const BUILD_IDS = [SHEPHERD, "h5eed0000b03", ...Object.values(BUILD_MEMBERS).map((m) => m[0]), MOVED_MEMBERS.kept, ...MOVED_MEMBERS.moved, ...MOVED_MEMBERS.there];
+// The held plan: HELD_LANDED slices landed, HELD_STEP idle until its shadow period ends, HELD_QUEUED wait for it.
+export const PLAN_HELD = "h5eed0000a06", HELD_STEP = "h5eed0000f00", HELD_LANDED = 23;
+export const HELD_QUEUED = ["decider-switch", "decider-cleanup", "old-rules-out", "decider-docs"];
+export const heldUntil = () => new Date(Date.now() + 4 * 86400e3).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const heldId = (i) => "h5eed0001f" + String(i).padStart(2, "0");
+const BUILD_IDS = [HELD_STEP, ...Array.from({ length: HELD_LANDED + HELD_QUEUED.length }, (_, i) => heldId(i)), SHEPHERD, "h5eed0000b03", ...Object.values(BUILD_MEMBERS).map((m) => m[0]), MOVED_MEMBERS.kept, ...MOVED_MEMBERS.moved, ...MOVED_MEMBERS.there];
 
 export function addPlans(file, host) {
   let d = { version: 1, entries: [], marks: [] };
   try { d = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
   d.entries = (d.entries || []).filter((e) => e.id !== PLANNER_LIVE && e.id !== PLANNER_GONE && !BUILD_IDS.includes(e.id));
-  d.plans = (d.plans || []).filter((p) => ![PLAN_LIVE, PLAN_GONE, PLAN_BUILD, PLAN_MOVED, PLAN_MOVED_TO].includes(p.id));
+  d.plans = (d.plans || []).filter((p) => ![PLAN_LIVE, PLAN_GONE, PLAN_BUILD, PLAN_MOVED, PLAN_MOVED_TO, PLAN_HELD].includes(p.id));
   const now = Date.now(), iso = (ms) => new Date(now - ms).toISOString();
   const entry = (id, branch, name, agent, status, ago) => ({ id, host, repo: "/home/u/code/comebye", repo_name: "comebye", branch, kind: "claude",
     purpose: "plan", agent_name: name, agent_id: `${host}/${agent}`, worktree: `/home/u/.worktrees/comebye/${branch.replace("/", "-")}`,
@@ -51,6 +58,7 @@ export function addPlans(file, host) {
   d.plans.push({ id: PLAN_GONE, title: "Old cache plan", size: 0, by: "lab", created_at: iso(27 * 3600e3), planner: PLANNER_GONE });
   addBuilding(d, host, iso);
   addMoved(d, host, iso);
+  addHeld(d, host, iso);
   fs.writeFileSync(file, JSON.stringify(d));
 }
 
@@ -92,6 +100,23 @@ function addMoved(d, host, iso) {
   entry(M.there[1], "kv1", PLAN_MOVED_TO, "feat/lifecycle-ladder", "removed", 4 * 3600e3, { ...done(2 * 3600e3), after: [M.there[0]] });
   d.plans.push({ id: PLAN_MOVED, title: "Lifecycle ladder", size: 3, by: "lab", created_at: iso(5.5 * 3600e3), outcome: "partial", settled_at: iso(4.2 * 3600e3), notified: true });
   d.plans.push({ id: PLAN_MOVED_TO, title: "Lifecycle ladder on kv1", size: 2, by: "lab", created_at: iso(4.1 * 3600e3), outcome: "done", settled_at: iso(2 * 3600e3), notified: true });
+}
+
+// The held plan's members are in a repository of their own too (fixsvc); only HELD_STEP has an agent.
+function addHeld(d, host, iso) {
+  const entry = (id, branch, status, ago, more = {}) => d.entries.push({ id, host, repo: "/home/u/code/fixsvc", repo_name: "fixsvc", branch, kind: "claude",
+    agent_name: branch.replace(/^.*\//, ""), worktree: `/home/u/.worktrees/fixsvc/${branch.replace("/", "-")}`, brief: "fixture: " + branch,
+    status, created_at: iso(ago), plan_id: PLAN_HELD, ...more });
+  const H = 3600e3;
+  for (let i = 0; i < HELD_LANDED; i++) {
+    const at = (90 - 2 * i) * H;
+    entry(heldId(i), `fix/review-${String(i + 1).padStart(2, "0")}`, "landed", at + 3 * H, { finished_at: iso(at), final_report: "## Summary\nFixed.", report_seq: 1, report_source: "explicit", report_at: iso(at),
+      land_check: { at: iso(at - H / 2), ok: true, state: "landed", base: "main", landed: ["4f1c2a9b0d3e"], ci: { state: "success", runs: 1 } } });
+  }
+  entry(HELD_STEP, "refactor/decider-shadow", "running", 80 * H, { agent_id: `${host}/fx64:p1`, progress: { text: `shadow period until ${heldUntil()}: old and new decider run side by side`, at: iso(5 * H) } });
+  HELD_QUEUED.forEach((b, i) => entry(heldId(HELD_LANDED + i), "refactor/" + b, "waiting", 79 * H, { after: [i ? heldId(HELD_LANDED + i - 1) : HELD_STEP] }));
+  d.plans.push({ id: PLAN_HELD, title: "Review fixes: the remaining slices", size: HELD_LANDED + 1 + HELD_QUEUED.length, by: "lab", created_at: iso(94 * H),
+    issue: "https://github.com/example/repo/issues/170" });
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {
