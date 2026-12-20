@@ -61,6 +61,7 @@
     pinSeen: "",       // pin.at already scrolled to
     list: null,        // the worktree's documents, once asked for
     docErr: "",
+    refused: null,     // {path, why}: the last file asked for that the hub would not read, until dismissed or another is asked for
     docAt: 0,          // when the shown content last changed
     // diff
     diff: null,
@@ -335,7 +336,7 @@
     const carry = want || (!!id && !!st.id && st.open && (st.tab === "status" || st.tab === "settings") ? st.tab : "");
     st.id = id;
     st.plan = wantPlan || null;
-    Object.assign(st, { pick: null, doc: null, pin: null, pinSeen: "", list: null, docErr: "", diff: null, diffErr: "", closed: new Set(), opened: new Set(), known: new Set(), loaded: new Map(), loading: new Set(), loadErr: new Map() });
+    Object.assign(st, { pick: null, doc: null, pin: null, pinSeen: "", list: null, docErr: "", refused: null, diff: null, diffErr: "", closed: new Set(), opened: new Set(), known: new Set(), loaded: new Map(), loading: new Set(), loadErr: new Map() });
     newSources();
     const det = $("detail");
     setSheet(det, 0);
@@ -520,12 +521,12 @@
   }
 
   async function loadDoc(a, id, force) {
-    const q = new URLSearchParams();
-    if (st.pick) q.set("path", st.pick);
+    const q = new URLSearchParams(), pick = st.pick;
+    if (pick) q.set("path", pick);
     if (!force && st.doc && st.doc.sig) q.set("since", st.doc.sig);
     try {
       const d = await api(`${agentPath(a)}/file` + (q.toString() ? "?" + q : ""));
-      if (id !== st.id) return;
+      if (id !== st.id || pick !== st.pick) return; // another file was asked for meanwhile: its own read is queued (st.again)
       st.docErr = "";
       srcAfter(st.docSrc);
       const pinChanged = JSON.stringify(d.pin || null) !== JSON.stringify(st.pin);
@@ -541,10 +542,16 @@
       renderBar();
       if (!same || pinChanged) renderBody({ keepScroll: !pinChanged || same });
     } catch (e) {
-      if (id !== st.id) return;
-      st.docErr = e.message || "could not read the document";
+      if (id !== st.id || pick !== st.pick) return;
+      const why = e.message || "could not read the document";
       srcAfter(st.docSrc, e);
-      if (st.pick && (e.status === 403 || e.status === 404 || e.status === 413 || e.status === 415)) { st.pick = null; st.doc = null; }
+      if (pick && (e.status === 403 || e.status === 404 || e.status === 413 || e.status === 415)) {
+        // Refused: back to the agent's document, read at once. The reason is kept apart from docErr, which that read clears:
+        // it stays above the document until the user dismisses it or asks for another file.
+        st.refused = { path: pick, why };
+        st.pick = null; st.doc = null; st.docErr = "";
+        st.again = true;
+      } else st.docErr = why;
       renderBar(); renderBody();
     }
   }
@@ -684,7 +691,7 @@
       const t = e.target;
       if (t.id === "sp-file") {
         st.pick = t.value || null;
-        st.doc = null;
+        st.doc = null; st.refused = null;
         tick(true);
       } else if (t.id === "sp-toc") {
         const h = headingEls().filter((x) => /^H[1-4]$/.test(x.tagName))[+t.value];
@@ -733,7 +740,7 @@
       e.preventDefault();
       const v = $("sp-path").value.trim();
       if (!v) return;
-      st.pick = v; st.doc = null; $("sp-path").value = "";
+      st.pick = v; st.doc = null; st.refused = null; $("sp-path").value = "";
       tick(true);
     });
   }
@@ -819,8 +826,13 @@
     window.pgsFill();
   }
 
-  function docHtml() {
+  // Why the last file the user asked for was not opened, above whatever the Doc tab shows now.
+  const refusedHtml = () => st.refused
+    ? `<div class="cite" id="sp-refused" role="status"><span><b>${esc(st.refused.path)}</b> was not opened: ${esc(st.refused.why)}</span> <button type="button" data-act="unrefuse">Dismiss</button></div>` : "";
+  function docHtml() { return refusedHtml() + docBodyHtml(); }
+  function docBodyHtml() {
     if (!st.doc && !st.docSrc.at) return srcWaitHtml(st.docSrc);
+    if (!st.doc && !st.docErr && st.refused && st.pin) return ""; // the agent's document is on its way: not "No document yet"
     if (st.docErr && !st.doc) return `<div class="empty" role="status">${esc(st.docErr)}</div>`;
     if (!st.doc) {
       const l = st.list;
@@ -1052,6 +1064,7 @@
       if (el.open && !el.querySelector(".ln.hl, .sr .hl")) redrawFile(el);
     }, true);
     body.addEventListener("click", (e) => {
+      if (e.target.closest("[data-act=unrefuse]")) { st.refused = null; renderBody({ keepScroll: true }); $("sp-body").focus({ preventScroll: true }); return; }
       const cite = e.target.closest("[data-act=cite]");
       if (cite) { const h = st.pin && findHeading(st.pin.section); if (h) jumpTo(h); return; }
       const ld = e.target.closest("[data-load]");

@@ -5,7 +5,7 @@
 // document with the real `comebye show`, and the checks edit the files while
 // the panel is open.
 //
-//   (a part of paneljourney.mjs) sidepanel BASE OUT_DIR      (env: PANEL_HOME, COMEBYE_BIN, COMEBYE_STATE_DIR, SCHEME)
+//   (a part of paneljourney.mjs) sidepanel BASE OUT_DIR      (env: PANEL_HOME, COMEBYE_BIN, COMEBYE_STATE_DIR, SCHEME, WIDTHS)
 //
 // Each check runs at 1440 (a split beside the chat) and at 390 (a bottom sheet).
 //
@@ -72,7 +72,7 @@ await check(`the real CLI declares the document (${(PLAN_SIZE / 1024).toFixed(0)
   if (!w2) throw new Error("the pin was lost after refusals");
 });
 
-for (const width of [1440, 390]) {
+for (const width of (process.env.WIDTHS || "1440,390").split(",").map(Number)) {
   const desk = width > 500;
   const { browser, ctx, page } = await launch({ width, height: desk ? 900 : 844, dark });
   await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(base).origin });
@@ -154,7 +154,42 @@ for (const width of [1440, 390]) {
         .catch(async () => { throw new Error(`${p}: no ${re} in the panel: ` + JSON.stringify(await page.evaluate(() => ({ path: document.querySelector("#sp-path")?.value, body: (document.querySelector("#sp-body")?.textContent || "").trim().slice(0, 200) })))); });
     };
     await open("README.md", /Run a drill with/);
-    for (const [p, re] of [["../../../../etc/passwd", /not one this panel may read|neither in/], [".github/notes.md", /hidden/], ["a.go", /only \.md/]]) await open(p, re);
+    // A refused path: the panel goes back to the agent's document, and the reason is still there above it, naming the path.
+    // Waiting for the two together is the point: the reason used to go when that document was read, often at once.
+    const refused = async (p, re) => { await open(p, re); await inPanel(p, re); };
+    const inPanel = async (p, re) => {
+      await page.waitForFunction(([path, src]) => {
+        const n = document.querySelector("#sp-refused"), t = n ? n.textContent : "";
+        return t.includes(path) && new RegExp(src).test(t) && document.querySelectorAll("#sp-doc h2").length > 10;
+      }, [p, re.source], { timeout: 8000 })
+        .catch(async () => { throw new Error(`${p}: the reason is not above the agent's document: ` + JSON.stringify(await page.evaluate(() => ({ refused: document.querySelector("#sp-refused")?.textContent, h2: document.querySelectorAll("#sp-doc h2").length, body: (document.querySelector("#sp-body")?.textContent || "").trim().slice(0, 200) })))); });
+    };
+    for (const [p, re] of [["../../../../etc/passwd", /not one this panel may read|neither in/], [".github/notes.md", /hidden/], ["a.go", /only \.md/]]) await refused(p, re);
+    // A change to the agent's document is drawn, and leaves the reason.
+    fs.appendFileSync(path.join(wt, "docs/plan.md"), `\nafter-refusal-${width}\n`);
+    await page.waitForFunction((m) => document.querySelector("#sp-doc")?.textContent.includes(m) && /only \.md/.test(document.querySelector("#sp-refused")?.textContent || ""), `after-refusal-${width}`, { timeout: 9000 });
+    await noOverflow("a refused path");
+    await page.evaluate(() => { document.querySelector("#sp-body").scrollTop = 0; });
+    await page.screenshot({ path: `${out}/sidepanel-refused-${tag}.png` });
+    // Dismiss puts the reason away; so does asking for another file. The agent's document stays.
+    await clickStable(page, "#sp-refused button");
+    await page.waitForFunction(() => !document.querySelector("#sp-refused") && document.querySelectorAll("#sp-doc h2").length > 10, null, { timeout: 8000 });
+    await refused("a.go", /only \.md/);
+    await open("README.md", /Run a drill with/);
+    if (await page.locator("#sp-refused").count()) throw new Error("the reason outlived the next file");
+    // A refusal that arrives after another file was asked for does not take that file's place.
+    let held = 0;
+    const slow = (u) => u.pathname.endsWith("/file") && u.searchParams.get("path") === "a.go";
+    await page.route(slow, async (r) => { held++; await sleep(1200); await r.continue(); });
+    await page.locator("#sp-path").fill("a.go");
+    await clickStable(page, "#sp-path-form button");
+    for (let i = 0; i < 100 && !held; i++) await sleep(50);
+    const answered = page.waitForResponse((r) => slow(new URL(r.url())), { timeout: 8000 });
+    await page.locator("#sp-path").fill(".github/notes.md");
+    await clickStable(page, "#sp-path-form button");
+    await answered;
+    await inPanel(".github/notes.md", /hidden/);
+    await page.unroute(slow);
     // back to the agent's document
     await page.locator("#sp-file").selectOption({ index: 0 });
     await page.waitForFunction(() => document.querySelectorAll("#sp-doc h2").length > 10, null, { timeout: 8000 });
