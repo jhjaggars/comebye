@@ -544,3 +544,122 @@ func TestRecordSurvivesReloadAndScans(t *testing.T) {
 		}
 	}
 }
+
+// saver saves st as the server does after each pass, and answers whether the file was written and whether the app was told.
+func saver(t *testing.T, path string, onSave func(func()), save func() error) func() (wrote, told bool) {
+	t.Helper()
+	n := 0
+	onSave(func() { n++ })
+	old := time.Unix(1_000_000, 0)
+	return func() (bool, bool) {
+		t.Helper()
+		n = 0
+		if err := os.Chtimes(path, old, old); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if err := save(); err != nil {
+			t.Fatal(err)
+		}
+		fi, err := os.Stat(path)
+		return err == nil && !fi.ModTime().Equal(old), n > 0
+	}
+}
+
+// A gather that brings nothing new neither writes usage.json nor tells open apps; one that moves a count does both.
+func TestSaveOnlyWhenAGatherMovedSomething(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "p", "s.jsonl")
+	write(t, f, cl("a", "2026-11-05T10:00:00Z", "m", 1, 1, 0, 0, ""))
+	peer := newStore(t)
+	hub := newStore(t)
+	hub.host = "hub"
+	now := clock()
+	hub.SetClock(func() time.Time { return now })
+	save := saver(t, hub.path, hub.OnSave, hub.Save)
+	gather := func() {
+		now = now.Add(2 * time.Second)
+		scan(t, peer, Source{Kind: "claude", Root: dir})
+		since, _ := hub.PeerCursor("peer1")
+		hub.Merge("peer1", peer.SnapshotSince(since, 0))
+	}
+	want := func(what string, wrote, told bool) {
+		t.Helper()
+		if w, n := save(); w != wrote || n != told {
+			t.Fatalf("%s: wrote %v told %v, want %v %v", what, w, n, wrote, told)
+		}
+	}
+	gather()
+	want("the first gather", true, true)
+	for i := 0; i < 3; i++ {
+		gather()
+		want("a gather with nothing new", false, false)
+	}
+	if got := hub.Peers()["peer1"].OK; got != now.Unix() {
+		t.Fatalf("gathered at %d, want %d: the time still moves in memory", got, now.Unix())
+	}
+	appendTo(t, f, cl("b", "2026-11-05T10:05:00Z", "m", 2, 2, 0, 0, ""))
+	gather()
+	want("a count moved", true, true)
+	hub.PeerFailed("peer1", "down")
+	want("the peer fails", true, true)
+	hub.PeerFailed("peer1", "down")
+	want("it fails the same way again", false, false)
+	gather()
+	want("it answers again", true, true)
+	// The same session under a newer cursor: the cursor is kept, and no one is told.
+	snap := peer.SnapshotSince(0, 0)
+	snap.Cursor++
+	snap.Sessions[0].Upd++
+	hub.Merge("peer1", snap)
+	want("only the cursor moved", true, false)
+}
+
+// A transcript that grows without a new count moves the stored offset, which is written, but no one is told and the
+// session does not go to the hub again.
+func TestScanWithoutNewCountsTellsNoOne(t *testing.T) {
+	dir := t.TempDir()
+	f := filepath.Join(dir, "p", "s.jsonl")
+	line := cl("a", "2026-11-05T10:00:00Z", "m", 1, 1, 0, 0, "")
+	write(t, f, line)
+	st := newStore(t)
+	save := saver(t, st.path, st.OnSave, st.Save)
+	src := Source{Kind: "claude", Root: dir}
+	scan(t, st, src)
+	if w, n := save(); !w || !n {
+		t.Fatalf("first scan: wrote %v told %v", w, n)
+	}
+	cursor := st.SnapshotSince(0, 0).Cursor
+	appendTo(t, f, line+`{"type":"user","message":{"content":"hi"}}`+"\n") // the same reply again, and a prompt
+	scan(t, st, src)
+	if w, n := save(); !w || n {
+		t.Fatalf("no new count: wrote %v told %v", w, n)
+	}
+	if again := st.SnapshotSince(cursor, 0); len(again.Sessions) != 0 {
+		t.Fatalf("sent to the hub again: %+v", again.Sessions)
+	}
+	appendTo(t, f, cl("b", "2026-11-05T10:05:00Z", "m", 2, 2, 0, 0, ""))
+	scan(t, st, src)
+	if w, n := save(); !w || !n {
+		t.Fatalf("a new count: wrote %v told %v", w, n)
+	}
+}
+
+// A save that fails is owed: the next one that works writes the change and tells.
+func TestFailedSaveStillTellsLater(t *testing.T) {
+	st := newStore(t)
+	told := 0
+	st.OnSave(func() { told++ })
+	st.Record(Call{Model: "m", Role: "hub", Purpose: "summaries", Project: "p", T: Tokens{In: 1}})
+	good := st.path
+	st.path = filepath.Join(good, "usage.json") // its directory is a file
+	write(t, good, "x")
+	if st.Save() == nil || told != 0 {
+		t.Fatalf("a save into a file worked (told %d)", told)
+	}
+	st.path = good
+	for i := 0; i < 2; i++ { // the second has nothing to write
+		if err := st.Save(); err != nil || told != 1 {
+			t.Fatalf("%v, told %d", err, told)
+		}
+	}
+}

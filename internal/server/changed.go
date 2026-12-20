@@ -70,7 +70,11 @@ func (s *Server) wireChanged() {
 		s.ro.Rollout.OnSave = func() { s.Changed(state.ChangedReleases) }
 	}
 	if s.usage != nil {
-		s.usage.store.OnSave(func() { s.Changed(state.ChangedUsage) })
+		told := func() { s.Changed(state.ChangedUsage) }
+		s.usage.store.OnSave(told)
+		if s.usage.limits != nil {
+			s.usage.limits.OnSave(told) // the Usage screen's Plan limits card
+		}
 	}
 	if s.summaries != nil {
 		s.summaries.store.onSave = func() { s.Changed(state.ChangedSummaries) } // only the kind: the app reads them from GET /api/summaries

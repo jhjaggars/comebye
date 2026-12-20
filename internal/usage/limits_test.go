@@ -330,3 +330,45 @@ func TestPaceIsTheShareOfTheWindowGone(t *testing.T) {
 		}
 	}
 }
+
+// The same plan-limit readings gathered or read again write nothing and tell no one; a new reading does both.
+func TestLimitsSaveOnlyWhenAReadingChanged(t *testing.T) {
+	now := limitsT0
+	st := openLimitsAt(t, "hub", &now)
+	save := saver(t, st.path, st.OnSave, st.Save)
+	want := func(what string, changed bool) {
+		t.Helper()
+		now = now.Add(2 * time.Second)
+		if w, n := save(); w != changed || n != changed {
+			t.Fatalf("%s: wrote %v told %v, want %v", what, w, n, changed)
+		}
+	}
+	acct := AccountKey("claude", "a")
+	snap := func(five float64) LimitsSnapshot {
+		return LimitsSnapshot{Host: "kube", Limits: []Limits{limitsFixture(acct, limitsT0, five, 20)}}
+	}
+	st.MergePeer("empty", LimitsSnapshot{Host: "empty"})
+	st.MergePeer("kube", snap(10))
+	want("the first gather", true)
+	st.MergePeer("empty", LimitsSnapshot{Host: "empty", Limits: []Limits{}})
+	st.MergePeer("kube", snap(10))
+	want("the same readings", false)
+	if got := st.Peers()["kube"].OK; got <= limitsT0.Unix() {
+		t.Fatalf("the time of the gather did not move: %d", got)
+	}
+	st.MergePeer("kube", snap(11))
+	want("a window moved", true)
+	st.PeerFailed("kube", "down")
+	want("the peer fails", true)
+	st.MergePeer("kube", snap(11))
+	want("it answers again", true)
+	for _, c := range []struct {
+		what    string
+		changed bool
+	}{{"this host's own reading", true}, {"the same own reading again", false}} {
+		if err := st.Record(limitsFixture(acct, limitsT0, 12, 20)); err != nil {
+			t.Fatal(err)
+		}
+		want(c.what, c.changed)
+	}
+}

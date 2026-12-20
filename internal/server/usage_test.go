@@ -14,6 +14,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/state"
 	"github.com/jhjaggars/comebye/internal/usage"
 )
 
@@ -401,4 +402,62 @@ func TestUsageLimitsGatheredAndMergedByAccount(t *testing.T) {
 	if raw, _ := os.ReadFile(path); usage.HasEmail(string(raw)) || !strings.Contains(string(raw), acct) {
 		t.Fatalf("limits.json: %s", raw)
 	}
+}
+
+// Passes that gather nothing new leave usage.json and limits.json alone and send no "usage changed"; a count, or a plan
+// limit, that moved on the peer sends it.
+func TestUsageChangedOnlyWhenTheGatherMovedSomething(t *testing.T) {
+	r := newUsageRig(t)
+	rec := recordChanged(t, r.s)
+	pass := func() { r.s.usageOnce(context.Background()) }
+	pass()
+	pass()
+	rec.drain()
+
+	old := time.Unix(1_000_000, 0)
+	files := []string{filepath.Join(r.s.cfg.StateDir, "usage.json"), filepath.Join(r.s.cfg.StateDir, "limits.json")}
+	for _, f := range files {
+		if err := os.Chtimes(f, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	asked := r.kube.count("/api/usage/sessions")
+	for i := 0; i < 3; i++ {
+		pass()
+	}
+	if r.kube.count("/api/usage/sessions") < asked+3 {
+		t.Fatal("the peer was not asked")
+	}
+	quiet := time.After(600 * time.Millisecond) // longer than the debounce
+	for waiting := true; waiting; {
+		select {
+		case ev := <-rec.ch:
+			if ev.Kind == state.ChangedUsage {
+				t.Fatal("\"usage changed\" sent, and no count moved")
+			}
+		case <-quiet:
+			waiting = false
+		}
+	}
+	for _, f := range files {
+		if fi, err := os.Stat(f); err != nil || !fi.ModTime().Equal(old) {
+			t.Fatalf("%s was written, and nothing moved (%v)", filepath.Base(f), err)
+		}
+	}
+
+	r.peer.store.Record(usage.Call{Model: "claude-opus-5-5", Role: "worker", Purpose: "build", Project: "proj", T: usage.Tokens{In: 1000}})
+	pass()
+	rec.want(t, "a count moved on the peer", state.ChangedUsage)
+	if _, a := r.get(userHdr, "/api/usage?since=2d"); a.Totals.Fresh != 666+1000 {
+		t.Fatalf("totals %+v", a.Totals)
+	}
+	rec.drain()
+
+	now := time.Now()
+	if err := r.peer.limits.Record(usage.Limits{Provider: "claude", Account: usage.AccountKey("claude", "acct-test-1"), Source: "fixture", Seen: now.Unix(),
+		Windows: []usage.LimitWindow{{ID: "five_hour", UsedPct: 40, WindowMin: 300, ResetsAt: now.Add(time.Hour).Unix()}}}); err != nil {
+		t.Fatal(err)
+	}
+	pass()
+	rec.want(t, "a plan limit moved on the peer", state.ChangedUsage)
 }

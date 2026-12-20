@@ -23,10 +23,11 @@ const dark = process.env.SCHEME !== "light";
 const work = fs.mkdtempSync(path.join(os.tmpdir(), "usage-ui-"));
 const results = [], log = [], procs = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// launchUsage: lib.mjs's launch, with a page that does not read usage again by itself. The hub says "usage changed" after
-// each gather from a peer (every 2 s here, whether or not a count moved), and the screen is then rebuilt: a bar focused
-// for the keyboard lost its focus before the Enter, and a click can press one node and release on another. The event is
-// not what these checks are about; every read they ask for (opening, a switch, Save) still happens.
+// launchUsage: lib.mjs's launch, with a page that does not read usage again by itself. The hub says "usage changed" when
+// a count moved, and the page has a slow safety read of its own: the screen is then rebuilt, a bar focused for the
+// keyboard loses its focus before the Enter, and a click can press one node and release on another. The event is not what
+// those checks are about (one check below is, with a plain launch); every read they ask for (opening, a switch, Save)
+// still happens.
 const launchUsage = async (opts) => {
   const l = await launch(opts);
   await l.page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => {
@@ -372,6 +373,38 @@ try {
     await browser.close();
     browser = null;
   }
+
+  // "usage changed" comes when a count moved, and only then: an open screen is left alone by gathers that bring nothing
+  // new, and shows new tokens of the peer without being touched.
+  await check("an open screen is not redrawn by gathers with nothing new, and is when the peer's counts move", async () => {
+    const gathered = async () => (await api("/api/usage?since=1d")).hosts.find((h) => h.name === "kube").gathered;
+    const session = path.join(work, "usage/peer/claude/-home-p--worktrees-hypershell-feat-gitops/d0000000-0000-4000-8000-000000000001.jsonl");
+    for (const width of [1280, 390]) {
+      const { browser: b, page } = await launch({ width, height: 844, dark });
+      browser = b;
+      await page.goto(base + "/#/usage", { waitUntil: "load" });
+      await page.waitForSelector("#us-chart svg");
+      await settled(page);
+      await page.evaluate(() => { document.querySelector("#us-chart svg").dataset.kept = "1"; });
+      const tile = () => page.locator(".us-tile").first().innerText();
+      const t0 = await tile(), g0 = await gathered();
+      for (let i = 0; i < 100 && (await gathered()) < g0 + 6; i++) await sleep(200); // three gathers, 2 s apart
+      if ((await gathered()) < g0 + 6) throw new Error("the hub stopped gathering");
+      await settled(page);
+      if (!(await page.locator('#us-chart svg[data-kept="1"]').count())) throw new Error(`${width}px: redrawn, and no count moved`);
+      await page.screenshot({ path: `${out}/usage-${width}-live-before.png` });
+      fs.appendFileSync(session, JSON.stringify({ type: "assistant", timestamp: new Date().toISOString(), cwd: "/home/p/.worktrees/hypershell/feat-gitops", gitBranch: "feat/gitops", isSidechain: false,
+        message: { id: "msg_live_" + width, model: "claude-sonnet-5-5", usage: { input_tokens: 3000000, output_tokens: 1000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } }) + "\n");
+      await page.waitForFunction((x) => document.querySelector(".us-tile").innerText !== x, t0, { timeout: 15000 });
+      await settled(page);
+      const a = await api(`/api/usage?by=kind&since=14d&tz=${-new Date().getTimezoneOffset()}`);
+      const now = await tile();
+      if (!now.includes((a.totals.fresh / 1e6).toFixed(a.totals.fresh >= 1e8 ? 0 : 1) + "M")) throw new Error(`${width}px: the tile says ${JSON.stringify(now)}, the API ${a.totals.fresh}`);
+      await page.screenshot({ path: `${out}/usage-${width}-live-after.png` });
+      await b.close();
+      browser = null;
+    }
+  });
 
   // The hub's activity summaries: each call is counted under role hub, purpose summaries, and the screen shows the row.
   await check("the summaries purpose shows on the Usage screen, on both widths", async () => {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -54,8 +55,9 @@ type Store struct {
 	archive  map[archKey]Tokens
 	peers    map[string]*PeerState
 	seq      int64
-	dirty    bool
-	onSave   func() // told of each write (OnSave)
+	dirty    bool   // the file is behind: Save writes it
+	moved    bool   // something a reader is shown changed since onSave was last told (dirty alone: a scan offset, a cursor)
+	onSave   func() // told of each write that had moved (OnSave)
 	// now is the clock (tests replace it).
 	now func() time.Time
 }
@@ -157,17 +159,19 @@ func (st *Store) Save() error {
 		return a.Host+a.Kind+a.Model+a.Project+a.Handoff < b.Host+b.Kind+b.Model+b.Project+b.Handoff
 	})
 	b, err := json.Marshal(d)
-	st.dirty = false
+	moved := st.moved
+	st.dirty, st.moved = false, false
 	st.mu.Unlock()
 	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(st.path), 0o700); err != nil {
+		st.unsaved(moved)
 		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(st.path), ".usage-*.tmp")
 	if err != nil {
-		st.markDirty()
+		st.unsaved(moved)
 		return err
 	}
 	_, werr := tmp.Write(b)
@@ -183,29 +187,35 @@ func (st *Store) Save() error {
 	}
 	if werr != nil {
 		_ = os.Remove(tmp.Name())
-		st.markDirty()
+		st.unsaved(moved)
 		return werr
 	}
 	st.mu.Lock()
 	fn := st.onSave
 	st.mu.Unlock()
-	if fn != nil {
+	if fn != nil && moved {
 		fn()
 	}
 	return nil
 }
 
 // OnSave sets fn, called (without the store's lock) after each write that
-// changed the counts. The server uses it to tell open apps.
+// changed what a reader is shown: counts, labels, a peer's error. A write that
+// only moved a scan offset or a cursor does not call it. The server uses it to
+// tell open apps.
 func (st *Store) OnSave(fn func()) {
 	st.mu.Lock()
 	st.onSave = fn
 	st.mu.Unlock()
 }
 
-func (st *Store) markDirty() {
+// touch marks a change a reader is shown. Callers hold mu.
+func (st *Store) touch() { st.dirty, st.moved = true, true }
+
+// unsaved puts back what a failed Save took, for the next one.
+func (st *Store) unsaved(moved bool) {
 	st.mu.Lock()
-	st.dirty = true
+	st.dirty, st.moved = true, st.moved || moved
 	st.mu.Unlock()
 }
 
@@ -272,7 +282,9 @@ func (st *Store) PeerCursor(host string) (since int64, epoch string) {
 // A peer whose store was replaced (a new epoch) answers a stale cursor with
 // everything, so the cursor simply follows. Sessions already past the
 // retention window are refused: they may have been rolled up, and would
-// be counted twice.
+// be counted twice. An answer with nothing new leaves the store as saved: the
+// time of the gather (PeerState.OK) is then only in memory, and is written with
+// the next change.
 func (st *Store) Merge(host string, snap Snapshot) int {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -281,9 +293,17 @@ func (st *Store) Merge(host string, snap Snapshot) int {
 	if p == nil {
 		p = &PeerState{}
 		st.peers[host] = p
+		st.touch() // gathered for the first time
+	}
+	if p.Err != "" {
+		st.touch() // it answers again
 	}
 	if snap.Epoch != p.Epoch || snap.Cursor > p.Cursor {
 		p.Cursor = snap.Cursor
+		st.dirty = true
+	}
+	if snap.Home != p.Home {
+		st.dirty = true
 	}
 	p.Epoch, p.Home, p.OK, p.Err = snap.Epoch, snap.Home, st.now().Unix(), ""
 	n := 0
@@ -295,14 +315,22 @@ func (st *Store) Merge(host string, snap Snapshot) int {
 		s.Host = host
 		s.Rows = append([]Row(nil), in.Rows...)
 		s.idx = nil
-		if old := st.sessions[s.Key()]; old != nil && old.L.Src >= s.L.Src {
+		old := st.sessions[s.Key()]
+		if old != nil && old.L.Src >= s.L.Src {
 			s.L = old.L // keep what the hub labelled
+		}
+		if old == nil || !sameCounts(old, &s) {
+			st.touch()
 		}
 		st.sessions[s.Key()] = &s
 		n++
 	}
-	st.dirty = true
 	return n
+}
+
+// sameCounts says whether two copies of a session differ at most in Upd.
+func sameCounts(a, b *Session) bool {
+	return a.Cwd == b.Cwd && a.Branch == b.Branch && a.First == b.First && a.Last == b.Last && a.L == b.L && slices.Equal(a.Rows, b.Rows)
 }
 
 // PeerFailed records that gathering from host failed.
@@ -316,7 +344,7 @@ func (st *Store) PeerFailed(host, msg string) {
 	}
 	if p.Err != msg {
 		p.Err = msg
-		st.dirty = true
+		st.touch()
 	}
 }
 
@@ -366,7 +394,7 @@ func (st *Store) Relabel(fn func(host, home string, s *Session) Labels) {
 			continue
 		}
 		s.L = n
-		st.dirty = true
+		st.touch()
 	}
 }
 
@@ -391,7 +419,7 @@ func (st *Store) Prune() int {
 		n++
 	}
 	if n > 0 {
-		st.dirty = true
+		st.touch()
 	}
 	return n
 }
@@ -439,7 +467,7 @@ func (st *Store) Record(c Call) {
 		s.Last = u
 	}
 	s.Upd = st.nextUpd()
-	st.dirty = true
+	st.touch()
 }
 
 // Epoch identifies this store; a hub resets its cursor when it changes.

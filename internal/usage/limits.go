@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"sort"
 	"strings"
@@ -212,7 +213,9 @@ type LimitsStore struct {
 	own   map[string]Limits
 	peers map[string]*LimitsPeer
 	dirty bool
-	now   func() time.Time
+	// onSave is told of each write (OnSave).
+	onSave func()
+	now    func() time.Time
 }
 
 type limitsFile struct {
@@ -297,8 +300,10 @@ func (st *LimitsStore) Record(l Limits) error {
 	if had {
 		c = mergeInto(old, c)
 	}
-	st.own[key] = c
-	st.dirty = true
+	if !had || !reflect.DeepEqual(old, c) {
+		st.own[key] = c
+		st.dirty = true
+	}
 	return nil
 }
 
@@ -315,15 +320,21 @@ func (st *LimitsStore) Snapshot() LimitsSnapshot {
 }
 
 // MergePeer replaces what the hub holds of host's readings with snap's,
-// cleaned, the host of each window set to host whatever the peer said.
+// cleaned, the host of each window set to host whatever the peer said. The
+// same readings again leave the store as saved: only the time of the gather
+// moves, in memory, and it is written with the next change.
 func (st *LimitsStore) MergePeer(host string, snap LimitsSnapshot) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if host == st.host {
 		return
 	}
-	st.peers[host] = &LimitsPeer{OK: st.now().Unix(), Limits: sanitizeAll(snap.Limits, host)}
-	st.dirty = true
+	p := &LimitsPeer{OK: st.now().Unix(), Limits: sanitizeAll(snap.Limits, host)}
+	old := st.peers[host]
+	st.peers[host] = p
+	if old == nil || old.Err != "" || len(old.Limits) != len(p.Limits) || (len(p.Limits) > 0 && !reflect.DeepEqual(old.Limits, p.Limits)) {
+		st.dirty = true
+	}
 }
 
 // PeerFailed records that gathering host's readings failed; what was
@@ -541,9 +552,21 @@ func (st *LimitsStore) Save() error {
 		st.mu.Lock()
 		st.dirty = true
 		st.mu.Unlock()
+		return err
 	}
-	return err
+	st.mu.Lock()
+	fn := st.onSave
+	st.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
+	return nil
 }
+
+// OnSave sets fn, called (without the store's lock) after each write, which
+// Save makes only when a reading or a peer's error changed (and once after
+// opening an existing file).
+func (st *LimitsStore) OnSave(fn func()) { st.mu.Lock(); st.onSave = fn; st.mu.Unlock() }
 
 func writeFileAtomic(path string, b []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

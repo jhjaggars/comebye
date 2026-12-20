@@ -259,7 +259,7 @@ func (st *Store) apply(j fileJob, res *fileResult) {
 	defer st.mu.Unlock()
 	cp := res.fs
 	st.files[fileKey(j)] = &cp
-	st.dirty = true
+	st.dirty = true // the offset; no reader is told unless a count moves below
 	key := st.host + "/" + j.kind + "/" + j.sid
 	s := st.sessions[key]
 	if len(res.deltas) == 0 && res.cwd == "" && s == nil {
@@ -274,6 +274,9 @@ func (st *Store) apply(j fileJob, res *fileResult) {
 	}
 	changed := false
 	for k, d := range res.deltas {
+		if d.IsZero() {
+			continue // the last reply again, with the same usage
+		}
 		s.add(k.h, k.m, d)
 		changed = true
 	}
@@ -292,5 +295,6 @@ func (st *Store) apply(j fileJob, res *fileResult) {
 	}
 	if changed {
 		s.Upd = st.nextUpd()
+		st.touch()
 	}
 }
