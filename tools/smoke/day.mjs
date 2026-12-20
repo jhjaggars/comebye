@@ -156,7 +156,7 @@ await check("setup: a coordinator agent runs and the hub knows it as the coordin
 // ---- 1. The user starts a worker; it reports; the coordinator is told ------------------------------------------------
 let h1;
 await check("1. the user's ask becomes a handoff: the worker starts on its own branch in a real git worktree and is told its task", async () => {
-  const r = cli(await coord.pane(), ["handoff", "--host", "smoke", "--repo", repo, "--branch", "feat/hello", "--name", "one", "--kind", "claude", "--brief", "-"],
+  const r = cli(await coord.pane(), ["handoff", "--host", "smoke", "--repo", repo, "--branch", "feat/hello", "--name", "one", "--kind", "claude", "--model", "sonnet", "--brief", "-"],
     "Intent: add hello.txt saying hi. Report when it is done.\n");
   const o = ok(r, "handoff");
   must(/Handed off feat\/hello/.test(o) && !/warning:/.test(o), "handoff said: " + o);
@@ -186,7 +186,7 @@ await check("1. the worker commits and reports; the hub marks it finished and ty
 // ---- 2. A worker files a decision; the user answers it on the phone; the answer reaches the worker; the item closes ----
 let t2;
 await check("2. a second worker, mid-task, files a decision to-do (with buttons) and it shows on the phone", async () => {
-  ok(cli(await coord.pane(), ["handoff", "--host", "smoke", "--repo", repo, "--branch", "feat/two", "--name", "two", "--kind", "claude", "--brief", "-"], "Intent: add a second file. Ask the user which greeting to use.\n"), "handoff two");
+  ok(cli(await coord.pane(), ["handoff", "--host", "smoke", "--repo", repo, "--branch", "feat/two", "--name", "two", "--kind", "claude", "--model", "sonnet", "--brief", "-"], "Intent: add a second file. Ask the user which greeting to use.\n"), "handoff two");
   await worker2.gotPrompt(/handed this task by coord/, "its brief");
   await until(() => agentNamed("two"), "the hub to list the second worker"); // a real worker takes longer than this to ask
   const o = ok(await worker2.run(["todo", "add", "Which greeting should the second file use?", "--kind", "decision", "--waiting", "two",
@@ -211,7 +211,7 @@ await check("2. the user taps a choice in the app; the hub types the answer, lab
 
 // ---- 2b. A worker files its questions AND lists them in its report: the user sees one item ---------------------------
 await check("2b. a worker that files its questions and lists them in its report leaves one to-do (the report's set) on the phone", async () => {
-  ok(cli(await coord.pane(), ["handoff", "--host", "smoke", "--repo", repo, "--branch", "feat/three", "--name", "three", "--kind", "claude", "--brief", "-"], "Intent: ask the user two things.\n"), "handoff three");
+  ok(cli(await coord.pane(), ["handoff", "--host", "smoke", "--repo", repo, "--branch", "feat/three", "--name", "three", "--kind", "claude", "--model", "sonnet", "--brief", "-"], "Intent: ask the user two things.\n"), "handoff three");
   const worker3 = new Agent("three");
   await worker3.gotPrompt(/handed this task by coord/, "its brief");
   await until(() => agentNamed("three"), "the hub to list the third worker");
