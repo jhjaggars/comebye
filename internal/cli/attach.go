@@ -127,6 +127,15 @@ func heldAgent(e *Env, name string) (dir string, s holder.Spec, err error) {
 	return dir, s, fmt.Errorf("no streamed agent %q runs on this host (`comebye agents` lists the agents)", name)
 }
 
+// ownPath is this comebye as a plain ssh command can run it: by its path, for
+// ~/.local/bin is often not on the PATH of one (docs/agents.md).
+func ownPath() string {
+	if p, err := os.Executable(); err == nil {
+		return p
+	}
+	return ".local/bin/comebye"
+}
+
 func cmdAttach(e *Env, args []string) error {
 	var o attachOpts
 	fs := flag.NewFlagSet("attach", flag.ContinueOnError)
@@ -144,7 +153,7 @@ func cmdAttach(e *Env, args []string) error {
 	in, ok1 := e.Stdin.(*os.File)
 	out, ok2 := e.Stdout.(*os.File)
 	if !ok1 || !ok2 || !isTerminal(in) || !isTerminal(out) {
-		return errors.New("attach needs a terminal (over ssh: ssh -t HOST comebye attach AGENT)")
+		return fmt.Errorf("attach needs a terminal (over ssh: ssh -t HOST %s attach AGENT)", ownPath())
 	}
 	dir, s, err := heldAgent(e, pos[0])
 	if err != nil {

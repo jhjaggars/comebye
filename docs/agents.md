@@ -1529,13 +1529,21 @@ message (`409 dialog_open`). Agents in herdr are sent to as before.
 
 #### Taking over from a terminal
 
-On the host the agent runs on (over ssh: `ssh -t HOST comebye attach NAME`),
-in a terminal of your own:
+On the host the agent runs on, in a terminal of your own:
 
 ```
 comebye attach fix-login          # wait for its turn to end, then take over
 comebye attach fix-login --now    # interrupt the turn instead
 comebye watch fix-login           # look on, read-only
+```
+
+Over ssh, name comebye by its path: a command given to ssh runs without a
+login shell, and on a worker VM `~/.local/bin` is then not on its `PATH`.
+The path is relative to your home there (a bare `~` would be your local one):
+
+```
+ssh -t HOST .local/bin/comebye attach fix-login
+ssh -t HOST .local/bin/comebye watch fix-login
 ```
 
 `attach` opens claude's normal interface, the same pinned claude with the
