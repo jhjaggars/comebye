@@ -2,9 +2,13 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -317,5 +321,92 @@ func TestStreamLimitWindows(t *testing.T) {
 	if len(wins) != 2 || wins[0].ID != "five_hour" || wins[0].UsedPct != 7 || wins[0].ResetsAt != 1_800_003_600 || wins[0].WindowMin != 300 ||
 		wins[1].ID != "seven_day" || wins[1].UsedPct != 42 || wins[0].Seen != at.Unix() || wins[0].Source != claude.LimitsSource {
 		t.Fatalf("%+v", wins)
+	}
+}
+
+// The holders' unit gives the agents the PATH herdr's unit gives its panes,
+// and lets the host's env file change it.
+func TestHolderUnitPath(t *testing.T) {
+	path := func(file string) string {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range strings.Split(string(b), "\n") {
+			if p, ok := strings.CutPrefix(l, "Environment=PATH="); ok {
+				return p
+			}
+		}
+		return ""
+	}
+	unit := "../../deploy/comebye-agents.service"
+	if got, herdr := path(unit), path("../../tools/worker/scripts/bootstrap-user.sh"); got == "" || got != herdr || !strings.HasPrefix(got, "%h/.local/bin:") {
+		t.Fatalf("the holders' PATH is %q, herdr's %q", got, herdr)
+	}
+	b, _ := os.ReadFile(unit)
+	// EnvironmentFile= wins over Environment= (systemd.exec(5)).
+	if !strings.Contains(string(b), "\nEnvironmentFile=-%h/.config/comebye/env\n") {
+		t.Error("the unit does not read ~/.config/comebye/env")
+	}
+	// A changed unit must replace the one installed before it.
+	const current = "b387c4fc3c276aaa53ff329c1f8a584b33e9bd022a32dedd73b29a068c26e31c"
+	if sum := fmt.Sprintf("%x", sha256.Sum256(b)); sum != current {
+		t.Errorf("deploy/comebye-agents.service changed: add %s to oldHolderUnits (if a release had it), and put %s here", current, sum)
+	}
+	if slices.Contains(oldHolderUnits, current) {
+		t.Error("oldHolderUnits has the current unit")
+	}
+}
+
+// The unit v0.5.80 installed is replaced and the service restarted; the
+// user's own is left alone, and a failed restart is tried again.
+func TestOldHolderUnitIsReplaced(t *testing.T) {
+	old := "[Unit]\nDescription=an earlier release's\n"
+	was := oldHolderUnits
+	oldHolderUnits = append(slices.Clone(was), fmt.Sprintf("%x", sha256.Sum256([]byte(old))))
+	t.Cleanup(func() { oldHolderUnits = was })
+	const unit = "[Unit]\nDescription=this release's\n"
+	const restarted = "daemon-reload|try-restart comebye-agents.service"
+	for _, c := range []struct {
+		name, installed string
+		fail            bool
+		want, calls     string
+	}{
+		{name: "none installed", want: ""},
+		{name: "an earlier release's", installed: old, want: unit, calls: restarted},
+		{name: "this release's", installed: unit, want: unit},
+		{name: "changed by the user", installed: old + "# mine\nEnvironment=PATH=/opt/bin\n", want: old + "# mine\nEnvironment=PATH=/opt/bin\n"},
+		{name: "the restart fails", installed: old, fail: true, want: old, calls: restarted},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			p := filepath.Join(home, ".config", "systemd", "user", "comebye-agents.service")
+			if c.installed != "" {
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(p, []byte(c.installed), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var calls []string
+			err := updateHolderUnit(context.Background(), unit, func(_ context.Context, args ...string) error {
+				calls = append(calls, strings.Join(args, " "))
+				if c.fail && args[0] == "try-restart" {
+					return errors.New("no bus")
+				}
+				return nil
+			})
+			if (err != nil) != c.fail {
+				t.Fatalf("err = %v", err)
+			}
+			if got, _ := os.ReadFile(p); string(got) != c.want {
+				t.Errorf("the unit is now %q, want %q", got, c.want)
+			}
+			if got := strings.Join(calls, "|"); got != c.calls {
+				t.Errorf("systemctl: %q, want %q", got, c.calls)
+			}
+		})
 	}
 }

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log"
@@ -315,6 +316,11 @@ func (s *Server) prepareStreamNow(ctx context.Context) error {
 		}
 		log.Printf("stream: installed claude %s at %s", claude.Version, p)
 	}
+	if sc.Daemon == nil {
+		if err := updateHolderUnit(ctx, sc.Unit, systemctlUser); err != nil {
+			return err
+		}
+	}
 	if holder.DaemonRunning(sc.Driver.Dir) {
 		return nil
 	}
@@ -343,14 +349,74 @@ func (s *Server) prepareStreamNow(ctx context.Context) error {
 	return nil
 }
 
-// installHolderService writes the holders' unit when it is missing and
-// enables and starts it (systemctl --user).
-func installHolderService(ctx context.Context, unit string) error {
+// oldHolderUnits are the SHA-256 of the holders' units earlier releases
+// installed. Add the one in deploy/ here when you change it.
+var oldHolderUnits = []string{
+	"347e86a670f7f4a97562540bae74bbeb54242b307d0f16cc2efdcff38a87f8e6", // v0.5.80: no PATH
+}
+
+func holderUnitPath() (string, error) {
 	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".config", "systemd", "user", "comebye-agents.service"), nil
+}
+
+// systemctlUser runs systemctl --user args.
+func systemctlUser(ctx context.Context, args ...string) error {
+	args = append([]string{"--user"}, args...)
+	if out, err := exec.CommandContext(ctx, "systemctl", args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("systemctl %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// updateHolderUnit replaces an installed unit that is an earlier release's,
+// unchanged, with this one's, and restarts the holders' service on it: the
+// holders and their agents run on (KillMode=process), and those started from
+// then on get the new environment. A unit the user changed is left as it is.
+// It runs each time comebye starts with the setting on, so after an upgrade,
+// and each time the setting is applied.
+func updateHolderUnit(ctx context.Context, unit string, systemctl func(ctx context.Context, args ...string) error) error {
+	p, err := holderUnitPath()
+	if err != nil || unit == "" {
+		return err
+	}
+	old, err := os.ReadFile(p)
+	if os.IsNotExist(err) || err == nil && string(old) == unit {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	p := filepath.Join(home, ".config", "systemd", "user", "comebye-agents.service")
+	if !slices.Contains(oldHolderUnits, fmt.Sprintf("%x", sha256.Sum256(old))) {
+		log.Printf("stream: %s is not one comebye installed, so it is left as it is (this release's has a PATH with ~/.local/bin)", p)
+		return nil
+	}
+	if err := os.WriteFile(p, []byte(unit), 0o644); err != nil {
+		return err
+	}
+	err = systemctl(ctx, "daemon-reload")
+	if err == nil {
+		err = systemctl(ctx, "try-restart", "comebye-agents.service")
+	}
+	if err != nil {
+		// The old one again, so that the next start tries once more.
+		_ = os.WriteFile(p, old, 0o644)
+		return fmt.Errorf("updating the holders' service: %w", err)
+	}
+	log.Printf("stream: updated %s and restarted the holders' service", p)
+	return nil
+}
+
+// installHolderService writes the holders' unit when it is missing and
+// enables and starts it (systemctl --user).
+func installHolderService(ctx context.Context, unit string) error {
+	p, err := holderUnitPath()
+	if err != nil {
+		return err
+	}
 	if _, err := os.Stat(p); os.IsNotExist(err) {
 		if unit == "" {
 			return errors.New("this comebye carries no holders' unit to install")
@@ -362,12 +428,10 @@ func installHolderService(ctx context.Context, unit string) error {
 			return err
 		}
 	}
-	for _, args := range [][]string{{"--user", "daemon-reload"}, {"--user", "enable", "--now", "comebye-agents.service"}} {
-		if out, err := exec.CommandContext(ctx, "systemctl", args...).CombinedOutput(); err != nil {
-			return fmt.Errorf("systemctl %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
-		}
+	if err := systemctlUser(ctx, "daemon-reload"); err != nil {
+		return err
 	}
-	return nil
+	return systemctlUser(ctx, "enable", "--now", "comebye-agents.service")
 }
 
 // ---- holds: a host running a streamed agent never stops under it ----

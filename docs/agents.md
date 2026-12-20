@@ -1446,6 +1446,15 @@ SHA-256) and installs and starts the holders' service
 `systemctl --user enable --now`); `comebye settings` and
 `GET /api/settings` (`claude_stream`) say whether the host is ready. A
 throwaway or test hub runs the holders' service in its own process instead.
+The service's PATH is the one herdr's panes get on a worker VM
+(`~/.local/bin`, mise's shims, the system's), so an agent finds `comebye`
+and its other tools by name; a `PATH` in `~/.config/comebye/env` or in a
+drop-in of the unit wins. comebye looks at the installed unit each time it
+starts with the setting on (so after an upgrade) and each time the setting is
+applied: one that an earlier release installed is replaced and the service
+restarted, with its agents running on (a new PATH reaches the agents started,
+or brought back, after that); one you changed is left as it is, and the log
+says so.
 Off, nothing changes: claude agents start in herdr, as before, and
 streamed agents already running keep running and stay in the list until
 they are removed.

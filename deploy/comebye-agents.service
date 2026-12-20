@@ -13,6 +13,10 @@ ExecStart=%h/.local/bin/comebye holder daemon
 # restarting comebye.service, upgrading comebye and restarting this service
 # all leave held agents running. To end an agent, use comebye holder stop.
 KillMode=process
+# The agents inherit this PATH: comebye and the agents' other tools live in
+# ~/.local/bin, which a user service does not have by default. A PATH in the
+# env file below, or in a drop-in (systemctl --user edit comebye-agents), wins.
+Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=-%h/.config/comebye/env
 Restart=always
 RestartSec=3
