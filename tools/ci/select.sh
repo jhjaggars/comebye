@@ -8,6 +8,8 @@
 #   go=none|all|PKGS        pre-submit: Go packages to test (the ones touched and their importers)
 #   scripts=...|all         pre-submit: browser scripts for the touched paths, besides the smoke set
 #   smoke=true|false        pre-submit: the browser smoke set
+#   day=true|false          pre-submit: the day in the life (tools/smoke/run.sh): whenever smoke is true, and for a change to
+#                           internal/cli, which the browser smoke set does not reach but the day's handoff, report and land do
 #   visual=true|false       the two-theme visual pass is needed
 #   merge_go=true|false     merge: all Go tests
 #   merge_browser=true|false  merge: all browser checks
@@ -29,7 +31,7 @@ else
   files="$(cat)"
 fi
 
-go_all=false; go_pkgs=""; smoke=false; visual=false; scripts=""; lint=false; docs=false
+go_all=false; go_pkgs=""; smoke=false; day=false; visual=false; scripts=""; lint=false; docs=false
 merge_go=false; merge_browser=false; everything=false
 
 add_script() { case " $scripts " in *" $1 "*) ;; *) scripts="$scripts $1";; esac; }
@@ -136,7 +138,7 @@ while IFS= read -r f; do
     internal/server/passkeys.go)
       lint=true; smoke=true; add_script gpgunlock; add_script passkeys; merge_browser=true; merge_go=true; add_pkg ./internal/server ;;
     internal/cli/gpg.go|internal/cli/passkeys.go)
-      lint=true; add_script pagesjourney; add_script starters; add_script gpgunlock; merge_browser=true; merge_go=true; add_pkg ./internal/cli ;;
+      lint=true; day=true; add_script pagesjourney; add_script starters; add_script gpgunlock; merge_browser=true; merge_go=true; add_pkg ./internal/cli ;;
     internal/server/pushgate.go|internal/server/pushgate_test.go) lint=true; smoke=true; add_script pushcard; merge_browser=true; merge_go=true; add_pkg ./internal/server ;;
     internal/server/requests.go|internal/server/claudetrust.go|internal/server/stream.go|internal/todo/request.go)
       lint=true; smoke=true; add_script streamasks; add_script takeover; merge_browser=true; merge_go=true; add_pkg "$(pkg_of "$f")" ;;
@@ -148,7 +150,7 @@ while IFS= read -r f; do
     tools/worker/*|internal/provision/*) lint=true; add_script fleetjourney; merge_browser=true; merge_go=true; add_pkg "$(pkg_of "$f")"
       # internal/server's tests read the provision and tools/worker golden files and testdata
       add_pkg ./internal/provision; add_pkg ./internal/server ;;
-    internal/cli/*) lint=true; add_script pagesjourney; add_script starters; merge_browser=true; merge_go=true; add_pkg ./internal/cli ;;
+    internal/cli/*) lint=true; day=true; add_script pagesjourney; add_script starters; merge_browser=true; merge_go=true; add_pkg ./internal/cli ;;
     # `comebye api`'s module: the cli runs it, internal/server's golden test checks the generated records.
     # internal/vocab's blocks test reads the module's marked status blocks.
     internal/apipy/*) lint=true; merge_go=true; add_pkg ./internal/apipy; add_pkg ./internal/cli; add_pkg ./internal/server; add_pkg ./internal/vocab ;;
@@ -187,7 +189,7 @@ while IFS= read -r f; do
 done <<< "$files"
 
 if $everything; then
-  echo "lint=true"; echo "docs=true"; echo "go=all"; echo "scripts=all"; echo "smoke=true"; echo "visual=true"
+  echo "lint=true"; echo "docs=true"; echo "go=all"; echo "scripts=all"; echo "smoke=true"; echo "day=true"; echo "visual=true"
   echo "merge_go=true"; echo "merge_browser=true"; echo "go_shards=3"; echo "browser_parallel=true"; exit 0
 fi
 
@@ -230,6 +232,8 @@ echo "docs=$docs"
 echo "go=$go_out"
 echo "scripts=$(echo $scripts)"
 echo "smoke=$smoke"
+[ "$smoke" = true ] && day=true
+echo "day=$day"
 echo "visual=$visual"
 echo "merge_go=$merge_go"
 echo "merge_browser=$merge_browser"

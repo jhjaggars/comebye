@@ -10,7 +10,7 @@ time. The plan, with the measurements behind it, is the Page "Test tiers plan" i
 | Release | a `v*` tag | the gate (below), govulncheck, the 4 builds, then the publish | 2 min | nothing: it publishes |
 
 The **day in the life** (`tools/smoke/run.sh`, about 15 seconds after the build) is one more job in the pre-submit tier
-(with the browser smoke set) and in the merge tier: handoff, report, a to-do answered on a phone, landing to a
+(whenever the browser smoke set runs, and for a change to `internal/cli`; `select.sh` says `day=`, and `prelanding.sh` runs it) and in the merge tier: handoff, report, a to-do answered on a phone, landing to a
 bare origin, a Page and its chat, park, resume, restart, GPG unlock and the coordinator's board, log and digest, on a
 throwaway hub with stand-in agents. It is the guard for hardening: a slice that makes normal use hard turns it red.
 See `tools/smoke/README.md`.

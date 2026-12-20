@@ -13,6 +13,8 @@
 #   - go test ./tools/ci (every file a test reads from another directory has a rule) when tools/ci or a test changed
 #   - tools/ci/browser.sh changed, dark: the smoke set plus the scripts mapped to the paths; nothing when no browser
 #     script covers them (docs, a leaf Go package); every script when select.sh says all (a change to CI or the driver)
+#   - the day in the life (tools/smoke/run.sh, about a minute with its build) when select.sh says day=true: any change the
+#     browser smoke set runs for, and internal/cli (handoff arguments went red only in CI once)
 #   - the visual scripts in dark and light when select.sh says visual=true
 # It prints the tier, the scripts and an estimate (from tools/ci/browser-times.txt) first, and again in the block.
 # CI runs the full suite after the push (the merge tier), so a landing runs nothing more than this.
@@ -63,7 +65,7 @@ else
   changed="$( { git diff --name-only "$base"; git ls-files --others --exclude-standard; } | sort -u)"
   sel="$(printf '%s\n' "$changed" | "$here/select.sh")"
   val() { sed -n "s/^$1=//p" <<< "$sel"; }
-  go_sel="$(val go)"; docs_sel="$(val docs)"; scripts="$(val scripts)"; smoke="$(val smoke)"; visual="$(val visual)"
+  go_sel="$(val go)"; docs_sel="$(val docs)"; scripts="$(val scripts)"; smoke="$(val smoke)"; day="$(val day)"; visual="$(val visual)"
   n="$(grep -c . <<< "$changed" || true)"
   tier="changed ($n path(s) against ${BASE:-origin/main} at $(git rev-parse --short "$base"))"
   case "$go_sel" in none) go_line="none" ;; all) go_line="go test -race ./..." ;; *) go_line="go test -race $go_sel" ;; esac
@@ -87,6 +89,7 @@ else
     # shellcheck disable=SC2086
     est=$(( est + $(wc -w <<< "$vis_schemes") * $(secs $VISUAL) ))
   fi
+  [ "$day" = true ] && { b_line="$b_line; day in the life (tools/smoke/run.sh)"; est=$(( est + 60 )); }
   plan=("Go: $go_line" "Browser: $b_line" "Estimate: browser ~$(( (est + 59) / 60 )) min at CI-runner speed (plus builds; a loaded machine is slower)")
 fi
 { echo "prelanding: tier $tier"; printf '  %s\n' "${plan[@]}"; } >&2
@@ -117,6 +120,7 @@ else
     step "browser: $( [ "$scripts" = all ] && echo "every script" || echo "smoke${scripts:+ + $scripts}"), dark" \
       env BASE="$base" tools/ci/browser.sh changed dark "$out/uitest"   # the merge base above, even if HEAD moves
   fi
+  if [ "$day" = true ]; then step "day in the life (tools/smoke/run.sh)" throwaway_run tools/smoke/run.sh "$out/smoke"; fi
   for sch in $vis_schemes; do step "browser: visual, $sch" tools/ci/browser.sh visual "$sch" "$out/uitest-visual-$sch"; done
 fi
 

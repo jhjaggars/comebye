@@ -42,6 +42,7 @@ jobs:
       go: ${{ steps.sel.outputs.go }}
       scripts: ${{ steps.sel.outputs.scripts }}
       smoke: ${{ steps.sel.outputs.smoke }}
+      day: ${{ steps.sel.outputs.day }}
       visual: ${{ steps.sel.outputs.visual }}
       merge_go: ${{ steps.sel.outputs.merge_go }}
       merge_browser: ${{ steps.sel.outputs.merge_browser }}
@@ -450,10 +451,10 @@ jobs:
   # The day in the life (tools/smoke): one end-to-end run of what the user and agents actually do, on a throwaway hub with a
   # stand-in herdr and a bare origin: handoff, report, a to-do answered on the phone, landing, a Page and its chat, park,
   # resume, restart, GPG unlock, and the coordinator's board, log and digest. Every hardening slice keeps it green: a red
-  # run here means normal use broke. Pre-submit whenever the smoke set runs; merge whenever the browser checks do.
+  # run here means normal use broke. Pre-submit whenever select.sh says day (the smoke set runs, or internal/cli changed); merge whenever the browser checks do.
   day-in-the-life:
     needs: changes
-    if: (github.event_name == 'pull_request' && needs.changes.outputs.smoke == 'true') || (github.event_name != 'pull_request' && needs.changes.outputs.merge_browser == 'true')
+    if: (github.event_name == 'pull_request' && needs.changes.outputs.day == 'true') || (github.event_name != 'pull_request' && needs.changes.outputs.merge_browser == 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

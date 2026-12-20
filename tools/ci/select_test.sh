@@ -48,6 +48,11 @@ o="$(sel deploy/notes.md)"
 expect "an unread doc" "$o" docs false
 expect "an unread doc" "$o" go none
 
+# The day in the life: for a cli or server change (and the smoke's own files), not for docs.
+for f in internal/cli/handoff.go internal/server/foo.go tools/smoke/day.mjs; do o="$(sel "$f")"; expect "$f" "$o" day true; done
+o="$(sel docs/x.md)"; expect "docs only" "$o" day false
+o="$(sel .github/workflows/ci.yml)"; expect "CI change" "$o" day true
+
 o="$(sel .comebye.toml)"
 expect ".comebye.toml" "$o" go none
 expect ".comebye.toml" "$o" scripts ""
