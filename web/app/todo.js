@@ -719,11 +719,11 @@ async function loadTodos() {
     const d = await api("/api/todos");
     srcOk(todosSrc);
     todos.on = true;
-    todos.items = Array.isArray(d.todos) ? d.todos : [];
+    todos.items = (Array.isArray(d.todos) ? d.todos : []).map(setLay);
     todos.open = d.open | 0;
     todos.answered = d.answered | 0;
     // A done or dropped item a deep link opened is not in the list: keep it while it is the open one.
-    if (todos.pin && todos.openId === todos.pin.id && !todos.items.some((x) => x.id === todos.pin.id)) todos.items.push(todos.pin);
+    if (todos.pin && todos.openId === todos.pin.id && !todos.items.some((x) => x.id === todos.pin.id)) todos.items.push(setLay(todos.pin));
     // A push this page approved or denied closes, and leaves the list: read it by itself while it is the open one, so its
     // card follows the push to the result.
     for (const id of [...pcStay]) {
@@ -1401,12 +1401,14 @@ function todoItemHtml(t, pfx, asPanel) {
 
 // ---- decision sets (todoset.go) ----
 // One item with N decisions. The draft lives on the hub (t.set.draft) so the
-// phone and the desktop agree; every change is saved at once, in order. The
+// phone and the desktop agree; every change is shown and saved at once, in order. The
 // rules are evaluated here as the hub does (the hub has the last word on
 // Submit). On a phone the set is a stepper with a review screen; on the
 // desktop it is the whole list.
 todos.setStep = new Map(); // item id -> index; D.length is the review screen
-todos.setQ = new Map();    // item id -> promise chain of saves
+todos.setQ = new Map();    // item id -> the promise of the saves under way
+todos.setOps = new Map();  // item id -> changes the hub has not confirmed, oldest first
+todos.setBase = new Map(); // item id -> the newest draft the hub sent
 todos.setBusy = new Set();
 todos.setOther = new Set(); // "item:decision" whose "Other" box is open
 todos.setText = new Map();  // "item:decision" or "item:#note" -> text typed and not yet saved
@@ -1511,41 +1513,98 @@ function setDotsHtml(t, step) {
     `<button type="button" aria-label="Review" data-step="${t.set.decisions.length}" class="${step >= t.set.decisions.length ? "cur" : ""}"></button>`;
 }
 
-// Saves the draft: the whole choices and facts, in order per item.
-function setSave(t, body, quiet) {
-  const q = (todos.setQ.get(t.id) || Promise.resolve()).then(async () => {
-    try {
-      const r = await api(`/api/todos/${encodeURIComponent(t.id)}/draft`, { method: "PUT", body: JSON.stringify(body) });
-      const i = todos.items.findIndex((x) => x.id === t.id);
-      if (i >= 0 && r.todo && !todos.setQ.get(t.id + ":next")) { todos.items[i] = r.todo; }
-    } catch (e) {
-      toast("Not saved: " + e.message, true);
-      todos.loadedAt = 0; await loadTodos();
-    }
-    if (!quiet) renderTodos(true);
-  });
-  todos.setQ.set(t.id, q);
-  return q;
+// A change the hub has not confirmed is a patch in todos.setOps ({ choices, facts, note }, or fill: choices for the
+// decisions with no answer yet), laid over the hub's last known draft (todos.setBase) whenever an item arrives: the
+// answer to an earlier save, or a list read, never takes a newer pick off the screen. One save is out at a time.
+
+// setPatched is draft d with the patches on top.
+function setPatched(d, ops) {
+  const r = { ...d, choices: { ...(d && d.choices) }, facts: { ...(d && d.facts) } };
+  for (const o of ops) {
+    for (const [k, c] of Object.entries(o.fill || {})) if (!r.choices[k]) r.choices[k] = c;
+    Object.assign(r.choices, o.choices);
+    for (const [k, known] of Object.entries(o.facts || {})) if (known) r.facts[k] = true; else delete r.facts[k];
+    if (o.note !== undefined) r.note = o.note;
+  }
+  return r;
 }
 
-// Applies fn to a copy of the draft, shows it now and saves it.
-function setEdit(t, fn) {
-  const ch = JSON.parse(JSON.stringify(setChoices(t))), fa = JSON.parse(JSON.stringify(setFacts(t)));
-  fn(ch, fa);
-  t.set.draft = { ...t.set.draft, choices: ch, facts: fa };
-  renderTodos(true);
-  return setSave(t, { choices: ch, facts: fa });
+// setLay readies an item that came from the hub. One read before a save and answered after it carries an older draft:
+// the newer one stays.
+function setLay(t) {
+  if (!t || !t.set) return t;
+  const had = todos.setBase.get(t.id);
+  if (had && t.set.draft && had.rev >= t.set.draft.rev) t.set.draft = had;
+  else todos.setBase.set(t.id, t.set.draft);
+  const ops = todos.setOps.get(t.id);
+  if (ops && ops.length && !setLocked(t)) t.set.draft = setPatched(t.set.draft, ops);
+  return t;
 }
+
+// setTake puts an item the hub just sent in its place in the list.
+function setTake(it) {
+  const i = todos.items.findIndex((x) => x.id === it.id);
+  setLay(it);
+  if (i >= 0) todos.items[i] = it;
+}
+
+// Sends what is waiting, until nothing is. Each save is the whole draft on the revision it was made from: when another
+// device saved first the hub refuses it (draft_changed), and the patches go on top of that device's draft. Resolves to
+// false when a change could not be saved.
+async function setFlush(id) {
+  const ops = todos.setOps.get(id), path = `/api/todos/${encodeURIComponent(id)}`;
+  let ok = true, behind = 0;
+  while (ops.length) {
+    const n = ops.length, sent = ops.slice(), loud = sent.some((o) => !o.quiet);
+    try {
+      const base = todos.setBase.get(id), d = setPatched(base, sent);
+      const r = await api(path + "/draft", { method: "PUT", body: JSON.stringify({ rev: base && base.rev, choices: d.choices, facts: d.facts, ...(sent.some((o) => o.note !== undefined) ? { note: d.note } : {}) }) });
+      ops.splice(0, n);
+      behind = 0;
+      if (r.todo) setTake(r.todo);
+    } catch (e) {
+      let err = e;
+      if (e.code === "draft_changed" && behind++ < 5) {
+        try {
+          const r = await api(path);
+          todos.setBase.delete(id); // the hub's word, whatever its revision
+          setTake(r.todo);
+          continue;
+        } catch (e2) { err = e2; }
+      }
+      if (ops.length > n) continue; // something newer waits: it goes out with these
+      ops.splice(0, n);
+      ok = false;
+      const t = todos.items.find((x) => x.id === id);
+      if (t && t.set && todos.setBase.get(id)) t.set.draft = todos.setBase.get(id);
+      toast("Not saved: " + err.message, true);
+      todos.loadedAt = 0; await loadTodos();
+    }
+    if (loud) renderTodos(true);
+  }
+  todos.setOps.delete(id); todos.setQ.delete(id);
+  return ok;
+}
+
+// Shows a change to the draft now and saves it.
+function setEdit(t, op) {
+  if (!todos.setBase.has(t.id)) todos.setBase.set(t.id, t.set.draft);
+  t.set.draft = setPatched(t.set.draft, [op]);
+  if (!op.quiet) renderTodos(true);
+  if (!todos.setOps.has(t.id)) todos.setOps.set(t.id, []);
+  todos.setOps.get(t.id).push(op);
+  if (!todos.setQ.has(t.id)) todos.setQ.set(t.id, setFlush(t.id));
+}
+function setPick(t, d, choice) { setEdit(t, { choices: { [d]: choice } }); }
 
 // Keeps the user's note at once (no redraw: they may be about to tap Submit).
 function setSaveNote(t, text) {
   todos.setText.delete(t.id + ":#note");
-  t.set.draft = { ...t.set.draft, note: text };
-  return setSave(t, { note: text }, true);
+  setEdit(t, { note: text, quiet: true });
 }
 
 function setAcceptAll(t) {
-  setEdit(t, (ch) => { for (const d of t.set.decisions) if (!ch[d.id] && d.recommend) ch[d.id] = { option: d.recommend, confirmed: !d.one_way }; });
+  setEdit(t, { fill: Object.fromEntries(t.set.decisions.filter((d) => d.recommend).map((d) => [d.id, { option: d.recommend, confirmed: !d.one_way }])) });
 }
 
 async function setSubmit(t) {
@@ -1553,7 +1612,7 @@ async function setSubmit(t) {
   if (hubBlocked()) return;
   todos.setBusy.add(t.id);
   try {
-    await (todos.setQ.get(t.id) || Promise.resolve());
+    if ((await todos.setQ.get(t.id)) === false) return; // a pick was not saved, and the toast said so: never submit without it
     const note = rsJoin(t, "", RS_LIMIT.note);
     if (note === null) return;
     await api(`/api/todos/${encodeURIComponent(t.id)}/submit`, { method: "POST", body: JSON.stringify(note ? { note } : {}) });
@@ -1582,26 +1641,26 @@ function setClick(ev, t) {
     return true;
   }
   if (opt) {
-    if (!opt.disabled) { todos.setOther.delete(t.id + ":" + opt.dataset.d); todos.setText.delete(t.id + ":" + opt.dataset.d); setEdit(t, (ch) => { ch[opt.dataset.d] = { option: Number(opt.dataset.o), confirmed: true }; }); }
+    if (!opt.disabled) { todos.setOther.delete(t.id + ":" + opt.dataset.d); todos.setText.delete(t.id + ":" + opt.dataset.d); setPick(t, opt.dataset.d, { option: Number(opt.dataset.o), confirmed: true }); }
     return true;
   }
   const use = el.closest(".ds-use");
   if (use) {
     const box = use.parentElement.querySelector(".ds-text"), text = box ? box.value.trim() : "";
     const key = t.id + ":" + use.dataset.d;
-    if (text) { todos.setOther.delete(key); todos.setText.delete(key); setEdit(t, (ch) => { ch[use.dataset.d] = { text, confirmed: true }; }); }
+    if (text) { todos.setOther.delete(key); todos.setText.delete(key); setPick(t, use.dataset.d, { text, confirmed: true }); }
     return true;
   }
   const cf = el.closest(".ds-confirm");
-  if (cf) { setEdit(t, (ch) => { if (ch[cf.dataset.d]) ch[cf.dataset.d].confirmed = true; }); return true; }
+  if (cf) { const c = setChoices(t)[cf.dataset.d]; if (c) setPick(t, cf.dataset.d, { ...c, confirmed: true }); return true; }
   const fix = el.closest(".ds-fix");
   if (fix) {
     const r = t.set.rules.find((x) => x.id === fix.dataset.r);
-    if (r && r.fix) setEdit(t, (ch) => { ch[r.fix.decision] = { option: r.fix.option, confirmed: true }; });
+    if (r && r.fix) setPick(t, r.fix.decision, { option: r.fix.option, confirmed: true });
     return true;
   }
   const fk = el.closest(".ds-fk");
-  if (fk) { setEdit(t, (ch, fa) => { if (fa[fk.dataset.f]) delete fa[fk.dataset.f]; else fa[fk.dataset.f] = true; }); return true; }
+  if (fk) { setEdit(t, { facts: { [fk.dataset.f]: !setFacts(t)[fk.dataset.f] } }); return true; }
   if (el.closest(".ds-all")) { setAcceptAll(t); return true; }
   if (el.closest(".ds-submit")) { setSubmit(t); return true; }
   const st = el.closest("[data-step]");
@@ -1855,7 +1914,7 @@ async function todoAct(id, what, body, opts = {}) {
   const restore = (keepText) => {
     todos.pend.drop(id);
     todos.items = todos.items.filter((x) => x.id !== id);
-    todos.items.splice(Math.min(prev.at, todos.items.length), 0, prev.item);
+    todos.items.splice(Math.min(prev.at, todos.items.length), 0, setLay(prev.item));
     todos.open = prev.open; todos.answered = prev.answered;
     const keep = prev.draft || (keepText && what === "answer" && body && body.text ? { text: body.text, q: prev.item.question } : null);
     if (keep) { todos.drafts.set(id, keep); saveTodoDrafts(); }

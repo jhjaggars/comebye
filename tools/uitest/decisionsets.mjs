@@ -1,7 +1,8 @@
 // Decision sets in the To do panel (internal/server/todoset.go): the card on
 // desktop, the stepper and its review screen on a phone, Accept all with
 // one-way doors held back, live conflicts and their fix, the draft kept on
-// the hub across a reload, and Submit. Each check files its own set.
+// the hub across a reload, and Submit; then quick picks while a save is slow,
+// late or refused, and a second device. Each check files its own set.
 //
 //   node decisionsets.mjs BASE_URL OUT_DIR
 import fs from "node:fs";
@@ -216,6 +217,172 @@ for (const dark of [false, true]) {
       });
       await check(`${tag} ${w}: no script errors`, async () => { if (msgs.length) throw new Error(msgs.join("; ")); });
     } finally { if (id) drop(id); await browser.close(); }
+  }
+}
+// Quick picks on a slow connection. The draft's saves and the list's reads pass a gate in the page: a held save has
+// reached the hub and its answer waits (the moment in which a pick was once lost); a slow one takes 300 ms.
+for (const dark of [false, true]) {
+  for (const w of [390, 1280]) {
+    const phone = w < 500, tag = `${dark ? "dark" : "light"} ${w} slow`, L = phone ? "#todo" : "#p-todo";
+    const { browser, page } = await launch({ width: w, height: phone ? 844 : 900, dark });
+    const msgs = [], ids = [], STEP = { D1: 0, D3: 1, D6: 2 };
+    page.on("pageerror", (e) => msgs.push(String(e)));
+    const until = async (what, pred) => { for (let i = 0; i < 200; i++) { if (await pred()) return; await new Promise((r) => setTimeout(r, 25)); } throw new Error("never: " + what); };
+    // The gate is around the page's own fetch. save: open, slow, held (the hub has it, its answer waits), fail, failheld;
+    // lists held: what the hub had then, answered late.
+    const gate = (o) => page.evaluate((x) => { Object.assign(window.__gate, x); }, o);
+    const heldN = () => page.evaluate(() => window.__gate.held.length);
+    const heldIs = (n, what) => until(what, async () => (await heldN()) === n);
+    const free = () => page.evaluate(() => { window.__gate.held.shift()(); }); // answers the oldest held save
+    const open = () => page.evaluate(() => { const g = window.__gate; g.save = g.lists = "open"; for (const r of g.held.splice(0).concat(g.heldLists.splice(0))) r(); });
+    const quiet = () => until("the page has saved everything", () => page.evaluate(() => !todos.setQ.size && !todos.setBusy.size));
+    try {
+      await page.addInitScript(() => {
+        const g = window.__gate = { save: "open", lists: "open", held: [], heldLists: [], sent: [], submits: 0 };
+        const real = window.fetch.bind(window), wait = (ms) => new Promise((r) => setTimeout(r, ms)), hold = (q) => new Promise((r) => q.push(r));
+        window.fetch = async (url, o = {}) => {
+          const u = new URL(url && url.url || url, location.href).pathname;
+          if (/^\/api\/todos\/[^/]+\/submit$/.test(u)) g.submits++;
+          if (u === "/api/todos" && g.lists === "held" && (!o.method || o.method === "GET")) { const r = await real(url, o); await hold(g.heldLists); return r; }
+          if (!/^\/api\/todos\/[^/]+\/draft$/.test(u)) return real(url, o);
+          const m = g.save;
+          g.sent.push(JSON.parse(o.body));
+          if (m === "failheld") await hold(g.held);
+          if (m === "fail" || m === "failheld") throw new TypeError("Failed to fetch");
+          if (m === "slow") await wait(150);
+          const r = await real(url, o);
+          if (m === "slow") await wait(150);
+          if (m === "held") await hold(g.held);
+          return r;
+        };
+      });
+      await page.goto(base + (phone ? "/" : "/#/todo"), { waitUntil: "load" });
+      await page.waitForSelector(L, { state: "attached" });
+      let id, it;
+      const start = async (what) => {
+        await open(); await page.evaluate(() => { window.__gate.sent = []; });
+        ids.push(id = (await post(SET(`Slow set ${tag} ${what}`))).id);
+        it = `${L} .td-item[data-id="${id}"]`;
+        await page.evaluate(() => { todos.loadedAt = 0; return loadTodos(); });
+        if (phone) {
+          await page.waitForSelector("#todo .td-toggle", { state: "visible" });
+          if ((await page.locator("#todo .td-toggle").getAttribute("aria-expanded")) === "false") await page.locator("#todo .td-toggle").click();
+        }
+        await openSet(page, id, L);
+      };
+      const step = (i) => page.locator(`${it} .ds-dots button`).nth(i).click();
+      const pick = async (d, o) => { if (phone) await step(STEP[d]); await page.locator(`${it} .ds-dec[data-dec="${d}"] .ds-opt[data-o="${o}"]`).click(); };
+      // What the screen shows, decision by decision.
+      const shown = async () => {
+        const r = {};
+        for (const d of Object.keys(STEP)) {
+          if (phone) await step(STEP[d]);
+          const on = page.locator(`${it} .ds-dec[data-dec="${d}"] .ds-opt.on`);
+          r[d] = (await on.count()) ? Number(await on.getAttribute("data-o")) : 0;
+        }
+        return r;
+      };
+      const hub = async () => { const c = (await get(id)).set.draft.choices || {}; return Object.fromEntries(Object.keys(STEP).map((d) => [d, (c[d] || {}).option || 0])); };
+      const hubIs = (want) => until("the hub has " + JSON.stringify(want), async () => JSON.stringify(await hub()) === JSON.stringify(want));
+      const submit = async () => { if (phone) await step(3); await page.locator(`${it} .ds-submit`).click(); };
+      const answered = () => until("the set is answered", async () => (await get(id)).state === "answered");
+
+      await check(`${tag}: a second pick stays when the first save is answered, and a third made then keeps it`, async () => {
+        await start("picks"); await gate({ save: "held" });
+        await pick("D1", 2);
+        await heldIs(1, "the first save is out");
+        await pick("D6", 2);
+        eq(await shown(), { D1: 2, D3: 0, D6: 2 }, "both picks at once");
+        await free(); // the first save's answer knows nothing of D6
+        await heldIs(1, "the second save is out");
+        eq(await shown(), { D1: 2, D3: 0, D6: 2 }, "after the first answer");
+        await page.screenshot({ path: path.join(out, `decisionset-slow-${dark ? "dark" : "light"}-${w}.png`) });
+        await pick("D3", 1);
+        await free();
+        await heldIs(1, "the third save is out");
+        eq(await shown(), { D1: 2, D3: 1, D6: 2 }, "after the second answer");
+        await open();
+        await hubIs({ D1: 2, D3: 1, D6: 2 });
+        eq(await shown(), { D1: 2, D3: 1, D6: 2 }, "after every answer");
+      });
+      await check(`${tag}: a changed mind keeps the last pick, and a list read before the save does not undo it`, async () => {
+        await start("change"); await gate({ save: "held" });
+        await pick("D1", 1);
+        await heldIs(1, "the first save is out");
+        await pick("D1", 2);
+        await page.evaluate(() => { todos.loadedAt = 0; return loadTodos(); }); // the hub's list still says 1
+        eq(await shown(), { D1: 2, D3: 0, D6: 0 }, "after a read of the list");
+        await free();
+        await heldIs(1, "the second save is out");
+        eq(await shown(), { D1: 2, D3: 0, D6: 0 }, "after the first answer");
+        await open(); await hubIs({ D1: 2, D3: 0, D6: 0 });
+        // A list read before a save and answered after it.
+        await gate({ lists: "held" });
+        await page.evaluate(() => { todos.loadedAt = 0; loadTodos(); });
+        await until("the list is read", () => page.evaluate(() => window.__gate.heldLists.length));
+        await pick("D6", 1); await hubIs({ D1: 2, D3: 0, D6: 1 });
+        await quiet();
+        await open();
+        await page.waitForFunction(() => !todos.inflight);
+        eq(await shown(), { D1: 2, D3: 0, D6: 1 }, "after the late list");
+      });
+      await check(`${tag}: quick picks with 300 ms saves and Submit at once send every pick, with its warning`, async () => {
+        await start("submit"); await gate({ save: "slow" });
+        await pick("D1", 2); await pick("D3", 1); await pick("D6", 2);
+        await submit(); await answered();
+        const r = (await get(id)).set.result;
+        eq(Object.fromEntries(Object.entries(r.decisions).map(([k, v]) => [k, v.option])), { D1: 2, D3: 1, D6: 2 }, "submitted");
+        eq((r.warnings || []).map((x) => x.rule), ["r2"], "warnings");
+      });
+      await check(`${tag}: a pick on a screen behind another device's keeps both, and the last pick on one decision wins`, async () => {
+        await start("devices");
+        const other = async (choices) => {
+          const rev = (await get(id)).set.draft.rev;
+          const r = await fetch(base + `/api/todos/${id}/draft`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rev, choices }) });
+          eq(r.status, 200, "the other device's save"); return rev;
+        };
+        await page.waitForFunction(() => !todos.inflight);
+        await gate({ lists: "held" }); // this page does not hear of the other device's picks
+        const old = await other({ D1: { option: 1, confirmed: true }, D3: { option: 1, confirmed: true } });
+        eq(await shown(), { D1: 0, D3: 0, D6: 0 }, "the page is behind");
+        await pick("D6", 2);
+        await hubIs({ D1: 1, D3: 1, D6: 2 });
+        await quiet();
+        eq(await shown(), { D1: 1, D3: 1, D6: 2 }, "the page after its save");
+        const sent = await page.evaluate(() => window.__gate.sent);
+        if (!sent.length || sent.some((b) => typeof b.rev !== "number")) throw new Error("a save went out without the draft's revision");
+        await other({ D1: { option: 1, confirmed: true }, D3: { option: 2, confirmed: true }, D6: { option: 2, confirmed: true } });
+        await pick("D1", 2);
+        await hubIs({ D1: 2, D3: 2, D6: 2 });
+        const r = await fetch(base + `/api/todos/${id}/draft`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rev: old, choices: {} }) });
+        eq([r.status, (await r.json()).code], [409, "draft_changed"], "a save on an old revision");
+        await hubIs({ D1: 2, D3: 2, D6: 2 });
+        await open();
+      });
+      await check(`${tag}: a save that fails takes a pick back and says so; with a newer pick waiting, both are saved`, async () => {
+        await start("failure"); await gate({ save: "fail" });
+        await pick("D1", 2);
+        await page.waitForFunction(() => /^Not saved: /.test(document.getElementById("toast").textContent) && !todos.setQ.size);
+        eq(await shown(), { D1: 0, D3: 0, D6: 0 }, "what is not saved is not shown");
+        await gate({ save: "failheld" });
+        await pick("D1", 2);
+        await heldIs(1, "the save is out");
+        await pick("D6", 2); await gate({ save: "open" }); await free();
+        await hubIs({ D1: 2, D3: 0, D6: 2 });
+        eq(await shown(), { D1: 2, D3: 0, D6: 2 }, "both");
+      });
+      await check(`${tag}: Submit is not sent when the pick before it could not be saved`, async () => {
+        await pick("D3", 1); await hubIs({ D1: 2, D3: 1, D6: 2 });
+        await gate({ save: "failheld", submits: 0 });
+        await pick("D1", 1);
+        await heldIs(1, "the save is out");
+        await submit(); await free();
+        await quiet();
+        eq([await page.evaluate(() => window.__gate.submits), (await get(id)).state], [0, "open"], "submits sent, state");
+        await open();
+      });
+      await check(`${tag}: no script errors`, async () => { if (msgs.length) throw new Error(msgs.join("; ")); });
+    } finally { for (const i of ids) drop(i); await browser.close(); }
   }
 }
 for (const [n, ok, why] of results) console.log(`${ok ? "PASS" : "FAIL"}  ${n}${ok ? "" : "  -- " + why}`);
