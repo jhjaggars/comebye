@@ -464,11 +464,41 @@ only) is what limits where it works from.
    the agent's config directory exists, so the bootstrap creates `~/.pi/agent/extensions`,
    `~/.claude` and `~/.codex` first. A failure fails the step. `worker status NAME`
    shows each integration's state (`current (vN)` or `not installed`).
+   Before that it sets the worker user's [git identity](#the-git-identity).
 6. Waits for the hub to list the worker.
 
 Sign in with `worker login NAME claude` (and `codex`), then use comebye as
 usual. Git push credentials are yours to arrange (a per-repo deploy key, or a
 temporary `gh auth login --web` on the VM).
+
+### The git identity
+
+Agents commit on the worker, and git refuses a commit with no author. Put the author in the worker
+config (it lives outside the repository; the tool has no default and never guesses one):
+
+```
+git_user_name=Your Name
+git_user_email=you@example.com
+```
+
+Set both or neither. `create` writes them to the worker user's global git config (`user.name`,
+`user.email`), on VMs and OpenShell sandboxes alike, before comebye starts there; without them it
+says that commits will fail, and goes on. Its output and `--dry-run` never show the values.
+
+For a worker that **already exists**, add the two keys to the config that drives it, then:
+
+```sh
+go run ./tools/worker [-config FILE] git-identity NAME
+```
+
+It does only that: no tailnet step, no service restart, running agents are left alone, and
+running it again changes nothing. The worker must be running. The same command applies a changed
+name or email. A repository's own `user.name` or `user.email` (`git config --local`) still wins.
+
+Update the worker tool **before** adding the keys: an older one refuses a config with a setting it
+does not know, for every command. That includes an installed `comebye-worker` a provisioner runs
+and the archive timer. Each config that builds workers needs the keys, the in-cluster
+provisioner's ConfigMap too.
 
 ### New host checklist
 

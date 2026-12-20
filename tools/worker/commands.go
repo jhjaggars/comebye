@@ -265,6 +265,10 @@ func (e *env) createVM(ctx context.Context, name string, o createOpts) error {
 	}
 
 	e.begin(8, "8/8 herdr, agent CLIs, comebye %s\n", version)
+	// Before comebye starts: from then on the hub can send the worker an agent.
+	if err := e.createGitIdentity(ctx, name); err != nil {
+		return err
+	}
 	us, err := userScript(e.Cfg, name, version)
 	if err != nil {
 		return err
@@ -607,6 +611,7 @@ func (e *env) createPlan(ctx context.Context, name string, o createOpts) error {
 	} {
 		e.printf("     %s\n", l)
 	}
+	e.printf("   %s\n", gitIdentityPlan(c))
 	if c.LLMGatewayURL != "" {
 		e.printf("   LLM gateway %s (checked first, from this machine: /health/liveliness; nothing is created if it is down):\n"+
 			"     POST /key/generate with the provisioning key from %s (never printed): alias %s, user_id %s,\n"+

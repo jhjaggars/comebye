@@ -118,6 +118,10 @@ type Config struct {
 	Agents    []string
 	PiVersion string // npm version of @earendil-works/pi-coding-agent, pinned
 
+	// GitUserName and GitUserEmail are the worker user's git identity (both or
+	// neither; see gitidentity.go). Empty: commits on the worker fail.
+	GitUserName, GitUserEmail string
+
 	// TestRunner installs the pinned test toolchain (Go, Node, Chrome; see
 	// testrunner.go) so the worker can run comebye's suites. On by default
 	// for kubevirt workers, off elsewhere; test_runner=true|false decides.
@@ -482,6 +486,10 @@ func (c *Config) apply(kv map[string]string) error {
 			c.Agents = splitList(v)
 		case "pi_version":
 			c.PiVersion = v
+		case "git_user_name":
+			c.GitUserName = v
+		case "git_user_email":
+			c.GitUserEmail = v
 		case "test_runner":
 			switch v {
 			case "true", "false":
@@ -634,6 +642,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.validateLLM(); err != nil {
+		return err
+	}
+	if err := c.validateGitIdentity(); err != nil {
 		return err
 	}
 	for _, e := range []error{

@@ -19,6 +19,9 @@ data:
     state_dir=/var/lib/comebye-worker
     kube_namespace=comebye-workers
     kube_service_account=comebye-worker-tool
+    # CHANGE-ME: the git identity for commits on the workers (without it they fail)
+    # git_user_name=Your Name
+    # git_user_email=you@example.com
     # CHANGE-ME: the rest of your cluster's settings (docs/workers.md)
     # kube_storage_class=longhorn
     # vm_image_dv=debian-13-golden

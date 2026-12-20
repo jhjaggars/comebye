@@ -400,6 +400,10 @@ func (e *env) createSandbox(ctx context.Context, name string, o createOpts) erro
 	if !strings.HasPrefix(home, "/") || !shellSafe.MatchString(home) {
 		return fmt.Errorf("the sandbox reports HOME=%q", home)
 	}
+	// Before the settings file: the init starts comebye once that is there.
+	if err := e.createGitIdentity(ctx, name); err != nil {
+		return err
+	}
 	envf, err := sandboxEnvFile(e.Cfg, name, home)
 	if err != nil {
 		return err
@@ -475,6 +479,7 @@ func (e *env) createSandboxPlan(name string, o createOpts) error {
 	for _, l := range strings.Split(strings.TrimSpace(env), "\n") {
 		e.printf("     %s\n", l)
 	}
+	e.printf("   %s\n", gitIdentityPlan(c))
 	e.printf("4. wait for the hub (%s) to list %s; if it does not, print:\n   comebye peer add %s %s --tag %s\n", c.HubURL, name, name, peerURL(c, name), c.Tag)
 	e.printf("\nNo repo is cloned and no agent is signed in; sign in with `worker login %s claude|codex`.\n", name)
 	return nil

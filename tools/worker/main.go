@@ -65,6 +65,10 @@ Commands:
         go.mod's version, Node at CI's, Chrome for Testing, Chrome's libraries and
         fonts. Only that: no tailnet step, no restart, /data untouched. create does
         the same when test_runner is on (the default for kubevirt)
+  git-identity NAME
+        set the worker user's git user.name and user.email from the config's
+        git_user_name and git_user_email on an existing, running worker. Only
+        that: no tailnet step, no restart. create does the same
   testcheck NAME [--remote-repo NAME] [--quick]
         prove the VM runs comebye's tests: the pinned versions answer, then
         go test ./internal/... and tools/ci/browser.sh smoke pass in
@@ -201,7 +205,7 @@ func run(args []string, e *env) int {
 	}
 
 	switch cmd {
-	case "create", "status", "stop", "start", "destroy", "login", "keys", "archive", "preflight", "catalog", "fetch", "toolchain", "testcheck":
+	case "create", "status", "stop", "start", "destroy", "login", "keys", "archive", "preflight", "catalog", "fetch", "toolchain", "git-identity", "testcheck":
 	case "help":
 		fmt.Fprint(e.Out, usage)
 		return 0
@@ -209,7 +213,7 @@ func run(args []string, e *env) int {
 		fmt.Fprintf(e.Err, "worker: unknown command %q\n\n%s", cmd, usage)
 		return 2
 	}
-	want := map[string][2]int{"create": {1, 1}, "status": {0, 1}, "stop": {1, 1}, "start": {1, 1}, "destroy": {1, 1}, "login": {2, 2}, "keys": {0, 0}, "archive": {0, 1}, "preflight": {0, 0}, "catalog": {0, 0}, "fetch": {2, 2}, "toolchain": {1, 1}, "testcheck": {1, 1}}[cmd]
+	want := map[string][2]int{"create": {1, 1}, "status": {0, 1}, "stop": {1, 1}, "start": {1, 1}, "destroy": {1, 1}, "login": {2, 2}, "keys": {0, 0}, "archive": {0, 1}, "preflight": {0, 0}, "catalog": {0, 0}, "fetch": {2, 2}, "toolchain": {1, 1}, "git-identity": {1, 1}, "testcheck": {1, 1}}[cmd]
 	if cmd == "create" && *specPath != "" {
 		want[0] = 0 // the name may come from the spec
 	}
@@ -326,6 +330,8 @@ func run(args []string, e *env) int {
 		err = e.keys(ctx, *prune)
 	case "toolchain":
 		err = e.toolchain(ctx, name)
+	case "git-identity":
+		err = e.gitIdentity(ctx, name)
 	case "testcheck":
 		err = e.testcheck(ctx, name, testCheckOpts{Repo: *fRemote, Quick: *quick})
 	case "fetch":

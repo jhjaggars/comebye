@@ -57,6 +57,11 @@ hub_peer_url=https://hub.your-tailnet.ts.net
 # pi is pinned; bump it on purpose.
 # pi_version=1.5.0
 
+# The worker user's git identity (global user.name and user.email), set by create and
+# `worker git-identity NAME`. Both or neither. No default: without it, commits on the worker fail.
+# git_user_name=Your Name
+# git_user_email=you@example.com
+
 # The test runner: Go, Node and Chrome for Testing, pinned by version and sha256 (tools/worker/testrunner.go),
 # so the worker can run go test ./internal/... and tools/ci/browser.sh. Default: true for kubevirt, false elsewhere.
 # test_runner=true
