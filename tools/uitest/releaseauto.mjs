@@ -5,16 +5,16 @@
 //   node releaseauto.mjs OUT_DIR       (env: COMEBYE_STAMPED_BIN, FAKE_SOCK, AUTO_PORT)
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
+import { throwaway, workDir } from "./lib.mjs";
 
 const [out] = process.argv.slice(2);
 const bin = process.env.COMEBYE_STAMPED_BIN, sock = process.env.FAKE_SOCK, port = process.env.AUTO_PORT;
 if (!bin || !sock || !port) { console.error("releaseauto.mjs: set COMEBYE_STAMPED_BIN, FAKE_SOCK and AUTO_PORT"); process.exit(2); }
 const base = `http://127.0.0.1:${port}`;
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "relauto-"));
+const dir = workDir("relauto-");
 const log = fs.openSync(path.join(out, "releaseauto.log"), "w");
-const p = spawn(bin, ["serve", "-sock", sock, "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", dir, "-host-name", "autohub", "-release-simulate"], { stdio: ["ignore", log, log] });
+const p = spawn(bin, ["serve", ...throwaway, "-sock", sock, "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", dir, "-host-name", "autohub", "-release-simulate"], { stdio: ["ignore", log, log] });
 const results = [];
 const check = async (name, fn) => { try { await fn(); results.push([name, true, ""]); } catch (e) { results.push([name, false, String(e.message).split("\n")[0]]); } };
 const j = async (m, u, b, h = {}) => { const r = await fetch(base + u, { method: m, headers: { "Content-Type": "application/json", ...h }, body: b && JSON.stringify(b) }); return { code: r.status, body: await r.json().catch(() => ({})) }; };

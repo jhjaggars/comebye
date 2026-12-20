@@ -152,7 +152,7 @@ func (s *Server) paneOriginOf(r *http.Request, scanBrowser bool) string {
 // user here. On a real hub that is every held agent, known or not. Only a
 // throwaway hub (-throwaway ROOT, which main refuses to start unless its
 // HOME, state, address and credentials are all its own) with its holders
-// directory under ROOT lets another hub's held agent through: a test or
+// directory, if it has one, under ROOT lets another hub's held agent through: a test or
 // browser suite that a held agent runs is the user of the hub it started,
 // and has nothing of the real user's to reach there. The throwaway hub's own
 // held agents, and its peers', are refused as on a real hub. -test-mode alone
@@ -161,12 +161,16 @@ func (s *Server) heldCounts(id string) bool {
 	if !holder.ValidID(id) {
 		return false
 	}
-	d := s.cfg.Stream.Driver
-	if s.cfg.Throwaway == "" || d == nil || !throwaway.Under(s.cfg.Throwaway, d.Dir) {
+	if s.cfg.Throwaway == "" {
 		return true
 	}
-	if _, err := holder.ReadSpec(d.Dir, id); !os.IsNotExist(err) {
-		return true // its own, or a spec it cannot read
+	if d := s.cfg.Stream.Driver; d != nil { // nil: a hub-only one, which holds none
+		if !throwaway.Under(s.cfg.Throwaway, d.Dir) {
+			return true
+		}
+		if _, err := holder.ReadSpec(d.Dir, id); !os.IsNotExist(err) {
+			return true // its own, or a spec it cannot read
+		}
 	}
 	return slices.ContainsFunc(s.fleet.Agents(), func(a herdr.AgentInfo) bool { return a.PaneID == id })
 }

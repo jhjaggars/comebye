@@ -19,10 +19,9 @@
 //
 // A part of fleetjourney.mjs (journey.mjs): the script as it was, as the body of run(process); `process` is the one the
 // journey gives it (its own argv and env), and process.exit ends the part.
-import { launch, freePort } from "./lib.mjs";
+import { launch, freePort, throwaway, workDir } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,7 +31,7 @@ const bin = process.env.COMEBYE_BIN, sock = process.env.FAKE_SOCK;
 if (!bin || !sock) { console.error("wakeuse.mjs: set COMEBYE_BIN and FAKE_SOCK"); process.exit(2); }
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dark = process.env.SCHEME !== "light";
-const work = fs.mkdtempSync(path.join(os.tmpdir(), "wakeuse-ui-"));
+const work = workDir("wakeuse-ui-");
 const results = [], log = [], procs = [], byName = {};
 
 const wdir = path.join(work, "worker");
@@ -62,7 +61,7 @@ fs.writeFileSync(path.join(work, "worker.conf"), "# stand-in config\n");
 
 async function serve(name, port, extra = []) {
   const dir = path.join(work, "state-" + name);
-  const p = spawn(bin, ["serve", "-sock", sock, "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", dir, "-host-name", name, ...extra], {
+  const p = spawn(bin, ["serve", ...throwaway, "-sock", sock, "-addr", `127.0.0.1:${port}`, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", dir, "-host-name", name, ...extra], {
     env: { ...process.env, COMEBYE_TEST_INSECURE_PEERS: "1" }, stdio: ["ignore", fs.openSync(path.join(out, `wakeuse-${name}.log`), "w"), fs.openSync(path.join(out, `wakeuse-${name}.log`), "a")] });
   procs.push(p);
   byName[name] = p;

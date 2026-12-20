@@ -140,7 +140,8 @@ instructions:
 - **From inside a held agent** (a claude run over the stream) a hub refuses requests as the user, and a suite started
   there is one: its readiness check would get `403 agent_origin` until it times out. Only a hub started with
   `-throwaway` lets a held agent that is not its own through, so a test that starts the built hub must pass
-  `-throwaway ROOT` (`-test-mode` alone is not enough).
+  `-throwaway ROOT` (`-test-mode` alone is not enough). A browser script that starts hubs of its own spreads
+  `...throwaway` into their arguments and keeps their state in a `workDir()` (both in `tools/uitest/lib.mjs`).
 - **Its clean-ups** stay under `ROOT`: the scratch directory defaults to `ROOT/tmp`, and the scratch prune, a
   worktree's removal and the deletion of a chat's or a parked pane's scratchpad leave every path outside `ROOT` alone
   (`scratch.Options.Confine`, `Server.mayTouch`).

@@ -16,7 +16,10 @@
 //     sized for a fast laptop.
 // When a check is about a redraw under the user's finger, force the redraw (call the app's render function between
 // the press and the release, as reviewcard.mjs does) instead of hoping a poll lands there.
+import fs from "node:fs";
 import net from "node:net";
+import os from "node:os";
+import path from "node:path";
 import { chromium } from "playwright-core";
 
 export const CHROME = process.env.CHROME || "/usr/bin/google-chrome";
@@ -133,6 +136,15 @@ export async function freePort() {
   }
   throw new Error(`no free port in ${PORT_LO}-${PORT_HI}`);
 }
+
+// A hub a script starts itself is a throwaway hub like run.sh's own (tools/throwaway.sh): spawn(bin, ["serve",
+// ...throwaway, ...]) roots it at run.sh's temp directory (THROWAWAY_ROOT), and it refuses to start if it could reach
+// the real hub. Without it the hub also refuses the script's plain requests when the suite runs inside a held agent
+// (403 agent_origin, internal/server/logingate.go). Everything such a hub uses must lie under the root, so its state
+// goes in a workDir(prefix), a new directory there.
+const throwawayRoot = process.env.THROWAWAY_ROOT || "";
+export const throwaway = throwawayRoot ? ["-throwaway", throwawayRoot] : [];
+export const workDir = (prefix) => fs.mkdtempSync(path.join(throwawayRoot || os.tmpdir(), prefix));
 
 // The flag that turns on the app's "settled" signal (web/app.js, settle): set in every page before its scripts run.
 // Only the app's own page reads it; a Page's frame and a plain site ignore it.
