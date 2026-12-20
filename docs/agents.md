@@ -727,7 +727,9 @@ rest that take `--login`), from an agent's pane or a process started in one
 is refused (`403 agent_origin`), so an agent cannot get your reach with
 `--login`. That holds for an agent's pane on any host: with a login the CLI
 still sends its pane and host, and the hub looks the pane up on that host and
-on the node Tailscale Serve relayed the request from. Inside a herdr pane
+on the node Tailscale Serve relayed the request from. A throwaway hub
+(`-throwaway`) alone lets a held agent that is not its own act as its user
+([security](security.md)), so a test suite works from inside one. Inside a herdr pane
 only an explicit `--login` acts as you; `COMEBYE_LOGIN` and
 `COMEBYE_TS_ALLOW_LOGIN` count only in a shell outside one. When the login only
 came from `COMEBYE_LOGIN`, the command reads again with the agent token

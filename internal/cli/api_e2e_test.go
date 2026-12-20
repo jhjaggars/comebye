@@ -22,6 +22,10 @@ type apiHub struct {
 	root    string // the repository
 	comebye string // the built binary
 	env     []string
+	dir     string // its throwaway root
+	sock    string // the fake herdr's
+	start   func(name, bin string, args ...string)
+	waitFor func(what string, ok func() bool)
 }
 
 // hubAgo is a time h hours ago, as the ledger writes it.
@@ -119,16 +123,11 @@ func startAPIHubLedger(t *testing.T, seed map[string]any, todos []any) *apiHub {
 		}
 		t.Fatalf("timed out waiting for %s", what)
 	}
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := l.Addr().String()
-	l.Close()
+	addr := freeAddr(t)
 	sock := filepath.Join(d, "h.sock")
 	start("herdr", herdr, "-sock", sock, "-dir", filepath.Join(d, "tx"), "-fixtures")
 	waitFor("the fake herdr", func() bool { _, err := os.Stat(sock); return err == nil })
-	start("hub", comebye, "serve", "-sock", sock, "-addr", addr, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", state, "-host-name", "devbox")
+	start("hub", comebye, "serve", "-throwaway", d, "-sock", sock, "-addr", addr, "-insecure-no-auth", "-test-mode", "-push=false", "-state-dir", state, "-host-name", "devbox")
 	waitFor("the hub", func() bool {
 		r, err := http.Get("http://" + addr + "/api/agents")
 		if err != nil {
@@ -138,7 +137,8 @@ func startAPIHubLedger(t *testing.T, seed map[string]any, todos []any) *apiHub {
 		return r.StatusCode == 200
 	})
 	// The CLI, as an agent with no pane of its own, aimed at the hub.
-	return &apiHub{t: t, root: root, comebye: comebye, env: append(baseEnv, "COMEBYE_URL=http://"+addr, "COMEBYE_STATE_DIR="+state)}
+	return &apiHub{t: t, root: root, comebye: comebye, env: append(baseEnv, "COMEBYE_URL=http://"+addr, "COMEBYE_STATE_DIR="+state),
+		dir: d, sock: sock, start: start, waitFor: waitFor}
 }
 
 // cli runs the CLI in dir (relative to the repository) with stdin and extra env.
@@ -204,6 +204,33 @@ func TestAPIRunAgainstAHub(t *testing.T) {
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the guide's example: no %q in\n%s%s", want, out, errs)
+		}
+	}
+}
+
+// The origin gate with the built binary, from inside a held agent: the CLI
+// asks as the user with a held agent's id in its environment. A throwaway hub
+// answers it (a held agent's suite is the user of the hub it started); a hub
+// without -throwaway, -test-mode or not, refuses it 403 agent_origin.
+func TestHeldAgentAsTheUserOfAHub(t *testing.T) {
+	h := startAPIHub(t, nil, nil)
+	held := []string{"COMEBYE_AGENT_ID=held-0123456789ab"}
+	if code, out, errs := h.cli(".", "", held, "agents", "--login", "me@example.com"); code != 0 || !strings.Contains(out, "needs-input") {
+		t.Errorf("a throwaway hub: exit %d\n%s%s", code, out, errs)
+	}
+	for i, mode := range [][]string{{"-test-mode"}, nil} {
+		addr, state := freeAddr(t), filepath.Join(h.dir, fmt.Sprintf("real-state-%d", i))
+		h.start("real hub", h.comebye, append([]string{"serve", "-sock", h.sock, "-addr", addr, "-insecure-no-auth", "-push=false", "-state-dir", state, "-host-name", "devbox"}, mode...)...)
+		h.waitFor("the hub without -throwaway", func() bool {
+			c, err := net.Dial("tcp", addr)
+			if err == nil {
+				c.Close()
+			}
+			return err == nil
+		})
+		env := append([]string{"COMEBYE_URL=http://" + addr, "COMEBYE_STATE_DIR=" + state}, held...)
+		if code, out, errs := h.cli(".", "", env, "agents", "--login", "me@example.com"); code == 0 || !strings.Contains(out+errs, "held agent held-0123456789ab") {
+			t.Errorf("a hub with %v and no -throwaway: exit %d\n%s%s", mode, code, out, errs)
 		}
 	}
 }

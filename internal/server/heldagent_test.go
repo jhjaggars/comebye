@@ -11,6 +11,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/holder"
 )
 
 const heldID = "held-0123456789ab"
@@ -56,6 +59,86 @@ func TestLoginGateRefusesHeldAgents(t *testing.T) {
 	s.connPane = func(*http.Request) ([]string, int) { return []string{"w8:p8"}, 4242 }
 	if w := do(s, "GET", "/api/agents", user(), ""); w.Code != 200 {
 		t.Fatalf("from a plain shell = %d %s", w.Code, w.Body)
+	}
+}
+
+// Only a throwaway hub (-throwaway ROOT, its holders under ROOT) lets a held
+// agent that is not its own act as its user: a suite a held agent runs talks
+// to the hub it started. Its own held agents, its peers' and every held agent
+// on any other hub are refused.
+func TestOnlyAThrowawayHubIgnoresOthersHeldAgents(t *testing.T) {
+	const foreign, own, broken = "held-aaaaaaaaaaaa", "held-bbbbbbbbbbbb", "held-cccccccccccc"
+	root, elsewhere := t.TempDir(), t.TempDir()
+	holders := filepath.Join(root, "state", "holders")
+	for _, d := range []string{holders, elsewhere} {
+		if err := holder.EnsureDir(d); err != nil {
+			t.Fatal(err)
+		}
+		if err := holder.WriteSpec(d, holder.Spec{ID: own, Argv: []string{"claude"}}); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, broken+".json"), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s := scopeServer(t, "all", true)
+	// asks makes the request once naming the held agents' ids in its header
+	// and once from a process they started; it returns the codes.
+	asks := func(method, path, body string, ids ...string) [2]int {
+		h := map[string]string{"Tailscale-User-Login": "me@example.com"}
+		s.connPane = func(*http.Request) ([]string, int) { return ids, 4242 }
+		process := do(s, method, path, h, body).Code
+		s.connPane = func(*http.Request) ([]string, int) { return nil, 0 }
+		h[HeaderAgent] = ids[0]
+		return [2]int{do(s, method, path, h, body).Code, process}
+	}
+	refused := [2]int{http.StatusForbidden, http.StatusForbidden}
+
+	for _, c := range []struct {
+		name      string
+		throwaway string
+		testMode  bool
+		driver    *claude.Driver
+		foreignOK bool
+	}{
+		{"a real hub", "", false, &claude.Driver{Dir: holders}, false},
+		{"-test-mode alone", "", true, &claude.Driver{Dir: holders}, false},
+		{"holders outside the root", root, true, &claude.Driver{Dir: elsewhere}, false},
+		{"relative holders directory", root, true, &claude.Driver{Dir: "holders"}, false},
+		{"no holders of its own", root, true, nil, false},
+		{"a throwaway hub", root, false, &claude.Driver{Dir: holders}, true},
+	} {
+		s.cfg.Throwaway, s.cfg.TestMode, s.cfg.Stream.Driver = c.throwaway, c.testMode, c.driver
+		for _, rt := range [][3]string{{"GET", "/api/agents", ""}, {"PUT", "/api/labels", "{}"}} {
+			got := asks(rt[0], rt[1], rt[2], foreign)
+			if ok := got[0] != http.StatusForbidden && got[1] != http.StatusForbidden; ok != c.foreignOK || (!c.foreignOK && got != refused) {
+				t.Errorf("%s: %s %s for another hub's held agent = %v, want let through %v", c.name, rt[0], rt[1], got, c.foreignOK)
+			}
+			for _, id := range []string{own, broken} {
+				if got := asks(rt[0], rt[1], rt[2], id); got != refused {
+					t.Errorf("%s: %s %s for its own held agent %s = %v, want 403s", c.name, rt[0], rt[1], id, got)
+				}
+			}
+		}
+	}
+	// The throwaway hub was itself started by a held agent, so its own held
+	// agent's process has both ids above it: refused for its own.
+	s.connPane = func(*http.Request) ([]string, int) { return []string{foreign, own}, 4242 }
+	if w := do(s, "GET", "/api/agents", map[string]string{"Tailscale-User-Login": "me@example.com"}, ""); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), own) {
+		t.Errorf("its own held agent below another hub's = %d %s", w.Code, w.Body)
+	}
+}
+
+// A throwaway hub's peers are its own too: a held agent one of them lists is
+// refused, on no word of its host.
+func TestThrowawayHubRefusesItsPeersHeldAgents(t *testing.T) {
+	s, _ := peerHubWith(t, &hubPeer{held: heldID})
+	root := t.TempDir()
+	s.cfg.Throwaway, s.cfg.Stream.Driver = root, &claude.Driver{Dir: filepath.Join(root, "holders")}
+	for id, want := range map[string]int{heldID: http.StatusForbidden, "held-aaaaaaaaaaaa": http.StatusOK} {
+		if w := do(s, "GET", "/api/agents", map[string]string{"Tailscale-User-Login": "me@example.com", HeaderAgent: id}, ""); w.Code != want {
+			t.Errorf("as %s = %d %s, want %d", id, w.Code, w.Body, want)
+		}
 	}
 }
 
