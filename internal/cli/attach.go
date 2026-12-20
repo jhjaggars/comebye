@@ -28,21 +28,23 @@ import (
 // too. The hub is asked only who else there is: the agent of a name this host
 // does not hold, and whether the herdr pane it runs in is an agent's.
 
-type attachOpts struct{ now, yes bool }
+type attachOpts struct{ now, yes, here bool }
 
 func (o *attachOpts) bind(fs *flag.FlagSet) {
 	fs.BoolVar(&o.now, "now", false, "interrupt its turn instead of waiting for it to end")
 	fs.BoolVar(&o.yes, "yes", false, "do not ask when a background task of the agent will be stopped")
+	fs.BoolVar(&o.here, "here", false, "only an agent of this host, never on to another (what the ssh hop to the agent's host passes)")
 }
 
 var attachSpec = &cmdSpec{
 	name:    "attach",
 	flags:   func(fs *flag.FlagSet) { new(attachOpts).bind(fs) },
-	summary: "take a streamed agent over in this terminal: waits for its turn to end, opens claude on the same session, and hands it back when you quit (the user's alone, on the agent's host)",
-	args:    "AGENT",
+	summary: "take a streamed agent over in this terminal, wherever it runs (over ssh, from another host): waits for its turn to end, opens claude on the same session, and hands it back when you quit (the user's alone). Without AGENT, at a terminal, lists them to pick from",
+	args:    "[AGENT]",
 	examples: []string{
 		`comebye attach fix-login`,
 		`comebye attach fix-login --now`,
+		`comebye attach`,
 	},
 }
 
@@ -118,9 +120,13 @@ func heldAgent(e *Env, name string) (dir string, s holder.Spec, err error) {
 		if t, terr := c.resolve(name); terr == nil && t.Live != nil {
 			switch r, _ := c.getAgents(); {
 			case !t.Live.streamed():
-				return dir, s, fmt.Errorf("%s runs in a herdr pane, not over the stream: open it in herdr", t.label())
+				return dir, s, fmt.Errorf("%s runs in a herdr pane, not over the stream: open it in herdr", plainLine(t.label()))
 			case r != nil && t.Host != localHost(r):
-				return dir, s, fmt.Errorf("%s runs on %s: run this there", t.label(), t.Host)
+				ra := &remoteAgent{label: plainLine(t.label()), host: t.Host, id: t.Pane}
+				for _, h := range r.Hosts {
+					ra.peer = ra.peer || h.Name == t.Host && !h.Local
+				}
+				return dir, s, ra
 			}
 		}
 	}
@@ -144,21 +150,38 @@ func cmdAttach(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(pos) != 1 {
+	if len(pos) > 1 || len(pos) == 0 && (o.here || !termCheck(e)) {
 		return usageErr("want one AGENT")
 	}
 	if err := refuseAgent(e, "taking an agent over", "send it a message instead (comebye prompt)"); err != nil {
 		return err
 	}
-	in, ok1 := e.Stdin.(*os.File)
-	out, ok2 := e.Stdout.(*os.File)
-	if !ok1 || !ok2 || !isTerminal(in) || !isTerminal(out) {
+	if !termCheck(e) {
 		return fmt.Errorf("attach needs a terminal (over ssh: ssh -t HOST %s attach AGENT)", ownPath())
 	}
+	if len(pos) == 0 {
+		id, err := pickAgent(e, "attach")
+		if err != nil {
+			return err
+		}
+		pos = []string{id}
+	}
 	dir, s, err := heldAgent(e, pos[0])
+	var ra *remoteAgent
+	if errors.As(err, &ra) && !o.here {
+		var fl []string
+		if o.now {
+			fl = append(fl, "--now")
+		}
+		if o.yes {
+			fl = append(fl, "--yes")
+		}
+		return hop(e, ra, "attach", fl)
+	}
 	if err != nil {
 		return err
 	}
+	in, out := e.Stdin.(*os.File), e.Stdout.(*os.File)
 	name := firstNonEmpty(s.Labels[claude.LabelName], s.ID)
 
 	term, err := holder.LockTerm(dir, s.ID)

@@ -1225,6 +1225,16 @@ they change:
   a process of the same user that sets out to get past this can. The terminal's
   claude runs with the holder's environment, not the shell's, and is still the
   agent to comebye (`COMEBYE_AGENT_ID`).
+  From another machine, `attach` and `watch` run the system's `ssh -t` to the
+  agent's host: the CLI refuses an agent first, before ssh starts, and the
+  other side refuses again. The host (a peer the hub lists, a plain host name
+  that does not start with `-`) and the id (a held id) come from the hub and
+  are checked before they reach the command line, which is a list of
+  arguments, never a shell string on this side; nothing of an agent's name,
+  project or note goes there or to the terminal as control characters. The
+  worker tool's private ssh config is used when there is one, else plain ssh;
+  no option weakening host key checking is ever added. The command there is
+  run with `--here`, so it cannot go on to another host.
 - **The permission mode** of a streamed claude is the one an interactive
   claude of the same user starts in there. comebye passes a mode in one case:
   `--permission-mode auto`, when claude itself says that no settings name one

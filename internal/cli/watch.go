@@ -2,10 +2,12 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -16,17 +18,21 @@ import (
 // `comebye watch`: a streamed agent's conversation as it goes, in the user's
 // terminal. It reads and cannot write: what is typed goes nowhere.
 
-type watchOpts struct{ lines int }
+type watchOpts struct {
+	lines int
+	here  bool
+}
 
 func (o *watchOpts) bind(fs *flag.FlagSet) {
+	fs.BoolVar(&o.here, "here", false, "only an agent of this host, never on to another (what the ssh hop to the agent's host passes)")
 	fs.IntVar(&o.lines, "lines", 20, "how many of its newest messages to show first")
 }
 
 var watchSpec = &cmdSpec{
 	name:    "watch",
 	flags:   func(fs *flag.FlagSet) { new(watchOpts).bind(fs) },
-	summary: "show a streamed agent live in this terminal, read-only, until Ctrl+C (the user's alone, on the agent's host; agents use read)",
-	args:    "AGENT",
+	summary: "show a streamed agent live in this terminal, read-only, until Ctrl+C, wherever it runs (over ssh, from another host; the user's alone; agents use read). Without AGENT, at a terminal, lists them to pick from",
+	args:    "[AGENT]",
 	examples: []string{
 		`comebye watch fix-login`,
 		`comebye watch fix-login --lines 100`,
@@ -41,7 +47,7 @@ func cmdWatch(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(pos) != 1 {
+	if len(pos) > 1 || len(pos) == 0 && (o.here || !termCheck(e)) {
 		return usageErr("want one AGENT")
 	}
 	if o.lines < 0 {
@@ -50,7 +56,18 @@ func cmdWatch(e *Env, args []string) error {
 	if err := refuseAgent(e, "watching an agent", "read it instead (comebye read)"); err != nil {
 		return err
 	}
+	if len(pos) == 0 {
+		id, err := pickAgent(e, "watch")
+		if err != nil {
+			return err
+		}
+		pos = []string{id}
+	}
 	dir, s, err := heldAgent(e, pos[0])
+	var ra *remoteAgent
+	if errors.As(err, &ra) && !o.here {
+		return hop(e, ra, "watch", []string{"--lines", strconv.Itoa(o.lines)})
+	}
 	if err != nil {
 		return err
 	}

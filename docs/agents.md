@@ -1040,7 +1040,7 @@ id "x"; `comebye agents` lists them".
 | `comebye peer show NAME` | One peer as the hub sees it (status, version, address), its installed agent kinds and models, and its settings. `peer list` has a DEFAULT column with each peer's default agent (`?`: the peer is down or too old to have settings). |
 | `comebye models [--host H] [--kind K] [--json [--fields F]]` | The models each installed agent kind can start with on a host (default: this one), where the list came from and which is the default (`GET /api/models`). |
 | `comebye prompt AGENT TEXT\|-` | Send an agent a message. TEXT is sent as is: a TEXT that is an existing file is refused (send a file with `comebye prompt AGENT - < file`). If the agent has a dialog open (permission prompt, question, menu) the prompt is refused with `dialog_open` (exit non-zero) and nothing is typed: the host that owns the pane checks the screen right before sending. It is refused rather than held automatically, so the caller always knows the message did not arrive; use `--queue` to hold it. The hub labels what an agent sends: the target reads `From agent NAME (host/pane), not the user and not the hub: TEXT`, and TEXT whose line starts like a hub message (`Comebye (hub notice)`, `Comebye (hub relay)`) is refused. Control and escape characters are removed from any prompt. |
-| `comebye attach AGENT [--now] [--yes]` | Take a streamed agent over in this terminal, in claude's normal interface, and hand it back by quitting ([Taking over from a terminal](#taking-over-from-a-terminal)). Waits for its turn to end; `--now` interrupts it. Asks first when a background task would be stopped (`--yes`: does not). The user's alone, on the agent's host. |
+| `comebye attach [AGENT] [--now] [--yes]` | Take a streamed agent over in this terminal, in claude's normal interface, and hand it back by quitting ([Taking over from a terminal](#taking-over-from-a-terminal)). Waits for its turn to end; `--now` interrupts it. Asks first when a background task would be stopped (`--yes`: does not). Works from any of your machines: for an agent on another host it runs `ssh -t` there. Without AGENT, at a terminal, lists the agents to pick from. The user's alone. |
 | `comebye watch AGENT [--lines N]` | A streamed agent's conversation live in this terminal, its last N messages first (default 20), until Ctrl+C. Read-only. The user's alone, on the agent's host; agents use `comebye read`. |
 | `comebye reask AGENT [--item N]` | Ask a marked session again what is left to finish. The old answer stands until it replies; `comebye ledger` shows each UNSAFE answer's items as the hub last checked them, with the answer's age. |
 | `comebye mark AGENT --reason R [--discard] [--no-ask] [--wait]` / `comebye unmark AGENT` | Propose a session for removal (a reason is required), or discarding its work as well; or withdraw it (unmark keeps it: nothing automatic marks it again until its next round of work ends). Marking an idle session asks it whether it is safe to remove (see below); `--wait` waits for and prints the answer, `--no-ask` skips asking. |
@@ -1569,22 +1569,36 @@ message (`409 dialog_open`). Agents in herdr are sent to as before.
 
 #### Taking over from a terminal
 
-On the host the agent runs on, in a terminal of your own:
+In a terminal of your own, on any machine you use:
 
 ```
 comebye attach fix-login          # wait for its turn to end, then take over
 comebye attach fix-login --now    # interrupt the turn instead
 comebye watch fix-login           # look on, read-only
+comebye attach                    # no name: pick from the agents that can be taken over
 ```
 
-Over ssh, name comebye by its path: a command given to ssh runs without a
-login shell, and on a worker VM `~/.local/bin` is then not on its `PATH`.
-The path is relative to your home there (a bare `~` would be your local one):
+The agent need not run on this machine. When it runs on another host, `attach`
+and `watch` run the system's `ssh -t` to that host and the same command there,
+on your terminal, so waiting for the turn, the background-task question,
+`--now`, `--yes`, Ctrl+C, window resizes and the exit status all work as on the
+host itself. You type no ssh command, config path or host name. Which ssh:
+when the worker tool has a private config for that host
+(`~/.local/state/comebye-worker/HOST/ssh_config`, moved by `XDG_STATE_HOME` or
+`state_dir` in its config), `ssh -F` that file, with the host key checking it
+pins; otherwise plain `ssh HOST`, so your own `~/.ssh/config` applies. Neither
+gets an option that weakens host key checking. The other side runs
+`.local/bin/comebye` by its path (a command given to ssh runs without a login
+shell, and `~/.local/bin` is then often not on its `PATH`), with the agent's
+id, and `--here`, so that it never goes on to another host by itself. The
+host must be a peer the hub lists, and the id a held agent's; the agent's name
+or project never reaches a command line. An agent is refused here, before any
+ssh starts, and the other side refuses it again. When ssh cannot get there it
+says what it tried and what to check. Without a name, at a terminal,
+`attach` and `watch` list the streamed agents (name, host, status, project) and
+ask for a number; not at a terminal a name is required.
 
-```
-ssh -t HOST .local/bin/comebye attach fix-login
-ssh -t HOST .local/bin/comebye watch fix-login
-```
+By hand, the same is `ssh -t HOST .local/bin/comebye attach fix-login`.
 
 `attach` opens claude's normal interface, the same pinned claude with the
 agent's own environment, on the same session: you see the conversation so far

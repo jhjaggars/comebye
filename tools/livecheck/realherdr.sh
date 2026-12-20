@@ -11,6 +11,8 @@
 #                                                        started again at random (restart-hub): each arrives once
 #   tools/livecheck/realherdr.sh check --takeover         comebye attach and watch on ptys: a streamed claude taken over
 #                                                        in a terminal, handed back, dropped (tools/livecheck/takeover.py)
+#   tools/livecheck/realherdr.sh check --hop             comebye attach and watch from another host through ssh, on a fake ssh and a proxy that
+#                                                        puts the agent on a peer (tools/livecheck/hop.py)
 #   tools/livecheck/realherdr.sh check --start           a streamed claude finds comebye by name and starts in the permission
 #                                                        mode an interactive one has (tools/livecheck/start.py)
 #   tools/livecheck/realherdr.sh env | url | logs | stop
@@ -138,6 +140,7 @@ PY
 check)
   need_root
   if [ "${1:-}" = --takeover ]; then python3 "$here/takeover.py" "$(cat "$r/url")" "$r/code/proj" "$r"
+  elif [ "${1:-}" = --hop ]; then python3 -B "$here/hop.py" "$(cat "$r/url")" "$r/code/proj" "$r"
   elif [ "${1:-}" = --start ]; then python3 -B "$here/start.py" "$(cat "$r/url")" "$r/code/proj" "$r"
   elif [ "${1:-}" = --stream ]; then shift; python3 -I "$here/stream.py" "$(cat "$r/url")" "$r/code/proj" "$r" "$@"
   else python3 -I "$here/check.py" "$(cat "$r/url")" "$r/code/proj" "$@"; fi ;;
@@ -151,5 +154,5 @@ env) need_root; echo "export HOME=$r/home TMPDIR=$r/tmp COMEBYE_URL=$(cat "$r/ur
 url) need_root; cat "$r/url" ;;
 logs) need_root; tail -n 40 "$r"/*.log ;;
 stop) do_stop; echo stopped ;;
-*) echo "usage: realherdr.sh start | check [--answer] | check --stream [restarts|long-start|long-end] | check --takeover | check --start | restart-hub | env | url | logs | stop" >&2; exit 2 ;;
+*) echo "usage: realherdr.sh start | check [--answer] | check --stream [restarts|long-start|long-end] | check --takeover | check --hop | check --start | restart-hub | env | url | logs | stop" >&2; exit 2 ;;
 esac
