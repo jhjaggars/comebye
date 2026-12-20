@@ -285,6 +285,13 @@ func TestBoardRowsForStatus(t *testing.T) {
 	finishedOld := add(ledger.Entry{AgentName: "w-finished-old", Status: ledger.Finished, FinishedAt: &fiveDays})
 	finishedRep := add(ledger.Entry{AgentName: "w-finished-rep", Status: ledger.Finished, FinishedAt: &hourAgo, FinalReport: "## Summary\nFixed."})
 	held := add(ledger.Entry{AgentName: "w-held", Status: ledger.Waiting, WaitKind: waitNotReady, WaitNote: "held until its host's agent is signed in"})
+	// Reading the board runs a release pass, which would try the held handoff
+	// in the background: its directory is outside the launch roots, so it
+	// would turn failed, at times before the board is built. Its host counts
+	// as asked already (an hour ahead, so no slow run outlasts the pacing).
+	s.coord.mu.Lock()
+	s.coord.notReadyAt = map[string]time.Time{"desk": now.Add(time.Hour)}
+	s.coord.mu.Unlock()
 	rel, _, err := s.todos.Add(todo.Todo{Question: "release v1.2.4", Kind: "release", CreatedBy: "agent", Release: &rollout.TodoRelease{Version: "v1.2.4", Commit: "abc1234", State: rollout.RelTagged}})
 	if err != nil {
 		t.Fatal(err)
