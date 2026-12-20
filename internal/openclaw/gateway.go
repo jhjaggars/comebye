@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -135,12 +136,36 @@ type Gateway struct {
 	problem   string
 	server    string
 	waiting   map[string]string // session key -> what it waits for
-	// Refreshes of waiting are numbered as they start; waitingFrom is the
-	// one whose answer waiting holds.
-	waitingSeq  uint64
-	waitingFrom uint64
-	keep        map[string]bool
-	listing     bool
+	// waiting is made from the last good answer of each of waitingCalls.
+	// Refreshes are numbered as they start (waitingSeq).
+	waitingSeq uint64
+	answers    [len(waitingCalls)]waitingAnswer
+	keep       map[string]bool
+	// listing: a relist is running. listAgain: another was asked for since
+	// it started. meanwhile: what events said since then, by session key.
+	listing   bool
+	listAgain bool
+	meanwhile map[string]*change
+}
+
+// waitingCalls are the calls that list what sessions wait for. A session in
+// several waits for the first.
+var waitingCalls = [...]struct{ method, what string }{
+	{"exec.approval.list", "a command approval"},
+	{"plugin.approval.list", "an approval"},
+	{"question.list", "an answer to a question"},
+}
+
+// waitingAnswer is what one of waitingCalls answered.
+type waitingAnswer struct {
+	from uint64   // the refresh that asked
+	keys []string // the sessions that wait
+}
+
+// change is what events said of a session while a relist ran.
+type change struct {
+	fields row
+	isNew  bool // the session was not listed before
 }
 
 func (g *Gateway) now() time.Time {
@@ -182,7 +207,7 @@ func (g *Gateway) Start(ctx context.Context) {
 			log.Printf("openclaw %s: sessions.subscribe: %v", g.Name, err)
 		}
 		cancel()
-		g.relist(cctx)
+		g.relist()
 		g.refreshWaiting(cctx)
 		// The safety net: events can be missed across a slow reconnect.
 		t := time.NewTicker(time.Minute)
@@ -192,7 +217,7 @@ func (g *Gateway) Start(ctx context.Context) {
 			case <-cctx.Done():
 				return
 			case <-t.C:
-				g.relist(cctx)
+				g.relist()
 				g.refreshWaiting(cctx)
 			}
 		}
@@ -200,33 +225,61 @@ func (g *Gateway) Start(ctx context.Context) {
 	g.Client.Run(ctx)
 }
 
-// relist reads the session index and replaces the rows.
-func (g *Gateway) relist(ctx context.Context) {
+// relist reads the session index and replaces the rows. One runs at a time:
+// one asked for meanwhile runs after it, as the running one may have read the
+// index before whatever the other is for. That can outlast the connection the
+// running one began on, so it takes no context of the caller's; a call ends
+// with its connection anyway.
+func (g *Gateway) relist() {
 	g.mu.Lock()
 	if g.listing {
+		g.listAgain = true
 		g.mu.Unlock()
 		return
 	}
 	g.listing = true
+	g.meanwhile = map[string]*change{}
 	g.mu.Unlock()
-	defer func() {
-		g.mu.Lock()
-		g.listing = false
-		g.mu.Unlock()
-	}()
-	lctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	raw, err := g.Client.Call(lctx, "sessions.list", map[string]any{"limit": 500, "includeDerivedTitles": true})
+
+	rows, err := g.listSessions()
+
+	g.mu.Lock()
+	if err == nil {
+		// Events that came since are newer than the list, or say the same.
+		for key, c := range g.meanwhile {
+			if rows[key] == nil && !c.isNew {
+				continue // listed before and not now: it is gone
+			}
+			rows[key] = rows[key].with(key, c.fields)
+		}
+		g.rows = rows
+	}
+	again := g.listAgain
+	g.listing, g.listAgain, g.meanwhile = false, false, nil
+	g.mu.Unlock()
 	if err != nil {
 		log.Printf("openclaw %s: sessions.list: %v", g.Name, err)
-		return
+	} else {
+		g.changed()
+	}
+	if again {
+		go g.relist()
+	}
+}
+
+// listSessions reads the session index.
+func (g *Gateway) listSessions() (map[string]row, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	raw, err := g.Client.Call(ctx, "sessions.list", map[string]any{"limit": 500, "includeDerivedTitles": true})
+	if err != nil {
+		return nil, err
 	}
 	var res struct {
 		Sessions []row `json:"sessions"`
 	}
 	if err := json.Unmarshal(raw, &res); err != nil {
-		log.Printf("openclaw %s: sessions.list: %v", g.Name, err)
-		return
+		return nil, err
 	}
 	rows := map[string]row{}
 	for _, r := range res.Sessions {
@@ -234,10 +287,37 @@ func (g *Gateway) relist(ctx context.Context) {
 			rows[k] = r
 		}
 	}
-	g.mu.Lock()
-	g.rows = rows
-	g.mu.Unlock()
-	g.changed()
+	return rows, nil
+}
+
+// with returns a new row for key: r with fields over it. Rows are read
+// outside the lock (a sync holds one while it fetches), so a listed row is
+// never written to.
+func (r row) with(key string, fields row) row {
+	n := row{"key": json.RawMessage(fmt.Sprintf("%q", key))}
+	for k, v := range r {
+		n[k] = v
+	}
+	for k, v := range fields {
+		n[k] = v
+	}
+	return n
+}
+
+// update sets fields of a session's row, and keeps them for a relist that is
+// running, whose answer may be older. g.mu is held.
+func (g *Gateway) update(key string, fields row) {
+	old := g.rows[key]
+	g.rows[key] = old.with(key, fields)
+	if !g.listing {
+		return
+	}
+	c := g.meanwhile[key]
+	if c == nil {
+		c = &change{isNew: old == nil}
+		g.meanwhile[key] = c
+	}
+	c.fields = c.fields.with(key, fields)
 }
 
 // refreshWaiting reads the pending approvals and questions: a session with
@@ -245,7 +325,9 @@ func (g *Gateway) relist(ctx context.Context) {
 // after an answer), and the gateway may answer them in any order: one that
 // ends after a later-started one has stored its answer is dropped, as what it
 // read may be older. Nothing is lost by that: a change the later one missed
-// comes with an event, which starts another.
+// comes with an event, which starts another. This goes for each call by
+// itself, and one that failed (a timeout, a lost connection) has no answer:
+// the last good one stays.
 func (g *Gateway) refreshWaiting(ctx context.Context) {
 	g.mu.Lock()
 	g.waitingSeq++
@@ -253,39 +335,44 @@ func (g *Gateway) refreshWaiting(ctx context.Context) {
 	g.mu.Unlock()
 	wctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	waiting := map[string]string{}
-	for _, m := range []struct{ method, what string }{
-		{"exec.approval.list", "a command approval"},
-		{"plugin.approval.list", "an approval"},
-		{"question.list", "an answer to a question"},
-	} {
-		raw, err := g.Client.Call(wctx, m.method, map[string]any{})
-		if err != nil {
-			continue // an older gateway, or a scope this device lacks
-		}
-		for _, key := range pendingSessionKeys(raw) {
-			if _, ok := waiting[key]; !ok {
-				waiting[key] = m.what
-			}
+	var keys [len(waitingCalls)][]string
+	var failed [len(waitingCalls)]bool
+	for i, c := range waitingCalls {
+		raw, err := g.Client.Call(wctx, c.method, map[string]any{})
+		switch {
+		case err == nil:
+			keys[i] = pendingSessionKeys(raw)
+		case !notServed(err):
+			failed[i] = true
+			log.Printf("openclaw %s: %s: %v", g.Name, c.method, err)
 		}
 	}
 	g.mu.Lock()
-	if seq < g.waitingFrom {
-		g.mu.Unlock()
-		return
-	}
-	g.waitingFrom = seq
-	same := len(waiting) == len(g.waiting)
-	for k, v := range waiting {
-		if g.waiting[k] != v {
-			same = false
+	waiting := map[string]string{}
+	for i, c := range waitingCalls {
+		if !failed[i] && seq > g.answers[i].from {
+			g.answers[i] = waitingAnswer{from: seq, keys: keys[i]}
+		}
+		for _, key := range g.answers[i].keys {
+			if _, ok := waiting[key]; !ok {
+				waiting[key] = c.what
+			}
 		}
 	}
+	same := maps.Equal(waiting, g.waiting)
 	g.waiting = waiting
 	g.mu.Unlock()
 	if !same {
 		g.changed()
 	}
+}
+
+// notServed says whether err is the gateway refusing a list call as such: an
+// older gateway without the method, or a scope this device lacks. Nothing
+// waits there as far as comebye can tell, and a kept answer would never clear.
+func notServed(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Code == "INVALID_REQUEST"
 }
 
 // pendingSessionKeys finds the session of every pending item in an
@@ -319,26 +406,21 @@ func (g *Gateway) onEvent(e Event) {
 			return
 		}
 		g.mu.Lock()
-		// Rows are read outside the lock (a sync holds one while it fetches),
-		// so an event writes a new row, never into the old one.
-		r := row{"key": json.RawMessage(fmt.Sprintf("%q", key))}
-		for k, v := range g.rows[key] {
-			r[k] = v
-		}
-		g.rows[key] = r
+		fields := row{}
 		for k, v := range d {
 			if k == "sessionKey" || k == "reason" || k == "phase" || k == "runId" || k == "ts" {
 				continue
 			}
-			r[k] = v
+			fields[k] = v
 		}
 		// The lifecycle phase on the event says whether a run is going.
 		switch d.str("phase") {
 		case "start":
-			r["hasActiveRun"] = json.RawMessage("true")
+			fields["hasActiveRun"] = json.RawMessage("true")
 		case "end", "error":
-			r["hasActiveRun"] = json.RawMessage("false")
+			fields["hasActiveRun"] = json.RawMessage("false")
 		}
+		g.update(key, fields)
 		g.mu.Unlock()
 		switch {
 		case d.str("phase") == "start":
@@ -352,7 +434,7 @@ func (g *Gateway) onEvent(e Event) {
 		}
 		g.changed()
 	case "sessions.deleted", "socket.drain":
-		go g.relist(context.Background())
+		go g.relist()
 	case "exec.approval.requested", "exec.approval.resolved",
 		"plugin.approval.requested", "plugin.approval.resolved",
 		"question.requested", "question.resolved":
@@ -720,12 +802,12 @@ func (g *Gateway) CreateSession(ctx context.Context, agentID, label, message str
 	g.mu.Lock()
 	g.keep[key] = true
 	if g.rows[key] == nil {
-		g.rows[key] = row{"key": json.RawMessage(fmt.Sprintf("%q", key)), "hasActiveRun": json.RawMessage(fmt.Sprint(message != ""))}
+		g.update(key, row{"hasActiveRun": json.RawMessage(fmt.Sprint(message != ""))})
 	}
 	keep := g.keepList()
 	g.mu.Unlock()
 	g.saveKeep(keep)
-	go g.relist(context.Background())
+	go g.relist()
 	g.changed()
 	return PaneID(g.Name, key), nil
 }

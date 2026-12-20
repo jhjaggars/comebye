@@ -1,4 +1,8 @@
 package openclaw
 
-// RefreshWaiting lets a test run one refresh and know when it is over.
-var RefreshWaiting = (*Gateway).refreshWaiting
+// RefreshWaiting and Relist let a test run one refresh or list and know when
+// it is over.
+var (
+	RefreshWaiting = (*Gateway).refreshWaiting
+	Relist         = (*Gateway).relist
+)

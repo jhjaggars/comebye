@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"golang.org/x/net/websocket"
+
+	"github.com/jhjaggars/comebye/internal/openclaw"
 )
 
 // Gateway is the fake. Build it with New; serve it with Server or Handler.
@@ -32,6 +34,9 @@ type Gateway struct {
 	// the answer is sent only when the channel it returns closes (nil: at
 	// once), and later calls are served meanwhile. Set it before serving.
 	HoldReply func(method string) <-chan struct{}
+	// Refuse, when set, is asked about every call before it is served: a
+	// non-nil error is the answer. Set it before serving.
+	Refuse func(method string) *openclaw.Error
 
 	mu       sync.Mutex
 	paired   map[string]bool
@@ -98,6 +103,18 @@ func (g *Gateway) AddSession(key, agent, label string) *Session {
 		Kind: "direct", UpdatedAt: g.now().UnixMilli()}
 	g.sessions = append(g.sessions, s)
 	return s
+}
+
+// RemoveSession forgets a session, without an event.
+func (g *Gateway) RemoveSession(key string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for i, s := range g.sessions {
+		if s.Key == key {
+			g.sessions = append(g.sessions[:i:i], g.sessions[i+1:]...)
+			return
+		}
+	}
 }
 
 // Session finds a session by key.
@@ -226,6 +243,9 @@ func (c *conn) send(v any) {
 	_ = websocket.JSON.Send(c.ws, v)
 }
 
+// Event sends an event to every connected client.
+func (g *Gateway) Event(name string, payload any) { g.broadcast(name, payload) }
+
 func (g *Gateway) broadcast(event string, payload any) {
 	g.mu.Lock()
 	var cs []*conn
@@ -277,6 +297,12 @@ func (g *Gateway) serve(ws *websocket.Conn) {
 		g.mu.Lock()
 		g.calls = append(g.calls, f.Method)
 		g.mu.Unlock()
+		if g.Refuse != nil {
+			if e := g.Refuse(f.Method); e != nil {
+				c.send(map[string]any{"type": "res", "id": f.ID, "ok": false, "error": e})
+				continue
+			}
+		}
 		payload, err := g.call(f.Method, f.Params)
 		if err != nil {
 			c.send(map[string]any{"type": "res", "id": f.ID, "ok": false, "error": map[string]any{"code": "INVALID_REQUEST", "message": err.Error()}})
