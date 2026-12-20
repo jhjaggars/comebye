@@ -71,6 +71,8 @@ while IFS= read -r f; do
     # The provisioner example manifests have a Go test (deploy/kubernetes/provisioner/manifests_test.go): the Role's allow-list, the Secret lint, kustomize.
     # It reads the hub's statefulset.yaml too.
     deploy/kubernetes/provisioner/*|deploy/kubernetes/statefulset.yaml) lint=true; merge_go=true; add_pkg ./deploy/kubernetes/provisioner ;;
+    # The holders' unit: main.go embeds it, and internal/server's stream tests read it.
+    deploy/comebye-agents.service) lint=true; merge_go=true; add_pkg .; add_pkg ./internal/server ;;
     # The docs internal/cli's docrefs test reads (lifecycle.md, a design, it leaves out: its rule is above).
     docs/*.md|README.md|tools/steward/README.md) docs=true ;;
     # internal/cli's docsfacts test reads it beside docs/lifecycle.md.
