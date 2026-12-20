@@ -3,6 +3,7 @@ package landed
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,6 +32,8 @@ func git(t *testing.T, dir string, args ...string) string {
 }
 
 // repo is a repository with a 40-line f.txt on main and a branch w at main.
+// The lines all differ: with equal ones a diff can place an edit at more than
+// one line, and whether two nearby edits then merge depends on git's version.
 func repo(t *testing.T) string {
 	t.Helper()
 	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
@@ -41,7 +44,7 @@ func repo(t *testing.T) string {
 	git(t, dir, "init", "-q", "-b", "main")
 	var lines []string
 	for i := 1; i <= 40; i++ {
-		lines = append(lines, "line")
+		lines = append(lines, fmt.Sprintf("line %d", i))
 	}
 	os.WriteFile(filepath.Join(dir, "f.txt"), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
 	git(t, dir, "add", ".")
