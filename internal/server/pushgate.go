@@ -327,8 +327,10 @@ func gitPush(ctx context.Context, dir, remote, tip, branch string) pushRunResult
 	}
 	var unsigned atomic.Bool
 	done := make(chan struct{})
+	// Read pushSignWait here, not in the goroutine: that may first run after
+	// gitPush has returned, when a test may be setting it.
+	t := time.NewTimer(pushSignWait)
 	go func() {
-		t := time.NewTimer(pushSignWait)
 		defer t.Stop()
 		select {
 		case <-out.first:
