@@ -58,7 +58,7 @@ now = datetime.datetime.now(datetime.timezone.utc)
 ago = lambda days: (now - datetime.timedelta(days=days)).isoformat()
 rows = [("a", "feat/unmerged", "pi-a"), ("b", "poc/demo", "pi-b"), ("c", "feat/dirty", "pi-c"), ("d", "feat/rust", "pi-d")]
 entries = [{"id": "h%011d" % (i + 1), "host": "devbox", "repo": d + "/proj", "repo_name": "proj", "branch": b, "base": "main",
-            "kind": "pi", "agent_name": n, "agent_id": "devbox/w%d:p1" % (20 + i), "pane_id": "fx%d:p1" % (20 + i), "workspace_id": "fx%d" % (20 + i),
+            "kind": "pi", "agent_name": n, "agent_id": "devbox/fx%d:p1" % (20 + i), "pane_id": "fx%d:p1" % (20 + i), "workspace_id": "fx%d" % (20 + i),
             "worktree": d + "/worktrees/proj/" + w, "brief": "fixture", "status": "finished",
             "created_at": ago(12), "finished_at": ago(9), "final_report": "Done: " + n, "report_source": "explicit"}
            for i, (w, b, n) in enumerate(rows)]
@@ -89,7 +89,8 @@ for _ in $(seq 100); do curl -sf "http://127.0.0.1:$port/api/agents" >/dev/null 
 # The CLI, pointed at the throwaway hub only (its own state dir and token), as the fake agent alpha,
 # recorded as a coordinator: archiving and restoring are the user's or a coordinator's.
 for _ in $(seq 50); do [ -s "$state/agent-token" ] && break; sleep 0.1; done
-curl -sf -X POST "http://127.0.0.1:$port/api/roles" -H 'Content-Type: application/json' -d '{"agent_id":"devbox/fx1:p1","role":"coordinator"}' >/dev/null
+curl -sf -X POST "http://127.0.0.1:$port/api/roles" -H 'Content-Type: application/json' -d '{"agent_id":"devbox/fx1:p1","role":"coordinator"}' >/dev/null \
+  || fail "the hub refused to record the coordinator (403 agent_origin when a held agent runs this script: run it from a plain shell or in CI)"
 cb() { COMEBYE_URL="http://127.0.0.1:$port" COMEBYE_STATE_DIR="$state" HERDR_PANE_ID=fx1:p1 "$d/comebye" "$@"; }
 
 trap 'rc=$?; [ $rc = 0 ] || { echo "--- hub log"; tail -40 "$d/comebye.log"; }; cleanup' EXIT
