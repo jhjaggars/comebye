@@ -15,8 +15,8 @@ export function boardView(todoId = "tf7e1b09b86", question = "Press Bump hub on 
         h("h222222222222", "sandboxdriver-reader", "openclaw-enterprise", "running", 300, { type: "dialog", detail: "stuck on a dialog: it needs an answer" }),
       ]),
       lane("running", "Running", [
-        h("h111111111111", "briefing-board", "comebye", "running", 25, { detail: "writing the lanes" }),
-        h("h333333333333", "mods-build", "comebye", "running", 120, { detail: "status band, instant /todo" }),
+        h("h111111111111", "briefing-board", "comebye", "running", 25, { detail: "writing the lanes", model: "sonnet" }),
+        h("h333333333333", "mods-build", "comebye", "running", 120, { detail: "status band, instant /todo", model: "claude-opus-5-5" }),
       ]),
       lane("waiting", "Waiting on others", [
         { id: "trel0v0520a", type: "release", title: "Release v0.5.20", project: "Releases", state: "tagged", since: ago(35), detail: "tagged; rolling out to the hosts. The Releases tab shows the next step." },

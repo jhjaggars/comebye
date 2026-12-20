@@ -630,6 +630,11 @@ async function submitHandoff() {
   if (launch.busy || !repo || !launch.kind || !validBranch(branch) || !brief.trim()) return;
   const host = launch.host || state.localHost;
   const kind = launch.kind;
+  // The hub refuses a claude or pi handoff that names no model: say so before the round trip.
+  if (!launch.model && (kind === "claude" || kind === "pi")) {
+    toast("Choose a model first: Sonnet for ordinary work, Opus for hard design or debugging", true);
+    return;
+  }
   const body = withModel({ host, repo: repo.path, branch, kind, brief });
   const base = $("hw-base").value.trim();
   if (base) body.base = base;

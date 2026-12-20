@@ -615,6 +615,12 @@ function onListArrow(ev) {
   openDetail(rows[i].dataset.id);
 }
 
+// modelChipHtml: the chip naming the model a handoff's worker runs on (its entry's model; none when the worker started on its agent's own default).
+function modelChipHtml(model) {
+  if (!model) return "";
+  return `<span class="chip line model-chip" title="${escAttr("The model this worker was started on")}">${esc(model.length > 24 ? model.slice(0, 23) + "…" : model)}</span>`;
+}
+
 // standingChipHtml: the "standing" chip (#154) on a worker with a standing role: one it declared (`comebye standing set`,
 // `handoff --standing`) or a hub loop, which implies one. A standing worker is held: the hub never marks, parks, archives
 // or removes it by itself. role is the role's text (the ledger entry's standing, else its loop).
@@ -1157,7 +1163,7 @@ function boardItemHtml(it, laneKey, showLane) {
   // The worker's latest progress note (comebye report --progress), as in the Agents list: running and landing work only.
   const ag = it.agent && it.type !== "todo" ? state.agents.find((a) => agentId(a) === it.agent) : null;
   const note = ag ? noteHtml(ag).replace("pnote", "pnote st-note") : "";
-  return `<li><div class="bd-line"><b class="bd-n">${esc(it.title)}</b>${mark}${lane}${standingChipHtml(it.standing)}${paused}${usage}${when}${open}</div>${it.detail ? `<div class="bd-d">${esc(it.detail)}</div>` : ""}${note}${sumCardHtml(it)}${rep}</li>`;
+  return `<li><div class="bd-line"><b class="bd-n">${esc(it.title)}</b>${mark}${lane}${standingChipHtml(it.standing)}${modelChipHtml(it.model)}${paused}${usage}${when}${open}</div>${it.detail ? `<div class="bd-d">${esc(it.detail)}</div>` : ""}${note}${sumCardHtml(it)}${rep}</li>`;
 }
 
 // boardLaneHtml is one lane, or one project card when inner (its items under their lane headings) is given.

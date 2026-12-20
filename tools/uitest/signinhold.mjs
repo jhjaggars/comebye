@@ -59,7 +59,7 @@ const before = (await peerAgents()).length;
 // ---- 1. held ----
 const branches = ["si-a", "si-b", "si-c", "si-d"];
 for (const b of branches) {
-  const r = await api("POST", "/api/handoffs", { host: "peerbox", repo, branch: b, kind: "claude", brief: brief(b) });
+  const r = await api("POST", "/api/handoffs", { host: "peerbox", repo, branch: b, kind: "claude", model: "sonnet", brief: brief(b) });
   const e = r.body && r.body.entry;
   check(r.status === 200 && r.body.queued && r.body.held === "not_ready" && e && e.status === "waiting" && e.wait_kind === "not_ready",
     `handoff ${b} is held: ${r.status} ${e ? e.status + "/" + e.wait_kind + ": " + e.wait_note : r.text}`);

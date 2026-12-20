@@ -5,7 +5,10 @@
 // missing from a copy.
 package vocab
 
-import "regexp"
+import (
+	"regexp"
+	"slices"
+)
 
 // Event kinds: what the hub's log (GET /api/log, `comebye log --kind`)
 // records. Every one is in EventKinds (vocab_test.go holds it).
@@ -60,6 +63,27 @@ var ThinkingLevels = []string{"off", "minimal", "low", "medium", "high", "xhigh"
 // ModelKinds are the agent kinds that take a model at launch, in the order
 // they are shown (`comebye models --kind`).
 var ModelKinds = []string{"pi", "claude", "codex", "gemini", "opencode", "goose"}
+
+// ModelRequiredKinds are the kinds a handoff must name a model for (the
+// empty kind, the host's default, is one: it is claude unless the host says
+// otherwise). Every other kind starts on its own default.
+var ModelRequiredKinds = []string{"claude", "pi"}
+
+// ModelRequired says whether a handoff of this kind must name its model.
+func ModelRequired(kind string) bool {
+	return kind == "" || slices.Contains(ModelRequiredKinds, kind)
+}
+
+// ModelRequiredMessage is what a handoff without a model is told: how to
+// pick one. The hub and the CLI both say it.
+func ModelRequiredMessage(kind string) string {
+	const pick = "pass --model sonnet for ordinary fixes, landers, docs, tests and research; " +
+		"--model opus for hard design, a cross-cutting refactor, or debugging a Sonnet worker has already failed at"
+	if kind == "pi" {
+		return "a handoff to pi must choose a model: pass --model with the cheapest one in `comebye models --host H --kind pi` that can do the task (a stronger one for hard design or debugging)"
+	}
+	return "a handoff must choose a model: " + pick + " (the names `comebye models` lists; pi takes one from its own list)"
+}
 
 // Handoff statuses. The ledger (internal/ledger) owns the statuses
 // themselves; these are the two groups of them that the hub, the CLI, the

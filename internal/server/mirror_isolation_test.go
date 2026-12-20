@@ -23,6 +23,7 @@ func TestMain(m *testing.M) {
 	os.Setenv("COMEBYE_OPENCODE_MIRROR_DIR", dir)
 	os.Setenv("COMEBYE_GOOSE_MIRROR_DIR", dir) // goose's mirror too (files are <slug>/<id>.jsonl in both; ids never collide)
 	noExternalTools()
+	handoffModelRequired = false // most tests hand off without a model; modelrequired_test.go turns the rule on
 	illegal := strictRolloutTables()
 	code := m.Run()
 	if n := illegal(); n > 0 && code == 0 {

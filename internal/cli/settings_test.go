@@ -150,7 +150,7 @@ func TestPeerListShowsDefaultsAndPeerShow(t *testing.T) {
 func TestHandoffPrintsHostSettingsWarningToStderr(t *testing.T) {
 	e, out, errb, _ := peerEnv(t, nil, map[string]answer{"POST /api/handoffs": {200, `{"entry":{"id":"h1","host":"wk1","branch":"b","kind":"claude","kind_source":"request","agent_name":"b","agent_id":"wk1/w1:p1"},"worker":{"warnings":["claude was requested; this host's default is pi"]}}`}})
 	e.Stdin = strings.NewReader("brief")
-	if code := run(e, "handoff", "--host", "wk1", "--repo", "/r", "--branch", "b", "--kind", "claude", "--brief", "-"); code != 0 {
+	if code := run(e, "handoff", "--host", "wk1", "--repo", "/r", "--branch", "b", "--kind", "claude", "--model", "sonnet", "--brief", "-"); code != 0 {
 		t.Fatalf("exit %d %s", code, errb)
 	}
 	if !strings.Contains(errb.String(), "warning: claude was requested; this host's default is pi") || strings.Contains(out.String(), "was requested") {

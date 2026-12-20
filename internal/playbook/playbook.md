@@ -41,7 +41,7 @@ with the matches listed.
 | `comebye read AGENT [--lines N]` | an agent's recent messages |
 | `comebye read AGENT --report` | a worker's final report (any other agent: its last reply); add `--summary` for just its Summary and Decisions for the user, and read the rest only when you need it |
 | `comebye inspect AGENT [--diff]` | its git state on its own host: uncommitted files, unmerged and unpushed commits, an unfinished rebase, the diff |
-| `comebye handoff --host H --repo PATH --branch B [--base X] [--kind K] [--model M] [--thinking T] [--purpose P] [--loop TEXT] [--standing TEXT] --brief FILE` | start a worker (`--brief -` reads stdin); `--purpose` (or `--workflow`) research, plan, review, spike, poc, eval or test says its report is the deliverable, not a branch to merge: left out, the hub infers it from the branch prefix and says so; `--loop` is for a worker meant to keep a loop going: the hub nudges it when its turn ends and the loop dies, and tells whoever asked if it stays dead; `--standing` declares a standing role (below) |
+| `comebye handoff --host H --repo PATH --branch B [--base X] [--kind K] --model M [--thinking T] [--purpose P] [--loop TEXT] [--standing TEXT] --brief FILE` | start a worker (`--brief -` reads stdin); `--purpose` (or `--workflow`) research, plan, review, spike, poc, eval or test says its report is the deliverable, not a branch to merge: left out, the hub infers it from the branch prefix and says so; `--loop` is for a worker meant to keep a loop going: the hub nudges it when its turn ends and the loop dies, and tells whoever asked if it stays dead; `--standing` declares a standing role (below) |
 | `comebye loop set NAME --every 1h` / `loop clear NAME` | register a running worker that runs a pass on a schedule (an hourly steward) as a standing loop: the hub sends it the loop text as a prompt each time a pass is due (never stacked), so the worker schedules no wakeup of its own (pi works too); its pass ends read as "between passes", not finished (no finished notice, the sweep skips it). `loop clear` stops the passes and clears standing |
 | `comebye standing set NAME TEXT` / `standing clear NAME` | declare what a worker stands by to do (a PR shepherd, a planner waiting on decisions): it is held, so the hub never marks, parks, archives or removes it by itself, even after it reports. A loop is standing too. Clear it when the job ends |
 | `comebye model AGENT [MODEL] [--thinking T]` | switch a running claude or pi agent's model (it must be idle) |
@@ -86,16 +86,35 @@ user's.
    branch that is still running or finished returns the existing worker.
 3. Pick a short branch name that says what the work is (`fix/login-timeout`,
    `feat/export-csv`). One branch per task.
-4. Leave the agent kind, model and thinking level to the host: a handoff
-   with no `--kind`, `--model` or `--thinking` follows the host's settings
-   (`comebye settings --host H`; models from `comebye models --host H
-   --kind K`). Name one only when the user did. A kind outside the host's
-   allowed list is refused (`kind_not_allowed`): ask the user. pi also
-   takes `--thinking off|minimal|low|medium|high|xhigh|max`. The host
-   may map a purpose to a model (a `research/` branch or `--purpose
-   research` to a stronger one, ordinary work to another) or pin one
-   until a date; the ledger's model note says which applied. A mapped
-   model on the wrong side is refused like a named one: ask the user.
+4. **Choose the model, and say so: `--model` is required** for a claude
+   or pi worker (a handoff without it is refused, `model_required`; kinds
+   that take no model by default, such as codex, need none). Leaving it to
+   the host's default starts every worker on the most expensive model, so
+   judge how hard the task is and take the cheapest model that can do it.
+   For claude (names as `comebye models --host H --kind claude` lists
+   them):
+   - `--model sonnet`: the usual choice. A bug fix with a clear cause or
+     reproduction; a lander (rebase, test, push, watch CI); docs, comments
+     and renames; adding tests; a change that follows a pattern already in
+     the code (a new flag, endpoint or column like its neighbours);
+     research or an audit that reads and reports; a PR watcher or shepherd
+     pass.
+   - `--model opus`: hard design with no pattern to copy; a refactor across
+     many packages; a concurrency, protocol or migration change where a
+     slip loses data; a security-sensitive change; or debugging that has
+     already defeated a Sonnet worker (hand it to a fresh Opus worker with
+     what the first one learned, not the same brief).
+   - When unsure, start on `sonnet`: a stuck Sonnet worker costs less than
+     an Opus one that was never needed, and `comebye model AGENT opus`
+     switches an idle one up.
+   For pi, pick from `comebye models --host H --kind pi` (`--thinking
+   off|minimal|low|medium|high|xhigh|max` is pi's own): the smaller model
+   for the same kinds of task as above. Leave `--kind` to the host unless
+   the user named one; a kind outside the host's allowed list is refused
+   (`kind_not_allowed`): ask the user. The ledger entry and the board card
+   show the model a worker runs. A host's settings can still map a purpose
+   to a model, but a handoff that names no model never reaches them: it is
+   refused first.
 5. Write a **strong brief** to a file and pass it with `--brief`. A worker
    starts with nothing but the brief. Head it with:
    - `## Intent`: the user's own ask, in their words: the acceptance

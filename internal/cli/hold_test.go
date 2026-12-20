@@ -62,7 +62,7 @@ func TestHoldCommand(t *testing.T) {
 	// A hub from before holds ignores the field and queues (or starts) the handoff: said on stderr.
 	errb.Reset()
 	e.Stdin = strings.NewReader("brief")
-	if code := run(e, "handoff", "--host", "lab", "--repo", "/r", "--branch", "feat/c", "--brief", "-", "--hold", "the review"); code != 0 || !strings.Contains(errb.String(), "did not record the hold") {
+	if code := run(e, "handoff", "--host", "lab", "--repo", "/r", "--branch", "feat/c", "--model", "sonnet", "--brief", "-", "--hold", "the review"); code != 0 || !strings.Contains(errb.String(), "did not record the hold") {
 		t.Fatalf("old hub: %d %s %s", code, out, errb)
 	}
 	if b := (*reqs)[len(*reqs)-1].body; !strings.Contains(b, `"hold":"the review"`) {

@@ -357,7 +357,7 @@ func TestHandoffCommand(t *testing.T) {
 	f.answers["POST /api/handoffs"] = answer{body: `{"entry":{"id":"h9","host":"kube","repo_name":"other","branch":"feat/x","base":"main","agent_id":"kube/w7:p1","agent_name":"feat-x","worktree":"/home/k/.worktrees/other/feat-x","status":"running"}}`}
 	brief := filepath.Join(t.TempDir(), "brief.md")
 	os.WriteFile(brief, []byte("## Goal\nDo X."), 0o600)
-	code := run(e, "handoff", "--host", "kube", "--repo", "/home/k/code/other", "--branch", "feat/x", "--kind", "claude", "--loop", "watch PR 118 until merged", "--standing", "watches PR 118", "--brief", brief)
+	code := run(e, "handoff", "--host", "kube", "--repo", "/home/k/code/other", "--branch", "feat/x", "--kind", "claude", "--model", "sonnet", "--loop", "watch PR 118 until merged", "--standing", "watches PR 118", "--brief", brief)
 	if code != 0 || !strings.Contains(out.String(), "Handed off feat/x on kube to feat-x (kube/w7:p1)") {
 		t.Fatalf("handoff: %d %s %s", code, out, errb)
 	}
@@ -371,7 +371,7 @@ func TestHandoffCommand(t *testing.T) {
 	f.answers["POST /api/handoffs"] = answer{body: `{"entry":{"id":"h9","host":"kube","branch":"feat/x","agent_id":"kube/w7:p1","agent_name":"feat-x","status":"finished"},"existing":true}`}
 	e.Stdin = strings.NewReader("brief from stdin")
 	out.Reset()
-	if code := run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "feat/x", "--brief", "-"); code != 0 || !strings.Contains(out.String(), "Already handed off") {
+	if code := run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "feat/x", "--model", "sonnet", "--brief", "-"); code != 0 || !strings.Contains(out.String(), "Already handed off") {
 		t.Fatalf("existing: %d %s", code, out)
 	}
 	if strings.Contains(errb.String(), "not applied") {
@@ -384,19 +384,19 @@ func TestHandoffCommand(t *testing.T) {
 	// A running worker does not take new options: the command says which.
 	f.answers["POST /api/handoffs"] = answer{body: `{"entry":{"id":"h9","host":"kube","branch":"feat/x","status":"running"},"existing":true,"ignored":["--standing"]}`}
 	errb.Reset()
-	if code := run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "feat/x", "--standing", "watches PR 7", "--brief", brief); code != 0 ||
+	if code := run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "feat/x", "--model", "sonnet", "--standing", "watches PR 7", "--brief", brief); code != 0 ||
 		!strings.Contains(errb.String(), "comebye handoff: warning: the worker is already running: --standing was not applied") {
 		t.Fatalf("ignored: %d %s", code, errb)
 	}
 	f.answers["POST /api/handoffs"] = answer{body: `{"entry":{"id":"h9","host":"kube","branch":"feat/x","status":"running"},"existing":true,"ignored":["--standing","--loop","--purpose"]}`}
 	errb.Reset()
-	if run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "feat/x", "--brief", brief); !strings.Contains(errb.String(), "--standing, --loop and --purpose were not applied") {
+	if run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "feat/x", "--model", "sonnet", "--brief", brief); !strings.Contains(errb.String(), "--standing, --loop and --purpose were not applied") {
 		t.Fatalf("ignored, three: %s", errb)
 	}
 	// A refused handoff: exit 1 with the server's message.
 	f.answers["POST /api/handoffs"] = answer{code: 400, body: `{"code":"bad_base","message":"no such base branch: nope","entry":{}}`}
 	errb.Reset()
-	if code := run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "b", "--brief", brief); code != 1 || !strings.Contains(errb.String(), "no such base branch: nope") {
+	if code := run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "b", "--model", "sonnet", "--brief", brief); code != 1 || !strings.Contains(errb.String(), "no such base branch: nope") {
 		t.Fatalf("refused: %d %s", code, errb)
 	}
 }
@@ -887,7 +887,7 @@ func TestPlan(t *testing.T) {
 	}
 	f.answers["POST /api/handoffs"] = answer{body: `{"entry":{"id":"h1","branch":"feat/foo","host":"lab","status":"running"}}`}
 	e.Stdin = strings.NewReader("brief")
-	if code := run(e, "handoff", "--host", "lab", "--repo", "/r", "--branch", "feat/foo", "--brief", "-", "--plan", "hab"); code != 0 {
+	if code := run(e, "handoff", "--host", "lab", "--repo", "/r", "--branch", "feat/foo", "--model", "sonnet", "--brief", "-", "--plan", "hab"); code != 0 {
 		t.Fatalf("handoff: %d %s", code, errb)
 	}
 	if b := f.find("POST", "/api/handoffs").body; !strings.Contains(b, `"plan":"hab"`) {
@@ -903,7 +903,7 @@ func TestHandoffAfterReleaseCancel(t *testing.T) {
 	}
 	f.answers["POST /api/handoffs"] = answer{body: `{"queued":true,"entry":{"id":"h3","branch":"feat/b","host":"lab","status":"waiting","after":["h1","h2"]}}`}
 	e.Stdin = strings.NewReader("brief")
-	if code := run(e, "handoff", "--host", "lab", "--repo", "/r", "--branch", "feat/b", "--brief", "-", "--plan", "hab", "--after", "h1,research/x", "--after", "h2"); code != 0 ||
+	if code := run(e, "handoff", "--host", "lab", "--repo", "/r", "--branch", "feat/b", "--model", "sonnet", "--brief", "-", "--plan", "hab", "--after", "h1,research/x", "--after", "h2"); code != 0 ||
 		!strings.Contains(out.String(), "Queued feat/b on lab (h3): it starts when h1, h2 has reported") {
 		t.Fatalf("queue: %d %s %s", code, out, errb)
 	}
@@ -1009,12 +1009,31 @@ func TestHandoffModelFlags(t *testing.T) {
 	if body["model"] != "homelab/fast" || body["thinking"] != "low" || body["kind"] != "pi" {
 		t.Fatalf("body = %v", body)
 	}
-	// Without the flags, nothing is sent: the agent's default.
-	run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "feat/y", "--brief", brief)
+	// A claude or pi (or default-kind) handoff without --model is refused
+	// before anything is sent, and the message says how to pick.
+	f.mu.Lock()
+	f.reqs = nil
+	f.mu.Unlock()
+	for _, kind := range [][]string{nil, {"--kind", "claude"}, {"--kind", "pi"}} {
+		var errb2 bytes.Buffer
+		e2 := *e
+		e2.Stderr = &errb2
+		args := append([]string{"handoff", "--host", "kube", "--repo", "/r", "--branch", "feat/y", "--brief", brief}, kind...)
+		if code := run(&e2, args...); code != 2 || !strings.Contains(errb2.String(), "must choose a model") || !strings.Contains(errb2.String(), "--model") {
+			t.Fatalf("%v: code %d, stderr %q", kind, code, errb2.String())
+		}
+	}
+	if f.find("POST", "/api/handoffs") != nil {
+		t.Fatal("a handoff without a model reached the hub")
+	}
+	// A kind that takes no model by default (codex...) needs none, and none is sent.
+	if code := run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "feat/z", "--kind", "codex", "--brief", brief); code != 0 {
+		t.Fatalf("codex handoff: %d", code)
+	}
 	body = nil
 	json.Unmarshal([]byte(f.find("POST", "/api/handoffs").body), &body)
 	if _, ok := body["model"]; ok {
-		t.Fatalf("model sent by default: %v", body)
+		t.Fatalf("model sent for codex: %v", body)
 	}
 }
 
@@ -1176,7 +1195,7 @@ func TestHandoffPurpose(t *testing.T) {
 	brief := filepath.Join(t.TempDir(), "brief.md")
 	os.WriteFile(brief, []byte("Do X."), 0o600)
 	f.answers["POST /api/handoffs"] = answer{body: `{"entry":{"id":"h9","host":"kube","branch":"plan/x","agent_id":"kube/w7:p1","agent_name":"plan-x","status":"running","purpose":"plan","purpose_source":"branch"}}`}
-	if code := run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "plan/x", "--brief", brief); code != 0 ||
+	if code := run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "plan/x", "--model", "sonnet", "--brief", brief); code != 0 ||
 		!strings.Contains(out.String(), "purpose:  plan (from the branch name; pass --purpose to set it)") {
 		t.Fatalf("inferred: %d %s %s", code, out, errb)
 	}
@@ -1185,18 +1204,18 @@ func TestHandoffPurpose(t *testing.T) {
 	}
 	f.answers["POST /api/handoffs"] = answer{body: `{"entry":{"id":"h9","host":"kube","branch":"feat/x","agent_id":"kube/w7:p1","agent_name":"x","status":"running","purpose":"eval","purpose_source":"flag"}}`}
 	out.Reset()
-	if code := run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "feat/x", "--workflow", "eval", "--brief", brief); code != 0 || !strings.Contains(out.String(), "purpose:  eval\n") {
+	if code := run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "feat/x", "--model", "sonnet", "--workflow", "eval", "--brief", brief); code != 0 || !strings.Contains(out.String(), "purpose:  eval\n") {
 		t.Fatalf("--workflow: %d %s %s", code, out, errb)
 	}
 	if b := f.find("POST", "/api/handoffs").body; !strings.Contains(b, `"purpose":"eval"`) {
 		t.Errorf("--workflow body %s", b)
 	}
 	out.Reset()
-	if code := run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "feat/x", "--purpose", "smoke", "--brief", brief); code != 0 {
+	if code := run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "feat/x", "--model", "sonnet", "--purpose", "smoke", "--brief", brief); code != 0 {
 		t.Fatalf("smoke: %d %s", code, errb)
 	}
 	errb.Reset()
-	if code := run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "feat/x", "--purpose", "docs", "--brief", brief); code != 2 || !strings.Contains(errb.String(), "poc, eval, test") {
+	if code := run(e, "handoff", "--host", "kube", "--repo", "/r", "--branch", "feat/x", "--model", "sonnet", "--purpose", "docs", "--brief", brief); code != 2 || !strings.Contains(errb.String(), "poc, eval, test") {
 		t.Fatalf("docs refused: %d %s", code, errb)
 	}
 }

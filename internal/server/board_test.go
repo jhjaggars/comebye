@@ -60,7 +60,7 @@ func TestBoardLanesFromRecords(t *testing.T) {
 		return got.ID
 	}
 	fin := now.Add(-time.Hour)
-	run := add(ledger.Entry{AgentName: "w-run", Status: ledger.Running, Brief: "build the thing"})
+	run := add(ledger.Entry{AgentName: "w-run", Status: ledger.Running, Brief: "build the thing", Model: "sonnet"})
 	wait := add(ledger.Entry{AgentName: "w-wait", Status: ledger.Waiting, After: []string{run}, Brief: "later"})
 	rtl := add(ledger.Entry{AgentName: "w-ready", Status: ledger.Finished, FinishedAt: &fin, Brief: "done, not landed"})
 	research := add(ledger.Entry{AgentName: "w-res", Status: ledger.Finished, Purpose: "research", FinishedAt: &fin})
@@ -89,6 +89,11 @@ func TestBoardLanesFromRecords(t *testing.T) {
 	v := getBoard(t, s, userHdr)
 	if len(v.Lanes) != 7 {
 		t.Fatalf("lanes = %d", len(v.Lanes))
+	}
+	for _, it := range laneOf(t, v, "running").Items {
+		if it.ID == run && it.Model != "sonnet" {
+			t.Errorf("the running card's model = %q, want sonnet", it.Model)
+		}
 	}
 	check := func(key string, count int, ids ...string) {
 		t.Helper()

@@ -53,6 +53,9 @@ type BoardItem struct {
 	// Standing is a handoff's standing role (ledger.Entry.StandingRole: its
 	// declared role, else its loop): the board shows a "standing" chip.
 	Standing string `json:"standing,omitempty"`
+	// Model is the model a handoff's worker was started on (a short name
+	// such as sonnet or opus), shown as a chip on its card.
+	Model string `json:"model,omitempty"`
 	// Report is true when the handoff has a final report to read (set in the
 	// Reports, Failed and Landed lanes, and on finished work under Ready to
 	// land); Pages are the Pages published for it
@@ -200,7 +203,7 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 	var view BoardView
 	for _, e := range entries {
 		a, isLive := live[e.AgentID]
-		it := BoardItem{ID: e.ID, Type: "handoff", Title: title(e), Detail: detail(e), Project: project(e), State: string(e.Status), Since: since(e.CreatedAt), Agent: e.AgentID, Standing: e.StandingRole()}
+		it := BoardItem{ID: e.ID, Type: "handoff", Title: title(e), Detail: detail(e), Project: project(e), State: string(e.Status), Since: since(e.CreatedAt), Agent: e.AgentID, Standing: e.StandingRole(), Model: e.Model}
 		switch e.Status {
 		case ledger.Waiting:
 			if len(e.After) > 0 {

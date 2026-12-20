@@ -23,6 +23,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/state"
 	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/transcript"
+	"github.com/jhjaggars/comebye/internal/vocab"
 )
 
 // Handoffs and pruning, on the hub (or a single instance): the ledger
@@ -514,6 +515,12 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 	case b.Purpose != "" && !ledger.DisposablePurpose(b.Purpose):
 		writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_purpose", "message": "purpose must be one of " + strings.Join(ledger.DisposablePurposes, ", ")})
 		return
+	case handoffModelRequired && strings.TrimSpace(b.Model) == "" && vocab.ModelRequired(strings.TrimSpace(b.Kind)):
+		// Every worker on a default model is a cost nobody chose: the
+		// handoff says which one (hub-started handoffs, a shepherd or a
+		// queued step, carry the model they were given, and are not asked).
+		writeJSONStatus(w, http.StatusBadRequest, apiErr("model_required", vocab.ModelRequiredMessage(strings.TrimSpace(b.Kind))))
+		return
 	}
 	from := s.by(r, b.From)
 	var hold *ledger.Hold
@@ -625,6 +632,11 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 	plannerPayload = payload
 	writeJSONStatus(w, status, payload)
 }
+
+// handoffModelRequired is the rule that a handoff names its model. Only
+// the server tests turn it off (TestMain), for the many that hand off
+// without caring which model starts; the ones about the rule turn it on.
+var handoffModelRequired = true
 
 // doHandoff starts (or finds) the worker for a validated handoff and
 // records it, answering with the status and body to send. queued is the

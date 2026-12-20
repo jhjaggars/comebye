@@ -1735,7 +1735,7 @@ func (o *handoffOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.loop, "loop", "", "what this worker keeps doing, e.g. \"watch PR 118 until merged or CI red\": it is meant to keep looping, so the hub nudges it if it goes idle with nothing running (10 minutes idle, again 20 minutes later, then tells you)")
 	fs.StringVar(&o.standing, "standing", "", "a standing role: what this worker stands by to do, e.g. \"drives the open PRs; daily check\". A standing worker is held: the hub never marks, parks, archives or removes it by itself, even after it reports, until `comebye standing clear` (a --loop is standing too)")
 	fs.StringVar(&o.name, "name", "", "the worker's name (default: from the branch)")
-	fs.StringVar(&o.model, "model", "", "the worker's model (see `comebye models`; default: the agent's own)")
+	fs.StringVar(&o.model, "model", "", "the worker's model, required for claude and pi (see `comebye models`): sonnet for ordinary fixes, landers, docs, tests, research; opus for hard design, cross-cutting refactors, debugging that already defeated a Sonnet worker")
 	fs.StringVar(&o.thinking, "thinking", "", "pi's thinking level (default: pi's own)")
 	fs.StringVar(&o.brief, "brief", "", "the brief: a markdown file, or - for stdin")
 	fs.StringVar(&o.plan, "plan", "", "join this plan (from `comebye plan create`)")
@@ -1800,6 +1800,8 @@ func cmdHandoff(e *Env, args []string) error {
 		return usageErr("--hold-until needs --hold: what the handoff waits for")
 	case *purpose != "" && !ledger.DisposablePurpose(*purpose):
 		return usageErr("--purpose must be one of %s (or smoke, the same as test)", strings.Join(ledger.DisposablePurposes, ", "))
+	case strings.TrimSpace(*model) == "" && vocab.ModelRequired(strings.TrimSpace(*kind)):
+		return usageErr("%s", vocab.ModelRequiredMessage(strings.TrimSpace(*kind)))
 	}
 	until, err := parseHoldUntil(e.Now(), o.holdTill)
 	if err != nil {

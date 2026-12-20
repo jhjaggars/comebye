@@ -656,7 +656,15 @@ Sections 1 to 6 describe work meant to land. Report-only work (a
 The coordinator writes a brief with two headed fields, Intent (the user's
 own ask, the acceptance criteria) and Spec (goal, context, constraints, what
 is out of scope, definition of done); the worker's report says in its Summary
-which intent it met. The coordinator runs `comebye handoff`. The hub creates the worktree
+which intent it met. The coordinator runs `comebye handoff`, which **must choose
+a model** for a claude or pi worker (`--model`; the hub refuses a handoff without one,
+400 `model_required`), judged by how hard the task is: `sonnet` for ordinary
+fixes, landers, docs, tests, pattern-following changes and research (the usual
+choice); `opus` for hard design, a refactor across many packages, a change
+where a slip loses data, or debugging that already defeated a Sonnet worker.
+When unsure, start on `sonnet` (`comebye model AGENT opus` switches an idle
+worker up). A plan's shepherd starts on its planner's model. The entry and
+the board card show the model. The hub creates the worktree
 `~/.worktrees/<repo>/<branch>` (`<root>/<host>/<owner>/<repo>/<branch>` with
 `-worktree-layout=origin`), starts the agent and sends the brief
 wrapped in the handoff template. A handoff for a branch that already has an

@@ -112,7 +112,7 @@ func TestShepherdStartsOnSubmit(t *testing.T) {
 		json.Unmarshal(w.Body.Bytes(), &r)
 		return w.Code, w.Body.String(), r.Entry
 	}
-	code, body, planner := hand(coord, "plan/focus", `,"role":"planner"`)
+	code, body, planner := hand(coord, "plan/focus", `,"role":"planner","model":"sonnet"`)
 	if code != 200 || planner.AgentID == "" {
 		t.Fatalf("planner = %d %s", code, body)
 	}
@@ -143,6 +143,9 @@ func TestShepherdStartsOnSubmit(t *testing.T) {
 	if shep.Host != "kube" || shep.Repo != "/home/k/code/proj" || shep.Branch != "shepherd/"+p.ID || shep.PlanID != "" ||
 		shep.LoopEveryMinutes != 120 || !strings.Contains(shep.Loop, p.ID) || shep.ReplyTo == nil || shep.ReplyTo.AgentID != "desk/w1:p1" {
 		t.Fatalf("shepherd = %+v", shep)
+	}
+	if shep.Model != "sonnet" {
+		t.Fatalf("the shepherd runs on %q, not on its planner's model", shep.Model)
 	}
 	if !strings.Contains(shep.Brief, "# Shepherd for plan "+p.ID) || !strings.Contains(shep.Brief, "--- BEGIN set ") {
 		t.Fatalf("shepherd brief:\n%s", shep.Brief)
