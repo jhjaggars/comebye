@@ -80,6 +80,8 @@ type fake struct {
 	// true once taken.
 	echo bool
 	ids  map[string]bool
+	// asked is how often get_settings was asked.
+	asked int
 }
 
 // RunFake runs a fake claude; it answers the exit status.
@@ -420,6 +422,10 @@ func (f *fake) handle(line string) {
 			Subtype string `json:"subtype"`
 		}
 		_ = json.Unmarshal(m.Request, &r)
+		if r.Subtype == "get_settings" {
+			f.controlOK(m.RequestID, f.settings())
+			return
+		}
 		f.controlOK(m.RequestID, nil) // an interrupt with no turn running: nothing to stop
 	case "user":
 		var text string
@@ -436,6 +442,36 @@ func (f *fake) handle(line string) {
 		f.turn(text)
 		f.lifecycle(m.UUID, "completed")
 	}
+}
+
+// settings answers get_settings in the pinned version's shape: the user's
+// settings file and the project's, and FAKE_CLAUDE_SERVED, where the
+// organization's stand (default ineligible; "pending ok": pending at first).
+func (f *fake) settings() map[string]any {
+	sources, bad := []any{}, []any{}
+	for _, s := range []struct{ name, dir string }{{"userSettings", f.configDir()}, {"projectSettings", filepath.Join(f.cwd, ".claude")}} {
+		p := filepath.Join(s.dir, "settings.json")
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		var v map[string]any
+		if json.Unmarshal(b, &v) != nil {
+			bad = append(bad, map[string]any{"file": p, "path": "", "message": "Invalid or malformed JSON"})
+			continue
+		}
+		sources = append(sources, map[string]any{"source": s.name, "settings": v})
+	}
+	served := strings.Fields(f.o.Getenv("FAKE_CLAUDE_SERVED"))
+	if len(served) == 0 {
+		served = []string{"ineligible"}
+	}
+	out := map[string]any{"sources": sources, "served_settings_state": served[min(f.asked, len(served)-1)]}
+	f.asked++
+	if len(bad) > 0 {
+		out["errors"] = bad
+	}
+	return out
 }
 
 func (f *fake) controlOK(id string, resp map[string]any) {
@@ -580,11 +616,14 @@ func (f *fake) turn(text string) {
 
 // sessionFile is Claude Code's session file for the session.
 func (f *fake) sessionFile() string {
-	dir := f.o.Getenv("CLAUDE_CONFIG_DIR")
-	if dir == "" {
-		dir = filepath.Join(f.o.Getenv("HOME"), ".claude")
+	return filepath.Join(f.configDir(), "projects", transcript.ClaudeProjectSlug(f.cwd), f.sid+".jsonl")
+}
+
+func (f *fake) configDir() string {
+	if dir := f.o.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+		return dir
 	}
-	return filepath.Join(dir, "projects", transcript.ClaudeProjectSlug(f.cwd), f.sid+".jsonl")
+	return filepath.Join(f.o.Getenv("HOME"), ".claude")
 }
 
 // record appends a message to the session file, as Claude Code writes it.

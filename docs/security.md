@@ -1220,6 +1220,14 @@ they change:
   a process of the same user that sets out to get past this can. The terminal's
   claude runs with the holder's environment, not the shell's, and is still the
   agent to comebye (`COMEBYE_AGENT_ID`).
+- **The permission mode** of a streamed claude is the one an interactive
+  claude of the same user starts in there. comebye passes a mode in one case:
+  `--permission-mode auto`, when claude itself says that no settings name one
+  (its built-in mode on a terminal). A mode you or your organization set wins,
+  `disableAutoMode` holds, a project cannot turn auto on, and when claude
+  cannot say what the settings are comebye passes nothing. It never passes
+  `bypassPermissions`, nor `dontAsk` but to a page's chat helper (above).
+  See [agents.md](agents.md#the-permission-mode-it-starts-in).
 - **The journal** keeps everything the agent printed and was sent, in plain
   text on disk, like a session transcript. It is bounded: a file rolls over
   at 8 MiB and two are kept (`--journal-limit`); what rolls out is gone.

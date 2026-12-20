@@ -1318,7 +1318,7 @@ answer is kept for a minute and dropped when you sign in from the app.
   style, API key found, security notes), the trust prompt and the question a
   fresh Claude opens its first session with, "Make auto mode your default
   permission mode?". The last two are answered from the app like any dialog;
-  comebye never turns auto mode on by itself. The agent is
+  comebye never answers the auto-mode one itself. The agent is
   reported `blocked`, with `setup` (`sign_in`, `first_run`, `trust`,
   `auto_mode`) and a note the card shows ("blocked: not signed in: Claude shows its login method
   screen"). A blocked agent's turn never ends, so the ledger sends no
@@ -1477,6 +1477,34 @@ permission or question answered in the app, and be removed (its holder
 stops; its worktree is handled as a worker's). A background task it
 started keeps it in the list's *background* until it ends and wakes it.
 
+#### The permission mode it starts in
+
+The one an interactive claude of the same user would start in, in the same
+directory. On its own `claude -p`, which a streamed agent is, would start in
+manual mode and ask about nearly every command where claude on a terminal
+starts in auto.
+
+| What the host's claude settings say | An interactive claude | A streamed agent |
+|---|---|---|
+| no `permissions.defaultMode` anywhere | auto (claude's built-in mode) | auto: comebye passes `--permission-mode auto` |
+| a `defaultMode` (yours, the project's, the main checkout's `settings.local.json`, managed) | that mode | that mode: comebye passes nothing |
+| `auto` in a project's own settings | not taken from there: as if it were not set | the same |
+| `disableAutoMode`, or the organization or the model has no auto mode | manual | manual (claude refuses auto itself) |
+| a settings file claude cannot read, or the organization's settings did not come | asks about it, or goes on without | manual or what the rest says: comebye passes nothing, and the log says why |
+
+So comebye never turns on a mode you did not have: it passes auto only where
+claude says that nothing sets a mode, and no other mode ever. It reads no
+settings file itself; it asks the pinned claude for its settings in the
+agent's directory (`get_settings` on the stream: no turn, hooks or MCP
+servers) at each start. To have streamed agents ask, set
+`"permissions": {"defaultMode": "default"}` in `~/.claude/settings.json`,
+which holds for your own sessions too. An agent keeps the mode it was started
+with when its holder comes back, and in a terminal (`comebye attach`).
+
+The built-in mode is the pinned version's: check the table again when the pin
+changes (`tools/livecheck/realherdr.sh check --start`). A claude older than
+2.1.283 on the host may still start its own sessions in manual.
+
 #### What a streamed claude asks
 
 A permission, a question (`AskUserQuestion`, one or several at once) and a
@@ -1627,7 +1655,9 @@ one agent 50 numbered messages while the throwaway hub is killed and
 started again at random, ends claude with a message in its queue, and
 counts each number in claude's own transcript. `check --takeover` takes an
 agent over on a pty: it attaches, types, hands back, drops and kills the
-terminal, and counts the messages sent meanwhile.
+terminal, and counts the messages sent meanwhile. `check --start` compares
+the mode the pinned claude starts in on a pty with the streamed agent's, with
+no mode set and with manual set, and has the agent run `comebye` by its name.
 
 ## Do not use tmux
 

@@ -55,6 +55,8 @@ type Driver struct {
 	ExpectSubscription func(ctx context.Context) bool
 	// AuthStatus runs `claude auth status` with env (tests replace it).
 	AuthStatus func(ctx context.Context, bin string, env []string) ([]byte, error)
+	// Settings asks claude for its settings in dir (mode.go; tests replace it).
+	Settings func(ctx context.Context, bin string, env []string, dir string) (settingsAnswer, error)
 	// OnChange is told when an agent's status, dialog or list changes
 	// (the state manager's Refresh). Nil: nothing.
 	OnChange func()
@@ -490,7 +492,8 @@ func (d *Driver) Start(ctx context.Context, req driver.StartRequest) (agent.Agen
 	} else if !holder.ValidID(id) {
 		return agent.AgentInfo{}, driver.Errorf(http.StatusBadRequest, "bad_agent_id", "%q is not a held agent's id", id)
 	}
-	argv := append(append(append([]string{bin}, StartArgs()...), "--session-id", sid), req.Args...)
+	argv := append(append([]string{bin}, StartArgs()...), "--session-id", sid)
+	argv = append(append(argv, d.modeArgs(ctx, bin, env, req.Dir, req.Args)...), req.Args...)
 	s := holder.Spec{ID: id, Argv: argv, Dir: req.Dir, State: holder.StateRun, Created: time.Now().UTC(), Env: env,
 		Labels: map[string]string{LabelDriver: DriverLabel, LabelName: req.Name, LabelSession: sid}}
 	if err := holder.WriteSpec(d.Dir, s); err != nil {

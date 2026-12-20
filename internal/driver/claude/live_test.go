@@ -69,7 +69,8 @@ func TestPinnedClaude(t *testing.T) {
 
 	start := func(name, prompt string) string {
 		t.Helper()
-		a, err := drv.Start(ctx, driver.StartRequest{Name: name, Kind: Kind, Dir: repo, Prompt: prompt})
+		a, err := drv.Start(ctx, driver.StartRequest{Name: name, Kind: Kind, Dir: repo, Prompt: prompt,
+			Args: []string{"--permission-mode", "default"}}) // it must ask, whatever this host's mode
 		if err != nil {
 			t.Fatalf("Start %s: %v", name, err)
 		}
@@ -103,6 +104,15 @@ func TestPinnedClaude(t *testing.T) {
 		if err := drv.CheckSignIn(ctx, bin, Env()); err != nil {
 			t.Fatalf("CheckSignIn: %v (the live test needs claude signed in to the subscription)", err)
 		}
+	})
+
+	t.Run("Settings", func(t *testing.T) { // what the permission mode is chosen from (mode.go)
+		a, err := runSettings(ctx, bin, Env(), repo)
+		if err != nil || a.Served == "" {
+			t.Fatalf("get_settings = %+v, %v", a, err)
+		}
+		auto, err := a.startsInAuto()
+		t.Logf("starts in auto: %v %v", auto, err)
 	})
 
 	t.Run("StartPromptEcho", func(t *testing.T) {
