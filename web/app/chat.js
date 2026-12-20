@@ -2426,6 +2426,7 @@ function updateAnswerCard() {
   }
   if (answer.pane !== state.selected) {
     answer.pane = state.selected;
+    answer.on = false; // another agent's card: the poll starts over, with a read of this one's dialog (not one more SSE away)
     answer.dialog = null;
     answer.signin = "";
     answer.loaded = false;

@@ -53,6 +53,9 @@ for (const width of [390, 1280]) {
     return until(name + " to ask", async () => { const a = await agentNamed(name); return a && a.requests && a.requests.length && a; });
   };
   const openChat = async (a) => {
+    // openDetail does nothing for an agent the page has not heard of yet (its list comes over the event stream, a
+    // moment behind the hub's own answer), and a streamed agent's card shows only once its record says blocked.
+    await page.waitForFunction((id) => { const x = agentById(id); return !!x && x.agent_status === "blocked"; }, a.id, { timeout: 30000 });
     await page.evaluate((id) => openDetail(id), a.id);
     await page.locator("#answer .rq").first().waitFor({ state: "visible", timeout: 10000 });
   };
