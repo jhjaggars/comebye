@@ -117,6 +117,31 @@ for (const width of [390, 1280]) {
     await page.screenshot({ path: `${out}/passkeys-one-${width}.png` });
   });
 
+  await check(`${width}px: a name being typed survives a redraw (a late answer from the hub)`, async () => {
+    // The Summaries card is drawn when its read is answered: hold that answer until the name is half typed.
+    for (const field of ["#sx-name", "#sx-rename"]) {
+      let release; const held = new Promise((r) => { release = r; });
+      await page.route(/\/api\/summaries$/, async (r) => { await held; await r.continue().catch(() => {}); });
+      try {
+        await page.reload({ waitUntil: "load" });
+        await page.waitForSelector(".sx-card[data-fp]", { timeout: 10000 });
+        if (field === "#sx-rename") await page.locator('.sx-card [data-sx="rename"]').click();
+        await page.focus(field);
+        await page.keyboard.press("ControlOrMeta+a");
+        await page.keyboard.type("Wrk");
+        await page.keyboard.press("ArrowLeft"); await page.keyboard.press("ArrowLeft");
+        if (await page.locator("#sx-sum").count()) throw new Error("the Summaries card was drawn before its answer");
+        release();
+        await page.waitForSelector("#sx-sum", { timeout: 10000 });
+        await page.keyboard.type("o");
+        const v = await page.inputValue(field);
+        if (v !== "Work") throw new Error(`${field} after the redraw: ${JSON.stringify(v)}, want "Work"`);
+      } finally { release(); await page.unroute(/\/api\/summaries$/); }
+    }
+    await page.reload({ waitUntil: "load" });
+    await page.waitForSelector(".sx-card[data-fp]", { timeout: 10000 });
+  });
+
   await check(`${width}px: a second passkey needs the first one's approval first, then both are listed`, async () => {
     await page.fill("#sx-name", "Second");
     const before = await cdp.send("WebAuthn.getCredentials", { authenticatorId: auth.authenticatorId });

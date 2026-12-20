@@ -181,7 +181,7 @@ function initFontPanel() {
 // PRF output of the check is dropped at once and nothing is stored.
 
 const SX_NO_PRF = "This passkey does not support PRF, which comebye needs. Use a passkey that does: Apple Passwords passkeys do (in iOS, turn on Passwords under Settings, General, AutoFill & Passwords, AutoFill From).";
-const sx = { route: false, from: null, on: () => !!sxHost(), status: "loading", err: "", list: [], rp: "", csrf: "", max: 16, busy: "", msg: "", msgErr: false, confirm: "", rename: "", name: "", forgot: false };
+const sx = { route: false, from: null, on: () => !!sxHost(), status: "loading", err: "", list: [], rp: "", csrf: "", max: 16, busy: "", msg: "", msgErr: false, confirm: "", rename: "", renameTo: null, name: "", forgot: false };
 
 // sxHost: where Settings is drawn now. The full-screen #/settings (#sx-view), or the side panel's Settings tab beside an
 // agent's chat (sidepanel.js, #sp-sx); never both, so the sx-* ids stay unique: the full screen covers the agent view and
@@ -296,7 +296,10 @@ function sxSumSaveNums() {
   });
 }
 
-function sxSumInput(ev) {
+// What is typed is kept as it is typed: a redraw (a late answer from the hub, a resize) builds the fields again.
+function sxInput(ev) {
+  if (ev.target.id === "sx-name") sx.name = ev.target.value;
+  else if (ev.target.id === "sx-rename") sx.renameTo = ev.target.value;
   const k = ev.target.dataset && ev.target.dataset.sxSum;
   if (k) sxSum.draft[k] = ev.target.value;
 }
@@ -352,7 +355,7 @@ function sxCard(p) {
       <div class="sx-acts"><button type="button" class="btn danger" data-sx="remove-go"${sx.busy ? " disabled" : ""}>Remove ${esc(p.name)}</button><button type="button" class="btn" data-sx="cancel">Cancel</button></div></div></div>`;
   }
   if (sx.rename === p.id) {
-    return `<div class="card sx-card" data-id="${id}"><form class="sx-acts" data-sx-form="rename"><input type="text" id="sx-rename" value="${escAttr(p.name)}" maxlength="60" aria-label="Name of this passkey" autocomplete="off" enterkeyhint="done">
+    return `<div class="card sx-card" data-id="${id}"><form class="sx-acts" data-sx-form="rename"><input type="text" id="sx-rename" value="${escAttr(sx.renameTo ?? p.name)}" maxlength="60" aria-label="Name of this passkey" autocomplete="off" enterkeyhint="done">
       <button type="submit" class="btn primary"${sx.busy ? " disabled" : ""}>Save</button><button type="button" class="btn" data-sx="cancel">Cancel</button></form></div>`;
   }
   const meta = [
@@ -552,13 +555,16 @@ function renderSettings() {
   if (el._html === h) return;
   el._html = h;
   const focus = document.activeElement && document.activeElement.id;
-  const caret = /^sx-sum-/.test(focus || "") ? document.activeElement.selectionStart : null;
+  const was = /^sx-(sum-|name$|rename$)/.test(focus || "") ? document.activeElement : null, caret = was && [was.selectionStart, was.selectionEnd];
   el.innerHTML = h;
   const f = (sx.rename && $("sx-rename")) || (focus && $(focus));
   if (focus && /^sx-(col|rs|sp|wrap|openthink|opentools|vibrate|sumon|sumpersonal|sumwork)-/.test(focus)) { const g = $(focus) && $(focus).closest(".sx-radios"), c = g && g.querySelector('.sx-radio[aria-checked="true"]'); if (c) c.focus({ preventScroll: true }); }
-  if (/^sx-sum-/.test(focus || "") && $(focus)) { const i = $(focus); i.focus({ preventScroll: true }); if (caret != null && i.setSelectionRange) i.setSelectionRange(caret, caret); }
+  if (/^sx-sum-/.test(focus || "") && $(focus)) { const i = $(focus); i.focus({ preventScroll: true }); if (i.setSelectionRange) i.setSelectionRange(...caret); }
   sxFitPreview();
-  if (f && f !== document.activeElement && (sx.rename || focus === "sx-name")) { f.focus({ preventScroll: true }); if (sx.rename) f.select(); }
+  if (f && f !== document.activeElement && (sx.rename || focus === "sx-name")) {
+    f.focus({ preventScroll: true });
+    if (f.id === focus && caret) f.setSelectionRange(...caret); else if (sx.rename) f.select(); // selected as the field opens, not under the typing
+  }
 }
 
 // sxAssert asks the passkey for an approval and posts the assertion. Resolves
@@ -673,7 +679,7 @@ function settingsClick(ev) {
     case "sumon": case "sumpersonal": case "sumwork": if (b.getAttribute("aria-checked") !== "true") sxPick(b.dataset.sx, b.dataset.val); break;
     case "theme": sxOpenPanel(b.dataset.sx); break;
     case "reset": sxReset(); break;
-    case "rename": sx.rename = id; sx.confirm = ""; sx.msg = ""; renderSettings(); break;
+    case "rename": sx.rename = id; sx.renameTo = null; sx.confirm = ""; sx.msg = ""; renderSettings(); break;
     case "remove": sx.confirm = id; sx.rename = ""; sx.msg = ""; renderSettings(); break;
     case "cancel": sx.rename = ""; sx.confirm = ""; renderSettings(); break;
     case "remove-go": sxRemoveGo(); break;
@@ -707,9 +713,9 @@ function syncSettings() {
   renderSettings();
 }
 
-// sxFresh: Settings is shown anew in a host: no message, rename or confirm left from before, and the passkeys read again.
+// sxFresh: Settings is shown anew in a host: no message, typed name, rename or confirm left from before, and the passkeys read again.
 function sxFresh(host) {
-  sx.status = "loading"; sx.msg = ""; sx.rename = ""; sx.confirm = ""; sx.forgot = false;
+  sx.status = "loading"; sx.msg = ""; sx.name = ""; sx.rename = ""; sx.confirm = ""; sx.forgot = false;
   sxSum.draft = {}; sxSum.msg = "";
   host._html = "";
 }
@@ -719,7 +725,7 @@ function sxBind(host) {
   host.addEventListener("click", settingsClick);
   host.addEventListener("keydown", sxColKey);
   host.addEventListener("submit", settingsSubmit);
-  host.addEventListener("input", sxSumInput);
+  host.addEventListener("input", sxInput);
 }
 
 // sxPanel: the side panel made its Settings host (#sp-sx). Bind it, start fresh and read the passkeys, as opening the
