@@ -13,6 +13,7 @@ func TestOwnerActionsGoOutAsTheUserFromTheUsersTerminal(t *testing.T) {
 		"POST /api/handoffs/hd0123456789/cancel":   {200, entry},
 		"POST /api/handoffs/hd0123456789/release":  {200, entry},
 		"POST /api/handoffs/hd0123456789/standing": {200, entry},
+		"POST /api/handoffs/hd0123456789/hold":     {200, entry},
 		"POST /api/handoffs/hd0123456789/loop":     {200, entry},
 		"POST /api/plans/hp0123456789/size":        {200, plan},
 		"POST /api/plans/hp0123456789/cancel":      {200, plan},
@@ -20,6 +21,7 @@ func TestOwnerActionsGoOutAsTheUserFromTheUsersTerminal(t *testing.T) {
 	cmds := [][]string{
 		{"cancel", "hd0123456789"},
 		{"release", "hd0123456789"},
+		{"hold", "hd0123456789", "--reason", "the review"},
 		{"standing", "set", "hd0123456789", "watches PRs"},
 		{"loop", "clear", "hd0123456789"},
 		{"plan", "size", "hp0123456789", "3"},

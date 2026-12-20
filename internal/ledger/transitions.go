@@ -246,7 +246,7 @@ func (s *Store) FailQueued(id, why string) (Entry, bool, error) {
 			return errNoChange
 		}
 		ok = setStatus(e, EvFailQueued, Failed)
-		e.Error = why
+		e.Error, e.Hold = why, nil
 		return nil
 	})
 	if errors.Is(err, errNoChange) {
@@ -277,6 +277,23 @@ func (s *Store) SetWait(id, kind, note string) (Entry, error) {
 		err = nil
 	}
 	return e, err
+}
+
+// SetHold holds a waiting step, replacing an earlier hold, or lets go of it
+// (nil). What it waited for besides its steps (the cap, a sign-in) is
+// dropped: a held step is in no such queue, and is asked again once it is let
+// go. ErrNotWaiting: it started or was cancelled.
+func (s *Store) SetHold(id string, h *Hold) (Entry, error) {
+	return s.edit(id, func(e *Entry) error {
+		if e.Status != Waiting {
+			return ErrNotWaiting
+		}
+		e.Hold = copyHold(h)
+		if h != nil {
+			e.WaitKind, e.WaitNote = "", ""
+		}
+		return nil
+	})
 }
 
 // SwitchModel records the model and thinking the worker switched to (an

@@ -596,6 +596,7 @@ type apiEntry struct {
 	After    []string `json:"after"`
 	WaitKind string   `json:"wait_kind"`
 	WaitNote string   `json:"wait_note"`
+	Hold     *apiHold `json:"hold"`
 	Callback *struct {
 		State string `json:"state"`
 		To    string `json:"to"`

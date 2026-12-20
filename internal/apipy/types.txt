@@ -404,6 +404,7 @@ Entry  (server.entryView)  A ledger entry with live hints.
   queue QueueState?               The entry's place in its landing queue (landqueue.go).
   report_age str                  Says how old the report is ("report 3 from 2 h ago"), and NewerReplyAge how old the reply kept beside it is when that is newer (LastPassReport), as of this...
   newer_reply_age str
+  hold HoldView?                  The entry's hold with whether it is over, as of this response.
 
 Event  (server.Event)  One thing the hub handled.
   id str
@@ -422,6 +423,20 @@ HerdrBackgroundTask  (agent.BackgroundTask)  One running background task: its ki
   kind str
   label str
   since str
+
+Hold  (ledger.Hold)  Keeps a waiting handoff from starting by itself, on purpose: a shadow period, a freeze, somebody's sign-off.
+  reason str
+  until time?
+  by str
+  at time
+
+HoldView  (server.holdView)  A hold as the read routes show it.
+  reason str
+  until time?
+  by str
+  at time
+  over bool    Its time has passed.
+  ready bool
 
 Host  (server.browserHost)  Drops LastSeen, which changes with every peer ping and is not shown.
   name str
@@ -536,6 +551,7 @@ MemberView  (server.memberView)  A plan member without its report.
   pane_id str
   followup str
   after [str]          The member's id waits for these steps (ids).
+  hold HoldView?       The waiting member is held on purpose: why, until when, and whether that is over.
   moved_to MovedView?  The member failed before it finished and its slice was handed off again in another plan (Outcome is then "moved").
 
 MovedView  (server.movedView)  Where a moved member's slice went: the handoff that took it up, its plan, and how it stands there (ok, pending or failed).

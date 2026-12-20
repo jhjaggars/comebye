@@ -208,6 +208,9 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 			} else if e.WaitNote != "" {
 				it.Detail = oneLine(e.WaitNote, 140)
 			}
+			if e.Hold != nil {
+				it.Detail = s.holdViewOf(e, now).text(e.After)
+			}
 			add(waiting, it)
 		case ledger.Running:
 			if e.BetweenPasses() && e.LastPassAt != nil {

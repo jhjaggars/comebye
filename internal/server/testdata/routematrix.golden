@@ -128,6 +128,7 @@ GET /api/ledger/{id}/hubcheck | 401 | in | 403 agent_origin | in | in | in | in 
 POST /api/handoffs | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
 POST /api/handoffs/{id}/release | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
 POST /api/handoffs/{id}/cancel | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/handoffs/{id}/hold | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
 POST /api/handoffs/{id}/loop | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
 POST /api/handoffs/{id}/standing | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
 POST /api/report | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
@@ -395,6 +396,7 @@ GET /api/ledger/{id}/hubcheck | 401 | in | fwd | fwd | 403 chat_role
 POST /api/handoffs | 401 | in | fwd | fwd | 403 chat_role
 POST /api/handoffs/{id}/release | 401 | in | fwd | fwd | 403 chat_role
 POST /api/handoffs/{id}/cancel | 401 | in | fwd | fwd | 403 chat_role
+POST /api/handoffs/{id}/hold | 401 | in | fwd | fwd | 403 chat_role
 POST /api/handoffs/{id}/loop | 401 | in | fwd | fwd | 403 chat_role
 POST /api/handoffs/{id}/standing | 401 | in | fwd | fwd | 403 chat_role
 POST /api/report | 401 | in | fwd | fwd | 403 chat_role

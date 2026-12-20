@@ -212,6 +212,9 @@ type Entry struct {
 	// in the repository (WaitNote is the sentence the app and CLI show).
 	WaitKind string `json:"wait_kind,omitempty"`
 	WaitNote string `json:"wait_note,omitempty"`
+	// Hold is why a waiting handoff is held on purpose, and until when (see
+	// Hold). Only a waiting entry has one.
+	Hold *Hold `json:"hold,omitempty"`
 	// PlanID is the plan this handoff is a member of, if any. Slice is the
 	// id of the plan's slice it builds (the Page's "P3"), when the handoff
 	// named one: a shepherd's landing permission covers slices by this id.
@@ -821,6 +824,7 @@ func copyEntry(e *Entry) Entry {
 		}
 		c.AutoRemoved = &a
 	}
+	c.Hold = copyHold(e.Hold)
 	if e.PushFetch != nil {
 		f := *e.PushFetch
 		c.PushFetch = &f

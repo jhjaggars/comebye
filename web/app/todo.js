@@ -74,9 +74,10 @@ function planMemberHtml(m, p, open) {
   else if (t.live && t.live.agent_status === "working" && m.outcome !== "pending") live = `<span class="pm-live working">working</span>`;
   const e = open ? ledger.entries.find((x) => x.id === m.id) : null;
   const when = e && Date.parse(e.created_at) ? ` · ${m.status === "waiting" ? "queued" : "started"} ${fmtAgo(Date.parse(e.created_at))} ago` : "";
+  const hold = open ? planHold(m) : null;
   const trans = m.id && t.live ? ` · <a class="pm-tr" href="#/search/for?ledger=${encodeURIComponent(m.id)}">Transcript</a>` : "";
-  const detail = open ? `<div class="pm-detail">${esc(m.host || "")}${m.host ? " · " : ""}${m.status === "waiting" ? "" : esc(m.status)}${esc(m.status === "waiting" ? when.replace(/^ · /, "") : when)}${trans}${e && e.final_report ? `<details class="pm-rep"><summary>Report${reportAgeHtml(e)}</summary>${copyBtnHtml("rep:" + e.id, e.final_report, "Copy report", "Copy report as Markdown", "cpb-rep")}<div class="md">${renderMarkdown(e.final_report, "pm" + e.id)}</div>${newerReplyHtml(e, "pm" + e.id)}</details>` : ""}</div>` : "";
-  return `<li data-key="pm:${escAttr(m.id || "")}"><a class="pm${t.live ? "" : " gone"}" href="${esc(t.hash)}" title="${esc(t.tip)}"><span class="pm-name">${esc(m.repo_name || "?")}/${esc(m.branch)}</span><span class="pm-${esc(m.outcome)}">${esc(m.outcome === "pending" ? (m.status === "waiting" ? "queued" : m.status) : m.outcome)}</span>${live}</a>${detail}</li>`;
+  const detail = open ? `<div class="pm-detail">${esc(m.host || "")}${m.host ? " · " : ""}${m.status === "waiting" ? "" : esc(m.status)}${esc(m.status === "waiting" ? when.replace(/^ · /, "") : when)}${hold ? `<div class="pm-hold">${esc(holdRow(hold, planAfter(m)))}</div>` : ""}${trans}${e && e.final_report ? `<details class="pm-rep"><summary>Report${reportAgeHtml(e)}</summary>${copyBtnHtml("rep:" + e.id, e.final_report, "Copy report", "Copy report as Markdown", "cpb-rep")}<div class="md">${renderMarkdown(e.final_report, "pm" + e.id)}</div>${newerReplyHtml(e, "pm" + e.id)}</details>` : ""}</div>` : "";
+  return `<li data-key="pm:${escAttr(m.id || "")}"><a class="pm${t.live ? "" : " gone"}" href="${esc(t.hash)}" title="${esc(t.tip)}"><span class="pm-name">${esc(m.repo_name || "?")}/${esc(m.branch)}</span><span class="pm-${esc(m.outcome)}">${esc(m.outcome === "pending" ? (m.status === "waiting" ? (hold ? (hold.over ? "queued" : "held") : "queued") : m.status) : m.outcome)}</span>${live}</a>${detail}</li>`;
 }
 
 // What the plan card says at a glance (planOverview): how far the plan is, what it waits on, who works, what needs the
@@ -85,6 +86,35 @@ const planShort = (m) => String((m && m.branch) || (m && m.id) || "?").replace(/
 const planNames = (xs) => { const n = xs.map(planShort); return n.length > 3 ? n.slice(0, 2).join(", ") + " and " + (n.length - 2) + " more" : n.length > 1 ? n.slice(0, -1).join(", ") + " and " + n[n.length - 1] : n[0] || ""; };
 const planNote = (e) => (e && e.progress && e.progress.text ? e.progress.text.replace(/\s+/g, " ").trim() : "");
 const planSlices = (n, one, many) => n + (n === 1 ? " slice " + one : " slices " + many);
+
+// planHold: a queued slice's hold, or null: {reason, until (ms, or NaN), over, blocked}. Its time passing is judged here,
+// so it shows without an answer from the hub; blocked is the hub saying that something else still keeps it waiting. holdOver: "shadow period over", the reason without its article.
+function planHold(m) {
+  const e = m && planEntry(m.id), h = m && m.status === "waiting" ? m.hold || (e && e.hold) : null;
+  if (!h || !h.reason) return null;
+  const until = Date.parse(h.until || "");
+  return { reason: h.reason, until, over: !!h.over || until <= Date.now(), blocked: !!h.over && h.ready === false };
+}
+const holdOver = (h) => h.reason.replace(/^(the|an?)\s+/i, "") + " over";
+// holdUntil: ", until Dec 24" (the time when it is today, the year when it is another); full adds the time of day.
+function holdUntil(h, full) {
+  if (Number.isNaN(h.until)) return "";
+  const d = new Date(h.until), now = new Date(), hm = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (d.toDateString() === now.toDateString()) return ", until " + hm + (full ? " today" : "");
+  return ", until " + d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) }) + (full ? ", " + hm : "");
+}
+// holdRow: the hold of one slice in its own row; after: the names of the steps it is still queued behind.
+function holdRow(h, after) {
+  if (!h.over) return "held for " + h.reason + holdUntil(h, true) + (after ? "; queued behind " + after : "");
+  return holdOver(h) + (after ? "; waits for " + after : h.blocked ? "; still waiting to start" : ": ready to start");
+}
+// planHoldTick draws the plans again when the next hold's time passes: nothing else changes then.
+let planHoldTimer = 0;
+function planHoldTick() {
+  clearTimeout(planHoldTimer);
+  const next = (ledger.plans || []).flatMap((p) => (p && p.state === "open" && p.members) || []).map(planHold).filter((h) => h && !h.over && !Number.isNaN(h.until)).map((h) => h.until);
+  if (next.length) planHoldTimer = setTimeout(() => planFocusChanged(), Math.min(Math.max(Math.min(...next) - Date.now(), 0) + 500, 2 ** 31 - 1));
+}
 
 // planNeeds: what of this plan waits on the user, the open to-dos first (its decision set, or one its agents wait on), then
 // an agent at a dialog that no to-do covers: {text, hash, tip}, or null. Only an agent still on the board is matched: the
@@ -101,8 +131,9 @@ function planNeeds(p) {
 }
 
 // planWaits: what the plan waits on, in words. A queued slice waits for the step at the head of its queue (not for the
-// queued one before it); a step that is idle itself says why in its progress note, and so does the shepherd for slices
-// nobody was given yet. The hub keeps no date for a hold: the notes are where one is said.
+// queued one before it). A held one, or one behind a held one, waits for what the hold says, until its time; once that is
+// over it is ready to start, which somebody does. With no hold, a step that is idle itself says why in its progress note,
+// and so does the shepherd for slices nobody was given yet.
 function planWaits(p, total) {
   const by = new Map(p.members.map((m) => [m.id, m]));
   const find = (id) => by.get(id) || planEntry(id);
@@ -115,7 +146,8 @@ function planWaits(p, total) {
       const x = find(id);
       if (!x || seen.has(id) || over(x)) continue;
       seen.add(id);
-      const up = x.status === "waiting" ? heads(x, seen) : null;
+      const hold = planHold(x);
+      const up = x.status === "waiting" && !(hold && !hold.over) ? heads(x, seen) : null;
       if (up && up.size) for (const [k, v] of up) out.set(k, v); else out.set(id, x);
     }
     return out;
@@ -124,19 +156,30 @@ function planWaits(p, total) {
   let tellWhy = false;
   for (const m of p.members) {
     if (m.status !== "waiting" || over(m)) continue;
-    const hs = [...heads(m).values()], e = planEntry(m.id);
+    const hs = [...heads(m).values()], e = planEntry(m.id), own = planHold(m);
+    const hold = own && !own.over ? own : hs.length === 1 ? planHold(hs[0]) : null;
     let why = "to start";
-    if (hs.length) {
-      hs.forEach((h) => holding.add(h.id));
+    hs.forEach((h) => holding.add(h.id));
+    if (hold && !hold.over) why = "for " + hold.reason + holdUntil(hold);
+    else if (hs.length) {
       const idle = hs.length === 1 && !busy(hs[0]), note = idle ? planNote(planEntry(hs[0].id)) : "";
       if (idle && !note) tellWhy = true;
       why = "for " + planNames(hs) + (note ? ": " + note : "");
     } else if (planPhase(p) === "deciding") why = "for the plan's decisions";
     else if (e && e.wait_kind === "cap") why = "for a free worker slot";
     else if (e && e.wait_note) why = "to start: " + e.wait_note;
-    groups.set(why, (groups.get(why) || 0) + 1);
+    const past = own && own.over ? holdOver(own) : "", k = [past, why, own && own.blocked].join("\n");
+    const g = groups.get(k) || { past, why, n: 0, ready: !!past && why === "to start" && !own.blocked };
+    g.n++;
+    groups.set(k, g);
   }
-  const out = [...groups].map(([why, n]) => planSlices(n, "waits ", "wait ") + why);
+  // A hold's end is said once, before the slices it was for.
+  let lastPast = "";
+  const out = [...groups.values()].sort((a, b) => (a.past < b.past ? 1 : a.past > b.past ? -1 : 0)).map((g) => {
+    const lead = g.past && g.past !== lastPast ? g.past + ": " : "";
+    lastPast = g.past;
+    return lead + (g.ready ? planSlices(g.n, "", "") + "ready to start" : planSlices(g.n, "waits ", "wait ") + g.why);
+  });
   // A slice at rest that holds nobody up, and that no to-do explains.
   const rest = p.members.filter((m) => m.status === "running" && !over(m) && !busy(m) && !holding.has(m.id) &&
     !(todos.on === true && todos.items.some((t) => t.state === "open" && t.waiting && t.waiting.id === m.agent_id)));
@@ -204,6 +247,7 @@ function renderPlans() {
     return !Number.isNaN(at) && now - at < PLAN_SHOWN_MS;
   });
   el.hidden = !shown.length;
+  planHoldTick();
   const html = shown.map(planCardHtml).join("");
   if (el._html === html) return;
   el._html = html;
@@ -434,11 +478,17 @@ function planShepherdHtml(p) {
   return `<section class="pfs-shep" aria-label="Shepherd"><div class="pfs-sh1"><span class="pfs-shl">Shepherd</span>${who}${st}${ask}</div>${note}<div class="pfs-iss">${issue}</div></section>`;
 }
 
+// planAfter: the branches of the steps a queued slice is still behind, or "".
+function planAfter(m) {
+  const e = planEntry(m.id);
+  return (m.after || (e && e.after) || []).map((id) => planEntry(id)).filter((x) => x && !x.final_report && !/^(finished|landed|landing)$/.test(x.status)).map((x) => x.branch || x.id).join(", ");
+}
+
 // planSliceRow: one member of a building plan: {kind, stalled, todos, html}. kind is its state for the count.
 function planSliceRow(m) {
   const t = planMemberTarget(m), a = t.live, e = planEntry(m.id);
   const status = (e && e.status) || m.status;
-  let kind = "working", chip = "", sub = "";
+  let kind = "working", chip = "", sub = "", held = false;
   const ll = e && (status === "landed" || status === "landing" || status === "finished") ? landLabel(e, a) : null;
   if (m.outcome === "moved" && m.moved_to) {
     kind = "moved";
@@ -453,9 +503,10 @@ function planSliceRow(m) {
     chip = `<span class="chip ${status === "landed" ? (ll && ll.cls === "failed" ? "red" : "green") : "teal"}" title="${escAttr(ll ? ll.title : "")}">${esc(ll ? ll.text : status)}</span>`;
   } else if (status === "waiting") {
     kind = "queued";
-    const after = (m.after || (e && e.after) || []).map((id) => planEntry(id)).filter((x) => x && !x.final_report && x.status !== "finished" && x.status !== "landed" && x.status !== "landing");
-    chip = `<span class="chip orange">queued</span>`;
-    sub = after.length ? "waits for " + after.map((x) => x.branch || x.id).join(", ") : e && e.wait_note ? e.wait_note : "waits for its turn";
+    const after = planAfter(m), hold = planHold(m);
+    chip = `<span class="chip orange">${hold && !hold.over ? "held" : "queued"}</span>`;
+    held = !!hold;
+    sub = hold ? holdRow(hold, after) : after ? "waits for " + after : e && e.wait_note ? e.wait_note : "waits for its turn";
   } else if (m.outcome === "ok") {
     kind = "finished";
     chip = ll && ll.cls === "failed" ? `<span class="chip red" title="${escAttr(ll.title)}">${esc(ll.text)}</span>` : `<span class="chip green">finished</span>`;
@@ -478,7 +529,7 @@ function planSliceRow(m) {
   const trans = m.id && m.agent_id ? ` · <a class="pm-tr" href="#/search/for?ledger=${encodeURIComponent(m.id)}">Transcript</a>` : "";
   const rep = e && e.final_report ? `<details class="pm-rep"><summary>Report${reportAgeHtml(e)}</summary>${copyBtnHtml("rep:" + e.id, e.final_report, "Copy report", "Copy report as Markdown", "cpb-rep")}<div class="md">${renderMarkdown(e.final_report, "pm" + e.id)}</div>${newerReplyHtml(e, "pm" + e.id)}</details>` : "";
   const html = `<li class="pfs-m pfs-${kind}" data-member="${escAttr(m.id || "")}"><div class="pfs-row"><a class="pm${a ? "" : " gone"}" href="${escAttr(t.hash)}" title="${escAttr(t.tip)}"><span class="pm-name">${esc(m.repo_name || "?")}/${esc(m.branch)}</span></a>${chip}${marks}</div>` +
-    (sub ? `<div class="pfs-sub${kind === "failed" ? " bad" : ""}" title="${escAttr(sub)}">${esc(sub)}</div>` : "") +
+    (sub ? `<div class="pfs-sub${kind === "failed" ? " bad" : held ? " held" : ""}" title="${escAttr(sub)}">${esc(sub)}</div>` : "") +
     `<div class="pm-detail">${esc(m.host || "")}${m.host && when ? " · " : ""}${esc(when)}${trans}${rep}</div></li>`;
   return { kind, stalled: !!stall, todos: tds.length, html };
 }

@@ -326,6 +326,8 @@ func ledgerDigest(lg *ledgerResp, since time.Time) ([]digest.Handoff, []digest.E
 				h.State = "approved; the worker is landing it"
 			case en.Status == "finished":
 				h.State = "reported; waiting for the user's OK to land (see its report: `comebye read " + en.ID + " --report`)"
+			case en.Status == "waiting" && en.Hold != nil:
+				h.State = en.Hold.text(en.After)
 			case en.Status == "waiting":
 				h.State = "queued behind " + strings.Join(en.After, ", ")
 			case en.Live.Present:

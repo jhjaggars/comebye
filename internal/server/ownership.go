@@ -118,6 +118,6 @@ func (s *Server) mayActOnHandoff(w http.ResponseWriter, r *http.Request, e ledge
 	if s.ownerOrCoord(callerOf(r), owners...) {
 		return true
 	}
-	writeJSONStatus(w, http.StatusForbidden, apiErr("not_handoff_owner", "handoff "+safeText(e.ID)+" is not yours: only whoever asked for it, its plan's owner, a coordinator or the user releases, cancels, loops or changes its standing role (send them a message with `comebye prompt`)"))
+	writeJSONStatus(w, http.StatusForbidden, apiErr("not_handoff_owner", "handoff "+safeText(e.ID)+" is not yours: only whoever asked for it, its plan's owner, a coordinator or the user releases, cancels, holds, loops or changes its standing role (send them a message with `comebye prompt`)"))
 	return false
 }

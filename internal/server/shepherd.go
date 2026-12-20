@@ -189,7 +189,7 @@ func (s *Server) startShepherd(planID, result, note, notUser string) {
 		Loop:      "shepherd pass for plan " + p.ID + ": run comebye plan show " + p.ID + ", act on what changed, post a progress note",
 		LoopEvery: shepherdEveryMinutes,
 	}
-	status, payload := s.queueHandoff(b, from, p.ReplyTo)
+	status, payload := s.queueHandoff(b, from, p.ReplyTo, nil)
 	m, _ := payload.(map[string]any)
 	e, ok := m["entry"].(ledger.Entry)
 	if status != http.StatusOK || !ok {

@@ -843,6 +843,7 @@ func (s *Server) routeTable(app http.HandlerFunc) []route {
 		{"POST /api/handoffs", s.handleHandoff},
 		{"POST /api/handoffs/{id}/release", s.handleReleaseHandoff},
 		{"POST /api/handoffs/{id}/cancel", s.handleCancelHandoff},
+		{"POST /api/handoffs/{id}/hold", s.handleHoldHandoff},
 		{"POST /api/handoffs/{id}/loop", s.handleSetLoop},
 		{"POST /api/handoffs/{id}/standing", s.handleSetStanding},
 		{"POST /api/report", s.handleReport},

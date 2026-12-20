@@ -81,6 +81,7 @@ func init() {
 		{"plan", "", "", cmdPlan},               // planSpec
 		{"release", "", "", cmdRelease},         // releaseSpec
 		{"cancel", "", "", cmdCancel},           // cancelSpec
+		{"hold", "", "", cmdHold},               // holdSpec
 		{"loop", "", "", cmdLoop},               // loopSpec
 		{"standing", "", "", cmdStanding},       // standingSpec
 		{"report", "", "", cmdReport},           // reportSpec
@@ -175,6 +176,7 @@ var specs = map[string]*cmdSpec{
 	"plan":        planSpec,
 	"release":     releaseSpec,
 	"cancel":      cancelSpec,
+	"hold":        holdSpec,
 	"queue":       queueSpec,
 	"skill":       skillSpec,
 	"mod":         modSpec,
@@ -826,7 +828,7 @@ var ledgerList = &listSpec{
 		"repo", "base", "worktree", "kind", "purpose", "model", "thinking", "brief", "from", "error", "created_at",
 		"finished_at", "removed_at", "final_report", "report_at", "report_source", "report_age", "newer_reply_age",
 		"loop", "loop_every_minutes", "standing", "last_pass_at", "last_pass_report", "progress", "plan_id", "after", "wait_kind",
-		"wait_note", "callback", "mark", "archive", "approval", "land_check", "live", "candidate", "checks", "queue"},
+		"wait_note", "hold", "callback", "mark", "archive", "approval", "land_check", "live", "candidate", "checks", "queue"},
 	tail:      true,
 	next:      []string{"`comebye read ID --report` prints a handoff's final report", "`comebye inspect AGENT` checks a worker's git state"},
 	extras:    []string{"marks", "roles"},
@@ -985,7 +987,9 @@ func printLedger(e *Env, o *outOpts, lg *ledgerResp, entries []apiEntry, total s
 		if en.ModelWhy != "" && en.Model != "" {
 			notes = append(notes, "model: "+en.ModelWhy)
 		}
-		if en.Status == "waiting" && en.WaitKind == "cap" && len(en.After) == 0 {
+		if en.Status == "waiting" && en.Hold != nil {
+			notes = append(notes, en.Hold.text(en.After)+" (`comebye release "+en.ID+"` starts it, `comebye hold "+en.ID+" --clear` puts it back in its queue)")
+		} else if en.Status == "waiting" && en.WaitKind == "cap" && len(en.After) == 0 {
 			notes = append(notes, en.WaitNote+" (`comebye release "+en.ID+"` starts it now)")
 		} else if en.Status == "waiting" && en.WaitKind == "not_ready" {
 			notes = append(notes, en.WaitNote+" (`comebye release "+en.ID+"` starts it anyway)")
@@ -1714,6 +1718,8 @@ type handoffOpts struct {
 	slice    string
 	role     string
 	after    stringList
+	hold     string
+	holdTill string
 	approved string
 }
 
@@ -1737,6 +1743,8 @@ func (o *handoffOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.role, "role", "", "with --plan: planner makes this the agent that writes the plan (not a member: it does not count toward the size, and it starts while the plan is decided)")
 	fs.StringVar(&o.approved, "approved", "", "the to-do the hub filed when it refused this brief (needs_approval: it grants a force-push, or a kubectl delete over a label filter or all namespaces), once the user answered it ok in the app; it allows this exact brief once")
 	fs.Var(&o.after, "after", "wait for this earlier step of the plan (its id or branch; repeat or comma-separate) and start when it has reported")
+	fs.StringVar(&o.hold, "hold", "", "queue it and do not start it by itself: what it waits for, e.g. \"the shadow period\" (the plan's card says so; `comebye release ID` starts it, `comebye hold` changes or clears the hold)")
+	fs.StringVar(&o.holdTill, "hold-until", "", "with --hold: when that is expected to be over, "+holdWhen+". Passing it starts nothing: the app and `comebye plan show` then say it is ready to start")
 }
 
 var handoffSpec = &cmdSpec{
@@ -1754,6 +1762,7 @@ var handoffSpec = &cmdSpec{
 	placeholders: map[string]string{
 		"host": "HOST", "repo": "PATH", "branch": "BRANCH", "base": "BRANCH", "brief": "FILE|-", "plan": "ID", "slice": "ID",
 		"after": "ID|BRANCH", "loop": "TEXT", "standing": "TEXT", "name": "NAME", "model": "MODEL", "approved": "TODO_ID",
+		"hold": "TEXT", "hold-until": "WHEN",
 	},
 	examples: []string{
 		`comebye handoff --host myhost --repo /home/me/code/app --branch feat/x --brief brief.md`,
@@ -1787,8 +1796,14 @@ func cmdHandoff(e *Env, args []string) error {
 		return usageErr("--slice needs --plan")
 	case o.role != "" && len(after) > 0:
 		return usageErr("a planner does not wait: leave out --after")
+	case o.holdTill != "" && strings.TrimSpace(o.hold) == "":
+		return usageErr("--hold-until needs --hold: what the handoff waits for")
 	case *purpose != "" && !ledger.DisposablePurpose(*purpose):
 		return usageErr("--purpose must be one of %s (or smoke, the same as test)", strings.Join(ledger.DisposablePurposes, ", "))
+	}
+	until, err := parseHoldUntil(e.Now(), o.holdTill)
+	if err != nil {
+		return usageErr("--hold-until: %v", err)
 	}
 	text, err := readInput(e, *brief, 1<<20)
 	if err != nil {
@@ -1811,7 +1826,7 @@ func cmdHandoff(e *Env, args []string) error {
 	if len(after) > 0 {
 		body["after"] = []string(after)
 	}
-	for k, v := range map[string]string{"base": *base, "kind": *kind, "name": *name, "plan": *plan, "slice": o.slice, "role": o.role, "model": *model, "thinking": *thinking, "purpose": *purpose, "loop": *loop, "standing": o.standing} {
+	for k, v := range map[string]string{"base": *base, "kind": *kind, "name": *name, "plan": *plan, "slice": o.slice, "role": o.role, "model": *model, "thinking": *thinking, "purpose": *purpose, "loop": *loop, "standing": o.standing, "hold": o.hold, "hold_until": until} {
 		if v != "" {
 			body[k] = v
 		}
@@ -1819,6 +1834,15 @@ func cmdHandoff(e *Env, args []string) error {
 	data, err := c.raw("POST", "/api/handoffs", nil, body)
 	if err != nil {
 		return err
+	}
+	if o.hold != "" {
+		var got struct {
+			Entry apiEntry `json:"entry"`
+		}
+		if json.Unmarshal(data, &got) == nil && got.Entry.Hold == nil {
+			// A hub from before holds ignores the field.
+			fmt.Fprintf(e.Stderr, "comebye handoff: warning: the hub did not record the hold, so nothing holds %s back: check it with `comebye ledger`, and upgrade the hub\n", dash(got.Entry.ID))
+		}
 	}
 	if *asJSON {
 		return rawJSON(e, data)
@@ -1854,6 +1878,9 @@ func cmdHandoff(e *Env, args []string) error {
 		// Its host's agent is not signed in (or not set up): nothing was
 		// started, and the hub filed one To do with the steps.
 		fmt.Fprintf(e.Stdout, "Held %s on %s (%s), not started: %s `comebye release %s` starts it anyway if the check is wrong; `comebye cancel %s` gives up.\n", en.Branch, en.Host, en.ID, en.WaitNote, en.ID, en.ID)
+	case r.Queued && en.Hold != nil:
+		fmt.Fprintf(e.Stdout, "Queued %s on %s (%s), %s. Nothing starts it by itself: `comebye release %s` starts it, `comebye hold %s --clear` puts it back in its queue, `comebye cancel %s` gives up.\n",
+			en.Branch, en.Host, en.ID, en.Hold.text(en.After), en.ID, en.ID, en.ID)
 	case r.Queued && en.WaitKind == "cap":
 		fmt.Fprintf(e.Stdout, "Queued %s on %s (%s): %s `comebye release %s` starts it now; `comebye cancel %s` gives up.\n", en.Branch, en.Host, en.ID, en.WaitNote, en.ID, en.ID)
 	case r.Queued:
@@ -3036,6 +3063,9 @@ type apiPlan struct {
 		Status   string `json:"status"`
 		Outcome  string `json:"outcome"`
 		Reported bool   `json:"reported"`
+		// After and Hold: what a waiting member waits for.
+		After []string `json:"after"`
+		Hold  *apiHold `json:"hold"`
 		// MovedTo: where the member's slice moved (Outcome is "moved").
 		MovedTo *struct {
 			ID        string `json:"id"`
@@ -3289,6 +3319,10 @@ func cmdPlan(e *Env, args []string) error {
 						there = t.Outcome
 					}
 					fmt.Fprintf(e.Stdout, "  %s  moved  %s/%s on %s: moved → %s %q, %s (%s on %s)\n", m.ID, dash(m.RepoName), m.Branch, m.Host, t.Plan, t.PlanTitle, there, t.ID, t.Host)
+					continue
+				}
+				if m.Hold != nil {
+					fmt.Fprintf(e.Stdout, "  %s  %s  %s/%s on %s: %s (%s)\n", m.ID, m.Outcome, dash(m.RepoName), m.Branch, m.Host, m.Status, m.Hold.text(m.After))
 					continue
 				}
 				fmt.Fprintf(e.Stdout, "  %s  %s  %s/%s on %s: %s (%s)\n", m.ID, m.Outcome, dash(m.RepoName), m.Branch, m.Host, m.Status, map[bool]string{true: "report captured", false: "no report yet"}[m.Reported])

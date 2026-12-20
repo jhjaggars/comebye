@@ -132,7 +132,7 @@ same call that moves the entry to `landing`.
 
 | State | Entered when | Who | Left when |
 | --- | --- | --- | --- |
-| `waiting` | `comebye handoff --after STEP` | coordinator | every STEP reported (hub starts it), `comebye release`, or `cancel`/a failed step |
+| `waiting` | `comebye handoff --after STEP`, or `--hold TEXT` (see [Held handoffs](#held-handoffs)) | coordinator | every STEP reported and no hold (hub starts it), `comebye release`, or `cancel`/a failed step |
 | `running` | the handoff started the worker; or a finished/landed worker got more work | hub | the worker runs `comebye report`, or goes idle after working (hub takes its last reply) |
 | `finished` | the worker reported | worker, hub | `comebye land` → `landing`; more work → `running`; mark → `ready_to_remove` |
 | `landing` | `comebye land WORKER --note "<the user's OK>"` | coordinator, after the user OKs | the hub finds every approved commit in `origin/<base>` (`landed`), or the worker has said it is done or stopped with nothing running and the work is not there (back to `finished`, "land failed") |
@@ -142,6 +142,20 @@ same call that moves the entry to `landing`.
 | `removed` | the user confirmed the removal in the app, or the hub removed it ([Who removes a session](#who-removes-a-session)) | user, hub | (final) |
 | `failed` | the worker never started | hub | (final) |
 | `lost` | the worker's host was removed from the hub, or its name taken over by another machine (a reused spot-worker name), before the work was reported. Entries follow one *instance* of a host (the hub's peer registry: a UUID, or the cloud instance id `worker create` records), so the new machine's panes never move an old entry. The branch and brief remain; `error` says why | hub | (final) |
+
+### Held handoffs
+
+A queued handoff can be held on purpose: a shadow period, a freeze, somebody's sign-off. `comebye hold ID... --reason
+"the shadow period" --until 2026-12-24T22:49Z` (or `comebye handoff --hold TEXT --hold-until WHEN`) records the reason
+and, when it is known, the end. The ledger, `comebye plan show`, the plan's card and the plan view then say what it waits
+for ("4 slices wait for the shadow period, until Dec 24"); without a hold the card quotes the progress note of the step
+the slices are behind.
+
+The hub starts nothing that is held, also when the time has passed or the steps before it have reported. Once the time is
+over the views say so: "shadow period over: ready to start", or what it still waits for. Then `comebye release ID` starts
+it, and `comebye hold ID --clear` puts it back in its queue, where it starts by itself after its steps. A step behind a
+held one needs no hold of its own: it waits for that one to report. A failed earlier step still fails a held handoff, and
+`comebye cancel` drops it. The hold is gone once the handoff starts.
 
 What the code says about each status: whether it counts as active (a second
 handoff to its branch is refused), whether the board shows it, whether it
@@ -1133,7 +1147,7 @@ constants.
 
 | Step | Command | Who |
 | --- | --- | --- |
-| start work | `comebye handoff --host H --repo R --branch B [--purpose P] [--plan ID] [--after STEP] --brief FILE` | coordinator |
+| start work | `comebye handoff --host H --repo R --branch B [--purpose P] [--plan ID] [--after STEP] [--hold TEXT [--hold-until WHEN]] --brief FILE` | coordinator |
 | progress | `comebye report --progress [--phase P] "…"` | worker |
 | report | `comebye report -` | worker |
 | review | `comebye read ID --report`, `comebye inspect ID` | coordinator |

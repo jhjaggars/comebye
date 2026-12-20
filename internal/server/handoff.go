@@ -368,6 +368,10 @@ type handoffBody struct {
 	// After queues the handoff behind earlier members of the plan (their
 	// ids or branches): it starts when all of them have reported.
 	After []string `json:"after"`
+	// Hold queues the handoff and keeps it from starting by itself: what it
+	// waits for. HoldUntil is when that is expected to be over (RFC 3339).
+	Hold      string `json:"hold,omitempty"`
+	HoldUntil string `json:"hold_until,omitempty"`
 	// Approved is the to-do id of the user's approval for what the brief
 	// grants (a force-push, a filter delete: sendguard.go).
 	Approved string `json:"approved,omitempty"`
@@ -393,6 +397,8 @@ var requestNotOnEntry = map[string]string{
 	"From":        "resolved by the hub (requester): doHandoff gets it as from",
 	"Role":        "a planner is recorded on the plan, not the entry",
 	"After":       "resolved to entry ids by queueHandoff",
+	"Hold":        "made an entry's hold (who, when) by handleHandoff: it ends when the handoff starts",
+	"HoldUntil":   "part of Hold",
 	"Approved":    "read by the send guard only",
 }
 
@@ -510,6 +516,14 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	from := s.by(r, b.From)
+	var hold *ledger.Hold
+	if b.Hold != "" || b.HoldUntil != "" {
+		var why string
+		if hold, why = newHold(b.Hold, b.HoldUntil, from, time.Now()); why != "" {
+			writeJSONStatus(w, http.StatusBadRequest, apiErr("bad_hold", why))
+			return
+		}
+	}
 	// The side check (labels.go): the caller may touch the project, and so
 	// may the worker it asks for (its host and model).
 	origin := s.repoOrigin(r.Context(), b.Host, b.Repo)
@@ -579,14 +593,14 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 	if !s.afterInScope(w, r, b.After) {
 		return
 	}
-	if len(b.After) > 0 || s.planHeld(b.Plan) {
-		status, payload := s.queueHandoff(b, from, s.replyRef(r))
+	if len(b.After) > 0 || hold != nil || s.planHeld(b.Plan) {
+		status, payload := s.queueHandoff(b, from, s.replyRef(r), hold)
 		plannerPayload = payload
 		writeJSONStatus(w, status, payload)
 		return
 	}
 	if over, note := s.overCap(b); over {
-		status, payload := s.queueHandoff(b, from, s.replyRef(r))
+		status, payload := s.queueHandoff(b, from, s.replyRef(r), nil)
 		plannerPayload = payload
 		if m, ok := payload.(map[string]any); ok && status == http.StatusOK {
 			if e, ok := m["entry"].(ledger.Entry); ok {
@@ -900,6 +914,8 @@ type entryView struct {
 	// (LastPassReport), as of this response.
 	ReportAge     string `json:"report_age,omitempty"`
 	NewerReplyAge string `json:"newer_reply_age,omitempty"`
+	// Hold is the entry's hold with whether it is over, as of this response.
+	Hold *holdView `json:"hold,omitempty"`
 }
 
 // handleLedger lists the handoffs (removed and failed ones: the latest
@@ -934,7 +950,7 @@ func (s *Server) handleLedger(w http.ResponseWriter, r *http.Request) {
 		if skip[i] {
 			continue
 		}
-		v := entryView{Entry: e, ReportAge: reportAge(e, now), NewerReplyAge: newerReplyAge(e, now)}
+		v := entryView{Entry: e, ReportAge: reportAge(e, now), NewerReplyAge: newerReplyAge(e, now), Hold: s.holdViewOf(e, now)}
 		if q, ok := qstates[e.AgentID]; ok && e.Status == ledger.Landing && e.Approval != nil && e.Approval.Queued {
 			v.Queue = &q
 		}

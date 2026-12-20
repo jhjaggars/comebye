@@ -581,6 +581,7 @@ class Entry(Record):
         "queue": ("queue", "QueueState?"),
         "report_age": ("report_age", "str"),
         "newer_reply_age": ("newer_reply_age", "str"),
+        "hold": ("hold", "HoldView?"),
     }
 
 
@@ -614,6 +615,30 @@ class HerdrBackgroundTask(Record):
         "kind": ("kind", "str"),
         "label": ("label", "str"),
         "since": ("since", "str"),
+    }
+
+
+class Hold(Record):
+    "Keeps a waiting handoff from starting by itself, on purpose: a shadow period, a freeze, somebody's sign-off. (Go: ledger.Hold)"
+    _go = "ledger.Hold"
+    _fields = {
+        "reason": ("reason", "str"),
+        "until": ("until", "time?"),
+        "by": ("by", "str"),
+        "at": ("at", "time"),
+    }
+
+
+class HoldView(Record):
+    "A hold as the read routes show it. (Go: server.holdView)"
+    _go = "server.holdView"
+    _fields = {
+        "reason": ("reason", "str"),
+        "until": ("until", "time?"),
+        "by": ("by", "str"),
+        "at": ("at", "time"),
+        "over": ("over", "bool"),
+        "ready": ("ready", "bool"),
     }
 
 
@@ -783,6 +808,7 @@ class MemberView(Record):
         "pane_id": ("pane_id", "str"),
         "followup": ("followup", "str"),
         "after": ("after", "[str]"),
+        "hold": ("hold", "HoldView?"),
         "moved_to": ("moved_to", "MovedView?"),
     }
 
@@ -1768,6 +1794,8 @@ RECORDS = {
     "Event": Event,
     "Fields": Fields,
     "HerdrBackgroundTask": HerdrBackgroundTask,
+    "Hold": Hold,
+    "HoldView": HoldView,
     "Host": Host,
     "ItemDone": ItemDone,
     "ItemView": ItemView,

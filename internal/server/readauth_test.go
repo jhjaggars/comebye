@@ -357,6 +357,7 @@ func TestTaggedWorkerWrites(t *testing.T) {
 		{"POST", "/api/handoffs", `{"host":"kube","repo":"/r","branch":"b","brief":"x"}`},
 		{"POST", "/api/handoffs/x/release", `{}`},
 		{"POST", "/api/handoffs/x/cancel", `{}`},
+		{"POST", "/api/handoffs/x/hold", `{}`},
 		{"POST", "/api/landings", `{"agent_id":"kube/wS:p1","note":"ok"}`},
 		{"POST", "/api/plans", `{"title":"t","size":1}`},
 		{"GET", "/api/plans", ""},

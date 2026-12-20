@@ -151,6 +151,7 @@ func TestHandoffActionsAreTheOwnersOrACoordinators(t *testing.T) {
 	refused := []struct{ path, body string }{
 		{"/api/handoffs/" + waiting.ID + "/release", ``},
 		{"/api/handoffs/" + waiting.ID + "/cancel", ``},
+		{"/api/handoffs/" + waiting.ID + "/hold", `{"reason":"the shadow period"}`},
 		{"/api/handoffs/" + running.ID + "/loop", `{"every":"1h","loop":"run a pass"}`},
 		{"/api/handoffs/" + running.ID + "/standing", `{"standing":"watches the PRs"}`},
 	}

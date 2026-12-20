@@ -57,6 +57,9 @@ type memberView struct {
 	Followup string `json:"followup,omitempty"`
 	// After: the member's id waits for these steps (ids).
 	After []string `json:"after,omitempty"`
+	// Hold: the waiting member is held on purpose: why, until when, and
+	// whether that is over.
+	Hold *holdView `json:"hold,omitempty"`
 	// MovedTo: the member failed before it finished and its slice was
 	// handed off again in another plan (Outcome is then "moved").
 	MovedTo *movedView `json:"moved_to,omitempty"`
@@ -139,7 +142,7 @@ func (s *Server) planViewOf(p ledger.Plan) planView {
 	}
 	for _, e := range s.ledger.Members(p.ID) {
 		m := memberView{ID: e.ID, Host: e.Host, RepoName: e.RepoName, Branch: e.Branch, Status: string(e.Status),
-			Outcome: ledger.MemberOutcome(e), Reported: e.FinalReport != "", After: e.After, AgentID: e.AgentID, PaneID: e.PaneID}
+			Outcome: ledger.MemberOutcome(e), Reported: e.FinalReport != "", After: e.After, AgentID: e.AgentID, PaneID: e.PaneID, Hold: s.holdViewOf(e, time.Now())}
 		if p.Outcome != "" && m.Outcome != ledger.MemberFailed {
 			switch e.Status {
 			case ledger.Landing:

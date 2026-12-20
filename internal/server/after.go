@@ -37,7 +37,8 @@ func apiErr(code, msg string) map[string]string {
 
 // queueHandoff records a handoff that waits for earlier steps of its plan.
 // The brief, host, repository and branch are already validated.
-func (s *Server) queueHandoff(b handoffBody, from string, reply *ledger.Ref) (int, any) {
+// hold, when not nil, keeps it from starting by itself (hold.go).
+func (s *Server) queueHandoff(b handoffBody, from string, reply *ledger.Ref, hold *ledger.Hold) (int, any) {
 	if b.Plan == "" && len(b.After) > 0 {
 		return http.StatusBadRequest, apiErr("after_needs_plan", "--after queues a step of a plan: make one with `comebye plan create` and pass --plan")
 	}
@@ -83,6 +84,7 @@ func (s *Server) queueHandoff(b handoffBody, from string, reply *ledger.Ref) (in
 		Host: b.Host, Repo: filepath.Clean(b.Repo), RepoName: repoName, Branch: branch, Base: strings.TrimSpace(b.Base),
 		Kind: b.Kind, From: from, ReplyTo: reply, After: after, Status: ledger.Waiting,
 	}
+	q.Hold = hold
 	applyRequest(&q, b, false) // AgentName carries the requested worker name until it starts
 	e, err := s.ledger.Add(q)
 	if err != nil {
@@ -137,6 +139,9 @@ func (s *Server) releaseQueued() {
 		case "fail":
 			s.failQueued(e.ID, "skipped: "+why)
 		case "go":
+			if e.Hold != nil {
+				continue // held on purpose, its time over or not: somebody lets go of it (hold.go)
+			}
 			if why := s.queuedHandoffHold(e); why != "" {
 				s.heldHandoffTodo(e, why) // held, not started (scopechange.go)
 				continue
@@ -155,6 +160,10 @@ func (s *Server) releaseQueued() {
 			s.coord.mu.Lock()
 			key := "queued/" + e.ID
 			busy := s.coord.starting[key]
+			if cur, ok := s.ledger.Get(e.ID); !ok || cur.Status != ledger.Waiting || cur.Hold != nil {
+				s.coord.mu.Unlock()
+				continue // held (or settled) since Queued was read
+			}
 			if !busy && s.capHoldLocked(e, limit) {
 				s.coord.mu.Unlock()
 				continue
@@ -298,6 +307,16 @@ func (s *Server) handleReleaseHandoff(w http.ResponseWriter, r *http.Request) {
 		delete(s.coord.starting, key)
 		s.coord.mu.Unlock()
 	}()
+	if e.Hold != nil {
+		// Released: no hold is left on it, should it have to wait again (its
+		// host's agent is not signed in).
+		cur, err := s.ledger.SetHold(e.ID, nil)
+		if err != nil {
+			writeHoldError(w, err)
+			return
+		}
+		e = cur
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), workerTimeout+15*time.Second)
 	defer cancel()
 	// A handoff held because its host's kind is not ready: the user's

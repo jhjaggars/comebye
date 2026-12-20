@@ -158,7 +158,12 @@ its brief, quoted as data (cut at 8 kB each; the rest is
 - A step that went idle without reporting does not start its successors.
   `comebye release NEXT` starts the next step anyway; `comebye cancel NEXT`
   gives up on it (the plan ends `partial`).
-- Release, cancel, `loop` and `standing` act only for whoever asked for the
+- A step that waits for something no step reports (a shadow period, a
+  sign-off): `comebye hold NEXT --reason "the shadow period" --until 7d`, or
+  `handoff --hold TEXT --hold-until WHEN`. The plan's card says so. Nothing
+  starts when the time passes: it then reads "ready to start", and
+  `comebye release NEXT` starts it (`hold NEXT --clear` requeues it).
+- Release, cancel, `hold`, `loop` and `standing` act only for whoever asked for the
   handoff, its plan's owner, its own worker, a coordinator or the user; a
   plan's `publish --plan`, `plan size`, `plan link` and `plan cancel` only
   for its owner (its planner may publish its Page), a coordinator or the

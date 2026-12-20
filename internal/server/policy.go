@@ -239,6 +239,7 @@ var policies = map[string]policy{
 	"POST /api/handoffs":                                               {agent: reachAny},
 	"POST /api/handoffs/{id}/release":                                  {agent: reachOwnerOrCoord},
 	"POST /api/handoffs/{id}/cancel":                                   {agent: reachOwnerOrCoord},
+	"POST /api/handoffs/{id}/hold":                                     {agent: reachOwnerOrCoord},
 	"POST /api/handoffs/{id}/loop":                                     {agent: reachOwnerOrCoord},
 	"POST /api/handoffs/{id}/standing":                                 {agent: reachOwnerOrCoord},
 	"POST /api/report":                                                 {agent: reachAny, tagged: reachOwnHost, why: "its own entry"},
