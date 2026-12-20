@@ -3203,19 +3203,22 @@ await check("search page: the results stack above the session when the pane is n
 const freezeAgents = () => page.evaluate(() => { if (!window.__setAgents) { window.__setAgents = window.setAgents; window.setAgents = () => {}; } });
 const thawAgents = () => page.evaluate(() => { if (window.__setAgents) { window.setAgents = window.__setAgents; delete window.__setAgents; } }).catch(() => {});
 
-await check("search page: Open agent leaves for the agent, and Back restores the same query and session", async () => {
+for (const width of [1280, 390]) await check(`search page: at ${width}px Open agent leaves for the agent, and Back restores the same query and session`, async () => {
   try {
-    await desktopList(1440, "#/search?q=" + encodeURIComponent("connection refused"));
+    const start = "#/search?q=" + encodeURIComponent("connection refused");
+    await desktopList(width, start);
+    if (width < 1100) await page.evaluate((h) => { location.hash = h; }, start);
     await page.waitForSelector(".rc-card", { timeout: 5000 });
     await page.locator(".rc-card", { hasText: "Long session" }).click();
     await page.waitForSelector(".rc-stitle", { timeout: 5000 });
     if (await visible("#rc-open")) throw new Error("Open agent on a session with no live agent");
     const want = await page.evaluate(() => location.hash);
-    // Make one live agent hold this session (the fixture's agents hold other sessions).
+    // Make one live agent hold this session (the fixture's agents hold other sessions). The app's agent records carry
+    // the session as `session`, the id alone; they never carry agent_session.
     await freezeAgents();
     await page.evaluate(() => {
       const a = state.agents[0];
-      a.host = "devbox"; a.agent_session = { kind: "id", value: "22222222-bbbb-4bbb-8bbb-222222222222" };
+      a.host = "devbox"; a.session = "22222222-bbbb-4bbb-8bbb-222222222222";
       renderRecallSession();
     });
     await page.waitForSelector("#rc-open", { timeout: 3000 });

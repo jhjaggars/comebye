@@ -833,8 +833,8 @@ function rcStep(d) {
 // rcLiveAgent is the running agent that holds this session, if there is one.
 function rcLiveAgent(s) {
   return state.agents.find((a) => {
-    const v = a.agent_session && a.agent_session.value;
-    return v && String(v).includes(s.id) && (a.host || state.localHost) === s.host;
+    // The app's agent records carry the session's id as `session` (never agent_session, which the hub does not serve).
+    return a.session && String(a.session) === s.id && (a.host || state.localHost) === s.host;
   });
 }
 
