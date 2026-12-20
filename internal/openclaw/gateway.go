@@ -135,8 +135,12 @@ type Gateway struct {
 	problem   string
 	server    string
 	waiting   map[string]string // session key -> what it waits for
-	keep      map[string]bool
-	listing   bool
+	// Refreshes of waiting are numbered as they start; waitingFrom is the
+	// one whose answer waiting holds.
+	waitingSeq  uint64
+	waitingFrom uint64
+	keep        map[string]bool
+	listing     bool
 }
 
 func (g *Gateway) now() time.Time {
@@ -237,8 +241,16 @@ func (g *Gateway) relist(ctx context.Context) {
 }
 
 // refreshWaiting reads the pending approvals and questions: a session with
-// one is blocked on the user.
+// one is blocked on the user. Refreshes can overlap (on connect, on events,
+// after an answer), and the gateway may answer them in any order: one that
+// ends after a later-started one has stored its answer is dropped, as what it
+// read may be older. Nothing is lost by that: a change the later one missed
+// comes with an event, which starts another.
 func (g *Gateway) refreshWaiting(ctx context.Context) {
+	g.mu.Lock()
+	g.waitingSeq++
+	seq := g.waitingSeq
+	g.mu.Unlock()
 	wctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	waiting := map[string]string{}
@@ -258,6 +270,11 @@ func (g *Gateway) refreshWaiting(ctx context.Context) {
 		}
 	}
 	g.mu.Lock()
+	if seq < g.waitingFrom {
+		g.mu.Unlock()
+		return
+	}
+	g.waitingFrom = seq
 	same := len(waiting) == len(g.waiting)
 	for k, v := range waiting {
 		if g.waiting[k] != v {

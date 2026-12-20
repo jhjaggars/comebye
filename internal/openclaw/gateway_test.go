@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -195,6 +197,84 @@ func TestQuestionIsAnswered(t *testing.T) {
 	}
 	if a := fake.Question(id).Answer; a != "Blue" {
 		t.Errorf("answer = %q, want Blue", a)
+	}
+}
+
+// Two refreshes of what sessions wait for can overlap (on connect and on an
+// event). The one that started first may answer last: what it read is older,
+// and must not replace the newer answer.
+func TestOlderRefreshDoesNotReplaceNewer(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		// before runs before the older refresh reads, after once it has read
+		// and its last answer is held back.
+		before, after func(t *testing.T, fake *openclawtest.Gateway, g *openclaw.Gateway)
+		want          herdr.AgentStatus
+	}{
+		{
+			name: "an approval asked for meanwhile still blocks",
+			after: func(_ *testing.T, fake *openclawtest.Gateway, _ *openclaw.Gateway) {
+				fake.RequestApproval("agent:main:main", "make deploy")
+			},
+			want: herdr.StatusBlocked,
+		},
+		{
+			name: "an approval answered meanwhile no longer blocks",
+			before: func(_ *testing.T, fake *openclawtest.Gateway, _ *openclaw.Gateway) {
+				fake.RequestApproval("agent:main:main", "make deploy")
+			},
+			after: func(t *testing.T, _ *openclawtest.Gateway, g *openclaw.Gateway) {
+				p, err := g.Pending(context.Background(), openclaw.PaneID("lab", "agent:main:main"))
+				if err != nil || p == nil {
+					t.Fatalf("pending = %v, %v", p, err)
+				}
+				if err := g.Answer(context.Background(), p, 0, false); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: herdr.StatusIdle,
+		},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fake := openclawtest.New("tok")
+			// question.list is a refresh's last call. Once armed, the next
+			// one's answer is held until release closes.
+			var armed atomic.Bool
+			held, release := make(chan struct{}), make(chan struct{})
+			fake.HoldReply = func(method string) <-chan struct{} {
+				if method == "question.list" && armed.CompareAndSwap(true, false) {
+					close(held)
+					return release
+				}
+				return nil
+			}
+			g := start(t, fake, "tok")
+			status := func() herdr.AgentStatus {
+				if a := card(g, "lab-main"); a != nil {
+					return a.Status
+				}
+				return ""
+			}
+			waitFor(t, "the refresh on connect", func() bool { return slices.Contains(fake.Calls(), "question.list") })
+			if c.before != nil {
+				c.before(t, fake, g)
+				waitFor(t, "blocked", func() bool { return status() == herdr.StatusBlocked })
+			}
+			armed.Store(true)
+			older := make(chan struct{})
+			go func() {
+				defer close(older)
+				openclaw.RefreshWaiting(g, context.Background())
+			}()
+			<-held
+			c.after(t, fake, g)
+			waitFor(t, "the newer refresh: "+string(c.want), func() bool { return status() == c.want })
+			close(release)
+			<-older
+			if got := status(); got != c.want {
+				t.Errorf("status after the older refresh ended = %q, want %q", got, c.want)
+			}
+		})
 	}
 }
 

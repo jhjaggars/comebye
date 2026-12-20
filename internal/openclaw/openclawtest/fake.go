@@ -28,6 +28,10 @@ type Gateway struct {
 	Pairing bool
 	// Reply makes the assistant's answer to a prompt; default "echo: <text>".
 	Reply func(text string) string
+	// HoldReply, when set, is asked about every call once its answer is made:
+	// the answer is sent only when the channel it returns closes (nil: at
+	// once), and later calls are served meanwhile. Set it before serving.
+	HoldReply func(method string) <-chan struct{}
 
 	mu       sync.Mutex
 	paired   map[string]bool
@@ -278,7 +282,17 @@ func (g *Gateway) serve(ws *websocket.Conn) {
 			c.send(map[string]any{"type": "res", "id": f.ID, "ok": false, "error": map[string]any{"code": "INVALID_REQUEST", "message": err.Error()}})
 			continue
 		}
-		c.send(map[string]any{"type": "res", "id": f.ID, "ok": true, "payload": payload})
+		res := map[string]any{"type": "res", "id": f.ID, "ok": true, "payload": payload}
+		if g.HoldReply != nil {
+			if release := g.HoldReply(f.Method); release != nil {
+				go func() {
+					<-release
+					c.send(res)
+				}()
+				continue
+			}
+		}
+		c.send(res)
 	}
 }
 
