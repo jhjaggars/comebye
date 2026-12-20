@@ -227,7 +227,12 @@ Treat access to it like SSH access to that machine.
   that names one, or comes from a process a held agent started (its parents'
   environments are read, so dropping the variable does not hide it), is
   refused 403 `agent_origin` on every host, with no lookup of whether it
-  runs. Once a plan
+  runs. The one exception is a throwaway hub (`comebye serve -throwaway
+  ROOT`, which refuses to start on the real hub's home, state, address or
+  credentials) whose holders directory lies under ROOT: it ignores held
+  agents that are neither its own nor its peers', so a held agent can run the
+  test and browser suites, which act as the user of the hub they start.
+  `-test-mode` alone does not do this. Once a plan
   is building, an agent cannot file another Page as its Page. Resuming a
   parked agent, `archived restore --resume` included, is the user's alone.
   An answer is passed on as the user's only when the user gave it (in the

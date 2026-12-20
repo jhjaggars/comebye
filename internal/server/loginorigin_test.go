@@ -17,7 +17,12 @@ import (
 // comes from.
 func peerHubWithAgent(t *testing.T) (*Server, *fakeWhoIs) {
 	t.Helper()
-	ps := httptest.NewServer(&hubPeer{})
+	return peerHubWith(t, &hubPeer{})
+}
+
+func peerHubWith(t *testing.T, peer *hubPeer) (*Server, *fakeWhoIs) {
+	t.Helper()
+	ps := httptest.NewServer(peer)
 	t.Cleanup(ps.Close)
 	pu, _ := url.Parse(ps.URL)
 	fl := fleet.New(nil, "desk", []fleet.Peer{{Name: "kube", URLs: []*url.URL{pu}}}, fleet.Options{Logf: func(string, ...any) {}})

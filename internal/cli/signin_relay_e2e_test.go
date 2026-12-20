@@ -102,14 +102,14 @@ func TestSigninRelayTwoProcesses(t *testing.T) {
 	peerSock, hubSock := filepath.Join(d, "p.sock"), filepath.Join(d, "h.sock")
 	start("peer herdr", baseEnv(peerHome), herdr, "-sock", peerSock, "-dir", filepath.Join(d, "ptx"))
 	waitFor("the peer's herdr", fileExists(peerSock))
-	start("peer", baseEnv(peerHome), comebye, "serve", "-sock", peerSock, "-addr", peerAddr, "-insecure-no-auth", "-test-mode", "-push=false",
+	start("peer", baseEnv(peerHome), comebye, "serve", "-throwaway", d, "-sock", peerSock, "-addr", peerAddr, "-insecure-no-auth", "-test-mode", "-push=false",
 		"-state-dir", filepath.Join(d, "peer-state"), "-host-name", "peerbox", "-ledger=false")
 	waitFor("the peer", up(peerAddr))
 	hubHome := filepath.Join(d, "hub-home")
 	os.MkdirAll(hubHome, 0o700)
 	start("hub herdr", baseEnv(hubHome), herdr, "-sock", hubSock, "-dir", filepath.Join(d, "htx"))
 	waitFor("the hub's herdr", fileExists(hubSock))
-	start("hub", baseEnv(hubHome), comebye, "serve", "-sock", hubSock, "-addr", hubAddr, "-insecure-no-auth", "-test-mode", "-push=false",
+	start("hub", baseEnv(hubHome), comebye, "serve", "-throwaway", d, "-sock", hubSock, "-addr", hubAddr, "-insecure-no-auth", "-test-mode", "-push=false",
 		"-state-dir", filepath.Join(d, "hub-state"), "-host-name", "hubbox", "-peers", "peerbox=http://"+peerAddr)
 	waitFor("the hub", up(hubAddr))
 

@@ -15,7 +15,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/holder"
+	"github.com/jhjaggars/comebye/internal/throwaway"
 )
 
 // The user gate on labels, scopes and settings.
@@ -31,7 +33,8 @@ import (
 //  1. The CLI says where it runs: with --login it still sends the pane it
 //     runs in (HERDR_PANE_ID) and its host, or the id of the held agent it
 //     runs for (COMEBYE_AGENT_ID, internal/holder). A held agent's id is
-//     always refused: a holder runs nothing but an agent. A pane that runs
+//     always refused: a holder runs nothing but an agent (a throwaway hub
+//     alone ignores other hubs' held agents: heldCounts). A pane that runs
 //     a live agent is refused, looked up on every host the request may come from: this
 //     one, the node Tailscale Serve relayed it from (WhoIs, which the
 //     request cannot choose), and the host the CLI names (originHosts). A
@@ -117,7 +120,7 @@ func (s *Server) paneOrigin(r *http.Request) string {
 // the check, which (as above) it is not built to stop.
 func (s *Server) paneOriginOf(r *http.Request, scanBrowser bool) string {
 	if p := cleanID(r.Header.Get(HeaderAgent)); p != "" {
-		if holder.ValidID(p) {
+		if s.heldCounts(p) {
 			return "was made for held agent " + p
 		}
 		for _, h := range s.originHosts(r) {
@@ -135,7 +138,7 @@ func (s *Server) paneOriginOf(r *http.Request, scanBrowser bool) string {
 	}
 	panes, pid := find(r)
 	for _, p := range panes {
-		if holder.ValidID(p) {
+		if s.heldCounts(p) {
 			return fmt.Sprintf("comes from a process (pid %d) started for held agent %s", pid, p)
 		}
 		if s.agentPaneOn(p, s.fleet.LocalName()) {
@@ -143,6 +146,29 @@ func (s *Server) paneOriginOf(r *http.Request, scanBrowser bool) string {
 		}
 	}
 	return ""
+}
+
+// heldCounts reports whether id is a held agent that must not act as the
+// user here. On a real hub that is every held agent, known or not. Only a
+// throwaway hub (-throwaway ROOT, which main refuses to start unless its
+// HOME, state, address and credentials are all its own) with its holders
+// directory under ROOT lets another hub's held agent through: a test or
+// browser suite that a held agent runs is the user of the hub it started,
+// and has nothing of the real user's to reach there. The throwaway hub's own
+// held agents, and its peers', are refused as on a real hub. -test-mode alone
+// changes nothing here: nothing stops a hub on real state from having it.
+func (s *Server) heldCounts(id string) bool {
+	if !holder.ValidID(id) {
+		return false
+	}
+	d := s.cfg.Stream.Driver
+	if s.cfg.Throwaway == "" || d == nil || !throwaway.Under(s.cfg.Throwaway, d.Dir) {
+		return true
+	}
+	if _, err := holder.ReadSpec(d.Dir, id); !os.IsNotExist(err) {
+		return true // its own, or a spec it cannot read
+	}
+	return slices.ContainsFunc(s.fleet.Agents(), func(a herdr.AgentInfo) bool { return a.PaneID == id })
 }
 
 // Every request as the user. The user role is the Tailscale login header,

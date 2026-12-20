@@ -76,8 +76,9 @@ type Config struct {
 	// Throwaway is a throwaway hub's root (-throwaway): main refused to
 	// start unless everything it uses lies under it, and every clean-up
 	// (the scratch prune, a worktree's removal, a chat's or parked
-	// scratchpad's deletion) leaves paths outside it alone. Empty on a real
-	// hub.
+	// scratchpad's deletion) leaves paths outside it alone. It also lets
+	// held agents that are not this hub's act as its user (logingate.go,
+	// heldCounts). Empty on a real hub.
 	Throwaway string
 
 	// Version is the binary's release version (comebye -version); every

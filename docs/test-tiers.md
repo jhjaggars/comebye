@@ -125,7 +125,7 @@ from a CI log into the file. `ci-status` is still the one required check; it wai
 
 Every harness here that starts a hub (`tools/uitest/run.sh`, `dev.sh`, `archived.sh`, `sweeploop.sh`,
 `tools/smoke/run.sh`, `tools/livecheck/realherdr.sh`) runs a throwaway hub, and that is enforced by code, not by
-instructions, in three places:
+instructions:
 
 - **The scripts** (`tools/throwaway.sh`) refuse to start from an environment that belongs to a real agent or hub: an
   agent pane's `HERDR_*`, `COMEBYE_URL`, `COMEBYE_STATE_DIR`, a token. Start one under
@@ -137,6 +137,10 @@ instructions, in three places:
   hub, a login or a credential, or a path outside `ROOT`, a real agent token is visible to its agents' CLI, a path flag
   (`-state-dir`, `-sock`, `-scratch-dir`, `-worktree-root`, `-coordinator-dir`, `-launch-root`, ...) lies outside
   `ROOT`, or it would listen on the real hub's address.
+- **From inside a held agent** (a claude run over the stream) a hub refuses requests as the user, and a suite started
+  there is one: its readiness check would get `403 agent_origin` until it times out. Only a hub started with
+  `-throwaway` lets a held agent that is not its own through, so a test that starts the built hub must pass
+  `-throwaway ROOT` (`-test-mode` alone is not enough).
 - **Its clean-ups** stay under `ROOT`: the scratch directory defaults to `ROOT/tmp`, and the scratch prune, a
   worktree's removal and the deletion of a chat's or a parked pane's scratchpad leave every path outside `ROOT` alone
   (`scratch.Options.Confine`, `Server.mayTouch`).

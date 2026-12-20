@@ -48,6 +48,7 @@ func TestSingleHostAPIShape(t *testing.T) {
 type hubPeer struct {
 	mu   sync.Mutex
 	hits []string
+	held string // a held agent's id, listed beside wS:p1 ("": none)
 }
 
 func (p *hubPeer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +62,11 @@ func (p *hubPeer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/api/events":
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, `event: agents`+"\n"+`data: {"type":"agents","version":"peer0version","agents":[{"pane_id":"wS:p1","name":"remote","agent_status":"idle"}]}`+"\n\n")
+		held := ""
+		if p.held != "" {
+			held = `,{"pane_id":"` + p.held + `","name":"streamed","agent_status":"idle"}`
+		}
+		fmt.Fprint(w, `event: agents`+"\n"+`data: {"type":"agents","version":"peer0version","agents":[{"pane_id":"wS:p1","name":"remote","agent_status":"idle"}`+held+`]}`+"\n\n")
 		w.(http.Flusher).Flush()
 		<-r.Context().Done()
 	case "/api/agents/wS:p1/transcript":
