@@ -8,6 +8,8 @@
 //              come from the fake herdr's -plan-agents.
 //   PLAN_HELD  "Review fixes: the remaining slices": 28 slices, 23 landed, one idle while its shadow period runs (fx64:p1,
 //              its note says until when), and four queued behind it. The compact plan card's case.
+//   PLAN_OVER  "Rules rollout": one slice landed, two held for a shadow period whose time has passed: ready to start, and
+//              the hub starts neither.
 // The planner is a handoff (a ledger entry); a plan names it by its handoff id. The Page and the set come later, through
 // the hub's API (seed.mjs for dev.sh, planfocus.mjs for the test): a Page published with plan=PLAN_LIVE, and a decision
 // set naming the plan.
@@ -39,14 +41,15 @@ export const MOVED_MEMBERS = { kept: "h5eed0000e01", moved: ["h5eed0000e02", "h5
 export const PLAN_HELD = "h5eed0000a06", HELD_STEP = "h5eed0000f00", HELD_LANDED = 23;
 export const HELD_QUEUED = ["decider-switch", "decider-cleanup", "old-rules-out", "decider-docs"];
 export const heldUntil = () => new Date(Date.now() + 4 * 86400e3).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+export const PLAN_OVER = "h5eed0000a07", OVER_LANDED = "h5eed0000f50", OVER_HELD = ["h5eed0000f51", "h5eed0000f52"];
 const heldId = (i) => "h5eed0001f" + String(i).padStart(2, "0");
-const BUILD_IDS = [HELD_STEP, ...Array.from({ length: HELD_LANDED + HELD_QUEUED.length }, (_, i) => heldId(i)), SHEPHERD, "h5eed0000b03", ...Object.values(BUILD_MEMBERS).map((m) => m[0]), MOVED_MEMBERS.kept, ...MOVED_MEMBERS.moved, ...MOVED_MEMBERS.there];
+const BUILD_IDS = [HELD_STEP, OVER_LANDED, ...OVER_HELD, ...Array.from({ length: HELD_LANDED + HELD_QUEUED.length }, (_, i) => heldId(i)), SHEPHERD, "h5eed0000b03", ...Object.values(BUILD_MEMBERS).map((m) => m[0]), MOVED_MEMBERS.kept, ...MOVED_MEMBERS.moved, ...MOVED_MEMBERS.there];
 
 export function addPlans(file, host) {
   let d = { version: 1, entries: [], marks: [] };
   try { d = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
   d.entries = (d.entries || []).filter((e) => e.id !== PLANNER_LIVE && e.id !== PLANNER_GONE && !BUILD_IDS.includes(e.id));
-  d.plans = (d.plans || []).filter((p) => ![PLAN_LIVE, PLAN_GONE, PLAN_BUILD, PLAN_MOVED, PLAN_MOVED_TO, PLAN_HELD].includes(p.id));
+  d.plans = (d.plans || []).filter((p) => ![PLAN_LIVE, PLAN_GONE, PLAN_BUILD, PLAN_MOVED, PLAN_MOVED_TO, PLAN_HELD, PLAN_OVER].includes(p.id));
   const now = Date.now(), iso = (ms) => new Date(now - ms).toISOString();
   const entry = (id, branch, name, agent, status, ago) => ({ id, host, repo: "/home/u/code/comebye", repo_name: "comebye", branch, kind: "claude",
     purpose: "plan", agent_name: name, agent_id: `${host}/${agent}`, worktree: `/home/u/.worktrees/comebye/${branch.replace("/", "-")}`,
@@ -103,6 +106,7 @@ function addMoved(d, host, iso) {
 }
 
 // The held plan's members are in a repository of their own too (fixsvc); only HELD_STEP has an agent.
+// Its queued slices carry no hold: the card quotes the note (planfocus.mjs holds them through the API). PLAN_OVER's do.
 function addHeld(d, host, iso) {
   const entry = (id, branch, status, ago, more = {}) => d.entries.push({ id, host, repo: "/home/u/code/fixsvc", repo_name: "fixsvc", branch, kind: "claude",
     agent_name: branch.replace(/^.*\//, ""), worktree: `/home/u/.worktrees/fixsvc/${branch.replace("/", "-")}`, brief: "fixture: " + branch,
@@ -117,6 +121,11 @@ function addHeld(d, host, iso) {
   HELD_QUEUED.forEach((b, i) => entry(heldId(HELD_LANDED + i), "refactor/" + b, "waiting", 79 * H, { after: [i ? heldId(HELD_LANDED + i - 1) : HELD_STEP] }));
   d.plans.push({ id: PLAN_HELD, title: "Review fixes: the remaining slices", size: HELD_LANDED + 1 + HELD_QUEUED.length, by: "lab", created_at: iso(94 * H),
     issue: "https://github.com/example/repo/issues/170" });
+  const over = (id, branch, status, more) => entry(id, branch, status, 60 * H, { plan_id: PLAN_OVER, repo: "/home/u/code/rulesvc", repo_name: "rulesvc", ...more });
+  over(OVER_LANDED, "feat/rules-shadow", "landed", { finished_at: iso(50 * H), final_report: "## Summary\nBoth rule sets run.", report_seq: 1, report_source: "explicit", report_at: iso(50 * H),
+    land_check: { at: iso(49 * H), ok: true, state: "landed", base: "main", landed: ["4f1c2a9b0d3e"], ci: { state: "success", runs: 1 } } });
+  OVER_HELD.forEach((id, i) => over(id, ["feat/rules-switch", "feat/rules-docs"][i], "waiting", { after: [OVER_LANDED], hold: { reason: "the shadow period", until: iso(2 * H), by: "lab", at: iso(50 * H) } }));
+  d.plans.push({ id: PLAN_OVER, title: "Rules rollout", size: 3, by: "lab", created_at: iso(61 * H) });
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === fs.realpathSync(process.argv[1])) {

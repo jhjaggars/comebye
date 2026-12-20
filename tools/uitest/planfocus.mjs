@@ -16,6 +16,9 @@
 //   - a long plan whose last slices are held (PLAN_HELD): its card is a few lines that say how far it is and what it waits
 //     on until when; opened, it lists what is left and links to the whole plan; its text meets AA; a plan with an open
 //     to-do links to it;
+//   - the same plan with a hold on its queued slices (`comebye hold`): the card and the plan's rows say the hold's reason and
+//     until when instead of the note, and the note again once it is cleared; a hold whose time has passed (PLAN_OVER) says
+//     "shadow period over", ready to start, with nothing started, and one that passes while the page is open says so by itself;
 //   - the CLI: `todo set create` naming the plan and `plan link` print the plan's URL;
 //   - a building plan (PLAN_BUILD, #151 slice 7): #/plan/<id> opens its shepherd's chat (not the planner's), the stepper
 //     on Building, and Slices shows the shepherd's latest note, the tracking issue and each member's live state (landed,
@@ -24,7 +27,7 @@
 //
 //   node planfocus.mjs BASE OUT_DIR       (env: COMEBYE_BIN, COMEBYE_STATE_DIR, SCHEME, WIDTHS)
 import { launch } from "./lib.mjs";
-import { PLAN_LIVE, PLAN_GONE, PLANNER_GONE, PLANNER_PANE, PLAN_BUILD, SHEPHERD_PANE, BUILD_MEMBERS, ASKING_PANE, PLAN_MOVED, PLAN_MOVED_TO, MOVED_MEMBERS, PLAN_HELD, HELD_LANDED, HELD_QUEUED, heldUntil } from "./planfix.mjs";
+import { PLAN_LIVE, PLAN_GONE, PLANNER_GONE, PLANNER_PANE, PLAN_BUILD, SHEPHERD_PANE, BUILD_MEMBERS, ASKING_PANE, PLAN_MOVED, PLAN_MOVED_TO, MOVED_MEMBERS, PLAN_HELD, HELD_LANDED, HELD_QUEUED, heldUntil, PLAN_OVER, OVER_HELD } from "./planfix.mjs";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -249,6 +252,62 @@ for (const width of (process.env.WIDTHS || "390,1280").split(",").map(Number)) {
       if (all !== total) throw new Error(`the whole plan lists ${all} slices, not ${total}`);
       await until(page, () => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity)); // slid in
       await page.screenshot({ path: shot("held-plan") });
+    });
+    const cli = (...a) => execFileSync(bin, a, { env: { PATH: "/usr/bin:/bin", HOME: work, COMEBYE_URL: base, COMEBYE_STATE_DIR: stateDir, COMEBYE_LOGIN: "me@example.com" }, encoding: "utf8" });
+    const waits = (id) => page.evaluate((k) => document.querySelector(`#plans [data-key="${k}"] .plan-wait`)?.textContent || "", "plan:" + id);
+    const waitsFor = (id, want, timeout) => until(page, ([k, w]) => document.querySelector(`#plans [data-key="${k}"] .plan-wait`)?.textContent === w, ["plan:" + id, want], { timeout }).catch(async () => { throw new Error(`the card waits "${await waits(id)}", not "${want}"`); });
+    const settled = () => until(page, () => document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().iterations === Infinity));
+    await check(`${tag}: a hold on the queued slices is what the card and the plan say, not the note; cleared, the note is back`, async () => {
+      const ids = (await plan(PLAN_HELD)).members.filter((m) => m.status === "waiting").map((m) => m.id);
+      const end = new Date(Date.now() + 6 * 86400e3), day = end.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(end.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+      await cold(listHash);
+      await until(page, (k) => /^4 slices wait for decider-shadow/.test(document.querySelector(`#plans [data-key="${k}"] .plan-wait`)?.textContent || ""), "plan:" + PLAN_HELD);
+      try {
+        const said = cli("hold", ...ids, "--reason", "the shadow period", "--until", end.toISOString());
+        if (!/held for the shadow period until \d{4}-/.test(said)) throw new Error("comebye hold: " + said);
+        await waitsFor(PLAN_HELD, `${HELD_QUEUED.length} slices wait for the shadow period, until ${day}`); // without a reload
+        const card = page.locator(`#plans .plan[data-key="plan:${PLAN_HELD}"]`);
+        await card.scrollIntoViewIfNeeded();
+        await card.screenshot({ path: shot("hold-card") });
+        await card.locator("button.plan-chev").click();
+        await card.locator(".pm-hold").first().waitFor({ state: "visible" });
+        if ((await card.locator(".pm-hold").count()) !== ids.length) throw new Error("opened, not every held slice says so");
+        await card.screenshot({ path: shot("hold-card-open") });
+        await card.locator("a.plan-all").click();
+        await page.waitForSelector("#planf .pfs-sub.held", { state: "visible" });
+        const rows = await page.locator("#planf .pfs-sub.held").evaluateAll((els) => els.map((e) => [e.textContent, e.scrollWidth <= e.clientWidth, e.closest("li").querySelector(".chip").textContent]));
+        if (rows.length !== ids.length || rows.some(([t, fits, chip]) => !t.startsWith(`held for the shadow period, until ${day}, `) || !fits || chip !== "held")) throw new Error("rows: " + JSON.stringify(rows));
+        if (!(await noOverflow())) throw new Error("the page scrolls sideways");
+        await page.locator("#planf .pfs-sub.held").last().scrollIntoViewIfNeeded();
+        await settled();
+        await page.screenshot({ path: shot("hold-plan") });
+      } finally { cli("hold", ...ids, "--clear"); }
+      await cold(listHash);
+      await until(page, (k) => /^4 slices wait for decider-shadow: shadow period/.test(document.querySelector(`#plans [data-key="${k}"] .plan-wait`)?.textContent || ""), "plan:" + PLAN_HELD);
+    });
+    await check(`${tag}: a hold whose time has passed says it is over and ready to start, and nothing started; one passing now says so by itself`, async () => {
+      await cold(listHash);
+      await waitsFor(PLAN_OVER, "shadow period over: 2 slices ready to start");
+      const card = page.locator(`#plans .plan[data-key="plan:${PLAN_OVER}"]`);
+      await card.scrollIntoViewIfNeeded();
+      await card.screenshot({ path: shot("hold-over-card") });
+      await card.locator("a.plan-title").click();
+      await page.waitForSelector("#planf .pfs-sub.held", { state: "visible" });
+      const rows = await page.locator("#planf .pfs-sub.held").allTextContents();
+      if (JSON.stringify(rows) !== JSON.stringify(OVER_HELD.map(() => "shadow period over: ready to start"))) throw new Error("rows: " + JSON.stringify(rows));
+      await settled();
+      await page.screenshot({ path: shot("hold-over-plan") });
+      const was = (await plan(PLAN_OVER)).members.find((m) => m.id === OVER_HELD[1]).hold;
+      if (!was || !was.over || !was.ready) throw new Error("the hub's hold: " + JSON.stringify(was));
+      const r = await fetch(`${base}/api/handoffs/${OVER_HELD[1]}/hold`, { method: "POST", headers: J, body: JSON.stringify({ reason: "the second look", until: new Date(Date.now() + 12e3).toISOString() }) });
+      if (!r.ok) throw new Error("hold: " + r.status + " " + (await r.text()));
+      await cold(listHash);
+      await until(page, (k) => /1 slice waits for the second look, until \d/.test(document.querySelector(`#plans [data-key="${k}"] .plan-wait`)?.textContent || ""), "plan:" + PLAN_OVER);
+      await waitsFor(PLAN_OVER, "shadow period over: 1 slice ready to start; second look over: 1 slice ready to start", 20000);
+      const m = (await plan(PLAN_OVER)).members.filter((x) => OVER_HELD.includes(x.id));
+      if (m.some((x) => x.status !== "waiting")) throw new Error("a held slice started: " + JSON.stringify(m));
+      // Back to the fixture's hold text for the next width: over in a moment.
+      await fetch(`${base}/api/handoffs/${OVER_HELD[1]}/hold`, { method: "POST", headers: J, body: JSON.stringify({ reason: "the shadow period", until: new Date(Date.now() + 1500).toISOString() }) });
     });
     await check(`${tag}: a plan card links to the to-do that waits on the user`, async () => {
       await cold(listHash);
