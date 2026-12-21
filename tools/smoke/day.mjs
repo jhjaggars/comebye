@@ -493,7 +493,8 @@ let viaPlan, viaTip, lander;
 const entryOf = async (name) => ((await get("/api/ledger")).entries || []).filter((e) => e.agent_name === name || e.agent_id?.endsWith("/" + name)).pop();
 await check("8. a plan whose set lets the user's answer land slice V1 only; two workers on the second host (which cannot push) build V1 and V2 and report", async () => {
   const o = ok(cli(await coord.pane(), ["plan", "create", "--title", "Land through another host"]), "plan create");
-  viaPlan = o.match(/Plan (pl_[0-9a-z]+) created/)[1];
+  viaPlan = (o.match(/Plan (\S+) created/) || [])[1];
+  must(viaPlan, "plan create said: " + o);
   const r = await post("/api/todos", { question: "How do we land it?", kind: "decision", set: { plan: viaPlan, decisions: [
     { id: "D1", title: "Files", options: [{ label: "One file each" }, { label: "One file" }], recommend: 1 },
     { id: "LAND", title: "Landing", options: [{ label: "Land V1 when it is done", lands: ["V1"] }, { label: "Ask me before each landing" }], recommend: 1 }] } });

@@ -65,7 +65,8 @@ git clone -q "$tmp/origin.git" "$tmp/lab/code/proj" 2>/dev/null
 "$tmp/fakeherdr" -sock "$tmp/lab.sock" -home "$tmp/lab/home" >"$out/fakeherdr-lab.log" 2>&1 &
 for _ in $(seq 100); do [ -S "$tmp/h.sock" ] && [ -S "$tmp/lab.sock" ] && break; sleep 0.1; done
 
-HOME="$tmp/lab/home" PATH="$tmp/bin:$PATH" "$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/lab.sock" -addr "127.0.0.1:$lport" -insecure-no-auth -test-mode -push=false \
+HOME="$tmp/lab/home" COMEBYE_TEST_INSECURE_PEERS=1 PATH="$tmp/bin:$PATH" "$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/lab.sock" -addr "127.0.0.1:$lport" -insecure-no-auth -test-mode -push=false \
+  -ledger=false -hub "http://127.0.0.1:$port" \
   -state-dir "$tmp/lab/state" -host-name lab -launch-root "$tmp/lab/code" -worktree-root "$tmp/lab/worktrees" \
   -auto-todo off -park-mode off -auto-remove=false >"$out/comebye-lab.log" 2>&1 &
 
