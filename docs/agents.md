@@ -600,7 +600,7 @@ It runs on the hub's `shepherd_model` setting (`opus` until the user sets
 another with `comebye settings set --shepherd-model MODEL`; a bad name is
 refused), whatever model the planner used, and with no thinking level;
 `comebye plan show` names it. A planner that is not a claude agent gets a
-shepherd on its kind's default model. Running shepherds keep theirs.
+shepherd on its planner's model and thinking level. Running shepherds keep theirs.
 
 Its ownership:
 
