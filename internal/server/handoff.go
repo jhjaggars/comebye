@@ -376,6 +376,9 @@ type handoffBody struct {
 	// Approved is the to-do id of the user's approval for what the brief
 	// grants (a force-push, a filter delete: sendguard.go).
 	Approved string `json:"approved,omitempty"`
+	// Lands makes the handoff a lander of that entry's work (lander.go).
+	// The hub sets it; a request cannot.
+	Lands string `json:"-"`
 }
 
 // requestApplied names the handoffBody fields applyRequest puts on the
@@ -386,6 +389,7 @@ var requestApplied = map[string]string{
 	"Purpose": "Purpose and PurposeSource", "Loop": "Loop", "LoopEvery": "LoopEveryMinutes",
 	"Standing": "Standing", "Name": "AgentName (until the agent starts)", "Model": "Model",
 	"Thinking": "Thinking", "Brief": "Brief", "Plan": "PlanID", "Slice": "Slice",
+	"Lands": "Lands",
 }
 
 var requestNotOnEntry = map[string]string{
@@ -431,6 +435,9 @@ func applyRequest(e *ledger.Entry, b handoffBody, restart bool) {
 	}
 	if sl := strings.TrimSpace(b.Slice); !restart || sl != "" {
 		e.Slice = sl
+	}
+	if !restart || b.Lands != "" {
+		e.Lands = b.Lands
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/landed"
 	"log"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -37,6 +38,14 @@ type landBody struct {
 	// Deploy: also deploy once CI is green (land --deploy). The user's
 	// alone (deployUserOnly).
 	Deploy bool `json:"deploy"`
+	// Via lands the work through a lander on that host (land --via,
+	// lander.go), for a worker that cannot push. Repo is the checkout
+	// there (default: the one with the worker's origin, else its name).
+	// Commit is the commit the user OKed: refused when the branch is not
+	// at it.
+	Via    string `json:"via"`
+	Repo   string `json:"repo"`
+	Commit string `json:"commit"`
 }
 
 const maxLandNote = 500
@@ -87,6 +96,31 @@ func (s *Server) handleLanding(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.scopeWriteEntry(w, r, e) {
 		return
+	}
+	b.Via = strings.TrimSpace(b.Via)
+	if b.Via != "" && !b.Cancel {
+		switch {
+		case !s.knownHost(b.Via):
+			writeJSONStatus(w, http.StatusNotFound, apiErr("unknown_host", "no such host: "+plainText(b.Via, 80)))
+			return
+		case b.Deploy:
+			writeJSONStatus(w, http.StatusBadRequest, apiErr("deploy_via", "--deploy does not go with --via: land it, then ask the user to deploy"))
+			return
+		case b.Repo != "" && !filepath.IsAbs(b.Repo):
+			writeJSONStatus(w, http.StatusBadRequest, apiErr("bad_path", "the lander's repository must be an absolute path"))
+			return
+		case b.Commit != "" && len(hexOnly([]string{strings.ToLower(b.Commit)})) == 0:
+			writeJSONStatus(w, http.StatusBadRequest, apiErr("bad_commit", "commit is a SHA (7 to 40 hex digits)"))
+			return
+		}
+		if code, why := s.viaRefusal(callerOf(r), e); code != "" {
+			status := http.StatusConflict
+			if code == "land_not_covered" {
+				status = http.StatusForbidden
+			}
+			writeJSONStatus(w, status, apiErr(code, why))
+			return
+		}
 	}
 	if b.Deploy && !b.Cancel && !s.deployUserOnly(w, r, "deploying (land --deploy)") {
 		return
@@ -152,7 +186,29 @@ func (s *Server) handleLanding(w http.ResponseWriter, r *http.Request) {
 	if retry && tip == "" && e.Approval != nil {
 		tip = e.Approval.Tip
 	}
-	got, ok, err := s.ledger.StartLanding(b.AgentID, ledger.Approval{By: s.by(r, ""), Note: note, Base: b.Base, Tip: tip, Branch: b.Branch, LandCmd: landCmd, Deploy: b.Deploy})
+	viaRepo := ""
+	if b.Via != "" {
+		// The lander lands the approved commit and nothing newer: it must
+		// be known, and be the one the user OKed.
+		switch {
+		case tip == "":
+			writeJSONStatus(w, http.StatusConflict, apiErr("no_tip", "the hub could not read the worker's branch on "+safeText(e.Host)+": a landing through another host needs the approved commit"))
+			return
+		case b.Commit != "" && !strings.HasPrefix(tip, strings.ToLower(b.Commit)):
+			writeJSONStatus(w, http.StatusConflict, apiErr("branch_moved", "the branch moved past the approved commit: approved "+short(b.Commit)+", the branch is at "+short(tip)+"; ask the user to OK the new commit"))
+			return
+		}
+		if viaRepo = filepath.Clean(b.Repo); b.Repo == "" {
+			ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+			viaRepo = s.landerRepo(ctx, b.Via, e)
+			cancel()
+		}
+		if viaRepo == "" {
+			writeJSONStatus(w, http.StatusConflict, apiErr("no_repo", "no checkout of "+safeText(e.RepoName)+" found on "+safeText(b.Via)+": name it with --repo"))
+			return
+		}
+	}
+	got, ok, err := s.ledger.StartLanding(b.AgentID, ledger.Approval{By: s.by(r, ""), Note: note, Base: b.Base, Tip: tip, Branch: b.Branch, LandCmd: landCmd, Deploy: b.Deploy, Via: b.Via, ViaRepo: viaRepo})
 	switch {
 	case err != nil:
 		writeJSONStatus(w, http.StatusInternalServerError, apiErr("ledger_error", err.Error()))
@@ -162,8 +218,12 @@ func (s *Server) handleLanding(w http.ResponseWriter, r *http.Request) {
 		s.advanceLandQueues() // a queue whose holder is gone gets a new one now
 		got, _ = s.ledger.ByAgent(b.AgentID)
 		resp := map[string]any{"entry": got, "retry": retry}
-		if q := s.queueStateOf(b.AgentID); q != nil {
+		q := s.queueStateOf(b.AgentID)
+		if q != nil {
 			resp["queue"] = q
+		}
+		if b.Via != "" && got.Status == ledger.Landing && (q == nil || q.Turn) {
+			s.startLander(got) // its turn now; a later turn starts it in tellUp
 		}
 		writeJSON(w, resp)
 	}
@@ -204,13 +264,10 @@ type landSched struct {
 
 // landDue reports whether e is due a check now, and the schedule state.
 func (s *Server) landDue(e ledger.Entry, now time.Time) bool {
+	sig := s.landSig(e)
 	s.coord.mu.Lock()
 	defer s.coord.mu.Unlock()
 	sc, ok := s.coord.landSched[e.ID]
-	sig := time.Time{}
-	if e.FinishedAt != nil {
-		sig = *e.FinishedAt
-	}
 	if !ok || !sc.sig.Equal(sig) {
 		return true // never checked, or the worker reported since
 	}
@@ -219,13 +276,10 @@ func (s *Server) landDue(e ledger.Entry, now time.Time) bool {
 
 // landNext schedules the entry's next check after one made now.
 func (s *Server) landNext(e ledger.Entry, now time.Time, first, max time.Duration, stop bool) {
+	sig := s.landSig(e)
 	s.coord.mu.Lock()
 	defer s.coord.mu.Unlock()
 	sc := s.coord.landSched[e.ID]
-	sig := time.Time{}
-	if e.FinishedAt != nil {
-		sig = *e.FinishedAt
-	}
 	if !sc.sig.Equal(sig) || sc.wait == 0 {
 		sc.wait = first
 	} else {
@@ -303,8 +357,12 @@ func (s *Server) checkLanding(e ledger.Entry) {
 		lc.OK = false // cannot tell that the approved work is what is on the base
 	}
 	if !lc.OK {
-		sg := s.landSignals(ctx, e, now)
-		failed, why := landFailure(e, sg)
+		v, viaLander := s.landerView(e, now)
+		sg := s.landSignals(ctx, v, now)
+		failed, why := landFailure(v, sg)
+		if viaLander {
+			why = strings.ReplaceAll(why, "the worker", "the lander")
+		}
 		lc.Reason = why
 		if failed {
 			lc.State = ledger.LandFailed

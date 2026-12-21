@@ -64,9 +64,9 @@ async function until(fn, what, ms = 20000) {
 const must = (cond, msg) => { if (!cond) throw new Error(msg); };
 
 // ---- the stand-in herdr (its smoke.* methods) and the hub ------------------------------------------------------
-function rpc(method, params = {}) {
+function rpc(method, params = {}, sock = `${tmp}/h.sock`) {
   return new Promise((resolve, reject) => {
-    const c = net.createConnection(`${tmp}/h.sock`);
+    const c = net.createConnection(sock);
     let buf = "";
     c.on("connect", () => c.write(JSON.stringify({ id: "1", method, params }) + "\n"));
     c.on("data", (d) => { buf += d; if (buf.includes("\n")) { c.end(); const m = JSON.parse(buf); m.error ? reject(new Error(`${method}: ${m.error.code} ${m.error.message}`)) : resolve(m.result); } });
@@ -82,8 +82,9 @@ const todoList = async (state = "all") => (await get("/api/todos?state=" + state
 const todoById = async (id) => (await get("/api/todos/" + id)).todo;
 
 // cli runs the real comebye CLI as the agent in `pane` (what an agent's shell does), or as the user (pane null, with a login).
-function cli(pane, args, input) {
-  const env = { PATH: process.env.PATH, HOME: process.env.HOME, GNUPGHOME: gnupg, COMEBYE_URL: rawBase, COMEBYE_STATE_DIR: `${tmp}/state`, COMEBYE_LOGIN: "me@example.invalid" };
+// at: the host the agent runs on (the second host's agents talk to their own instance, as on a peer).
+function cli(pane, args, input, at = { url: rawBase, state: `${tmp}/state` }) {
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, GNUPGHOME: gnupg, COMEBYE_URL: at.url, COMEBYE_STATE_DIR: at.state, COMEBYE_LOGIN: "me@example.invalid" };
   if (pane) env.HERDR_PANE_ID = pane;
   const r = spawnSync(bin, args, { env, input, encoding: "utf8", timeout: 120000 });
   return { code: r.status, out: (r.stdout || "") + (r.stderr || ""), stdout: r.stdout || "" };
@@ -92,16 +93,21 @@ const ok = (r, what) => { if (r.code !== 0) throw new Error(`${what}: exit ${r.c
 const git = (dir, ...args) => { const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" }); if (r.status !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr}`); return r.stdout.trim(); };
 
 // A stand-in agent: its pane is found by name (a resume gives it a new one).
+// host is "smoke" (the hub's own) or "lab" (the second host, step 8).
 class Agent {
-  constructor(name) { this.name = name; }
-  async pane() { return (await rpc("agent.get", { target: this.name })).agent.pane_id; }
+  constructor(name, host = "smoke") {
+    this.name = name;
+    this.sock = host === "lab" ? `${tmp}/lab.sock` : `${tmp}/h.sock`;
+    this.at = host === "lab" ? { url: process.env.LAB_URL, state: `${tmp}/lab/state` } : undefined;
+  }
+  async pane() { return (await rpc("agent.get", { target: this.name }, this.sock)).agent.pane_id; }
   // An agent not yet typed anything has no prompts: the stand-in herdr sends null for its empty list.
-  async prompts() { return (await rpc("smoke.prompts", { target: this.name })).prompts || []; }
-  async argv() { return (await rpc("pane.process_info", { pane_id: await this.pane() })).process_info.foreground_processes[0].argv; }
+  async prompts() { return (await rpc("smoke.prompts", { target: this.name }, this.sock)).prompts || []; }
+  async argv() { return (await rpc("pane.process_info", { pane_id: await this.pane() }, this.sock)).process_info.foreground_processes[0].argv; }
   // The turn ends: what a real agent's status does when it stops (herdr reports idle).
-  async idle() { await rpc("smoke.status", { target: this.name, status: "idle" }); }
-  async working() { await rpc("smoke.status", { target: this.name, status: "working" }); }
-  async run(args, input) { return cli(await this.pane(), args, input); }
+  async idle() { await rpc("smoke.status", { target: this.name, status: "idle" }, this.sock); }
+  async working() { await rpc("smoke.status", { target: this.name, status: "working" }, this.sock); }
+  async run(args, input) { return cli(await this.pane(), args, input, this.at); }
   async gotPrompt(re, what, ms) { return until(async () => (await this.prompts()).find((p) => re.test(p)), `${this.name} to be typed ${what}`, ms); }
 }
 const REPORT = (summary, changes) => `## Summary\n${summary}\n\n## Changes\n${changes}\n\n## Verification\nVerified live: the stand-in worker ran the steps by hand.\nUnit tests only: none\nNot verified: none\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n`;
@@ -474,6 +480,91 @@ await check("another coordinator: `comebye coordinator new` starts one with its 
   // A name that is taken is refused, and nothing else is started.
   const again = cli(null, ["coordinator", "new", "proj-a", "--kind", "claude"]);
   must(again.code !== 0 && /already running/.test(again.out), "a second proj-a: " + again.out);
+});
+
+// ---- 8. A worker that cannot push is landed through a lander on another host ---------------------------------------------
+// The second host "lab" is a peer whose clone cannot push. A plan's set lets the user's answer land slice V1 only. The
+// coordinator lands V1 with `comebye land WORKER --via smoke`: the hub checks the permission, records the approved commit,
+// queues it and starts a lander on smoke from its fixed template; the stand-in lander pushes to the bare origin and the hub
+// shows the slice landed. V2, which no answer allowed, is refused with the reason.
+const labWT = (b) => `${tmp}/lab/worktrees/proj/${b}`;
+const via1 = new Agent("via", "lab"), via2 = new Agent("viatwo", "lab");
+let viaPlan, viaTip, lander;
+const entryOf = async (name) => ((await get("/api/ledger")).entries || []).filter((e) => e.agent_name === name || e.agent_id?.endsWith("/" + name)).pop();
+await check("8. a plan whose set lets the user's answer land slice V1 only; two workers on the second host (which cannot push) build V1 and V2 and report", async () => {
+  const o = ok(cli(await coord.pane(), ["plan", "create", "--title", "Land through another host"]), "plan create");
+  viaPlan = o.match(/Plan (pl_[0-9a-z]+) created/)[1];
+  const r = await post("/api/todos", { question: "How do we land it?", kind: "decision", set: { plan: viaPlan, decisions: [
+    { id: "D1", title: "Files", options: [{ label: "One file each" }, { label: "One file" }], recommend: 1 },
+    { id: "LAND", title: "Landing", options: [{ label: "Land V1 when it is done", lands: ["V1"] }, { label: "Ask me before each landing" }], recommend: 1 }] } });
+  must(r.status === 201 || r.status === 200, "set: " + JSON.stringify(r));
+  const id = (r.body.todo || r.body).id;
+  const d = await fetch(rawBase + `/api/todos/${id}/draft`, { method: "PUT", headers: J, body: JSON.stringify({ choices: { D1: { option: 1, confirmed: true }, LAND: { option: 1, confirmed: true } } }) });
+  must(d.status === 200, "draft: " + d.status + " " + (await d.text()));
+  const sb = await post(`/api/todos/${id}/submit`, {});
+  must(sb.status === 200, "submit: " + JSON.stringify(sb));
+  const plan = (await get("/api/plans/" + viaPlan)).plan;
+  must(plan.land_rule === "answers" && JSON.stringify(plan.land_perms.map((p) => p.slices)) === '[["V1"]]', "plan permissions: " + JSON.stringify(plan));
+  for (const [w, branch, slice, file] of [[via1, "feat/via", "V1", "via.txt"], [via2, "feat/via2", "V2", "via2.txt"]]) {
+    ok(cli(await coord.pane(), ["handoff", "--host", "lab", "--repo", `${tmp}/lab/code/proj`, "--branch", branch, "--name", w.name, "--kind", "claude",
+      "--plan", viaPlan, "--slice", slice, "--brief", "-"], `Intent: add ${file}. You cannot push from this host: commit and report.\n`), "handoff " + w.name);
+    await w.gotPrompt(/handed this task by coord/, "its brief");
+    const wt = labWT(branch.replace("/", "-"));
+    fs.writeFileSync(`${wt}/${file}`, "via\n");
+    git(wt, "add", file); git(wt, "commit", "-qm", "add " + file);
+    const push = spawnSync("git", ["-C", wt, "push", "-q", "origin", "HEAD:refs/heads/" + branch], { encoding: "utf8" });
+    must(push.status !== 0, "the second host could push: it must not");
+    ok(await w.run(["report", "-"], REPORT(`Added ${file}; it could not be pushed from here.`, `- ${file}`)), "report " + w.name);
+    await w.idle();
+    await until(async () => (await entryOf(w.name))?.status === "finished", w.name + "'s entry to be finished");
+  }
+  viaTip = git(labWT("feat-via"), "rev-parse", "HEAD");
+});
+await check("8. `comebye land viatwo --via smoke`: no answer of the user's allowed slice V2, so the hub refuses and says why", async () => {
+  const r = cli(await coord.pane(), ["land", "viatwo", "--via", "smoke", "--note", "the coordinator thinks it is fine"]);
+  console.log("     $ comebye land viatwo --via smoke --note …\n     " + r.out.trim().split("\n").join("\n     ") + `\n     (exit ${r.code})`);
+  must(r.code !== 0 && /land_not_covered/.test(r.out) && /slice V2/.test(r.out), "not refused with the reason: " + r.out);
+  must((await entryOf("viatwo")).status === "finished", "V2's entry changed");
+});
+await check("8. `comebye land via --via smoke`: the hub records the approved commit and starts a lander on smoke, on sonnet, from its template; the worker is not told to land", async () => {
+  const r = cli(await coord.pane(), ["land", "via", "--via", "smoke", "--commit", viaTip, "--note", 'the user chose "Land V1 when it is done"']);
+  console.log("     $ comebye land via --via smoke --commit " + viaTip.slice(0, 12) + " --note …\n     " + r.out.trim().split("\n").join("\n     "));
+  must(r.code === 0 && r.out.includes("approved commit " + viaTip.slice(0, 12)), "land --via: " + r.out);
+  const e = await entryOf("via");
+  must(e.status === "landing" && e.approval.tip === viaTip && e.approval.via === "smoke", "entry: " + JSON.stringify(e.approval));
+  const a = await until(async () => (await agentsNow()).find((x) => /^lander-/.test(x.name || "")), "the lander to start on smoke", 30000);
+  lander = new Agent(a.name);
+  const brief = await lander.gotPrompt(/You are a lander/, "its brief");
+  must(brief.includes(viaTip) && /slice V1 of plan/.test(brief) && /git range-diff/.test(brief), "the lander's brief: " + brief.slice(0, 400));
+  must((await lander.argv()).join(" ").includes("sonnet"), "the lander is not on sonnet: " + (await lander.argv()).join(" "));
+  const le = (await get("/api/ledger")).entries.find((x) => x.lands === e.id);
+  must(le && le.branch === "land/feat/via" && le.host === "smoke", "the lander's entry: " + JSON.stringify(le));
+  must(!(await via1.prompts()).some((p) => /OKed landing|You're up/.test(p)), "the worker was told to land");
+  // A second landing of the same slice while this one runs is refused.
+  const again = cli(await coord.pane(), ["land", "via", "--via", "smoke", "--note", "again"]);
+  must(again.code !== 0 && /already_landing|slice_landing/.test(again.out), "a second landing of V1: " + again.out);
+});
+await check("8. the stand-in lander fetches the branch, rebases as plain commits, pushes to the bare origin and reports; the hub shows the slice landed", async () => {
+  await lander.working();
+  const wt = `${tmp}/worktrees/proj/land-feat-via`;
+  // The fetch from the worker's host: both stand-in hosts are on this machine, so a plain fetch of its worktree.
+  git(wt, "fetch", "-q", labWT("feat-via"), "feat/via");
+  must(git(wt, "rev-parse", "FETCH_HEAD") === viaTip, "the fetched tip is not the approved commit");
+  git(wt, "reset", "-q", "--hard", viaTip);
+  git(wt, "fetch", "-q", "origin"); git(wt, "rebase", "-q", "origin/main");
+  const rd = git(wt, "range-diff", `${git(wt, "merge-base", viaTip, "origin/main")}..${viaTip}`, "origin/main..HEAD");
+  must(rd.split("\n").every((l) => / = /.test(l)), "the rebase changed more than line positions:\n" + rd);
+  must(git(wt, "log", "--merges", "origin/main..HEAD") === "", "merge commits");
+  git(wt, "push", "-q", "origin", "HEAD:main");
+  const sha = git(wt, "rev-parse", "HEAD");
+  must(git(origin, "show", "main:via.txt") === "via", "origin has no via.txt");
+  ok(await lander.run(["report", "-"], REPORT("Landed slice V1 on main.", `- pushed ${sha.slice(0, 7)} to origin main`)), "lander report");
+  await lander.idle();
+  const e = await until(async () => { const x = await entryOf("via"); return x?.status === "landed" && x; }, "the hub to see slice V1 landed", 60000);
+  console.log(`     ledger: via (slice V1) ${e.status}, landed as ${(e.land_check?.landed || []).map((x) => x.slice(0, 7)).join(", ")}`);
+  const b = ok(cli(await coord.pane(), ["board"]), "board");
+  must(/- via \[landed\]/.test(b), "the board does not show via landed:\n" + b);
+  must((await entryOf("viatwo")).status === "finished", "V2 changed");
 });
 
 await check("the browser run was clean: no page errors", async () => { must(pageErrors.length === 0, pageErrors.join("; ")); });

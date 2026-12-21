@@ -57,6 +57,7 @@ func (s *Server) queueStateOf(agentID string) *queueState {
 // runs with every ledger observation, so a turn passes within seconds of the
 // landing before it settling.
 func (s *Server) advanceLandQueues() {
+	s.endLanderTurns()
 	ch, err := s.ledger.AdvanceQueues(time.Now(), s.landTurn)
 	if err != nil {
 		log.Printf("ledger: %v", err)
@@ -66,15 +67,16 @@ func (s *Server) advanceLandQueues() {
 	}
 	for _, e := range ch.Ended {
 		mins := int(s.landTurn / time.Minute)
+		who, whoName := s.landingAgent(e) // its lander, when one lands it
 		if e.Status == ledger.Landed {
 			// It pushed and is still on its after-push steps.
-			s.tellAgent(e.AgentID, e.AgentName, fmt.Sprintf("Your turn to land on `%s` ran out after %d minutes, so the hub gave the slot to the next worker. Your work is on `%s`: finish the after-push steps you were sent (CI, one rerun of failed jobs, a revert if it is still red) and report with `comebye report -`.", QueueBase(e), mins, QueueBase(e)))
+			s.tellAgent(who, whoName, fmt.Sprintf("Your turn to land on `%s` ran out after %d minutes, so the hub gave the slot to the next worker. Your work is on `%s`: finish the after-push steps you were sent (CI, one rerun of failed jobs, a revert if it is still red) and report with `comebye report -`.", QueueBase(e), mins, QueueBase(e)))
 			if e.ReplyTo != nil && e.ReplyTo.AgentID != "" {
 				s.tellAgent(e.ReplyTo.AgentID, e.ReplyTo.Name, fmt.Sprintf("Landing queue for %s/%s: %s landed but did not report within its turn (%d minutes), so the hub released the slot and the next worker is up. Its CI is still watched.", e.RepoName, QueueBase(e), nameOr(e), mins))
 			}
 			continue
 		}
-		s.tellAgent(e.AgentID, e.AgentName, fmt.Sprintf("Your turn to land on `%s` ran out after %d minutes, so the hub gave the slot to the next worker. Stop landing now. If your push already went through, report it with `comebye report -`; otherwise wait: the coordinator decides whether you queue again.", QueueBase(e), mins))
+		s.tellAgent(who, whoName, fmt.Sprintf("Your turn to land on `%s` ran out after %d minutes, so the hub gave the slot to the next worker. Stop landing now. If your push already went through, report it with `comebye report -`; otherwise wait: the coordinator decides whether you queue again.", QueueBase(e), mins))
 		if e.ReplyTo != nil && e.ReplyTo.AgentID != "" {
 			s.tellAgent(e.ReplyTo.AgentID, e.ReplyTo.Name, fmt.Sprintf("Landing queue for %s/%s: %s did not finish landing in its turn (%d minutes), so the hub released the slot and the next worker is up. Its landing is still checked; run `comebye land %s --note … ` again to requeue it if it did not land.", e.RepoName, QueueBase(e), nameOr(e), mins, nameOr(e)))
 		}
@@ -91,12 +93,22 @@ func nameOr(e ledger.Entry) string {
 	return e.AgentID
 }
 
-// tellUp tells a worker its turn to land has come.
+// tellUp tells a worker its turn to land has come. A landing through
+// another host starts its lander then (lander.go), or tells it, when it
+// was started before (a turn that came back after a skip).
 func (s *Server) tellUp(e ledger.Entry) {
 	base := QueueBase(e)
 	cmd := ""
 	if e.Approval != nil {
 		cmd = e.Approval.LandCmd
+	}
+	if e.Approval != nil && e.Approval.Via != "" {
+		if e.Approval.Lander == "" {
+			s.startLander(e)
+		} else if id, name := s.landingAgent(e); id != "" {
+			s.tellAgent(id, name, upText(base, cmd))
+		}
+		return
 	}
 	s.tellAgent(e.AgentID, e.AgentName, upText(base, cmd))
 }
@@ -188,7 +200,8 @@ func (s *Server) handleLandQueueEdit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if e, found := s.ledger.ByAgent(b.AgentID); found && had {
-			s.tellAgent(e.AgentID, e.AgentName, "The coordinator skipped your turn to land: stop landing now (do not push) and wait; the hub tells you when it is your turn again.")
+			id, name := s.landingAgent(e)
+			s.tellAgent(id, name, "The coordinator skipped your turn to land: stop landing now (do not push) and wait; the hub tells you when it is your turn again.")
 		}
 		if next != nil {
 			s.tellUp(*next)

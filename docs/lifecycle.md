@@ -826,9 +826,10 @@ is never approval.
 
 ## 4. Landing
 
-The original worker lands its own work. There are no separate landing or
-merge agents. `comebye land` is refused unless the entry is `finished` with
-a report, and it sends the standard land prompt:
+The original worker lands its own work. There are no separate merge
+agents; the one lander is the hub's own, for a worker that cannot push (see
+*Landing through another host* below). `comebye land` is refused unless the
+entry is `finished` with a report, and it sends the standard land prompt:
 
 1. fetch, then rebase or cherry-pick onto the latest `origin/<base>` as
    plain commits: no merge commits, none that exist only to carry a
@@ -906,6 +907,47 @@ announces turns, the worker still lands its own plain commits; no merge
 queue and no merge commits. Not done (v1): a worker whose session vanished
 holds its slot until the timeout; waiting workers prepare by rebasing and
 running the land check (or the full tests, when the repository names none).
+
+**Landing through another host.** A worker whose host cannot push (a
+worker VM with no GitHub login) is landed with `comebye land WORKER --via
+HOST --note "<the user's OK>"`, HOST a host that can. It is the same route
+as `comebye land` (`POST /api/landings` with `via`), so the same callers
+(the user, a coordinator, the plan's running shepherd), the same `--note`,
+the same queue and the same landed check and CI. On top of that the hub:
+
+1. checks the plan's landing permission for the worker's slice (an option
+   marked `lands` that the user chose) for any agent that asks, the
+   coordinator as well as the shepherd; the user's own request is the OK;
+2. records the approved commit: the worker's branch tip, read on its host
+   now. It is refused when the tip cannot be read, or when it is not the
+   commit given with `--commit SHA` (the branch moved past the approved
+   commit);
+3. refuses a second landing of the same slice while one is queued or
+   running: the entry is already `landing`, another member of the slice
+   is, or a lander of it is queued or running;
+4. queues the landing with HOST's checkout of the repository (`--repo PATH`,
+   else the one with the worker's origin, else its name): landings through
+   HOST take turns with HOST's own (`approval.via`, `approval.via_repo`);
+5. when the turn comes, reads the worker's branch again (moved past the
+   approved commit: the landing fails and says so, no lander) and starts a
+   lander on HOST: a handoff the hub makes itself, branch
+   `land/<worker's branch>`, the entry's `lands` naming the work it lands
+   and `approval.lander` naming the lander. It runs `claude` on sonnet
+   (the template names the model; the caller does not choose) with a fixed
+   brief, pinned in `internal/server/testdata/lander_brief.txt`: fetch the
+   worker's branch from its host (`go run ./tools/worker fetch HOST
+   BRANCH`) and stop unless it is the approved commit; rebase onto
+   `origin/<base>` as plain commits; stop and report if `git range-diff`
+   shows the rebase changed more than line positions; the land check;
+   fast-forward push; watch CI, rerun a failed job once, revert if still
+   red; report.
+
+The worker is not prompted, and what its own pane does is not the landing.
+The lander is told of its turn, a timeout and a skip; the hub judges a
+failed landing from the lander (its report, its pane), finds the work on
+the base with the usual check on the worker's host, and the lander's report
+ends the turn. The entry shows `landing`, then `landed`, then CI. Every
+landing still needs the user's OK: nothing here approves one in advance.
 
 **Signed commits.** The worker signs as the repository's git config says
 (`commit.gpgsign`). If signing fails because the host's GPG key is locked,

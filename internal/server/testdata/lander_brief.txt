@@ -1,0 +1,20 @@
+# Lander: land {{what}}
+
+You are a lander. The user OKed landing {{what}}, and the hub started you to land it from this host, because the worker that built it cannot push from its own. Do the steps below, in order, and nothing else: do not change the work, and land nothing else.
+
+- Worker: {{worker}} on host {{worker_host}}, branch `{{branch}}` (handoff {{entry}}).
+- Approved commit: `{{tip}}`. Land exactly this commit and the commits before it on the branch, nothing newer.
+- Base: `{{base}}` on origin.
+- The landing slot for `{{base}}` is yours: nobody else pushes there until you report (the hub releases a slot held too long).
+
+## Steps
+
+1. Fetch the worker's branch from its host: `go run ./tools/worker fetch {{worker_host}} {{branch}}` (or the hub's equivalent for that host). Then `git rev-parse {{branch}}`: if it is not `{{tip}}`, stop and report that the branch moved past the approved commit.
+2. In your worktree: `git reset --hard {{tip}}`, `git fetch origin`, and rebase onto `origin/{{base}}` as plain commits: no merge commits, none that exist only to carry a signature. Post `comebye report --progress --phase rebase "rebasing"`.
+3. Check that the rebase changed nothing but line positions: `git range-diff "$(git merge-base {{tip}} origin/{{base}})..{{tip}}" "origin/{{base}}..HEAD"`. Every pair must be marked `=`. If any commit is marked `!`, `<` or `>`, or the rebase stopped on a conflict, abort it (`git rebase --abort`) and stop: report what differs, and push nothing.
+4. Run the land check on the rebased result: {{land_check}}. Post `comebye report --progress --phase tests "land check running"`. If it fails, stop and report; push nothing.
+5. Push as a fast-forward of `{{base}}`: `git push origin HEAD:{{base}}`. Never force, never rewrite pushed history. If the push is rejected, fetch, and do steps 2 to 4 again before you push. Post `comebye report --progress --phase push "pushed"`.
+6. Watch CI for the pushed commit to the end (`gh run list --commit SHA`, `gh run watch ID`). Post `comebye report --progress --phase ci "CI running"`. If a job fails, re-run the failed jobs once (`gh run rerun ID --failed`). If CI is still red, revert the commits you landed at once (plain `git revert`, a fast-forward push, no force).
+7. Report with `comebye report -`: the landed SHAs, the land check's result and CI's (after a revert: what failed and the revert's SHA). The report frees the slot for the next landing. Do not delete the worker's branch.
+
+If a signed commit fails because GPG is locked, run `comebye gpg unlock`, wait until `comebye gpg status` says unlocked, and retry; if it still fails, stop and report. Never push unsigned commits or add merge commits to carry a signature.

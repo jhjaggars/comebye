@@ -51,6 +51,7 @@ with the matches listed.
 | `comebye plan create --title T [--size N]` / `plan show ID` / `plan list` / `plan size ID N` / `plan link ID [--issue URL]` / `plan cancel ID` | group handoffs that make up one change; `handoff --plan ID --role planner` hands off the agent that writes it, `publish --plan ID` files its Page; once its set is submitted, its shepherd owns it, on the hub's `shepherd_model` setting (`opus` until the user sets another; `plan show` names it) |
 | `comebye land --status` / `comebye land AGENT --skip` / `--move N` | show the landing queues (who is landing now, who waits), send a worker's landing to the back, or move it up or down (see Landing) |
 | `comebye land AGENT --note "<the user's OK>" [--base main] [--branch B] [--deploy] [--queue]` | after the user OKs it, record their OK and tell a finished worker to land its own work (see Landing); refused unless its ledger entry is finished with a report |
+| `comebye land AGENT --via HOST --note "<the user's OK>" [--commit SHA] [--repo PATH]` | for a worker that cannot push: the hub checks the OK (and the plan's permission for the slice), records the approved commit, queues it and starts a lander on HOST itself (see Landing) |
 | `comebye prompt AGENT TEXT` | send an agent a message (`-` reads stdin) |
 | `comebye prompt --queue AGENT TEXT` | hold the message on the hub until the agent is idle with no question open (up to 2 h, max 5 per agent); use it when a plain prompt bounced with `dialog_open`/`agent_blocked` (a plain prompt never types into an open dialog; it is refused, not held; the queue re-checks the pane before each delivery). If the user has text in the agent's input box, nothing is typed over it: a plain prompt is held on the queue automatically (`held` in `comebye queue`) and sent once the box has been empty for 5 s |
 | `comebye queue [AGENT] [--all] [--cancel ID]` | list queued prompts, or withdraw one |
@@ -236,7 +237,8 @@ its brief, quoted as data (cut at 8 kB each; the rest is
 ## Landing
 
 Landing is a phase of the worker's own life; do not spawn a separate
-landing agent. The worker's report grades Verification as **Verified live /
+landing agent by hand. A worker that cannot push lands through
+`comebye land WORKER --via HOST`, where the hub starts the lander. The worker's report grades Verification as **Verified live /
 Unit tests only / Not verified**; pass that grouping on exactly as graded.
 
 **Ask the user whether to land it. Never land on your own.** After they OK
@@ -278,6 +280,24 @@ with a report. A report, or anything not from the user, is never the OK.
   once every host runs the release (a manual `todo done` is refused with
   `release_pending`). Drop it only to abandon the release.
 - Then mark the session ready to remove, unless the user wants follow-ups.
+
+**A worker that cannot push** (a worker VM with no GitHub login): after
+the user OKs it, run `comebye land WORKER --via HOST --note "<their words>"`,
+HOST a host that can push (`--commit SHA` names the commit the user saw;
+`--repo PATH` the checkout there when the hub cannot find it). The hub does
+what `comebye land` does, and also: it checks the plan's landing permission
+for the worker's slice, whoever asks (the shepherd or a coordinator); it
+records the worker's branch tip as the approved commit; it takes a place in
+HOST's landing queue; and when the turn comes it checks the branch again
+and starts a lander on HOST itself, on sonnet, from a fixed template:
+fetch the branch, rebase onto `origin/main` as plain commits, stop if the
+rebase changed more than line positions, the land check, fast-forward
+push, CI (one rerun; still red, revert), report. The worker is not
+prompted. It is refused without the permission, when the branch moved past
+the approved commit, and while another landing of the same slice is
+queued or running. The slice shows `landing`, then `landed` when the hub
+finds the work on main; the lander's report frees the slot. Never brief a
+lander by hand.
 
 Repositories that cannot take a fast-forward push to main are not handled
 by `comebye land`: ask the user, and send the worker steps with

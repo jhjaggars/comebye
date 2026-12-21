@@ -114,6 +114,9 @@ Approval  (ledger.Approval)  Records who relayed the user's OK to land, when, an
   queue_seq int
   turn_at time?
   queue_end str
+  via str            The host a lander lands the work from (comebye land --via), for a worker that cannot push: "" when the worker lands its own work.
+  via_repo str
+  lander str
 
 Archival  (ledger.Archival)  The record an archived entry carries (Entry.Archive), present only while it is archived.
   at time
@@ -376,6 +379,7 @@ Entry  (server.entryView)  A ledger entry with live hints.
   wait_note str
   plan_id str                     The plan this handoff is a member of, if any.
   slice str
+  lands str                       Set on a lander (comebye land --via): the id of the entry whose work it lands.
   reply_to Ref?                   Who asked for the handoff, when it was an agent: the hub tells it when the worker finishes.
   callback Callback?
   report_seq int                  Counts the explicit reports (`comebye report`) the worker filed.

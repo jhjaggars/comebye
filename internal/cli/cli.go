@@ -2129,6 +2129,10 @@ type landOpts struct {
 	status bool
 	move   int
 	skip   bool
+	// via, repo, commit: land through a lander on another host.
+	via    string
+	repo   string
+	commit string
 	// out: --status's --fields, --limit and --full (asJSON is asJSON).
 	out outOpts
 }
@@ -2143,6 +2147,9 @@ func (o *landOpts) bind(fs *flag.FlagSet) {
 	fs.BoolVar(&o.status, "status", false, "show the landing queues (who is landing, who waits) instead of landing")
 	fs.IntVar(&o.move, "move", 0, "move AGENT's landing to this place in its queue (1 is the front; the one landing now keeps the front)")
 	fs.BoolVar(&o.skip, "skip", false, "send AGENT's landing to the back of its queue; if it is landing now, its turn passes to the next worker")
+	fs.StringVar(&o.via, "via", "", "for a worker that cannot push: the hub starts a lander on this host, from a fixed template, to land the approved commit (the worker is not prompted)")
+	fs.StringVar(&o.repo, "repo", "", "with --via: the repository on that host (default: the one with the worker's origin, else its name)")
+	fs.StringVar(&o.commit, "commit", "", "with --via: the commit the user OKed; refused if the worker's branch is not at it")
 	o.out.bindOut(fs)
 }
 
@@ -2161,13 +2168,13 @@ var landSpec = &cmdSpec{
 	name:         "land",
 	flags:        func(fs *flag.FlagSet) { new(landOpts).bind(fs) },
 	summary:      "after the user OKs it, record the approval and tell a finished worker to land its own work: rebase as plain commits, test, fast-forward push, watch CI, delete its branch, report; the hub then checks it landed. --status shows the landing queues; --move and --skip reorder them",
-	args:         "AGENT --note TEXT | --status | AGENT --move N | AGENT --skip",
-	placeholders: map[string]string{"note": `"THE USER'S OK"`, "base": "BRANCH", "branch": "BRANCH", "move": "N", "fields": "a,b|all", "limit": "N"},
+	args:         "AGENT --note TEXT [--via HOST] | --status | AGENT --move N | AGENT --skip",
+	placeholders: map[string]string{"note": `"THE USER'S OK"`, "base": "BRANCH", "branch": "BRANCH", "move": "N", "fields": "a,b|all", "limit": "N", "via": "HOST", "repo": "PATH", "commit": "SHA"},
 	list:         landList,
 	examples: []string{
 		`comebye land feat-x --note "user: yes, land it"`,
+		`comebye land feat-x --via lab --note "user: yes, land it"`,
 		`comebye land --status`,
-		`comebye land feat-x --move 1`,
 	},
 }
 
@@ -2208,6 +2215,13 @@ func cmdLand(e *Env, args []string) error {
 	if strings.TrimSpace(*note) == "" {
 		return usageErr("say how the user OKed landing: --note \"<their words>\" (land only after they did)")
 	}
+	via := strings.TrimSpace(o.via)
+	if via == "" && (o.repo != "" || o.commit != "") {
+		return usageErr("--repo and --commit go with --via HOST")
+	}
+	if via != "" && (*deploy || *queue) {
+		return usageErr("--via does not go with --deploy or --queue: the hub starts the lander itself")
+	}
 	c, err := newClient(e)
 	if err != nil {
 		return err
@@ -2246,6 +2260,9 @@ func cmdLand(e *Env, args []string) error {
 			how = "its handoff"
 		}
 		fmt.Fprintf(e.Stderr, "comebye land: warning: %s is %s work (from %s): its report is the deliverable and its branch is not meant to merge. Landing it anyway, as the user OKed.\n", t.label(), p, how)
+	}
+	if via != "" {
+		return landVia(e, c, t, via, *note, *base, strings.TrimSpace(*branch), o.repo, o.commit, *asJSON)
 	}
 	// Record the approval first (the entry becomes landing), then send the
 	// prompt; if it cannot be sent, the landing is undone. A deploy is the
@@ -2300,6 +2317,54 @@ func cmdLand(e *Env, args []string) error {
 			return fmt.Errorf("%w (and undoing the landing failed: %v; its entry still says landing)", err, cerr)
 		}
 		return fmt.Errorf("%w (the landing was not recorded)", err)
+	}
+	return nil
+}
+
+// landVia records a landing through a lander on host: the hub checks it
+// (the plan's permission for the slice, the approved commit, one landing
+// of a slice at a time), queues it, and starts the lander when its turn
+// comes. The worker is not prompted.
+func landVia(e *Env, c *client, t target, host, note, base, branch, repo, commit string, asJSON bool) error {
+	data, err := c.raw("POST", "/api/landings", nil, map[string]any{"agent_id": t.ID, "note": note, "base": base, "branch": branch,
+		"via": host, "repo": strings.TrimSpace(repo), "commit": strings.TrimSpace(commit)})
+	if err != nil {
+		var ae *apiError
+		if errors.As(err, &ae) {
+			return fmt.Errorf("refused (%s): %s", ae.code, ae.message)
+		}
+		return err
+	}
+	if asJSON {
+		_, err := e.Stdout.Write(append(data, '\n'))
+		return err
+	}
+	var lr struct {
+		Entry struct {
+			ID       string `json:"id"`
+			Approval *struct {
+				Tip     string `json:"tip"`
+				ViaRepo string `json:"via_repo"`
+			} `json:"approval"`
+		} `json:"entry"`
+		Queue *struct {
+			Ahead int  `json:"ahead"`
+			Turn  bool `json:"turn"`
+		} `json:"queue"`
+	}
+	_ = json.Unmarshal(data, &lr)
+	tip, where := "", host
+	if a := lr.Entry.Approval; a != nil {
+		tip, where = a.Tip, host+":"+a.ViaRepo
+	}
+	if len(tip) > 12 {
+		tip = tip[:12]
+	}
+	fmt.Fprintf(e.Stdout, "Landing %s (%s) through a lander on %s: approved commit %s.\n", t.label(), lr.Entry.ID, where, tip)
+	if lr.Queue != nil && !lr.Queue.Turn {
+		fmt.Fprintf(e.Stdout, "Queued: %d landing(s) ahead on %s. The hub starts the lander when it is up.\n", max(lr.Queue.Ahead, 1), base)
+	} else {
+		fmt.Fprintln(e.Stdout, "Its turn is now: the hub is starting the lander. Follow it with `comebye ledger` and `comebye land --status`.")
 	}
 	return nil
 }

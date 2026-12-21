@@ -36,6 +36,11 @@ func QueueKeyOf(e Entry) QueueKey {
 	if base == "" {
 		base = "main"
 	}
+	if a := e.Approval; a != nil && a.Via != "" {
+		// A lander lands it from another host: it takes its turn with the
+		// landings of that host's checkout, where the push happens.
+		return QueueKey{Host: a.Via, Repo: a.ViaRepo, Base: base}
+	}
 	return QueueKey{Host: e.Host, Repo: e.Repo, Base: base}
 }
 

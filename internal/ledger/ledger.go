@@ -220,6 +220,10 @@ type Entry struct {
 	// named one: a shepherd's landing permission covers slices by this id.
 	PlanID string `json:"plan_id,omitempty"`
 	Slice  string `json:"slice,omitempty"`
+	// Lands is set on a lander (comebye land --via): the id of the entry
+	// whose work it lands. The hub starts the lander itself; it is not a
+	// member of that entry's plan.
+	Lands string `json:"lands,omitempty"`
 	// ReplyTo is who asked for the handoff, when it was an agent: the hub
 	// tells it when the worker finishes. Callback tracks that message.
 	ReplyTo  *Ref      `json:"reply_to,omitempty"`
@@ -342,6 +346,14 @@ type Approval struct {
 	QueueSeq int64      `json:"queue_seq,omitempty"`
 	TurnAt   *time.Time `json:"turn_at,omitempty"`
 	QueueEnd string     `json:"queue_end,omitempty"`
+	// Via is the host a lander lands the work from (comebye land --via),
+	// for a worker that cannot push: "" when the worker lands its own
+	// work. ViaRepo is the repository on that host; the landing queues
+	// there (QueueKeyOf). Lander is the lander's entry id once the hub has
+	// started it (when the landing's turn came).
+	Via     string `json:"via,omitempty"`
+	ViaRepo string `json:"via_repo,omitempty"`
+	Lander  string `json:"lander,omitempty"`
 }
 
 // Progress is a worker's note on what it is doing now.
@@ -1418,6 +1430,11 @@ func (s *Store) Observe(agents []herdr.AgentInfo, now time.Time) []Entry {
 			}
 			continue
 		}
+		if e.Status == Landing && e.Approval != nil && e.Approval.Via != "" {
+			// A lander on another host lands this work (comebye land
+			// --via): what the worker's own pane does is not the landing.
+			continue
+		}
 		if e.Status == Landing {
 			// Landing is the worker's own work: it does not start a new
 			// round, and going idle after it is the landing report.
@@ -1839,6 +1856,45 @@ func (s *Store) StartLanding(agentID string, a Approval) (Entry, bool, error) {
 	e.SawWorking, e.AwaitIdle = false, false
 	e.LandCheck, e.Progress, e.AwaitLandReport = nil, nil, false
 	return copyEntry(e), true, s.save()
+}
+
+// SetLander records the lander the hub started for a landing through
+// another host (Approval.Via). ok is false when the entry is not landing
+// through one, or already names a lander.
+func (s *Store) SetLander(id, lander string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.data.Entries {
+		if e.ID != id {
+			continue
+		}
+		if e.Status != Landing || e.Approval == nil || e.Approval.Via == "" || e.Approval.Lander != "" {
+			return false, nil
+		}
+		e.Approval.Lander = lander
+		return true, s.save()
+	}
+	return false, nil
+}
+
+// EndLanderTurn ends the landing turn of work a lander landed (the hub
+// found it on the base before the lander reported, AwaitLandReport): the
+// lander has reported or is gone, so the slot passes on. The worker's own
+// report is not waited for: it did not land it.
+func (s *Store) EndLanderTurn(id string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.data.Entries {
+		if e.ID != id {
+			continue
+		}
+		if e.Status != Landed || !e.AwaitLandReport || e.Approval == nil || e.Approval.Via == "" {
+			return false, nil
+		}
+		e.AwaitLandReport = false
+		return true, s.save()
+	}
+	return false, nil
 }
 
 // CancelLanding undoes StartLanding when the land prompt could not be

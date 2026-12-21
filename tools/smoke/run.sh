@@ -34,7 +34,7 @@ export CHROME
 
 # A free port: another process on a fixed one would answer the readiness loop and be tested instead.
 free_port() { python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])'; }
-port="${PORT:-$(free_port)}"; pport="$(free_port)"
+port="${PORT:-$(free_port)}"; pport="$(free_port)"; lport="$(free_port)"
 
 (cd "$root/tools/uitest" && [ -d node_modules/playwright-core ] || npm ci --no-audit --no-fund --silent)
 (cd "$root" && go build -o "$tmp/comebye" . && go build -o "$tmp/fakeherdr" ./tools/smoke/fakeherdr && go build -o "$tmp/devserver" ./tools/devserver)
@@ -55,16 +55,31 @@ git clone -q "$tmp/origin.git" "$tmp/code/proj" 2>/dev/null
 (cd "$tmp/code/proj" && printf '# proj\n' >README.md && git add README.md && git commit -qm "initial" && git push -q origin main \
   && git remote set-head origin main >/dev/null)
 ln -s "$here/stubs/agent" "$tmp/bin/claude"; ln -s "$here/stubs/agent" "$tmp/bin/pi"
+# A second host, "lab" (step 8): a peer with its own stand-in herdr and a clone that cannot push (its push URL goes nowhere), as a
+# worker VM with no GitHub login.
+mkdir -p "$tmp/lab/code" "$tmp/lab/home"
+git clone -q "$tmp/origin.git" "$tmp/lab/code/proj" 2>/dev/null
+(cd "$tmp/lab/code/proj" && git remote set-head origin main >/dev/null && git remote set-url --push origin "$tmp/lab/no-push.git")
 
 "$tmp/fakeherdr" -sock "$tmp/h.sock" -home "$HOME" >"$out/fakeherdr.log" 2>&1 &
-for _ in $(seq 100); do [ -S "$tmp/h.sock" ] && break; sleep 0.1; done
+"$tmp/fakeherdr" -sock "$tmp/lab.sock" -home "$tmp/lab/home" >"$out/fakeherdr-lab.log" 2>&1 &
+for _ in $(seq 100); do [ -S "$tmp/h.sock" ] && [ -S "$tmp/lab.sock" ] && break; sleep 0.1; done
 
-PATH="$tmp/bin:$PATH" "$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/h.sock" -addr "127.0.0.1:$port" -insecure-no-auth -test-mode -push=false \
+HOME="$tmp/lab/home" PATH="$tmp/bin:$PATH" "$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/lab.sock" -addr "127.0.0.1:$lport" -insecure-no-auth -test-mode -push=false \
+  -state-dir "$tmp/lab/state" -host-name lab -launch-root "$tmp/lab/code" -worktree-root "$tmp/lab/worktrees" \
+  -auto-todo off -park-mode off -auto-remove=false >"$out/comebye-lab.log" 2>&1 &
+
+COMEBYE_TEST_INSECURE_PEERS=1 PATH="$tmp/bin:$PATH" "$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/h.sock" -addr "127.0.0.1:$port" -insecure-no-auth -test-mode -push=false -hub-mode \
   -pages-listen "127.0.0.1:$pport" -pages-url "http://localhost:$pport" -public-url "http://localhost:$port" \
   -recall-index "$tmp/recall.db" -state-dir "$tmp/state" -host-name smoke -launch-root "$tmp/code" -worktree-root "$tmp/worktrees" \
   -auto-todo off -park-mode off -auto-remove=false >"$out/comebye.log" 2>&1 &
 for _ in $(seq 300); do curl -sf "http://127.0.0.1:$port/api/agents" >/dev/null && break; sleep 0.1; done
 curl -sf "http://127.0.0.1:$port/api/agents" >/dev/null || { echo "the hub did not start:"; tail -20 "$out/comebye.log"; exit 1; }
+for _ in $(seq 300); do curl -sf "http://127.0.0.1:$lport/api/agents" >/dev/null && break; sleep 0.1; done
+curl -sf "http://127.0.0.1:$lport/api/agents" >/dev/null || { echo "the second host did not start:"; tail -20 "$out/comebye-lab.log"; exit 1; }
+curl -sf -X POST -H 'Content-Type: application/json' -d "{\"name\":\"lab\",\"urls\":[\"http://127.0.0.1:$lport\"]}" "http://127.0.0.1:$port/api/peers" >/dev/null \
+  || { echo "the hub did not take the second host as a peer:"; tail -20 "$out/comebye.log"; exit 1; }
+for _ in $(seq 100); do curl -sf "http://127.0.0.1:$port/api/peers" | grep -q '"status":"ok"' && break; sleep 0.1; done
 
 if [ -n "${SMOKE_HOLD:-}" ]; then # for debugging: leave the world up and print how to talk to it
   cat <<EOT
@@ -75,7 +90,7 @@ EOT
   wait
 fi
 rc=0
-SMOKE_TMP="$tmp" COMEBYE_BIN="$tmp/comebye" COMEBYE_URL="http://127.0.0.1:$port" PAGES_URL="http://127.0.0.1:$pport" \
+SMOKE_TMP="$tmp" COMEBYE_BIN="$tmp/comebye" COMEBYE_URL="http://127.0.0.1:$port" PAGES_URL="http://127.0.0.1:$pport" LAB_URL="http://127.0.0.1:$lport" \
   PATH="$tmp/bin:$PATH" node "$here/${SMOKE_SCRIPT:-day.mjs}" "http://127.0.0.1:$port" "$out" || rc=1
 if [ "$rc" -ne 0 ]; then echo "failed: logs and screenshots in $out" >&2; fi
 exit $rc

@@ -1149,6 +1149,12 @@ func (s *Server) handleRepos(w http.ResponseWriter, r *http.Request) {
 		writeLaunchError(w, errLaunchDisabled)
 		return
 	}
+	out := s.localRepos(roots)
+	writeJSON(w, map[string]any{"repos": out, "truncated": len(out) >= maxRepos})
+}
+
+// localRepos lists the repositories under the launch roots, by name.
+func (s *Server) localRepos(roots []string) []repoEntry {
 	out := []repoEntry{}
 	seen := map[string]bool{}
 	var walk func(dir string, depth int)
@@ -1184,7 +1190,7 @@ func (s *Server) handleRepos(w http.ResponseWriter, r *http.Request) {
 		}
 		return out[i].Path < out[j].Path
 	})
-	writeJSON(w, map[string]any{"repos": out, "truncated": len(out) >= maxRepos})
+	return out
 }
 
 // splitList splits a comma-separated query value.

@@ -213,7 +213,7 @@ func (s *Server) startQueuedOpts(ctx context.Context, e ledger.Entry, ignoreRead
 	}
 	// Only a declared purpose is passed on: an inferred one is inferred again.
 	b := handoffBody{Host: e.Host, Repo: e.Repo, Branch: e.Branch, Base: e.Base, Kind: e.Kind, Purpose: declaredPurpose(e), Model: e.Model, Thinking: e.Thinking, Name: e.AgentName, Brief: e.Brief, Plan: e.PlanID, Slice: e.Slice,
-		Loop: e.Loop, LoopEvery: e.LoopEveryMinutes, Standing: e.Standing, ignoreReady: ignoreReady}
+		Lands: e.Lands, Loop: e.Loop, LoopEvery: e.LoopEveryMinutes, Standing: e.Standing, ignoreReady: ignoreReady}
 	status, payload := s.doHandoff(ctx, b, e.From, e.ReplyTo, &e, s.stepContext(e))
 	if cur, ok := s.ledger.Get(e.ID); ok && status == http.StatusOK && cur.Status != ledger.Waiting {
 		s.shepherdStarted(cur) // a plan's shepherd: tell its planner and coordinator

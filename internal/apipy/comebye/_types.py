@@ -186,6 +186,9 @@ class Approval(Record):
         "queue_seq": ("queue_seq", "int"),
         "turn_at": ("turn_at", "time?"),
         "queue_end": ("queue_end", "str"),
+        "via": ("via", "str"),
+        "via_repo": ("via_repo", "str"),
+        "lander": ("lander", "str"),
     }
 
 
@@ -553,6 +556,7 @@ class Entry(Record):
         "wait_note": ("wait_note", "str"),
         "plan_id": ("plan_id", "str"),
         "slice": ("slice", "str"),
+        "lands": ("lands", "str"),
         "reply_to": ("reply_to", "Ref?"),
         "callback": ("callback", "Callback?"),
         "report_seq": ("report_seq", "int"),
