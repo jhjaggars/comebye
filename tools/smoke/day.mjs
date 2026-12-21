@@ -506,7 +506,7 @@ await check("8. a plan whose set lets the user's answer land slice V1 only; two 
   const plan = (await get("/api/plans/" + viaPlan)).plan;
   must(plan.land_rule === "answers" && JSON.stringify(plan.land_perms.map((p) => p.slices)) === '[["V1"]]', "plan permissions: " + JSON.stringify(plan));
   for (const [w, branch, slice, file] of [[via1, "feat/via", "V1", "via.txt"], [via2, "feat/via2", "V2", "via2.txt"]]) {
-    ok(cli(await coord.pane(), ["handoff", "--host", "lab", "--repo", `${tmp}/lab/code/proj`, "--branch", branch, "--name", w.name, "--kind", "claude",
+    ok(cli(await coord.pane(), ["handoff", "--host", "lab", "--repo", `${tmp}/lab/code/proj`, "--branch", branch, "--name", w.name, "--kind", "claude", "--model", "sonnet",
       "--plan", viaPlan, "--slice", slice, "--brief", "-"], `Intent: add ${file}. You cannot push from this host: commit and report.\n`), "handoff " + w.name);
     await w.gotPrompt(/handed this task by coord/, "its brief");
     const wt = labWT(branch.replace("/", "-"));
