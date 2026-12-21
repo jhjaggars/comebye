@@ -183,7 +183,7 @@ func (g Git) Add(ctx context.Context, repo, path, branch, start string) error {
 	if start == "" {
 		_, err = g(ctx, repo, "worktree", "add", "--", path, branch)
 	} else {
-		_, err = g(ctx, repo, "worktree", "add", "-b", branch, "--", path, start)
+		_, err = g(ctx, repo, "worktree", "add", "--no-track", "-b", branch, "--", path, start)
 	}
 	return err
 }

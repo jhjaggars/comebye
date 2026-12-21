@@ -208,8 +208,8 @@ func (s *Server) launchStreamed(w http.ResponseWriter, ctx context.Context, name
 }
 
 // startStreamedWorker starts a worker as a streamed agent in its worktree.
-func (s *Server) startStreamedWorker(ctx context.Context, name, branch, base, repo string, reused bool, opened openedWorkspace, brief string, choice *agentChoice) (*workerResult, *launchError) {
-	r := strings.NewReplacer("{{worktree}}", opened.Path, "{{base}}", base)
+func (s *Server) startStreamedWorker(ctx context.Context, name, branch, base, baseShown, repo string, reused bool, opened openedWorkspace, brief string, choice *agentChoice) (*workerResult, *launchError) {
+	r := strings.NewReplacer("{{worktree}}", opened.Path, "{{base}}", baseShown)
 	prompt := r.Replace(brief)
 	if strings.Contains(prompt, "{{push_remote}}") {
 		prompt = strings.ReplaceAll(prompt, "{{push_remote}}", pushRemoteFor(ctx, opened.Path))

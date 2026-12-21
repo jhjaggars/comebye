@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jhjaggars/comebye/internal/gitfetch"
 	"github.com/jhjaggars/comebye/internal/herdr"
 )
 
@@ -650,4 +652,84 @@ func TestCheckWorktreeOpenPRAgainstFresherOrigin(t *testing.T) {
 	if c.Detail.Unpushed != 0 {
 		t.Fatalf("unpushed = %d, want 0", c.Detail.Unpushed)
 	}
+}
+
+// originAhead gives repo a bare origin whose main is one commit ahead of the
+// checkout's local main (the checkout has not fetched it), and returns the
+// two tips.
+func originAhead(t *testing.T, repo string) (localTip, originTip string) {
+	t.Helper()
+	bare := filepath.Join(t.TempDir(), "origin.git")
+	git(t, filepath.Dir(bare), "init", "-q", "--bare", bare)
+	git(t, repo, "remote", "add", "origin", bare)
+	git(t, repo, "push", "-q", "origin", "main")
+	git(t, repo, "fetch", "-q", "origin")
+	localTip = git(t, repo, "rev-parse", "main")
+	other := filepath.Join(t.TempDir(), "other")
+	git(t, repo, "clone", "-q", "-b", "main", bare, other)
+	os.WriteFile(other+"/b.txt", []byte("b\n"), 0o644)
+	git(t, other, "add", ".")
+	git(t, other, "commit", "-q", "-m", "ahead")
+	git(t, other, "push", "-q", "origin", "main")
+	return localTip, git(t, other, "rev-parse", "HEAD")
+}
+
+func TestWorkerFreshBase(t *testing.T) {
+	prompt := `"prompt":"started from {{base}}"`
+	run := func(t *testing.T, extra string, fetch func(string) gitfetch.Result) (map[string]any, string, string, string) {
+		root, repo, wtRoot := workerTree(t)
+		localTip, originTip := originAhead(t, repo)
+		fh, client := startFakeLaunchHerdr(t)
+		wts := []map[string]any{{"path": repo, "branch": "main", "is_linked_worktree": false, "label": "proj"}}
+		fh.set(func(f *fakeLaunchHerdr) { f.hook = worktreeHook(t, &wts, nil) })
+		s := newWorkerServer(t, client, root, wtRoot)
+		old := fetchForBase
+		t.Cleanup(func() { fetchForBase = old })
+		fetchForBase = func(ctx context.Context, dir string) gitfetch.Result {
+			if fetch == nil {
+				return gitfetch.Once(ctx, dir, time.Second, 10*time.Second)
+			}
+			return fetch(dir)
+		}
+		code, r := startWorkerReq(t, s, `{"repo":"`+repo+`","branch":"fix/x","kind":"pi",`+prompt+extra+`}`)
+		if code != 200 {
+			t.Fatalf("worker = %d %v", code, r)
+		}
+		head := git(t, r["worktree"].(string), "rev-parse", "HEAD")
+		if up := exec.Command("git", "-C", r["worktree"].(string), "rev-parse", "--abbrev-ref", "fix/x@{upstream}"); up.Run() == nil {
+			t.Error("the new branch tracks a remote branch")
+		}
+		_ = localTip
+		return r, head, fh.call("agent.prompt").Params["text"].(string), originTip + " " + localTip
+	}
+	t.Run("default fetches and starts from origin", func(t *testing.T) {
+		r, head, text, tips := run(t, "", nil)
+		origin := strings.Fields(tips)[0]
+		if head != origin {
+			t.Errorf("started at %s, want origin's %s", head, origin)
+		}
+		if r["base"] != "main" || text != "started from origin/main (fetched just now)" || r["warnings"] != nil {
+			t.Errorf("base %v, brief %q, warnings %v", r["base"], text, r["warnings"])
+		}
+	})
+	t.Run("explicit base is left alone", func(t *testing.T) {
+		called := false
+		_, head, text, tips := run(t, `,"base":"main"`, func(string) gitfetch.Result { called = true; return gitfetch.Result{Fetched: true} })
+		if called || head != strings.Fields(tips)[1] || text != "started from main" {
+			t.Errorf("fetched %v, started at %s (local %s), brief %q", called, head, tips, text)
+		}
+	})
+	t.Run("failed fetch falls back with a note", func(t *testing.T) {
+		r, head, text, tips := run(t, "", func(string) gitfetch.Result { return gitfetch.Result{Reason: "timed out after 20s"} })
+		if head != strings.Fields(tips)[1] {
+			t.Errorf("started at %s, want the local tip", head)
+		}
+		w, _ := r["warnings"].([]any)
+		if len(w) != 1 || !strings.Contains(w[0].(string), "could not fetch origin (timed out after 20s)") || !strings.Contains(w[0].(string), "local main") {
+			t.Errorf("warnings = %v", r["warnings"])
+		}
+		if !strings.Contains(text, "main (local; could not fetch origin: timed out after 20s") {
+			t.Errorf("brief = %q", text)
+		}
+	})
 }

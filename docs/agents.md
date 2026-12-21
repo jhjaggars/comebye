@@ -75,7 +75,12 @@ optional base (default: the repository's default branch, i.e. origin's
 the owning host:
 
 1. creates the branch's worktree with `git worktree add` (the branch is made
-   from the base if it does not exist yet) and opens a workspace in it
+   from the base if it does not exist yet; with no base given, the host first
+   fetches origin, for at most 20 seconds, and the branch starts from
+   `origin/<default>`, not from a local copy that may be behind. If the fetch
+   fails the branch starts from the local default branch, and the handoff's
+   warning and the brief's "started from" line say so; a base you give is used
+   as it is, with no fetch) and opens a workspace in it
    (`workspace.create`, without focusing it), or, for a branch whose worktree
    exists, finds the workspace open in it (a pane whose directory is inside
    it) or opens one;

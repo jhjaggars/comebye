@@ -1728,7 +1728,7 @@ func (o *handoffOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.host, "host", "", "the host to run the worker on")
 	fs.StringVar(&o.repo, "repo", "", "the repository's primary checkout (absolute path on that host)")
 	fs.StringVar(&o.branch, "branch", "", "the worker's branch (created from --base when new)")
-	fs.StringVar(&o.base, "base", "", "the base branch (default: the repository's default branch)")
+	fs.StringVar(&o.base, "base", "", "the base branch (default: origin's freshly fetched default branch; if the fetch fails, the local one, with a warning)")
 	fs.StringVar(&o.kind, "kind", "", "the agent kind (default: the host's own default, see `comebye settings --host H`; naming another kind is allowed but warned about, and refused outside the host's allowed kinds)")
 	fs.StringVar(&o.purpose, "purpose", "", "the branch is not meant to merge (smoke is test): its report is the deliverable, so the board lists it under Reports and the sweep apart. Left out, the hub infers it from the branch prefix (research/, plan/, poc/, eval/, test/, …) and says so")
 	fs.StringVar(&o.purpose, "workflow", "", "the same as --purpose")

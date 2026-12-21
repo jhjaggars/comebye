@@ -16,6 +16,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/buildout"
 	"github.com/jhjaggars/comebye/internal/fleet"
+	"github.com/jhjaggars/comebye/internal/gitfetch"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/park"
 	"github.com/jhjaggars/comebye/internal/playbook"
@@ -214,6 +215,7 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 		return nil, &launchError{status: http.StatusRequestEntityTooLarge, code: "prompt_too_large", message: "the prompt is too long"}
 	}
 	base := strings.TrimSpace(b.Base)
+	explicitBase := base != ""
 	if base != "" {
 		if !validBranch(base) || !refExists(ctx, repo, base) {
 			return nil, &launchError{status: http.StatusBadRequest, code: "bad_base", message: "no such base branch: " + base}
@@ -256,6 +258,7 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 		hint = filepath.Clean(b.Worktree)
 	}
 	var opened openedWorkspace
+	baseShown := base // what the brief's header says the worktree started from
 	existing := worktree.Find(wts, branch, wtPath, hint)
 	reused := existing != nil
 	if reused {
@@ -277,6 +280,15 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 		start := ""
 		if !branchExists(ctx, repo, branch) {
 			start = base
+			if !explicitBase {
+				// No --base: start from origin's freshly fetched branch,
+				// not a local copy that may be far behind.
+				var warn string
+				start, baseShown, warn = freshStart(ctx, repo, base)
+				if warn != "" {
+					choice.Warnings = append(choice.Warnings, warn)
+				}
+			}
 		}
 		if err := gitWT.Add(ctx, repo, wtPath, branch, start); errors.Is(err, worktree.ErrPathExists) {
 			return nil, &launchError{status: http.StatusConflict, code: "path_exists", message: wtPath + " exists but is not a worktree of this repository"}
@@ -300,7 +312,7 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 	if streamed {
 		// claude_stream is on: a holder over stream-json in the worktree,
 		// its brief sent over the stream as it starts (stream.go).
-		return s.startStreamedWorker(ctx, name, branch, base, repo, reused, opened, b.Prompt, choice)
+		return s.startStreamedWorker(ctx, name, branch, base, baseShown, repo, reused, opened, b.Prompt, choice)
 	}
 	pane, lerr := s.freePane(ctx, opened, reused)
 	if lerr != nil {
@@ -349,7 +361,7 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 		KindSource: choice.KindSource, Model: choice.Model, Thinking: choice.Thinking, Warnings: choice.Warnings,
 		ModelSource: choice.ModelSource, ModelWhy: choice.ModelWhy,
 	}
-	r := strings.NewReplacer("{{worktree}}", opened.Path, "{{base}}", base)
+	r := strings.NewReplacer("{{worktree}}", opened.Path, "{{base}}", baseShown)
 	prompt := r.Replace(b.Prompt)
 	if strings.Contains(prompt, "{{push_remote}}") {
 		prompt = strings.ReplaceAll(prompt, "{{push_remote}}", pushRemoteFor(ctx, opened.Path))
@@ -1211,4 +1223,39 @@ func hexSHA(s string) string {
 func buildOutBytes(ctx context.Context, wt string) int64 {
 	dirs, _ := buildout.Find(ctx, wt)
 	return buildout.Total(dirs)
+}
+
+// Fetching before a worktree is made from the default base: the lock wait and
+// the fetch itself are short, since a handoff waits for them.
+const (
+	baseFetchLockWait = 10 * time.Second
+	baseFetchTimeout  = 20 * time.Second
+)
+
+// fetchForBase fetches origin into repo (tests replace it).
+var fetchForBase = func(ctx context.Context, repo string) gitfetch.Result {
+	return gitfetch.Once(ctx, repo, baseFetchLockWait, baseFetchTimeout)
+}
+
+// freshStart is where a new worktree on the default branch starts: origin's
+// branch right after a fetch ("origin/main"). shown is what the brief's header
+// names; warn is set when the fetch failed (the local branch is used and the
+// worker is told) and when the local branch is all there is to start from.
+func freshStart(ctx context.Context, repo, base string) (start, shown, warn string) {
+	res := fetchForBase(ctx, repo)
+	remote := "origin/" + base
+	switch {
+	case res.NoRepo:
+		return base, base, "" // no origin: the local branch is the base
+	case res.Failed(), res.Busy:
+		why := res.Reason
+		if res.Busy {
+			why = "another fetch of the repository was still running"
+		}
+		warn = "could not fetch origin (" + why + "): the worktree starts from the local " + base + ", which may be behind origin/" + base
+		return base, base + " (local; could not fetch origin: " + why + ", so it may be behind origin/" + base + ")", warn
+	case !refExists(ctx, repo, remote):
+		return base, base, ""
+	}
+	return remote, remote + " (fetched just now)", ""
 }
