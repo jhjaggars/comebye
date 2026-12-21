@@ -22,7 +22,7 @@ import (
 //
 //   - the approved commit (the worker's branch tip when the landing is
 //     recorded) must be known, and the landing is refused when the branch
-//     is no longer it (--commit names the one the user saw);
+//     has moved past it (--commit names the one the user saw);
 //   - one landing of a slice at a time: refused while another of the same
 //     slice is landing, or a lander of it is queued or running;
 //   - the landing queues with HOST's checkout (ledger.QueueKeyOf), and
