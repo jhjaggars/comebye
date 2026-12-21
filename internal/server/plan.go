@@ -121,9 +121,12 @@ type planView struct {
 	Phase string `json:"phase"` // drafting, deciding, building, done or partial
 	// Sets are the to-do ids of the plan's decision sets, newest last ([]
 	// when it has none).
-	Sets  []string `json:"sets"`
-	State string   `json:"state"` // open, done or partial
-	Done  int      `json:"done"`  // members that finished, here or in the plan they moved to
+	Sets []string `json:"sets"`
+	// ShepherdModel is the model the plan's shepherd was queued or started
+	// with ("" when it has none, or runs on its kind's default).
+	ShepherdModel string `json:"shepherd_model,omitempty"`
+	State         string `json:"state"` // open, done or partial
+	Done          int    `json:"done"`  // members that finished, here or in the plan they moved to
 	// Moved counts members whose slice moved to another plan.
 	Moved int `json:"moved,omitempty"`
 	// Landing and Working count members of a settled plan that are back at work.
@@ -139,6 +142,11 @@ func (s *Server) planViewOf(p ledger.Plan) planView {
 	}
 	if p.Outcome != "" {
 		v.State = p.Outcome
+	}
+	if p.Shepherd != "" {
+		if e, ok := s.ledger.Get(p.Shepherd); ok {
+			v.ShepherdModel = e.Model
+		}
 	}
 	for _, e := range s.ledger.Members(p.ID) {
 		m := memberView{ID: e.ID, Host: e.Host, RepoName: e.RepoName, Branch: e.Branch, Status: string(e.Status),

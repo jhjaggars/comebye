@@ -595,7 +595,14 @@ planner's host and repository, on branch `shepherd/<plan id>`, as a
 standing loop, and it owns the plan from then on. It sleeps while the plan is quiet: the hub sends it a
 pass when something changed on its plan (a hold's date passed, an answer to its own to-do that the hub does not
 type into its pane), and one a day otherwise; the members' notices and messages wake it themselves
-(*Plans* in `docs/lifecycle.md` has the rule):
+(*Plans* in `docs/lifecycle.md` has the rule).
+It runs on the hub's `shepherd_model` setting (`opus` until the user sets
+another with `comebye settings set --shepherd-model MODEL`; a bad name is
+refused), whatever model the planner used, and with no thinking level;
+`comebye plan show` names it. A planner that is not a claude agent gets a
+shepherd on its kind's default model. Running shepherds keep theirs.
+
+Its ownership:
 
 - the members' notices (finished, landing failed, landed with red CI,
   blocked) go to it, not to the coordinator that made the plan;

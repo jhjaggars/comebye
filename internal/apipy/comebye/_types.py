@@ -969,6 +969,7 @@ class PlanView(Record):
         "land_perms": ("land_perms", "[LandPerm]"),
         "phase": ("phase", "str"),
         "sets": ("sets", "[str]"),
+        "shepherd_model": ("shepherd_model", "str"),
         "state": ("state", "str"),
         "done": ("done", "int"),
         "moved": ("moved", "int"),

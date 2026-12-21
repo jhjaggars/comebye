@@ -576,6 +576,11 @@ and version, the submitted set quoted as data, the user's note). It is a
 standing loop that sleeps while its plan is quiet, so the sweep leaves
 it alone between passes; it is not a member. When it starts, the planner
 gets one note naming it and the coordinator gets "shepherd started".
+It runs on the model of the hub's `shepherd_model` setting (`opus` until
+set; `comebye settings set --shepherd-model MODEL`, the user's alone), not
+on the planner's; a claude shepherd has no thinking level, so none is
+passed. `comebye plan show` names the model. A shepherd already running
+keeps the one it started with.
 
 A waiting shepherd is not woken on a clock. The hub sends it a pass when
 something happened on its plan since its last pass ended, and otherwise one

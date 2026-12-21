@@ -49,6 +49,8 @@ type apiSettings struct {
 		AllowedSource string   `json:"allowed_source"`
 		MaxWorkers    *int     `json:"max_workers_per_repo"`
 		MaxSource     string   `json:"max_workers_per_repo_source"`
+		ShepherdModel string   `json:"shepherd_model"`
+		ShepherdSrc   string   `json:"shepherd_model_source"`
 		Notice        string   `json:"notice"`
 	} `json:"effective"`
 	// Summaries is the activity summaries' block in force (nil: a host too
@@ -222,6 +224,9 @@ func printSettings(e *Env, s apiSettings) {
 			fmt.Fprintf(w, "  worker cap:    %d running per repository; more wait  (%s)\n", n, capSource(s.Effective.MaxSource))
 		}
 	}
+	if s.Effective.ShepherdModel != "" {
+		fmt.Fprintf(w, "  shepherd model: %s  (%s)\n", s.Effective.ShepherdModel, capSource(s.Effective.ShepherdSrc))
+	}
 	fmt.Fprintf(w, "  installed:     %s\n", dash(strings.Join(s.InstalledKinds, ", ")))
 	var kinds []string
 	for k := range s.Settings.Kinds {
@@ -329,6 +334,7 @@ type settingsOpts struct {
 	pins                               kvList
 	pinEnd                             string
 	maxWorkers                         int
+	shepherdModel                      string
 	plFetch, plHosts, plVia            string
 	pushHook                           string
 	claudeStream                       string
@@ -355,6 +361,7 @@ func (o *settingsOpts) bind(fs *flag.FlagSet) {
 	fs.Var(&o.purposeThinkings, "purpose-thinking", "set: pi:PURPOSE=LEVEL, pi's thinking level for that purpose (repeatable)")
 	fs.Var(&o.pins, "pin", "set: KIND=MODEL, the model every handoff on that kind starts with when it names none, whatever its purpose (KIND= clears it)")
 	fs.StringVar(&o.pinEnd, "pin-until", "", "set: when the --pin ends: a date (2026-12-31), an RFC 3339 time or a duration (72h); none: no end")
+	fs.StringVar(&o.shepherdModel, "shepherd-model", "", "set: the model a plan's shepherd runs on (hub only; opus is the start value; a model of comebye models --kind claude; \"default\" puts the start value back)")
 	fs.IntVar(&o.maxWorkers, "max-workers", -1, "set: the most workers running at once per repository on the host; more wait (0 = no cap)")
 	fs.StringVar(&o.plFetch, "pushless-fetch", "", "set: the hub fetches a push-less host's branch through its provisioner and pushes it (hub only)")
 	fs.StringVar(&o.plHosts, "pushless-hosts", "", "set: the push-less hosts (comma-separated; 'none' empties the list)")
@@ -392,7 +399,7 @@ var settingsSpec = &cmdSpec{
 		"field":              oneOf("default-kind", "allowed", "models", "purposes", "pin", "max-workers", "pushless", "summaries"),
 	},
 	placeholders: map[string]string{
-		"host": "HOST", "login": "LOGIN", "default-kind": "KIND", "allow": "KIND[,…]|any", "model": "KIND=MODEL", "thinking": "pi=LEVEL", "max-workers": "N",
+		"host": "HOST", "login": "LOGIN", "default-kind": "KIND", "allow": "KIND[,…]|any", "model": "KIND=MODEL", "thinking": "pi=LEVEL", "max-workers": "N", "shepherd-model": "MODEL",
 		"purpose-model": "KIND:PURPOSE=MODEL", "purpose-thinking": "pi:PURPOSE=LEVEL", "pin": "KIND=MODEL", "pin-until": "DATE|DURATION|none",
 		"pushless-hosts": "HOST[,…]|none", "pushless-via": "NODE|none",
 		"summaries-interval": "MINUTES", "summaries-call-tokens": "N", "summaries-daily-tokens": "N",
@@ -406,7 +413,7 @@ var settingsSpec = &cmdSpec{
 		{name: "show", summary: "the host's settings and where each comes from",
 			examples: []string{`comebye settings show --host myhost`, `comebye settings show --json`}},
 		{name: "set", summary: "change some of them (the user's alone)",
-			flags: []string{"default-kind", "allow", "model", "thinking", "purpose-model", "purpose-thinking", "pin", "pin-until", "max-workers", "pushless-fetch", "pushless-hosts", "pushless-via", "push-hook", "claude-stream", "report-check", "session-decider",
+			flags: []string{"default-kind", "allow", "model", "thinking", "purpose-model", "purpose-thinking", "pin", "pin-until", "max-workers", "shepherd-model", "pushless-fetch", "pushless-hosts", "pushless-via", "push-hook", "claude-stream", "report-check", "session-decider",
 				"summaries", "summaries-interval", "summaries-call-tokens", "summaries-daily-tokens", "summaries-personal", "summaries-work"},
 			examples: []string{
 				`comebye settings set --allow claude,pi --max-workers 3 --login you@example.com`,
@@ -456,8 +463,8 @@ func cmdSettings(e *Env, args []string) error {
 		return usageErr("--pin-until goes with --pin KIND=MODEL")
 	case verb != "set" && purposeSet:
 		return usageErr("--purpose-model, --purpose-thinking, --pin and --pin-until go with settings set")
-	case verb == "set" && *defKind == "" && *allow == "" && len(models) == 0 && len(thinkings) == 0 && *maxWorkers < 0 && !plSet && !purposeSet && o.pushHook == "" && o.claudeStream == "" && o.reportCheck == "" && o.decider == "" && !o.summariesSet():
-		return usageErr("settings set wants --default-kind, --allow, --model, --thinking, --purpose-model, --pin, --max-workers, --push-hook, --claude-stream, --report-check, --session-decider, or a --pushless-* or --summaries* flag")
+	case verb == "set" && *defKind == "" && *allow == "" && len(models) == 0 && len(thinkings) == 0 && *maxWorkers < 0 && !plSet && !purposeSet && o.pushHook == "" && o.claudeStream == "" && o.shepherdModel == "" && o.reportCheck == "" && o.decider == "" && !o.summariesSet():
+		return usageErr("settings set wants --default-kind, --allow, --model, --thinking, --purpose-model, --pin, --max-workers, --shepherd-model, --push-hook, --claude-stream, --report-check, --session-decider, or a --pushless-* or --summaries* flag")
 	case verb != "set" && o.summariesSet():
 		return usageErr("the --summaries* flags go with settings set")
 	case o.reportCheck != "" && o.reportCheck != "on" && o.reportCheck != "off":
@@ -474,6 +481,8 @@ func cmdSettings(e *Env, args []string) error {
 		return usageErr("--push-hook goes with settings set")
 	case o.claudeStream != "" && o.claudeStream != "on" && o.claudeStream != "off":
 		return usageErr("--claude-stream is on or off")
+	case verb != "set" && o.shepherdModel != "":
+		return usageErr("--shepherd-model goes with settings set")
 	case verb != "set" && o.claudeStream != "":
 		return usageErr("--claude-stream goes with settings set")
 	case *plFetch != "" && *plFetch != "on" && *plFetch != "off":
@@ -549,6 +558,12 @@ func cmdSettings(e *Env, args []string) error {
 		}
 		if o.pushHook != "" {
 			body["push_hook"] = o.pushHook == "on"
+		}
+		if o.shepherdModel != "" {
+			body["shepherd_model"] = o.shepherdModel
+			if o.shepherdModel == "default" {
+				body["shepherd_model"] = ""
+			}
 		}
 		if o.claudeStream != "" {
 			body["claude_stream"] = o.claudeStream == "on"
