@@ -146,6 +146,13 @@ func newWatcher(s *Server) *watcher {
 			name:  "report",
 			on:    func() bool { return s.ledger != nil },
 			event: func(_ context.Context, agents []herdr.AgentInfo, _ time.Time) { s.observeLedger(agents) },
+			// The queue's 2 h expiry is a time threshold: it must run on the
+			// clock too, not only when the fleet changes (a busy agent that
+			// changes nothing sent no event, and its prompt never expired).
+			every: watchTick,
+			tick: func(_ context.Context, agents []herdr.AgentInfo, _ time.Time) {
+				s.deliverQueue(agents)
+			},
 			// Auto-clean and auto-remove, its timed work before, are janitor
 			// stages now (janitor.go).
 			// A held delivery's retry (typing.go): the deliveries, not the whole

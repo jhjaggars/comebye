@@ -570,7 +570,9 @@ func (s *Server) deliverQueue(agents []herdr.AgentInfo) {
 			continue
 		}
 		headDone[it.Agent] = true
-		if a == nil || !canTakePrompt(*a) {
+		// A streamed agent has no input box to wait for: it takes a message
+		// at its next step, so it gets the prompt at once, busy or not.
+		if a == nil || !(canTakePrompt(*a) || isStreamed(*a)) {
 			continue
 		}
 		q.mu.Lock()
@@ -611,6 +613,11 @@ func (s *Server) sendQueued(it QueuedPrompt, target herdr.AgentInfo) {
 	// A streamed agent takes a message id once: this prompt is one message,
 	// also when the hub stops between the send and the settle below.
 	err := send(withMessageID(ctx, messageIDFor("queue", it.ID)), target, queueText(it))
+	if errors.Is(err, errUnacked) && isStreamed(target) {
+		// comebye keeps the message (the outbox) and the agent takes it at
+		// its next step, as with a direct prompt: the queue's job is done.
+		err = nil
+	}
 	if errors.Is(err, errUnacked) {
 		s.pq.setHeld(it.ID, "")
 		s.pq.tried(it.ID) // it has it: settled once it took it

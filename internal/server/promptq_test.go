@@ -340,3 +340,54 @@ func TestQueueWaitsForSignIn(t *testing.T) {
 		t.Fatalf("sent = %v", r.sent)
 	}
 }
+
+func streamedHome(st herdr.AgentStatus) herdr.AgentInfo {
+	a := home(st)
+	a.StateLabels = map[string]string{"runtime": "stream"}
+	return a
+}
+
+// A streamed agent has no input box: a prompt queued for it while it works
+// goes at once, and is delivered when comebye has it (errUnacked).
+func TestQueueStreamedBusyAgentDeliveredAtOnce(t *testing.T) {
+	for _, err := range []error{nil, errUnacked} {
+		r, _ := newPQRig(t)
+		r.setErr(err)
+		busy := streamedHome(herdr.StatusWorking)
+		r.s.pq.add(QueuedPrompt{Agent: busy.ID, Name: "home", Text: "hi", From: "comebye"})
+		r.s.deliverQueue([]herdr.AgentInfo{busy})
+		waitFor(t, func() bool {
+			l := r.s.pq.list("", true)
+			return len(l) == 1 && l[0].State == QueueDelivered
+		})
+	}
+}
+
+// A herdr agent is unchanged: it waits while working.
+func TestQueueHerdrBusyAgentStillWaits(t *testing.T) {
+	r, _ := newPQRig(t)
+	busy := home(herdr.StatusWorking)
+	r.s.pq.add(QueuedPrompt{Agent: busy.ID, Name: "home", Text: "hi", From: "comebye"})
+	r.s.deliverQueue([]herdr.AgentInfo{busy})
+	time.Sleep(50 * time.Millisecond)
+	if r.tries != 0 || r.s.pq.list("", false)[0].State != QueuePending {
+		t.Fatalf("herdr busy agent was sent to (tries=%d)", r.tries)
+	}
+}
+
+// The expiry is on the watch clock, not only on fleet events.
+func TestQueueExpiryRunsOnWatchTick(t *testing.T) {
+	r, _ := newPQRig(t)
+	st := newWatcher(r.s).step("report")
+	if st == nil || st.every <= 0 || st.tick == nil {
+		t.Fatal("the report step has no timed run")
+	}
+	// A prompt the agent cannot take (a herdr agent, working, never idle).
+	busy := home(herdr.StatusWorking)
+	r.s.pq.add(QueuedPrompt{Agent: busy.ID, Name: "home", Text: "x", From: "comebye"})
+	r.advance(queueTTL + time.Minute)
+	st.tick(context.Background(), []herdr.AgentInfo{busy}, r.now)
+	if l := r.s.pq.list("", true); len(l) != 1 || l[0].State != QueueExpired {
+		t.Fatalf("list = %+v", l)
+	}
+}

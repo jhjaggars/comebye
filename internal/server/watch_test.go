@@ -118,7 +118,7 @@ func TestWatchStepsKeepTheirClocks(t *testing.T) {
 		w.pass(whyTick, nil, nil)
 	}
 	want := map[string]int{
-		"report":   0,  // events only: its timed part (auto-clean, auto-remove) is a janitor stage now
+		"report":   61, // every tick (and on events): the queue's expiry is a time threshold
 		"unmark":   61, // every tick (and on events)
 		"quiet":    10, // every minute
 		"autotodo": 20, // every 30 s (and on events)

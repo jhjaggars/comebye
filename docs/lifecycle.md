@@ -1109,7 +1109,11 @@ approve.
 - **Prompt refused:** a plain prompt to a session with a dialog open is
   refused (`dialog_open`); `--queue` holds it on the hub for up to two
   hours. When a queued prompt expires undelivered, the hub
-  tells its sender, who sends it again if it still matters.
+  tells its sender, who sends it again if it still matters. A streamed
+  agent has no input box to wait for, so a queued prompt to one goes at
+  once, busy or not, and is marked delivered when comebye has it (the agent
+  takes it at its next step, as with a plain prompt); the expiry is checked
+  on the hub's clock, not only when the fleet changes.
 - **Blocked on a dialog the app does not recognise:** the hub's notice says
   `Blocked on: dialog (not recognised; screen saved on HOST as FILE)` or
   `dialog (read failed)`, so the two causes can be told apart. The agent's
