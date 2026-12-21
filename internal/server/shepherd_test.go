@@ -112,8 +112,8 @@ func TestShepherdStartsOnSubmit(t *testing.T) {
 		json.Unmarshal(w.Body.Bytes(), &r)
 		return w.Code, w.Body.String(), r.Entry
 	}
-	code, body, planner := hand(coord, "plan/focus", `,"role":"planner","model":"sonnet"`)
-	if code != 200 || planner.AgentID == "" {
+	code, body, planner := hand(coord, "plan/focus", `,"role":"planner","model":"haiku"`)
+	if code != 200 || planner.AgentID == "" || planner.Model != "haiku" {
 		t.Fatalf("planner = %d %s", code, body)
 	}
 	// The planner reports before the user submits: it is finished, and still told.
@@ -144,8 +144,10 @@ func TestShepherdStartsOnSubmit(t *testing.T) {
 		shep.LoopEveryMinutes != 120 || !strings.Contains(shep.Loop, p.ID) || shep.ReplyTo == nil || shep.ReplyTo.AgentID != "desk/w1:p1" {
 		t.Fatalf("shepherd = %+v", shep)
 	}
-	if shep.Model != "sonnet" {
-		t.Fatalf("the shepherd runs on %q, not on its planner's model", shep.Model)
+	// The shepherd's model is the hub's setting (unset: opus), not the
+	// planner's, and it has no thinking level.
+	if shep.Model != "opus" || shep.Thinking != "" || v.ShepherdModel != "opus" {
+		t.Fatalf("shepherd model = %q thinking %q (view %q), want opus", shep.Model, shep.Thinking, v.ShepherdModel)
 	}
 	if !strings.Contains(shep.Brief, "# Shepherd for plan "+p.ID) || !strings.Contains(shep.Brief, "--- BEGIN set ") {
 		t.Fatalf("shepherd brief:\n%s", shep.Brief)

@@ -587,7 +587,14 @@ A plan with a planner and a decision set gets a **shepherd** when the user
 submits the set (#151; the record and its phases are in
 `docs/lifecycle.md`, *Plans*). It is a worker the hub starts on the
 planner's host and repository, on branch `shepherd/<plan id>`, as a
-standing loop with a pass every 2 hours, and it owns the plan from then on:
+standing loop with a pass every 2 hours, and it owns the plan from then on.
+It runs on the hub's `shepherd_model` setting (`opus` until the user sets
+another with `comebye settings set --shepherd-model MODEL`; a bad name is
+refused), whatever model the planner used, and with no thinking level;
+`comebye plan show` names it. A planner that is not a claude agent gets a
+shepherd on its kind's default model. Running shepherds keep theirs.
+
+Its ownership:
 
 - the members' notices (finished, landing failed, landed with red CI,
   blocked) go to it, not to the coordinator that made the plan;

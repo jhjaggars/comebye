@@ -183,9 +183,18 @@ func (s *Server) startShepherd(planID, result, note, notUser string) {
 	if from == "" {
 		from = "the hub"
 	}
+	// The model is the hub's own setting for shepherds, not the planner's.
+	// A claude shepherd has no thinking level (only pi has one), so none is
+	// passed. The setting names a claude model: a shepherd of another kind
+	// (a pi planner) keeps its planner's model and thinking level.
+	model, thinking := planner.Model, planner.Thinking
+	if planner.Kind == "claude" {
+		model, _ = s.shepherdModel()
+		thinking = ""
+	}
 	b := handoffBody{
 		Host: planner.Host, Repo: planner.Repo, Branch: shepherdBranch(p.ID), Base: planner.Base, Kind: planner.Kind,
-		Model: planner.Model, Thinking: planner.Thinking, // the plan's own choice: a hub-started handoff is not asked for one
+		Model: model, Thinking: thinking,
 		Name: "shepherd-" + p.ID, Brief: brief,
 		Loop:      "shepherd pass for plan " + p.ID + ": run comebye plan show " + p.ID + ", act on what changed, post a progress note",
 		LoopEvery: shepherdEveryMinutes,

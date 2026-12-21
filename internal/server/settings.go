@@ -137,10 +137,13 @@ type hostSettings struct {
 	Summaries *summariesSettings `json:"summaries,omitempty"`
 	// ClaudeStream starts this host's new claude agents in a holder over
 	// stream-json instead of in herdr (stream.go): nil is off.
-	ClaudeStream *bool      `json:"claude_stream,omitempty"`
-	Rev          int        `json:"rev"`
-	UpdatedBy    string     `json:"updated_by,omitempty"`
-	UpdatedAt    *time.Time `json:"updated_at,omitempty"`
+	ClaudeStream *bool `json:"claude_stream,omitempty"`
+	// ShepherdModel is the model a plan's shepherd runs on (shepherd.go):
+	// "" is the start value, defaultShepherdModel.
+	ShepherdModel string     `json:"shepherd_model,omitempty"`
+	Rev           int        `json:"rev"`
+	UpdatedBy     string     `json:"updated_by,omitempty"`
+	UpdatedAt     *time.Time `json:"updated_at,omitempty"`
 }
 
 // settingsStore keeps settings.json. Safe for concurrent use; a nil store
@@ -203,6 +206,7 @@ func normalizeSettings(h hostSettings) hostSettings {
 	h.Rollout = rollout.NormalizeRolloutSettings(h.Rollout)
 	h.ReportCheck = normalizeReportCheck(h.ReportCheck)
 	h.Summaries = normalizeSummaries(h.Summaries)
+	h.ShepherdModel = strings.TrimSpace(h.ShepherdModel)
 	if h.SessionDecider = strings.ToLower(strings.TrimSpace(h.SessionDecider)); h.SessionDecider == DeciderShadow {
 		h.SessionDecider = "" // the default
 	}
@@ -339,6 +343,19 @@ const (
 	defaultMaxWorkersPerRepo = 4
 	maxWorkersCeiling        = 1000
 )
+
+// defaultShepherdModel is the model a shepherd runs on until the
+// shepherd_model setting says another.
+const defaultShepherdModel = "opus"
+
+// shepherdModel is the model in force for a shepherd and its source
+// ("setting" or "default").
+func (s *Server) shepherdModel() (model, source string) {
+	if m := s.settings.get().ShepherdModel; m != "" {
+		return m, "setting"
+	}
+	return defaultShepherdModel, "default"
+}
 
 // maxWorkersPerRepo is the cap in force on this host (0: none) and
 // whether the user set it.
@@ -498,6 +515,10 @@ type settingsView struct {
 		// (0: none); its source is "setting" or "default".
 		MaxWorkersPerRepo       int    `json:"max_workers_per_repo"`
 		MaxWorkersPerRepoSource string `json:"max_workers_per_repo_source"`
+		// ShepherdModel is the model a plan's shepherd runs on; its source
+		// is "setting" or "default".
+		ShepherdModel       string `json:"shepherd_model"`
+		ShepherdModelSource string `json:"shepherd_model_source"`
 		// Notice says the default in force cannot be used right now.
 		Notice string `json:"notice,omitempty"`
 	} `json:"effective"`
@@ -545,6 +566,7 @@ func (s *Server) settingsView() settingsView {
 	if set {
 		v.Effective.MaxWorkersPerRepoSource = "setting"
 	}
+	v.Effective.ShepherdModel, v.Effective.ShepherdModelSource = s.shepherdModel()
 	v.SweepLoop = s.sweepLoopView()
 	v.ClaudeStream = s.streamView()
 	v.AutoRollout.Enabled, v.AutoRollout.Hub = s.ro.AutoRolloutOn(), s.ro.Rollout != nil
@@ -628,6 +650,8 @@ type settingsBody struct {
 	Summaries *summariesSettings `json:"summaries"`
 	// ClaudeStream: absent keeps what is set; true or false sets it.
 	ClaudeStream *bool `json:"claude_stream"`
+	// ShepherdModel: absent keeps what is set; "" puts the start value back.
+	ShepherdModel *string `json:"shepherd_model"`
 	// Rev, when given, must be the revision read; a later one is a 409.
 	Rev *int `json:"rev"`
 }
@@ -711,7 +735,15 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		v := *b.ClaudeStream
 		stream = &v
 	}
-	n := normalizeSettings(hostSettings{Summaries: sums, DefaultKind: b.DefaultKind, AllowedKinds: b.AllowedKinds, Kinds: b.Kinds, MaxWorkersPerRepo: b.MaxWorkersPerRepo, SweepLoop: sweepLoop, PushlessFetch: pushless, AutoRollout: autoRollout, PushHook: pushHook, Rollout: roll, ReportCheck: reportCheck, SessionDecider: decider, ClaudeStream: stream})
+	shepherdModel := s.settings.get().ShepherdModel
+	if b.ShepherdModel != nil {
+		shepherdModel = strings.TrimSpace(*b.ShepherdModel)
+		if _, merr := modelArgs("claude", shepherdModel, "", nil); merr != nil {
+			badSettings(w, "shepherd_model: "+merr.message)
+			return
+		}
+	}
+	n := normalizeSettings(hostSettings{ShepherdModel: shepherdModel, Summaries: sums, DefaultKind: b.DefaultKind, AllowedKinds: b.AllowedKinds, Kinds: b.Kinds, MaxWorkersPerRepo: b.MaxWorkersPerRepo, SweepLoop: sweepLoop, PushlessFetch: pushless, AutoRollout: autoRollout, PushHook: pushHook, Rollout: roll, ReportCheck: reportCheck, SessionDecider: decider, ClaudeStream: stream})
 	if b.SweepLoop != nil && b.SweepLoop.EveryMinutes != nil && (*b.SweepLoop.EveryMinutes < int(minSweepEvery/time.Minute) || *b.SweepLoop.EveryMinutes > int(maxSweepEvery/time.Minute)) {
 		badSettings(w, fmt.Sprintf("sweep_loop.every_minutes: want %d to %d", int(minSweepEvery/time.Minute), int(maxSweepEvery/time.Minute)))
 		return

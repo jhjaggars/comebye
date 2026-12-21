@@ -576,6 +576,11 @@ and version, the submitted set quoted as data, the user's note). It is a
 standing loop with a pass every 2 hours as a backstop, so the sweep leaves
 it alone between passes; it is not a member. When it starts, the planner
 gets one note naming it and the coordinator gets "shepherd started".
+It runs on the model of the hub's `shepherd_model` setting (`opus` until
+set; `comebye settings set --shepherd-model MODEL`, the user's alone), not
+on the planner's; a claude shepherd has no thinking level, so none is
+passed. `comebye plan show` names the model. A shepherd already running
+keeps the one it started with.
 
 The plan has **one owner** at a time: the coordinator that made it while
 it is drafting or deciding, the shepherd from the set's submit for as long

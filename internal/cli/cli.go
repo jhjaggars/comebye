@@ -3048,8 +3048,10 @@ type apiPlan struct {
 	Page     string   `json:"page"`
 	Sets     []string `json:"sets"`
 	Shepherd string   `json:"shepherd"`
-	Issue    string   `json:"issue"`
-	Outcome  string   `json:"outcome"`
+	// ShepherdModel is the model the shepherd runs on.
+	ShepherdModel string `json:"shepherd_model"`
+	Issue         string `json:"issue"`
+	Outcome       string `json:"outcome"`
 	// Cancelled is who cancelled the plan; Working and Landing count members
 	// of a settled plan still at work.
 	Cancelled string `json:"cancelled"`
@@ -3306,7 +3308,7 @@ func cmdPlan(e *Env, args []string) error {
 			}
 			fmt.Fprintf(e.Stdout, "%s  %s  %s  %s (%d handed off%s)\n", p.ID, dash(phase), p.Title, size, len(p.Members), moved)
 			if r.Plan != nil {
-				for _, kv := range [][2]string{{"planner", p.Planner}, {"page", p.Page}, {"sets", strings.Join(p.Sets, ", ")}, {"shepherd", p.Shepherd}, {"issue", p.Issue}, {"cancelled by", p.Cancelled}} {
+				for _, kv := range [][2]string{{"planner", p.Planner}, {"page", p.Page}, {"sets", strings.Join(p.Sets, ", ")}, {"shepherd", p.Shepherd}, {"shepherd model", p.ShepherdModel}, {"issue", p.Issue}, {"cancelled by", p.Cancelled}} {
 					if kv[1] != "" {
 						fmt.Fprintf(e.Stdout, "  %s: %s\n", kv[0], kv[1])
 					}
