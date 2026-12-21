@@ -248,6 +248,12 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 				it.Pages = pagesOf[e.ID]
 				it.Kind = ledger.EffectivePurpose(e)
 				add(reports, it)
+			case e.Lands != "":
+				// A lander (land --via): its report is what is left to
+				// read; the work it landed is the other entry's.
+				it.Report = e.FinalReport != ""
+				it.Kind = "lander"
+				add(reports, it)
 			default:
 				it.Report = e.FinalReport != ""
 				add(landing, it)

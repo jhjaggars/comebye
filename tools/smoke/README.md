@@ -3,7 +3,7 @@
 One script that does what the user and the agents actually do, on a throwaway hub, so a hardening change
 that makes normal use hard fails here first. Every hardening slice must keep it green. It runs in CI
 (`day-in-the-life` in `.github/workflows/ci.yml`, pre-submit with the browser smoke set and on every push to main)
-and takes about 15 seconds after the build.
+and takes about 15 seconds after the build, plus up to a minute for step 8 (the hub's landed check follows the lander's push on its own schedule).
 
 ```sh
 env -i HOME="$HOME" PATH="$PATH" tools/smoke/run.sh [OUT_DIR]   # from an agent pane: see below; needs go, node, npm, git, gpg and google-chrome (CHROME=/path to override)
@@ -25,6 +25,7 @@ also writes `state-FAIL-N.txt`: the agents, the ledger, the to-dos and every pro
 | 5 | park the idle second worker (pane closes, worktree, branch and session stay), resume it (new pane, same session, catch-up note), restart it (same pane, same flags) | stand-in agents |
 | 6 | GPG unlock with a passkey: Chrome's virtual authenticator (PRF), real gpg in a throwaway `GNUPGHOME`, the real set-up item and card; the key then signs with no prompt | real gpg and CLI; reuses `tools/uitest/gpghelp.mjs` |
 | 7 | as the coordinator: `comebye board`, `comebye log` and `comebye coordinator digest` show what happened | real CLI |
+| 8 | a second host, `lab` (a peer with its own stand-in herdr, a clone whose push URL goes nowhere): a plan's set lets the user's answer land slice V1 only; two workers on `lab` build V1 and V2 and cannot push; `comebye land WORKER --via smoke` for V2 is refused with the reason; for V1 the hub records the approved commit and starts a lander on `smoke` (sonnet, the pinned template); the stand-in lander fetches, rebases, pushes to the bare origin and reports, and the hub shows V1 landed | stand-in agents and herdr, a real peer, real hub, CLI and git |
 
 `SMOKE_SCRIPT=sleep.mjs tools/smoke/run.sh` runs `sleep.mjs` instead (about two minutes, not in CI): a plan's shepherd that
 sleeps. The stand-in herdr logs every prompt it is typed (`fakeherdr: prompt #N typed into ...`); the script checks that the
@@ -33,7 +34,7 @@ exactly one pass when a held slice's date passes.
 
 ## Real and stand-in, and why
 
-- **Real:** the hub (the built `comebye`), the `comebye` CLI run as each agent (its pane id and the local agent token, so
+- **Real:** the hub (the built `comebye`) and a second instance as its peer `lab` (step 8), the `comebye` CLI run as each agent (its pane id and the local agent token, so
   the agent role and the coordinator-only rules apply), git worktrees and the bare origin, gpg, headless Chrome.
 - **Stand-in herdr:** `tools/smoke/fakeherdr`, a small stateful stand-in for herdr's socket API (workspaces, panes, agents,
   real `git worktree add`, the agent's `/exit`, session files). herdr is not installed on CI runners, so CI cannot use

@@ -255,3 +255,23 @@ func TestLandViaSecondLandingOfASliceRefused(t *testing.T) {
 		t.Fatalf("after = %d %v", code, out)
 	}
 }
+
+// A lander has no work of its own: it cannot be landed, and once it has
+// reported the board lists it under the reports, not as ready to land.
+func TestLanderIsNotLanded(t *testing.T) {
+	s, _, e, _ := viaFix(t)
+	l, err := s.ledger.Add(ledger.Entry{Host: "desk", Repo: "/r/proj", RepoName: "proj", Branch: "land/w", Base: "main", AgentID: "desk/w5:p1", PaneID: "w5:p1", AgentName: "lander-x", Status: ledger.Running, Lands: e.ID, ReplyTo: &ledger.Ref{AgentID: "desk/w1:p1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.ledger.Report(l.AgentID, "## Summary\nlanded", time.Now()); !ok {
+		t.Fatal("report")
+	}
+	if code, out := land(t, s, `{"agent_id":"desk/w5:p1","note":"ok"}`); code != 409 || out["code"] != "lander" {
+		t.Fatalf("land the lander = %d %v", code, out)
+	}
+	v := getBoard(t, s, userHdr)
+	if strings.Contains(laneIDs(laneOf(t, v, laneLanding)), l.ID) || !strings.Contains(laneIDs(laneOf(t, v, laneReports)), l.ID) {
+		t.Fatalf("board: landing %s, reports %s", laneIDs(laneOf(t, v, laneLanding)), laneIDs(laneOf(t, v, laneReports)))
+	}
+}

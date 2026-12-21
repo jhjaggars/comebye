@@ -521,13 +521,13 @@ await check("8. a plan whose set lets the user's answer land slice V1 only; two 
   viaTip = git(labWT("feat-via"), "rev-parse", "HEAD");
 });
 await check("8. `comebye land viatwo --via smoke`: no answer of the user's allowed slice V2, so the hub refuses and says why", async () => {
-  const r = cli(await coord.pane(), ["land", "viatwo", "--via", "smoke", "--note", "the coordinator thinks it is fine"]);
+  const r = cli(await coord.pane(), ["land", (await entryOf("viatwo")).agent_id, "--via", "smoke", "--note", "the coordinator thinks it is fine"]);
   console.log("     $ comebye land viatwo --via smoke --note …\n     " + r.out.trim().split("\n").join("\n     ") + `\n     (exit ${r.code})`);
   must(r.code !== 0 && /land_not_covered/.test(r.out) && /slice V2/.test(r.out), "not refused with the reason: " + r.out);
   must((await entryOf("viatwo")).status === "finished", "V2's entry changed");
 });
 await check("8. `comebye land via --via smoke`: the hub records the approved commit and starts a lander on smoke, on sonnet, from its template; the worker is not told to land", async () => {
-  const r = cli(await coord.pane(), ["land", "via", "--via", "smoke", "--commit", viaTip, "--note", 'the user chose "Land V1 when it is done"']);
+  const r = cli(await coord.pane(), ["land", (await entryOf("via")).agent_id, "--via", "smoke", "--commit", viaTip, "--note", 'the user chose "Land V1 when it is done"']);
   console.log("     $ comebye land via --via smoke --commit " + viaTip.slice(0, 12) + " --note …\n     " + r.out.trim().split("\n").join("\n     "));
   must(r.code === 0 && r.out.includes("approved commit " + viaTip.slice(0, 12)), "land --via: " + r.out);
   const e = await entryOf("via");
@@ -541,7 +541,7 @@ await check("8. `comebye land via --via smoke`: the hub records the approved com
   must(le && le.branch === "land/feat/via" && le.host === "smoke", "the lander's entry: " + JSON.stringify(le));
   must(!(await via1.prompts()).some((p) => /OKed landing|You're up/.test(p)), "the worker was told to land");
   // A second landing of the same slice while this one runs is refused.
-  const again = cli(await coord.pane(), ["land", "via", "--via", "smoke", "--note", "again"]);
+  const again = cli(await coord.pane(), ["land", (await entryOf("via")).agent_id, "--via", "smoke", "--note", "again"]);
   must(again.code !== 0 && /already_landing|slice_landing/.test(again.out), "a second landing of V1: " + again.out);
 });
 await check("8. the stand-in lander fetches the branch, rebases as plain commits, pushes to the bare origin and reports; the hub shows the slice landed", async () => {

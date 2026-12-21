@@ -946,8 +946,10 @@ The worker is not prompted, and what its own pane does is not the landing.
 The lander is told of its turn, a timeout and a skip; the hub judges a
 failed landing from the lander (its report, its pane), finds the work on
 the base with the usual check on the worker's host, and the lander's report
-ends the turn. The entry shows `landing`, then `landed`, then CI. Every
-landing still needs the user's OK: nothing here approves one in advance.
+ends the turn. The entry shows `landing`, then `landed`, then CI. A lander
+is never landed itself (409 `lander`), and once it has reported the board
+lists it with the reports. Every landing still needs the user's OK:
+nothing here approves one in advance.
 
 **Signed commits.** The worker signs as the repository's git config says
 (`commit.gpgsign`). If signing fails because the host's GPG key is locked,

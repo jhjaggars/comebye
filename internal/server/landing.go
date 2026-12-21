@@ -97,6 +97,10 @@ func (s *Server) handleLanding(w http.ResponseWriter, r *http.Request) {
 	if !s.scopeWriteEntry(w, r, e) {
 		return
 	}
+	if e.Lands != "" && !b.Cancel {
+		writeJSONStatus(w, http.StatusConflict, apiErr("lander", "this is a lander: it lands the work of handoff "+safeText(e.Lands)+" and has none of its own to land"))
+		return
+	}
 	b.Via = strings.TrimSpace(b.Via)
 	if b.Via != "" && !b.Cancel {
 		switch {
