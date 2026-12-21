@@ -266,7 +266,7 @@ func (s *Server) launchLander(id string) {
 		Host: a.Via, Repo: a.ViaRepo, Branch: s.landerBranch(a.Via, a.ViaRepo, landBranch(e)), Base: a.Base,
 		Kind: landerKind, Model: landerModel, Name: "lander-" + e.ID, Brief: landerBrief(e), Lands: e.ID,
 	}
-	status, payload := s.queueHandoff(b, orDefault(a.By, "the hub"), s.noticeRef(e))
+	status, payload := s.queueHandoff(b, orDefault(a.By, "the hub"), s.noticeRef(e), nil)
 	m, _ := payload.(map[string]any)
 	le, ok := m["entry"].(ledger.Entry)
 	if status != http.StatusOK || !ok {
