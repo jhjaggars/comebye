@@ -254,6 +254,7 @@ func TestLandViaSecondLandingOfASliceRefused(t *testing.T) {
 	if code, out := viaLand(t, s, e2.AgentID, `,"repo":"`+r2.repo+`"`); code != 200 {
 		t.Fatalf("after = %d %v", code, out)
 	}
+	landerFor(t, s, e2.ID) // its lander is queued before the test ends
 }
 
 // A lander has no work of its own: it cannot be landed, and once it has
