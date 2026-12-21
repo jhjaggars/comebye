@@ -76,6 +76,6 @@ EOT
 fi
 rc=0
 SMOKE_TMP="$tmp" COMEBYE_BIN="$tmp/comebye" COMEBYE_URL="http://127.0.0.1:$port" PAGES_URL="http://127.0.0.1:$pport" \
-  PATH="$tmp/bin:$PATH" node "$here/day.mjs" "http://127.0.0.1:$port" "$out" || rc=1
+  PATH="$tmp/bin:$PATH" node "$here/${SMOKE_SCRIPT:-day.mjs}" "http://127.0.0.1:$port" "$out" || rc=1
 if [ "$rc" -ne 0 ]; then echo "failed: logs and screenshots in $out" >&2; fi
 exit $rc

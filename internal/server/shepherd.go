@@ -17,17 +17,14 @@ import (
 // queues one worker that sees the plan through while it is building. It is
 // not a member (the plan names it, as it names its planner), it runs on the
 // planner's host and repository on branch shepherd/<plan id>, and it is a
-// standing loop with a pass every shepherdEvery as a backstop: what wakes it
-// first is the plan's events, the members' notices, which go to it rather
-// than to the coordinator (noticeRef).
+// standing loop that sleeps while its plan is quiet (shepherdwake.go): what wakes
+// it is the plan's events, the members' notices, which go to it rather than
+// to the coordinator (noticeRef), and a daily pass is the backstop.
 //
 // The plan has one owner at a time (planOwner): the coordinator that made
 // it while it is drafted and decided, the shepherd while it is building and
 // its worker runs. Only the owner (or the user) hands off into the plan;
 // the shepherd may also land the plan's members (landerOK).
-
-// shepherdEveryMinutes is the shepherd's backstop pass (`--loop 2h`).
-const shepherdEveryMinutes = 120
 
 // shepherdBranch is the shepherd's branch for a plan.
 func shepherdBranch(planID string) string { return "shepherd/" + planID }
@@ -37,7 +34,7 @@ func shepherdBranch(planID string) string { return "shepherd/" + planID }
 // {{result}}, {{notehead}}, {{note}} and {{rules}}.
 const shepherdBriefTemplate = `# Shepherd for plan {{plan}}: {{title}}
 
-You are the shepherd of plan {{plan}}. {{accepted}}, so the plan is building, and you see it through: you hand off its slices, follow its workers, and land their work as the set allows. The plan's members report to you, not to the coordinator: the hub sends you their notices (finished, landing failed, landed with red CI, blocked), and a pass every 2 hours as a backstop.
+You are the shepherd of plan {{plan}}. {{accepted}}, so the plan is building, and you see it through: you hand off its slices, follow its workers, and land their work as the set allows. The plan's members report to you, not to the coordinator: the hub sends you their notices (finished, landing failed, landed with red CI, blocked), and a pass once a day as a backstop.
 
 ## The plan
 
@@ -188,7 +185,7 @@ func (s *Server) startShepherd(planID, result, note, notUser string) {
 		Model: planner.Model, Thinking: planner.Thinking, // the plan's own choice: a hub-started handoff is not asked for one
 		Name: "shepherd-" + p.ID, Brief: brief,
 		Loop:      "shepherd pass for plan " + p.ID + ": run comebye plan show " + p.ID + ", act on what changed, post a progress note",
-		LoopEvery: shepherdEveryMinutes,
+		LoopEvery: shepherdBackstopMinutes,
 	}
 	status, payload := s.queueHandoff(b, from, p.ReplyTo, nil)
 	m, _ := payload.(map[string]any)

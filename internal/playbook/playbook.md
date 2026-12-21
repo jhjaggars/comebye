@@ -146,7 +146,9 @@ the approved slices behind the set with `comebye handoff --plan ID …`.
 While the plan is drafted and decided it is yours. When the user submits
 the set, the hub starts the plan's **shepherd**, which owns it from then on: it opens the tracking issue,
 hands off one worker per slice, lands each on green CI when the set
-approved that, and asks the user about anything else. Its members report
+approved that, and asks the user about anything else. It sleeps while the
+plan is quiet: the hub wakes it when something changes (a member's
+notice, a hold's date passing, an answer), and once a day otherwise. Its members report
 to it, and `handoff --plan` from you is refused: send it a message with
 `comebye prompt` instead. You get "shepherd started", and its report at
 the end. `comebye plan cancel ID` stops a plan: its queued handoffs fail

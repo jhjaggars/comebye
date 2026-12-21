@@ -57,6 +57,9 @@ import (
 // goes while the worker works, is blocked or has a background task, while a
 // prompt for it waits in the queue, or within an interval of the last pass
 // sent; a pass the worker did not take is sent again an interval later.
+// A plan's shepherd is a standing loop on another clock: it sleeps while its
+// plan is quiet and is sent a pass when something happened on it, else once a
+// day (shepherdwake.go).
 
 const (
 	// DefaultLoopNudgeAfter is how long a looping worker may sit idle
@@ -381,6 +384,10 @@ func (s *Server) loopNudge(ctx context.Context, l *loopMon, e ledger.Entry, a he
 // clock above). The send-once subject is the due time, so a restarted hub
 // does not send the same pass twice.
 func (s *Server) loopPass(ctx context.Context, l *loopMon, e ledger.Entry, a herdr.AgentInfo, every time.Duration, now time.Time) {
+	if p, ok := s.shepherdPlan(e); ok {
+		s.shepherdPass(ctx, l, e, a, p, now) // a plan's shepherd: on events, and a daily backstop (shepherdwake.go)
+		return
+	}
 	l.mu.Lock()
 	st := l.m[e.ID]
 	base := st.start
@@ -395,13 +402,20 @@ func (s *Server) loopPass(ctx context.Context, l *loopMon, e ledger.Entry, a her
 	if now.Before(due) {
 		return
 	}
+	s.sendPass(ctx, l, e, a, "pass/"+e.ID+"/"+itoa(int(due.Unix())), loopPassText(e), due, now)
+}
+
+// sendPass delivers one pass under its send-once subject.
+func (s *Server) sendPass(ctx context.Context, l *loopMon, e ledger.Entry, a herdr.AgentInfo, subject, text string, due, now time.Time) {
 	if s.pq != nil && len(s.pq.list(a.ID, false)) > 0 {
 		return // a prompt for it waits in the queue: it is not free for a pass yet
 	}
-	subject := "pass/" + e.ID + "/" + itoa(int(due.Unix()))
+	l.mu.Lock()
+	st := l.m[e.ID]
+	l.mu.Unlock()
 	sctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
-	out, _, err := s.deliverNotice(sctx, subject, a, loopPassText(e), l.send, true)
+	out, _, err := s.deliverNotice(sctx, subject, a, text, l.send, true)
 	switch out {
 	case outbox.Flying:
 		return

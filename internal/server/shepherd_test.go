@@ -88,7 +88,7 @@ func TestShepherdBrief(t *testing.T) {
 }
 
 // Submitting a plan's set queues its shepherd on the planner's host and
-// repository, as a 2 h loop that is not a member; once it starts, the
+// repository, as a standing loop (a daily backstop) that is not a member; once it starts, the
 // planner and the coordinator are told, the members report to it, and only
 // it hands off into the plan or lands its members (#151).
 func TestShepherdStartsOnSubmit(t *testing.T) {
@@ -141,7 +141,7 @@ func TestShepherdStartsOnSubmit(t *testing.T) {
 	}
 	shep := waitEntry(t, s, v.Shepherd, func(e ledger.Entry) bool { return e.Status == ledger.Running })
 	if shep.Host != "kube" || shep.Repo != "/home/k/code/proj" || shep.Branch != "shepherd/"+p.ID || shep.PlanID != "" ||
-		shep.LoopEveryMinutes != 120 || !strings.Contains(shep.Loop, p.ID) || shep.ReplyTo == nil || shep.ReplyTo.AgentID != "desk/w1:p1" {
+		shep.LoopEveryMinutes != 1440 || !strings.Contains(shep.Loop, p.ID) || shep.ReplyTo == nil || shep.ReplyTo.AgentID != "desk/w1:p1" {
 		t.Fatalf("shepherd = %+v", shep)
 	}
 	if shep.Model != "sonnet" {

@@ -445,6 +445,11 @@ func (f *fake) answer(method string, p map[string]any) (any, *rpcErr) {
 			return map[string]any{"type": "agent_prompted", "agent": a}, nil
 		}
 		a.prompts = append(a.prompts, text)
+		short := strings.Join(strings.Fields(text), " ")
+		if len(short) > 110 {
+			short = short[:110] + "..."
+		}
+		log.Printf("fakeherdr: prompt #%d typed into %s (%s): %s", len(a.prompts), a.Name, a.PaneID, short)
 		a.screen = append(a.screen, "> "+text)
 		a.Revision++
 		// A real agent starts a turn on a prompt, and the hub checks that it did. The turn lasts until the driver ends it

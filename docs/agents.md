@@ -587,7 +587,10 @@ A plan with a planner and a decision set gets a **shepherd** when the user
 submits the set (#151; the record and its phases are in
 `docs/lifecycle.md`, *Plans*). It is a worker the hub starts on the
 planner's host and repository, on branch `shepherd/<plan id>`, as a
-standing loop with a pass every 2 hours, and it owns the plan from then on:
+standing loop, and it owns the plan from then on. It sleeps while the plan is quiet: the hub sends it a
+pass when something changed on its plan (a hold's date passed, an answer to its own to-do that the hub does not
+type into its pane), and one a day otherwise; the members' notices and messages wake it themselves
+(*Plans* in `docs/lifecycle.md` has the rule):
 
 - the members' notices (finished, landing failed, landed with red CI,
   blocked) go to it, not to the coordinator that made the plan;

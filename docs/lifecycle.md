@@ -573,9 +573,24 @@ way does not push again; the plan its slices moved to tells the user.
 plan's shepherd: a worker on the planner's host and repository, on branch
 `shepherd/<plan id>`, briefed from a fixed template (the plan, its Page
 and version, the submitted set quoted as data, the user's note). It is a
-standing loop with a pass every 2 hours as a backstop, so the sweep leaves
+standing loop that sleeps while its plan is quiet, so the sweep leaves
 it alone between passes; it is not a member. When it starts, the planner
 gets one note naming it and the coordinator gets "shepherd started".
+
+A waiting shepherd is not woken on a clock. The hub sends it a pass when
+something happened on its plan since its last pass ended, and otherwise one
+pass a day as a backstop (24 hours after the last pass ended). What counts:
+a hold's date passing on a waiting member (the hub starts nothing then, so
+somebody has to look), and an answer to a to-do the shepherd filed that the
+hub does not type into its pane. A member's report, a landing's result, red
+CI, a worker at a dialog and a message for it already reach it as notices or
+prompts; those wake it themselves and add no pass. An event is acted on once
+(a pass goes only for an event newer than the last pass end and the last
+pass sent), a pass it did not take is sent again after 2 hours, and no pass
+goes while one runs or a prompt for it is queued. "Last pass ended" is kept
+in the ledger, so a hub restart does not move it. Shepherds started before
+this rule are moved to the daily loop at the hub's next look; it only
+removes wake-ups. Other loops (`comebye loop set`) keep their own interval.
 
 The plan has **one owner** at a time: the coordinator that made it while
 it is drafting or deciding, the shepherd from the set's submit for as long

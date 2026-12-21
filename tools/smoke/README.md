@@ -26,6 +26,11 @@ also writes `state-FAIL-N.txt`: the agents, the ledger, the to-dos and every pro
 | 6 | GPG unlock with a passkey: Chrome's virtual authenticator (PRF), real gpg in a throwaway `GNUPGHOME`, the real set-up item and card; the key then signs with no prompt | real gpg and CLI; reuses `tools/uitest/gpghelp.mjs` |
 | 7 | as the coordinator: `comebye board`, `comebye log` and `comebye coordinator digest` show what happened | real CLI |
 
+`SMOKE_SCRIPT=sleep.mjs tools/smoke/run.sh` runs `sleep.mjs` instead (about two minutes, not in CI): a plan's shepherd that
+sleeps. The stand-in herdr logs every prompt it is typed (`fakeherdr: prompt #N typed into ...`); the script checks that the
+shepherd's pane gets none while the plan is quiet, exactly one (the member's finished notice) after a member reports, and
+exactly one pass when a held slice's date passes.
+
 ## Real and stand-in, and why
 
 - **Real:** the hub (the built `comebye`), the `comebye` CLI run as each agent (its pane id and the local agent token, so
