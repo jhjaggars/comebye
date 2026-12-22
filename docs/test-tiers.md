@@ -64,6 +64,38 @@ the merge tier runs all Go and every browser script for every path whose rule as
 pre-submit rule is caught on the next push to main. A path whose rule runs less (docs, a leaf Go package) runs only
 that on the push too.
 
+## What runs on a test VM
+
+With a test VM configured on a machine ([workers](workers.md#the-test-vm-by-default)), long test runs go there, and
+the agents and their files stay here. Use exactly these commands; each sends itself and falls back to this machine,
+with a line saying why, when no VM can take it:
+
+| Run | Command (not the plain tool) |
+|---|---|
+| Go tests, the whole set | `tools/ci/gotest.sh` (not `go test ./...`, which stays here and is refused on such a machine) |
+| Browser suites | `tools/ci/browser.sh changed` (or `smoke`, `rest`, ...) |
+| The day in the life | `tools/smoke/run.sh` |
+| Repeating a script to find a flake | `tools/ci/flakes.sh repeat N SCRIPT` |
+| The land check | `tools/ci/prelanding.sh` |
+
+**Start early, side by side.** As soon as the code is committed, start every suite that does not depend on another,
+each in the background with a log of its own, and read them as they end. Do not queue them up for the end of the
+task. Each takes a slot on a VM; with the pool full they wait for one.
+
+```sh
+tools/ci/gotest.sh >"${TMPDIR:-/tmp}"/gotest.log 2>&1 & g=$!   # logs outside the checkout: untracked files are sent along
+tools/smoke/run.sh >"${TMPDIR:-/tmp}"/smoke.log 2>&1 & s=$!
+wait $g; echo "go $?"; wait $s; echo "smoke $?"
+```
+
+The same command twice from one worktree is refused. `prelanding.sh` already holds the Go, browser and day-in-the-life
+checks a landing needs, so do not run them beside it for the same commit.
+
+**Stays here:** one Go package or `-run` (`go test ./internal/x`: the trip would cost more than the run), gofmt,
+`go vet`, one or two browser scripts (`SCRIPTS="a b" tools/uitest/run.sh`), and whatever needs this machine's herdr,
+ports or sign-in: `tools/livecheck/realherdr.sh`, the dev server and screenshots (`dev.sh`, `shot.mjs`),
+`SMOKE_HOLD=1`, the live Claude tests and `tools/shepherdeval`. `TEST_VM=local` keeps any run here.
+
 ## Running a suite locally
 
 ```sh
@@ -166,7 +198,7 @@ root; the agents' `comebye` CLI is pointed at the throwaway hub; only Claude's s
 
 `tools/ci/gotest.sh`, `tools/ci/browser.sh`, `tools/uitest/run.sh` and `tools/ci/flakes.sh repeat` re-run themselves inside `tools/ci/capped.sh`: `systemd-run --user --scope -p MemoryMax=N -p MemorySwapMax=0`, so a runaway run is killed by the kernel instead of freezing the machine. N is the lower of 40% of RAM and 24G; `CAP_MEM=8G` sets it, `CAP_MEM=off` disables it. Without user systemd (a container, a runner) the command runs uncapped and one line says so. On CI (`CI` or `GITHUB_ACTIONS` set) nothing changes.
 
-Locally, parallelism is bounded too (`tools/ci/jobs.sh`): `JOBS` for `flakes.sh repeat` defaults to min(4, cores/4); a larger `JOBS` is lowered to cores/2 unless `JOBS_FORCE=1`; `go test -p` is capped at cores/2 (`GOTEST_P=n`). **Do not run two heavy suites at once** (two `repeat` runs, or `repeat` beside a `-race` loop): each is capped alone, but two together can still starve the machine. `tools/ci/capped_test.sh` checks the wrapper (an allocator over the cap is killed, the fallback path, the JOBS rules). To keep a heavy suite off this machine altogether, run it on a worker VM with `tools/ci/remote.sh HOST SUITE…` (see [workers](workers.md#running-a-suite-on-a-worker-toolsciremotesh)). With a test VM configured (`~/.config/comebye-worker/test-vm`), `browser.sh`, `flakes.sh repeat`, `gotest.sh` for the whole set and `prelanding.sh` go there by themselves and fall back to this machine, with one line, when it does not answer; `TEST_VM=local` keeps a run here (see [workers](workers.md#the-test-vm-by-default)).
+Locally, parallelism is bounded too (`tools/ci/jobs.sh`): `JOBS` for `flakes.sh repeat` defaults to min(4, cores/4); a larger `JOBS` is lowered to cores/2 unless `JOBS_FORCE=1`; `go test -p` is capped at cores/2 (`GOTEST_P=n`). **Do not run two heavy suites at once** (two `repeat` runs, or `repeat` beside a `-race` loop): each is capped alone, but two together can still starve the machine. `tools/ci/capped_test.sh` checks the wrapper (an allocator over the cap is killed, the fallback path, the JOBS rules). To keep a heavy suite off this machine altogether, run it on a worker VM with `tools/ci/remote.sh HOST SUITE…` (see [workers](workers.md#running-a-suite-on-a-worker-toolsciremotesh)). With a test VM configured, the long runs go there by themselves (see [What runs on a test VM](#what-runs-on-a-test-vm)).
 
 ## Test mode
 

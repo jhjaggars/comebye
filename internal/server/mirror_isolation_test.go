@@ -3,8 +3,10 @@ package server
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -16,6 +18,12 @@ import (
 // ~/.local/state/comebye/opencode-sessions or goose-sessions, and stands in for gh and k3d
 // (see noExternalTools).
 func TestMain(m *testing.M) {
+	flag.Parse()
+	exists := func(f string) bool { _, err := os.Stat(f); return err == nil }
+	if msg := wholeSetHere(os.Getenv, parentArgs(os.ReadFile, strconv.Itoa(os.Getppid())), testsFiltered(), exists); msg != "" {
+		fmt.Fprintln(os.Stderr, msg)
+		os.Exit(1)
+	}
 	dir, err := os.MkdirTemp("", "opencode-mirror-")
 	if err != nil {
 		panic(err)

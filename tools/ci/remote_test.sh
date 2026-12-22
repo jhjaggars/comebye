@@ -115,6 +115,8 @@ export COMEBYE_WORKER_TOOL="$bin/fake-worker" # never the real provisioner
 unset REMOTE_START TEST_VM COMEBYE_WORKER_CONFIG COMEBYE_ON_VM COMEBYE_VM_DECIDED CI GITHUB_ACTIONS
 export TEST_VM_CONFIG="$root/test-vm" # absent unless a check writes it: never the real ~/.config one
 export TEST_POOL_CONFIG="$root/test-pool" # the same for the pool
+export TEST_LOCAL_LOCK="$root/local.lock"  # and the fallback lock: never the real one (this may itself run holding it)
+unset SMOKE_HOLD SMOKE_SCRIPT SMOKE_REQUIRE_GPG
 unset TEST_VM_NO_WAIT TEST_POOL_POLL
 for t in node npm google-chrome; do printf '#!/bin/sh\necho stub\n' >"$tools/$t"; done
 # The fake comebye, for `comebye whoami --json` (the run record's agent): $root/whoami.json, else no agent here.
@@ -189,7 +191,16 @@ set -euo pipefail # as the real gotest.sh: prefer_vm must not fail a step under 
 . "$(dirname "$0")/prefer-vm.sh"; prefer_vm gotest "$@"
 echo "gotest where=$([ -n "${COMEBYE_ON_VM:-}" ] && echo vm || echo local) args=$*"
 EOF
-chmod +x tools/ci/*.sh
+mkdir tools/smoke
+cat >tools/smoke/run.sh <<'EOF'
+#!/bin/bash
+set -euo pipefail # as the real run.sh
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+. "$root/tools/ci/prefer-vm.sh"; prefer_vm smoke "$@"
+mkdir -p "${1:-$RUNNER_TEMP/smoke}"
+echo "where=$([ -n "${COMEBYE_ON_VM:-}" ] && echo vm || echo local) script=${SMOKE_SCRIPT:-}" | tee "${1:-$RUNNER_TEMP/smoke}/smoke.txt"
+EOF
+chmod +x tools/ci/*.sh tools/smoke/run.sh
 echo committed >committed.txt; echo before >modified.txt; echo before >staged.txt; echo gone >deleted.txt
 printf '\000\001\002' >data.bin; echo ignored.log >.gitignore
 git add -A && git commit -qm base && git update-ref refs/remotes/origin/main HEAD
@@ -231,7 +242,7 @@ now=$(date +%s); hold_until=$(sed -n 's/^hold=\([0-9]*\) remote test run .*/\1/p
 check "an idle hold for about 20 min while the suite ran" [ "$(( ${hold_until:-0} - now > 900 && ${hold_until:-0} - now <= 1200 ))" = 1 ]
 check "...removed afterwards" bash -c "[ -z \"\$(ls -A '$vm/.local/state/comebye/idle-holds')\" ]"
 check "a running VM is not started" bash -c "! grep -q '^start' '$root/worker.log'"
-check "lock released" bash -c "flock -n '$caller/.git/comebye-remote.lock' true"
+check "lock released" bash -c "for f in '$caller'/.git/comebye-remote.*.lock; do flock -n \"\$f\" true || exit 1; done"
 # The done record (test-runs/done/ID.json) and its log, of this failing run
 done_dir="$vm/.local/state/comebye/test-runs/done"
 field() { python3 -c 'import json,sys; v=json.load(open(sys.argv[1])).get(sys.argv[2]); print("" if v is None else v)' "$1" "$2"; }
@@ -336,6 +347,7 @@ check "the real browser.sh asks prefer_vm" grep -q 'prefer_vm browser "$@"' "$he
 check "the real flakes.sh asks prefer_vm" grep -q 'prefer_vm flakes "$cmd" "$@"' "$here/flakes.sh"
 check "the real gotest.sh asks prefer_vm" grep -q 'prefer_vm gotest "$@"' "$here/gotest.sh"
 check "the real prelanding.sh asks prefer_vm" grep -q 'prefer_vm prelanding "$@"' "$here/prelanding.sh"
+check "the real smoke/run.sh asks prefer_vm" grep -q 'prefer_vm smoke "$@"' "$here/../smoke/run.sh"
 b="$caller/tools/ci/browser.sh"; where() { sed "s/^where=//" "$RUNNER_TEMP/uitest-rest-dark/where.txt" 2>/dev/null; }
 echo 0 >rc.txt; rm -rf "$RUNNER_TEMP"; : >"$root/ssh.log"
 out="$("$b" rest 2>&1)"; rc=$?
@@ -442,6 +454,8 @@ echo 0 >rc.txt; touch wait.txt
 for _ in $(seq 100); do [ -e "$root/started" ] && break; sleep 0.1; done
 out="$("$r" kv1 browser rest 2>&1)"; rc=$?
 check "a second run from the same worktree refused (rc=$rc)" rc_says "$rc" 2 'another remote run from this worktree' "$out"
+out="$("$r" --no-wait kv1 browser smoke 2>&1)"; rc=$?
+check "...a different command is not (it gets as far as the busy VM) (rc=$rc)" rc_says "$rc" 2 'kv1 is busy with' "$out"
 suite="$(cat "$root/suite.pid" 2>/dev/null)"
 sleep 6 # past the watchdog's TERM-then-KILL, were it to fire on its own
 check "a running suite is left running while ssh is up" kill -0 "${suite:-0}"
@@ -725,4 +739,26 @@ check "the VM keeps the newest 50 done records" [ "$(ls "$done_dir"/*.json | wc 
 check "...the oldest go, with their logs" [ ! -e "$done_dir/old-1.json" -a ! -e "$done_dir/old-1.log" ]
 check "a big output: the log is its last 256 KiB" [ "$(wc -c <"$done_dir/$idb.log")" = 262144 ] && [ "$(tail -1 "$done_dir/$idb.log")" = "END of a big output" ]
 check "...and all of it still streamed here" [ "$(grep -o x <<<"$out" | wc -l)" -ge 400000 ]
+
+# ---- the smoke suite, and one fallen-back run at a time on this machine
+printf 'host=kv1\n' >"$TEST_VM_CONFIG"; echo RUNNING >"$root/vmstate"
+s="$caller/tools/smoke/run.sh"
+b="$caller/tools/ci/browser.sh"
+out="$(SMOKE_SCRIPT=sleep.mjs "$s" "$root/smoke-out" 2>&1)"; rc=$?
+check "smoke/run.sh: the VM, SMOKE_SCRIPT forwarded, its OUT_DIR back here (rc=$rc)" \
+  [ "$rc:$(cat "$root/smoke-out/smoke.txt" 2>/dev/null)" = "0:where=vm script=sleep.mjs" ]
+: >"$root/ssh.log"; out="$(SMOKE_HOLD=1 "$s" "$root/smoke-hold" 2>&1)"
+check "smoke/run.sh with SMOKE_HOLD: here, silently" [ "$out:$(wc -c <"$root/ssh.log")" = "where=local script=:0" ]
+rm -rf "$RUNNER_TEMP"; exec 6>>"$TEST_LOCAL_LOCK"; flock 6
+FAKE_SSH_DOWN=1 "$b" rest >"$root/q.log" 2>&1 6>&- & q=$!
+for _ in $(seq 100); do grep -q 'waiting for it' "$root/q.log" && break; sleep 0.1; done
+check "a fallen-back run waits while another holds the local lock, saying so" \
+  grep -qx 'tests: another run that stayed on this machine is going; waiting for it (Ctrl-C gives up)' "$root/q.log"
+check "...and has not run yet" [ ! -e "$RUNNER_TEMP/uitest-rest-dark/where.txt" ]
+out="$(TEST_VM=local timeout 60 "$b" smoke 2>&1)"; rc=$?
+check "...TEST_VM=local does not wait (rc=$rc)" [ "$rc:$out" = "0:$(printf 'STREAMED from the vm\nSTDERR from the suite')" ]
+exec 6>&-; wait "$q"; rc=$?
+check "...then runs here (rc=$rc)" [ "$rc:$(where)" = 0:local ]
+check "...the lock free afterwards" flock -n "$TEST_LOCAL_LOCK" true
+rm -f "$TEST_VM_CONFIG"
 exit $fail

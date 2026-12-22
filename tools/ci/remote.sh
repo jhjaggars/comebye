@@ -13,6 +13,7 @@
 #          flakes ARG...    tools/ci/flakes.sh ARG...     artifacts -> $OUT_DIR, or a new /tmp/flakes.XXXXXX
 #                           (`flakes repeat SCRIPT... N` is read as flakes.sh's `repeat N SCRIPT...`)
 #          prelanding [--full] [OUT]  tools/ci/prelanding.sh [--full]  artifacts -> OUT, or a new /tmp/prelanding.XXXXXX
+#          smoke [OUT]      tools/smoke/run.sh            artifacts -> OUT, or a new /tmp/smoke.XXXXXX
 #          gotest ARG...    tools/ci/gotest.sh ARG...     (output only)
 #          go ARG...        go ARG...                     (output only), e.g. go test -race -p 4 ./...
 #
@@ -26,6 +27,7 @@
 # back to the local path above, the run folder on the VM is removed, and this exits with the suite's status.
 # Go, npm and uitest's node_modules stay warm in the VM's cache folder (REMOTE_ROOT, default ~/.cache/comebye-remote
 # on the VM). Forwarded when set here: SCHEME EXTRA PARALLEL JOBS JOBS_FORCE GOTEST_P CAP_MEM BASE PORT REPEAT_PORT
+# SMOKE_SCRIPT SMOKE_REQUIRE_GPG
 # (on a VM with more than one slot, the slot's own values below win over these).
 #
 # A worker powers itself off when idle. A stopped one is started first, through the provisioner (`worker start HOST`,
@@ -75,7 +77,8 @@
 #
 # Refused before anything runs (exit 2): a HOST with no provisioner ssh config or no VM, a VM that is stopped with
 # REMOTE_START=0 or would not start, a VM whose toolchain is missing or not this checkout's pins
-# (`worker toolchain HOST` installs them), and a second run from the same worktree while one is going.
+# (`worker toolchain HOST` installs them), and the same command (suite and arguments) from the same worktree while one
+# is going. Different ones run side by side, each in a slot of its own.
 # 255: ssh could not reach the VM.
 set -uo pipefail
 
@@ -147,21 +150,26 @@ case "$kind" in
     if [ "${args[0]:-}" = --full ]; then loc_art="${args[1]:-}"; args=(--full); rem_art_arg=1
     else loc_art="${args[0]:-}"; args=(); rem_art_arg=0; fi
     cmd=(tools/ci/prelanding.sh) ;;
+  smoke)
+    loc_art="${args[0]:-}"; args=(); rem_art_arg=0
+    cmd=(tools/smoke/run.sh) ;;
   gotest) cmd=(tools/ci/gotest.sh) ;;
   go) cmd=(go) ;;
   *) echo "remote: unknown suite '$kind'" >&2; usage ;;
 esac
 case "$loc_art" in ""|/*) ;; *) loc_art="$here_dir/$loc_art" ;; esac # a relative OUT_DIR is the caller's, not $top's
 
-# ---- one run per worktree at a time
+# ---- one run of a command per worktree at a time: the same suite with the same arguments twice is a mistake, two
+# different ones (gotest beside browser) are not
 gitdir="$(git rev-parse --absolute-git-dir)"
-lock="$gitdir/comebye-remote.lock"
+key="$kind-$(printf '%s\0' "$@" | cksum | cut -d' ' -f1)"
+lock="$gitdir/comebye-remote.$key.lock"; running="$gitdir/comebye-remote.$key.run"
 exec 9>"$lock" || die "cannot open $lock"
-[ -n "$check" ] || flock -n 9 || die "another remote run from this worktree is going ($(cat "$gitdir/comebye-remote.run" 2>/dev/null || echo '?')); wait for it"
+[ -n "$check" ] || flock -n 9 || die "another remote run from this worktree is going with these arguments ($(cat "$running" 2>/dev/null || echo '?')); wait for it"
 
 me="$(hostname -s 2>/dev/null | tr 'A-Z' 'a-z' | tr -c 'a-z0-9-\n' - | cut -c1-16)"
 run_id="${me:-host}-$(date +%Y%m%d-%H%M%S)-$$" # also the idle hold's name: [a-z0-9-], at most 63 with its prefix
-[ -n "$check" ] || echo "$host $run_id" >"$gitdir/comebye-remote.run"
+[ -n "$check" ] || echo "$host $run_id" >"$running"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/remote.XXXXXX")"
 hold=""; sent=""; vm_node=""; t0pid=""; t1pid=""
 rroot='"${REMOTE_ROOT:-$HOME/.cache/comebye-remote}"'
@@ -197,7 +205,7 @@ cleanup() {
       rm -rf $rrun; rm -f $rhold $rrec" </dev/null 2>/dev/null | head -1)"
     log_run "$st" "$slot"
   fi
-  rm -rf "$tmp"; [ -n "$check" ] || rm -f "$gitdir/comebye-remote.run"
+  rm -rf "$tmp"; [ -n "$check" ] || rm -f "$running"
 }
 # The temperature log (see the top). prom_url: where Prometheus is, or nothing.
 prom_url() {
@@ -334,7 +342,7 @@ for a in "${args[@]}"; do
   if [ "$a" = __ART__ ]; then line="$line \"\$art\""; else line="$line $(q "$a")"; fi
 done
 envs=""
-for v in SCHEME EXTRA PARALLEL JOBS JOBS_FORCE GOTEST_P CAP_MEM BASE PORT REPEAT_PORT; do
+for v in SCHEME EXTRA PARALLEL JOBS JOBS_FORCE GOTEST_P CAP_MEM BASE PORT REPEAT_PORT SMOKE_SCRIPT SMOKE_REQUIRE_GPG; do
   [ -n "${!v+x}" ] && envs="$envs $v=$(q "${!v}")"
 done
 [ -n "$env_art" ] && envs="$envs $env_art=\"\$art\""

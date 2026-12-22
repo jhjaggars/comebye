@@ -4,6 +4,9 @@
 #
 #   tools/smoke/run.sh [OUT_DIR]
 #
+# Runs on the test VM when this machine names one (tools/ci/prefer-vm.sh; TEST_VM=local keeps it here; SMOKE_HOLD
+# always does).
+#
 # Needs go, node, npm, git, gpg and google-chrome (CHROME=/path to override). Screenshots and logs land in OUT_DIR
 # (default: a temp dir); a failed run keeps the hub's log and the stand-in herdr's there. Exit 1 on failure.
 #
@@ -13,6 +16,7 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
+. "$root/tools/ci/prefer-vm.sh"; prefer_vm smoke "$@"
 # Never from a real agent's environment: the throwaway hub and its agents must not reach the real hub (tools/throwaway.sh).
 . "$root/tools/throwaway.sh"
 throwaway_guard "$@"

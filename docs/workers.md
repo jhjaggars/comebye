@@ -566,7 +566,7 @@ tools/ci/remote.sh kv1 flakes repeat 20 reviewcard     # "repeat reviewcard 20" 
 ```
 
 SUITE is `browser` (`tools/ci/browser.sh`), `flakes` (`tools/ci/flakes.sh`), `prelanding`,
-`gotest` (`tools/ci/gotest.sh`) or `go`. It runs on the worker against **this worktree's exact
+`smoke` (`tools/smoke/run.sh`), `gotest` (`tools/ci/gotest.sh`) or `go`. It runs on the worker against **this worktree's exact
 state**, not the VM's own checkout: HEAD as a `git bundle` (with `origin/main`, for
 `browser.sh changed`), the tracked changes (`git diff --binary HEAD`) and the untracked files
 that are not ignored go to a fresh folder under `~/.cache/comebye-remote/runs` on the VM
@@ -578,10 +578,11 @@ source code) is kept back, with a line saying so.
 
 There it runs under `tools/ci/capped.sh`, so the memory cap and `JOBS`/`go test -p` are sized
 to the VM, with the pinned tools first on `PATH` and `GOTOOLCHAIN=local`; the output streams
-back as it runs. `SCHEME EXTRA PARALLEL JOBS JOBS_FORCE GOTEST_P CAP_MEM BASE PORT REPEAT_PORT`
-are passed on when set. Afterwards the suite's artifacts come back to where a local run leaves
+back as it runs. `SCHEME EXTRA PARALLEL JOBS JOBS_FORCE GOTEST_P CAP_MEM BASE PORT REPEAT_PORT
+SMOKE_SCRIPT SMOKE_REQUIRE_GPG` are passed on when set. Afterwards the suite's artifacts come back to where a local run leaves
 them (`browser`: its OUT_DIR argument, else `${RUNNER_TEMP:-/tmp}/uitest-SUITE-SCHEME`; `flakes`:
-`$OUT_DIR`, else a new `/tmp/flakes.*`; `prelanding`: its OUT_DIR, else a new `/tmp/prelanding.*`),
+`$OUT_DIR`, else a new `/tmp/flakes.*`; `prelanding` and `smoke`: the OUT_DIR, else a new `/tmp/prelanding.*` or
+`/tmp/smoke.*`),
 the run folder is removed, and the script exits with the suite's status. Go's build and module
 caches, npm's cache and `tools/uitest/node_modules` (per `package-lock.json`) stay warm in
 `~/.cache/comebye-remote/cache`. Ctrl-C stops the suite on the VM as well. A run folder that a
@@ -616,7 +617,8 @@ It refuses (exit 2, before anything is sent): a HOST this tool has no ssh config
 (`$COMEBYE_WORKER_STATE`, default `~/.local/state/comebye-worker`: set it if your config has a
 `state_dir`) or no VM, a VM that is stopped under `REMOTE_START=0`, won't start, or is in
 between (provisioning, stopping), a VM without the toolchain at this checkout's pins
-(`worker toolchain HOST`), and a second run from the same worktree while one is going. 255 means
+(`worker toolchain HOST`), and the same suite with the same arguments from the same worktree while one is going
+(different ones run side by side). 255 means
 ssh could not reach the VM.
 `tools/ci/remote_test.sh` tests it with a fake `ssh` and a local folder for the VM.
 
@@ -624,13 +626,18 @@ ssh could not reach the VM.
 
 With a test VM configured, the heavy wrappers send themselves there without being asked:
 `tools/ci/browser.sh` (every suite), `tools/ci/flakes.sh repeat`, `tools/ci/gotest.sh` for the
-whole set (no package named, `./...` or `--shard`) and `tools/ci/prelanding.sh`. Each runs
+whole set (no package named, `./...` or `--shard`), `tools/ci/prelanding.sh` and the day in the life,
+`tools/smoke/run.sh` (not with `SMOKE_HOLD`). Each runs
 `tools/ci/remote.sh --check HOST` first: the provisioner knows the VM (a stopped one is started,
 as above), ssh reaches it, and it has this checkout's pins. When that passes, the run goes
 through `remote.sh` with a line saying so. When it does not (or it is busy and `TEST_VM_NO_WAIT=1` is set), or no VM is configured, the run
-stays on this machine with one line saying why. Quick runs always stay here: `gotest.sh` with
-named packages, any other `flakes.sh` command, and a plain `go test` (call `gotest.sh` for
-`-race ./...`). CI (`CI` or `GITHUB_ACTIONS` set) and the VM itself never take this path.
+stays on this machine with one line saying why. When a VM is configured and could not take it, such runs take
+turns here: each holds `~/.cache/comebye-test-local.lock` (`TEST_LOCAL_LOCK`) and the next one waits for it,
+saying so. Quick runs always stay here: `gotest.sh` with
+named packages, any other `flakes.sh` command, and a plain `go test`. A plain `go test ./...` (any
+`...` pattern) is refused on a machine with a test VM configured, naming `gotest.sh`: `internal/server`'s
+`TestMain` does it, from the go command's arguments in `/proc` (so on Linux only), and `-run`, one package,
+the wrappers and `TEST_VM=local` pass. CI (`CI` or `GITHUB_ACTIONS` set) and the VM itself never take this path.
 
 A machine learns its test VM from a small file of its own, never from this (public) repository:
 

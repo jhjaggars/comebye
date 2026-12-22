@@ -1,9 +1,9 @@
-# Sourced by the heavy wrappers (browser.sh, gotest.sh, flakes.sh, prelanding.sh): run the suite on the test VM when
+# Sourced by the heavy wrappers (browser.sh, gotest.sh, flakes.sh, prelanding.sh, ../smoke/run.sh): run the suite on the test VM when
 # there is one, and on this machine when there is not.
 #
 #   . tools/ci/prefer-vm.sh; prefer_vm SUITE [ARG...]
 #
-# SUITE is remote.sh's: browser, gotest, flakes or prelanding. When this machine names a test VM and the VM answers,
+# SUITE is remote.sh's: browser, gotest, flakes, prelanding or smoke. When this machine names a test VM and the VM answers,
 # prefer_vm replaces the caller with `tools/ci/remote.sh HOST SUITE ARG...` (it never returns). Otherwise it returns,
 # after one line on stderr saying why, and the caller runs here as it always did.
 #
@@ -36,14 +36,19 @@
 # the same last slot: the slower one waits for a slot on that VM. A pool of one VM is test-vm with its config.
 # TEST_VM=NAME takes that VM, with its pool line when it has one.
 #
+# A run that stays here because the configured VM (or the whole pool) could not take it runs one at a time: it holds
+# ${TEST_LOCAL_LOCK:-~/.cache/comebye-test-local.lock} and a second one waits for it, saying so, so that agents do not
+# pile heavy suites onto this machine while the VMs are out. TEST_VM=local and a machine with no test VM never wait.
+#
 # Here regardless, silently: in CI (CI or GITHUB_ACTIONS), on the VM itself (COMEBYE_ON_VM, set by remote.sh), and
 # once a wrapper has decided (COMEBYE_VM_DECIDED, so a wrapper that re-runs itself under capped.sh asks once).
 # Quick runs stay here too: gotest.sh with named packages (only ./..., a --shard or no argument goes), and flakes.sh
-# other than `repeat`. "Answers" means `remote.sh --check HOST`: the provisioner knows it (a stopped one is started),
+# other than `repeat`, and smoke/run.sh with SMOKE_HOLD (the world it holds up is for this machine). "Answers" means `remote.sh --check HOST`: the provisioner knows it (a stopped one is started),
 # ssh reaches it, and it has this checkout's pinned toolchain.
 
 prefer_vm() {
   local suite="$1"; shift
+  local caller="${BASH_SOURCE[1]:-}" # the wrapper, for _pvm_queue
   [ -n "${CI:-}${GITHUB_ACTIONS:-}${COMEBYE_ON_VM:-}${COMEBYE_VM_DECIDED:-}" ] && return 0
   export COMEBYE_VM_DECIDED=1
   case "$suite" in
@@ -52,6 +57,7 @@ prefer_vm() {
       for a in "$@"; do case "$a" in ./...|--shard) whole=1; break ;; -*) ;; *) whole="" ;; esac; done
       [ -n "$whole" ] || return 0 ;;
     flakes) [ "${1:-}" = repeat ] || return 0 ;;
+    smoke) [ -z "${SMOKE_HOLD:-}" ] || return 0 ;;
   esac
   local cfg="${TEST_VM_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/comebye-worker/test-vm}"
   local pool="${TEST_POOL_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/comebye-worker/test-pool}"
@@ -89,6 +95,7 @@ prefer_vm() {
       host="${_pvm_names[0]}"; wcfg="${_pvm_confs[0]}"; root="${_pvm_roots[0]}"
     else
       _pvm_pool "$suite" "$@" # returns only when the run stays here
+      _pvm_queue "$@"
       return 0
     fi
   elif [ -f "$cfg" ]; then
@@ -122,7 +129,19 @@ prefer_vm() {
     exec "$remote" "$host" "$suite" "$@"
   fi
   echo "tests: running on this machine: test VM $host is not available (${why:-exit $rc})" >&2
+  _pvm_queue "$@"
   return 0
+}
+
+# _pvm_queue ARG...: re-run prefer_vm's caller (ARG... are its arguments) holding the local lock, waiting for it when
+# another fallen-back run has it (see the top). flock -o keeps the lock from what the suite leaves running. Returns, to
+# run without it, where there is no flock or the lock file cannot be made.
+_pvm_queue() {
+  local lock="${TEST_LOCAL_LOCK:-$HOME/.cache/comebye-test-local.lock}"
+  [ -f "$caller" ] && command -v flock >/dev/null || return 0
+  mkdir -p "${lock%/*}" 2>/dev/null && { : >>"$lock"; } 2>/dev/null || return 0
+  flock -n "$lock" true || echo "tests: another run that stayed on this machine is going; waiting for it (Ctrl-C gives up)" >&2
+  exec flock -o "$lock" bash "$caller" "$@"
 }
 
 # _pvm_env I: the pool's VM I for remote.sh (its provisioner config and REMOTE_ROOT, when its line has them).
