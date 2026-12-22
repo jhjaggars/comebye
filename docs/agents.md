@@ -1465,7 +1465,7 @@ On a host that upgrades to a comebye with a new pin:
 - With `claude_stream` on, comebye installs the new copy when it starts, in the
   background. Until it is there, a new streamed agent is refused
   (`claude_not_installed`). If the download failed, run
-  `comebye claude install`, or apply the setting again. With the setting off,
+  comebye's `claude install` (above), or apply the setting again. With the setting off,
   nothing is downloaded.
 - A streamed agent keeps the copy its command names, which is the version it
   was started on: its process runs through the upgrade, and it comes back on
