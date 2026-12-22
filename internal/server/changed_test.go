@@ -50,6 +50,7 @@ var storeKinds = map[string]string{
 	"typed":      "-marks on transcript lines; the transcript's own kind covers what it shows",
 	"outbox":     "-the hub's record of which notices it sent; no screen shows it",
 	"messages":   "-messages on their way to streamed agents; the transcript's own kind covers what it shows",
+	"shadowN":    "-the shadow decider's counts: no screen shows them (comebye shadow reads them)",
 	"sweeps":     "-the sweep loop's schedule, read with the host's settings",
 	"ph.pseen":   "-what the hub already filed about provisioned hosts",
 	"ph.Phosts":  state.ChangedJobPrefix + provHostsJobID,

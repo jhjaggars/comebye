@@ -183,6 +183,7 @@ GET /api/release/deploy | 401 | in | 403 agent_origin | 403 agent_forbidden | 40
 GET /api/releases | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
 GET /api/board | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
 GET /api/log | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+GET /api/shadow | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
 GET /api/release/{id} | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
 POST /api/release/{id}/approve | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
 POST /api/release/{id}/dismiss | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
@@ -453,6 +454,7 @@ GET /api/release/deploy | 401 | in | 403 agent_forbidden | 403 agent_forbidden |
 GET /api/releases | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
 GET /api/board | 401 | in | fwd | fwd | 403 chat_role
 GET /api/log | 401 | in | fwd | fwd | 403 chat_role
+GET /api/shadow | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
 GET /api/release/{id} | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
 POST /api/release/{id}/approve | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
 POST /api/release/{id}/dismiss | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role

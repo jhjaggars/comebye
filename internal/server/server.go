@@ -409,9 +409,10 @@ type Server struct {
 	gpgActive  atomic.Bool   // some agent of this host is active, for the GPG watcher
 	approvals  *todo.ApprovalStore
 	reg        regState
-	events     *eventStore // what the hub handled itself (events.go)
-	typed      *typedStore // what the hub typed into panes that is not the user's (typed.go)
-	outbox     *outbox.Box // one record per notice: was it sent? (outbox.go)
+	events     *eventStore   // what the hub handled itself (events.go)
+	shadowN    *shadowCounts // the shadow's comparisons, counted (shadowcount.go)
+	typed      *typedStore   // what the hub typed into panes that is not the user's (typed.go)
+	outbox     *outbox.Box   // one record per notice: was it sent? (outbox.go)
 	autoRemove bool
 	sweeps     *sweepLoop // the scheduled sweep's state (sweeploop.go)
 	auto       *autoTodo
@@ -582,6 +583,7 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 			s.ledger = l
 			s.ro.OpenRollout(filepath.Join(cfg.StateDir, "release", "rollout.json"), TestPollMs*time.Millisecond)
 			s.events = openEvents(eventsPath(cfg.StateDir))
+			s.shadowN = openShadowCounts(shadowCountsPath(cfg.StateDir))
 			s.outbox = outbox.Open(outboxPath(cfg.StateDir))
 			importSent(cfg.StateDir, s.outbox)
 			s.typed = openTyped(typedPath(cfg.StateDir))
@@ -910,6 +912,7 @@ func (s *Server) routeTable(app http.HandlerFunc) []route {
 		{"GET /api/releases", s.handleReleases},
 		{"GET /api/board", s.handleBoard},
 		{"GET /api/log", s.handleLog},
+		{"GET /api/shadow", s.handleShadow},
 		{"GET /api/release/{id}", s.handleReleaseView},
 		{"POST /api/release/{id}/approve", s.handleReleaseApprove},
 		{"POST /api/release/{id}/dismiss", s.handleReleaseDismiss},

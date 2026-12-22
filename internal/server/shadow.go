@@ -17,7 +17,8 @@ import (
 // the session, the old answer, the new one and the new one's reason. The rule
 // in force still decides. A difference on the written list (knownDiffs) is
 // logged as explained; any other is unexplained, and is a bug in one of the
-// two. The setting session_decider: old stops the asking.
+// two. The setting session_decider: old stops the asking. Every comparison,
+// agreed or not, is also counted (shadowcount.go, `comebye shadow`).
 
 // The session_decider values.
 const (
@@ -91,12 +92,16 @@ func (s *Server) shadow(site, subject, who string, old lifecycle.Decision, f lif
 	}
 	d := lifecycle.Decide(f, now)
 	if sameDecision(old, d) {
+		s.countShadow(site, subject, old, shadowAgreed)
 		return
 	}
 	note := "unexplained"
+	outcome := shadowUnexplained
 	if why := explained(f.Stage, old, d); why != "" {
 		note = "explained: " + why
+		outcome = shadowExplained
 	}
+	s.countShadow(site, subject, old, outcome)
 	label := orDefault(who, subject)
 	text := fmt.Sprintf("%s: %s: old %s (%s), new %s [%s] (%s); %s",
 		site, safeText(label), stepText(old), oneLine(orDefault(old.Why, "-"), 80), stepText(d), d.Code, oneLine(d.Why, 80), note)

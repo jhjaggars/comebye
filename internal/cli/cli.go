@@ -71,6 +71,7 @@ func init() {
 		{"agents", "", "", cmdAgents},           // agentsSpec
 		{"board", "", "", cmdBoard},             // boardSpec
 		{"log", "", "", cmdLog},                 // logSpec
+		{"shadow", "", "", cmdShadow},           // shadowSpec
 		{"ledger", "", "", cmdLedger},           // ledgerSpec
 		{"archived", "", "", cmdArchived},       // archivedSpec
 		{"read", "", "", cmdRead},               // readSpec
@@ -156,6 +157,7 @@ var specs = map[string]*cmdSpec{
 	"read":        readSpec,
 	"ledger":      ledgerSpec,
 	"log":         logSpec,
+	"shadow":      shadowSpec,
 	"board":       boardSpec,
 	"agents":      agentsSpec,
 	"archive":     archiveSpec,
