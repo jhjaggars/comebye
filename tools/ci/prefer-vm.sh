@@ -17,15 +17,20 @@
 #
 # A pool of test VMs, when this machine has one, comes before test-vm:
 #   ${TEST_POOL_CONFIG:-${XDG_CONFIG_HOME:-~/.config}/comebye-worker/test-pool}
-#     # tried in this order; one line per VM: vm NAME [PROVISIONER_CONFIG] [remote_root=DIR] [nvme_max_c=C] [prometheus=URL]
+#     # tried in this order; one line per VM: vm NAME [PROVISIONER_CONFIG] [remote_root=DIR] [nvme_max_c=C] [cpu_max_c=C] [prometheus=URL]
 #     vm kv-a ~/.config/comebye-worker/kv-a.conf remote_root=/data/comebye-remote
 #     vm kv1  ~/.config/comebye-worker/kubevirt.conf nvme_max_c=65
 #     prometheus=https://prometheus.example   # the heat check's, for every VM without its own
 #     nvme_max_c=68                           # the default for every VM without its own (68 when not given)
+     cpu_max_c=90                            # the same for the CPU's 5-minute average (90 when not given; 0 turns it off)
 # Other KEY=VALUE words are ignored. Heat check: with a Prometheus, one query per pool (tools/ci/temps.sh, alongside the
 # state calls below, 2 s at most) reads every cluster node's NVMe temperature, and a VM whose node (its `node` in
 # `worker status --json`) is at or over its nvme_max_c is skipped, for a free slot and for a start alike, with one
-# line saying so. When Prometheus does not answer, or has no reading for a VM's node, nothing is skipped.
+# line saying so. The CPU has its own limit, cpu_max_c, compared with the node's CPU temperature averaged over the last
+# five minutes (a CPU swings several degrees in seconds, so one reading says little; a node whose runs ended is under
+# the limit again within a minute or two). Hot means "not now", not "never": a hot VM is left out of this pick like an
+# NVMe-hot one, so with every VM hot the run falls back as it does then. When Prometheus does not answer, or has no
+# reading for a VM's node, nothing is skipped.
 # With two or more VMs, a run asks each one's
 # state from its provisioner (`remote.sh --state`, no ssh), all at once, then probes the running ones (`remote.sh
 # --probe`, one ssh each) and goes to the one with the most free slots; a tie goes to the one listed first. When every
@@ -63,24 +68,26 @@ prefer_vm() {
   local pool="${TEST_POOL_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/comebye-worker/test-pool}"
   local host="${TEST_VM:-}" wcfg="" root="" k v i
   [ "$host" = local ] && return 0
-  # The pool: _pvm_names, _pvm_confs, _pvm_roots, _pvm_proms and _pvm_maxes, in order; the pool-wide lines in
+  # The pool: _pvm_names, _pvm_confs, _pvm_roots, _pvm_proms, _pvm_maxes and _pvm_cmaxes, in order; the pool-wide lines in
   # _pvm_prom and _pvm_max.
-  _pvm_names=(); _pvm_confs=(); _pvm_roots=(); _pvm_proms=(); _pvm_maxes=(); _pvm_prom=""; _pvm_max=68
+  _pvm_names=(); _pvm_confs=(); _pvm_roots=(); _pvm_proms=(); _pvm_maxes=(); _pvm_cmaxes=(); _pvm_prom=""; _pvm_max=68; _pvm_cmax=90
   if [ -f "$pool" ]; then
     local w words
     while read -r -a words; do
       case "${words[0]:-}" in
         prometheus=*) _pvm_prom="${words[0]#prometheus=}"; continue ;;
         nvme_max_c=*) [[ "${words[0]#nvme_max_c=}" =~ ^[0-9]+$ ]] && _pvm_max="${words[0]#nvme_max_c=}"; continue ;;
+        cpu_max_c=*) [[ "${words[0]#cpu_max_c=}" =~ ^[0-9]+$ ]] && _pvm_cmax="${words[0]#cpu_max_c=}"; continue ;;
       esac
       [ "${words[0]:-}" = vm ] && [[ "${words[1]:-}" =~ ^[a-z][a-z0-9-]{0,62}$ ]] || continue
-      _pvm_names+=("${words[1]}"); _pvm_confs+=(""); _pvm_roots+=(""); _pvm_proms+=(""); _pvm_maxes+=("")
+      _pvm_names+=("${words[1]}"); _pvm_confs+=(""); _pvm_roots+=(""); _pvm_proms+=(""); _pvm_maxes+=(""); _pvm_cmaxes+=("")
       for w in "${words[@]:2}"; do
         case "$w" in
           \#*) break ;;
           remote_root=*) _pvm_roots[-1]="${w#remote_root=}" ;;
           prometheus=*) _pvm_proms[-1]="${w#prometheus=}" ;;
           nvme_max_c=*) [[ "${w#nvme_max_c=}" =~ ^[0-9]+$ ]] && _pvm_maxes[-1]="${w#nvme_max_c=}" ;;
+          cpu_max_c=*) [[ "${w#cpu_max_c=}" =~ ^[0-9]+$ ]] && _pvm_cmaxes[-1]="${w#cpu_max_c=}" ;;
           *=*) ;;
           *) _pvm_confs[-1]="${w/#\~/$HOME}" ;;
         esac
@@ -181,7 +188,7 @@ _pvm_pool() {
   }
   # The nodes' temperatures, one query per Prometheus (one for the whole pool, usually), alongside the provisioners'
   # answers; then a probe of each running VM (or one whose provisioner did not answer: ssh says).
-  local urls=() u k node nv mx
+  local urls=() u k node nv mx ca cx
   for i in "${!_pvm_names[@]}"; do
     u="${_pvm_proms[$i]:-$_pvm_prom}"; [ -n "$u" ] || continue
     case " ${urls[*]} " in *" $u "*) ;; *) urls+=("$u") ;; esac
@@ -191,9 +198,17 @@ _pvm_pool() {
   local up=() down=() off=""
   for i in "${!_pvm_names[@]}"; do
     read -r st node <"$d/$i.state"
-    u="${_pvm_proms[$i]:-$_pvm_prom}"; nv=""; mx="${_pvm_maxes[$i]:-$_pvm_max}"
+    u="${_pvm_proms[$i]:-$_pvm_prom}"; nv=""; ca=""; mx="${_pvm_maxes[$i]:-$_pvm_max}"; cx="${_pvm_cmaxes[$i]:-$_pvm_cmax}"
     if [ -n "$u" ] && [ -n "$node" ]; then
-      for k in "${!urls[@]}"; do [ "${urls[$k]}" = "$u" ] && nv="$(awk -v n="$node" '$1 == n { sub(/^nvme=/, "", $3); print $3 }' "$d/temps-$k")"; done
+      for k in "${!urls[@]}"; do
+        [ "${urls[$k]}" = "$u" ] || continue
+        nv="$(awk -v n="$node" '$1 == n { sub(/^nvme=/, "", $3); print $3 }' "$d/temps-$k")"
+        ca="$(awk -v n="$node" '$1 == n { sub(/^cpuavg=/, "", $4); print $4 }' "$d/temps-$k")"
+      done
+    fi
+    if [ "$cx" != 0 ] && [ -n "$ca" ] && [ "$ca" -ge "$cx" ] 2>/dev/null; then
+      echo "tests: skipping test VM ${_pvm_names[$i]}: its node $node's CPU has averaged ${ca}°C over the last 5 minutes (cpu_max_c=$cx)" >&2
+      sum="$sum${sum:+, }${_pvm_names[$i]} hot"; continue
     fi
     if [ -n "$nv" ] && [ "$nv" -ge "$mx" ] 2>/dev/null; then
       echo "tests: skipping test VM ${_pvm_names[$i]}: its node $node has its NVMe at ${nv}°C (nvme_max_c=$mx)" >&2

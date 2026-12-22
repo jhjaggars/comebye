@@ -677,7 +677,20 @@ turns it on: before picking, one query reads every cluster node's NVMe temperatu
 (`tools/ci/temps.sh`, 2 s at most), and a VM whose node is at or over its `nvme_max_c` (a word
 on its line, else a pool-wide `nvme_max_c=` line, else 68) is skipped, for a free slot and for a
 start alike: `tests: skipping test VM kv1: its node NODE has its NVMe at 71°C (nvme_max_c=68)`.
-When Prometheus does not answer, nothing is skipped. A VM's node is the `node` field of
+The CPU has a limit of its own, `cpu_max_c` (a word on a VM's line, else a pool-wide
+`cpu_max_c=` line, else 90; `0` turns it off), compared with the node's hottest CPU sensor
+**averaged over the last five minutes**, not with the reading now: a CPU swings several degrees in
+seconds as a suite starts and stops, so one reading says little, while an NVMe changes over
+minutes. A node averaging 90 or more is skipped like a hot NVMe:
+`tests: skipping test VM kv1: its node NODE's CPU has averaged 93°C over the last 5 minutes (cpu_max_c=90)`.
+Hot means "not now", not "never": the average falls as soon as the runs end (95 for five minutes,
+then idle at 45, is under 90 after about a minute), so an idle VM is usable again soon. A hot VM
+is left out of the pick the way an NVMe-hot one is, so when every VM is hot the run does what it
+does then: it goes to the first one that can take it among those that are not, or, with none, runs
+on this machine (a queue for a cool VM would hold the run for as long as the others' suites last).
+The default is 90 because two full Go runs together read 93-95 °C on one machine and the CPUs
+throttle near 100, while one run's average stays below it; it only applies where `prometheus=` is set.
+When Prometheus does not answer, or has no reading for the node, nothing is skipped. A VM's node is the `node` field of
 `worker status --json`: where it runs, or the node it is pinned to while stopped. Both exporters
 are DaemonSet pods in the `monitoring` namespace whose series carry a `pod` label, and
 `kube_pod_info` maps each pod to its node (the smartctl exporter's instance is its pod IP;

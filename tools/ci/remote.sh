@@ -229,7 +229,7 @@ temps_at() {
 c0=""; n0=""; c1=""; n1=""
 temps_read() {
   [ -n "$t0pid" ] && wait "$t0pid" 2>/dev/null; [ -n "$t1pid" ] && wait "$t1pid" 2>/dev/null
-  read -r _ c0 n0 <"$tmp/temps-start" 2>/dev/null; read -r _ c1 n1 <"$tmp/temps-end" 2>/dev/null
+  read -r _ c0 n0 _ <"$tmp/temps-start" 2>/dev/null; read -r _ c1 n1 _ <"$tmp/temps-end" 2>/dev/null
   c0="${c0#cpu=}" n0="${n0#nvme=}" c1="${c1#cpu=}" n1="${n1#nvme=}"
 }
 # log_run RC SLOT: the run's line in the log; never fails the run.

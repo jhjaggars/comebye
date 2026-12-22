@@ -83,12 +83,14 @@ printf '%s %s\n' "\$u" "\$q" >>"$root/prom.log"
 cat "$root/prom.json"
 EOF
 chmod +x "$bin/curl"
-# prom_json NODE CPU NVME...: Prometheus' answer to temps.sh's query, as the real one looks.
+# prom_json NODE CPU NVME CPUAVG...: Prometheus' answer to temps.sh's query, as the real one looks (CPUAVG "-": no
+# 5-minute average for the node).
 prom_json() {
   local r="" t=1795475468.956
-  while [ $# -ge 3 ]; do
+  while [ $# -ge 4 ]; do
     r="$r${r:+,}{\"metric\":{\"node\":\"$1\",\"t\":\"nvme\"},\"value\":[$t,\"$3\"]},{\"metric\":{\"node\":\"$1\",\"t\":\"cpu\"},\"value\":[$t,\"$2\"]}"
-    shift 3
+    [ "$4" = - ] || r="$r,{\"metric\":{\"node\":\"$1\",\"t\":\"cpuavg\"},\"value\":[$t,\"$4\"]}"
+    shift 4
   done
   echo "{\"status\":\"success\",\"data\":{\"resultType\":\"vector\",\"result\":[$r]}}"
 }
@@ -656,9 +658,11 @@ rm -f "$TEST_POOL_CONFIG" "$TEST_VM_CONFIG"
 
 # ---- temperatures (tools/ci/temps.sh): the heat check in the pool, and the log of every run
 tlog="$root/nope/comebye-remote/temps.log"
-prom_json node-a.x 72 39 node-b.x 73.4 62.5 >"$root/prom.json"
-check "temps.sh: one line per node, whole degrees" [ "$("$here/temps.sh" http://fake-prom | tr '\n' ';')" = "node-a.x cpu=72 nvme=39;node-b.x cpu=73 nvme=63;" ]
-check "temps.sh NODE: that node only" [ "$("$here/temps.sh" http://fake-prom node-b.x)" = "node-b.x cpu=73 nvme=63" ]
+prom_json node-a.x 72 39 70.2 node-b.x 73.4 62.5 - >"$root/prom.json"
+check "temps.sh: one line per node, whole degrees" [ "$("$here/temps.sh" http://fake-prom | tr '\n' ';')" = "node-a.x cpu=72 nvme=39 cpuavg=70;node-b.x cpu=73 nvme=63 cpuavg=;" ]
+check "temps.sh NODE: that node only" [ "$("$here/temps.sh" http://fake-prom node-b.x)" = "node-b.x cpu=73 nvme=63 cpuavg=" ]
+check "temps.sh: the query averages the CPU over 5 minutes (a subquery at the scrape interval)" \
+  grep -q 'avg_over_time(max by (node) (node_hwmon_temp_celsius.*\[5m:30s\]), "t", "cpuavg"' "$root/prom.log"
 check "temps.sh: the query joins both exporters to their node by pod (kube_pod_info)" \
   bash -c "grep -q 'smartctl_device_temperature{temperature_type=\"current\",device=~\"nvme.\*\"} \* on (pod) group_left (node)' '$root/prom.log' && grep -q 'chip_name=~\"coretemp|k10temp\"} \* on (pod) group_left (node) max by (pod, node) (kube_pod_info{namespace=\"monitoring\"})' '$root/prom.log'"
 touch "$root/prom-slow"; t0=$SECONDS; o="$("$here/temps.sh" http://fake-prom)"; rc=$?
@@ -673,7 +677,7 @@ check "--state: the state, then the VM's node" [ "$("$r" --state kv1 2>/dev/null
 mkvm kv-a 2 RUNNING; mkvm kv-b 1 RUNNING; mkvm kv-c 1 STOPPED; rm -f "$root/down-kv-a"
 printf 'go=1.2.3\nnode=4.5.6\nchrome=7.8.9.10\n' >"$root/vm-kv-b/etc/test-runner"
 echo na.x >"$root/node-kv-a"; echo nb.x >"$root/node-kv-b"; echo nc.x >"$root/node-kv-c"
-prom_json na.x 90 70 nb.x 60 50 nc.x 95 80 >"$root/prom.json"
+prom_json na.x 90 70 70 nb.x 60 50 60 nc.x 95 80 70 >"$root/prom.json"
 cat >"$TEST_POOL_CONFIG" <<EOF
 prometheus=http://fake-prom
 vm kv-a
@@ -693,6 +697,35 @@ sed -i 's/^vm kv-a nvme_max_c=75$/vm kv-a/; 1a nvme_max_c=72' "$TEST_POOL_CONFIG
 pool_run
 check "heat: a pool-wide nvme_max_c line (72) too (rc=$rc)" [ "$rc:$(went)" = 0:kv-a ]
 sed -i '/^nvme_max_c=/d' "$TEST_POOL_CONFIG"
+# the CPU: its 5-minute average, not the reading now (kv-a: a short spike, cpu=97, average 70; the NVMe is off the table here)
+sed -i '1a nvme_max_c=99' "$TEST_POOL_CONFIG"
+prom_json na.x 97 70 70 nb.x 60 50 60 nc.x 95 80 70 >"$root/prom.json"
+pool_run
+check "cpu: a short spike (97 now, 70 averaged) is not skipped (rc=$rc)" [ "$rc:$(went):$(grep -c skipping <<<"$out")" = 0:kv-a:0 ]
+prom_json na.x 80 70 93 nb.x 60 50 60 nc.x 95 80 70 >"$root/prom.json"
+pool_run
+check "cpu: a node averaging 93 over 5 minutes is skipped, the run goes to the next (rc=$rc)" [ "$rc:$(went)" = 0:kv-b ]
+check "...saying so in one line" [ "$(grep -c "^tests: skipping test VM kv-a: its node na.x's CPU has averaged 93°C over the last 5 minutes (cpu_max_c=90)\$" <<<"$out")" = 1 ]
+prom_json na.x 45 70 71 nb.x 60 50 60 nc.x 95 80 70 >"$root/prom.json"
+pool_run
+check "cpu: cooled down (idle at 45, average fallen to 71): usable again (rc=$rc)" [ "$rc:$(went)" = 0:kv-a ]
+prom_json na.x 80 70 93 nb.x 60 50 60 nc.x 95 80 70 >"$root/prom.json"
+sed -i 's/^vm kv-a$/vm kv-a cpu_max_c=95/' "$TEST_POOL_CONFIG"
+pool_run
+check "cpu: a VM's own cpu_max_c (95) lets it through (rc=$rc)" [ "$rc:$(went)" = 0:kv-a ]
+sed -i 's/^vm kv-a cpu_max_c=95$/vm kv-a/; 1a cpu_max_c=93' "$TEST_POOL_CONFIG"
+pool_run
+check "cpu: a pool-wide cpu_max_c line (93) skips at the limit (rc=$rc)" [ "$rc:$(went)" = 0:kv-b ]
+sed -i 's/^cpu_max_c=93$/cpu_max_c=0/' "$TEST_POOL_CONFIG"
+pool_run
+check "cpu: cpu_max_c=0 turns the check off (rc=$rc)" [ "$rc:$(went)" = 0:kv-a ]
+sed -i '/^cpu_max_c=/d; s/^nvme_max_c=99$/nvme_max_c=68/' "$TEST_POOL_CONFIG"
+prom_json na.x 80 50 93 nb.x 60 75 60 nc.x 95 80 70 >"$root/prom.json" # kv-a: hot CPU only; kv-b: hot NVMe only; kv-c: NVMe hot
+pool_run
+check "both limits: kv-a hot by CPU, kv-b by NVMe, kv-c by NVMe: nothing in the pool, the run stays here (rc=$rc)" \
+  bash -c "[ \"\$1\" = 0 ] && grep -q 'kv-a: its node na.x.s CPU' <<<\"\$2\" && grep -q 'kv-b: its node nb.x has its NVMe at 75' <<<\"\$2\" && grep -q 'running on this machine: no test VM in the pool is available' <<<\"\$2\" && [ -z \"\$3\" ]" _ "$rc" "$out" "$(went)"
+sed -i '/^nvme_max_c=/d' "$TEST_POOL_CONFIG"
+prom_json na.x 90 70 70 nb.x 60 50 60 nc.x 95 80 70 >"$root/prom.json"
 mv "$root/prom.json" "$root/p.j"
 pool_run
 check "heat: Prometheus does not answer: nothing skipped (rc=$rc)" [ "$rc:$(went):$(grep -c skipping <<<"$out")" = 0:kv-a:0 ]
@@ -710,7 +743,7 @@ rm -f "$TEST_POOL_CONFIG"
 
 # the log of a run on kv1 (test-vm, prometheus= there), temperatures as it started and as its suite ended
 printf 'host=kv1\nprometheus = http://fake-prom   # for the log\n' >"$TEST_VM_CONFIG"
-prom_json node-b.x 61 60 >"$root/prom.json"; prom_json node-b.x 88 71 >"$root/prom-end.json"
+prom_json node-b.x 61 60 62 >"$root/prom.json"; prom_json node-b.x 88 71 80 >"$root/prom-end.json"
 echo 3 >rc.txt
 rm -rf "$RUNNER_TEMP"; out="$(timeout 60 "$bw" rest 2>&1)"; rc=$?
 check "the log: one line per run, start and end temperatures, slot, suite, VM, node, time and status (rc=$rc)" \
