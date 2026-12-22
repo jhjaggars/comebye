@@ -15,10 +15,10 @@ import (
 	"github.com/jhjaggars/comebye/internal/todo"
 )
 
-// countRig is a plan with a slice table (P1 built by a worker that has
+// plancRig is a plan with a slice table (P1 built by a worker that has
 // reported), its owner (the coordinator), and recorders for what the hub
 // sends. The clock is the test's: every step is given its own time.
-type countRig struct {
+type plancRig struct {
 	t      *testing.T
 	s      *Server
 	plan   string
@@ -37,11 +37,11 @@ const (
 	rigOwner  = "desk/w1:p1"
 )
 
-func newCountRig(t *testing.T, withTable bool) *countRig {
+func newPlancRig(t *testing.T, withTable bool) *plancRig {
 	t.Helper()
 	s, _, _ := todoServer(t)
 	s.outbox = outbox.Open("")
-	r := &countRig{t: t, s: s, now: autoT0}
+	r := &plancRig{t: t, s: s, now: autoT0}
 	s.todos.Now = func() time.Time { return r.now }
 	s.planPush = r.pushes.fn
 	s.counts.send = func(_ context.Context, a herdr.AgentInfo, text string) (bool, error) {
@@ -86,7 +86,7 @@ func newCountRig(t *testing.T, withTable bool) *countRig {
 	return r
 }
 
-func (r *countRig) setAgents(workerStatus herdr.AgentStatus, since time.Time, bg ...herdr.BackgroundTask) {
+func (r *plancRig) setAgents(workerStatus herdr.AgentStatus, since time.Time, bg ...herdr.BackgroundTask) {
 	w := rAgent("w9:p1", "w1", workerStatus, since)
 	w.Background = bg
 	r.mu.Lock()
@@ -95,37 +95,37 @@ func (r *countRig) setAgents(workerStatus herdr.AgentStatus, since time.Time, bg
 }
 
 // reported makes the worker's report final (it ran `comebye report`).
-func (r *countRig) reported() {
+func (r *plancRig) reported() {
 	at := autoT0
 	r.s.ledger.Fixture(r.worker.ID, func(e *ledger.Entry) {
 		e.Status, e.FinishedAt, e.FinalReport, e.ReportSource = ledger.Finished, &at, "done", "explicit"
 	})
 }
 
-func (r *countRig) back(hdr map[string]string, body string) (int, string) {
+func (r *plancRig) back(hdr map[string]string, body string) (int, string) {
 	r.t.Helper()
 	w := do(r.s, "POST", "/api/plans/"+r.plan+"/sendback", hdr, body)
 	return w.Code, w.Body.String()
 }
 
-func (r *countRig) count() ledger.SliceCount {
+func (r *plancRig) count() ledger.SliceCount {
 	p, _ := r.s.ledger.GetPlan(r.plan)
 	return p.Counts["P1"]
 }
 
-func (r *countRig) toWorker() []string {
+func (r *plancRig) toWorker() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]string(nil), r.toWork...)
 }
 
-func (r *countRig) toOwner() []string {
+func (r *plancRig) toOwner() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]string(nil), r.notices...)
 }
 
-func (r *countRig) questions() []todo.Todo {
+func (r *plancRig) questions() []todo.Todo {
 	var out []todo.Todo
 	for _, it := range r.s.todos.List("all") {
 		if it.Source == SourceSliceFailed {
@@ -137,7 +137,7 @@ func (r *countRig) questions() []todo.Todo {
 
 // restart forgets what the hub holds in memory; the ledger, the to-do list
 // and the outbox (files on a real hub) stay.
-func (r *countRig) restart() {
+func (r *plancRig) restart() {
 	r.s.counts.mu.Lock()
 	r.s.counts.idle = nil
 	r.s.counts.mu.Unlock()
@@ -146,7 +146,7 @@ func (r *countRig) restart() {
 var owner = agentHdr("w1:p1")
 
 func TestSendBackCountsOnceAndAsksTheUser(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.reported()
 	code, body := r.back(owner, `{"slice":"P1","reason":"CI is red: TestX fails after the rebase."}`)
 	if code != 200 {
@@ -208,7 +208,7 @@ func TestSendBackCountsOnceAndAsksTheUser(t *testing.T) {
 }
 
 func TestSendBackUserAnswerAllowsExactlyOneMore(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.reported()
 	r.back(owner, `{"slice":"P1","reason":"first"}`)
 	r.back(owner, `{"slice":"P1","reason":"second"}`)
@@ -243,7 +243,7 @@ func TestSendBackUserAnswerAllowsExactlyOneMore(t *testing.T) {
 }
 
 func TestSendBackFreshWorkerStartsTheCountAgain(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.reported()
 	r.back(owner, `{"slice":"P1","reason":"first"}`)
 	r.back(owner, `{"slice":"P1","reason":"second"}`)
@@ -269,7 +269,7 @@ func TestSendBackFreshWorkerStartsTheCountAgain(t *testing.T) {
 }
 
 func TestSendBackUpdateIsNotCounted(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.reported()
 	for i := 0; i < 3; i++ {
 		if code, body := r.back(owner, `{"slice":"P1","update":true}`); code != 200 {
@@ -294,7 +294,7 @@ func TestSendBackUpdateIsNotCounted(t *testing.T) {
 }
 
 func TestSendBackWho(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.reported()
 	for name, hdr := range map[string]map[string]string{
 		"a stranger": agentHdr("w3:p1"),
@@ -312,7 +312,7 @@ func TestSendBackWho(t *testing.T) {
 		t.Fatalf("user = %d %s", code, body)
 	}
 	// A report's text is never read for a send-back: whatever it says, nothing is counted.
-	r2 := newCountRig(t, true)
+	r2 := newPlancRig(t, true)
 	at := autoT0
 	r2.s.ledger.Fixture(r2.worker.ID, func(e *ledger.Entry) {
 		e.Status, e.FinishedAt, e.ReportSource = ledger.Finished, &at, "explicit"
@@ -325,7 +325,7 @@ func TestSendBackWho(t *testing.T) {
 }
 
 func TestSendBackRefusalsKeepTheCount(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.reported()
 	for _, c := range []struct {
 		body string
@@ -345,14 +345,14 @@ func TestSendBackRefusalsKeepTheCount(t *testing.T) {
 		t.Fatal("a refused request counted")
 	}
 	// A plan without a table keeps its rules: the hub counts nothing.
-	r3 := newCountRig(t, false)
+	r3 := newPlancRig(t, false)
 	if code, body := r3.back(owner, `{"slice":"P1","reason":"x"}`); code != http.StatusConflict || !strings.Contains(body, codeNoSliceTable) {
 		t.Fatalf("no table = %d %s", code, body)
 	}
 }
 
 func TestSendBackWorkerGoneCountsAndSaysSo(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.reported()
 	r.mu.Lock()
 	r.agents = r.agents[1:] // the worker's pane is gone
@@ -367,7 +367,7 @@ func TestSendBackWorkerGoneCountsAndSaysSo(t *testing.T) {
 }
 
 func TestSendBackAtTheSameTimeCountsOnce(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.reported()
 	var wg sync.WaitGroup
 	codes := make([]int, 2)
@@ -394,7 +394,7 @@ func TestSendBackAtTheSameTimeCountsOnce(t *testing.T) {
 }
 
 func TestCountsSurviveTheLedgerBeingReopened(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.reported()
 	r.back(owner, `{"slice":"P1","reason":"first"}`)
 	p, _ := r.s.ledger.GetPlan(r.plan)
@@ -413,18 +413,18 @@ func TestCountsSurviveTheLedgerBeingReopened(t *testing.T) {
 
 // ---- the nudge ----
 
-func (r *countRig) idleAt(min float64) {
+func (r *plancRig) idleAt(min float64) {
 	now := autoT0.Add(time.Duration(min * float64(time.Minute)))
 	r.s.planCountsStep(context.Background(), r.agentsSnapshot(), now)
 }
 
-func (r *countRig) agentsSnapshot() []herdr.AgentInfo {
+func (r *plancRig) agentsSnapshot() []herdr.AgentInfo {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]herdr.AgentInfo(nil), r.agents...)
 }
 
-func (r *countRig) nudges() int {
+func (r *plancRig) nudges() int {
 	n := 0
 	for _, m := range r.toOwner() {
 		if strings.Contains(m, "Comebye (hub nudge)") {
@@ -434,7 +434,7 @@ func (r *countRig) nudges() int {
 	return n
 }
 
-func (r *countRig) told() int {
+func (r *plancRig) told() int {
 	n := 0
 	for _, m := range r.toOwner() {
 		if strings.Contains(m, "The hub nudges it no more") {
@@ -445,7 +445,7 @@ func (r *countRig) told() int {
 }
 
 func TestNudgeOnceThenTellTheOwner(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.idleAt(0)
 	r.idleAt(9)
 	if r.nudges() != 0 {
@@ -480,7 +480,7 @@ func TestNudgeOnceThenTellTheOwner(t *testing.T) {
 }
 
 func TestNudgeAndToldSurviveARestart(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.idleAt(0)
 	r.idleAt(10)
 	r.restart()
@@ -503,9 +503,9 @@ func TestNudgeAndToldSurviveARestart(t *testing.T) {
 }
 
 func TestNudgeSkipsWorkersThatAreNotIdle(t *testing.T) {
-	step := func(name string, setup func(r *countRig)) {
+	step := func(name string, setup func(r *plancRig)) {
 		t.Run(name, func(t *testing.T) {
-			r := newCountRig(t, true)
+			r := newPlancRig(t, true)
 			setup(r)
 			r.idleAt(0)
 			r.idleAt(15)
@@ -515,34 +515,34 @@ func TestNudgeSkipsWorkersThatAreNotIdle(t *testing.T) {
 			}
 		})
 	}
-	step("it asked the user a question", func(r *countRig) {
+	step("it asked the user a question", func(r *plancRig) {
 		if _, _, err := r.s.todos.Add(todo.Todo{Question: "Which one?", Kind: "decision", CreatedBy: "w1", CreatedByID: rigWorker, Waiting: &todo.TodoAgent{ID: rigWorker, Name: "w1"}}); err != nil {
 			r.t.Fatal(err)
 		}
 	})
-	step("a prompt waits in the queue", func(r *countRig) {
+	step("a prompt waits in the queue", func(r *plancRig) {
 		r.s.pq = newPromptQueue("")
 		if _, _, err := r.s.pq.add(QueuedPrompt{Agent: rigWorker, Name: "w1", Text: "later", From: "comebye hub"}); err != nil {
 			r.t.Fatal(err)
 		}
 	})
-	step("it sits at a dialog or sign-in", func(r *countRig) { r.setAgents(herdr.StatusBlocked, autoT0) })
-	step("a command runs in the background", func(r *countRig) {
+	step("it sits at a dialog or sign-in", func(r *plancRig) { r.setAgents(herdr.StatusBlocked, autoT0) })
+	step("a command runs in the background", func(r *plancRig) {
 		r.setAgents(herdr.StatusIdle, autoT0, herdr.BackgroundTask{Kind: "bash", Label: "sleep 600"})
 	})
-	step("it is working", func(r *countRig) { r.setAgents(herdr.StatusWorking, autoT0) })
-	step("it has reported", func(r *countRig) { r.reported() })
-	step("its start waits for a sign-in", func(r *countRig) {
+	step("it is working", func(r *plancRig) { r.setAgents(herdr.StatusWorking, autoT0) })
+	step("it has reported", func(r *plancRig) { r.reported() })
+	step("its start waits for a sign-in", func(r *plancRig) {
 		r.s.ledger.Fixture(r.worker.ID, func(e *ledger.Entry) { e.Status = ledger.Waiting })
 	})
-	step("the plan has no slice table", func(r *countRig) {
+	step("the plan has no slice table", func(r *plancRig) {
 		r.s.ledger.UpdatePlan(r.plan, func(q *ledger.Plan) error { q.Slices, q.Approved, q.ApprovedAt = nil, nil, nil; return nil })
 	})
 }
 
 // ---- the reminder ----
 
-func (r *countRig) ask(question string) todo.Todo {
+func (r *plancRig) ask(question string) todo.Todo {
 	r.t.Helper()
 	// Tied to the plan's member, so it is the plan's.
 	it, _, err := r.s.todos.Add(todo.Todo{Question: question, Kind: "decision", CreatedBy: "coordinator", CreatedByID: rigOwner,
@@ -553,11 +553,11 @@ func (r *countRig) ask(question string) todo.Todo {
 	return it
 }
 
-func (r *countRig) remind(hours float64) {
+func (r *plancRig) remind(hours float64) {
 	r.s.planCountsStep(context.Background(), r.agentsSnapshot(), autoT0.Add(time.Duration(hours*float64(time.Hour))))
 }
 
-func (r *countRig) reminders() int {
+func (r *plancRig) reminders() int {
 	n := 0
 	for _, p := range r.pushes.get() {
 		if strings.HasPrefix(p[1], "Still waiting for you") {
@@ -567,7 +567,7 @@ func (r *countRig) reminders() int {
 	return n
 }
 
-func (r *countRig) ownerReminders() int {
+func (r *plancRig) ownerReminders() int {
 	n := 0
 	for _, m := range r.toOwner() {
 		if strings.Contains(m, "has waited") {
@@ -578,7 +578,7 @@ func (r *countRig) ownerReminders() int {
 }
 
 func TestReminderGoesOutOnceAfterADay(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.reported() // the worker is not part of this
 	it := r.ask("Use the old key?")
 	r.remind(23)
@@ -602,7 +602,7 @@ func TestReminderGoesOutOnceAfterADay(t *testing.T) {
 }
 
 func TestReminderCountsFromTheLastChange(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.reported()
 	it := r.ask("Which branch?")
 	// The question changed at hour 20: the day starts again from there.
@@ -624,7 +624,7 @@ func TestReminderCountsFromTheLastChange(t *testing.T) {
 }
 
 func TestReminderLeavesAlonePutAsideAnsweredAndOtherPlans(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.reported()
 	dropped := r.ask("Dropped one?")
 	r.s.todos.Close(dropped.ID, todo.TodoDropped, "me", "not now")
@@ -639,7 +639,7 @@ func TestReminderLeavesAlonePutAsideAnsweredAndOtherPlans(t *testing.T) {
 		t.Fatalf("raised: %v %q", r.pushes.get(), r.toOwner())
 	}
 	// A plan without a table keeps its rules.
-	r2 := newCountRig(t, false)
+	r2 := newPlancRig(t, false)
 	r2.ask("Anything?")
 	r2.remind(100)
 	if r2.reminders() != 0 {
@@ -648,7 +648,7 @@ func TestReminderLeavesAlonePutAsideAnsweredAndOtherPlans(t *testing.T) {
 }
 
 func TestReminderOnlyForTheQuestionsOfThePlan(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.reported()
 	// The coordinator owns the plan, and files other things too.
 	r.s.todos.Add(todo.Todo{Question: "Unrelated: which colour?", Kind: "decision", CreatedBy: "coordinator", CreatedByID: rigOwner})
@@ -672,7 +672,7 @@ func TestReminderOnlyForTheQuestionsOfThePlan(t *testing.T) {
 }
 
 func TestReminderCountsTheHubsLandingQuestion(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.reported()
 	// The hub's landing question for a slice of the plan, however it is addressed.
 	r.s.todos.Add(todo.Todo{Question: "Land slice P1 of plan x?", Kind: "decision", CreatedBy: todo.AutoCreator, Source: todo.SourceLanding,
@@ -685,7 +685,7 @@ func TestReminderCountsTheHubsLandingQuestion(t *testing.T) {
 }
 
 func TestOwnerToldWhenTheWorkerIgnoresTheNudge(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.idleAt(0)
 	r.idleAt(10) // nudged
 	if r.nudges() != 1 {
@@ -706,7 +706,7 @@ func TestOwnerToldWhenTheWorkerIgnoresTheNudge(t *testing.T) {
 }
 
 func TestOwnerNotToldWhileTheNudgeIsOnlyQueued(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.s.ledger.UpdatePlan(r.plan, func(q *ledger.Plan) error {
 		q.Nudges = map[string]ledger.NudgeRecord{r.worker.ID: {At: autoT0}}
 		return nil
@@ -725,7 +725,7 @@ func TestOwnerNotToldWhileTheNudgeIsOnlyQueued(t *testing.T) {
 }
 
 func TestFailedTwiceQuestionNotFiledIsSaidAndRetried(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.reported()
 	r.back(owner, `{"slice":"P1","reason":"first"}`)
 	r.s.todos.RateMax = 1
@@ -742,7 +742,7 @@ func TestFailedTwiceQuestionNotFiledIsSaidAndRetried(t *testing.T) {
 }
 
 func TestSendBackDeliversOutsideTheLock(t *testing.T) {
-	r := newCountRig(t, true)
+	r := newPlancRig(t, true)
 	r.reported()
 	hold, in := make(chan struct{}), make(chan struct{})
 	r.s.counts.send = func(context.Context, herdr.AgentInfo, string) (bool, error) {
