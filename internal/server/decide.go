@@ -43,11 +43,16 @@ func (s *Server) decided(site, subject, who string, old lifecycle.Decision, f li
 		return old
 	}
 	d := lifecycle.Decide(f, now)
-	if s.events != nil && !sameDecision(old, d) {
-		note := "unexplained"
-		if why := explained(f.Stage, old, d); why != "" {
-			note = "explained: " + why
-		}
+	if sameDecision(old, d) {
+		s.countShadow(site, subject, old, shadowAgreed)
+		return d
+	}
+	note, outcome := "unexplained", shadowUnexplained
+	if why := explained(f.Stage, old, d); why != "" {
+		note, outcome = "explained: "+why, shadowExplained
+	}
+	s.countShadow(site, subject, old, outcome) // once, here: never also through shadow
+	if s.events != nil {
 		label := orDefault(who, subject)
 		text := fmt.Sprintf("%s: %s: old %s (%s), new %s [%s] (%s); the new decider acted; %s",
 			site, safeText(label), stepText(old), oneLine(orDefault(old.Why, "-"), 80), stepText(d), d.Code, oneLine(d.Why, 80), note)

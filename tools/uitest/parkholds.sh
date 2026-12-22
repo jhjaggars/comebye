@@ -126,4 +126,5 @@ echo "== phase 3: back to the default"
 decider shadow
 release g pi-e pi-f pi-g
 diffs
+echo "--- comebye shadow"; cb shadow || fail "comebye shadow"
 echo "OK: a Keep, a loop, a waiting to-do and a queued prompt held their agents under both deciders; an agent whose hold was dropped was parked by the hub each time"

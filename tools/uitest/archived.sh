@@ -186,4 +186,5 @@ cb archived --json --fields all --full --limit 0 | jq -r '.items[] | select(.nam
 curl -sf -X PUT "http://127.0.0.1:$port/api/settings" -H 'Content-Type: application/json' \
   -d '{"sweep_loop":{"enabled":false,"every_minutes":15}}' >/dev/null || fail "PUT /api/settings"
 decision_diffs "http://127.0.0.1:$port" "$state" || fail "decision differences after the flip"
+echo "--- comebye shadow"; cb_user shadow || fail "comebye shadow"
 echo "OK: 4 archived, source and branches kept, target/ cleared ($freed bytes), panes parked, pi-a and pi-b restored, resumed by the user only"

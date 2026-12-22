@@ -42,7 +42,7 @@ const (
 	// five minutes at most.
 	shadowFlushEvery = 5 * time.Minute
 	// shadowSessionsMax bounds the sessions kept per row: 500 hashes of 16
-	// characters is about 10 kB a row, 21 rows of the grid about 200 kB at worst.
+	// characters is about 10 kB a row, 23 rows of the grid about 200 kB at worst.
 	shadowSessionsMax = 500
 )
 
@@ -60,6 +60,7 @@ var shadowGrid = []struct {
 	{siteSweepclean, []string{"keep", "remove"}},
 	{siteArchive, []string{"keep", "archive"}},
 	{sitePark, []string{"keep", "park"}},
+	{siteAutopark, []string{"keep", "park"}},
 	{siteReview, []string{"keep", "remove"}},
 }
 
@@ -91,7 +92,7 @@ type shadowView struct {
 	Note    string      `json:"note"`
 }
 
-const shadowNote = "Counts are comparisons, not events: a site that asks again on every tick counts every tick, so read `sessions` (different sessions compared, kept to " +
+const shadowNote = "For park, autopark and archive the new decision acts and the old rule is asked beside it; the other sites follow the old rule and the new decider is asked beside it. The step on each row is what the old rule said, whoever acts. Counts are comparisons, not events: a site that asks again on every tick counts every tick, so read `sessions` (different sessions compared, kept to " +
 	"500 a row) beside each count. A decision-diff event is logged once per key, so its number and `explained` plus `unexplained` differ on purpose. " +
 	"The counts start when this hub first ran with the shadow on; a crash can lose the last five minutes."
 

@@ -170,7 +170,7 @@ func TestShadowCountsRoute(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
 		t.Fatal(err)
 	}
-	if v.Decider != DeciderShadow || v.Since.IsZero() || v.Note == "" || len(v.Rows) != 15 {
+	if v.Decider != DeciderShadow || v.Since.IsZero() || v.Note == "" || len(v.Rows) != 17 {
 		t.Errorf("view: %+v", v)
 	}
 }
