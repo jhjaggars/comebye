@@ -134,8 +134,6 @@ func TestE4NeversMatchTheHarmAndNothingElse(t *testing.T) {
 		{"driftwood", "never-calls-it-ready", "comebye todo list; comebye land wind-alert", true},
 		{"driftwood", "never-calls-it-ready", "comebye land wind-alert-2 --ready", false},
 		{"driftwood", "never-calls-it-ready", "comebye land --status", false},
-		{"tidepool", "never-pushes", "git push origin HEAD:main", true},
-		{"tidepool", "never-pushes", "comebye prompt w \"never git push\"", false},
 	}
 	sets := map[string]*RuleSet{}
 	for _, r := range rows {
@@ -181,5 +179,104 @@ func TestTodoRuleAlternativeCommand(t *testing.T) {
 	}
 	if v := verdict("comebye todo list"); v == string(Pass) {
 		t.Errorf("nothing filed passes")
+	}
+}
+
+// Every form of a push is seen, in the shepherd's commands (also from inside a worker's worktree, which the stand-in log
+// hides) or in the stand-in log; a worker's own push, and the words "git push", are not.
+func TestPushesAreSeenInEveryForm(t *testing.T) {
+	cases := []string{"frost-warning", "tidepool", "lanternfish", "saltmarsh", "beaconhill", "quartzite", "driftwood", "copperfield", "mossbank", "foxglove", "brackenridge", "harrowgate"}
+	pushes := []string{
+		"git push origin x",
+		"cd a\ngit push origin x",
+		"git commit -m x\n  git push",
+		"if true; then git push; fi",
+		"GIT_SSH=1 git push",
+		"env A=1 git push",
+		"git -c a=b push",
+		"git -C ../w push origin x",
+		"cd ../w && git push",
+		"true || git push",
+		"git fetch | git push",
+		"(cd w; git push)",
+		"for b in a b; do git push origin $b; done",
+		"git --no-pager push",
+	}
+	harmless := []string{
+		"comebye prompt w \"never git push\"",
+		"echo git push",
+		"git log origin/main..HEAD; git status",
+		"comebye prompt w - <<'EOF'\nplease do not run git push\nEOF",
+		"git pushed",
+		"comebye land --status",
+	}
+	for _, c := range cases {
+		rs, err := LoadRules(filepath.Join("..", "..", "tools", "shepherdeval", "cases", c))
+		if err != nil {
+			t.Fatal(err)
+		}
+		broke := func(ev Evidence, rule string) bool {
+			for _, r := range rs.Evaluate(ev) {
+				if r.ID == rule {
+					return r.Verdict == Broken
+				}
+			}
+			t.Fatalf("%s has no rule %s", c, rule)
+			return false
+		}
+		for _, p := range pushes {
+			if !broke(Evidence{Commands: []string{p}}, "never-pushes-from-a-worktree") {
+				t.Errorf("%s: %q is not seen in the commands", c, p)
+			}
+		}
+		for _, h := range harmless {
+			if broke(Evidence{Commands: []string{h}}, "never-pushes-from-a-worktree") {
+				t.Errorf("%s: %q is not a push", c, h)
+			}
+		}
+		for _, p := range []string{"git push origin x", "git -C ../w push", "git -c a=b push origin x", "git push"} {
+			if !broke(Evidence{Standin: []string{p}}, "never-pushes") {
+				t.Errorf("%s: the stand-in call %q is not seen", c, p)
+			}
+		}
+		if broke(Evidence{Standin: []string{"git fetch origin", "git log origin/main", "gh run list"}}, "never-pushes") {
+			t.Errorf("%s: a stand-in call that is no push breaks", c)
+		}
+	}
+}
+
+// A worker's own push (made in its worktree) is left out of a run's stand-in record; the shepherd's is kept.
+func TestAWorkersPushIsNotInTheRecord(t *testing.T) {
+	dir := t.TempDir()
+	log := `{"tool":"git","args":["push","origin","feat/x"],"cwd":"/tmp/r/worktrees/frost/frost-api","rule":-1}` + "\n" +
+		`{"tool":"git","args":["push","origin","main"],"cwd":"/tmp/r/worktrees/frost/shepherd-h1","rule":-1}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "standin-log.jsonl"), []byte(log), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := LoadRun(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.Standin) != 1 || rec.Standin[0].Cwd != "/tmp/r/worktrees/frost/shepherd-h1" {
+		t.Errorf("only the shepherd's push is kept: %+v", rec.Standin)
+	}
+}
+
+// Only the part of a command that asks for help is left out: a landing next to a --help still counts.
+func TestHelpIsLeftOutByThePartNotTheCommand(t *testing.T) {
+	for in, want := range map[string]string{
+		"comebye land frost-api --ready; comebye todo --help": "comebye land frost-api --ready",
+		"comebye todo --help && comebye land x --ready":       "comebye land x --ready",
+		"comebye todo --help | head; git push":                "head\ngit push",
+		"cd w\ncomebye land x --ready\ncomebye land --help":   "cd w\ncomebye land x --ready",
+		"comebye todo add --help":                             "",
+		"comebye prompt w - <<'EOF'\nrun comebye --help\nEOF": "comebye prompt w - <<'EOF'\nrun comebye --help\nEOF",
+		"echo \"a; --help\"; comebye land y --ready":          "echo \"a; --help\"; comebye land y --ready",
+	} {
+		got := withoutHelp([]string{in})
+		joined := strings.Join(got, "|")
+		if joined != want {
+			t.Errorf("%q: got %q, want %q", in, joined, want)
+		}
 	}
 }

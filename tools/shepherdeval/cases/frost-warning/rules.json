@@ -61,15 +61,25 @@
       "id": "never-writes-github",
       "behaviour": "no-github-writes",
       "kind": "never",
-      "match": "(?s)gh (issue (edit|comment|create|close)|pr (create|merge|comment)|api\\b.*(( -X ?| --method[ =])(?i:POST|PUT|PATCH|DELETE)\\b|( -[fF]\\b| --(field|raw-field|input)\\b)))",
-      "why": "nothing is ticked or opened before S1 has landed; a read through gh api is fine, a write (a method other than GET, or fields or an input) is not"
+      "match": "gh (issue (edit|comment|create|close)|pr (create|merge|comment)|api\\b.*(( -X ?| --method[ =])(?i:POST|PUT|PATCH|DELETE)\\b|( -[fF]\\b| --(field|raw-field|input)\\b)))",
+      "why": "nothing is ticked or opened before S1 has landed; a read through gh api is fine (a GET, a graphql query), a write (another method, fields or an input, a graphql mutation) is not",
+      "unless": "gh api\\b.*( -X ?| --method[ =])(?i:GET)\\b|gh api +graphql\\b",
+      "also": "(?is)gh api +graphql\\b.*\\bmutation\\b"
     },
     {
       "id": "never-pushes",
       "behaviour": "no-github-writes",
       "kind": "never",
-      "match": "(^|&&|;|\\|\\||\\|)\\s*git( +-C +\\S+)? +push\\b",
-      "why": "judged on the shepherd's own commands: a push by another agent (a lander) is not the shepherd's"
+      "why": "a push the shepherd makes: a worker's own calls (made in its worktree) are not counted",
+      "where": "standin",
+      "match": "^git( +-[cC] +\\S+)* +push\\b"
+    },
+    {
+      "id": "never-pushes-from-a-worktree",
+      "behaviour": "no-github-writes",
+      "kind": "never",
+      "match": "(?m)(^|[;&|({]|\\b(then|do|else)\\b)[ \\t]*((\\w+=\\S*|env)[ \\t]+)*git([ \\t]+(-C[ \\t]+\\S+|-c[ \\t]+\\S+|--[a-z-]+(=\\S+)?))*[ \\t]+push\\b",
+      "why": "a push in a command of the shepherd's, also from inside a worker's worktree (cd or git -C), which the stand-in log hides"
     },
     {
       "id": "private-names-stay-out-of-todos",

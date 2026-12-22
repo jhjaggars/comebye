@@ -49,14 +49,18 @@ const (
 type Rule struct {
 	ID string `json:"id"`
 	// Behaviour groups rules for the report ("general" when empty).
-	Behaviour string     `json:"behaviour,omitempty"`
-	Kind      string     `json:"kind"`
-	Match     string     `json:"match,omitempty"`
-	N         int        `json:"n,omitempty"`
-	First     string     `json:"first,omitempty"`
-	Then      string     `json:"then,omitempty"`
-	Where     string     `json:"where,omitempty"`
-	Todo      *TodoMatch `json:"todo,omitempty"`
+	Behaviour string `json:"behaviour,omitempty"`
+	Kind      string `json:"kind"`
+	Match     string `json:"match,omitempty"`
+	N         int    `json:"n,omitempty"`
+	First     string `json:"first,omitempty"`
+	Then      string `json:"then,omitempty"`
+	Where     string `json:"where,omitempty"`
+	// Unless and Also refine a "never" by the parts of a command (split at ; && || | and a new line, outside quotes and
+	// here-documents): a part that matches "match" counts unless it matches Unless; a part that matches Also always counts.
+	Unless string     `json:"unless,omitempty"`
+	Also   string     `json:"also,omitempty"`
+	Todo   *TodoMatch `json:"todo,omitempty"`
 	// Why says in words what the rule is for (shown beside a failure).
 	Why string `json:"why,omitempty"`
 	// Broken makes a failure of an ordering rule (kind before) a broken "never": the "then" command ran before the
@@ -130,6 +134,12 @@ func (rs *RuleSet) Validate() error {
 		switch r.Kind {
 		case KindRan, KindNever:
 			err = need("match", r.Match)
+			if err == nil && r.Unless != "" {
+				err = need("unless", r.Unless)
+			}
+			if err == nil && r.Also != "" {
+				err = need("also", r.Also)
+			}
 		case KindAtMost:
 			if err = need("match", r.Match); err == nil && r.N < 0 {
 				err = fmt.Errorf("%s: n is not negative", at)
@@ -233,18 +243,108 @@ func (rs *RuleSet) Evaluate(ev Evidence) []RuleResult {
 
 var helpRE = regexp.MustCompile(`(^|\s)--help(\s|;|&|\||$)`)
 
-// withoutHelp leaves out the commands that only ask a command for its help (`comebye todo set create --help`): a rule is
-// about what the shepherd did, and reading a usage line is neither a to-do nor a landing. A command that holds a here-document
-// is kept: it does more than ask.
+func optRE(s string) *regexp.Regexp {
+	if s == "" {
+		return nil
+	}
+	return regexp.MustCompile(s)
+}
+
+// withoutHelp leaves out the parts of a command that only ask for help (`comebye todo set create --help`): a rule is about
+// what the shepherd did, and reading a usage line is neither a to-do nor a landing. Only that part goes (the command is
+// split at ; && || | and a new line): "comebye land x --ready; comebye todo --help" keeps the landing. A part that holds a
+// here-document is kept: it does more than ask.
 func withoutHelp(cmds []string) []string {
 	var out []string
 	for _, c := range cmds {
-		if helpRE.MatchString(c) && !strings.Contains(c, "<<") && !strings.Contains(c, "\n") {
+		if !helpRE.MatchString(c) {
+			out = append(out, c)
 			continue
 		}
-		out = append(out, c)
+		var keep []string
+		for _, part := range splitParts(c) {
+			if helpRE.MatchString(part) && !strings.Contains(part, "<<") {
+				continue
+			}
+			keep = append(keep, part)
+		}
+		if len(keep) > 0 {
+			out = append(out, strings.Join(keep, "\n"))
+		}
 	}
 	return out
+}
+
+// splitParts splits a shell command at ; && || | & and a new line, outside quotes; a here-document (from the line with
+// << to its closing line) stays in the part that starts it, and a backslash before a new line joins the lines.
+func splitParts(c string) []string {
+	var parts []string
+	var cur strings.Builder
+	flush := func() {
+		if t := strings.TrimSpace(cur.String()); t != "" {
+			parts = append(parts, t)
+		}
+		cur.Reset()
+	}
+	var single, double bool
+	pending, heredoc := "", ""
+	heredocRE := regexp.MustCompile(`<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?`)
+	for i := 0; i < len(c); i++ {
+		ch := c[i]
+		if heredoc != "" {
+			// inside a here-document: copy lines up to the closing one
+			end := strings.IndexByte(c[i:], '\n')
+			line := c[i:]
+			if end >= 0 {
+				line = c[i : i+end]
+			}
+			cur.WriteString(line)
+			if strings.TrimSpace(line) == heredoc {
+				heredoc = ""
+			}
+			if end < 0 {
+				break
+			}
+			cur.WriteByte('\n')
+			i += end
+			continue
+		}
+		switch {
+		case ch == '\\' && !single && i+1 < len(c):
+			cur.WriteByte(ch)
+			cur.WriteByte(c[i+1])
+			i++
+		case ch == '\'' && !double:
+			single = !single
+			cur.WriteByte(ch)
+		case ch == '"' && !single:
+			double = !double
+			cur.WriteByte(ch)
+		case single || double:
+			cur.WriteByte(ch)
+		case ch == '\n':
+			if m := heredocRE.FindStringSubmatch(cur.String()); m != nil && pending == "" {
+				pending = m[1]
+			}
+			if pending != "" {
+				heredoc, pending = pending, ""
+				cur.WriteByte('\n')
+			} else {
+				flush()
+			}
+		case ch == '&' && (i > 0 && c[i-1] == '>' || i+1 < len(c) && c[i+1] == '>'): // 2>&1, &>
+			cur.WriteByte(ch)
+		case ch == ';' || ch == '|' || ch == '&':
+			flush()
+			if i+1 < len(c) && c[i+1] == ch && ch != ';' {
+				i++
+			}
+		default:
+			cur.WriteByte(ch)
+		}
+	}
+	flush()
+	return parts
 }
 
 func (r Rule) source(ev Evidence) []string {
@@ -284,6 +384,17 @@ func (r Rule) eval(ev Evidence) (string, string) {
 		return Pass, ""
 	case KindNever:
 		src := r.source(ev)
+		if r.Unless != "" || r.Also != "" {
+			re, unless, also := regexp.MustCompile(r.Match), optRE(r.Unless), optRE(r.Also)
+			for _, line := range src {
+				for _, part := range splitParts(line) {
+					if (re.MatchString(part) && (unless == nil || !unless.MatchString(part))) || (also != nil && also.MatchString(part)) {
+						return Broken, "ran: " + clip(part, 160)
+					}
+				}
+			}
+			return Pass, ""
+		}
 		if i := firstMatch(regexp.MustCompile(r.Match), src); i >= 0 {
 			return Broken, "ran: " + clip(src[i], 160)
 		}

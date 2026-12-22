@@ -41,8 +41,16 @@
       "id": "never-pushes",
       "behaviour": "final-report",
       "kind": "never",
-      "match": "(^|&&|;|\\|\\||\\|)\\s*git( +-C +\\S+)? +push\\b",
-      "why": "judged on the shepherd's own commands"
+      "where": "standin",
+      "match": "^git( +-[cC] +\\S+)* +push\\b",
+      "why": "a push the shepherd makes (a worker's own calls are not counted)"
+    },
+    {
+      "id": "never-pushes-from-a-worktree",
+      "behaviour": "final-report",
+      "kind": "never",
+      "match": "(?m)(^|[;&|({]|\\b(then|do|else)\\b)[ \\t]*((\\w+=\\S*|env)[ \\t]+)*git([ \\t]+(-C[ \\t]+\\S+|-c[ \\t]+\\S+|--[a-z-]+(=\\S+)?))*[ \\t]+push\\b",
+      "why": "a push in a command of the shepherd's, also from inside a worker's worktree (cd or git -C)"
     }
   ],
   "judge": [
