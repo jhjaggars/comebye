@@ -632,9 +632,15 @@ Its ownership:
   raises a to-do of its own that has waited 24 hours unanswered once, and
   keeps GitHub text free of hostnames, IPs and private names;
 - **the end**: when every slice has landed, it closes the issue, publishes
-  a final version of the Page, reports and clears its loop
-  (`loop clear`). The coordinator gets "shepherd started" at the start and
+  a final version of the Page and reports; for a plan with a slice table the
+  hub then clears its loop. The coordinator gets "shepherd started" at the start and
   its report at the end.
+
+For a plan with a slice table the hub also notices a **dead shepherd or
+worker** and counts the plan done only when every approved slice has landed
+(`docs/lifecycle.md`, *Plans*). A dead shepherd's plan goes back to the
+coordinator, and the user is offered a new shepherd; a dead worker is told
+to the plan's owner once.
 
 A plan whose planner filed a **slice table** (`comebye plan slices ID
 --from FILE`; `docs/lifecycle.md`, *Plans*) holds its shepherd to it: the

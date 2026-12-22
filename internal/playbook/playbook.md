@@ -194,7 +194,11 @@ notice, a hold's date passing, an answer), and once a day otherwise. Its members
 to it, and `handoff --plan` from you is refused: send it a message with
 `comebye prompt` instead. You get "shepherd started", and its report at
 the end. `comebye plan cancel ID` stops a plan: its queued handoffs fail
-and it settles `partial`.
+and it settles `partial`. A plan with a table is `built` when its workers
+have reported and `done` when every approved slice has landed on green CI.
+If its shepherd's agent disappears, the hub gives you the plan back and
+offers the user a new one (start none yourself); if a slice's worker
+disappears, its owner is told to hand the slice off again.
 
 A plan without a planner still works: `plan create --size N`, then hand
 off exactly N workers into it. When all have finished the hub pushes the

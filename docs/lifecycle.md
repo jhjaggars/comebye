@@ -547,12 +547,14 @@ record holds:
 | `issue_sync` | what the hub did about the issue: `own` (it made it), `notes` (what it did not do and why) and, with the dry run on, the `recorded` gh commands | the hub |
 | `approved`, `approved_at` | the approved list of slice ids, in the table's order, and when it was frozen | the set's submit; then answers marked `adds` or `drops` |
 | `slice_changes` | each answer that added or dropped a slice (`{slice, drop, todo, option, by, at}`) | the set's submit and later answers |
+| `lifecycle` | set when the approved list is frozen: the plan follows *Built and done* and *A dead shepherd or worker* | the hub |
+| `shepherd_gone`, `gone_told`, `shepherds`, `accepted` | a dead shepherd until another runs, the dead workers already told of, how many shepherds the plan has had, and the submitted set a new shepherd is briefed with | the hub |
 | `counts`, `nudges`, `reminded` | what the hub counts for a plan with a table: per slice its send-backs, per member its one nudge, per to-do its one reminder | the hub (see *The hub counts*) |
 
 The hub derives a **phase** from the record and its sets:
 
 ```
-drafting → deciding → building → done | partial
+drafting → deciding → building → built → done | partial
 ```
 
 - **drafting**: no decision set yet (or every set was dropped). The
@@ -563,7 +565,66 @@ drafting → deciding → building → done | partial
 - **building**: a set was submitted, or the plan was made with a size and
   handed off without a set. On submit a plan without a size takes the
   number of handoffs queued on it; `plan size` corrects it.
+- **built**: every approved slice has a report and some are still to land
+  (only for a plan with `lifecycle`; see below).
 - **done** or **partial**: it settled.
+
+**Built and done** (#172, slice M9). For a plan whose slice table was
+approved from this version on (`lifecycle`), reporting is not the end:
+
+- The plan reads **built** once every approved slice has a report. It stays
+  open: the shepherd still owns it, the counts, waits and landings work, and
+  send-backs are allowed.
+- It is **done** only when every approved slice has landed, by the hub's own
+  landing check, with the landed commit's CI green. Dropped slices do not
+  count. Red or running CI is not landed; the hub looks at it again every 10
+  minutes for up to 7 days, so a green rerun or a fixed base finishes the
+  plan. Where there is no CI to wait for it counts anyway: at once for a
+  repository that is not on a forge, after 5 minutes when no run exists, and
+  after 45 minutes when the hub cannot read CI.
+- A slice whose every worker failed, with nothing still pending, makes the
+  plan **partial**. A cancelled plan behaves as before.
+- The "Plan done" push goes out once, at done. A slice with nothing to land
+  (a report or a Page only) keeps the plan at built until it is dropped.
+
+A plan without a table, and a plan approved before, keeps the earlier
+meaning: done when its workers have reported.
+
+**A dead shepherd or worker** (#172, slice M9; `lifecycle` plans only). An
+agent is **gone** only when all of these hold:
+
+- its host is reachable and the host's agent list was read in the last 2
+  minutes;
+- at least 3 different reads of that list, over at least 5 minutes (hub flag
+  `-agent-gone-after`, `COMEBYE_AGENT_GONE_AFTER`; a negative value turns
+  the check off), did not hold it. An agent the ledger already marks *lost*
+  needs no fresh list.
+
+Anything in doubt starts the count again, so these are **not** deaths: a host
+that is down or asleep, a list that could not be read, a hub that just
+restarted (the count is in memory), an agent that is parked (also on a peer:
+the hub asks the peer), being restarted, resumed, moved or upgraded and back
+within that time, a renamed agent, and a streamed agent between turns (it
+stays listed). A queued or failed handoff, and an agent that ended with
+`comebye report`, are never gone.
+
+- **The shepherd.** The plan goes back to its coordinator, who is told once,
+  and the user gets one to-do, "The shepherd of plan … is gone. Start a new
+  one?", with what landed and what still runs, and two options: *Start a new
+  shepherd* or *Leave it with the coordinator*. Only the user's own answer in
+  the app acts. The hub records the hand-back on the plan, so a restart does
+  not repeat it. If the same shepherd is listed again before a new one was
+  started, it owns the plan again and the to-do is closed.
+- **The new shepherd** is one step, so two answers start one. It gets the
+  same brief plus *Where the plan stands*, written from the hub's records
+  (each slice's state, worker, report, waits and counts, the landing answers,
+  the open questions; agents' words are fenced as data). It runs on the old
+  one's host and repository, on branch `shepherd/<plan id>-2` (then `-3`, …),
+  from the old one's base. The old branch and worktree are not touched, and
+  the old entry's loop is cleared. Open to-dos that waited on the old agent
+  move to the new one. If it cannot start, the to-do is filed again saying why.
+- **A worker.** When a slice's worker is gone without a report, the plan's
+  owner is told once, at once, with what to do.
 
 **The slice table** (#172, slice M5). The planner files the plan's slices
 as data beside its Page, so the hub (and a shepherd whose context was
@@ -839,7 +900,7 @@ removes wake-ups. Other loops (`comebye loop set`) keep their own interval.
 The plan has **one owner** at a time: the coordinator that made it while
 it is drafting or deciding, the shepherd from the set's submit for as long
 as its worker runs, through the plan settling (members report before they
-land); once it is gone, the coordinator again. The members'
+land); once it has ended or is gone (above), the coordinator again. The members'
 notices (finished, landing failed, landed with red CI, blocked) go to the
 owner, and `handoff --plan P` from any other agent is refused (403
 `not_plan_owner`, naming the owner). The shepherd may also `land` its own
@@ -865,9 +926,10 @@ shepherd*):
   outside the set, deploys and releases go to the user as to-dos. A to-do
   of its own unanswered for 24 hours is raised once.
 - **The end**: when every slice has landed, it closes the issue, publishes
-  a final version of the Page, reports (`report -`) and clears its loop.
-  The plan settled `done` when its last member reported; the shepherd's
-  report is what tells the coordinator that it all landed.
+  a final version of the Page and reports (`report -`). For a `lifecycle`
+  plan the hub then clears the shepherd's loop itself. Such a plan settles
+  `done` at the last landing; one without `lifecycle` when its last member
+  reported.
 
 **Cancelling.** `comebye plan cancel P` (`POST /api/plans/{id}/cancel`;
 the user, a coordinator or the plan's owner) fails the plan's queued
@@ -903,6 +965,11 @@ they do when a set is dropped. What carries over:
 
 Only the agent that filed the old set (or the one a report set waits on),
 a coordinator or the user may replace it.
+
+**The plan card** of a `lifecycle` plan shows the hub's own record, not the
+shepherd's notes: *Building*, *Built* or *Done* with how many slices landed,
+the latest thing that happened, and on each slice (card opened) landing, CI
+red or running, sent back, question open or worker gone.
 
 A plan never settles before building, nor while its size is unknown.
 `plan show`, `--json` and `GET /api/plans` carry every field and the
