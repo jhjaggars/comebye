@@ -358,7 +358,17 @@ func (g gen) oneCase(st lifecycle.Stage) (lifecycle.Decision, lifecycle.Facts) {
 		af := archiveFacts{live: g.agent(), coordinator: g.one(10), knownHost: !g.one(10), holds: g.holds(), pinned: g.one(10), planWaiting: g.one(10), reasksOut: g.one(8)}
 		plain, delivered := 7*24*time.Hour, 3*24*time.Hour
 		why := archiveBlock(e, af, now, plain, delivered)
-		return stepIf(why == "", lifecycle.Archive, why), archiveShadowFacts(e, af, plain, delivered)
+		if why == "" && g.one(4) {
+			// One the old rules archive, with a live streamed agent: the
+			// pane cannot be parked (park.go), which Decide knows (knownDiffs).
+			af.live = &herdr.AgentInfo{ID: "a1", Status: herdr.StatusIdle, StateLabels: map[string]string{"runtime": claude.Runtime}}
+		}
+		old := stepIf(why == "", lifecycle.Archive, why)
+		if why == "" {
+			af.left = make([]ledger.AskItem, g.intIn(0, 3))
+			old.Why = archiveOldWhy(e, af, plain, delivered)
+		}
+		return old, archiveShadowFacts(e, af, plain, delivered)
 
 	case lifecycle.StageMarkLanded:
 		e := g.entry()
@@ -438,6 +448,9 @@ func TestShadowDecideDifferential(t *testing.T) {
 			seen[st] = map[string]int{}
 		}
 		seen[st][stepText(old)]++
+		if st == lifecycle.StageArchive && old.Do == lifecycle.Archive && d.Do == lifecycle.Archive && old.Why != d.Why {
+			t.Fatalf("the archive reason differs: old %q, Decide %q", old.Why, d.Why)
+		}
 		if sameDecision(old, d) || explained(st, old, d) != "" {
 			continue
 		}

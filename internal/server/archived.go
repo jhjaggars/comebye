@@ -202,7 +202,8 @@ func reasksOutWhy(n int, left []ledger.AskItem) string {
 }
 
 // archiveBlock says why the loop does not archive e now ("" when it does).
-// It is pure: the rules live here.
+// It is pure. These are the old rules: Decide acts (decide.go), and these act
+// with session_decider: old and are asked beside it for one release.
 func archiveBlock(e ledger.Entry, f archiveFacts, now time.Time, plain, delivered time.Duration) string {
 	switch {
 	case e.Status == ledger.Finished:
@@ -243,7 +244,21 @@ func archiveAgeText(d time.Duration) string {
 	return d.String()
 }
 
-// archiveWhy is the record's reason for an archive by the loop.
+// archiveOldWhy is the old rules' reason for an archive of e by the loop;
+// Decide's sentences are the same (lifecycle.Decide, TestShadowArchiveWhy).
+func archiveOldWhy(e ledger.Entry, f archiveFacts, plain, delivered time.Duration) string {
+	if f.reasksOut {
+		n := 0
+		if e.Mark != nil && e.Mark.Ask != nil {
+			n = e.Mark.Ask.Reasks
+		}
+		return reasksOutWhy(n, f.left)
+	}
+	return archiveWhy(e, plain, delivered)
+}
+
+// archiveWhy is the old rules' record reason for an archive by the loop (one
+// release behind session_decider: old; Decide's list of sentences is the one).
 func archiveWhy(e ledger.Entry, plain, delivered time.Duration) string {
 	if e.Status == ledger.ReadyToRemove {
 		if e.Mark != nil && e.Mark.Discard {
@@ -330,15 +345,18 @@ func (s *Server) archiveStep(ctx context.Context, now time.Time) []sweepDone {
 				f.left, f.reasksOut = leftOnlyOwed(s.askReviewOf(ctx, it))
 			}
 		}
+		// Decide acts (decide.go); the old rules are asked beside it, and its
+		// sentence is the record's reason.
 		block := archiveBlock(e, f, now, plain, delivered)
-		s.shadow(siteArchive, e.ID, e.AgentName, stepIf(block == "", lifecycle.Archive, block), archiveShadowFacts(e, f, plain, delivered), now)
-		if block != "" {
+		old := stepIf(block == "", lifecycle.Archive, block)
+		if block == "" {
+			old.Why = archiveOldWhy(e, f, plain, delivered)
+		}
+		d := s.decided(siteArchive, e.ID, e.AgentName, old, archiveShadowFacts(e, f, plain, delivered), now)
+		if d.Do != lifecycle.Archive {
 			continue
 		}
-		why := archiveWhy(e, plain, delivered)
-		if f.reasksOut {
-			why = reasksOutWhy(e.Mark.Ask.Reasks, f.left)
-		}
+		why := d.Why
 		got, err := s.archiveOneLeft(ctx, e, f.live, todo.AutoCreator, why, true, f.left)
 		if err != nil {
 			log.Printf("archive: %s (%s): %v", orDefault(e.AgentName, e.ID), e.ID, err)
@@ -351,12 +369,14 @@ func (s *Server) archiveStep(ctx context.Context, now time.Time) []sweepDone {
 	return done
 }
 
-// archiveShadowFacts are archiveBlock's facts for lifecycle.Decide.
+// archiveShadowFacts are archiveBlock's facts for lifecycle.Decide, which
+// acts on them (decide.go).
 func archiveShadowFacts(e ledger.Entry, f archiveFacts, plain, delivered time.Duration) lifecycle.Facts {
 	a := agentFacts(f.live)
 	a.Coordinator = f.coordinator
+	a.Streamed = f.live != nil && isStreamed(*f.live)
 	return lifecycle.Facts{Stage: lifecycle.StageArchive, Entry: e, Agent: a, Hold: holdReason(e, f.holds), KnownHost: f.knownHost,
-		Pinned: f.pinned, PlanWaiting: f.planWaiting, Tree: treeFacts(nil, ""), Answer: lifecycle.Answer{ReasksOut: f.reasksOut},
+		Pinned: f.pinned, PlanWaiting: f.planWaiting, Tree: treeFacts(nil, ""), Answer: lifecycle.Answer{ReasksOut: f.reasksOut, Left: len(f.left)},
 		Switches: lifecycle.Switches{ArchivePlain: plain, ArchiveDelivered: delivered}}
 }
 

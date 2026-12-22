@@ -268,7 +268,7 @@ func deciderLabel(v string) string {
 	if v == "old" {
 		return "old (the rules in force only)"
 	}
-	return "shadow (the new decider decides parking; the old rules are asked beside it, and `comebye log --kind decision-diff` lists where they differ)"
+	return "shadow (the new decider decides parking and archiving; the old rules are asked beside it, and `comebye log --kind decision-diff` lists where they differ)"
 }
 
 func capSource(src string) string {
@@ -366,7 +366,7 @@ func (o *settingsOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.plFetch, "pushless-fetch", "", "set: the hub fetches a push-less host's branch through its provisioner and pushes it (hub only)")
 	fs.StringVar(&o.plHosts, "pushless-hosts", "", "set: the push-less hosts (comma-separated; 'none' empties the list)")
 	fs.StringVar(&o.plVia, "pushless-via", "", "set: the provisioner node to ask ('none': the one that reports the host)")
-	fs.StringVar(&o.decider, "session-decider", "", "set: shadow (the default: the name is from when it only watched) lets the new session decider decide parking, asks the old rules beside it and logs where they differ (`comebye log --kind decision-diff`), and asks it beside the rules in force everywhere else; old puts the old rules back in charge at once, with no restart, and asks only them")
+	fs.StringVar(&o.decider, "session-decider", "", "set: shadow (the default: the name is from when it only watched) lets the new session decider decide parking and archiving, asks the old rules beside it and logs where they differ (`comebye log --kind decision-diff`), and asks it beside the rules in force everywhere else; old puts the old rules back in charge at once, with no restart, and asks only them")
 	fs.StringVar(&o.claudeStream, "claude-stream", "", "set: on starts this host's new claude agents in a holder over stream-json (comebye's pinned claude) instead of in herdr, and installs and starts the holders' service; off starts them in herdr again (docs/agents.md, \"Claude over the stream\")")
 	fs.StringVar(&o.pushHook, "push-hook", "", "set: on puts a pre-push hook into the worktrees this host starts workers in, refusing a forced push, the delete of another branch and a push to the default branch unless landing; off takes it out (at the next start or push)")
 	fs.StringVar(&o.reportCheck, "report-check", "", "set: off makes the hub record a worker's report that is not in the handoff's format instead of refusing it (hub only; on is the default)")

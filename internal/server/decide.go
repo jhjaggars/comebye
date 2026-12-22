@@ -8,10 +8,10 @@ import (
 	"github.com/jhjaggars/comebye/internal/lifecycle"
 )
 
-// Where Decide acts. Parking (parksuggest.go) takes the answer of
-// lifecycle.Decide; the other stages (shadow.go) still follow
+// Where Decide acts. Parking (parksuggest.go) and archiving (archived.go) take
+// the answer of lifecycle.Decide; the other stages (shadow.go) still follow
 // the old rules and only ask Decide beside them. While both exist, the old
-// rule is asked too at the acting stage, and a difference is logged as a
+// rule is asked too at the acting stages, and a difference is logged as a
 // decision-diff event that says which one acted. session_decider: old puts the
 // old rules in charge again, at once: nothing here is cached.
 
@@ -30,7 +30,7 @@ func (s *Server) deciderSetting() string {
 	return deciderDefault
 }
 
-// deciderActs: Decide acts for the park stage.
+// deciderActs: Decide acts for the park and archive stages.
 func (s *Server) deciderActs() bool { return s.deciderSetting() != DeciderOld }
 
 // decided is the decision that acts at an acting stage: Decide's, or old when

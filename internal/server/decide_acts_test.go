@@ -8,15 +8,28 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/driver/claude"
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/lifecycle"
 )
 
 // Parking and archiving take Decide's answer by default and the old rules'
 // with session_decider: old (decide.go). These tests run both, by the setting.
 
+// defaultIsNew pins what an unset session_decider means, whatever the suite's
+// COMEBYE_TEST_DECIDER says, for a test about the default.
+func defaultIsNew(t *testing.T) {
+	t.Helper()
+	was := deciderDefault
+	deciderDefault = DeciderShadow
+	t.Cleanup(func() { deciderDefault = was })
+}
+
 // withDecider sets session_decider on s ("" is the default).
 func withDecider(t *testing.T, s *Server, v string) {
 	t.Helper()
+	if v == "" {
+		defaultIsNew(t)
+	}
 	if s.settings == nil {
 		s.settings = openSettings(settingsPath(t.TempDir()))
 	}
@@ -91,6 +104,7 @@ func TestAutoParkReadsTheHoldAgain(t *testing.T) {
 // The setting is read each time: flipping it while the hub runs changes who
 // acts at the next step, with no restart.
 func TestDeciderFlipsWithoutRestart(t *testing.T) {
+	defaultIsNew(t)
 	r := newSugRig(t)
 	a := r.idleFor("w1:p1", "ok", 30*time.Hour)
 	for _, d := range []string{"", DeciderOld, "", DeciderOld} {
@@ -108,6 +122,7 @@ func TestDeciderFlipsWithoutRestart(t *testing.T) {
 // decided returns Decide's answer by default and logs a difference, saying
 // which one acted; with old it returns the old answer and asks nothing.
 func TestDecidedSaysWhichActed(t *testing.T) {
+	defaultIsNew(t)
 	s, _, _ := coordServer(t)
 	s.events = openEvents("")
 	now := time.Now()
@@ -130,5 +145,26 @@ func TestDecidedSaysWhichActed(t *testing.T) {
 	}
 	if evs = s.events.query(now.Add(-time.Hour), []string{evDecisionDiff}, 0); len(evs) != 1 {
 		t.Fatalf("old asked Decide: %+v", evs)
+	}
+}
+
+// The archive loop's reason is Decide's sentence, the same one the old rules
+// wrote, and it is archived under both.
+func TestArchiveStepReasonIsDecides(t *testing.T) {
+	for _, d := range bothDeciders {
+		t.Run(deciderName(d), func(t *testing.T) {
+			r := newArchiveRig(t, "poc/rust")
+			withDecider(t, r.s, d)
+			fin := time.Now().Add(-8 * day)
+			e := r.add(t, ledger.Entry{AgentID: "desk/w9:p1", PaneID: "w9:p1", AgentName: "kv", Branch: "feat/x", Status: ledger.Finished, FinishedAt: &fin, FinalReport: "done", ReportSource: "explicit"})
+			done := r.s.archiveStep(context.Background(), time.Now())
+			if len(done) != 1 {
+				t.Fatalf("archived %d", len(done))
+			}
+			got, _ := r.s.ledger.Get(e.ID)
+			if got.Status != ledger.Archived || got.Archive == nil || got.Archive.Why != "finished, not merged; no progress for 7 days" {
+				t.Errorf("archive = %+v", got.Archive)
+			}
+		})
 	}
 }

@@ -20,11 +20,12 @@ import (
 // two. The setting session_decider: old stops the asking. Every comparison,
 // agreed or not, is also counted (shadowcount.go, `comebye shadow`).
 //
-// Since slice S3 (decide.go) Decide acts for the park stage; the rest follow the rules in force, as described here.
+// Since slice S3 (decide.go) Decide acts for two of the stages, park and
+// archive; the rest follow the rules in force, as described here.
 
 // The session_decider values.
 const (
-	// DeciderShadow is the default. Decide acts for parking (the
+	// DeciderShadow is the default. Decide acts for parking and archiving (the
 	// old rules are asked beside it and a difference is logged); for the other
 	// stages the rules in force act and Decide is asked beside them. The name
 	// is from when it only watched; a stored "shadow" must keep working.
@@ -65,6 +66,8 @@ type knownDiff struct {
 var knownDiffs = []knownDiff{
 	{lifecycle.StageRemoveSweep, lifecycle.Remove, lifecycle.Keep, "switch.host",
 		"the sweep loop's clean-up removes on a hub run with -auto-remove=false, whose help says every removal is then the user's; Decide leaves it to the user. Decided: the user's (t3c4d31c2f9): S4 makes it the behaviour"},
+	{lifecycle.StageArchive, lifecycle.Archive, lifecycle.Keep, "archive.streamed",
+		"the archive clock tries to archive a live streamed agent, and parking its pane is refused every time (park.go); Decide keeps it until the agent is gone"},
 	{lifecycle.StageMarkLanded, lifecycle.Mark, lifecycle.Keep, "coordinator",
 		"the automatic clean-up does not ask whether the agent is a coordinator; every other stage keeps one"},
 	{lifecycle.StageMarkLanded, lifecycle.Mark, lifecycle.Keep, "busy",

@@ -9,14 +9,15 @@
 // blocked, then the holds, then unknown facts, then the idle clocks, then the
 // proof that the work landed, then the switches.
 //
-// Decide acts for StagePark (session_decider "shadow", the default); the hub
-// still asks its older functions beside it and logs any
+// Decide acts for StagePark and StageArchive (session_decider "shadow", the
+// default); the hub still asks its older functions beside it and logs any
 // difference, and session_decider "old" lets them act again. The other stages
-// (archive too, until its slice) are in shadow only: the older functions act, Decide is asked beside them
+// are in shadow only: the older functions act, Decide is asked beside them
 // (internal/server, shadow.go and decide.go).
 package lifecycle
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -107,7 +108,7 @@ type Agent struct {
 	// Typing: someone typed in its input box lately.
 	Typing bool
 	// Streamed: it runs over the stream (comebye's own claude, not a herdr
-	// pane); nothing parks it yet.
+	// pane); nothing parks it yet, and so nothing archives it while it is live.
 	Streamed bool
 }
 
@@ -168,6 +169,8 @@ type Answer struct {
 	// ReasksOut: the hub's re-asks are used up and only items nobody but the
 	// user can settle are left.
 	ReasksOut bool
+	// Left counts those items.
+	Left int
 }
 
 // Switches are the settings and clocks in force.
@@ -290,6 +293,8 @@ func never(f Facts) (Decision, bool) {
 			return keep("tree.none", "no worktree of its own"), true
 		case !f.KnownHost:
 			return keep("host.unknown", "its host is not in the fleet"), true
+		case f.Agent.Present && f.Agent.Streamed:
+			return keep("archive.streamed", "it is running over the stream, and nothing parks a streamed agent yet"), true
 		}
 	case StageMarkLanded:
 		if !landedCandidate(e) {
@@ -376,9 +381,40 @@ func decideArchive(f Facts, now time.Time) Decision {
 		return keep("idle.short", "it moved within "+ageText(age))
 	}
 	if f.Answer.ReasksOut {
-		return Decision{Do: Archive, By: Hub, Code: "archive.reasks", Why: "re-asked, and what is left only the user can settle"}
+		n := 0
+		if m := f.Entry.Mark; m != nil && m.Ask != nil {
+			n = m.Ask.Reasks
+		}
+		return Decision{Do: Archive, By: Hub, Code: "archive.reasks", Why: reasksOutWhy(n, f.Answer.Left)}
 	}
-	return Decision{Do: Archive, By: Hub, Code: "archive.idle", Why: "no progress for " + ageText(age)}
+	return Decision{Do: Archive, By: Hub, Code: "archive.idle", Why: archiveWhy(f.Entry, f.Switches.ArchivePlain, f.Switches.ArchiveDelivered)}
+}
+
+// reasksOutWhy is the record's reason for an archive when the re-asks ran out.
+func reasksOutWhy(n, left int) string {
+	return fmt.Sprintf("re-asked %d %s and its answer still lists %d %s left that the hub cannot settle", n, plural(n, "time", "times"), left, plural(left, "thing", "things"))
+}
+
+// archiveWhy is the record's reason for an archive by the clock: what the
+// user reads under "archived because".
+func archiveWhy(e ledger.Entry, plain, delivered time.Duration) string {
+	if e.Status == ledger.ReadyToRemove {
+		if e.Mark != nil && e.Mark.Discard {
+			return "marked as delivered, and no progress for " + ageText(delivered)
+		}
+		return "what is left is still unsettled, and no progress for " + ageText(plain)
+	}
+	if k := ledger.EffectivePurpose(e); ledger.DisposablePurpose(k) {
+		return k + " work, reported; no progress for " + ageText(delivered)
+	}
+	return "finished, not merged; no progress for " + ageText(plain)
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 func decideMarkLanded(f Facts, now time.Time) Decision {
