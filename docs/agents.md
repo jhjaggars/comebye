@@ -668,6 +668,14 @@ and e-mail addresses (a refused text is not posted and its owner is told).
 commands instead of running them; `plan show` lists them
 (`docs/lifecycle.md`, *The tracking issue*).
 
+For such a plan the hub also keeps the shepherd's "once" counts
+(`docs/lifecycle.md`, *Plans*, *The hub counts*): one nudge to an idle
+worker, then a notice to the owner if it goes idle again; one send-back per
+slice with `comebye plan sendback ID --slice X --from -` (the second is
+refused and the hub files one "Slice X failed twice" question for the user;
+`--update` brings a branch up to date and is not counted); one reminder of
+a question that waited a day.
+
 The steward's plans check leaves a plan's tracking issue to its shepherd
 while the shepherd runs. `comebye plan cancel ID` (the user, a
 coordinator or the plan's owner) stops a plan: its queued handoffs fail,

@@ -238,6 +238,9 @@ func oneLine(s string, n int) string { return textclip.OneLine(s, n) }
 // cleanBrief keeps a brief's lines and tabs and drops other control
 // characters (a terminal escape in an agent's text must not reach the CLI
 // or a worker's prompt), and trims it.
+// CleanBrief is cleanBrief for text from outside the ledger (a send-back's reason).
+func CleanBrief(s string) string { return cleanBrief(s) }
+
 func cleanBrief(s string) string {
 	s = strings.ToValidUTF8(s, "")
 	s = strings.Map(func(r rune) rune {

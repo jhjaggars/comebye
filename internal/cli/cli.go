@@ -3258,6 +3258,8 @@ type planOpts struct {
 	size   int
 	issue  string
 	from   string
+	slice  string
+	update bool
 }
 
 func (o *planOpts) bind(fs *flag.FlagSet) {
@@ -3265,6 +3267,8 @@ func (o *planOpts) bind(fs *flag.FlagSet) {
 	fs.BoolVar(&o.asJSON, "json", false, "machine-readable output")
 	fs.StringVar(&o.title, "title", "", "create: what the change is, in a few words")
 	fs.IntVar(&o.size, "size", 0, "create: how many workers the whole change takes (leave it out while the plan is drafted: it is set when its decision set is submitted, or with `plan size`)")
+	fs.StringVar(&o.slice, "slice", "", "sendback: the slice whose worker is sent back (its id on the plan's table, such as P3)")
+	fs.BoolVar(&o.update, "update", false, "sendback: only ask the worker to bring its branch up to date (another slice landed first): not a failure, not counted")
 	fs.StringVar(&o.issue, "issue", "", "link: the plan's tracking issue (an http(s) URL)")
 }
 
@@ -3273,7 +3277,7 @@ var planSpec = &cmdSpec{
 	flags:        func(fs *flag.FlagSet) { new(planOpts).bind(fs) },
 	summary:      "group handoffs into one change: the user is told once when all of them are done",
 	common:       []string{"json"},
-	placeholders: map[string]string{"title": "TEXT", "size": "N", "issue": "URL", "from": "FILE|-"},
+	placeholders: map[string]string{"title": "TEXT", "size": "N", "issue": "URL", "from": "FILE|-", "slice": "ID"},
 	examples: []string{
 		`comebye plan create --title "AXI CLI"`,
 		`comebye plan show p0123456789`,
@@ -3286,6 +3290,8 @@ var planSpec = &cmdSpec{
 			examples: []string{`comebye plan show p0123456789`}},
 		{name: "slices", args: "ID --from FILE", summary: "file the plan's slice table (the planner runs it, beside the plan's Page): each slice's id, title, waits_for (its own plan's slices, or another plan's as PLAN:SLICE), not_before (a date), hub_runs ({version, days}: the hub has run it that long), model, hosts, intent and spec, as JSON. Submitting the plan's set approves it; the hub then hands off only approved slices whose earlier slices landed", flags: []string{"from"},
 			examples: []string{`comebye plan slices p0123456789 --from slices.json`, `comebye plan slices p0123456789 --from - < slices.json`}},
+		{name: "sendback", args: "ID --slice X [--from FILE|-] [--update]", summary: "send the slice's worker back, as from the plan's owner (the plan's owner, a coordinator or the user), with the reason from a file or standard input. The hub counts: a slice is sent back once, a second one is refused and the hub asks the user (\"slice X failed twice\"). --update only asks the worker to bring its branch up to date because another slice landed first: not a failure, not counted. A plain `comebye prompt` is not counted", flags: []string{"slice", "update", "from"},
+			examples: []string{`comebye plan sendback p0123456789 --slice P3 --from why.txt`, `comebye plan sendback p0123456789 --slice P3 --from - <<'EOF'` + "\n" + `CI is red: TestX fails on main after the rebase.` + "\n" + `EOF`, `comebye plan sendback p0123456789 --slice P3 --update`}},
 		{name: "list", summary: "every plan",
 			examples: []string{`comebye plan list`, `comebye plan list --json`}},
 		{name: "size", args: "ID N", summary: "set how many workers the plan takes (a plan made without --size takes the handoffs queued on it when its set is submitted)",
@@ -3325,7 +3331,7 @@ func cmdPlan(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if pos[0] == "size" || pos[0] == "link" || pos[0] == "cancel" || pos[0] == "slices" {
+	if pos[0] == "size" || pos[0] == "link" || pos[0] == "cancel" || pos[0] == "slices" || pos[0] == "sendback" {
 		c.ownerAs(e)
 	}
 	decode := func(data []byte) (apiPlan, error) {
@@ -3421,6 +3427,38 @@ func cmdPlan(e *Env, args []string) error {
 		} else {
 			fmt.Fprintf(e.Stdout, "Approved: %s (new slices wait for an answer marked adds=ID).\n", strings.Join(p.Approved, ", "))
 		}
+		return nil
+	case "sendback":
+		if len(pos) != 2 || strings.TrimSpace(o.slice) == "" {
+			return usageErr("want plan sendback ID --slice X [--from FILE|-] [--update]")
+		}
+		reason := ""
+		switch {
+		case o.from != "":
+			text, err := readInput(e, o.from, 64<<10)
+			if err != nil {
+				return err
+			}
+			reason = strings.TrimSpace(text)
+		case !o.update:
+			return usageErr("say what is wrong: --from FILE, or --from - for standard input (the reason goes to the worker)")
+		}
+		data, err := c.raw("POST", "/api/plans/"+url.PathEscape(pos[1])+"/sendback", nil, map[string]any{"slice": strings.TrimSpace(o.slice), "reason": reason, "update": o.update})
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return rawJSON(e, data)
+		}
+		var r struct {
+			Note   string `json:"note"`
+			Worker string `json:"worker"`
+			Queued bool   `json:"queued"`
+		}
+		if err := json.Unmarshal(data, &r); err != nil {
+			return fmt.Errorf("unexpected answer: %v", err)
+		}
+		fmt.Fprintf(e.Stdout, "Slice %s: %s (worker %s%s).\n", o.slice, r.Note, r.Worker, map[bool]string{true: ", queued until it can take it", false: ""}[r.Queued])
 		return nil
 	case "cancel":
 		if len(pos) != 2 {

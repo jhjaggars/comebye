@@ -24,6 +24,7 @@ import (
 //  4. relay: the blocked relay, on events and the tick, and every relayTick
 //     while an agent is blocked or an episode is open;
 //  5. loop: the loop nudge, every loopTick;
+//     (plancounts, the hub's counts for a plan's slices, runs here too, every loopTick);
 //  6. park: park suggest, every parkSugTick (auto-park acts on it in the
 //     janitor, janitor.go);
 //  7. reset: the coordinator reset, at start and every resetEvery.
@@ -214,6 +215,16 @@ func newWatcher(s *Server) *watcher {
 			every: loopTick,
 			tick: func(ctx context.Context, agents []herdr.AgentInfo, _ time.Time) {
 				s.sliceNoticeStep(ctx, agents, time.Now())
+			},
+		},
+		{
+			// plancounts: the hub's counts for plans with a slice table
+			// (plancounts.go): one nudge, and a question raised once.
+			name:  "plancounts",
+			on:    func() bool { return s.ledger != nil },
+			every: loopTick,
+			tick: func(ctx context.Context, agents []herdr.AgentInfo, _ time.Time) {
+				s.planCountsStep(ctx, agents, time.Now())
 			},
 		},
 		{

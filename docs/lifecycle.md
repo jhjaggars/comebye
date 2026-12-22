@@ -547,6 +547,7 @@ record holds:
 | `issue_sync` | what the hub did about the issue: `own` (it made it), `notes` (what it did not do and why) and, with the dry run on, the `recorded` gh commands | the hub |
 | `approved`, `approved_at` | the approved list of slice ids, in the table's order, and when it was frozen | the set's submit; then answers marked `adds` or `drops` |
 | `slice_changes` | each answer that added or dropped a slice (`{slice, drop, todo, option, by, at}`) | the set's submit and later answers |
+| `counts`, `nudges`, `reminded` | what the hub counts for a plan with a table: per slice its send-backs, per member its one nudge, per to-do its one reminder | the hub (see *The hub counts*) |
 
 The hub derives a **phase** from the record and its sets:
 
@@ -743,6 +744,56 @@ not landed), `ready`, `handed_off` (a worker builds it), `reported`,
 `landed` or `dropped` (not approved). `GET /api/plans/{id}` carries each
 slice with its `state`, `approved`, `waits_open` (the slices it still waits
 for), `waits` (every wait in plain words with the date, `met`, and `never`) and `members` (handoff ids); the list of plans leaves the briefs out.
+
+**The hub counts** (#172, slice M8). A shepherd's rules say "nudge an idle
+worker once, send a worker back once, raise an unanswered question once". A
+shepherd's conversation is compacted and it can lose count, so for a plan
+with a slice table the hub keeps the three counts in the plan (they survive
+a hub restart). A plan without a table, and a plan already building without
+one, keeps its rules: the hub counts nothing for it.
+
+- **One nudge.** A member that builds a slice, has not reported, and sits
+  idle for 10 minutes gets one nudge (`Comebye (hub nudge)`), typed to it.
+  It is never nudged again. If it works again and later goes idle again
+  without a report (10 minutes), the plan's owner is told, once. A worker
+  is not idle, and is not nudged, while it waits on a question to the user
+  (an open to-do waiting on it), on a prompt in the queue, on a sign-in or
+  dialog (it is blocked, or its handoff still waits to start), or on a
+  running command (a background task); a worker that has reported
+  (`comebye report`) is not nudged. A loop worker keeps its own nudge
+  clock.
+- **One send-back.** `comebye plan sendback P --slice X --from FILE|-`
+  (the reason, from a file or standard input; the plan's owner, a
+  coordinator or the user) delivers the reason to the slice's worker as from
+  the owner and stores it with the slice (`counts.X.counted`). That is a
+  failure of the slice, and a slice has one. The second is refused (409
+  `sendback_refused`, nothing is sent), the reason is kept (`refused`), and
+  the hub files **one question for the user**, "Slice X failed twice", with
+  both problems in plain words, waiting on the plan's owner. Its options:
+  *try once more* (the same worker; allows exactly one more send-back),
+  *start over with a stronger worker* (a new round: the count starts at zero
+  for the new worker; the owner hands it off with a stronger `--model`),
+  *hold this slice* and *drop this slice* (marked `drops=X`). Only the
+  user's answer in the app counts; an agent's recorded answer changes
+  nothing. A repeat of the refused send-back names the open question and
+  files no second one; two at the same moment count as one and one
+  refusal. If the worker is gone (409 `worker_gone`) the count stays and the
+  answer says what the owner can do (hand the slice off to a fresh worker).
+  What counts: only `plan sendback`. A plain `comebye prompt` to a worker is
+  not counted (the shepherd's rules send failures through `sendback`, and a
+  prompt is how it talks to a worker for anything else). Bringing a branch
+  up to date because another slice landed first is not a failure: `--update`
+  sends that message, counts nothing and is kept apart (`counts.X.updates`).
+  A report's text is the worker's data: the hub never reads it for a
+  send-back.
+- **One reminder.** A question of the plan (a to-do its owner filed or
+  waits on, the hub's "failed twice" included) that is still open a day
+  after it was filed or last changed is raised once: a push to the user
+  (the way plan news is pushed) and a notice to the owner, saying the hub
+  raised it so the owner does not. A question the user put aside on
+  purpose (dropped or dismissed), a guess they have not kept, and an
+  answered one are not raised (the steward's "answered but nobody acted"
+  check looks at the answered ones).
 
 **Moved slices.** A slice cancelled in one plan and run again in another
 (on another host, say) moved: the hub reads a member that failed before

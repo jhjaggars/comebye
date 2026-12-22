@@ -257,6 +257,7 @@ var policies = map[string]policy{
 	"GET /api/plans/{id}":                                              {agent: reachAny},
 	"POST /api/plans/{id}/size":                                        {agent: reachOwnerOrCoord},
 	"POST /api/plans/{id}/slices":                                      {agent: reachOwnerOrCoord},
+	"POST /api/plans/{id}/sendback":                                    {agent: reachOwnerOrCoord},
 	"POST /api/plans/{id}/issue":                                       {agent: reachOwnerOrCoord},
 	"POST /api/plans/{id}/cancel":                                      {agent: reachOwnerOrCoord},
 	"POST /api/queue":                                                  {agent: reachAny, tagged: reachOwnHostOrCoordTarget, why: "promptGuard's rule: its own host's agents or a coordinator"},

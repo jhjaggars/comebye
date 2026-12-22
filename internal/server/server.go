@@ -326,6 +326,8 @@ type Server struct {
 	// quiet follows working workers that stopped writing (quiet.go).
 	quiet *quietMon
 	loops *loopMon
+	// counts is the hub's counting for plans with a slice table (plancounts.go).
+	counts planCounts
 	// twatch follows the session files open apps read (transcriptwatch.go).
 	twatch transcriptWatch
 	// parkSug suggests parking long-idle agents (parksuggest.go); nil when off.
@@ -872,6 +874,7 @@ func (s *Server) routeTable(app http.HandlerFunc) []route {
 		{"GET /api/plans/{id}", s.handleGetPlan},
 		{"POST /api/plans/{id}/size", s.handlePlanSize},
 		{"POST /api/plans/{id}/slices", s.handlePlanSlices},
+		{"POST /api/plans/{id}/sendback", s.handlePlanSendBack},
 		{"POST /api/plans/{id}/issue", s.handlePlanIssue},
 		{"POST /api/plans/{id}/cancel", s.handlePlanCancel},
 		{"POST /api/queue", s.handleQueueAdd},

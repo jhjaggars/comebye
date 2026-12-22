@@ -655,6 +655,24 @@ await check("9. the shepherd hands off P1: it goes; `plan show` and the plan car
   await page.locator(card).screenshot({ path: `${out}/9-plan-slices-390-light.png` });
   await page.emulateMedia({ colorScheme: process.env.SCHEME === "light" ? "light" : "dark" });
 });
+// The hub counts (M8): the plan's owner sends P1's worker back twice. The worker gets one message; the second is refused and
+// the hub files one question for the user, "Slice P1 failed twice", waiting on the owner; a repeat names the open one.
+await check("9. the owner sends P1's worker back twice: it gets one message, the second is refused, and one question waits in To do", async () => {
+  const w = new Agent("p1w");
+  const a = ok(await shep8.run(["plan", "sendback", plan8, "--slice", "P1", "--from", "-"], "CI is red: TestStore fails after the rebase.\n"), "first send-back");
+  must(/Slice P1: Sent back/.test(a), "send-back said: " + a);
+  await w.gotPrompt(/sends your work on slice P1 back[\s\S]*CI is red: TestStore fails/, "the send-back");
+  const b = await shep8.run(["plan", "sendback", plan8, "--slice", "P1", "--from", "-"], "Now the lint check fails.\n");
+  must(b.code !== 0 && /one send-back per slice/.test(b.out) && /slice P1 failed twice/.test(b.out), "second send-back: " + b.out);
+  const c = await shep8.run(["plan", "sendback", plan8, "--slice", "P1", "--from", "-"], "again\n");
+  const qs = (await todoList("all")).filter((t) => t.source === "hub-slice-failed");
+  must(qs.length === 1 && qs[0].state === "open" && qs[0].options.length === 4, "to-dos: " + JSON.stringify(qs));
+  must(c.code !== 0 && c.out.includes(qs[0].id) && /already has a question open/.test(c.out), "third send-back: " + c.out);
+  const sent = (await w.prompts()).filter((p) => /sends your work on slice P1 back/.test(p));
+  must(sent.length === 1, "the worker was sent back " + sent.length + " times");
+  console.log("     refused: " + b.out.trim());
+  console.log("     to do: " + qs[0].id + " " + JSON.stringify({ question: qs[0].question, waiting: qs[0].waiting && qs[0].waiting.name, options: qs[0].options.map((o) => o.label + (o.drops ? " [drops=" + o.drops + "]" : "")), recommend: qs[0].recommend }));
+});
 
 // The hub keeps the issue. P1 is handed off already (above); the shepherd lands it, its CI is green, the hub ticks it; then P2 the same,
 // and the hub ticks it and closes the issue. The stand-in gh logs every call; nothing reaches GitHub.

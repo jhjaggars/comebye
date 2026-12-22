@@ -48,7 +48,7 @@ with the matches listed.
 | `comebye usage [--by kind\|model\|host\|project\|role\|purpose\|handoff\|session\|token] [--since 14d]` | tokens spent (fresh = input + output + cache writes; cache reads apart) with estimated dollars, top handoffs and sessions, and cache efficiency; yours to read, workers cannot |
 | `comebye settings [--host H]` | a host's agent settings: the default kind, the model and thinking level each kind starts with, the allowed kinds (read only for you) |
 | `comebye models [--host H] [--kind K]` | the models an agent kind can start with on a host (for `--model`) |
-| `comebye plan create --title T [--size N]` / `plan show ID` / `plan list` / `plan size ID N` / `plan slices ID --from FILE` / `plan link ID [--issue URL]` / `plan cancel ID` | group handoffs that make up one change; `handoff --plan ID --role planner` hands off the agent that writes it, `publish --plan ID` files its Page, `plan slices` its slice table; once its set is submitted, its shepherd owns it, on the hub's `shepherd_model` setting (`opus` until the user sets another; `plan show` names it) |
+| `comebye plan create --title T [--size N]` / `plan show ID` / `plan list` / `plan size ID N` / `plan slices ID --from FILE` / `plan sendback ID --slice X (--from FILE|-) [--update]` / `plan link ID [--issue URL]` / `plan cancel ID` | group handoffs that make up one change; `handoff --plan ID --role planner` hands off the agent that writes it, `publish --plan ID` files its Page, `plan slices` its slice table, `plan sendback` sends a slice's worker back (once; the hub counts); once its set is submitted, its shepherd owns it, on the hub's `shepherd_model` setting (`opus` until the user sets another; `plan show` names it) |
 | `comebye land --status` / `comebye land AGENT --skip` / `--move N` | show the landing queues (who is landing now, who waits), send a worker's landing to the back, or move it up or down (see Landing) |
 | `comebye land AGENT --note "<the user's OK>" [--base main] [--branch B] [--deploy] [--queue]` | after the user OKs it, record their OK and tell a finished worker to land its own work (see Landing); refused unless its ledger entry is finished with a report |
 | `comebye land AGENT --via HOST --note "<the user's OK>" [--commit SHA] [--repo PATH]` | for a worker that cannot push: the hub checks the OK (and the plan's permission for the slice), records the approved commit, queues it and starts a lander on HOST itself (see Landing) |
@@ -179,6 +179,12 @@ says to ask the user otherwise. Say in the planner's brief: a question about
 how something looks or feels comes with a small clickable prototype on the
 Page (`pages new --type mockup`), and its decision names it. You may queue
 the approved slices behind the set with `comebye handoff --plan ID …`.
+For a plan with a table the hub keeps the "once" counts, not a model's
+memory: one nudge to an idle worker, one send-back per slice
+(`comebye plan sendback ID --slice X --from -`; a second is refused and the
+hub files "slice X failed twice" for the user), one reminder of a question
+that waited a day. `--update` asks a worker to bring its branch up to date
+(another slice landed first): not a failure, not counted.
 While the plan is drafted and decided it is yours. When the user submits
 the set, the hub starts the plan's **shepherd**, which owns it from then on: it opens the tracking issue,
 hands off one worker per slice, lands each on green CI when the set

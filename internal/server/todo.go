@@ -462,6 +462,7 @@ func (s *Server) handleTodoAnswer(w http.ResponseWriter, r *http.Request) {
 		s.grantLanding(it)
 		s.grantSliceChanges(it) // first: the slice table is current before a landing is decided
 		s.landAnswered(it)      // a hub-filed landing question starts its landing
+		s.grantSliceAnswer(it)   // the answer to "slice X failed twice"
 	}
 	if via == "app" {
 		s.deliverTodoNotices(s.fleet.Agents())

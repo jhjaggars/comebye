@@ -83,6 +83,14 @@ type Plan struct {
 	// restart.
 	ReadyNotices bool     `json:"ready_notices,omitempty"`
 	SliceNoticed []string `json:"slice_noticed,omitempty"`
+	// Counts are the hub's counts per slice (counts.go: send-backs, the
+	// question "failed twice"); Nudges, per member (handoff id), the one
+	// nudge of an idle worker; Reminded, per to-do id, when the hub raised
+	// the question once after it waited a day. A plan without a slice
+	// table has none of them.
+	Counts   map[string]SliceCount  `json:"counts,omitempty"`
+	Nudges   map[string]NudgeRecord `json:"nudges,omitempty"`
+	Reminded map[string]time.Time   `json:"reminded,omitempty"`
 }
 
 // LandRuleAnswers: the plan's shepherd lands only what the user's answers
@@ -151,6 +159,7 @@ func copyPlan(p *Plan) Plan {
 	c.SliceChanges = append([]SliceChange(nil), p.SliceChanges...)
 	c.IssueSync = p.IssueSync.clone()
 	c.SliceNoticed = append([]string(nil), p.SliceNoticed...)
+	c.Counts, c.Nudges, c.Reminded = copyCounts(p.Counts), copyNudges(p.Nudges), copyTimes(p.Reminded)
 	if p.SlicesAt != nil {
 		t := *p.SlicesAt
 		c.SlicesAt = &t
