@@ -97,6 +97,7 @@ func main() {
 	autoBlock := flag.Bool("autoblock", false, "add a Claude agent blocked on an auto-mode permission prompt with the \"will automatically block this request\" warning")
 	trust := flag.Bool("trust-prompt", false, "add a Pi agent that herdr reports as idle while its screen shows the \"Trust project folder?\" prompt (any Enter answers it)")
 	planAgents := flag.Bool("plan-agents", false, "add the panes of a building plan (#151): its shepherd (fx60:p1) and three members (fx61..fx63), and the held plan's waiting member (fx64:p1), for planfix.mjs's plans")
+	extraAgents := flag.String("extra-agents", "", "add agents that stay as given, a list of NAME:PANE:STATUS:DIR (status idle, working or blocked), for the shadow-count run (tools/uitest/autoclean.sh)")
 	panelDir := flag.String("panel-dir", "", "add an agent \"panel\" (fx7:p1) working in this git worktree, for the side-panel checks")
 	piDirs := flag.String("pi-dir", "", "comma-separated git worktrees: add an idle pi agent (pi-a, pi-b, ...) working in each, with a session file, for park/resume checks (workspace.close, workspace.create and agent.start work)")
 	recallFixture := flag.String("recall-fixture", "", "write a synthetic transcript index to this file and exit")
@@ -178,6 +179,18 @@ func main() {
 			Status: "idle", Title: n, CWD: d, Ready: true, repo: "proj", checkout: d, linked: true,
 			Session: map[string]string{"source": "fake", "agent": "pi", "kind": "path", "value": sess},
 			screen:  []string{n + " ready"}})
+	}
+	for _, spec := range strings.Split(*extraAgents, ",") {
+		if spec == "" {
+			continue
+		}
+		p := strings.SplitN(spec, ":", 5) // NAME:WS:PANE-NUMBER... the pane id has a colon: NAME:fxN:pK:STATUS:DIR
+		if len(p) != 5 {
+			log.Fatalf("-extra-agents: %q is not NAME:fxN:pK:STATUS:DIR", spec)
+		}
+		ws := p[1]
+		f.agents = append(f.agents, &agent{Name: p[0], PaneID: ws + ":" + p[2], Workspace: ws, TabID: ws + ":t1", Agent: "claude", Display: "Claude",
+			Status: p[3], Title: p[0], CWD: p[4], Ready: true, repo: "proj", checkout: p[4], linked: true, screen: []string{p[0] + " ready"}})
 	}
 	if *falseBlocked && !*fixtures {
 		f.addLongCommand()
