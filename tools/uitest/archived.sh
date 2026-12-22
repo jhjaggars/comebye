@@ -14,7 +14,13 @@
 # `restore pi-b --resume` (resuming is the user's alone); the user resumes pi-a's parked pane and
 # runs `restore pi-b --resume`. The CLI talks to the throwaway hub alone (COMEBYE_URL and its state dir).
 #
+# The session decider acts for archiving (internal/server/decide.go): by default it decides, and
+# SESSION_DECIDER=old starts the hub with the old rules in charge. Either way, at the end the setting is
+# flipped to the other value while the hub runs, the loop is switched on again, and the two restored
+# sessions are archived again by the other decider (their restore moved them, so they are due in 3 s).
+#
 #   tools/uitest/archived.sh      (needs go, git, python3, jq)
+#   SESSION_DECIDER=old tools/uitest/archived.sh
 set -Eeuo pipefail
 [ -n "${COMEBYE_CAPPED:-}" ] || exec "$(dirname "${BASH_SOURCE[0]}")/../ci/capped.sh" "${BASH_SOURCE[0]}" "$@"
 # Never from a real agent's environment: the throwaway hubs and their agents must not reach the real hub (tools/throwaway.sh).
@@ -52,9 +58,9 @@ git -C "$d/proj" fetch -q origin
 
 # --- the seeded ledger ---
 state="$d/state"; mkdir -p "$state"
-python3 - "$d" "$state" <<'PY'
+python3 - "$d" "$state" "${SESSION_DECIDER:-}" <<'PY'
 import json, sys, datetime
-d, state = sys.argv[1:]
+d, state, decider = sys.argv[1:]
 now = datetime.datetime.now(datetime.timezone.utc)
 ago = lambda days: (now - datetime.timedelta(days=days)).isoformat()
 rows = [("a", "feat/unmerged", "pi-a"), ("b", "poc/demo", "pi-b"), ("c", "feat/dirty", "pi-c"), ("d", "feat/rust", "pi-d")]
@@ -64,11 +70,11 @@ entries = [{"id": "h%011d" % (i + 1), "host": "devbox", "repo": d + "/proj", "re
             "created_at": ago(12), "finished_at": ago(9), "final_report": "Done: " + n, "report_source": "explicit"}
            for i, (w, b, n) in enumerate(rows)]
 json.dump({"version": 1, "entries": entries, "marks": []}, open(state + "/ledger.json", "w"))
-json.dump({"rev": 1, "sweep_loop": {"enabled": True, "every_minutes": 15}}, open(state + "/settings.json", "w"))
+json.dump({"rev": 1, "sweep_loop": {"enabled": True, "every_minutes": 15}, **({"session_decider": decider} if decider else {})}, open(state + "/settings.json", "w"))
 PY
 
-# The session decision runs in shadow (internal/server/shadow.go): list where the new decider differed
-# from the rules in force, and fail on a difference that is not on the written list.
+# The session decision (internal/server/shadow.go, decide.go): list where the new decider and the old
+# rules differed, and fail on a difference that is not on the written list.
 decision_diffs() { # decision_diffs URL STATE_DIR
   local js
   js="$(COMEBYE_URL="$1" COMEBYE_STATE_DIR="$2" "$d/comebye" log --kind decision-diff --since 1d --limit 0 --full --json)" || { echo "FAIL: comebye log"; return 1; }
@@ -164,4 +170,20 @@ echo "--- comebye ledger --archived"; cb ledger --archived
 board="$(curl -sf "http://127.0.0.1:$port/api/board")"
 [ "$(jq '.loose.archived' <<<"$board")" = 2 ] || fail "board loose.archived = $(jq '.loose' <<<"$board") after the restores"
 decision_diffs "http://127.0.0.1:$port" "$state" || fail "decision differences"
+
+# The setting is flipped while the hub runs and the loop is on again: pi-c, restored (its pane stays
+# parked), is due again 3 s after its restore and is archived by the other decider. (pi-a and pi-b were
+# resumed above, and the fake herdr gives a resumed pane no session file to park it from: the loop's
+# attempts on them are refused, which is not what is checked here.)
+other=old; [ "${SESSION_DECIDER:-}" = old ] && other=shadow
+echo "--- coordinator: comebye archived restore pi-c"; cb archived restore pi-c; want_back pi-c
+curl -sf -X PUT "http://127.0.0.1:$port/api/settings" -H 'Content-Type: application/json' \
+  -d "{\"sweep_loop\":{\"enabled\":true,\"every_minutes\":15},\"session_decider\":\"$other\"}" >/dev/null || fail "PUT /api/settings session_decider $other"
+echo "== session_decider flipped to $other while the hub runs"
+for _ in $(seq 60); do [ "$(status_of pi-c)" = archived ] && break; sleep 1; done
+[ "$(status_of pi-c)" = archived ] || { cb ledger --archived; fail "after the flip to $other: pi-c was not archived again"; }
+cb archived --json --fields all --full --limit 0 | jq -r '.items[] | select(.name=="pi-c") | .name + ": " + .archive.why'
+curl -sf -X PUT "http://127.0.0.1:$port/api/settings" -H 'Content-Type: application/json' \
+  -d '{"sweep_loop":{"enabled":false,"every_minutes":15}}' >/dev/null || fail "PUT /api/settings"
+decision_diffs "http://127.0.0.1:$port" "$state" || fail "decision differences after the flip"
 echo "OK: 4 archived, source and branches kept, target/ cleared ($freed bytes), panes parked, pi-a and pi-b restored, resumed by the user only"
