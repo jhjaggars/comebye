@@ -9,8 +9,11 @@
 // blocked, then the holds, then unknown facts, then the idle clocks, then the
 // proof that the work landed, then the switches.
 //
-// For now the hub's older functions still decide; it asks Decide beside them
-// and logs any difference (internal/server, shadow.go).
+// Decide acts for StagePark (session_decider "shadow", the default); the hub
+// still asks its older functions beside it and logs any
+// difference, and session_decider "old" lets them act again. The other stages
+// (archive too, until its slice) are in shadow only: the older functions act, Decide is asked beside them
+// (internal/server, shadow.go and decide.go).
 package lifecycle
 
 import (
@@ -103,6 +106,9 @@ type Agent struct {
 	ChatHelper bool
 	// Typing: someone typed in its input box lately.
 	Typing bool
+	// Streamed: it runs over the stream (comebye's own claude, not a herdr
+	// pane); nothing parks it yet.
+	Streamed bool
 }
 
 // Origin is the host's comparison with origin's default branch.
@@ -263,6 +269,8 @@ func never(f Facts) (Decision, bool) {
 	case StagePark:
 		a := f.Agent
 		switch {
+		case a.Streamed:
+			return keep("park.streamed", "it runs over the stream, and nothing parks a streamed agent yet"), true
 		case !a.Parkable:
 			return keep("park.kind", "its kind cannot be parked"), true
 		case !a.Named:
@@ -338,7 +346,25 @@ func decidePark(f Facts, now time.Time) Decision {
 	if !f.Agent.ChatHelper && f.Tree.Dirty {
 		return keep("work.dirty", "its worktree has uncommitted changes")
 	}
-	return Decision{Do: Park, By: Hub, Code: "park.idle", Why: "idle and clean: it can be parked"}
+	why := "idle for " + parkAgeText(f.Switches.ParkAfter) + " or more, worktree clean"
+	if f.Agent.ChatHelper {
+		why = "a chat helper idle for " + parkAgeText(f.Switches.ParkAfter) + " or more"
+	}
+	return Decision{Do: Park, By: Hub, Code: "park.idle", Why: why}
+}
+
+// parkAgeText says an idle time in days or hours.
+func parkAgeText(d time.Duration) string {
+	switch {
+	case d >= 24*time.Hour && d%(24*time.Hour) == 0:
+		return ageText(d)
+	case d >= time.Hour && d%time.Hour == 0:
+		if n := int(d / time.Hour); n > 1 {
+			return strconv.Itoa(n) + " hours"
+		}
+		return "1 hour"
+	}
+	return d.String()
 }
 
 func decideArchive(f Facts, now time.Time) Decision {

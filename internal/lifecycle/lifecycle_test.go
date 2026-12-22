@@ -27,7 +27,7 @@ func randFacts(r *rand.Rand, now time.Time) Facts {
 		f.Hold = "held: something"
 	}
 	f.Agent = Agent{Present: !one(4), Status: statuses[r.Intn(len(statuses))], Since: agoP(72 * time.Hour), Coordinator: one(10),
-		Named: !one(8), Parkable: !one(8), OwnTree: !one(6), ChatHelper: one(8), Typing: one(10)}
+		Named: !one(8), Parkable: !one(8), OwnTree: !one(6), ChatHelper: one(8), Typing: one(10), Streamed: one(8)}
 	if !f.Agent.Present {
 		f.Agent = Agent{Coordinator: f.Agent.Coordinator}
 	}
@@ -88,6 +88,8 @@ func TestDecideInvariants(t *testing.T) {
 			t.Fatalf("busy, but %v: %+v", d, f)
 		case f.Agent.Coordinator && down:
 			t.Fatalf("a coordinator, but %v: %+v", d, f)
+		case f.Agent.Streamed && d.Do == Park:
+			t.Fatalf("streamed, but parked: %+v", f)
 		case d.Do == Remove && (!f.Switches.CleanUp || !f.Switches.AutoRemove):
 			t.Fatalf("switch off, but removed: %+v", f)
 		case d.Do == Remove && f.Stage != StageRemove && f.Stage != StageRemoveSweep,
@@ -124,5 +126,23 @@ func TestDecideInvariants(t *testing.T) {
 func TestDecideUnknownStage(t *testing.T) {
 	if d := Decide(Facts{Stage: "nope"}, time.Now()); d.Do != Keep || d.Code != "stage.unknown" {
 		t.Errorf("got %+v", d)
+	}
+}
+
+// A streamed agent is kept at the park stage with its own code and sentence,
+// whatever else is true of it.
+func TestDecideStreamed(t *testing.T) {
+	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
+	since := now.Add(-48 * time.Hour)
+	f := Facts{Stage: StagePark, KnownHost: true, Switches: Switches{ParkAfter: 24 * time.Hour},
+		Agent: Agent{Present: true, Status: herdr.StatusIdle, Since: &since, Named: true, Parkable: true, OwnTree: true},
+		Tree:  Tree{Checked: true, Exists: true}}
+	if d := Decide(f, now); d.Do != Park {
+		t.Fatalf("not streamed: %+v", d)
+	}
+	f.Agent.Streamed = true
+	d := Decide(f, now)
+	if d.Do != Keep || d.Code != "park.streamed" || d.Why != "it runs over the stream, and nothing parks a streamed agent yet" {
+		t.Errorf("streamed: %+v", d)
 	}
 }

@@ -19,11 +19,18 @@ import (
 // logged as explained; any other is unexplained, and is a bug in one of the
 // two. The setting session_decider: old stops the asking. Every comparison,
 // agreed or not, is also counted (shadowcount.go, `comebye shadow`).
+//
+// Since slice S3 (decide.go) Decide acts for the park stage; the rest follow the rules in force, as described here.
 
 // The session_decider values.
 const (
-	DeciderShadow = "shadow" // the default: ask Decide beside the rules, log differences
-	DeciderOld    = "old"    // ask only the rules in force
+	// DeciderShadow is the default. Decide acts for parking (the
+	// old rules are asked beside it and a difference is logged); for the other
+	// stages the rules in force act and Decide is asked beside them. The name
+	// is from when it only watched; a stored "shadow" must keep working.
+	DeciderShadow = "shadow"
+	// DeciderOld: the rules in force act everywhere and Decide is not asked.
+	DeciderOld = "old"
 )
 
 // sessionDeciders are the values PUT /api/settings takes ("" is the default).
@@ -39,7 +46,8 @@ const (
 	siteAutoremove = "autoremove" // autoremove.go: remove a SAFE session
 	siteSweepclean = "sweepclean" // sweepclean.go: the sweep loop's clean-up
 	siteArchive    = "archive"    // archived.go: the archive clock
-	sitePark       = "park"       // parksuggest.go: suggest or park an idle agent
+	sitePark       = "park"       // parksuggest.go: suggest an idle agent for parking
+	siteAutopark   = "autopark"   // parksuggest.go: the look just before the hub parks it
 	siteReview     = "review"     // handoff.go: the removals review's dry verdict
 )
 
@@ -81,7 +89,7 @@ func sameDecision(old, d lifecycle.Decision) bool {
 
 // shadowOn: the hub asks Decide beside the rules in force.
 func (s *Server) shadowOn() bool {
-	return s.settings == nil || s.settings.get().SessionDecider != DeciderOld
+	return s.deciderSetting() != DeciderOld
 }
 
 // shadow asks Decide what the rule in force just decided (old) at site,

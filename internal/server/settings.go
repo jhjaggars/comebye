@@ -128,9 +128,10 @@ type hostSettings struct {
 	// handoff's format when the request asks it to check (report_check.go):
 	// "" is on, "off" records every report as it comes.
 	ReportCheck string `json:"report_check,omitempty"`
-	// SessionDecider is how the session decision runs (shadow.go): "" or
-	// "shadow" asks internal/lifecycle beside the rules in force and logs
-	// any difference; "old" asks only the rules in force.
+	// SessionDecider is how the session decision runs (shadow.go, decide.go):
+	// "" or "shadow" lets internal/lifecycle decide parking, with the old rules asked
+	// beside it, and asks it beside the rules in force for the other stages;
+	// "old" lets the rules in force decide and asks nothing else.
 	SessionDecider string `json:"session_decider,omitempty"`
 	// Summaries is the hub's activity summaries (summaries.go): nil is off,
 	// with the defaults. It holds no endpoint: that is the hub's environment.

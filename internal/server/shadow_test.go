@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/driver/claude"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/lifecycle"
@@ -45,6 +46,14 @@ func (g gen) status() herdr.AgentStatus {
 	return []herdr.AgentStatus{herdr.StatusIdle, herdr.StatusIdle, herdr.StatusDone, herdr.StatusWorking, herdr.StatusBlocked, herdr.StatusUnknown}[g.r.Intn(6)]
 }
 
+// stream makes a streamed one of a in one case of six: the guard that keeps a
+// streamed agent from parking must be reached by the random facts.
+func (g gen) stream(a *herdr.AgentInfo) {
+	if g.r.Intn(6) == 0 {
+		a.StateLabels = map[string]string{"runtime": claude.Runtime}
+	}
+}
+
 func (g gen) agent() *herdr.AgentInfo {
 	if g.one(4) {
 		return nil
@@ -55,6 +64,7 @@ func (g gen) agent() *herdr.AgentInfo {
 	if !g.one(4) {
 		a.Worktree = &herdr.WorktreeInfo{IsLinked: !g.one(4), CheckoutPath: "/w"}
 	}
+	g.stream(a)
 	return a
 }
 
@@ -315,6 +325,7 @@ func (g gen) oneCase(st lifecycle.Stage) (lifecycle.Decision, lifecycle.Facts) {
 			since := g.ago(72 * time.Hour)
 			a = &herdr.AgentInfo{ID: "a1", Name: "w1", Agent: "claude", Status: herdr.StatusIdle, StatusSince: &since,
 				Worktree: &herdr.WorktreeInfo{IsLinked: true, CheckoutPath: "/w"}}
+			g.stream(a)
 		}
 		gd := parkGuards{coordinator: g.one(10), chatHelper: g.one(8), typing: g.one(10)}
 		after := []time.Duration{time.Hour, 24 * time.Hour}[g.r.Intn(2)]
@@ -324,7 +335,9 @@ func (g gen) oneCase(st lifecycle.Stage) (lifecycle.Decision, lifecycle.Facts) {
 			known, clean = true, true
 		}
 		// Decide gets every fact, those the hub does not read once a guard
-		// fails too.
+		// fails too, and when the old rules stopped before the worktree, a
+		// worktree that is checked and clean: so a guard Decide lacks cannot
+		// hide behind an unchecked tree (the streamed guard did).
 		f := parkShadowFacts(*a, gd, after)
 		f.Hold, f.Tree = hold, parkTree(known, clean)
 		why := parkGuard(*a, gd, after, now)
@@ -332,6 +345,7 @@ func (g gen) oneCase(st lifecycle.Stage) (lifecycle.Decision, lifecycle.Facts) {
 			why = hold
 		}
 		if why != "" {
+			f.Tree = parkTree(true, true)
 			return stepIf(false, lifecycle.Park, why), f
 		}
 		return stepIf(known && clean, lifecycle.Park, "not clean"), f
@@ -476,6 +490,9 @@ func TestShadowKnownDiffsHappen(t *testing.T) {
 // both answers and whether it is on the written list; session_decider: old
 // stops it; the board's "Hub did" lane does not show it.
 func TestShadowLogsDifference(t *testing.T) {
+	was := deciderDefault
+	deciderDefault = DeciderShadow // the test is about the default, whatever the suite's
+	t.Cleanup(func() { deciderDefault = was })
 	s, _, _ := coordServer(t)
 	s.events = openEvents("")
 	s.settings = openSettings(settingsPath(t.TempDir()))

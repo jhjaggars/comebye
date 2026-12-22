@@ -1,0 +1,134 @@
+package server
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/lifecycle"
+)
+
+// Parking and archiving take Decide's answer by default and the old rules'
+// with session_decider: old (decide.go). These tests run both, by the setting.
+
+// withDecider sets session_decider on s ("" is the default).
+func withDecider(t *testing.T, s *Server, v string) {
+	t.Helper()
+	if s.settings == nil {
+		s.settings = openSettings(settingsPath(t.TempDir()))
+	}
+	set := s.settings.get()
+	set.SessionDecider = v
+	if _, err := s.settings.put(set, nil, "test", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+var bothDeciders = []string{"", DeciderOld}
+
+func deciderName(v string) string {
+	if v == "" {
+		return "default"
+	}
+	return v
+}
+
+// A streamed agent is neither suggested nor parked: the host refuses to park
+// it, and the hub must not ask over and over.
+func TestStreamedAgentIsNotSuggestedForParking(t *testing.T) {
+	for _, d := range bothDeciders {
+		t.Run(deciderName(d), func(t *testing.T) {
+			r := newSugRig(t)
+			withDecider(t, r.s, d)
+			r.s.parkSug.auto = true
+			var parked []string
+			r.s.parkSug.parkOne = func(_ context.Context, a herdr.AgentInfo) (string, error) {
+				parked = append(parked, a.Name)
+				return "x", nil
+			}
+			streamed := r.idleFor("w1:p1", "streamy", 30*time.Hour)
+			streamed.StateLabels = map[string]string{"runtime": claude.Runtime}
+			plain := r.idleFor("w2:p1", "plain", 30*time.Hour)
+			got := r.hinted(streamed, plain)
+			if got["streamy"] || len(parked) != 1 || parked[0] != "plain" { // plain was parked, so it carries no hint
+				t.Errorf("suggested %v, parked %v: want only plain parked", got, parked)
+			}
+		})
+	}
+}
+
+// The automatic park looks again just before it parks, and reads the hold
+// then: a prompt queued after the suggestion stops the park.
+func TestAutoParkReadsTheHoldAgain(t *testing.T) {
+	for _, d := range bothDeciders {
+		t.Run(deciderName(d), func(t *testing.T) {
+			r := newSugRig(t)
+			withDecider(t, r.s, d)
+			r.s.parkSug.auto = true
+			var parked []string
+			r.s.parkSug.parkOne = func(_ context.Context, a herdr.AgentInfo) (string, error) {
+				parked = append(parked, a.Name)
+				return "pk", nil
+			}
+			a := r.idleFor("w1:p1", "late", 30*time.Hour)
+			b := r.idleFor("w2:p1", "free", 30*time.Hour)
+			agents := []herdr.AgentInfo{a, b}
+			r.s.parkSuggestStep(context.Background(), agents, r.now) // suggested, both
+			if _, _, err := r.s.pq.add(QueuedPrompt{Agent: a.ID, Text: "later"}); err != nil {
+				t.Fatal(err)
+			}
+			r.s.autoParkStep(context.Background(), agents, r.now)
+			if len(parked) != 1 || parked[0] != "free" {
+				t.Errorf("parked %v, want only free", parked)
+			}
+		})
+	}
+}
+
+// The setting is read each time: flipping it while the hub runs changes who
+// acts at the next step, with no restart.
+func TestDeciderFlipsWithoutRestart(t *testing.T) {
+	r := newSugRig(t)
+	a := r.idleFor("w1:p1", "ok", 30*time.Hour)
+	for _, d := range []string{"", DeciderOld, "", DeciderOld} {
+		withDecider(t, r.s, d)
+		if got := r.s.deciderActs(); got != (d == "") {
+			t.Fatalf("setting %q: deciderActs=%v", d, got)
+		}
+		r.now = r.now.Add(time.Minute)
+		if !r.hinted(a)["ok"] {
+			t.Errorf("setting %q: not suggested", deciderName(d))
+		}
+	}
+}
+
+// decided returns Decide's answer by default and logs a difference, saying
+// which one acted; with old it returns the old answer and asks nothing.
+func TestDecidedSaysWhichActed(t *testing.T) {
+	s, _, _ := coordServer(t)
+	s.events = openEvents("")
+	now := time.Now()
+	since := now.Add(-48 * time.Hour)
+	f := lifecycle.Facts{Stage: lifecycle.StagePark, KnownHost: true, Switches: lifecycle.Switches{ParkAfter: 24 * time.Hour},
+		Agent: lifecycle.Agent{Present: true, Status: herdr.StatusIdle, Since: &since, Named: true, Parkable: true, OwnTree: true},
+		Tree:  lifecycle.Tree{Checked: true, Exists: true}}
+	oldKeep := stepIf(false, lifecycle.Park, "an old guard")
+	withDecider(t, s, "")
+	if d := s.decided(sitePark, "a1", "w1", oldKeep, f, now); d.Do != lifecycle.Park {
+		t.Fatalf("default: %+v", d)
+	}
+	evs := s.events.query(now.Add(-time.Hour), []string{evDecisionDiff}, 0)
+	if len(evs) != 1 || !strings.Contains(evs[0].Text, "the new decider acted") || !strings.Contains(evs[0].Text, "old keep") {
+		t.Fatalf("events: %+v", evs)
+	}
+	withDecider(t, s, DeciderOld)
+	if d := s.decided(sitePark, "a2", "w2", oldKeep, f, now); d.Do != lifecycle.Keep || d.Why != "an old guard" {
+		t.Fatalf("old: %+v", d)
+	}
+	if evs = s.events.query(now.Add(-time.Hour), []string{evDecisionDiff}, 0); len(evs) != 1 {
+		t.Fatalf("old asked Decide: %+v", evs)
+	}
+}

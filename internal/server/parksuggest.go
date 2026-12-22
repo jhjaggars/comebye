@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -153,17 +152,16 @@ func (s *Server) stampPark(agents []herdr.AgentInfo) {
 // Park suggest is step 6 of the agent-watch pass (watch.go):
 // parkSuggestStep runs every parkSugTick.
 
-// parkBlock says why a is not a candidate right now ("" when it is). The
-// worktree check comes after, since it asks the host. What is only about
-// parking is checked here (its kind, a name to resume it under, idle time, a
-// coordinator or a home session, someone typing); what waits on the agent, or
-// what it waits on, is the hold set every other automatic path asks (holdOf,
-// holds.go): a Keep, standing, a loop, a background task or wakeup, a cron, a
-// to-do, a queued prompt. Parking by hand does not ask it.
+// parkBlock says why a is not a candidate right now ("" when it is): the old
+// rules, which act with session_decider: old and are asked beside Decide
+// otherwise (parkLook). The worktree check comes after, since it asks the
+// host. What is only about parking is checked first (parkGuard: a streamed
+// agent, its kind, a name to resume it under, idle time, a coordinator or a
+// home session, someone typing); what waits on the agent, or what it waits on,
+// is the hold set every other automatic path asks (holdOf, holds.go): a Keep,
+// standing, a loop, a background task or wakeup, a cron, a to-do, a queued
+// prompt. Parking by hand does not ask it.
 func (s *Server) parkBlock(ctx context.Context, a herdr.AgentInfo, after time.Duration, now time.Time, o holdOpts) string {
-	if isStreamed(a) {
-		return "it runs over the stream, and nothing parks a streamed agent yet"
-	}
 	if why := parkGuard(a, s.parkGuardsOf(a), after, now); why != "" {
 		return why
 	}
@@ -187,6 +185,8 @@ func (s *Server) parkGuardsOf(a herdr.AgentInfo) parkGuards {
 // It is pure.
 func parkGuard(a herdr.AgentInfo, g parkGuards, after time.Duration, now time.Time) string {
 	switch {
+	case isStreamed(a):
+		return "it runs over the stream, and nothing parks a streamed agent yet"
 	case !park.Supported(a.Agent):
 		return "its kind cannot be parked"
 	case a.Name == "":
@@ -208,10 +208,44 @@ func parkGuard(a herdr.AgentInfo, g parkGuards, after time.Duration, now time.Ti
 func parkShadowFacts(a herdr.AgentInfo, g parkGuards, after time.Duration) lifecycle.Facts {
 	ag := agentFacts(&a)
 	ag.Parkable, ag.Named = park.Supported(a.Agent), a.Name != ""
-	ag.Coordinator, ag.ChatHelper, ag.Typing = g.coordinator, g.chatHelper, g.typing
+	ag.Coordinator, ag.ChatHelper, ag.Typing, ag.Streamed = g.coordinator, g.chatHelper, g.typing, isStreamed(a)
 	ag.OwnTree = a.Worktree != nil && a.Worktree.IsLinked
 	return lifecycle.Facts{Stage: lifecycle.StagePark, Agent: ag, KnownHost: true,
 		Tree: lifecycle.Tree{Unmerged: -1, Unpushed: -1, OwnCommits: -1}, Switches: lifecycle.Switches{ParkAfter: after}}
+}
+
+// parkLook is one look at an agent before its worktree is read: what the old
+// rules say (parkBlock's reason, "" when none) and the facts for Decide.
+type parkLook struct {
+	old string
+	f   lifecycle.Facts
+}
+
+// parkLook reads what the guards and the hold set say about a, once each. The
+// old rules stop at the first guard that keeps the agent; Decide is given the
+// worktree as tree, and when no guard it has keeps the agent, the hold too, so
+// a guard one of the two lacks shows as a difference (decided).
+func (s *Server) parkLook(ctx context.Context, a herdr.AgentInfo, after time.Duration, now time.Time, o holdOpts, tree lifecycle.Tree) parkLook {
+	g := s.parkGuardsOf(a)
+	l := parkLook{f: parkShadowFacts(a, g, after)}
+	l.f.Tree = tree
+	hold, read := "", false
+	readHold := func() string {
+		if !read {
+			hold, read = s.holdOf(ctx, s.holdEntry(a), &a, o), true
+		}
+		return hold
+	}
+	if l.old = parkGuard(a, g, after, now); l.old == "" {
+		l.old = readHold()
+	}
+	if s.deciderActs() && lifecycle.Decide(l.f, now).Do == lifecycle.Park {
+		readHold() // nothing before the hold keeps it: the hold decides
+	}
+	if read {
+		l.f.Hold = hold
+	}
+	return l
 }
 
 // parkTree is the park monitor's look at a worktree, as Decide reads it.
@@ -260,14 +294,10 @@ func (s *Server) parkSuggestStep(ctx context.Context, agents []herdr.AgentInfo, 
 		p.mu.Lock()
 		st := p.m[key]
 		p.mu.Unlock()
-		// The session decision, in shadow (shadow.go): the guards' facts here,
-		// the worktree's below.
-		sf := parkShadowFacts(a, s.parkGuardsOf(a), p.after)
-		if why := s.parkBlock(ctx, a, p.after, now, holdOpts{todos: todos}); why != "" {
-			if strings.HasPrefix(why, "held: ") {
-				sf.Hold = why
-			}
-			s.shadow(sitePark, a.ID, a.Name, stepIf(false, lifecycle.Park, why), sf, now)
+		// The session decision (decide.go): the guards and the hold first, the
+		// worktree as checked and clean; its look comes below.
+		look := s.parkLook(ctx, a, p.after, now, holdOpts{todos: todos}, parkTree(true, true))
+		if d := s.decided(sitePark, a.ID, a.Name, stepIf(look.old == "", lifecycle.Park, look.old), look.f, now); d.Do != lifecycle.Park {
 			if st != nil {
 				p.mu.Lock()
 				delete(p.m, key)
@@ -301,14 +331,17 @@ func (s *Server) parkSuggestStep(ctx context.Context, agents []herdr.AgentInfo, 
 			p.mu.Unlock()
 		}
 		p.mu.Lock()
-		st.ok = st.known && st.clean
+		known, clean := st.known, st.clean
+		p.mu.Unlock()
+		f := look.f
+		f.Tree = parkTree(known, clean)
+		d := s.decided(sitePark, a.ID, a.Name, stepIf(known && clean, lifecycle.Park, "its worktree is not known to be clean"), f, now)
+		p.mu.Lock()
+		st.ok = d.Do == lifecycle.Park
 		if since != nil {
 			st.since = *since
 		}
-		ok, known, clean := st.ok, st.known, st.clean
 		p.mu.Unlock()
-		sf.Tree = parkTree(known, clean)
-		s.shadow(sitePark, a.ID, a.Name, stepIf(ok, lifecycle.Park, "its worktree is not known to be clean"), sf, now)
 	}
 	p.mu.Lock()
 	for k := range p.m {
@@ -349,7 +382,16 @@ func (s *Server) autoParkStep(ctx context.Context, agents []herdr.AgentInfo, now
 		p.mu.Lock()
 		st := p.m[key]
 		p.mu.Unlock()
-		if st == nil || s.parkBlock(ctx, a, p.after, now, holdOpts{wait: true, todos: todos}) != "" { // a park rests on it: the session is read now
+		if st == nil {
+			continue
+		}
+		// A park rests on this look: the hold is read now, not from the last
+		// read, and the worktree is the suggestion's.
+		p.mu.Lock()
+		known, clean := st.known, st.clean
+		p.mu.Unlock()
+		look := s.parkLook(ctx, a, p.after, now, holdOpts{wait: true, todos: todos}, parkTree(known, clean))
+		if d := s.decided(siteAutopark, a.ID, a.Name, stepIf(look.old == "" && known && clean, lifecycle.Park, orDefault(look.old, "its worktree is not known to be clean")), look.f, now); d.Do != lifecycle.Park {
 			continue
 		}
 		since := a.StatusSince
