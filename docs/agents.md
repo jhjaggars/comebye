@@ -1493,7 +1493,8 @@ On a host that upgrades to a comebye with a new pin:
 - A streamed agent that already exists moves to the new copy the next time
   its claude is started again anyway (next section). Nothing is stopped or
   restarted to move it. With the setting off nothing downloads the new copy, so
-  its agents stay on theirs until something does (`comebye claude install`).
+  its agents stay on theirs until something does (comebye's `claude install`,
+  above).
   Earlier copies are not deleted.
 
 ### Moving an agent to the pin
