@@ -893,3 +893,18 @@ func TestPlanIssueRelinkedIssue(t *testing.T) {
 		t.Fatalf("body %q writes %v", w.gh.body, w.gh.writes())
 	}
 }
+
+// A slice landed through a lander (what the user's "Land it" answer to the landing question starts) is ticked like any other:
+// the tick reads the member's own landing check and CI, not how the landing was started.
+func TestPlanIssueTicksASliceLandedThroughALander(t *testing.T) {
+	w := newIssueWorld(t, plannerText)
+	w.submit()
+	w.build("P1", ledger.CISuccess)
+	w.s.ledger.Fixture(w.members["P1"], func(e *ledger.Entry) {
+		e.Approval = &ledger.Approval{Via: "myhost", Lander: "lander-1", Tip: "abc123", Base: "main", By: "the user's answer"}
+	})
+	w.pass()
+	if !strings.Contains(w.gh.body, "- [x] <!-- comebye:slice=P1 -->") || strings.Contains(w.gh.body, "- [x] <!-- comebye:slice=P2 -->") {
+		t.Fatalf("body = %q", w.gh.body)
+	}
+}
