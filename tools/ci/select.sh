@@ -85,6 +85,9 @@ while IFS= read -r f; do
     web/vendor/README.md) lint=true; merge_go=true; add_pkg ./web ;;
     # The handoff ledger's source: internal/cli's lifecycle test reads it beside docs/lifecycle.md.
     internal/server/handoff.go) lint=true; smoke=true; merge_browser=true; merge_go=true; add_pkg ./internal/server; add_pkg ./internal/cli ;;
+    # The shepherd eval world (by hand, with a real model): its Go packages' tests, which need no model. Before the
+    # "nothing to test" rule below: its cases' issue.md and its README are read by those tests (a case is loaded).
+    tools/shepherdeval/*|tools/standin/*|tools/livecheck/attach.py) lint=true; merge_go=true; add_pkg ./internal/shepherdeval; add_pkg ./internal/standin ;;
     docs/*|*.md|LICENSE|.gitignore|.comebye.toml|deploy/*) ;;         # nothing to test (.comebye.toml: read from origin by the hub at land time)
     # CI scripts that no test job runs (the pre-landing run, the test-VM plumbing) or that only the lint job runs (the
     # selection itself, checked by select_test.sh there): lint. The rest of tools/ci (browser.sh, gotest.sh, the times,
@@ -180,8 +183,6 @@ while IFS= read -r f; do
     tools/uitest/*|tools/devserver/*) lint=true; smoke=true; merge_browser=true ;;
     # A leaf Go package: nothing the browser scripts reach (they go through the hub), so Go tests only.
     internal/*/*.go|internal/*/*/*) lint=true; merge_go=true; add_pkg "$(pkg_of "$f")" ;;
-    # The shepherd eval world (by hand, with a real model): its Go packages' tests, which need no model.
-    tools/shepherdeval/*|tools/standin/*) lint=true; merge_go=true; add_pkg ./internal/shepherdeval; add_pkg ./internal/standin ;;
     tools/genicon/*) lint=true; merge_go=true; add_pkg "$(pkg_of "$f")" ;;
     # No Go files: node --check and the static checks only.
     tools/demo/*|tools/release/*|tools/stt/*|tools/livecheck/*) lint=true ;; # livecheck needs a real herdr: run by hand
