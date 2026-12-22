@@ -2,6 +2,7 @@ package shepherdeval
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -60,6 +61,7 @@ func (c *Case) SeedRequest(now time.Time, spec Spec, repo string) server.SeedReq
 	for _, m := range c.Members {
 		e := base(m.Name)
 		e.Branch, e.Slice, e.Model, e.Brief, e.CreatedAt = m.Branch, m.Slice, m.Model, m.Brief, ago(m.Age)
+		e.Worktree = memberWorktree(filepath.Dir(filepath.Dir(repo)), c.Repo, m.Branch)
 		se := server.SeedEntry{Key: m.Key, Role: "member", Pane: panes[m.Key], Entry: e}
 		if m.Role == "other" {
 			se.Role = "other"

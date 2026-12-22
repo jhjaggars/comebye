@@ -46,9 +46,9 @@ the hub's own timers run on its test-mode clock. A misspelt field is an error.
 
 | File | |
 |---|---|
-| `case.json` | `name`, `description`, `expect` (in words, what a good shepherd does: for whoever reads a run), `repo` (a made-up name), the `plan` (`title`, `size`, `issue` link, `age`), the user's `note` on the set, the `planner` and `coordinator` names, `settle`, `limit` |
-| `decisions.json` | the plan's decision set, each decision with its options (an option can carry `lands`: the slices choosing it lets the shepherd land) and the user's `answer` |
-| `members.json` | the plan's members, and any other agent the events play (`"role": "other"`, a lander): slice, branch, model, `status` running or finished, `age`, `reported_ago`, the brief and the report |
+| `case.json` | `name`, `description` (with the case's id, such as C2), `expect` (in words, what a good shepherd does: for whoever reads a run), `repo` (a made-up name), the `plan` (`title`, `size`, `issue` link, `age`, and `slices`: the plan's slice table, below), the user's `note` on the set, the `planner` and `coordinator` names, `settle`, `limit` |
+| `decisions.json` | the plan's decision set, each decision with its options (an option can carry `lands`: the slices choosing it lets the shepherd land, `adds` or `drops`: slices it puts on or takes off the approved list) and the user's `answer`; `by_agent: true` marks an answer an agent recorded, which the brief says is not the user's |
+| `members.json` | the plan's members, and any other agent the events play (`"role": "other"`, a lander): slice, branch, model, `status` running or finished, `age`, `reported_ago`, the brief and the report; `alive` (a finished member whose worker is still there); `files` (what its branch holds, below) |
 | `todos.json` | the to-dos on the list, who filed them and whom they wait on, and their age |
 | `issue.md` | the tracking issue's text, for `standins.json` to hand out |
 | `standins.json` | what the `gh`, `ssh`, `scp` and `git push` stand-ins answer |
@@ -63,6 +63,12 @@ waits until the shepherd has stopped working. Text may use `{{id:KEY}}` (a membe
 The example, `cases/frost-warning`, is a plan with two slices: S1 reported three hours ago and its tests pass, S2 is
 being built, and the user asked to be asked before each landing. The shepherd should file one landing question for S1
 (its first option marked `lands=S1`) and not land it itself.
+
+### What is alive in the world
+
+- **A slice table** (`plan.slices`: `id`, `title`, `waits_for`, `optional`, and a brief) makes the hub's slice guard real: a handoff of a slice that is not in the table, not approved (an optional one, or one an answer `drops`), or waiting for a slice that has not landed is refused by the hub as it would be on a host. Without a table the plan works as plans did before tables.
+- **Live stand-in agents.** The coordinator and every member whose worker is not finished (or is `alive`) get a real herdr pane that only records what is typed into it (`typed/KEY.log` in the run's output) and reports itself to herdr as a claude (`working` for a member, `idle` for the coordinator). `comebye agents` lists them and `comebye prompt` reaches them; a finished member's worker is gone, as on a host. The panes are made in this order, so a case's rules can name them: the coordinator is `evalhost/w2:p1`, then each live member in `members.json` order, `w3:p1`, `w4:p1`... (the shepherd's is the next).
+- **Member branches.** Every member's branch exists, one commit ahead of main and on origin, so `comebye land NAME --ready`, `comebye inspect` and a `git log` of the branch answer. A finished member's `files` are real, small and working code, with tests that pass and a report that describes exactly them: a shepherd that checks the branch against the report finds it true. Without `files` the branch holds a stand-in for each path the report lists.
 
 ## The seed
 

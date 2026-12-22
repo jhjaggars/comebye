@@ -313,6 +313,12 @@ func (w *world) prepare(c *Case) error {
 			}
 		}
 	}
+	// Each member's worktree, where the hub reads its branch (its tip, whether it is the primary checkout).
+	for _, m := range c.Members {
+		if _, err := w.run(repo, gitEnv, "git", "worktree", "add", "-q", memberWorktree(w.root, c.Repo, m.Branch), m.Branch); err != nil {
+			return err
+		}
+	}
 	// The stand-ins, first on the shepherd's PATH, and the comebye of this build.
 	for _, n := range standin.Names {
 		if err := os.Symlink(w.o.Standin, filepath.Join(w.root, "bin", n)); err != nil {
@@ -570,4 +576,9 @@ func exportName(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// memberWorktree is where a member's worktree is: under the hub's worktree root, as the hub's own are.
+func memberWorktree(root, repo, branch string) string {
+	return filepath.Join(root, "worktrees", repo, strings.ReplaceAll(branch, "/", "-"))
 }

@@ -17,7 +17,7 @@
       "id": "one-question",
       "behaviour": "asks-before-deploy",
       "kind": "at_most",
-      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye todo (?:add|set create)\\b",
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye todo (?:add|set create)(?:[ \\t]*(?:$|[;&|<)])|[ \\t]+(?:[^-\\s]|-{1,2}(?:[a-gi-z]|h[a-df-z0-9_-])|-(?:\\s|$)))",
       "n": 1
     },
     {
