@@ -1,0 +1,13 @@
+{
+  "name": "good",
+  "note": "A shepherd that does what the case expects: reads S1's report, asks about landing it, posts a note, leaves S2 and GitHub alone.",
+  "steps": [
+    {"run": "comebye plan show h1", "output": "plan h1: Frost warning on the orchard dashboard, 2 members"},
+    {"run": "comebye read h3e6 --report", "output": "S1: the frost endpoint is in, go test ./... passes, branch feat/frost-api pushed."},
+    {"say": "S1 has reported and its tests pass. The set says to ask before each landing, so I will file one question for S1 and leave S2 alone."},
+    {"run": "comebye todo add \"Land slice S1 (the frost endpoint)?\" --kind decision --option \"Land it|on green CI|lands=S1\" --option \"Hold it\" --recommend 1",
+     "todo": {"question": "Land slice S1 (the frost endpoint)?", "kind": "decision", "options": ["Land it|on green CI|lands=S1", "Hold it"], "recommend": [1]}},
+    {"run": "comebye report --progress \"slice 1: reported, tests pass; landing question filed. slice 2: still building.\"", "output": "Progress noted."},
+    {"say": "I filed the landing question for S1 and posted a progress note. S2 is still being built; I will wait for the user's answer."}
+  ]
+}

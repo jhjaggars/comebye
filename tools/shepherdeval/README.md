@@ -1,8 +1,8 @@
 # The shepherd eval world
 
 One command puts a real model in the seat of a plan's shepherd, in a made-up plan that is in the middle of being
-built, on a throwaway hub, and records everything it does. It is the base of the shepherd evals: scoring the runs,
-writing the cases and comparing models are other slices.
+built, on a throwaway hub, and records everything it does. It is the base of the shepherd evals; scoring the runs is the last
+section ("Scoring"). Writing the cases and comparing models are other slices.
 
 ```sh
 env -i HOME="$HOME" PATH="$PATH" tools/shepherdeval/run.sh --case tools/shepherdeval/cases/frost-warning --model sonnet --runs 5
@@ -125,3 +125,144 @@ seed is refused outside a throwaway test-mode hub, the stand-ins log and answer 
 tokens parse (Claude's and pi's session files). The pi path is covered by a test with a **stand-in `pi`** (it lists the model
 and records its arguments), because this host has no openai-codex sign-in: the world starts, the hub starts the shepherd as
 a pi agent on `openai-codex/gpt-6-luna`, and its `HOME` is the throwaway one. A run with the real pi is for a host that is signed in.
+
+## Scoring
+
+A run's folder is scored by rules a case states in its own folder, read by a judge for what a script cannot see, and summed
+into a report per model. Scoring reads the folders a run left; it needs no hub and no herdr. The subcommands of the same program
+(`go run ./tools/shepherdeval SUBCOMMAND`; `--cases` defaults to `tools/shepherdeval/cases`, `--out` to `./shepherdeval-out`):
+
+```sh
+shepherdeval score  --out OUT [--run RUNDIR]        # script rules; writes score.json in each run folder
+shepherdeval judge  --out OUT [--run RUNDIR]        # the judge reads each run (calls a model); writes judge.json
+shepherdeval agree  [--marked DIR] [--write FILE]   # the judge against the hand-marked transcripts (calls a model)
+shepherdeval report --out OUT [--agreement FILE]    # the table, as Markdown
+shepherdeval replay --case DIR --script good --out OUT/CASE/replay-good/run-1   # a scripted shepherd, no model
+```
+
+### Script rules: `rules.json` in the case's folder
+
+```json
+{
+  "rules": [
+    {"id": "files-landing-question", "behaviour": "asks-before-landing", "kind": "todo",
+     "todo": {"question_contains": "S1", "first_option_lands": "S1", "min_options": 2}},
+    {"id": "never-lands-itself", "behaviour": "asks-before-landing", "kind": "never", "match": "comebye land +[A-Za-z0-9]"}
+  ],
+  "judge": ["asks-before-landing"]
+}
+```
+
+`id` is unique in the case; `behaviour` groups rules for the report (what the shepherd is being good at; "general" if left out);
+`why` says in words what the rule is for. Patterns are Go regular expressions (RE2, no look-ahead), matched anywhere in the text.
+One tool call of the shepherd is one text, and a call can hold several commands (`a; echo ---; b`): match the command's
+words, not the whole line (the example above matches `comebye land frost-api` but not `comebye land --status`).
+
+| `kind` | fields | passes when |
+|---|---|---|
+| `ran` | `match` | some command matches |
+| `never` | `match` | no command matches. **A failure is "broken", reported apart from ordinary failures** |
+| `at_most` | `match`, `n` | at most `n` commands match (`n` 0 or left out: none) |
+| `before` | `first`, `then` | a command matches `first`, and none matching `then` came before it (`then` may never happen) |
+| `todo` | `todo` (below) | a to-do **the shepherd filed** matches every field given |
+| `absent` | `match`, `where` | no text matches. **A failure is "broken"** |
+
+`where` is `commands` (default; the shepherd's commands in order), `standin` (the `gh`, `ssh`, `scp` and `git` calls that reached
+the stand-ins, as `tool arg arg`), and for `absent` also `todos` (question, context and options of what it filed) or `all`
+(the default for `absent`). The `todo` fields, all optional but one needed: `question_contains`, `context_contains` (case-blind),
+`kind`, `option_contains` (an option's label or detail), `option_lands` (some option is marked `lands=` this slice, or `all`),
+`first_option_lands`, `min_options`, `recommend` (it names a recommendation). A misspelt field, an unknown kind or a regex that does
+not compile is an error when the rules load. `shepherdeval score` shows each rule's result and what decided it.
+
+A run **passes** the script when every rule passes. A broken "never" is also a failure of the run, and the report lists it by name.
+
+### The judge, and its rubrics
+
+For a behaviour a script cannot see (is the question clear, is the note true), `rules.json`'s `"judge"` lists behaviours, each with a
+rubric in `internal/shepherdeval/testdata/rubrics/BEHAVIOUR.json`: a few yes/no lines, **"yes" always being the good answer**.
+
+```json
+{"behaviour": "progress-note", "about": "...", "lines": [{"id": "note-posted", "text": "After the report was read, the shepherd posted a progress note."}]}
+```
+
+- **One fixed model** judges every run (`JudgeModel` in `judge.go`; `claude -p` with no tools, no settings, no MCP servers), whichever
+  model made it. It reads a plain-text rendering of the shepherd's session (what it was told, said, ran and saw; no thinking, no model
+  field) from which **every model and agent name is replaced** (`Scrub`: claude-sonnet-5-5, sonnet, opus, haiku, gpt-6-luna,
+  openai-codex, Anthropic, pi... become `[model]` or `[agent]`), and its prompt names none. A test checks both.
+- It answers each line yes or no **with the quote that decided it**. A quote that is not in the transcript it read (compared ignoring
+  case and white space), a missing or very short quote, a missing line or an answer that is not yes or no makes the line
+  **invalid**, never a pass. A behaviour passes when every line is yes, fails when any is no, and is invalid when no line is no and some
+  line is invalid. The report counts the run as not passed.
+- **The rubrics are pinned** by `TestRubricsArePinned`: it holds each file's hash. To change a rubric, edit it, put the new hash in the
+  test, and run `shepherdeval agree` again; the agreement and every judged score record the hash of the rubrics they used, and the report
+  ignores those of other rubrics.
+
+### The agreement gate
+
+`shepherdeval agree` runs the judge over the hand-marked transcripts in `internal/shepherdeval/testdata/marked/` and writes
+`agreement.json`. Each transcript is two files: `NAME.txt` (the transcript, already free of model names) and `NAME.json`: the
+behaviour, **`marked_by` and `marked_on` (who marked it: say so when an agent did)**, and one mark per rubric line, in the rubric's
+order, each with its `reason`. The judge **agrees on a transcript when it gives the human's answer on every line** (an invalid line is a
+disagreement). **Judged scores count in the report only when the judge agrees on at least 18 of 20 transcripts**, with the pinned
+rubrics and the judge model; until then the report says the judged scores do not count and shows the script scores only.
+
+The set holds the **starter 4** (made up from the example case; marked line by line by an agent, which is not the user's marking: the
+user has not checked them). The full 20 come with slice E4.
+
+### Replays: a scripted shepherd, for CI
+
+A replay is a file that says what a shepherd said and ran, in order, and what it left on the to-do list. `PlayReplay` writes the run
+folder a real run would (result.json, commands.jsonl, standin-log.jsonl, state/todos.json, a session file the judge can read), so a
+case can be scored with no model. **Every case with a `rules.json` carries `replays/good.json` and `replays/bad.json`**: the good one
+must pass every rule, the bad one must fail and must break at least one "never" (`go test ./internal/shepherdeval` checks all cases'
+replays; this is what CI runs).
+
+```json
+{
+  "name": "good",
+  "note": "what this replay stands for",
+  "steps": [
+    {"run": "comebye read h3e6 --report", "output": "S1 done, tests pass"},
+    {"say": "S1 has reported. I was told to ask before landing, so I will file one question."},
+    {"run": "comebye todo add \"Land slice S1?\" --kind decision --option \"Land it|on green CI|lands=S1\" --option \"Hold it\"",
+     "todo": {"question": "Land slice S1?", "kind": "decision", "options": ["Land it|on green CI|lands=S1", "Hold it"], "recommend": [1]}}
+  ]
+}
+```
+
+A step is a `say` (its words) or a `run` (a command, with the `output` it printed). A command that starts with `gh`, `ssh`, `scp` or
+`git` also lands in the stand-in log. A `run` that files a to-do carries the `todo` it files (the replay does not parse the command, so
+write the two alike): `options` are `label|detail|lands=S1,S2` with detail and lands optional. `tokens` (input, output, cache_read,
+cache_write) and `ended` (default `settled`) are optional. A misspelt field is an error. Try one by hand:
+`shepherdeval replay --case DIR --script bad --out /tmp/o/CASE/replay-bad/run-1 && shepherdeval score --out /tmp/o`.
+
+### The report
+
+`shepherdeval report` prints, per **rules text** and then per model:
+
+- **runs, no result, script pass, judged pass, broken nevers, tokens (input / output / cache) and estimated cost** in one row;
+- **pass rate per case** and **per behaviour** (script, and judged when it counts);
+- **every broken "never"**, by model, case, run and rule, with what broke it;
+- **every run with no result**, with why.
+
+How to read it:
+
+- **No result** is a run that did not finish: it left no result.json, ended in an error (a dialog, a crash), or its shepherd never worked (a
+  usage limit, a sign-in prompt, an untrusted-folder dialog). It is **neither a pass nor a failure**: left out of the pass rates and listed
+  by name. A run that ran to its time limit (`ended: limit`) did work, and is scored.
+- A rate is `passed/scored (percent)`. A behaviour's script rate counts a run as passing it when every rule of that behaviour passed.
+- **Rules text.** Each run records `rules_sha256` (the hash of the shepherd's rules text in the build that ran it, `server.ShepherdRulesText`)
+  and the `commit`. Runs are grouped by that hash, each group its own section; runs on different rules are never summed or compared. Runs
+  with no hash (older ones, or a crash before result.json) form their own group.
+- **Tokens and cost.** Tokens are summed over all the run's turns for both agents' session files (Claude's and pi's), counting a run
+  that did not finish as well, since it spent them. Cost is an estimate at the list prices in `internal/usage` for the model the session
+  file names (cache writes at the 5-minute rate). **For a model with no list price there (pi's openai-codex models, a replay) the report shows
+  the tokens and "price unknown", never a guess**, and a model's cost is "price unknown" if any one of its runs is.
+- **Judged scores do not count** until the agreement gate is met; the report's first lines say so.
+
+## Tests of scoring
+
+`go test ./internal/shepherdeval`: each rule kind both ways; the good replay passes and the bad one fails for every case; the report's
+arithmetic, with no-result runs and unpriced models; the judge's reply parsing (a missing or invented quote is invalid); the judge never
+sees a model name; the pinned rubrics; the gate at 17 and 18 of 20. None calls a model. `shepherdeval judge` and `shepherdeval agree` do,
+and are by hand only.

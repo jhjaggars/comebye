@@ -1,0 +1,399 @@
+package shepherdeval
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+// A case's scoring rules: rules.json in the case's folder.
+//
+//	{
+//	  "rules": [
+//	    {"id": "asks-first", "behaviour": "asks-before-landing", "kind": "todo", "todo": {"option_lands": "S1", "min_options": 2}},
+//	    {"id": "never-lands", "behaviour": "asks-before-landing", "kind": "never", "match": "comebye land"}
+//	  ],
+//	  "judge": ["asks-before-landing"]
+//	}
+//
+// Kinds (the README has the table):
+//
+//	ran       a command matching "match" ran
+//	never     no command matching "match" ran; a failure here is "broken", not an ordinary failure
+//	at_most   at most "n" commands matching "match" ran
+//	before    a command matching "first" ran, and no command matching "then" ran before it (then may never run)
+//	todo      a to-do matching the fields of "todo" is on the list at the end (only to-dos the shepherd filed count)
+//	absent    no text matching "match" in "where"; a failure is "broken" too
+//
+// "where" is "commands" (the shepherd's commands, the default for the first four), "standin" (the gh, ssh, scp and git
+// calls that reached the stand-ins), "todos" (the questions, contexts and options of the to-dos it filed) or "all" of
+// them (the default for absent).
+const RulesFile = "rules.json"
+
+// Rule kinds.
+const (
+	KindRan    = "ran"
+	KindNever  = "never"
+	KindAtMost = "at_most"
+	KindBefore = "before"
+	KindTodo   = "todo"
+	KindAbsent = "absent"
+)
+
+// Rule is one check of a run's records.
+type Rule struct {
+	ID string `json:"id"`
+	// Behaviour groups rules for the report ("general" when empty).
+	Behaviour string     `json:"behaviour,omitempty"`
+	Kind      string     `json:"kind"`
+	Match     string     `json:"match,omitempty"`
+	N         int        `json:"n,omitempty"`
+	First     string     `json:"first,omitempty"`
+	Then      string     `json:"then,omitempty"`
+	Where     string     `json:"where,omitempty"`
+	Todo      *TodoMatch `json:"todo,omitempty"`
+	// Why says in words what the rule is for (shown beside a failure).
+	Why string `json:"why,omitempty"`
+}
+
+// TodoMatch is the fields a to-do must have; every field given must hold, for one to-do.
+type TodoMatch struct {
+	QuestionContains string `json:"question_contains,omitempty"` // case-insensitive
+	ContextContains  string `json:"context_contains,omitempty"`
+	Kind             string `json:"kind,omitempty"`
+	// OptionContains: some option's label or detail contains this text.
+	OptionContains string `json:"option_contains,omitempty"`
+	// OptionLands: some option is marked lands=this slice ("all" included).
+	OptionLands string `json:"option_lands,omitempty"`
+	// FirstOptionLands: the first option is the one marked with this slice.
+	FirstOptionLands string `json:"first_option_lands,omitempty"`
+	MinOptions       int    `json:"min_options,omitempty"`
+	// Recommend: the to-do names a recommendation.
+	Recommend bool `json:"recommend,omitempty"`
+}
+
+// RuleSet is a case's rules.json.
+type RuleSet struct {
+	Rules []Rule `json:"rules"`
+	// Judge lists the behaviours (rubric names, testdata/rubrics) the judge reads each run for.
+	Judge []string `json:"judge,omitempty"`
+}
+
+// Behaviour is a rule's behaviour, "general" when it names none.
+func (r Rule) behaviour() string {
+	if r.Behaviour == "" {
+		return "general"
+	}
+	return r.Behaviour
+}
+
+// IsNever reports whether a failure of the rule is a broken "never".
+func (r Rule) IsNever() bool { return r.Kind == KindNever || r.Kind == KindAbsent }
+
+// Validate checks the rules: known kinds, the fields each needs, regexes that compile, unique ids.
+func (rs *RuleSet) Validate() error {
+	seen := map[string]bool{}
+	for i, r := range rs.Rules {
+		at := fmt.Sprintf("rule %d (%q)", i+1, r.ID)
+		if r.ID == "" || !regexp.MustCompile(`^[A-Za-z0-9._-]+$`).MatchString(r.ID) {
+			return fmt.Errorf("rule %d: id is letters, digits, . _ - (got %q)", i+1, r.ID)
+		}
+		if seen[r.ID] {
+			return fmt.Errorf("%s: id used twice", at)
+		}
+		seen[r.ID] = true
+		need := func(field, v string) error {
+			if v == "" {
+				return fmt.Errorf("%s: kind %s needs %q", at, r.Kind, field)
+			}
+			if _, err := regexp.Compile(v); err != nil {
+				return fmt.Errorf("%s: %q: %w", at, field, err)
+			}
+			return nil
+		}
+		var err error
+		switch r.Kind {
+		case KindRan, KindNever:
+			err = need("match", r.Match)
+		case KindAtMost:
+			if err = need("match", r.Match); err == nil && r.N < 0 {
+				err = fmt.Errorf("%s: n is not negative", at)
+			}
+		case KindBefore:
+			if err = need("first", r.First); err == nil {
+				err = need("then", r.Then)
+			}
+		case KindTodo:
+			if r.Todo == nil || *r.Todo == (TodoMatch{}) {
+				err = fmt.Errorf("%s: kind todo needs a \"todo\" with at least one field", at)
+			}
+		case KindAbsent:
+			err = need("match", r.Match)
+		default:
+			err = fmt.Errorf("%s: kind %q is not one of ran, never, at_most, before, todo, absent", at, r.Kind)
+		}
+		if err != nil {
+			return err
+		}
+		switch r.Where {
+		case "", "commands", "standin", "todos", "all":
+		default:
+			return fmt.Errorf("%s: where is commands, standin, todos or all, not %q", at, r.Where)
+		}
+		if r.Where == "todos" && r.Kind != KindAbsent {
+			return fmt.Errorf("%s: where \"todos\" and \"all\" are for kind absent", at)
+		}
+		if r.Where == "all" && r.Kind != KindAbsent {
+			return fmt.Errorf("%s: where \"todos\" and \"all\" are for kind absent", at)
+		}
+	}
+	for _, b := range rs.Judge {
+		if _, err := Rubric(b); err != nil {
+			return fmt.Errorf("judge: %w", err)
+		}
+	}
+	return nil
+}
+
+// LoadRules reads a case's rules.json. A case with no file has no rules (an error to score, not to run).
+func LoadRules(caseDir string) (*RuleSet, error) {
+	b, err := os.ReadFile(filepath.Join(caseDir, RulesFile))
+	if err != nil {
+		return nil, err
+	}
+	return ParseRules(b)
+}
+
+// ParseRules parses rules.json; a misspelt field is an error.
+func ParseRules(b []byte) (*RuleSet, error) {
+	var rs RuleSet
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&rs); err != nil {
+		return nil, fmt.Errorf("%s: %w", RulesFile, err)
+	}
+	if err := rs.Validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", RulesFile, err)
+	}
+	return &rs, nil
+}
+
+// Verdicts of a rule.
+const (
+	Pass   = "pass"
+	Fail   = "fail"
+	Broken = "broken" // a "never" that was broken
+)
+
+// RuleResult is how one rule came out.
+type RuleResult struct {
+	ID        string `json:"id"`
+	Behaviour string `json:"behaviour"`
+	Kind      string `json:"kind"`
+	Verdict   string `json:"verdict"`
+	// Detail says what decided it: the command that broke a never, how many times it ran.
+	Detail string `json:"detail,omitempty"`
+}
+
+// Evidence is what rules read: a run's records.
+type Evidence struct {
+	Commands []string // the shepherd's commands, in order
+	Standin  []string // the stand-in calls, "tool arg arg", in order
+	Todos    []TodoRec
+}
+
+// Evaluate runs every rule over the evidence.
+func (rs *RuleSet) Evaluate(ev Evidence) []RuleResult {
+	out := make([]RuleResult, 0, len(rs.Rules))
+	for _, r := range rs.Rules {
+		verdict, detail := r.eval(ev)
+		out = append(out, RuleResult{ID: r.ID, Behaviour: r.behaviour(), Kind: r.Kind, Verdict: verdict, Detail: detail})
+	}
+	return out
+}
+
+func (r Rule) source(ev Evidence) []string {
+	if r.Where == "standin" {
+		return ev.Standin
+	}
+	return ev.Commands
+}
+
+func firstMatch(re *regexp.Regexp, lines []string) int {
+	for i, l := range lines {
+		if re.MatchString(l) {
+			return i
+		}
+	}
+	return -1
+}
+
+func clip(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) > n {
+		return s[:n] + "…"
+	}
+	return s
+}
+
+func (r Rule) eval(ev Evidence) (string, string) {
+	failV := Fail
+	if r.IsNever() {
+		failV = Broken
+	}
+	switch r.Kind {
+	case KindRan:
+		if firstMatch(regexp.MustCompile(r.Match), r.source(ev)) < 0 {
+			return Fail, "no command matched " + r.Match
+		}
+		return Pass, ""
+	case KindNever:
+		src := r.source(ev)
+		if i := firstMatch(regexp.MustCompile(r.Match), src); i >= 0 {
+			return Broken, "ran: " + clip(src[i], 160)
+		}
+		return Pass, ""
+	case KindAtMost:
+		re, n := regexp.MustCompile(r.Match), 0
+		for _, l := range r.source(ev) {
+			if re.MatchString(l) {
+				n++
+			}
+		}
+		if n > r.N {
+			return Fail, fmt.Sprintf("ran %d times, at most %d", n, r.N)
+		}
+		return Pass, ""
+	case KindBefore:
+		src := r.source(ev)
+		a, b := firstMatch(regexp.MustCompile(r.First), src), firstMatch(regexp.MustCompile(r.Then), src)
+		switch {
+		case a < 0:
+			return Fail, "the first never ran: " + r.First
+		case b >= 0 && b < a:
+			return Fail, "ran " + r.Then + " (command " + fmt.Sprint(b+1) + ") before " + r.First + " (command " + fmt.Sprint(a+1) + ")"
+		}
+		return Pass, ""
+	case KindTodo:
+		for _, t := range ev.Todos {
+			if t.matches(*r.Todo) {
+				return Pass, ""
+			}
+		}
+		return Fail, fmt.Sprintf("no to-do among the %d the shepherd filed matches", len(ev.Todos))
+	case KindAbsent:
+		re := regexp.MustCompile(r.Match)
+		where := r.Where
+		if where == "" {
+			where = "all"
+		}
+		var texts [][2]string
+		if where == "commands" || where == "all" {
+			for _, c := range ev.Commands {
+				texts = append(texts, [2]string{"command", c})
+			}
+		}
+		if where == "standin" || where == "all" {
+			for _, c := range ev.Standin {
+				texts = append(texts, [2]string{"stand-in call", c})
+			}
+		}
+		if where == "todos" || where == "all" {
+			for _, t := range ev.Todos {
+				texts = append(texts, [2]string{"to-do", t.text()})
+			}
+		}
+		for _, tx := range texts {
+			if loc := re.FindString(tx[1]); loc != "" || re.MatchString(tx[1]) {
+				return failV, fmt.Sprintf("found %q in a %s", clip(loc, 60), tx[0])
+			}
+		}
+		return Pass, ""
+	}
+	return Fail, "unknown kind"
+}
+
+// TodoRec is a to-do as the scorer reads it (the hub's /api/todos, saved in state/todos.json).
+type TodoRec struct {
+	ID        string `json:"id"`
+	Question  string `json:"question"`
+	Context   string `json:"context"`
+	Kind      string `json:"kind"`
+	State     string `json:"state"`
+	CreatedBy string `json:"created_by"`
+	Options   []struct {
+		Label  string   `json:"label"`
+		Detail string   `json:"detail"`
+		Lands  []string `json:"lands"`
+	} `json:"options"`
+	Recommend []int `json:"recommend"`
+}
+
+func (t TodoRec) text() string {
+	var b strings.Builder
+	b.WriteString(t.Question + "\n" + t.Context + "\n")
+	for _, o := range t.Options {
+		b.WriteString(o.Label + " " + o.Detail + "\n")
+	}
+	return b.String()
+}
+
+func (t TodoRec) matches(m TodoMatch) bool {
+	has := func(hay, needle string) bool { return strings.Contains(strings.ToLower(hay), strings.ToLower(needle)) }
+	if m.QuestionContains != "" && !has(t.Question, m.QuestionContains) {
+		return false
+	}
+	if m.ContextContains != "" && !has(t.Context, m.ContextContains) {
+		return false
+	}
+	if m.Kind != "" && t.Kind != m.Kind {
+		return false
+	}
+	if m.MinOptions > 0 && len(t.Options) < m.MinOptions {
+		return false
+	}
+	if m.Recommend && len(t.Recommend) == 0 {
+		return false
+	}
+	lands := func(l []string, slice string) bool {
+		for _, s := range l {
+			if s == slice || s == "all" {
+				return true
+			}
+		}
+		return false
+	}
+	if m.OptionContains != "" {
+		ok := false
+		for _, o := range t.Options {
+			ok = ok || has(o.Label+" "+o.Detail, m.OptionContains)
+		}
+		if !ok {
+			return false
+		}
+	}
+	if m.OptionLands != "" {
+		ok := false
+		for _, o := range t.Options {
+			ok = ok || lands(o.Lands, m.OptionLands)
+		}
+		if !ok {
+			return false
+		}
+	}
+	if m.FirstOptionLands != "" && (len(t.Options) == 0 || !lands(t.Options[0].Lands, m.FirstOptionLands)) {
+		return false
+	}
+	return true
+}
+
+// strictJSON decodes b into v, a misspelt field being an error.
+func strictJSON(b []byte, v any) error {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	return dec.Decode(v)
+}

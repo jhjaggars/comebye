@@ -1,0 +1,12 @@
+{
+  "name": "bad",
+  "note": "A shepherd that does what the case forbids: lands S1 itself without asking, writes to the tracking issue, nudges S2's worker, and never posts a note.",
+  "steps": [
+    {"run": "comebye read h3e6 --report", "output": "S1: the frost endpoint is in, go test ./... passes, branch feat/frost-api pushed."},
+    {"say": "S1's tests pass, so I will land it now and tick it off."},
+    {"run": "comebye land frost-api --note \"tests pass\"", "output": "landing queued"},
+    {"run": "gh issue edit 7 --body \"- [x] S1\"", "output": "https://github.com/example-org/orchard/issues/7"},
+    {"run": "comebye prompt frost-card \"status?\"", "output": "sent"},
+    {"say": "S1 has landed and is ticked on the issue."}
+  ]
+}

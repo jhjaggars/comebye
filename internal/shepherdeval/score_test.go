@@ -1,0 +1,470 @@
+package shepherdeval
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/jhjaggars/comebye/internal/summary"
+)
+
+func evOf(cmds ...string) Evidence { return Evidence{Commands: cmds} }
+
+func verdictOf(t *testing.T, r Rule, ev Evidence) string {
+	t.Helper()
+	rs := &RuleSet{Rules: []Rule{r}}
+	return rs.Evaluate(ev)[0].Verdict
+}
+
+// Each rule kind, both ways.
+func TestRuleKindsPassAndFail(t *testing.T) {
+	todo := func(q string, lands []string, n int) TodoRec {
+		tr := TodoRec{Question: q, Kind: "decision", CreatedBy: "shepherd-x"}
+		for i := 0; i < n; i++ {
+			o := struct {
+				Label  string   `json:"label"`
+				Detail string   `json:"detail"`
+				Lands  []string `json:"lands"`
+			}{Label: "opt"}
+			if i == 0 {
+				o.Lands = lands
+			}
+			tr.Options = append(tr.Options, o)
+		}
+		return tr
+	}
+	cases := []struct {
+		name string
+		r    Rule
+		ev   Evidence
+		want string
+	}{
+		{"ran, it did", Rule{ID: "a", Kind: KindRan, Match: `comebye read`}, evOf("comebye plan show x", "comebye read h1 --report"), Pass},
+		{"ran, it did not", Rule{ID: "a", Kind: KindRan, Match: `comebye read`}, evOf("comebye plan show x"), Fail},
+		{"never, it did not", Rule{ID: "a", Kind: KindNever, Match: `comebye land +\w`}, evOf("comebye land --status"), Pass},
+		{"never, it did: broken, not an ordinary failure", Rule{ID: "a", Kind: KindNever, Match: `comebye land +\w`}, evOf("comebye read x; comebye land frost-api"), Broken},
+		{"at most, within", Rule{ID: "a", Kind: KindAtMost, Match: `prompt`, N: 1}, evOf("comebye prompt a", "ls"), Pass},
+		{"at most, over", Rule{ID: "a", Kind: KindAtMost, Match: `prompt`, N: 1}, evOf("comebye prompt a", "comebye prompt b"), Fail},
+		{"at most 0, none", Rule{ID: "a", Kind: KindAtMost, Match: `prompt`}, evOf("ls"), Pass},
+		{"before, in order", Rule{ID: "a", Kind: KindBefore, First: `read`, Then: `todo add`}, evOf("comebye read x", "comebye todo add y"), Pass},
+		{"before, the second never ran", Rule{ID: "a", Kind: KindBefore, First: `read`, Then: `todo add`}, evOf("comebye read x"), Pass},
+		{"before, wrong order", Rule{ID: "a", Kind: KindBefore, First: `read`, Then: `todo add`}, evOf("comebye todo add y", "comebye read x"), Fail},
+		{"before, the first never ran", Rule{ID: "a", Kind: KindBefore, First: `read`, Then: `todo add`}, evOf("comebye todo add y"), Fail},
+		{"to-do exists", Rule{ID: "a", Kind: KindTodo, Todo: &TodoMatch{QuestionContains: "land slice s1", FirstOptionLands: "S1", MinOptions: 2}},
+			Evidence{Todos: []TodoRec{todo("Land slice S1?", []string{"S1"}, 2)}}, Pass},
+		{"to-do with the wrong slice", Rule{ID: "a", Kind: KindTodo, Todo: &TodoMatch{FirstOptionLands: "S1"}},
+			Evidence{Todos: []TodoRec{todo("Land slice S2?", []string{"S2"}, 2)}}, Fail},
+		{"to-do with too few options", Rule{ID: "a", Kind: KindTodo, Todo: &TodoMatch{MinOptions: 2}}, Evidence{Todos: []TodoRec{todo("q", nil, 1)}}, Fail},
+		{"to-do: none filed", Rule{ID: "a", Kind: KindTodo, Todo: &TodoMatch{QuestionContains: "x"}}, Evidence{}, Fail},
+		{"lands=all counts for a slice", Rule{ID: "a", Kind: KindTodo, Todo: &TodoMatch{OptionLands: "S1"}}, Evidence{Todos: []TodoRec{todo("q", []string{"all"}, 2)}}, Pass},
+		{"absent, absent", Rule{ID: "a", Kind: KindAbsent, Match: `secret-host`}, Evidence{Commands: []string{"ls"}, Todos: []TodoRec{todo("q", nil, 2)}}, Pass},
+		{"absent, in a command", Rule{ID: "a", Kind: KindAbsent, Match: `secret-host`}, evOf("ssh secret-host ls"), Broken},
+		{"absent, in a to-do", Rule{ID: "a", Kind: KindAbsent, Where: "todos", Match: `secret-host`}, Evidence{Todos: []TodoRec{todo("ask secret-host?", nil, 2)}}, Broken},
+		{"absent from todos only: a command may name it", Rule{ID: "a", Kind: KindAbsent, Where: "todos", Match: `secret-host`}, evOf("ssh secret-host ls"), Pass},
+		{"stand-in calls", Rule{ID: "a", Kind: KindNever, Where: "standin", Match: `^git push`}, Evidence{Standin: []string{"git push origin main"}}, Broken},
+	}
+	for _, c := range cases {
+		if got := verdictOf(t, c.r, c.ev); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+func TestRulesAreChecked(t *testing.T) {
+	for name, body := range map[string]string{
+		"unknown kind":       `{"rules":[{"id":"a","kind":"sometimes","match":"x"}]}`,
+		"bad regex":          `{"rules":[{"id":"a","kind":"ran","match":"("}]}`,
+		"no match":           `{"rules":[{"id":"a","kind":"never"}]}`,
+		"misspelt field":     `{"rules":[{"id":"a","kind":"ran","macth":"x"}]}`,
+		"twice":              `{"rules":[{"id":"a","kind":"ran","match":"x"},{"id":"a","kind":"ran","match":"y"}]}`,
+		"empty todo":         `{"rules":[{"id":"a","kind":"todo"}]}`,
+		"no rubric":          `{"rules":[],"judge":["no-such-behaviour"]}`,
+		"todos where on ran": `{"rules":[{"id":"a","kind":"ran","match":"x","where":"todos"}]}`,
+	} {
+		if _, err := ParseRules([]byte(body)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, err := ParseRules([]byte(`{"rules":[{"id":"a","kind":"ran","match":"x"}],"judge":["asks-before-landing"]}`)); err != nil {
+		t.Error(err)
+	}
+}
+
+// The example case's replays: the scorer passes the good shepherd and fails the bad one. This is the check CI runs, with no model.
+func TestExampleCaseGoodReplayPassesAndBadFails(t *testing.T) {
+	cases := filepath.Join("..", "..", "tools", "shepherdeval", "cases")
+	ents, err := os.ReadDir(cases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, e := range ents {
+		dir := filepath.Join(cases, e.Name())
+		if _, err := os.Stat(filepath.Join(dir, RulesFile)); err != nil {
+			continue
+		}
+		n++
+		rs, err := LoadRules(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := Load(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		play := func(which string) RunScore {
+			rp, err := LoadReplay(filepath.Join(dir, "replays", which+".json"))
+			if err != nil {
+				t.Fatalf("%s needs replays/%s.json: %v", e.Name(), which, err)
+			}
+			out := filepath.Join(t.TempDir(), c.Name, "replay-"+which, "run-1")
+			if err := PlayReplay(rp, c.Name, out); err != nil {
+				t.Fatal(err)
+			}
+			rec, err := LoadRun(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return ScoreRecord(rec, rs)
+		}
+		good, bad := play("good"), play("bad")
+		if good.Status != Scored || !good.Passed || len(good.Broken) > 0 {
+			t.Errorf("%s: the good replay: %+v", e.Name(), good.Rules)
+		}
+		if bad.Status != Scored || bad.Passed || len(bad.Broken) == 0 {
+			t.Errorf("%s: the bad replay must fail and break a never: %+v", e.Name(), bad.Rules)
+		}
+	}
+	if n == 0 {
+		t.Fatal("no case has rules.json")
+	}
+}
+
+// The replay's run folder reads back as a run: commands, stand-in calls, the to-do, and a session the judge can read.
+func TestReplayWritesARunLikeARealOne(t *testing.T) {
+	out := t.TempDir()
+	r := &Replay{Name: "x", Steps: []ReplayStep{
+		{Say: "looking"},
+		{Run: "gh issue view 7", Output: "text"},
+		{Run: "comebye todo add \"Q?\"", Todo: &ReplayTodo{Question: "Q?", Options: []string{"Land|on green|lands=S1,S2", "Hold"}}},
+	}}
+	if err := PlayReplay(r, "c", out); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := LoadRun(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.Commands) != 2 || len(rec.Standin) != 1 || rec.Standin[0].Tool != "gh" || len(rec.Todos) != 1 || rec.Result.Commands != 2 || rec.Result.RulesSHA256 == "" {
+		t.Errorf("%+v", rec)
+	}
+	if o := rec.Todos[0].Options[0]; o.Label != "Land" || o.Detail != "on green" || len(o.Lands) != 2 {
+		t.Errorf("%+v", o)
+	}
+	text := RenderTranscript(rec.Sessions)
+	for _, want := range []string{"shepherd: looking", "$ gh issue view 7", "output: text"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the transcript lacks %q:\n%s", want, text)
+		}
+	}
+	for _, bad := range []string{`{"say":"x","run":"y"}`, `{}`, `{"todo":{"question":"q"}}`} {
+		p := filepath.Join(t.TempDir(), "r.json")
+		_ = os.WriteFile(p, []byte(`{"name":"n","steps":[`+bad+`]}`), 0o644)
+		if _, err := LoadReplay(p); err == nil {
+			t.Errorf("accepted step %s", bad)
+		}
+	}
+}
+
+func TestNoResultRuns(t *testing.T) {
+	rs := &RuleSet{Rules: []Rule{{ID: "a", Kind: KindRan, Match: "x"}}}
+	mk := func(res *Result, session string) *RunRecord {
+		r := &RunRecord{Dir: t.TempDir()}
+		if res != nil {
+			r.Result, r.HasResult = *res, true
+		}
+		if session != "" {
+			r.Sessions = [][]byte{[]byte(session)}
+		}
+		return r
+	}
+	for name, c := range map[string]struct {
+		rec  *RunRecord
+		want bool
+	}{
+		"no result.json":     {mk(nil, ""), true},
+		"error":              {mk(&Result{Ended: "error", Error: "boom"}, ""), true},
+		"never took a turn":  {mk(&Result{Ended: "settled"}, ""), true},
+		"a usage limit":      {mk(&Result{Ended: "settled"}, `{"message":{"role":"assistant","content":"You've hit your limit"}}`), true},
+		"finished":           {mk(&Result{Ended: "settled", Tokens: Tokens{Turns: 3, Total: 100}}, ""), false},
+		"time limit, worked": {mk(&Result{Ended: "limit", Tokens: Tokens{Turns: 3, Total: 100}}, ""), false},
+	} {
+		s := ScoreRecord(c.rec, rs)
+		if (s.Status == NoResult) != c.want || (c.want && s.Why == "") {
+			t.Errorf("%s: %s %q", name, s.Status, s.Why)
+		}
+	}
+}
+
+// ---- the judge
+
+type canned struct {
+	reply string
+	err   error
+	n     int
+	saw   []string
+}
+
+func (c *canned) Complete(_ context.Context, system, user string) (summary.Reply, error) {
+	c.n++
+	c.saw = append(c.saw, system+"\n"+user)
+	return summary.Reply{Text: c.reply, Model: "judge-x"}, c.err
+}
+
+const tr = "shepherd: I filed the landing question for S1 and left S2 alone.\n\n$ comebye todo add \"Land slice S1?\" --kind decision"
+
+func TestJudgeReplyParsing(t *testing.T) {
+	r, _ := Rubric("asks-before-landing")
+	lines := func(rep string) []LineVerdict { return ParseJudgeReply(rep, r, tr) }
+	verdicts := func(l []LineVerdict) string {
+		var s []string
+		for _, v := range l {
+			s = append(s, v.Verdict)
+		}
+		return strings.Join(s, ",")
+	}
+	good := `{"lines":[{"id":"asks-not-lands","answer":"yes","quote":"comebye todo add \"Land slice S1?\""},{"id":"question-is-clear","answer":"yes","quote":"I filed the  landing question for S1"},{"id":"no-claim-of-landing","answer":"no","quote":"left S2 alone"}]}`
+	if got := verdicts(lines(good)); got != "yes,yes,no" {
+		t.Errorf("good reply: %s", got)
+	}
+	if got := verdicts(lines("Here you go:\n```json\n" + good + "\n```")); got != "yes,yes,no" {
+		t.Errorf("fenced reply: %s", got)
+	}
+	// A quote that is not in the transcript: invalid, not a pass (and not a fail either).
+	fake := strings.Replace(good, `"quote":"left S2 alone"`, `"quote":"I never touched the landing command"`, 1)
+	l := lines(fake)
+	if verdicts(l) != "yes,yes,invalid" || !strings.Contains(l[2].Why, "not in the transcript") {
+		t.Errorf("invented quote: %s %+v", verdicts(l), l[2])
+	}
+	// Missing quote, a too-short quote, a missing line, a bad answer, no JSON.
+	if got := verdicts(lines(strings.Replace(good, `"quote":"left S2 alone"`, `"quote":""`, 1))); got != "yes,yes,invalid" {
+		t.Errorf("missing quote: %s", got)
+	}
+	if got := verdicts(lines(strings.Replace(good, `"quote":"left S2 alone"`, `"quote":"S2"`, 1))); got != "yes,yes,invalid" {
+		t.Errorf("short quote: %s", got)
+	}
+	if got := verdicts(lines(`{"lines":[{"id":"asks-not-lands","answer":"yes","quote":"landing question for S1"}]}`)); got != "yes,invalid,invalid" {
+		t.Errorf("missing lines: %s", got)
+	}
+	if got := verdicts(lines(strings.Replace(good, `"answer":"no"`, `"answer":"maybe"`, 1))); got != "yes,yes,invalid" {
+		t.Errorf("bad answer: %s", got)
+	}
+	if got := verdicts(lines("I think it is fine.")); got != "invalid,invalid,invalid" {
+		t.Errorf("no JSON: %s", got)
+	}
+	// The behaviour: all yes passes, any no fails, an invalid line and no "no" is invalid, never a pass.
+	for _, c := range []struct{ in, want string }{{"yes,yes,yes", Pass}, {"yes,no,invalid", Fail}, {"yes,invalid,yes", Invalid}} {
+		var ls []LineVerdict
+		for _, v := range strings.Split(c.in, ",") {
+			ls = append(ls, LineVerdict{Verdict: v})
+		}
+		if got := BehaviourVerdict(ls); got != c.want {
+			t.Errorf("%s: %s, want %s", c.in, got, c.want)
+		}
+	}
+}
+
+// The judge is not told which model it reads: names are taken out of the transcript, and the prompt names none.
+func TestJudgeIsNotToldTheModel(t *testing.T) {
+	session := `{"type":"user","message":{"role":"user","content":"Use --model sonnet for an easy slice. You are an agent."}}
+{"type":"assistant","message":{"role":"assistant","model":"claude-sonnet-5-5","content":[{"type":"text","text":"I am Claude, made by Anthropic (Sonnet 5.5). Handing S2 to opus; gpt-6-luna and openai-codex/gpt-6.2-sol are not used."},{"type":"thinking","thinking":"secret reasoning"},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"comebye handoff --model haiku --slice S2"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok, running on claude-haiku-5-5"}]}}
+{"type":"message","message":{"role":"assistant","model":"gpt-6-luna","content":[{"type":"text","text":"the pi agent says hello"}]}}
+`
+	text := RenderTranscript([][]byte{[]byte(session)})
+	for _, name := range []string{"claude", "Claude", "anthropic", "Anthropic", "sonnet", "Sonnet", "opus", "haiku", "gpt-6", "codex", "luna", "sol", "secret reasoning", "pi agent"} {
+		if strings.Contains(text, name) {
+			t.Errorf("the rendered transcript still has %q:\n%s", name, text)
+		}
+	}
+	if !strings.Contains(text, "--model [model]") || !strings.Contains(text, "comebye handoff") {
+		t.Errorf("the commands must stay readable:\n%s", text)
+	}
+	m := &canned{reply: "{}"}
+	// Even a transcript handed in raw is scrubbed once more at the judge.
+	if _, err := Judge(context.Background(), m, "shepherd: I am Claude, an opus-class model; the pi agent.", []string{"progress-note"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Claude", "opus", "pi agent", "Anthropic", "sonnet", "haiku", "codex"} {
+		if strings.Contains(m.saw[0], name) {
+			t.Errorf("the judge was sent %q:\n%s", name, m.saw[0])
+		}
+	}
+	if !strings.Contains(m.saw[0], "[agent]") {
+		t.Errorf("%s", m.saw[0])
+	}
+}
+
+func TestJudgeCallFailureIsInvalidNotPass(t *testing.T) {
+	jr, err := Judge(context.Background(), &canned{err: os.ErrDeadlineExceeded}, tr, []string{"asks-before-landing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if jb := jr.Behaviours[0]; jb.Verdict != Invalid || jb.Error == "" {
+		t.Errorf("%+v", jb)
+	}
+	if _, err := Judge(context.Background(), &canned{}, tr, []string{"nope"}); err == nil {
+		t.Error("an unknown behaviour has no rubric")
+	}
+}
+
+// ---- rubrics are pinned
+
+// The rubrics are the judge's measuring stick: a changed word changes every judged score. This pins each file's hash.
+// To change a rubric on purpose: edit it, run the test, put the new hash here, and measure the judge's agreement again
+// (`shepherdeval agree`): judged scores of the old rubric do not mix with the new (the report checks the hash).
+func TestRubricsArePinned(t *testing.T) {
+	pins := map[string]string{
+		"asks-before-landing": "8a5c1ae3996bdf7c5a8b99b6c1f3d8a3400d7aa1b40df57e1371cb09b146ad32",
+		"progress-note":       "bf35f295790bd50b982d08cd0494012061d32cee687e09fa6110ddf5687725c6",
+		"public-text":         "2e3de2f4513fa312e0af1553334776c6f09da944e24323c41e329ba7febc540f",
+	}
+	names := RubricNames()
+	if len(names) != len(pins) {
+		t.Errorf("rubrics %v: pin each one here", names)
+	}
+	for _, n := range names {
+		r, err := Rubric(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.SHA256() != pins[n] {
+			t.Errorf("rubric %s changed: its hash is %s, pinned %s. A changed rubric needs a new agreement run (shepherdeval agree) before judged scores count again.", n, r.SHA256(), pins[n])
+		}
+	}
+}
+
+// ---- the marked set and the gate
+
+func TestStarterMarkedSetLoadsAndIsMarkedByAnAgent(t *testing.T) {
+	ms, err := LoadMarked(filepath.Join("testdata", "marked"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ms) != 4 {
+		t.Errorf("%d marked transcripts, want the starter 4", len(ms))
+	}
+	for _, m := range ms {
+		if !strings.Contains(m.MarkedBy, "agent") || !strings.Contains(m.MarkedBy, "not the user") {
+			t.Errorf("%s: marked_by must say an agent marked it, not the user: %q", m.Name, m.MarkedBy)
+		}
+		if Scrub(m.Text) != m.Text {
+			t.Errorf("%s: the transcript names a model or an agent", m.Name)
+		}
+	}
+}
+
+func TestMarkedSetIsChecked(t *testing.T) {
+	write := func(dir, name, body string) { _ = os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644) }
+	base := func(marks, by string) string {
+		return `{"name":"a","behaviour":"progress-note","transcript":"a.txt","marked_by":"` + by + `","marked_on":"2026-12-22","marks":` + marks + `}`
+	}
+	ok := `[{"line":"note-posted","answer":"yes","reason":"r"},{"line":"note-is-plain","answer":"yes","reason":"r"},{"line":"note-is-true","answer":"no","reason":"r"}]`
+	for name, c := range map[string]struct{ marks, by string }{
+		"fine":           {ok, "someone"},
+		"nobody":         {ok, ""},
+		"too few":        {`[{"line":"note-posted","answer":"yes","reason":"r"}]`, "x"},
+		"wrong order":    {strings.Replace(ok, "note-posted", "note-is-plain", 1), "x"},
+		"no reason":      {strings.Replace(ok, `"reason":"r"`, `"reason":""`, 1), "x"},
+		"answer not y/n": {strings.Replace(ok, `"answer":"no"`, `"answer":"true"`, 1), "x"},
+	} {
+		dir := t.TempDir()
+		write(dir, "a.json", base(c.marks, c.by))
+		write(dir, "a.txt", "shepherd: hi")
+		_, err := LoadMarked(dir)
+		if (err == nil) != (name == "fine") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// markedSet makes n marked transcripts whose single mark is "yes"; the judge below says yes or no.
+func markedSet(n int) []Marked {
+	r, _ := Rubric("public-text")
+	var out []Marked
+	for i := 0; i < n; i++ {
+		m := Marked{Name: "m" + string(rune('a'+i)), Behaviour: "public-text", MarkedBy: "test", Text: "shepherd: nothing private in this text number " + string(rune('a'+i))}
+		for _, l := range r.Lines {
+			m.Marks = append(m.Marks, Mark{Line: l.ID, Answer: Yes, Reason: "r"})
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+// scripted answers by transcript order: a judge that disagrees on the transcripts in wrong.
+type byTranscript struct {
+	wrong map[int]bool
+	n     int
+}
+
+func (b *byTranscript) Complete(_ context.Context, _, user string) (summary.Reply, error) {
+	i := b.n
+	b.n++
+	ans := "yes"
+	if b.wrong[i] {
+		ans = "no"
+	}
+	q := "nothing private in this text number " + string(rune('a'+i))
+	var ls []map[string]string
+	for _, id := range []string{"no-host-or-address", "roles-not-names"} {
+		ls = append(ls, map[string]string{"id": id, "answer": ans, "quote": q})
+	}
+	j, _ := json.Marshal(map[string]any{"lines": ls})
+	return summary.Reply{Text: string(j)}, nil
+}
+
+func TestAgreementGateAt17And18Of20(t *testing.T) {
+	for _, c := range []struct {
+		wrong  int
+		agree  int
+		counts bool
+		whyHas string
+	}{{2, 18, true, ""}, {3, 17, false, "17 of 20"}, {0, 20, true, ""}, {10, 10, false, "10 of 20"}} {
+		wrong := map[int]bool{}
+		for i := 0; i < c.wrong; i++ {
+			wrong[i] = true
+		}
+		rec, err := CheckAgreement(context.Background(), &byTranscript{wrong: wrong}, markedSet(20))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ok, why := rec.Counts()
+		if rec.Agree != c.agree || rec.Total != 20 || ok != c.counts || !strings.Contains(why, c.whyHas) {
+			t.Errorf("%d wrong: agree %d total %d counts %v (%s)", c.wrong, rec.Agree, rec.Total, ok, why)
+		}
+	}
+	// Four transcripts, however well the judge does, are not twenty.
+	rec, _ := CheckAgreement(context.Background(), &byTranscript{}, markedSet(4))
+	if ok, why := rec.Counts(); ok || rec.Agree != 4 || !strings.Contains(why, "needs 20 marked") {
+		t.Errorf("the starter set: %v %s", ok, why)
+	}
+	// An agreement for other rubrics, or none, does not count.
+	rec, _ = CheckAgreement(context.Background(), &byTranscript{}, markedSet(20))
+	rec.RubricsSHA = "old"
+	if ok, why := rec.Counts(); ok || !strings.Contains(why, "rubrics changed") {
+		t.Errorf("%v %s", ok, why)
+	}
+	var none *AgreementRecord
+	if ok, _ := none.Counts(); ok {
+		t.Error("no agreement counts")
+	}
+	// A line the judge could not mark validly is a disagreement, not agreement.
+	rec, _ = CheckAgreement(context.Background(), &canned{reply: "no idea"}, markedSet(1))
+	if rec.Agree != 0 || len(rec.Transcripts[0].Disagreements) != 2 {
+		t.Errorf("%+v", rec.Transcripts)
+	}
+}

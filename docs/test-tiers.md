@@ -19,6 +19,13 @@ The **shepherd eval world** (`tools/shepherdeval/run.sh`, by hand only, never in
 shepherd's seat of a made-up plan in the middle of building, on a throwaway hub, with stand-ins for `gh`, `ssh` and
 `git push`, recording its commands, the hub's state and its tokens. See `tools/shepherdeval/README.md`.
 
+Its **scoring** (rules over a run's records, the model judge, the report) is checked in CI with no model: `go test
+./internal/shepherdeval` plays each case's scripted **good** shepherd and **bad** shepherd (`replays/good.json`,
+`replays/bad.json`, a stand-in that writes the run folder a real run would) through the scorer and requires the good one to
+pass every script rule and the bad one to fail and to break a "never"; it also checks the report's arithmetic, the judge's
+reply parsing (against canned replies), the pinned rubrics and the agreement gate. The judge itself (`shepherdeval judge`,
+`shepherdeval agree`) calls a model and is by hand only.
+
 Workers land by fast-forward after the **changed tier** on their own machine: `tools/ci/prelanding.sh`, this
 repository's land check (`land_check` in `.comebye.toml`, which the land prompt names). CI runs the merge tier after
 the push (for most code, all Go and every browser script; only what `select.sh` picks), so a landing runs nothing more. Put the block it prints in the landing report. The worker keeps its landing

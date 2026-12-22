@@ -96,6 +96,10 @@ When every approved slice has landed on green CI: tick the last one, close the i
 
 The repository may be public: issues, comments, commit messages and PR text name no hostnames, IP addresses, private names or personal details. Name agents by role (the shepherd, slice 2's worker), not by pane. If the user's note asks for a GitHub dry run, write nothing to GitHub: put each ` + "`gh`" + ` command you would have run in your progress note instead, and record an issue link only if the note gives one.`
 
+// ShepherdRulesText is the shepherd's rules text as the brief carries it before the hub fills in a plan: what the shepherd
+// eval records (a hash of it) with each run, so scores on different rules are never mixed (internal/shepherdeval).
+func ShepherdRulesText() string { return shepherdRules }
+
 // maxShepherdQuote bounds the set's result quoted in the brief.
 const maxShepherdQuote = 32 << 10
 

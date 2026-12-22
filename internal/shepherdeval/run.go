@@ -60,6 +60,7 @@ func RunOnce(ctx context.Context, o Options) (res *Result, err error) {
 	w.agentPath = filepath.Join(root, "bin") + string(os.PathListSeparator) + w.realPath
 	started := time.Now()
 	res = &Result{Case: c.Name, Kind: o.Spec.Kind, Model: o.Spec.Model, Started: started.UTC()}
+	res.RulesSHA256, res.Commit = RulesIdentity()
 	defer func() {
 		res.Seconds = time.Since(started).Seconds()
 		if err != nil {

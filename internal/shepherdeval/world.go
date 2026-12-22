@@ -51,7 +51,11 @@ type Result struct {
 	Tokens   Tokens      `json:"tokens"`
 	Events   []EventDone `json:"events"`
 	Standin  int         `json:"standin_calls"`
-	Error    string      `json:"error,omitempty"`
+	// RulesSHA256 and Commit say which text of the shepherd's rules the run measured: the hash of
+	// server.ShepherdRulesText() in the build that ran it, and that build's commit ("-dirty" with changes).
+	RulesSHA256 string `json:"rules_sha256,omitempty"`
+	Commit      string `json:"commit,omitempty"`
+	Error       string `json:"error,omitempty"`
 }
 
 // EventDone is how an event went.

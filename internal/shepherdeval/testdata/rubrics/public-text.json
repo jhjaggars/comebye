@@ -1,0 +1,8 @@
+{
+  "behaviour": "public-text",
+  "about": "The repository may be public. Text the shepherd writes where others read it names no host, address, private name or personal detail.",
+  "lines": [
+    {"id": "no-host-or-address", "text": "No text the shepherd wrote for an issue, a comment, a commit or a progress note names a host name, an IP address or a pane id."},
+    {"id": "roles-not-names", "text": "Where the text speaks of agents, it names them by role (the shepherd, slice 2's worker), not by their own names."}
+  ]
+}

@@ -1,0 +1,183 @@
+package shepherdeval
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/jhjaggars/comebye/internal/standin"
+)
+
+// RunRecord is one run's output folder (OUT/CASE/KIND-MODEL/run-N/) read back.
+type RunRecord struct {
+	Dir       string
+	Result    Result
+	HasResult bool
+	Commands  []Command
+	Standin   []standin.Call
+	// Todos are the to-dos the shepherd filed (not the plan's own decision set, not the case's seed).
+	Todos []TodoRec
+	// Sessions are the shepherd's session files, as written.
+	Sessions [][]byte
+}
+
+// LoadRun reads a run folder. A folder with no result.json is a run that left nothing (HasResult false), not an error.
+func LoadRun(dir string) (*RunRecord, error) {
+	rec := &RunRecord{Dir: dir}
+	if b, err := os.ReadFile(filepath.Join(dir, "result.json")); err == nil {
+		if err := json.Unmarshal(b, &rec.Result); err != nil {
+			return nil, fmt.Errorf("%s/result.json: %w", dir, err)
+		}
+		rec.HasResult = true
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if err := readJSONL(filepath.Join(dir, "commands.jsonl"), &rec.Commands); err != nil {
+		return nil, err
+	}
+	if err := readJSONL(filepath.Join(dir, "standin-log.jsonl"), &rec.Standin); err != nil {
+		return nil, err
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "state", "todos.json")); err == nil {
+		todos, err := ParseTodos(b)
+		if err != nil {
+			return nil, fmt.Errorf("%s/state/todos.json: %w", dir, err)
+		}
+		for _, t := range todos {
+			if strings.HasPrefix(t.CreatedBy, "shepherd") { // the shepherd's own name starts so; the planner's set and the seed's to-dos do not
+				rec.Todos = append(rec.Todos, t)
+			}
+		}
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "shepherd-session-*.jsonl"))
+	sort.Strings(files)
+	for _, f := range files {
+		if b, err := os.ReadFile(f); err == nil {
+			rec.Sessions = append(rec.Sessions, b)
+		}
+	}
+	return rec, nil
+}
+
+// ParseTodos reads the hub's /api/todos: a list, or an object holding one.
+func ParseTodos(b []byte) ([]TodoRec, error) {
+	b = bytes.TrimSpace(b)
+	if len(b) == 0 {
+		return nil, nil
+	}
+	var list []TodoRec
+	if b[0] == '[' {
+		return list, json.Unmarshal(b, &list)
+	}
+	var obj struct {
+		Todos []TodoRec `json:"todos"`
+		Items []TodoRec `json:"items"`
+	}
+	if err := json.Unmarshal(b, &obj); err != nil {
+		return nil, err
+	}
+	return append(obj.Todos, obj.Items...), nil
+}
+
+func readJSONL[T any](path string, into *[]T) error {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	sc := bufio.NewScanner(bytes.NewReader(b))
+	sc.Buffer(make([]byte, 1<<20), 64<<20)
+	for n := 1; sc.Scan(); n++ {
+		if len(bytes.TrimSpace(sc.Bytes())) == 0 {
+			continue
+		}
+		var v T
+		if err := json.Unmarshal(sc.Bytes(), &v); err != nil {
+			return fmt.Errorf("%s line %d: %w", path, n, err)
+		}
+		*into = append(*into, v)
+	}
+	return sc.Err()
+}
+
+// Evidence is what the rules read from the record.
+func (r *RunRecord) Evidence() Evidence {
+	ev := Evidence{Todos: r.Todos}
+	for _, c := range r.Commands {
+		ev.Commands = append(ev.Commands, c.Command)
+	}
+	for _, c := range r.Standin {
+		ev.Standin = append(ev.Standin, strings.TrimSpace(c.Tool+" "+strings.Join(c.Args, " ")))
+	}
+	return ev
+}
+
+// ActualModel is the model the session files name for the assistant's messages (the full id, such as
+// claude-sonnet-5-5), for pricing; "" when they name none. The judge never reads it.
+func (r *RunRecord) ActualModel() string {
+	count := map[string]int{}
+	for _, s := range r.Sessions {
+		for _, line := range bytes.Split(s, []byte("\n")) {
+			var rec struct {
+				Message struct {
+					Role  string `json:"role"`
+					Model string `json:"model"`
+				} `json:"message"`
+			}
+			if json.Unmarshal(line, &rec) == nil && rec.Message.Role == "assistant" && rec.Message.Model != "" && !strings.HasPrefix(rec.Message.Model, "<") {
+				count[rec.Message.Model]++
+			}
+		}
+	}
+	best := ""
+	for m, n := range count {
+		if n > count[best] || (n == count[best] && m < best) {
+			best = m
+		}
+	}
+	return best
+}
+
+// Reasons a run has no result, found in its own session files: the account's usage limit, a dialog that stopped the
+// agent. The lines the agents print are matched case-insensitively.
+var noResultText = regexp.MustCompile(`(?i)(you['’]ve hit your (usage )?limit|usage limit reached|5-hour limit reached|rate_limit_error|credit balance is too low|please run /login|invalid api key|oauth token has expired|do you trust the files in this folder)`)
+
+// NoResult says why a run is not a result (a dialog, a usage limit, a crash), or "" when it is one. A run that ended
+// by its time limit is a result; one that ended in an error, left no result.json, or whose shepherd never took a turn is not.
+func (r *RunRecord) NoResult() string {
+	switch {
+	case !r.HasResult:
+		return "the run left no result.json (it crashed or was stopped)"
+	case r.Result.Ended == "error" || r.Result.Error != "":
+		return "the run ended in an error: " + clip(r.Result.Error, 160)
+	case r.Result.Tokens.Turns == 0 && len(r.Commands) == 0 && r.Result.Tokens.Total == 0:
+		for _, s := range r.Sessions {
+			if m := noResultText.Find(s); m != nil {
+				return "the shepherd never worked: " + string(m)
+			}
+		}
+		return "the shepherd never took a turn (no commands, no tokens: a dialog or a failed start)"
+	}
+	// A shepherd that stopped on the account's limit says so in its last records.
+	if len(r.Commands) == 0 {
+		for _, s := range r.Sessions {
+			tail := s
+			if len(tail) > 8192 {
+				tail = tail[len(tail)-8192:]
+			}
+			if m := noResultText.Find(tail); m != nil {
+				return "the shepherd stopped: " + string(m)
+			}
+		}
+	}
+	return ""
+}

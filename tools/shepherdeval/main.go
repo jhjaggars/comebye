@@ -17,6 +17,9 @@ import (
 )
 
 func main() {
+	if handled, code := subcommand(os.Args[1:]); handled {
+		os.Exit(code)
+	}
 	var (
 		caseDir  = flag.String("case", "", "the case folder")
 		model    = flag.String("model", "", "the shepherd's model: sonnet, opus, haiku (claude), or provider/model (pi, e.g. openai-codex/gpt-6-luna)")
