@@ -693,6 +693,18 @@ recorded and never satisfies a wait.
 `comebye version --hub` prints the hub's version and when it first ran each
 one.
 
+**The waits are the user's.** Once the approved list is fixed, a table
+filed again by an agent (the plan's owner included) may not loosen an
+approved slice that is not handed off yet: removing a wait, an earlier
+`not_before`, an older `hub_runs` version or fewer days, or another title
+(403 `waits_loosened`, saying what changed and to ask the user). Adding or
+tightening waits, and the brief, model and hosts, may change; the user's own
+filing is not held. The rule holds for every plan with an approved list,
+those approved before M7 too (their tables have only `waits_for` and the
+title, and refiling them without a loosened entry works as before). To
+loosen a wait, file a new slice with the waits wanted and ask the user with
+an option marked `drops=P2`, `adds=P9`.
+
 **The ready notice.** For a plan whose set was submitted with this rule
 (`ready_notices`; a plan approved before keeps its rules and gets none),
 when a slice that waited for something becomes ready, the hub types one

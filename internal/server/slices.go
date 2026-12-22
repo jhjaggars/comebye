@@ -228,6 +228,18 @@ func (s *Server) handlePlanSlices(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusConflict, apiErr("plan_running", "plan "+safeText(p.ID)+" is already building without a slice table: it keeps its rules, so a table cannot be added now"))
 		return
 	}
+	if !callerOf(r).agent() { // the user may loosen a wait; no agent may, not even the plan's owner
+	} else if loose := p.LoosenedTable(table, func(id string) bool {
+		switch p.SliceState(id, s.ledger.Members(p.ID)) {
+		case ledger.SliceHandedOff, ledger.SliceReported, ledger.SliceLanded:
+			return true
+		}
+		return false
+	}); len(loose) > 0 {
+		writeJSONStatus(w, http.StatusForbidden, apiErr("waits_loosened", "the approved slices' waits are the user's: this table loosens them ("+strings.Join(loose, "; ")+")."+
+			" To change one, file a new slice with the waits wanted and ask the user with an option marked drops=ID, adds=NEWID."+askUser))
+		return
+	}
 	by := s.by(r, "")
 	now := time.Now().UTC()
 	p, _, err = s.ledger.UpdatePlan(p.ID, func(q *ledger.Plan) error {

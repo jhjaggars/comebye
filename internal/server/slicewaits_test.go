@@ -473,3 +473,88 @@ func TestPlanSlicesRefusesBadCrossPlanWaits(t *testing.T) {
 		t.Fatalf("good = %d %s", code, body)
 	}
 }
+
+// An agent's table filed again cannot loosen the waits of an approved slice that is not handed off; the user's can; an optional slice an answer added is held too.
+func TestRefiledTableCannotLoosenApprovedWaits(t *testing.T) {
+	sp := newSlicePlan(t)
+	s := sp.s
+	planner, _ := s.ledger.Get(getPlan(t, s, sp.plan).Planner)
+	ph, pp, _ := strings.Cut(planner.AgentID, "/")
+	h := agentHdrOn(ph, pp)
+	other, _ := s.ledger.AddPlan(ledger.Plan{Title: "B", Slices: []ledger.Slice{{ID: "Q1", Title: "q"}}})
+	row := func(id, extra string) string {
+		return `{"id":"` + id + `","title":"T ` + id + `",` + extra + `"model":"opus"}`
+	}
+	waits := `"waits_for":["P1","` + other.ID + `:Q1"],"not_before":"2026-12-30","hub_runs":{"version":"v0.5.99","days":7},`
+	file := func(who map[string]string, rows ...string) (int, string) {
+		w := do(s, "POST", "/api/plans/"+sp.plan+"/slices", who, `{"slices":[`+strings.Join(rows, ",")+`]}`)
+		return w.Code, w.Body.String()
+	}
+	p1 := row("P1", "")
+	if c, b := file(h, p1, row("P2", waits), row("P3", waits)); c != 200 {
+		t.Fatalf("first table = %d %s", c, b)
+	}
+	// P3 is optional in effect: approve P1 and P2 only, then an answer adds P3.
+	if _, _, err := s.ledger.UpdatePlan(sp.plan, func(p *ledger.Plan) error {
+		p.Slices[2].Optional = true
+		p.FreezeSlices(nil, autoT0)
+		p.ApplySliceChanges([]ledger.SliceChange{{Slice: "P3", Todo: "t1", At: autoT0}})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for name, loose := range map[string]string{
+		"a wait removed":   strings.Replace(waits, `"P1","`+other.ID+`:Q1"`, `"P1"`, 1),
+		"the other plan":   strings.Replace(waits, `"P1",`, ``, 1),
+		"an earlier date":  strings.Replace(waits, "2026-12-30", "2026-12-01", 1),
+		"no date":          strings.Replace(waits, `"not_before":"2026-12-30",`, "", 1),
+		"an older version": strings.Replace(waits, "v0.5.99", "v0.5.98", 1),
+		"fewer days":       strings.Replace(waits, `"days":7`, `"days":3`, 1),
+		"no hub_runs":      strings.Replace(waits, `"hub_runs":{"version":"v0.5.99","days":7},`, "", 1),
+	} {
+		for _, id := range []string{"P2", "P3"} { // P3 was added by an answer
+			rows := []string{p1, row("P2", waits), row("P3", waits)}
+			rows[map[string]int{"P2": 1, "P3": 2}[id]] = row(id, loose)
+			c, b := file(h, rows...)
+			if c != 403 || !strings.Contains(b, "waits_loosened") || !strings.Contains(b, "slice "+id) || !strings.Contains(b, "ask the user") && !strings.Contains(b, "Ask the user") {
+				t.Errorf("%s on %s = %d %s", name, id, c, b)
+			}
+		}
+	}
+	// A new title is another slice.
+	if c, b := file(h, p1, strings.Replace(row("P2", waits), "T P2", "Another", 1), row("P3", waits)); c != 403 || !strings.Contains(b, "title changed") {
+		t.Errorf("title = %d %s", c, b)
+	}
+	// Adding and tightening, and the brief, model and hosts, may change.
+	tight := strings.Replace(strings.Replace(waits, "2026-12-30", "2027-01-30", 1), `"days":7`, `"days":14`, 1)
+	if c, b := file(h, p1, `{"id":"P2","title":"T P2",`+tight+`"model":"sonnet","hosts":["lab"],"intent":"new brief"}`, row("P3", waits), row("P9", `"waits_for":["P2"],`)); c != 200 {
+		t.Errorf("tightening = %d %s", c, b)
+	}
+	// A slice handed off is not held any more.
+	if _, err := s.ledger.Add(ledger.Entry{Host: "kube", RepoName: "proj", Branch: "feat/p2", Slice: "P2", PlanID: sp.plan, Status: ledger.Running}); err != nil {
+		t.Fatal(err)
+	}
+	if c, b := file(h, p1, row("P2", ""), row("P3", waits), row("P9", "")); c != 200 {
+		t.Errorf("a handed-off slice = %d %s", c, b)
+	}
+	// The user may loosen: P3 without its waits.
+	if c, b := file(userHdr, p1, row("P2", ""), row("P3", ""), row("P9", "")); c != 200 {
+		t.Errorf("the user = %d %s", c, b)
+	}
+}
+
+// A plan approved before the waits (a table of waits_for only) is held by the same rule, and refiling it as it was works.
+func TestRefiledOldTableStillWorks(t *testing.T) {
+	old := ledger.Plan{ID: "pl", Slices: []ledger.Slice{{ID: "A", Title: "a"}, {ID: "B", Title: "b", WaitsFor: []string{"A"}}}}
+	old.FreezeSlices(nil, autoT0)
+	old.ReadyNotices = false // approved before M7
+	none := func(string) bool { return false }
+	same := []ledger.Slice{{ID: "A", Title: "a", Model: "x"}, {ID: "B", Title: "b", WaitsFor: []string{"A"}}}
+	if got := old.LoosenedTable(same, none); len(got) != 0 {
+		t.Fatalf("same table: %v", got)
+	}
+	loose := []ledger.Slice{{ID: "A", Title: "a"}, {ID: "B", Title: "b"}}
+	if got := old.LoosenedTable(loose, none); len(got) != 1 || !strings.Contains(got[0], "no longer waits for A") {
+		t.Fatalf("loosened: %v", got)
+	}
+}

@@ -337,3 +337,68 @@ func sliceIDsOf(t []Slice) []string {
 	}
 	return out
 }
+
+// Loosened says what a new version of an approved slice's table entry
+// loosens against the old one: a wait removed, an earlier not_before, an
+// older hub_runs version or fewer days, or another title (another slice
+// under the same id). Adding or tightening a wait, and the brief, model and
+// hosts, are free. Empty: nothing is loosened.
+func Loosened(old, cur Slice) []string {
+	var out []string
+	if old.Title != cur.Title {
+		out = append(out, fmt.Sprintf("its title changed from %q to %q", oneLine(old.Title, 60), oneLine(cur.Title, 60)))
+	}
+	for _, w := range old.WaitsFor {
+		if !slices.Contains(cur.WaitsFor, w) {
+			out = append(out, "it no longer waits for "+w)
+		}
+	}
+	if old.NotBefore != "" {
+		ot, _ := ParseNotBefore(old.NotBefore)
+		ct, err := ParseNotBefore(cur.NotBefore)
+		switch {
+		case cur.NotBefore == "":
+			out = append(out, "its date wait ("+old.NotBefore+") was removed")
+		case err == nil && ct.Before(ot):
+			out = append(out, "its not_before moved earlier, from "+old.NotBefore+" to "+cur.NotBefore)
+		}
+	}
+	if o := old.HubRuns; o != nil {
+		switch c := cur.HubRuns; {
+		case c == nil:
+			out = append(out, "its hub_runs wait ("+o.Version+", "+fmt.Sprint(o.Days)+" days) was removed")
+		default:
+			if cmp, ok := version.Compare(c.Version, o.Version); (ok && cmp < 0) || (!ok && c.Version != o.Version) {
+				out = append(out, "its hub_runs version went from "+o.Version+" to the older "+c.Version)
+			}
+			if c.Days < o.Days {
+				out = append(out, fmt.Sprintf("its hub_runs days went from %d to %d", o.Days, c.Days))
+			}
+		}
+	}
+	return out
+}
+
+// LoosenedTable checks a table filed for a plan whose approved list is
+// fixed against the table in force: it lists, per approved slice that is not
+// handed off yet (started reports those), what the new table loosens.
+func (p Plan) LoosenedTable(table []Slice, started func(id string) bool) []string {
+	if !p.SlicesFrozen() {
+		return nil
+	}
+	var out []string
+	for _, id := range p.Approved {
+		old := p.SliceByID(id)
+		if old == nil || started(id) {
+			continue
+		}
+		i := slices.IndexFunc(table, func(s Slice) bool { return s.ID == id })
+		if i < 0 {
+			continue // the caller refuses a table that leaves out an approved slice
+		}
+		for _, why := range Loosened(*old, table[i]) {
+			out = append(out, "slice "+id+": "+why)
+		}
+	}
+	return out
+}

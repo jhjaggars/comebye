@@ -290,8 +290,8 @@ func sliceNeverText(p ledger.Plan, sl ledger.Slice, never []ledger.Wait) string 
 		why[i] = w.Why
 	}
 	return fmt.Sprintf("Comebye (hub notice): slice %s of plan %s (%s) can never become ready: %s. The hub does not treat that wait as met. "+
-		"Ask the user what to do (a to-do whose option drops the slice, or a new slice table); this notice is sent once.",
-		safeText(sl.ID), safeText(p.ID), plainText(sl.Title, 80), plainText(strings.Join(why, "; "), 200))
+		"Ask the user what to do: file a new slice with the waits wanted, and a to-do whose option is marked drops=%s, adds=NEWID (a table filed again cannot loosen an approved slice's waits). This notice is sent once.",
+		safeText(sl.ID), safeText(p.ID), plainText(sl.Title, 80), plainText(strings.Join(why, "; "), 200), safeText(sl.ID))
 }
 
 // sliceReadyText is the notice that slice sl waited and is ready: it names
