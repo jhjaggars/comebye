@@ -26,6 +26,7 @@ type apiSettings struct {
 		MaxWorkers   *int                   `json:"max_workers_per_repo"`
 		Pushless     *apiPushless           `json:"pushless_fetch"`
 		PushHook     *bool                  `json:"push_hook"`
+		GitHubDryRun *bool                  `json:"github_dry_run"`
 		ClaudeStream *bool                  `json:"claude_stream"`
 		ReportCheck  string                 `json:"report_check"`
 		Decider      string                 `json:"session_decider"`
@@ -243,6 +244,9 @@ func printSettings(e *Env, s apiSettings) {
 		fmt.Fprintf(w, "  push-less fetch: %s\n", pushlessLabel(p))
 	}
 	fmt.Fprintf(w, "  push checks:   %s\n", pushHookLabel(s.Settings.PushHook))
+	if v := s.Settings.GitHubDryRun; v != nil && *v {
+		fmt.Fprintln(w, "  github dry run: on (the hub records the gh commands that write a plan's issue; `comebye plan show` lists them)")
+	}
 	if s.Stream.Available {
 		fmt.Fprintf(w, "  claude stream: %s\n", streamLabel(s))
 	}
@@ -337,6 +341,7 @@ type settingsOpts struct {
 	shepherdModel                      string
 	plFetch, plHosts, plVia            string
 	pushHook                           string
+	githubDryRun                       string
 	claudeStream                       string
 	reportCheck                        string
 	decider                            string
@@ -368,6 +373,7 @@ func (o *settingsOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.plVia, "pushless-via", "", "set: the provisioner node to ask ('none': the one that reports the host)")
 	fs.StringVar(&o.decider, "session-decider", "", "set: shadow (the default: the name is from when it only watched) lets the new session decider decide parking and archiving, asks the old rules beside it and logs where they differ (`comebye log --kind decision-diff`), and asks it beside the rules in force everywhere else; old puts the old rules back in charge at once, with no restart, and asks only them")
 	fs.StringVar(&o.claudeStream, "claude-stream", "", "set: on starts this host's new claude agents in a holder over stream-json (comebye's pinned claude) instead of in herdr, and installs and starts the holders' service; off starts them in herdr again (docs/agents.md, \"Claude over the stream\")")
+	fs.StringVar(&o.githubDryRun, "github-dry-run", "", "set: on makes the hub record the gh commands that write a plan's tracking issue instead of running them (`comebye plan show` lists them; hub only); off runs them")
 	fs.StringVar(&o.pushHook, "push-hook", "", "set: on puts a pre-push hook into the worktrees this host starts workers in, refusing a forced push, the delete of another branch and a push to the default branch unless landing; off takes it out (at the next start or push)")
 	fs.StringVar(&o.reportCheck, "report-check", "", "set: off makes the hub record a worker's report that is not in the handoff's format instead of refusing it (hub only; on is the default)")
 	fs.StringVar(&o.sumOn, "summaries", "", "set: the hub sends each agent's recent activity to a model and keeps a one-line summary (hub only; off is the default; `comebye summaries --dry-run AGENT` shows what would be sent)")
@@ -390,6 +396,7 @@ var settingsSpec = &cmdSpec{
 		"allow":              listOf(append(append([]string{}, herdr.LaunchKinds...), "any")...),
 		"pushless-fetch":     oneOf("on", "off"),
 		"push-hook":          oneOf("on", "off"),
+		"github-dry-run":     oneOf("on", "off"),
 		"claude-stream":      oneOf("on", "off"),
 		"report-check":       oneOf("on", "off"),
 		"session-decider":    oneOf("shadow", "old"),
@@ -413,7 +420,7 @@ var settingsSpec = &cmdSpec{
 		{name: "show", summary: "the host's settings and where each comes from",
 			examples: []string{`comebye settings show --host myhost`, `comebye settings show --json`}},
 		{name: "set", summary: "change some of them (the user's alone)",
-			flags: []string{"default-kind", "allow", "model", "thinking", "purpose-model", "purpose-thinking", "pin", "pin-until", "max-workers", "shepherd-model", "pushless-fetch", "pushless-hosts", "pushless-via", "push-hook", "claude-stream", "report-check", "session-decider",
+			flags: []string{"default-kind", "allow", "model", "thinking", "purpose-model", "purpose-thinking", "pin", "pin-until", "max-workers", "shepherd-model", "github-dry-run", "pushless-fetch", "pushless-hosts", "pushless-via", "push-hook", "claude-stream", "report-check", "session-decider",
 				"summaries", "summaries-interval", "summaries-call-tokens", "summaries-daily-tokens", "summaries-personal", "summaries-work"},
 			examples: []string{
 				`comebye settings set --allow claude,pi --max-workers 3 --login you@example.com`,
@@ -463,8 +470,8 @@ func cmdSettings(e *Env, args []string) error {
 		return usageErr("--pin-until goes with --pin KIND=MODEL")
 	case verb != "set" && purposeSet:
 		return usageErr("--purpose-model, --purpose-thinking, --pin and --pin-until go with settings set")
-	case verb == "set" && *defKind == "" && *allow == "" && len(models) == 0 && len(thinkings) == 0 && *maxWorkers < 0 && !plSet && !purposeSet && o.pushHook == "" && o.claudeStream == "" && o.shepherdModel == "" && o.reportCheck == "" && o.decider == "" && !o.summariesSet():
-		return usageErr("settings set wants --default-kind, --allow, --model, --thinking, --purpose-model, --pin, --max-workers, --shepherd-model, --push-hook, --claude-stream, --report-check, --session-decider, or a --pushless-* or --summaries* flag")
+	case verb == "set" && *defKind == "" && *allow == "" && len(models) == 0 && len(thinkings) == 0 && *maxWorkers < 0 && !plSet && !purposeSet && o.pushHook == "" && o.githubDryRun == "" && o.claudeStream == "" && o.shepherdModel == "" && o.reportCheck == "" && o.decider == "" && !o.summariesSet():
+		return usageErr("settings set wants --default-kind, --allow, --model, --thinking, --purpose-model, --pin, --max-workers, --shepherd-model, --push-hook, --github-dry-run, --claude-stream, --report-check, --session-decider, or a --pushless-* or --summaries* flag")
 	case verb != "set" && o.summariesSet():
 		return usageErr("the --summaries* flags go with settings set")
 	case o.reportCheck != "" && o.reportCheck != "on" && o.reportCheck != "off":
@@ -479,6 +486,10 @@ func cmdSettings(e *Env, args []string) error {
 		return usageErr("--push-hook is on or off")
 	case verb != "set" && o.pushHook != "":
 		return usageErr("--push-hook goes with settings set")
+	case o.githubDryRun != "" && o.githubDryRun != "on" && o.githubDryRun != "off":
+		return usageErr("--github-dry-run is on or off")
+	case verb != "set" && o.githubDryRun != "":
+		return usageErr("--github-dry-run goes with settings set")
 	case o.claudeStream != "" && o.claudeStream != "on" && o.claudeStream != "off":
 		return usageErr("--claude-stream is on or off")
 	case verb != "set" && o.shepherdModel != "":
@@ -555,6 +566,9 @@ func cmdSettings(e *Env, args []string) error {
 		}
 		if *maxWorkers >= 0 {
 			capSet = maxWorkers
+		}
+		if o.githubDryRun != "" {
+			body["github_dry_run"] = o.githubDryRun == "on"
 		}
 		if o.pushHook != "" {
 			body["push_hook"] = o.pushHook == "on"

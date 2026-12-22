@@ -543,6 +543,8 @@ record holds:
 | `issue` | the tracking issue's URL | `plan link P --issue URL` |
 | `size` | how many workers the change takes (the planner is not one) | `plan create --size`, the set's submit, or `plan size P N` |
 | `slices` | the slice table: each slice's id, title, `waits_for`, model, hosts and brief (`intent`, `spec`); `slices_by` and `slices_at` say who filed it and when | `plan slices P --from FILE` (the planner) |
+| `issue_text` | the planner's text for the tracking issue the hub creates (see *The tracking issue*) | `plan slices P --from FILE`, the file's `issue_text` field |
+| `issue_sync` | what the hub did about the issue: `own` (it made it), `notes` (what it did not do and why) and, with the dry run on, the `recorded` gh commands | the hub |
 | `approved`, `approved_at` | the approved list of slice ids, in the table's order, and when it was frozen | the set's submit; then answers marked `adds` or `drops` |
 | `slice_changes` | each answer that added or dropped a slice (`{slice, drop, todo, option, by, at}`) | the set's submit and later answers |
 
@@ -591,6 +593,61 @@ true` is offered, not proposed. At most 20 slices, and 128 kB of briefs.
   recorded answer changes nothing. A table filed again after the freeze
   must keep every approved slice; a new one is not approved until an
   answer adds it.
+
+**The tracking issue** (#172, slice M6). For a plan with a slice table
+the hub keeps the tracking issue; no agent edits it
+(`internal/server/planissue.go`).
+
+- **Making it.** When the plan's set is submitted the hub creates the
+  issue in the plan's own repository (the origin its planner's or
+  shepherd's handoff recorded), from the planner's text and a checklist it
+  generates from the approved slices. The planner files the text beside
+  the table: the file of `plan slices` is `{"issue_text": "…", "slices":
+  […]}` (up to 32 kB of Markdown; filing the table again without the field
+  keeps the text). The checklist is a `## Slices` section of lines
+  `- [ ] <!-- comebye:slice=P1 --> **P1** Title`. If the plan already has an
+  issue (`plan link --issue`) the hub makes none and keeps that issue's
+  checklist.
+- **Keeping it.** Each pass reads the issue just before it writes, and
+  changes only the hub's own checklist lines, found by the marker or, in an
+  issue it did not write, by a checkbox line that starts with the slice id
+  (`- [ ] P1 …`, `**P1**`); every other word, including what people edited,
+  stays as it is. It **ticks** a slice when the hub's landing check found
+  the slice's work on the base *and* the CI of the landed commit is green;
+  landed with CI red, running, absent or unread is not ticked (a green rerun
+  ticks it later), and a tick is never taken back. It **notes** a slice
+  that is no longer approved (` — dropped (not approved)` on its unticked
+  line), and **adds a line** for a slice an answer added (to an issue it did
+  not write, only for such a slice). Every pass works from the plan and the
+  issue as they are, so repeating one, also after a hub restart in the
+  middle of it, changes nothing more.
+- **The end.** When every approved slice is ticked the hub closes the issue
+  with a fixed comment. When the plan is cancelled it ticks what landed,
+  says so in a comment, and leaves the issue open. Both comments carry a
+  marker, so neither is posted twice.
+- **Only the plan's own repository.** An issue linked by hand is edited
+  only when it is in the plan's own repository; otherwise the hub leaves it
+  alone and notes it on the plan. A plan whose set was submitted before the
+  hub kept issues, and a plan without a table, are never touched.
+- **The text check.** Every text the hub adds to GitHub (the planner's text,
+  the title, the new checklist lines, the two comments) is checked first: one
+  that holds a host name of the hub or of a peer, an IP address, a pane id
+  or an e-mail address is **not posted at all**. The plan's owner is told once
+  which text (the planner's text, the title, the checklist) and why, without
+  the text itself, and `plan show` lists the note; the hub tries again when
+  the text changes. A refused new line holds back only itself: ticks still go,
+  but the issue is not closed with a slice missing. The text of an issue
+  that people wrote is not checked again when the hub only ticks a box.
+- **The dry run.** `comebye settings set --github-dry-run on` (the
+  user's alone, hub-wide; `off` to run again) makes the hub record the gh
+  commands that write (create, edit, comment, close) instead of running
+  them; the reads it needs still run. `comebye plan show P` lists the
+  recorded commands, each with the text it would have sent; the same
+  command is recorded once, and nothing is counted done.
+- **GitHub not usable.** gh missing, not signed in or not allowed to write
+  puts a note on the plan and tells its owner once; the plan goes on, the
+  work runs in the background, no landing or handoff waits for it, and the
+  hub tries again every five minutes and when the plan changes.
 
 **The slice guard.** Once a plan has a table, the hub decides each
 handoff into it (`sliceGuard` in `internal/server/slices.go`, the one
@@ -672,7 +729,9 @@ not delete it), which is otherwise the publisher's.
 `internal/server/shepherd.go`; summarised in `docs/agents.md`, *A plan's
 shepherd*):
 
-- **First**: it opens the tracking issue from the Page's slices (unless
+- **First**: for a plan with a slice table the hub makes and keeps the
+  tracking issue (see *The tracking issue*); for one without a table it
+  opens the tracking issue from the Page's slices (unless
   the plan has one) and records it with `plan link P --issue URL`, then
   sets the plan's size to the number of approved slices (`plan size P N`),
   since a settled plan does not grow.

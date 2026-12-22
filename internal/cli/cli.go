@@ -3208,6 +3208,17 @@ type apiPlan struct {
 	Slices     []apiSlice `json:"slices"`
 	Approved   []string   `json:"approved"`
 	ApprovedAt string     `json:"approved_at"`
+	// IssueSync is what the hub did about the plan's tracking issue.
+	IssueSync *struct {
+		Own   bool `json:"own"`
+		Notes []struct {
+			Text string `json:"text"`
+		} `json:"notes"`
+		Recorded []struct {
+			Args  []string `json:"args"`
+			Stdin string   `json:"stdin"`
+		} `json:"recorded"`
+	} `json:"issue_sync"`
 }
 
 // apiSlice is one slice of a plan's table, as the hub shows it.
@@ -3376,7 +3387,11 @@ func cmdPlan(e *Env, args []string) error {
 		if err != nil {
 			return usageErr("%s: %v", o.from, err)
 		}
-		data, err := c.raw("POST", "/api/plans/"+url.PathEscape(pos[1])+"/slices", nil, map[string]any{"slices": table})
+		reqBody := map[string]any{"slices": table}
+		if t, ok := parseIssueText([]byte(text)); ok {
+			reqBody["issue_text"] = t
+		}
+		data, err := c.raw("POST", "/api/plans/"+url.PathEscape(pos[1])+"/slices", nil, reqBody)
 		if err != nil {
 			return err
 		}
@@ -3502,6 +3517,25 @@ func cmdPlan(e *Env, args []string) error {
 					}
 				}
 			}
+			if r.Plan != nil && p.IssueSync != nil {
+				if p.IssueSync.Own {
+					fmt.Fprintln(e.Stdout, "  issue: made and kept by the hub")
+				}
+				for _, n := range p.IssueSync.Notes {
+					fmt.Fprintf(e.Stdout, "  issue note: %s\n", n.Text)
+				}
+				if len(p.IssueSync.Recorded) > 0 {
+					fmt.Fprintf(e.Stdout, "  github dry run: %d command(s) recorded, not run:\n", len(p.IssueSync.Recorded))
+					for _, c := range p.IssueSync.Recorded {
+						fmt.Fprintf(e.Stdout, "    %s\n", strings.Join(c.Args, " "))
+						for _, l := range strings.Split(strings.TrimRight(c.Stdin, "\n"), "\n") {
+							if l != "" {
+								fmt.Fprintf(e.Stdout, "      | %s\n", l)
+							}
+						}
+					}
+				}
+			}
 			if len(p.Slices) > 0 {
 				approved := "not yet (the plan's decision set is not submitted)"
 				if p.ApprovedAt != "" {
@@ -3584,6 +3618,18 @@ func parseSliceTable(data []byte) ([]map[string]any, error) {
 		return nil, fmt.Errorf(`no slices: want {"slices": [{"id": "P1", "title": "...", "waits_for": [], "model": "...", "hosts": [], "intent": "...", "spec": "..."}]}`)
 	}
 	return wrapped.Slices, nil
+}
+
+// parseIssueText reads the planner's text for the plan's tracking issue from
+// a slice table file: the "issue_text" beside "slices".
+func parseIssueText(data []byte) (string, bool) {
+	var wrapped struct {
+		IssueText *string `json:"issue_text"`
+	}
+	if json.Unmarshal(bytes.TrimSpace(data), &wrapped) != nil || wrapped.IssueText == nil {
+		return "", false
+	}
+	return *wrapped.IssueText, true
 }
 
 // stringList is a repeatable, comma-separable flag.

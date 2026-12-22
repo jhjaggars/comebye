@@ -182,6 +182,9 @@ func (s *Server) handlePlanSlices(w http.ResponseWriter, r *http.Request) {
 	}
 	var b struct {
 		Slices []ledger.Slice `json:"slices"`
+		// IssueText is the planner's text for the plan's tracking issue
+		// (planissue.go); absent keeps the text filed before.
+		IssueText *string `json:"issue_text"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, ledger.MaxSliceBriefs+64<<10)).Decode(&b); err != nil {
 		http.Error(w, "invalid body", http.StatusBadRequest)
@@ -191,6 +194,15 @@ func (s *Server) handlePlanSlices(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSONStatus(w, http.StatusBadRequest, apiErr("bad_slices", err.Error()))
 		return
+	}
+	var issueText *string
+	if b.IssueText != nil {
+		t := ledger.CleanIssueText(*b.IssueText)
+		if len(t) > ledger.MaxIssueText {
+			writeJSONStatus(w, http.StatusBadRequest, apiErr("bad_issue_text", fmt.Sprintf("the issue text is %d bytes, at most %d", len(t), ledger.MaxIssueText)))
+			return
+		}
+		issueText = &t
 	}
 	p, ok := s.planFor(w, r)
 	if !ok || !s.mayActOnPlan(w, r, p, true, "only its planner, its owner, a coordinator or the user files its slice table") {
@@ -215,12 +227,16 @@ func (s *Server) handlePlanSlices(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		q.Slices, q.SlicesBy, q.SlicesAt = table, by, &now
+		if issueText != nil {
+			q.IssueText = *issueText
+		}
 		return nil
 	})
 	if err != nil {
 		writeJSONStatus(w, http.StatusConflict, apiErr("slices_approved", err.Error()))
 		return
 	}
+	s.planIssueKick(p.ID)
 	writeJSON(w, map[string]any{"plan": s.readScopeOf(r).planView(s.planViewOf(p))})
 }
 
@@ -263,4 +279,5 @@ func (s *Server) grantSliceChanges(it todo.Todo) {
 		log.Printf("plan %s: slice changes: %v", plan, err)
 	}
 	s.kickQueued() // a slice added may start a queued handoff, one dropped fails it
+	s.planIssueKick(plan)
 }

@@ -56,6 +56,7 @@ func noExternalTools() {
 	ghMergedPRs = func(context.Context, string, string) ([]ghPR, error) { return nil, errNoGH }
 	ghOpenPRs = func(context.Context, string, string) ([]ghPR, error) { return nil, errNoGH }
 	ghRuns = func(context.Context, string, string) ([]byte, error) { return nil, errNoGH }
+	ghIssueCmd = func(context.Context, string, string, ...string) ([]byte, error) { return nil, errNoGH }
 	userLogin = func(context.Context) string { return "" }
 }
 

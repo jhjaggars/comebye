@@ -401,6 +401,7 @@ func (s *Server) handlePlanCancel(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusInternalServerError, apiErr("ledger_error", err.Error()))
 		return
 	}
+	s.planIssueKick(p.ID)
 	if was == "" && s.planPush != nil {
 		s.planPush(p.ID, "Plan cancelled: "+p.Title, s.planBody(p))
 	}
@@ -443,6 +444,9 @@ func (s *Server) planSetSubmitted(plan string, perms []ledger.LandPerm, changes 
 	n := len(s.ledger.Members(plan))
 	now := time.Now()
 	if _, _, err := s.ledger.UpdatePlan(plan, func(p *ledger.Plan) error {
+		if p.HasSlices() && !p.SlicesFrozen() {
+			p.Sync().Managed = true // from this set on the hub keeps the plan's issue (planissue.go)
+		}
 		planFreezeSlices(p, changes, now)
 		if p.Size == 0 && n > 0 {
 			p.Size = min(n, maxPlanSize)
@@ -454,6 +458,7 @@ func (s *Server) planSetSubmitted(plan string, perms []ledger.LandPerm, changes 
 	}); err != nil {
 		log.Printf("plan %s: %v", plan, err)
 	}
+	s.planIssueKick(plan)
 }
 
 // planSetPlanner records the planner's handoff on its plan.

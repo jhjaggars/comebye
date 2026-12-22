@@ -418,6 +418,9 @@ type Server struct {
 	auto       *autoTodo
 	relay      *blockedRelay
 
+	// issues are the passes over plans' tracking issues (planissue.go).
+	issues planIssueSyncer
+
 	// messages are the messages this host's streamed agents were sent, kept
 	// until each is echoed; msgStarting the first ones of agents being
 	// started; ackWait how long a background sender waits (ack.go).

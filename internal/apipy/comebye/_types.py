@@ -673,6 +673,40 @@ class Host(Record):
     }
 
 
+class IssueCmd(Record):
+    "One recorded gh command (its arguments, and the text it would have read on its standard input). (Go: ledger.IssueCmd)"
+    _go = "ledger.IssueCmd"
+    _fields = {
+        "at": ("at", "time"),
+        "args": ("args", "[str]"),
+        "stdin": ("stdin", "str"),
+    }
+
+
+class IssueNote(Record):
+    "One line of Notes. (Go: ledger.IssueNote)"
+    _go = "ledger.IssueNote"
+    _fields = {
+        "at": ("at", "time"),
+        "kind": ("kind", "str"),
+        "text": ("text", "str"),
+    }
+
+
+class IssueSync(Record):
+    "The hub's record of its work on a plan's issue. (Go: ledger.IssueSync)"
+    _go = "ledger.IssueSync"
+    _fields = {
+        "managed": ("managed", "bool"),
+        "own": ("own", "bool"),
+        "closed": ("closed", "bool"),
+        "cancel_noted": ("cancel_noted", "bool"),
+        "told": ("told", "[str]"),
+        "notes": ("notes", "[IssueNote]"),
+        "recorded": ("recorded", "[IssueCmd]"),
+    }
+
+
 class ItemDone(Record):
     "Records how the sweep loop finished a leftover item. (Go: ledger.ItemDone)"
     _go = "ledger.ItemDone"
@@ -969,6 +1003,8 @@ class PlanView(Record):
         "page": ("page", "str"),
         "shepherd": ("shepherd", "str"),
         "issue": ("issue", "str"),
+        "issue_text": ("issue_text", "str"),
+        "issue_sync": ("issue_sync", "IssueSync?"),
         "cancelled": ("cancelled", "str"),
         "land_rule": ("land_rule", "str"),
         "land_perms": ("land_perms", "[LandPerm]"),
@@ -1876,6 +1912,9 @@ RECORDS = {
     "Hold": Hold,
     "HoldView": HoldView,
     "Host": Host,
+    "IssueCmd": IssueCmd,
+    "IssueNote": IssueNote,
+    "IssueSync": IssueSync,
     "ItemDone": ItemDone,
     "ItemView": ItemView,
     "Kept": Kept,

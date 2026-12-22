@@ -645,6 +645,18 @@ report). Anything else is refused with the reason and "ask the user".
 `comebye plan show ID` lists each slice, its brief's model and hosts, and
 its state.
 
+For such a plan the **hub keeps the tracking issue**: it creates it when
+the set is submitted, from the `issue_text` the planner filed beside the
+table plus a checklist of the approved slices, ticks a slice once it landed
+on green CI, notes a dropped one, adds a line for an added one, closes it
+when every approved slice is ticked and says on it, leaving it open, that a
+cancelled plan was cancelled. Nobody else edits that checklist, and every
+text it posts is checked first for the hub's host names, addresses, pane ids
+and e-mail addresses (a refused text is not posted and its owner is told).
+`comebye settings set --github-dry-run on` (the user's) records the gh
+commands instead of running them; `plan show` lists them
+(`docs/lifecycle.md`, *The tracking issue*).
+
 The steward's plans check leaves a plan's tracking issue to its shepherd
 while the shepherd runs. `comebye plan cancel ID` (the user, a
 coordinator or the plan's owner) stops a plan: its queued handoffs fail,
@@ -1098,6 +1110,7 @@ id "x"; `comebye agents` lists them".
 | `comebye pages thumbs --backfill (--all \| ID...) [--dry-run]` | Makes the gallery thumbnails of pages whose current version has none: fetches the stored HTML, renders it as `publish` does and uploads the pictures for that version, three pages at a time; never changes content or versions; skips non-HTML pages and pages that already have thumbnails; prints stored, skipped and failed with reasons (exit 1 if any failed). The user or a coordinator reaches every page; any other agent only its own. |
 | `comebye pages guide` / `comebye pages new [--type doc\|mockup\|deck\|dashboard] [--title T]` | How to make a good page (the `comebye-pages` skill, printed) / a starter page on stdout, built on the Comebye page template: the app's colour tokens and the `comebye-theme` listener, plus a filled-in example of the type. Neither needs the hub. See [Pages](#pages-the-comebye-pages-skill). |
 | `comebye hook stop` | (a Claude Code Stop hook's body; the comebye-hub mod runs it) reads the hook's JSON on stdin and, when the turn ended with questions or decisions for the user and no `comebye todo add` or `todo set create`/`set add` ran in it, prints `{"decision":"block","reason":…}` asking the agent to file them (one question as one item, two or more as one decision set). Silent when `stop_hook_active` is set (once per turn), when nothing is asked, or on any error. |
+| `comebye settings set --github-dry-run on\|off` | (the user's alone, hub-wide) makes the hub record the gh commands that write a plan's tracking issue instead of running them; `comebye plan show ID` lists what was recorded. See `docs/lifecycle.md`, *The tracking issue*. |
 | `comebye pushhook pre-push REMOTE URL` | (the body of the pre-push hook a host with `push_hook` on puts into its workers' worktrees; git runs it) runs the repository's own pre-push hook, then refuses a forced update, the delete of a branch that is not the worker's own, and a push to the default branch unless the handoff is landing; exits 1 with the reasons. With the setting off it takes the hook out and lets the push go. See [Setup](setup.md#pushes-from-workers-the-push-hook-and-branch-protection). |
 | `comebye skill install\|status [--claude] [--pi] [--force] [--json]` | Install the `comebye-pages` skill where claude (`~/.claude/skills/comebye-pages/SKILL.md`) and pi (`~/.pi/agent/skills/comebye-pages/SKILL.md`) find it, or say whether each copy is missing, current, outdated, edited or a symlink. Running it again changes nothing; a copy you edited (or a symlink) is never replaced, except an edited one with `--force`, which keeps yours as `SKILL.md.bak`. |
 | `comebye todo from-last [AGENT]` | File one item per question or decision in an agent's last message (`POST /api/todos/from-last`): the agent's own wording as the question and context, the choices as options, your recommendation, a link to the session. The same extraction the idle detector uses, but kept at once and not held back by other items; an agent names no one (itself) and may send only its own message. Pressing it again files nothing twice. So does `/todo from-last` in a Claude session with the comebye-hub mod. |

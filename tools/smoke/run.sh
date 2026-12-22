@@ -41,7 +41,7 @@ free_port() { python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0)
 port="${PORT:-$(free_port)}"; pport="$(free_port)"; lport="$(free_port)"
 
 (cd "$root/tools/uitest" && [ -d node_modules/playwright-core ] || npm ci --no-audit --no-fund --silent)
-(cd "$root" && go build -o "$tmp/comebye" . && go build -o "$tmp/fakeherdr" ./tools/smoke/fakeherdr && go build -o "$tmp/devserver" ./tools/devserver)
+(cd "$root" && go build -o "$tmp/comebye" . && go build -o "$tmp/fakeherdr" ./tools/smoke/fakeherdr && go build -o "$tmp/devserver" ./tools/devserver && go build -o "$tmp/standin" ./tools/standin)
 "$tmp/devserver" -recall-fixture "$tmp/recall.db" 2>"$out/recall-fixture.log" # the app asks the transcript index about a page's sessions
 
 # The throwaway world: HOME (git identity, agents' session files), the hub's state, GnuPG, a bare origin, a repository.
@@ -58,7 +58,22 @@ git init -q --bare "$tmp/origin.git"
 git clone -q "$tmp/origin.git" "$tmp/code/proj" 2>/dev/null
 (cd "$tmp/code/proj" && printf '# proj\n' >README.md && git add README.md && git commit -qm "initial" && git push -q origin main \
   && git remote set-head origin main >/dev/null)
+# The repository's origin is a GitHub one (so a plan's tracking issue has a repository to be made in), reached through the bare origin.
+git config --global "url.$tmp/origin.git.insteadOf" "https://github.com/smoke/proj.git"
+git -C "$tmp/code/proj" remote set-url origin "https://github.com/smoke/proj.git"
 ln -s "$here/stubs/agent" "$tmp/bin/claude"; ln -s "$here/stubs/agent" "$tmp/bin/pi"
+# The gh a hub runs (landing CI, a plan's tracking issue) is the logging stand-in (internal/standin): CI is green, and the issue
+# calls are answered and logged in $tmp/gh.log; no call reaches GitHub. Step 9 reads the log and sets the issue's text (issue-view.json).
+ln -s "$tmp/standin" "$tmp/bin/gh"
+cat >"$tmp/gh-rules.json" <<'EOT'
+{"gh": [
+  {"args": ["run", "list"], "stdout": "[{\"status\":\"completed\",\"conclusion\":\"success\",\"url\":\"https://example.invalid/runs/1\",\"name\":\"ci\"}]"},
+  {"args": ["issue", "create"], "stdout": "https://github.com/smoke/proj/issues/1\n"},
+  {"args": ["issue", "view"], "stdout_file": "issue-view.json"},
+  {"args": ["issue", "edit"]}, {"args": ["issue", "comment"]}, {"args": ["issue", "close"]}
+]}
+EOT
+export STANDIN_RULES="$tmp/gh-rules.json" STANDIN_LOG="$tmp/gh.log" STANDIN_GIT="$(command -v git)"
 # A second host, "lab" (step 8): a peer with its own stand-in herdr and a clone that cannot push (its push URL goes nowhere), as a
 # worker VM with no GitHub login.
 mkdir -p "$tmp/lab/code" "$tmp/lab/home"

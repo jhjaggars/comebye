@@ -51,6 +51,10 @@ type Plan struct {
 	Shepherd string `json:"shepherd,omitempty"`
 	// Issue is the plan's tracking issue (a URL).
 	Issue string `json:"issue,omitempty"`
+	// IssueText is the planner's text for the issue the hub creates, filed
+	// with the slice table (IssueSync is the hub's record of its work on it).
+	IssueText string     `json:"issue_text,omitempty"`
+	IssueSync *IssueSync `json:"issue_sync,omitempty"`
 	// Cancelled is who cancelled the plan (`comebye plan cancel`): its
 	// queued members failed and it settled as partial, for good.
 	Cancelled string `json:"cancelled,omitempty"`
@@ -134,6 +138,7 @@ func copyPlan(p *Plan) Plan {
 		c.Approved = append([]string{}, p.Approved...)
 	}
 	c.SliceChanges = append([]SliceChange(nil), p.SliceChanges...)
+	c.IssueSync = p.IssueSync.clone()
 	if p.SlicesAt != nil {
 		t := *p.SlicesAt
 		c.SlicesAt = &t

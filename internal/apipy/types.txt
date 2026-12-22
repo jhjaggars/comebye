@@ -464,6 +464,25 @@ Host  (server.browserHost)  Drops LastSeen, which changes with every peer ping a
   test_runs [TestRun]
   test_history [TestRun]
 
+IssueCmd  (ledger.IssueCmd)  One recorded gh command (its arguments, and the text it would have read on its standard input).
+  at time
+  args [str]
+  stdin str
+
+IssueNote  (ledger.IssueNote)  One line of Notes.
+  at time
+  kind str  Unavailable, refused_text, foreign_issue
+  text str
+
+IssueSync  (ledger.IssueSync)  The hub's record of its work on a plan's issue.
+  managed bool         The plan's set was submitted with the hub keeping the issue (a plan whose set was submitted before it, or one without a slice table, is never touched).
+  own bool             The hub created the issue (a linked one is only edited when it is in the plan's own repository).
+  closed bool          The hub closed the issue (every approved slice landed on green CI), or found it closed; it is never closed again.
+  cancel_noted bool    The hub said on the issue that the plan was cancelled.
+  told [str]           The keys of the notices the plan's owner got (each once).
+  notes [IssueNote]    Say what the hub did not do and why (an unavailable gh, a text the check refused, a linked issue it left alone), newest last.
+  recorded [IssueCmd]  The gh commands the dry-run setting recorded instead of running, oldest first.
+
 ItemDone  (ledger.ItemDone)  Records how the sweep loop finished a leftover item.
   at time
   how str
@@ -657,6 +676,8 @@ PlanView  (server.planView)  A plan with its members, for the app and CLI.
   page str                     The plan's Page id.
   shepherd str                 The handoff id of the worker that sees the plan through once it is building.
   issue str                    The plan's tracking issue (a URL).
+  issue_text str               The planner's text for the issue the hub creates, filed with the slice table (IssueSync is the hub's record of its work on it).
+  issue_sync IssueSync?
   cancelled str                Who cancelled the plan (`comebye plan cancel`): its queued members failed and it settled as partial, for good.
   land_rule str                Says what a running shepherd may land.
   land_perms [LandPerm]

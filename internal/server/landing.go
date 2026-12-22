@@ -412,6 +412,8 @@ func (s *Server) checkCI(ctx context.Context, e ledger.Entry, now time.Time) {
 		}
 		if _, _, err := s.ledger.SetLandCI(e.ID, *c.CI); err != nil {
 			log.Printf("ledger: %v", err)
+		} else if e.PlanID != "" {
+			s.planIssueKick(e.PlanID)
 		}
 	}
 	s.landNext(e, now, ciPoll, ciPollMax, false)

@@ -572,6 +572,16 @@ await check("8. the stand-in lander fetches the branch, rebases as plain commits
 // The planner files the slice table; the user's set approves it (P3 is optional and left out); the shepherd's handoffs are
 // held to it: an unapproved slice and one whose earlier slice has not landed are refused with the reason, the first slice goes.
 let plan8, shep8;
+// The tracking issue (slice M6): the hub makes it from the planner's text and a checklist of the approved slices, ticks a slice when it
+// has landed on green CI, and closes it when every approved slice is ticked. gh is the logging stand-in (run.sh): its log is the proof.
+const ISSUE_TEXT = "The plan's slices are data the hub reads.\n\nThe hub keeps this issue: nobody ticks it by hand.";
+const ISSUE_BODY = ISSUE_TEXT + "\n\n## Slices\n\n- [ ] <!-- comebye:slice=P1 --> **P1** Store the table\n- [ ] <!-- comebye:slice=P2 --> **P2** Guard the handoffs";
+const ghLog = () => (fs.existsSync(`${tmp}/gh.log`) ? fs.readFileSync(`${tmp}/gh.log`, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+const ghWrites = () => ghLog().filter((c) => c.tool === "gh" && c.args[0] === "issue" && c.args[1] !== "view");
+// What the stand-in answers `gh issue view` with: the issue as it stands (the stand-in keeps no state of its own).
+const serveIssue = (body, state = "OPEN") => fs.writeFileSync(`${tmp}/issue-view.json`, JSON.stringify({ body, state, comments: [] }));
+const showCall = (c) => console.log("     $ gh " + c.args.map((a) => (/[\s"]/.test(a) ? JSON.stringify(a) : a)).join(" ") + (c.stdin ? "   <<< (body-file)\n" + c.stdin.split("\n").map((l) => "       | " + l).join("\n") : ""));
+serveIssue(ISSUE_BODY);
 await check("9. the stand-in planner files the plan's slice table with `comebye plan slices`; `plan show` lists each slice as proposed", async () => {
   const o = ok(cli(await coord.pane(), ["plan", "create", "--title", "Slices as data"]), "plan create");
   plan8 = o.match(/Plan (\S+) created/)[1];
@@ -580,7 +590,7 @@ await check("9. the stand-in planner files the plan's slice table with `comebye 
   const planner = new Agent("planner");
   await planner.gotPrompt(/handed this task by coord/, "its brief");
   await until(() => agentNamed("planner"), "the hub to list the planner");
-  const table = { slices: [
+  const table = { issue_text: ISSUE_TEXT, slices: [
     { id: "P1", title: "Store the table", model: "opus", hosts: ["smoke"], intent: "Keep the slices as data.", spec: "Write slices.go." },
     { id: "P2", title: "Guard the handoffs", waits_for: ["P1"], intent: "Refuse what the user did not approve." },
     { id: "P3", title: "Show it on the card", waits_for: ["P2"], optional: true, intent: "The card lists each slice." },
@@ -594,6 +604,7 @@ await check("9. the stand-in planner files the plan's slice table with `comebye 
   console.log("     " + s.trim().split("\n").join("\n     "));
   const set = { question: "Which slices do we build?", plan: plan8, decisions: [
     { id: "D1", title: "The card", options: [{ label: "Not now", detail: "leave P3 out" }, { label: "Build it", adds: ["P3"] }], recommend: 1 },
+    { id: "LAND", title: "Landing", options: [{ label: "Land P1 and P2 when each is done", lands: ["P1", "P2"] }, { label: "Ask me before each landing" }], recommend: 1 },
   ] };
   const so = ok(await planner.run(["todo", "set", "create", "--from", "-", "--no-wait"], JSON.stringify(set)), "set create");
   check.set8 = so.match(/(t[0-9a-f]{10})/)[1];
@@ -601,7 +612,7 @@ await check("9. the stand-in planner files the plan's slice table with `comebye 
   await planner.idle();
 });
 await check("9. the user submits the set: the approved list is frozen (P3 left out) and the plan's size is set from it", async () => {
-  must((await fetch(`${rawBase}/api/todos/${check.set8}/draft`, { method: "PUT", headers: J, body: JSON.stringify({ choices: { D1: { option: 1, confirmed: true } } }) })).status === 200, "draft");
+  must((await fetch(`${rawBase}/api/todos/${check.set8}/draft`, { method: "PUT", headers: J, body: JSON.stringify({ choices: { D1: { option: 1, confirmed: true }, LAND: { option: 1, confirmed: true } } }) })).status === 200, "draft");
   const r = await post(`/api/todos/${check.set8}/submit`, {});
   must(r.status === 200, "submit: " + JSON.stringify(r));
   const j = JSON.parse(ok(cli(await coord.pane(), ["plan", "show", plan8, "--json"]), "plan show --json")).plan;
@@ -643,6 +654,88 @@ await check("9. the shepherd hands off P1: it goes; `plan show` and the plan car
   await sleep(300);
   await page.locator(card).screenshot({ path: `${out}/9-plan-slices-390-light.png` });
   await page.emulateMedia({ colorScheme: process.env.SCHEME === "light" ? "light" : "dark" });
+});
+
+// The hub keeps the issue. P1 is handed off already (above); the shepherd lands it, its CI is green, the hub ticks it; then P2 the same,
+// and the hub ticks it and closes the issue. The stand-in gh logs every call; nothing reaches GitHub.
+let p1w = new Agent("p1w"), p2w;
+const buildAndLand = async (w, slice, branch, file) => {
+  const wt = WT(branch.replace("/", "-"));
+  fs.writeFileSync(`${wt}/${file}`, slice + "\n");
+  git(wt, "add", file); git(wt, "commit", "-qm", "add " + file);
+  ok(await w.run(["report", "-"], REPORT(`Built ${slice}.`, `- ${file}`)), "report " + w.name);
+  await w.idle();
+  await until(async () => (await entryOf(w.name))?.status === "finished", w.name + "'s entry to be finished");
+  const r = ok(await shep8.run(["land", w.name, "--note", `the user's answer lets slice ${slice} land`]), "land " + w.name);
+  await shep8.idle();
+  await w.gotPrompt(/the user has OKed landing/, "the land prompt");
+  await w.working();
+  git(wt, "fetch", "-q", "origin"); git(wt, "rebase", "-q", "origin/main");
+  git(wt, "push", "-q", "origin", "HEAD:main");
+  ok(await w.run(["report", "-"], REPORT(`Landed ${slice} on main.`, `- pushed ${git(wt, "rev-parse", "--short", "HEAD")} to origin main`)), "landing report " + w.name);
+  await w.idle();
+  const e = await until(async () => { const x = await entryOf(w.name); return x?.land_check?.state === "landed" && x?.land_check?.ci?.state === "success" && x; }, `the hub to see ${slice} landed with green CI`, 90000);
+  console.log(`     ledger: ${w.name} (slice ${slice}) landing check ${e.land_check.state}, CI ${e.land_check.ci.state}`);
+};
+await check("9. the hub made the tracking issue when the set was submitted: the planner's text and a checklist of the approved slices (not P3), once", async () => {
+  const c = await until(() => ghWrites().find((x) => x.args[1] === "create"), "the hub's `gh issue create`");
+  showCall(c);
+  must(c.args.includes("--repo") && c.args[c.args.indexOf("--repo") + 1] === "github.com/smoke/proj", "the repository: " + c.args.join(" "));
+  must(c.stdin === ISSUE_BODY, "the issue's text:\n" + c.stdin);
+  must(ghWrites().length === 1, "the hub wrote more than the create: " + JSON.stringify(ghWrites().map((x) => x.args.slice(0, 2))));
+  const j = JSON.parse(ok(cli(await coord.pane(), ["plan", "show", plan8, "--json"]), "plan show --json")).plan;
+  must(j.issue === "https://github.com/smoke/proj/issues/1" && j.issue_sync.own, "the plan's issue: " + JSON.stringify([j.issue, j.issue_sync]));
+  const s = ok(cli(await coord.pane(), ["plan", "show", plan8]), "plan show");
+  must(/issue: made and kept by the hub/.test(s), "plan show:\n" + s);
+});
+await check("9. P1 is built and landed by the shepherd, CI is green: the hub ticks P1 and nothing else, and does not close the issue", async () => {
+  await buildAndLand(p1w, "P1", "feat/p1", "p1.txt");
+  const e = await until(() => ghWrites().find((x) => x.args[1] === "edit"), "the hub's `gh issue edit`");
+  showCall(e);
+  must(e.stdin === ISSUE_BODY.replace("- [ ] <!-- comebye:slice=P1", "- [x] <!-- comebye:slice=P1"), "the edited issue:\n" + e.stdin);
+  await sleep(1500);
+  must(ghWrites().map((x) => x.args[1]).join() === "create,edit", "writes: " + ghWrites().map((x) => x.args.slice(0, 2).join(" ")));
+  serveIssue(e.stdin); // the issue as the hub left it
+});
+await check("9. P2 the same: the hub ticks it, then closes the issue with its fixed comment", async () => {
+  ok(await shep8.run(["handoff", "--plan", plan8, "--slice", "P2", "--host", "smoke", "--repo", repo, "--branch", "feat/p2", "--name", "p2w", "--kind", "claude", "--model", "sonnet", "--brief", "-"], "Build P2.\n"), "handoff P2");
+  p2w = new Agent("p2w");
+  await p2w.gotPrompt(/handed this task by/, "its brief");
+  await until(() => agentNamed("p2w"), "the hub to list the worker");
+  await buildAndLand(p2w, "P2", "feat/p2", "p2.txt");
+  const cl = await until(() => ghWrites().find((x) => x.args[1] === "close"), "the hub's `gh issue close`");
+  const edits = ghWrites().filter((x) => x.args[1] === "edit");
+  showCall(edits[1]); showCall(cl);
+  must(edits.length === 2 && edits[1].stdin === ISSUE_BODY.replaceAll("- [ ] <!--", "- [x] <!--"), "the second edit:\n" + edits[1]?.stdin);
+  must(/Every approved slice of this plan has landed on green CI/.test(cl.args.join(" ")), "the closing comment: " + cl.args.join(" "));
+  await sleep(1500);
+  must(ghWrites().map((x) => x.args[1]).join() === "create,edit,edit,close", "writes: " + ghWrites().map((x) => x.args.slice(0, 2).join(" ")));
+  console.log("     every gh write of the hub, in order: " + ghWrites().map((x) => "gh " + x.args.slice(0, 2).join(" ")).join(", "));
+});
+
+// The dry run: with the user's setting on, the hub records what it would have written and runs none of it.
+await check("9. with `settings set --github-dry-run on` (the user's) a second plan's issue is recorded by the hub, not created: `plan show` lists the command, gh is not called", async () => {
+  const agentTry = cli(await coord.pane(), ["settings", "set", "--github-dry-run", "on"]);
+  must(agentTry.code !== 0, "an agent set the dry run: " + agentTry.out);
+  ok(cli(null, ["settings", "set", "--github-dry-run", "on"]), "settings set (the user)");
+  const before = ghWrites().length;
+  const o = ok(cli(await coord.pane(), ["plan", "create", "--title", "Dry run"]), "plan create");
+  const dry = o.match(/Plan (\S+) created/)[1];
+  ok(cli(await coord.pane(), ["handoff", "--plan", dry, "--role", "planner", "--host", "smoke", "--repo", repo, "--branch", "plan/dry", "--name", "planner2", "--kind", "claude", "--model", "sonnet", "--brief", "-"], "Intent: plan it.\n"), "handoff planner2");
+  const pl = new Agent("planner2");
+  await pl.gotPrompt(/handed this task by coord/, "its brief");
+  await until(() => agentNamed("planner2"), "the hub to list the planner");
+  ok(await pl.run(["plan", "slices", dry, "--from", "-"], JSON.stringify({ issue_text: "Dry text.", slices: [{ id: "D1", title: "Only slice" }] })), "plan slices");
+  const so = ok(await pl.run(["todo", "set", "create", "--from", "-", "--no-wait"], JSON.stringify({ question: "Go?", plan: dry, decisions: [{ id: "D1", title: "Go", options: [{ label: "Go" }, { label: "No" }], recommend: 1 }] })), "set create");
+  const id = so.match(/(t[0-9a-f]{10})/)[1];
+  must((await fetch(`${rawBase}/api/todos/${id}/draft`, { method: "PUT", headers: J, body: JSON.stringify({ choices: { D1: { option: 1, confirmed: true } } }) })).status === 200, "draft");
+  must((await post(`/api/todos/${id}/submit`, {})).status === 200, "submit");
+  const s = await until(() => { const r = ok(cli(null, ["plan", "show", dry]), "plan show"); return /github dry run: 1 command/.test(r) && r; }, "plan show to list the recorded command");
+  console.log("     " + s.trim().split("\n").filter((l) => /dry run|gh issue|\|/.test(l)).join("\n     "));
+  must(/gh issue create --repo github.com\/smoke\/proj --title Dry run --body-file -/.test(s) && /\| - \[ \] <!-- comebye:slice=D1 --> \*\*D1\*\* Only slice/.test(s), "plan show:\n" + s);
+  await sleep(1500);
+  must(ghWrites().length === before, "gh was called in dry-run: " + JSON.stringify(ghWrites().slice(before)));
+  ok(cli(null, ["settings", "set", "--github-dry-run", "off"]), "settings set off");
 });
 
 // ---- 10. One landing question per slice; the user's "Land it" on the phone starts the landing by itself ---------------------------

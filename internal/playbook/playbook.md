@@ -147,8 +147,13 @@ plan:
 comebye plan slices ID --from slices.json
 ```
 
-`slices.json` is `{"slices": [{"id": "P1", "title": "…", "waits_for": [],
-"model": "…", "hosts": ["…"], "intent": "…", "spec": "…"}]}`: one entry
+`slices.json` is `{"issue_text": "…", "slices": [{"id": "P1", "title": "…", "waits_for": [],
+"model": "…", "hosts": ["…"], "intent": "…", "spec": "…"}]}`: `issue_text` is
+your text for the plan's tracking issue (why, what, how it is checked; plain
+Markdown, no host names, addresses, pane ids or e-mail addresses: the hub
+refuses a text that holds one and tells you), and the hub makes the issue
+itself when the set is submitted, with a checklist of the approved slices
+it ticks, closes and notes by itself, so nobody edits it by hand. One entry
 per slice of the Page, the brief (Intent and Spec) as the worker will get
 it, and `"optional": true` for a slice the user should opt into. The hub
 refuses duplicate ids, unknown `waits_for` and cycles. Submitting the set

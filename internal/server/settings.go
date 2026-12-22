@@ -139,6 +139,10 @@ type hostSettings struct {
 	// ClaudeStream starts this host's new claude agents in a holder over
 	// stream-json instead of in herdr (stream.go): nil is off.
 	ClaudeStream *bool `json:"claude_stream,omitempty"`
+	// GitHubDryRun makes the hub record the gh commands that write a plan's
+	// tracking issue (planissue.go) instead of running them: nil is off.
+	// Hub-wide, the user's alone.
+	GitHubDryRun *bool `json:"github_dry_run,omitempty"`
 	// ShepherdModel is the model a plan's shepherd runs on (shepherd.go):
 	// "" is the start value, defaultShepherdModel.
 	ShepherdModel string     `json:"shepherd_model,omitempty"`
@@ -268,6 +272,10 @@ func copySettings(h hostSettings) hostSettings {
 	if h.PushHook != nil {
 		v := *h.PushHook
 		h.PushHook = &v
+	}
+	if h.GitHubDryRun != nil {
+		v := *h.GitHubDryRun
+		h.GitHubDryRun = &v
 	}
 	if h.ClaudeStream != nil {
 		v := *h.ClaudeStream
@@ -609,6 +617,16 @@ func (s *Server) pushHookOn() bool {
 	return v != nil && *v
 }
 
+// githubDryRun: the hub records the gh commands that write a plan's issue
+// instead of running them (off unless set).
+func (s *Server) githubDryRun() bool {
+	if s.settings == nil {
+		return false
+	}
+	v := s.settings.get().GitHubDryRun
+	return v != nil && *v
+}
+
 // handleGetSettings is GET /api/settings (and /api/hosts/{host}/settings).
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.settingsView())
@@ -640,6 +658,8 @@ type settingsBody struct {
 	AutoRollout *bool `json:"auto_rollout"`
 	// PushHook: absent keeps what is set; true or false sets it.
 	PushHook *bool `json:"push_hook"`
+	// GitHubDryRun: absent keeps what is set; true or false sets it.
+	GitHubDryRun *bool `json:"github_dry_run"`
 	// Rollout: absent keeps what is set; {} puts the defaults back.
 	Rollout *rollout.RolloutSettings `json:"rollout"`
 	// ReportCheck: absent keeps what is set; "on" or "off" sets it.
@@ -695,6 +715,11 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		v := *b.PushHook
 		pushHook = &v
 	}
+	ghDry := s.settings.get().GitHubDryRun
+	if b.GitHubDryRun != nil {
+		v := *b.GitHubDryRun
+		ghDry = &v
+	}
 	roll := s.settings.get().Rollout
 	if b.Rollout != nil {
 		if msg := rollout.CheckRolloutSettings(b.Rollout); msg != "" {
@@ -744,7 +769,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	n := normalizeSettings(hostSettings{ShepherdModel: shepherdModel, Summaries: sums, DefaultKind: b.DefaultKind, AllowedKinds: b.AllowedKinds, Kinds: b.Kinds, MaxWorkersPerRepo: b.MaxWorkersPerRepo, SweepLoop: sweepLoop, PushlessFetch: pushless, AutoRollout: autoRollout, PushHook: pushHook, Rollout: roll, ReportCheck: reportCheck, SessionDecider: decider, ClaudeStream: stream})
+	n := normalizeSettings(hostSettings{ShepherdModel: shepherdModel, Summaries: sums, DefaultKind: b.DefaultKind, AllowedKinds: b.AllowedKinds, Kinds: b.Kinds, MaxWorkersPerRepo: b.MaxWorkersPerRepo, SweepLoop: sweepLoop, PushlessFetch: pushless, AutoRollout: autoRollout, PushHook: pushHook, GitHubDryRun: ghDry, Rollout: roll, ReportCheck: reportCheck, SessionDecider: decider, ClaudeStream: stream})
 	if b.SweepLoop != nil && b.SweepLoop.EveryMinutes != nil && (*b.SweepLoop.EveryMinutes < int(minSweepEvery/time.Minute) || *b.SweepLoop.EveryMinutes > int(maxSweepEvery/time.Minute)) {
 		badSettings(w, fmt.Sprintf("sweep_loop.every_minutes: want %d to %d", int(minSweepEvery/time.Minute), int(maxSweepEvery/time.Minute)))
 		return
