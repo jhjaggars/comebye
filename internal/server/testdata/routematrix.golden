@@ -135,6 +135,7 @@ POST /api/handoffs/{id}/loop | 401 | in | 403 agent_origin | in | in | in | in |
 POST /api/handoffs/{id}/standing | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
 POST /api/report | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
 POST /api/landings | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/landings/ready | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
 POST /api/upgrade/permit | in>401 | in | in | in>403 deploy_user_only | in>403 deploy_user_only | in>403 deploy_user_only | in>403 deploy_user_only | in>403 deploy_user_only | in>403 chat_role | in>403 chat_role | in>403 worker_forbidden
 POST /api/gpg/permit | 401 | in | 403 agent_origin | in>403 gpg_user_only | in>403 gpg_user_only | in>403 gpg_user_only | in>403 gpg_user_only | in>403 gpg_user_only | 403 chat_role | 403 chat_role | in>403 worker_forbidden
 GET /api/landings/queue | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
@@ -407,6 +408,7 @@ POST /api/handoffs/{id}/loop | 401 | in | fwd | fwd | 403 chat_role
 POST /api/handoffs/{id}/standing | 401 | in | fwd | fwd | 403 chat_role
 POST /api/report | 401 | in | fwd | fwd | 403 chat_role
 POST /api/landings | 401 | in | fwd | fwd | 403 chat_role
+POST /api/landings/ready | 401 | in | fwd | fwd | 403 chat_role
 POST /api/upgrade/permit | in>401 | in | in>403 deploy_user_only | in>403 deploy_user_only | in>403 chat_role
 POST /api/gpg/permit | 401 | in | in>403 gpg_user_only | in>403 gpg_user_only | 403 chat_role
 GET /api/landings/queue | 401 | in | fwd | fwd | 403 chat_role

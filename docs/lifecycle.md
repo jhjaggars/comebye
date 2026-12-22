@@ -1011,6 +1011,50 @@ is never landed itself (409 `lander`), and once it has reported the board
 lists it with the reports. Every landing still needs the user's OK:
 nothing here approves one in advance.
 
+**The landing question.** A plan slice is asked about once, by the hub,
+and the user's "Land it" starts its landing with no agent in between.
+The plan's owner (its running shepherd) or the slice's worker says the
+slice is ready with one command, `comebye land WORKER --ready [--via
+HOST]` (a worker says it of itself with `comebye land --ready`;
+`POST /api/landings/ready`). It is `land` with `--ready`, not a `plan`
+subcommand, because the worker knows its own work and not the plan's id,
+and the owner already names the worker. The entry must be `finished` with a
+report. The hub then files the one question itself (source `hub-landing`,
+`land` on the item), waiting on the plan's owner:
+
+- it carries the report's summary, the worker's own view of the risk (the
+  report's fields, shown as the worker's words) and the hub's own checks:
+  pushed, clean, the commits not in the base, and the commit it will land;
+- its two options carry marks the hub wrote: "Land it" is `lands=<the
+  slice>`, "Hold it" has none;
+- a second question for the slice (the same entry, or the same slice of
+  the same plan) is refused while one is open (409 `already_asked`), and
+  names the open one;
+- the host for `--via` is the one given, else the worker's own (from its
+  entry).
+
+The user's answer in the app (an agent's recorded answer counts for
+nothing) is recorded as the slice's landing permission, whoever asked: a
+question the hub filed for a slice grants that slice and no other, and so
+does a question that waits on the slice's own worker. It goes to the
+plan's owner directly: the hub types the answer, and what it did with it,
+into the owner's pane, not through the coordinator (a plan with no
+running shepherd is owned by its coordinator, which is told the usual
+way). "Land it" starts a landing through `--via` (as above) by itself: the
+same checks, queue and lander, the approved commit being the one the
+question showed. "Hold it" starts nothing. If the branch moved since the
+question was filed, nothing starts, and the hub files a new question
+about the commit now on the branch ("Asked again"); the owner is told.
+When the entry is no longer `finished`, or its branch cannot be read,
+nothing starts either, and the owner is told why.
+
+An answer acts only for a question the hub filed, only for the slice the
+question is bound to, and only when the chosen option's marks are exactly
+that slice. A question an agent writes by hand, `lands` marks and all,
+starts no landing: it keeps what it always gave (the permission for the
+slices it names when the plan's shepherd waits on it), and the shepherd
+lands them itself.
+
 **Signed commits.** The worker signs as the repository's git config says
 (`commit.gpgsign`). If signing fails because the host's GPG key is locked,
 it runs `comebye gpg unlock` (one "GPG is locked on HOST" item for the user's

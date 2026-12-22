@@ -146,6 +146,16 @@ terminal), and `comebye upgrade` from an agent's pane. Likewise
 `gpg unlock` only. Then the session is
 marked for removal. Coordinators do not spawn separate landing agents.
 
+**The landing question.** For a slice of a plan, the plan's shepherd (or
+the worker) says the slice is ready with `comebye land WORKER --ready [--via
+HOST]` (a worker of itself: `comebye land --ready`). The hub files the one
+landing question itself, refuses a second for the slice, sends the user's
+answer straight to the shepherd, and on "Land it" starts the lander
+(`comebye land WORKER --via HOST`) by itself for the commit the question
+showed; "Hold it" starts nothing, and a branch that moved is asked about
+again. See [lifecycle.md](lifecycle.md), section 4. The worker template
+tells workers not to file a landing question of their own.
+
 **The ledger.** There is one ledger, on the hub (or on a single instance):
 `ledger.json` in the state directory (mode 0600, rewritten atomically).
 Each handoff is an entry: host, repository, branch, base, agent, model (and

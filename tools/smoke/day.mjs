@@ -645,6 +645,101 @@ await check("9. the shepherd hands off P1: it goes; `plan show` and the plan car
   await page.emulateMedia({ colorScheme: process.env.SCHEME === "light" ? "light" : "dark" });
 });
 
+// ---- 10. One landing question per slice; the user's "Land it" on the phone starts the landing by itself ---------------------------
+// A plan with a running shepherd (a stand-in on smoke) and a worker on the second host for slice V3. The shepherd says the slice
+// is ready (`comebye land WORKER --ready --via smoke`); the hub files the one question, a second is refused, the user taps "Land it"
+// on the phone, and the hub starts the lander. The stand-in herdr's log shows that nothing was typed into the coordinator or the
+// shepherd before the lander was: the answer did not travel through them.
+const worker9 = new Agent("ninth", "lab");
+let plan9, shep9, q9, tip9, lander9, tapLine;
+const logLines = () => fs.readFileSync(`${out}/fakeherdr.log`, "utf8").split("\n").filter(Boolean);
+await check("10. a plan with a running shepherd; a worker on the second host builds slice V3 and reports", async () => {
+  // Earlier steps left idle agents in proj on smoke: lift the per-repository worker cap for this step (a host setting, 0 is none).
+  const cur = (await get("/api/settings")).settings || {};
+  const put = await fetch(rawBase + "/api/settings", { method: "PUT", headers: J, body: JSON.stringify({ ...cur, max_workers_per_repo: 0 }) });
+  must(put.status === 200, "settings: " + put.status + " " + (await put.text()));
+  const o = ok(cli(await coord.pane(), ["plan", "create", "--title", "One question per slice"]), "plan create");
+  plan9 = (o.match(/Plan (\S+) created/) || [])[1];
+  must(plan9, "plan create said: " + o);
+  ok(cli(await coord.pane(), ["handoff", "--host", "smoke", "--repo", repo, "--branch", "plan/ninth", "--name", "planner9", "--kind", "claude", "--model", "sonnet", "--plan", plan9, "--role", "planner", "--brief", "-"], "Write the plan.\n"), "planner");
+  const r = await post("/api/todos", { question: "How do we land the ninth slice?", kind: "decision", set: { plan: plan9, decisions: [
+    { id: "D1", title: "Files", options: [{ label: "One file each" }, { label: "One file" }], recommend: 1 },
+    { id: "LAND", title: "Landing", options: [{ label: "Ask me before each landing" }, { label: "Never land" }], recommend: 1 }] } });
+  must(r.status === 201 || r.status === 200, "set: " + JSON.stringify(r));
+  const id = (r.body.todo || r.body).id;
+  const d = await fetch(rawBase + `/api/todos/${id}/draft`, { method: "PUT", headers: J, body: JSON.stringify({ choices: { D1: { option: 1, confirmed: true }, LAND: { option: 1, confirmed: true } } }) });
+  must(d.status === 200, "draft: " + d.status + " " + (await d.text()));
+  must((await post(`/api/todos/${id}/submit`, {})).status === 200, "submit");
+  await until(() => agentNamed("shepherd-" + plan9), "the hub to list the shepherd", 30000);
+  shep9 = new Agent("shepherd-" + plan9);
+  await shep9.gotPrompt(/./, "its brief");
+  ok(await shep9.run(["handoff", "--host", "lab", "--repo", `${tmp}/lab/code/proj`, "--branch", "feat/ninth", "--name", worker9.name, "--kind", "claude", "--model", "sonnet",
+    "--plan", plan9, "--slice", "V3", "--brief", "-"], "Intent: add ninth.txt. You cannot push from this host: commit and report.\n"), "handoff ninth");
+  await worker9.gotPrompt(/handed this task by/, "its brief");
+  const wt = labWT("feat-ninth");
+  fs.writeFileSync(`${wt}/ninth.txt`, "ninth\n");
+  git(wt, "add", "ninth.txt"); git(wt, "commit", "-qm", "add ninth.txt");
+  tip9 = git(wt, "rev-parse", "HEAD");
+  ok(await worker9.run(["report", "-"], REPORT("Added ninth.txt; it could not be pushed from here.", "- ninth.txt")), "report ninth");
+  await worker9.idle();
+  await until(async () => (await entryOf("ninth"))?.status === "finished", "ninth's entry to be finished");
+});
+await check("10. the shepherd runs `comebye land WORKER --ready --via smoke`: the hub files the one landing question, and refuses a second naming it", async () => {
+  await shep9.idle();
+  await shep9.gotPrompt(/\(hub notice\).*feat\/ninth.*finished/s, "the finished notice of slice V3");
+  await shep9.idle();
+  const res = await shep9.run(["land", (await entryOf("ninth")).agent_id, "--ready", "--via", "smoke"]);
+  console.log("     $ comebye land ninth --ready --via smoke\n     " + res.out.trim().split("\n").join("\n     "));
+  must(res.code === 0 && /Asked the user to land/.test(res.out), "ready: " + res.out);
+  const open = (await todoList("open")).filter((t) => t.source === "hub-landing");
+  must(open.length === 1, "open landing questions: " + open.length);
+  q9 = open[0];
+  must(q9.land.slice === "V3" && q9.land.tip === tip9 && q9.land.via === "smoke" && q9.waiting.name === shep9.name, "the question: " + JSON.stringify({ land: q9.land, waiting: q9.waiting }));
+  must(/What the report says it did/.test(q9.context) && /The hub checked itself/.test(q9.context) && /not stated|own view of the risk/.test(q9.context), "the question's context: " + q9.context);
+  must(q9.options.length === 2 && JSON.stringify(q9.options[0].lands) === '["V3"]' && !q9.options[1].lands, "the options' marks: " + JSON.stringify(q9.options));
+  const again = await shep9.run(["land", (await entryOf("ninth")).agent_id, "--ready"]);
+  console.log("     $ comebye land ninth --ready   (again)\n     " + again.out.trim().split("\n").join("\n     "));
+  must(again.code !== 0 && /already_asked/.test(again.out) && again.out.includes(q9.id), "a second question: " + again.out);
+  must((await todoList("open")).filter((t) => t.source === "hub-landing").length === 1, "a second question was filed");
+});
+await check("10. the user opens the question on the phone and taps \"Land it\"; a lander starts on smoke by itself", async () => {
+  const sel = await openItem(q9.id);
+  await page.waitForSelector(`${sel}.open .td-opt[data-n="1"]`, { state: "visible", timeout: 8000 });
+  await noScroll("landing question card");
+  await shot("10-landing-question-390");
+  tapLine = logLines().length; // everything the stand-in herdr logs from here on is after the tap
+  await page.evaluate(() => { CHOICE_UNDO_MS = 300; });
+  await page.locator(`#todo .td-item[data-id="${q9.id}"] .td-opt[data-n="1"]`).click();
+  const a = await until(async () => (await agentsNow()).find((x) => /^lander-/.test(x.name || "") && x.name !== lander?.name), "the lander to start on smoke", 40000);
+  lander9 = new Agent(a.name);
+  const brief = await lander9.gotPrompt(/You are a lander/, "its brief");
+  must(brief.includes(tip9) && /slice V3 of plan/.test(brief), "the lander's brief: " + brief.slice(0, 300));
+  const e = await entryOf("ninth");
+  must(e.status === "landing" && e.approval.tip === tip9 && e.approval.via === "smoke", "entry: " + JSON.stringify(e.approval));
+  const plan = (await get("/api/plans/" + plan9)).plan;
+  must(plan.land_perms.some((p) => p.slices.includes("V3") && p.todo === q9.id), "the plan has no permission for V3 from the question: " + JSON.stringify(plan.land_perms));
+  await page.waitForSelector(`#todo .td-item[data-id="${q9.id}"]`, { state: "detached", timeout: 15000 }).catch(() => {});
+  await shot("10-after-land-it-390");
+});
+await check("10. nothing was typed into the coordinator or the shepherd before the lander was; the shepherd is told afterwards what the hub did", async () => {
+  const lines = logLines();
+  const landerAt = lines.findIndex((l, i) => i >= tapLine && new RegExp(`prompt #\\d+ typed into ${lander9.name} .*# Lander: land`).test(l));
+  must(landerAt >= 0, "the lander's brief is not in the stand-in herdr's log after the tap");
+  const toThem = new RegExp(`prompt #\\d+ typed into (${coord.name}|${coord2.name}|${shep9.name}) `);
+  const early = lines.map((l, i) => [l, i]).filter(([l, i]) => i >= tapLine && i < landerAt && toThem.test(l));
+  console.log(`     stand-in herdr log, from the tap (line ${tapLine + 1}) to the lander's brief (line ${landerAt + 1}): ${landerAt - tapLine} lines, ${early.length} typed into a coordinator or the shepherd`);
+  for (const l of lines.slice(tapLine, landerAt + 1)) console.log("     | " + l.slice(0, 190));
+  must(early.length === 0, "something was typed into a coordinator or the shepherd before the lander: " + early.map(([l]) => l).join("\n"));
+  const told = await shep9.gotPrompt(/\(hub relay\).*landing question/s, "the relay of the answer");
+  console.log("     the shepherd was then typed: " + told.split("\n").slice(0, 3).join(" | ").slice(0, 300));
+  must(/started the lander/.test(told) && /do not land this slice yourself/.test(told), "the shepherd's relay: " + told);
+  const closed = await until(async () => { const t = await todoById(q9.id); return t.state === "done" && t; }, "the question to close");
+  must(closed.answer.via === "app", "the answer: " + JSON.stringify(closed.answer));
+  const typedToCoords = [...(await coord.prompts()), ...(await coord2.prompts())].filter((p) => p.includes(q9.id));
+  must(typedToCoords.length === 0, "the coordinator was told of the landing question: " + typedToCoords[0]);
+  await lander9.working(); await lander9.idle(); // let the stand-in lander rest: the run does not follow this landing to the end
+});
+
 await check("the browser run was clean: no page errors", async () => { must(pageErrors.length === 0, pageErrors.join("; ")); });
 await check("the browser run was clean: no failed loads and no console errors from the app", async () => {
   // Two things are expected and are not the app's fault: this Chrome does not know the CSP directive 'webrtc' the app sends on

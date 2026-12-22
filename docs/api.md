@@ -273,6 +273,7 @@ say what each one allows.
 | POST | `/api/landings` | user, agent |
 | GET | `/api/landings/queue` | user, agent |
 | POST | `/api/landings/queue` | user, agent |
+| POST | `/api/landings/ready` | user, agent |
 | POST | `/api/launch` | user |
 | GET | `/api/launch/dirs` | user |
 | GET | `/api/launch/options` | user |

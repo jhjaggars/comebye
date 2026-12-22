@@ -194,6 +194,13 @@ func (s *Server) relayGate(it todo.Todo) string {
 		return "a release, approval or review"
 	case s.isCoordinator(it.Waiting.ID, it.Waiting.Name):
 		return "the coordinator is the one waiting"
+	case it.Land != nil && it.Source == todo.SourceLanding && it.Answer != nil && it.Answer.Via == "app":
+		// The hub's own landing question: the answer went to the owner at
+		// once and the hub acted on it. What it did is what the owner is told.
+		if it.Land.Outcome == "" {
+			return "the hub has not decided what the answer does yet"
+		}
+		return ""
 	case it.Set != nil && it.Set.Plan != "":
 		return "it answers a plan"
 	case it.Answer == nil && !it.EarlyPending():
@@ -295,6 +302,10 @@ func relayNote(it todo.Todo) string {
 // relayText is what the waiting agent is sent.
 func relayText(it todo.Todo) string {
 	q := oneLine(it.Question, 160)
+	if it.Land != nil && it.Answer != nil {
+		return fmt.Sprintf("Comebye (hub relay): the user answered the landing question %s (%q) in the app: %s\nWhat the hub did: %s\nThis is the user's own answer, typed by the hub. The hub acts on a landing answer itself: do not land this slice yourself.",
+			safeText(it.ID), q, strconv.Quote(block(it.Answer.Text, todo.TodoMaxAnswer)), it.Land.Outcome)
+	}
 	if it.EarlyPending() {
 		var sb strings.Builder
 		for _, d := range it.Set.Decisions {

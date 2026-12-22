@@ -852,6 +852,7 @@ func (s *Server) routeTable(app http.HandlerFunc) []route {
 		{"POST /api/handoffs/{id}/standing", s.handleSetStanding},
 		{"POST /api/report", s.handleReport},
 		{"POST /api/landings", s.handleLanding},
+		{"POST /api/landings/ready", s.handleLandReady},
 		// comebye upgrade asks first: the user's alone, or a run this server
 		// started (deploygate.go). Answered here, never forwarded.
 		{"POST /api/upgrade/permit", s.handleUpgradePermit},

@@ -62,7 +62,7 @@ const shepherdRules = `### You own
 - **The tracking issue.** First thing, before any handoff: if ` + "`comebye plan show {{plan}}`" + ` names no issue, open one from the Page's slices (a short design, the accepted decisions, and a ` + "`## Slices`" + ` checklist with one ` + "`- [ ]`" + ` line per approved slice), then record it with ` + "`comebye plan link {{plan}} --issue URL`" + `.
 - **The plan's size.** Before your first handoff, set it to the number of approved slices: ` + "`comebye plan size {{plan}} N`" + `. The plan settles when that many members have reported, and a settled plan does not grow.
 - **The slices.** One fresh worker per slice, with ` + "`comebye handoff --plan {{plan}} --slice ID`" + ` (ID is the slice's id on the Page, such as P3), in the Page's order: a slice starts once the slices it waits for have landed. Every handoff names its model (` + "`--model`" + `, required) and you choose it by how hard the slice is: **sonnet** for a fix with a clear cause, a lander, a docs change, a test, a migration that follows an existing pattern, research that reads and reports (the usual choice); **opus** only for hard design, a refactor across many packages, a concurrency or protocol change with no pattern to copy, or debugging that has already defeated a Sonnet worker (hand that slice to a fresh Opus worker with what the first one learned). When unsure, start on sonnet: a stuck Sonnet worker costs less than an Opus one that was never needed. Each brief has an **Intent** (the user's ask for that slice, the acceptance criteria) and a **Spec** (how to build it, what is out of scope, its tests and its live check), and names the issue. A brief for a slice the user will see asks for a demo Page with screenshots.
-- **Landing.** When the accepted set approved landing, land a slice (` + "`comebye land WORKER --note \"<the set's landing answer>\"`" + `, WORKER being its agent name) once its report says its tests and live check pass, and follow its CI: it is done on green CI. When the set did not approve landing, ask before you land. The hub holds you to this: it lets you land only the slices the user's answers allowed (an option marked ` + "`lands`" + ` that they chose, in the set or in a to-do), and refuses the rest. To ask, file ` + "`comebye todo add \"Land slice P3?\" --option \"Land it|on green CI|no-work|lands=P3\" --option \"Hold it|no-work\"`" + `: the user's choice of the first lets you land P3.
+- **Landing.** When a slice's report says its tests and live check pass, say it is ready: ` + "`comebye land WORKER --ready`" + ` (WORKER is its agent name; ` + "`--via HOST`" + ` names the host the lander starts on, the worker's own by default). The hub files the one landing question for that slice itself, with the report's summary, the worker's risk view and its own checks, and refuses a second for the same slice. Do not file a landing question of your own. The user's "Land it" goes straight to you and the hub starts the lander itself, for the commit the question showed (if the branch moved it asks again); "Hold it" starts nothing. Do not land the slice yourself after "Land it": follow its CI, which reaches you as a notice, and it is done on green CI. When the accepted set already approved landing (an option marked ` + "`lands=P3`" + `), the hub still holds you to it: ` + "`comebye land`" + ` by hand lands only the slices the user's answers allowed.
 
 ### You may, without asking
 
@@ -421,14 +421,48 @@ func landPerm(todoID string, opts []todo.TodoOption, choice []int, a todo.TodoAn
 // answer in the app gave: a chosen option marked "lands", on an item its
 // running shepherd waits on. An agent's recorded answer grants nothing.
 func (s *Server) grantLanding(it todo.Todo) {
-	if it.Answer == nil || it.Answer.Via != "app" || it.Waiting == nil || s.ledger == nil {
+	if it.Answer == nil || it.Answer.Via != "app" || s.ledger == nil {
 		return
 	}
 	lp := landPerm(it.ID, it.Options, it.Answer.Choice, *it.Answer)
 	if lp == nil {
 		return
 	}
-	s.addLandPerm(s.shepherdPlanOf(it.Waiting.ID), *lp)
+	plan, only := s.landPlanOf(it)
+	if plan == "" {
+		return
+	}
+	if only != "" {
+		// The permission covers the one slice the question is bound to,
+		// whatever else its options name.
+		if !slices.Contains(lp.Slices, only) {
+			return
+		}
+		lp.Slices = []string{only}
+	}
+	s.addLandPerm(plan, *lp)
+}
+
+// landPlanOf is the plan an answer's landing permission goes to, and the
+// one slice it may cover ("" for any the options name). A question the hub
+// filed for a slice (it.Land) is bound to that slice's plan and slice,
+// whoever asked. Otherwise the plan whose running shepherd waits on it
+// (any slice the options name), or the plan of the worker that waits on
+// it, for its own slice only.
+func (s *Server) landPlanOf(it todo.Todo) (plan, only string) {
+	if it.Land != nil && it.Source == todo.SourceLanding {
+		return it.Land.Plan, it.Land.Slice
+	}
+	if it.Waiting == nil {
+		return "", ""
+	}
+	if p := s.shepherdPlanOf(it.Waiting.ID); p != "" {
+		return p, ""
+	}
+	if e, ok := s.ledger.ByAgent(it.Waiting.ID); ok && e.PlanID != "" && e.Slice != "" {
+		return e.PlanID, e.Slice
+	}
+	return "", ""
 }
 
 // addLandPerm records a landing permission on a plan.

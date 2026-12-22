@@ -256,7 +256,18 @@ landing agent by hand. A worker that cannot push lands through
 `comebye land WORKER --via HOST`, where the hub starts the lander. The worker's report grades Verification as **Verified live /
 Unit tests only / Not verified**; pass that grouping on exactly as graded.
 
-**Ask the user whether to land it. Never land on your own.** After they OK
+**A plan slice is asked once, by the hub.** When a slice of a plan is ready,
+its owner (the plan's shepherd; you, before there is one) or its worker says
+so with `comebye land WORKER --ready [--via HOST]`: the hub files the one
+landing question for the slice itself (the report's summary, the worker's risk
+view, the hub's own checks), refuses a second for the same slice, and sends
+the user's answer straight to the plan's owner, not through you. "Land it"
+starts the lander (`--via`, the worker's own host by default) by itself, for
+the commit the question showed; "Hold it" starts nothing; a branch that moved
+since is asked about again. Do not file a landing question of your own for a
+slice, and do not land it after "Land it".
+
+**For work that is not a plan slice, ask the user whether to land it. Never land on your own.** After they OK
 it, run `comebye land WORKER --note "<their words>"` (`--queue` if the
 worker is busy or a dialog is open; `--base` if not main; `--branch B` if it
 lands from a branch other than the handoff's own). The entry becomes

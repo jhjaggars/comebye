@@ -232,6 +232,10 @@ type Todo struct {
 	Set *TodoSet `json:"set,omitempty"`
 	// Risk: the item asks the user to land a handoff's work (reportfields.go: TodoRisk).
 	Risk *TodoRisk `json:"risk,omitempty"`
+	// Land is set on the question the hub files itself to land one slice's
+	// work (server/landask.go): the user's "Land it" starts that landing.
+	// Only the hub sets it; an agent's item cannot carry it.
+	Land *TodoLand `json:"land,omitempty"`
 	// Source says how the item came to be: "agent" (an agent added it),
 	// "hub-blocked" (the hub filed it, autotodo.go), or empty (a person).
 	// AutoKey is the hub's dedupe key; Suggested marks a guess the user has
@@ -357,6 +361,25 @@ type TodoRisk struct {
 	// Stated is the risk part of the worker's fields: its own view, never
 	// the hub's. Nil when the report had none ("risk not stated").
 	Stated *reportpkg.Risk `json:"stated,omitempty"`
+}
+
+// TodoLand binds a landing question to the work it asks about. The commit is
+// the one the question showed the user: an answer lands that commit or asks
+// again, never a newer one.
+type TodoLand struct {
+	// Handoff is the ledger entry whose work it lands; Plan and Slice say
+	// which slice of which plan.
+	Handoff string `json:"handoff"`
+	Plan    string `json:"plan"`
+	Slice   string `json:"slice"`
+	// Tip is the branch tip the question showed; Via the host the lander
+	// starts on.
+	Tip string `json:"tip"`
+	Via string `json:"via"`
+	// Outcome is what the hub did with the answer ("" until it decided):
+	// what the owner is told. Started says a lander was started.
+	Outcome string `json:"outcome,omitempty"`
+	Started bool   `json:"started,omitempty"`
 }
 
 var TodoAgentRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}/[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$`)

@@ -460,7 +460,8 @@ func (s *Server) handleTodoAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	if via == "app" {
 		s.grantLanding(it)
-		s.grantSliceChanges(it)
+		s.grantSliceChanges(it) // first: the slice table is current before a landing is decided
+		s.landAnswered(it)      // a hub-filed landing question starts its landing
 	}
 	if via == "app" {
 		s.deliverTodoNotices(s.fleet.Agents())
@@ -565,6 +566,8 @@ func (s *Server) deliverTodoNotices(agents []herdr.AgentInfo) {
 		switch {
 		case now.Sub(it.Notice.At) > ledger.CallbackTTL:
 			s.todos.SettleNotices([]string{it.ID}, todo.TodoNoticeExpired)
+		case landUndecided(it):
+			// the hub is still deciding what the user's answer does
 		case s.relayable(it):
 			s.relayStart(it, agents) // the hub passes it on; the coordinator is not told
 		default:
@@ -588,7 +591,7 @@ func (s *Server) deliverTodoNotices(agents []herdr.AgentInfo) {
 	groups := map[string]*todoGroup{}
 	var order []string
 	for _, it := range s.todos.PendingNotices() {
-		if now.Sub(it.Notice.At) > ledger.CallbackTTL || s.relayable(it) {
+		if now.Sub(it.Notice.At) > ledger.CallbackTTL || s.relayable(it) || landUndecided(it) {
 			continue // the next pass settles or relays it
 		}
 		var owner *ledger.Ref

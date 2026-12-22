@@ -994,6 +994,7 @@ Todo  (todo.Todo)  One item.
   push TodoPush?             Set on the approval item of a push (pushgate.go): what the hub read on the worktree's host, and, once it ran, how it ended.
   set TodoSet?               A decision set: many decisions answered in one go (todoset.go).
   risk TodoRisk?             The item asks the user to land a handoff's work (reportfields.go: TodoRisk).
+  land TodoLand?             Set on the question the hub files itself to land one slice's work (server/landask.go): the user's "Land it" starts that landing.
   source str                 Says how the item came to be: "agent" (an agent added it), "hub-blocked" (the hub filed it, autotodo.go), or empty (a person).
   dialog TodoDialog?         Binds a hub-blocked item to the dialog it was filed for, so an answer chosen from its Options is sent to the pane (todoanswer.go).
   auto_key str
@@ -1040,6 +1041,15 @@ TodoGuard  (todo.TodoGuard)  Set on the to-do the send guard files when it refus
   target str
   hit str
   used_at time?  When the approval was spent: it counts once.
+
+TodoLand  (todo.TodoLand)  Binds a landing question to the work it asks about.
+  handoff str   The ledger entry whose work it lands; Plan and Slice say which slice of which plan.
+  plan str
+  slice str
+  tip str       The branch tip the question showed; Via the host the lander starts on.
+  via str
+  outcome str   What the hub did with the answer ("" until it decided): what the owner is told.
+  started bool
 
 TodoLink  (todo.TodoLink)  Points at something the item is about: a URL (PR, artifact, report) and/or a handoff entry.
   label str

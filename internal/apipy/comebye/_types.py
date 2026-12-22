@@ -1476,6 +1476,7 @@ class Todo(Record):
         "push": ("push", "TodoPush?"),
         "set": ("set", "TodoSet?"),
         "risk": ("risk", "TodoRisk?"),
+        "land": ("land", "TodoLand?"),
         "source": ("source", "str"),
         "dialog": ("dialog", "TodoDialog?"),
         "auto_key": ("auto_key", "str"),
@@ -1547,6 +1548,20 @@ class TodoGuard(Record):
         "target": ("target", "str"),
         "hit": ("hit", "str"),
         "used_at": ("used_at", "time?"),
+    }
+
+
+class TodoLand(Record):
+    "Binds a landing question to the work it asks about. (Go: todo.TodoLand)"
+    _go = "todo.TodoLand"
+    _fields = {
+        "handoff": ("handoff", "str"),
+        "plan": ("plan", "str"),
+        "slice": ("slice", "str"),
+        "tip": ("tip", "str"),
+        "via": ("via", "str"),
+        "outcome": ("outcome", "str"),
+        "started": ("started", "bool"),
     }
 
 
@@ -1921,6 +1936,7 @@ RECORDS = {
     "TodoApproval": TodoApproval,
     "TodoDialog": TodoDialog,
     "TodoGuard": TodoGuard,
+    "TodoLand": TodoLand,
     "TodoLink": TodoLink,
     "TodoNotice": TodoNotice,
     "TodoOption": TodoOption,

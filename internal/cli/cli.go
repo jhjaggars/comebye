@@ -2135,6 +2135,8 @@ type landOpts struct {
 	via    string
 	repo   string
 	commit string
+	// ready: say the slice is ready; the hub files the landing question.
+	ready bool
 	// out: --status's --fields, --limit and --full (asJSON is asJSON).
 	out outOpts
 }
@@ -2152,6 +2154,7 @@ func (o *landOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.via, "via", "", "for a worker that cannot push: the hub starts a lander on this host, from a fixed template, to land the approved commit (the worker is not prompted)")
 	fs.StringVar(&o.repo, "repo", "", "with --via: the repository on that host (default: the one with the worker's origin, else its name)")
 	fs.StringVar(&o.commit, "commit", "", "with --via: the commit the user OKed; refused if the worker's branch is not at it")
+	fs.BoolVar(&o.ready, "ready", false, "say the worker's slice is ready to land: the hub files the one landing question for the user (the report's summary, the worker's risk view, the hub's own checks); their \"Land it\" starts the lander by itself. With --via HOST, the lander starts there (default: the worker's own host). AGENT may be left out when the worker says it of itself")
 	o.out.bindOut(fs)
 }
 
@@ -2170,12 +2173,12 @@ var landSpec = &cmdSpec{
 	name:         "land",
 	flags:        func(fs *flag.FlagSet) { new(landOpts).bind(fs) },
 	summary:      "after the user OKs it, record the approval and tell a finished worker to land its own work: rebase as plain commits, test, fast-forward push, watch CI, delete its branch, report; the hub then checks it landed. --status shows the landing queues; --move and --skip reorder them",
-	args:         "AGENT --note TEXT [--via HOST] | --status | AGENT --move N | AGENT --skip",
+	args:         "AGENT --note TEXT [--via HOST] | [AGENT] --ready [--via HOST] | --status | AGENT --move N | AGENT --skip",
 	placeholders: map[string]string{"note": `"THE USER'S OK"`, "base": "BRANCH", "branch": "BRANCH", "move": "N", "fields": "a,b|all", "limit": "N", "via": "HOST", "repo": "PATH", "commit": "SHA"},
 	list:         landList,
 	examples: []string{
 		`comebye land feat-x --note "user: yes, land it"`,
-		`comebye land feat-x --via lab --note "user: yes, land it"`,
+		`comebye land feat-x --ready`,
 		`comebye land --status`,
 	},
 }
@@ -2198,6 +2201,12 @@ func cmdLand(e *Env, args []string) error {
 			return err
 		}
 		return landStatus(e, &o.out)
+	}
+	if o.ready {
+		if len(pos) > 1 || *move > 0 || *skip || *deploy || *queue || o.note != "" || o.repo != "" || o.commit != "" {
+			return usageErr("--ready takes at most one AGENT, and only --via and --json besides")
+		}
+		return landReady(e, pos, strings.TrimSpace(o.via), *asJSON)
 	}
 	if *move > 0 || *skip {
 		if len(pos) != 1 || (*move > 0 && *skip) {
@@ -2320,6 +2329,53 @@ func cmdLand(e *Env, args []string) error {
 		}
 		return fmt.Errorf("%w (the landing was not recorded)", err)
 	}
+	return nil
+}
+
+// landReady says a slice is ready: the hub files the landing question and
+// the user's "Land it" starts the landing. No AGENT: the worker itself.
+func landReady(e *Env, pos []string, via string, asJSON bool) error {
+	c, err := newClient(e)
+	if err != nil {
+		return err
+	}
+	body := map[string]any{"via": via}
+	label := "your slice"
+	if len(pos) == 1 {
+		t, err := c.resolve(pos[0])
+		if err != nil {
+			return err
+		}
+		body["agent_id"], label = t.ID, t.label()
+	}
+	data, err := c.raw("POST", "/api/landings/ready", nil, body)
+	if err != nil {
+		var ae *apiError
+		if errors.As(err, &ae) {
+			return fmt.Errorf("refused (%s): %s", ae.code, ae.message)
+		}
+		return err
+	}
+	if asJSON {
+		_, err := e.Stdout.Write(append(data, '\n'))
+		return err
+	}
+	var r struct {
+		Todo struct {
+			ID   string `json:"id"`
+			Land struct {
+				Slice string `json:"slice"`
+				Tip   string `json:"tip"`
+				Via   string `json:"via"`
+			} `json:"land"`
+		} `json:"todo"`
+	}
+	_ = json.Unmarshal(data, &r)
+	tip := r.Todo.Land.Tip
+	if len(tip) > 12 {
+		tip = tip[:12]
+	}
+	fmt.Fprintf(e.Stdout, "Asked the user to land %s (slice %s, commit %s) in to-do %s. Their \"Land it\" starts the lander on %s by itself; do not file a question of your own and do not land it yourself.\n", label, r.Todo.Land.Slice, tip, r.Todo.ID, r.Todo.Land.Via)
 	return nil
 }
 
