@@ -593,6 +593,11 @@ MovedView  (server.movedView)  Where a moved member's slice went: the handoff th
   plan_title str
   outcome str
 
+NudgeRecord  (ledger.NudgeRecord)  The hub's one nudge to a plan's worker, and what came of it.
+  at time
+  resumed bool  The worker worked again after the nudge.
+  told time?    The plan's owner was told it went idle again without a report.
+
 Option  (dialog.Option)  One row of a dialog.
   label str
   description str
@@ -695,6 +700,9 @@ PlanView  (server.planView)  A plan with its members, for the app and CLI.
   slice_changes [SliceChange]
   ready_notices bool           The hub tells the owner when a slice that waited becomes ready, or can never (set when the approved list is fixed; a plan approved before keeps its rules).
   slice_noticed [str]
+  counts {SliceCount}          The hub's counts per slice (counts.go: send-backs, the question "failed twice"); Nudges, per member (handoff id), the one nudge of an idle worker; Reminded,...
+  nudges {NudgeRecord}
+  reminded {time}
   phase str                    Drafting, deciding, building, done or partial
   sets [str]                   The to-do ids of the plan's decision sets, newest last ([] when it has none).
   shepherd_model str           The model the plan's shepherd was queued or started with ("" when it has none, or runs on its kind's default).
@@ -852,6 +860,13 @@ Scope  (server.Scope)  What a coordinator may work on.
   sides [str]     The sides it covers: both is "all" (every project, unlabelled ones included).
   projects [str]  Projects it covers by name (the ledger's RepoName).
 
+SendBack  (ledger.SendBack)  One message to a slice's worker from the plan's owner.
+  at time
+  by str          Who sent it (the plan's owner, a coordinator or the user).
+  worker str      The handoff that was sent back.
+  reason str      What the owner said was wrong (the text the worker got).
+  delivered bool  The message reached the worker (false: the worker was gone).
+
 SetChoice  (todo.SetChoice)  The draft answer to one decision: a 1-based Option, or Text (the user's own words, "Other"), never both.
   option int
   text str
@@ -950,6 +965,15 @@ SliceChange  (ledger.SliceChange)  One answer that added a slice to the approved
   option str
   by str
   at time
+
+SliceCount  (ledger.SliceCount)  What the hub has counted for one slice.
+  counted [SendBack]  The send-backs of this round that count, oldest first.
+  refused [SendBack]  The send-backs the hub refused for the count.
+  updates [SendBack]  The "bring it up to date" messages, not counted.
+  extra int           How many more send-backs the user's answers allowed.
+  asked int           How many "failed twice" questions were filed for the slice; Question is the open one (a to-do id), "" when none.
+  question str
+  past [SendBack]     The failures of earlier rounds: a fresh worker starts a new round with the count at zero.
 
 SliceView  (server.sliceView)  A slice of the plan's table with where it stands.
   id str

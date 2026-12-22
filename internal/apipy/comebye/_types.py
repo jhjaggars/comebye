@@ -877,6 +877,16 @@ class MovedView(Record):
     }
 
 
+class NudgeRecord(Record):
+    "The hub's one nudge to a plan's worker, and what came of it. (Go: ledger.NudgeRecord)"
+    _go = "ledger.NudgeRecord"
+    _fields = {
+        "at": ("at", "time"),
+        "resumed": ("resumed", "bool"),
+        "told": ("told", "time?"),
+    }
+
+
 class Option(Record):
     "One row of a dialog. (Go: dialog.Option)"
     _go = "dialog.Option"
@@ -1027,6 +1037,9 @@ class PlanView(Record):
         "slice_changes": ("slice_changes", "[SliceChange]"),
         "ready_notices": ("ready_notices", "bool"),
         "slice_noticed": ("slice_noticed", "[str]"),
+        "counts": ("counts", "{SliceCount}"),
+        "nudges": ("nudges", "{NudgeRecord}"),
+        "reminded": ("reminded", "{time}"),
         "phase": ("phase", "str"),
         "sets": ("sets", "[str]"),
         "shepherd_model": ("shepherd_model", "str"),
@@ -1266,6 +1279,18 @@ class Scope(Record):
     }
 
 
+class SendBack(Record):
+    "One message to a slice's worker from the plan's owner. (Go: ledger.SendBack)"
+    _go = "ledger.SendBack"
+    _fields = {
+        "at": ("at", "time"),
+        "by": ("by", "str"),
+        "worker": ("worker", "str"),
+        "reason": ("reason", "str"),
+        "delivered": ("delivered", "bool"),
+    }
+
+
 class SetChoice(Record):
     "The draft answer to one decision: a 1-based Option, or Text (the user's own words, \"Other\"), never both. (Go: todo.SetChoice)"
     _go = "todo.SetChoice"
@@ -1427,6 +1452,20 @@ class SliceChange(Record):
         "option": ("option", "str"),
         "by": ("by", "str"),
         "at": ("at", "time"),
+    }
+
+
+class SliceCount(Record):
+    "What the hub has counted for one slice. (Go: ledger.SliceCount)"
+    _go = "ledger.SliceCount"
+    _fields = {
+        "counted": ("counted", "[SendBack]"),
+        "refused": ("refused", "[SendBack]"),
+        "updates": ("updates", "[SendBack]"),
+        "extra": ("extra", "int"),
+        "asked": ("asked", "int"),
+        "question": ("question", "str"),
+        "past": ("past", "[SendBack]"),
     }
 
 
@@ -1960,6 +1999,7 @@ RECORDS = {
     "Mark": Mark,
     "MemberView": MemberView,
     "MovedView": MovedView,
+    "NudgeRecord": NudgeRecord,
     "Option": Option,
     "OriginCheck": OriginCheck,
     "Page": Page,
@@ -1986,6 +2026,7 @@ RECORDS = {
     "RiskItem": RiskItem,
     "Role": Role,
     "Scope": Scope,
+    "SendBack": SendBack,
     "SetChoice": SetChoice,
     "SetConflict": SetConflict,
     "SetDecision": SetDecision,
@@ -1999,6 +2040,7 @@ RECORDS = {
     "SetRule": SetRule,
     "Slice": Slice,
     "SliceChange": SliceChange,
+    "SliceCount": SliceCount,
     "SliceView": SliceView,
     "SweepDone": SweepDone,
     "Taken": Taken,
