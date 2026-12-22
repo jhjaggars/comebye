@@ -609,8 +609,8 @@ await check("9. the user submits the set: the approved list is frozen (P3 left o
   must(JSON.stringify(j.slices.map((s) => s.state)) === '["ready","waiting","dropped"]', "states: " + JSON.stringify(j.slices.map((s) => [s.id, s.state])));
   must(j.slices[0].intent === "Keep the slices as data.", "plan show --json has no brief: " + JSON.stringify(j.slices[0]));
   shep8 = new Agent("shepherd-" + plan8);
-  await shep8.gotPrompt(/Shepherd for plan/, "its brief");
   await until(() => agentNamed("shepherd-" + plan8), "the hub to list the shepherd");
+  await shep8.gotPrompt(/Shepherd for plan/, "its brief");
 });
 await check("9. the shepherd hands off an unapproved slice (P3): refused, saying it is not approved and to ask the user", async () => {
   const r = await shep8.run(["handoff", "--plan", plan8, "--slice", "P3", "--host", "smoke", "--repo", repo, "--branch", "feat/p3", "--kind", "claude", "--model", "sonnet", "--brief", "-"], "Build P3.\n");
