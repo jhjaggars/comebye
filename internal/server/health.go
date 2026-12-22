@@ -68,7 +68,12 @@ func (p *healthProbe) test() error {
 
 // ShuttingDown makes /readyz fail from now on, so traffic drains before the
 // process exits.
-func (s *Server) ShuttingDown() { s.shuttingDown.Store(true) }
+func (s *Server) ShuttingDown() {
+	s.shuttingDown.Store(true)
+	if s.shadowN != nil {
+		s.shadowN.flush() // the shadow's counts wait up to five minutes (shadowcount.go)
+	}
+}
 
 // serveHealth answers /healthz and /readyz; it reports whether it did.
 func (s *Server) serveHealth(w http.ResponseWriter, r *http.Request) bool {

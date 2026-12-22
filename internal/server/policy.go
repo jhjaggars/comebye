@@ -295,6 +295,7 @@ var policies = map[string]policy{
 	"GET /api/releases":                                                {},
 	"GET /api/board":                                                   {agent: reachAny},
 	"GET /api/log":                                                     {agent: reachAny},
+	"GET /api/shadow":                                                  {},
 	"GET /api/release/{id}":                                            {},
 	"POST /api/release/{id}/approve":                                   {},
 	"POST /api/release/{id}/dismiss":                                   {},
