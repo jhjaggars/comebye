@@ -110,11 +110,7 @@ func (s *Server) kickQueued() {
 	if s.ledger == nil {
 		return
 	}
-	s.releasing.Add(1)
-	go func() {
-		defer s.releasing.Done()
-		s.releaseQueued()
-	}()
+	s.startRelease()
 }
 
 // ---- API ----

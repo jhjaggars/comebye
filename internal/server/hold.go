@@ -144,11 +144,7 @@ func (s *Server) handleHoldHandoff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h == nil {
-		s.releasing.Add(1)
-		go func() { // its steps may have reported already
-			defer s.releasing.Done()
-			s.releaseQueued()
-		}()
+		s.startRelease() // its steps may have reported already
 	}
 	writeJSON(w, map[string]any{"entry": e})
 }

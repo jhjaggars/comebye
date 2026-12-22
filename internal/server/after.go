@@ -90,11 +90,7 @@ func (s *Server) queueHandoff(b handoffBody, from string, reply *ledger.Ref, hol
 	if err != nil {
 		return http.StatusInternalServerError, apiErr("ledger_error", err.Error())
 	}
-	s.releasing.Add(1)
-	go func() { // its steps may have reported already
-		defer s.releasing.Done()
-		s.releaseQueued()
-	}()
+	s.startRelease() // its steps may have reported already
 	return http.StatusOK, map[string]any{"entry": e, "queued": true}
 }
 

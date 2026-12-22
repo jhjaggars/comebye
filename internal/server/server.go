@@ -1062,7 +1062,22 @@ func (s *Server) spawn(f func()) {
 
 // waitBackground waits for the background work that is running: asks, queued-prompt senders, release passes. Tests call it before their temp directory
 // goes, so a sender that settles a prompt late does not write into a directory being removed.
-func (s *Server) waitBackground() { s.asking.Wait(); s.bg.Wait(); s.releasing.Wait() }
+//
+// A release pass is counted in bg as well as in releasing, so bg stays above zero while a pass runs and the
+// workers it starts (bg.Add) are counted before bg.Wait can return. Waiting on releasing here would be too
+// late: bg.Wait would already be done, and the pass's bg.Add would run after it.
+func (s *Server) waitBackground() { s.asking.Wait(); s.bg.Wait() }
+
+// startRelease runs one releaseQueued pass in the background. releasing lets a test wait for just the passes.
+func (s *Server) startRelease() {
+	s.bg.Add(1)
+	s.releasing.Add(1)
+	go func() {
+		defer s.bg.Done()
+		defer s.releasing.Done()
+		s.releaseQueued()
+	}()
+}
 
 // handleVersion returns the app version, which every /api response also
 // carries in X-App-Version.
