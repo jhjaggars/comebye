@@ -669,8 +669,19 @@ func TestReminderOnlyForTheQuestionsOfThePlan(t *testing.T) {
 	if r.reminders() != 1 {
 		t.Fatalf("raised twice: %v", r.pushes.get())
 	}
-	// The plan's own decision set counts.
-	r.s.ledger.UpdatePlan(r.plan, func(q *ledger.Plan) error { return nil })
+}
+
+func TestReminderCountsTheHubsLandingQuestion(t *testing.T) {
+	r := newCountRig(t, true)
+	r.reported()
+	// The hub's landing question for a slice of the plan, however it is addressed.
+	r.s.todos.Add(todo.Todo{Question: "Land slice P1 of plan x?", Kind: "decision", CreatedBy: todo.AutoCreator, Source: todo.SourceLanding,
+		Land: &todo.TodoLand{Handoff: r.worker.ID, Plan: r.plan, Slice: "P1"}})
+	r.remind(30)
+	r.remind(60)
+	if r.reminders() != 1 {
+		t.Fatalf("pushes = %v", r.pushes.get())
+	}
 }
 
 func TestOwnerToldWhenTheWorkerIgnoresTheNudge(t *testing.T) {

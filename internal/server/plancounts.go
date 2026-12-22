@@ -662,6 +662,7 @@ func (s *Server) planQuestions(p ledger.Plan) []todo.Todo {
 		mine := shepherd != "" && (t.CreatedByID == shepherd || waitingID(t) == shepherd)
 		mine = mine || t.Source == SourceSliceFailed && strings.HasPrefix(t.AutoKey, "slicefailed/"+p.ID+"/")
 		mine = mine || slices.Contains(p.Sets, t.ID) || t.Set != nil && t.Set.Plan == p.ID
+		mine = mine || t.Land != nil && t.Land.Plan == p.ID // the hub's landing question for one of its slices
 		for _, l := range t.Links {
 			mine = mine || l.Handoff != "" && members[l.Handoff]
 		}
