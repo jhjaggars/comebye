@@ -483,6 +483,9 @@ jobs:
       # Finished work is archived, its build output cleared, its pane parked, and one is restored: on a throwaway hub, no browser.
       - name: archived sessions
         run: tools/uitest/archived.sh
+      # The automatic clean-up mark in shadow, reached through the hub's own loop, and the shadow's counts: on a throwaway hub, no browser.
+      - name: automatic clean-up in shadow
+        run: tools/uitest/autoclean.sh
       - name: upload smoke logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
