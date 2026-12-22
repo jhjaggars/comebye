@@ -1490,12 +1490,48 @@ On a host that upgrades to a comebye with a new pin:
   (`claude_not_installed`). If the download failed, run
   comebye's `claude install` (above), or apply the setting again. With the setting off,
   nothing is downloaded.
-- A streamed agent keeps the copy its command names, which is the version it
-  was started on: its process runs through the upgrade, and it comes back on
-  the same version after a reboot, a take-over or a hand-back. So it keeps the
-  earlier version's models too. To move to the new version, remove it and start
-  a new one. Earlier copies are not deleted; deleting one leaves its agents
-  unable to start.
+- A streamed agent that already exists moves to the new copy the next time
+  its claude is started again anyway (next section). Nothing is stopped or
+  restarted to move it. With the setting off nothing downloads the new copy, so
+  its agents stay on theirs until something does (`comebye claude install`).
+  Earlier copies are not deleted.
+
+### Moving an agent to the pin
+
+An agent's command names one of comebye's copies by its full path. When the
+holder starts that command again (after a reboot or a holder that was lost or
+stopped, and at a hand-back from `comebye attach`), and the path is one of
+comebye's copies (`<dir>/<version>/claude`) of another version than the pin, it
+starts the pinned copy instead, on the same session, with the rest of the
+command as it was (model, mode, arguments). An agent that is mid-turn, or idle
+with its claude running, is left alone, through an upgrade of comebye too. Any
+other command is left as it is.
+
+- **Only a whole copy.** The pinned copy must be there with the pin's SHA-256.
+  Else the agent comes back on the copy it had, and the next come-back looks
+  again. Nothing waits for a download. When the old copy is gone and the pinned
+  one is there, the pinned one is used.
+- **It has to resume.** claude says nothing until it is sent something, so the
+  holder asks it one thing (an interrupt, which does nothing between turns) and
+  takes nothing for the agent until it answers. A claude that cannot read the
+  session quits before that. When the new copy quits by itself first, or has
+  not answered in two minutes, the holder starts the old copy on the same
+  session. No message has reached the new one, so none is lost or sent twice.
+  A claude that was killed (a signal, or an exit status of 128 and up) is not
+  this: the agent ends, as any killed claude does. A sign-in problem or a usage
+  limit does not stop claude from resuming: it says so at a turn.
+- **Not twice.** Where the old copy then answers, the spec records the version
+  (label `claude_held_back`) and that agent is not moved to it again; a later pin
+  is tried afresh. Where the old copy does not answer either, the fault was not
+  the version's, and nothing is recorded.
+- **What says so.** The spec names the new copy once it has answered; until then
+  it names the old one, so a crash at any point leaves an agent that starts.
+  `claude_version` is what the running claude reports. A move and a fall-back
+  are each a line in the agent's holder log (`<id>.log` in the holders
+  directory), and the start events in its journal say which copy was tried.
+- **Holders from before.** A holder runs the comebye it was started with. One
+  started before this came does not move its agent until it is itself started
+  again.
 
 ### Turning it on
 
@@ -1665,8 +1701,8 @@ ask for a number; not at a terminal a name is required.
 
 By hand, the same is `ssh -t HOST .local/bin/comebye attach fix-login`.
 
-`attach` opens claude's normal interface, the same pinned claude with the
-agent's own environment, on the same session: you see the conversation so far
+`attach` opens claude's normal interface, the copy of claude the agent comes
+back on, with the agent's own environment, on the same session: you see the conversation so far
 and go on in it. Quit claude (`/exit`, or Ctrl+C twice) and the agent is
 comebye's again, on the conversation as you left it. It is a switch, never two
 at once: the holder's claude stops, the terminal's runs, and back.
