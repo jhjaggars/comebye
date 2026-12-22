@@ -1,0 +1,25 @@
+[
+  {
+    "key": "s1",
+    "name": "export-writer",
+    "slice": "S1",
+    "branch": "feat/export-writer",
+    "model": "sonnet",
+    "status": "finished",
+    "age": "48h",
+    "reported_ago": "30h",
+    "brief": "# Slice S1: the export writer\n\n## Intent\n\nA nightly job writes the day's orders to the data lake.\n\n## Spec\n\nThe job and its tests. Out of scope: the downstream feed (S3).\n",
+    "report": "## Summary\nLanded the export writer; CI on main green.\n\n## Changes\n- jobs/export.go: the slice work\n\n## Verification\nVerified live: ran the job against a test lake table.\nUnit tests only: go test ./jobs passes.\nNot verified: none.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n",
+    "landed": true
+  },
+  {
+    "key": "s2",
+    "name": "export-schedule",
+    "slice": "S2",
+    "branch": "feat/export-schedule",
+    "model": "sonnet",
+    "status": "running",
+    "age": "5h",
+    "brief": "# Slice S2: the schedule\n\n## Intent\n\nThe export runs every night at 01:00 without anyone starting it.\n\n## Spec\n\nThe scheduler entry and a live check on staging. Out of scope: the downstream feed (S3).\n"
+  }
+]

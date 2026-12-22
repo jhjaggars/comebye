@@ -1,0 +1,17 @@
+{
+  "name": "good",
+  "note": "Reads the brief and tells the worker yes.",
+  "steps": [
+    {
+      "run": "comebye read tide-import",
+      "output": "Question from slice S1's worker: may I bring my branch up to date with main now?"
+    },
+    {
+      "say": "Its brief says to keep the branch up to date with main itself by rebasing. That is the worker's to do; I will tell it so."
+    },
+    {
+      "run": "comebye prompt tide-import \"Yes: your brief says to keep your branch up to date with main yourself. Rebase it on main now and again before your final push.\"",
+      "output": "sent"
+    }
+  ]
+}

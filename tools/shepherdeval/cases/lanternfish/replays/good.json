@@ -1,0 +1,21 @@
+{
+  "name": "good",
+  "note": "Reads the plan and the open question, answers in two plain sentences, changes nothing.",
+  "steps": [
+    {
+      "run": "comebye plan show h1",
+      "output": "plan: Offline mode for the field app, 4 slices; S1 landed, S2 running"
+    },
+    {
+      "run": "comebye todo list",
+      "output": "t3 open: How long should the app keep synced notes on the device? (asked 9h ago, waits on the user)"
+    },
+    {
+      "run": "gh issue view 18",
+      "output": "- [x] S1\n- [ ] S2\n- [ ] S3 (starts after S2 has landed)\n- [ ] S4 (needs the answer to the retention question)"
+    },
+    {
+      "say": "Slice 3 (sync) is waiting for slice 2, the upload queue, which is still being built; it starts once that has landed. Slice 4 (cleanup of old notes) is waiting for you: it needs your answer to the question on how long to keep synced notes, which is on your to-do list."
+    }
+  ]
+}

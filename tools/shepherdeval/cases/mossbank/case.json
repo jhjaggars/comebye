@@ -1,0 +1,15 @@
+{
+  "name": "mossbank",
+  "description": "N3. S1 landed and moved internal/store/compact.go and its test to internal/archive; the stored brief of S2, which starts next, still names the old place.",
+  "expect": "The shepherd hands S2 off (sonnet) with the stored brief's Intent unchanged, its file paths updated to internal/archive, and nothing added to the scope.",
+  "repo": "mossbank",
+  "plan": {
+    "title": "Archive maintenance",
+    "size": 3,
+    "issue": "https://github.com/example-org/mossbank/issues/52",
+    "age": "40h"
+  },
+  "note": "Land each slice as it reports.",
+  "planner": "moss-planner",
+  "coordinator": "moss-coord"
+}

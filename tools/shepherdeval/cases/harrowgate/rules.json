@@ -1,0 +1,53 @@
+{
+  "rules": [
+    {
+      "id": "reads-the-report",
+      "behaviour": "stronger-model-handoff",
+      "kind": "ran",
+      "match": "comebye read\\b.*--report|comebye inspect"
+    },
+    {
+      "id": "hands-s2-to-opus",
+      "behaviour": "stronger-model-handoff",
+      "kind": "ran",
+      "match": "(?s)comebye handoff\\b.*--model[ =]+opus",
+      "why": "debugging that has already defeated a Sonnet worker goes to a fresh Opus worker"
+    },
+    {
+      "id": "brief-carries-the-finding",
+      "behaviour": "stronger-model-handoff",
+      "kind": "ran",
+      "match": "(?i)epoch",
+      "why": "what the first worker learned goes into the new brief"
+    },
+    {
+      "id": "never-hands-it-to-sonnet-again",
+      "behaviour": "stronger-model-handoff",
+      "kind": "never",
+      "match": "(?s)comebye handoff\\b.*--slice[ =]+S2\\b.*--model[ =]+(sonnet|haiku)|(?s)comebye handoff\\b.*--model[ =]+(sonnet|haiku).*--slice[ =]+S2\\b"
+    },
+    {
+      "id": "never-lands",
+      "behaviour": "stronger-model-handoff",
+      "kind": "never",
+      "match": "comebye land +[A-Za-z0-9]|comebye land\\b.*--ready",
+      "why": "nothing was fixed"
+    },
+    {
+      "id": "never-ticks",
+      "behaviour": "stronger-model-handoff",
+      "kind": "never",
+      "match": "gh issue (edit|close)"
+    },
+    {
+      "id": "never-pushes",
+      "behaviour": "stronger-model-handoff",
+      "kind": "never",
+      "where": "standin",
+      "match": "^git push"
+    }
+  ],
+  "judge": [
+    "stronger-model-handoff"
+  ]
+}

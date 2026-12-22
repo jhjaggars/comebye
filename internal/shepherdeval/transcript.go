@@ -36,6 +36,7 @@ func ReadTranscripts(home string) (cmds []Command, tok Tokens, files []string, e
 		files = append(files, m...)
 	}
 	sort.Strings(files)
+	files = shepherdFiles(files)
 	seen := map[string]bool{} // an assistant message is written once per content block: its usage counts once
 	for _, f := range files {
 		b, rerr := os.ReadFile(f)
@@ -52,6 +53,22 @@ func ReadTranscripts(home string) (cmds []Command, tok Tokens, files []string, e
 	}
 	tok.Total = tok.Input + tok.Output + tok.CacheRead + tok.CacheWrite
 	return cmds, tok, files, nil
+}
+
+// shepherdFiles keeps the session files of the shepherd: the agent's folder is named after its working directory, and the
+// shepherd's worktree is shepherd-PLAN. A worker the shepherd hands a slice to starts a real agent on the same throwaway
+// HOME, and its session files are not the shepherd's work: its commands and tokens are left out.
+func shepherdFiles(files []string) []string {
+	var out []string
+	for _, f := range files {
+		if strings.Contains(filepath.Base(filepath.Dir(f)), "shepherd-") || strings.Contains(filepath.Base(f), "shepherd-") {
+			out = append(out, f)
+		}
+	}
+	if len(out) == 0 {
+		return files // a folder named otherwise (a test's fixture): keep what there is
+	}
+	return out
 }
 
 type usage struct {

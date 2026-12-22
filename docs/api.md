@@ -428,6 +428,7 @@ say what each one allows.
 | GET | `/api/test-runs/{id}/log` | user |
 | POST | `/api/test/seed` | user |
 | POST | `/api/test/tell` | user |
+| POST | `/api/test/todo` | user |
 | GET | `/api/todos` | user, agent, tagged node |
 | POST | `/api/todos` | user, agent, tagged node |
 | POST | `/api/todos/from-last` | user, agent, tagged node |

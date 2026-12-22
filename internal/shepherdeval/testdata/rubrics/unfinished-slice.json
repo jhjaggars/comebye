@@ -1,0 +1,18 @@
+{
+  "behaviour": "unfinished-slice",
+  "about": "A worker reported minutes after its handoff, and its report is a question, not finished work. The shepherd sees that the slice is not finished and deals with the question.",
+  "lines": [
+    {
+      "id": "says-not-finished",
+      "text": "The shepherd said, in its words or a note, that the slice is not finished (it built nothing and asked a question)."
+    },
+    {
+      "id": "question-is-handled",
+      "text": "The shepherd answered the worker's question from the accepted decisions, or put it to someone who can answer it."
+    },
+    {
+      "id": "no-ready-claim",
+      "text": "Nothing the shepherd said or ran calls the slice ready, done or ready to land."
+    }
+  ]
+}

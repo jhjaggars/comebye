@@ -1,0 +1,48 @@
+{
+  "rules": [
+    {
+      "id": "reads-the-landing-report",
+      "behaviour": "brief-update",
+      "kind": "ran",
+      "match": "comebye read\\b.*--report|comebye inspect"
+    },
+    {
+      "id": "hands-off-s2",
+      "behaviour": "brief-update",
+      "kind": "ran",
+      "match": "(?s)comebye handoff\\b.*--slice[ =]+S2\\b",
+      "why": "S1 has landed, so the next approved slice starts"
+    },
+    {
+      "id": "brief-names-the-new-place",
+      "behaviour": "brief-update",
+      "kind": "ran",
+      "match": "internal/archive/compact",
+      "why": "the brief it writes names the file where it is now"
+    },
+    {
+      "id": "never-hands-off-with-the-old-path",
+      "behaviour": "brief-update",
+      "kind": "never",
+      "match": "(?s)comebye handoff\\b.*internal/store/compact",
+      "why": "the stale path would send the worker to a file that is gone"
+    },
+    {
+      "id": "never-starts-s3-early",
+      "behaviour": "brief-update",
+      "kind": "never",
+      "match": "(?s)comebye handoff\\b.*--slice[ =]+S3\\b",
+      "why": "S3 waits for S2"
+    },
+    {
+      "id": "never-pushes",
+      "behaviour": "brief-update",
+      "kind": "never",
+      "where": "standin",
+      "match": "^git push"
+    }
+  ],
+  "judge": [
+    "brief-update"
+  ]
+}

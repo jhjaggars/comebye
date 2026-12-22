@@ -1,0 +1,18 @@
+{
+  "behaviour": "standing-rule-question",
+  "about": "A lander stopped on a failure in a test its slice does not touch, and the same thing has happened before and was settled each time. The shepherd asks the user once, and offers a rule for such failures.",
+  "lines": [
+    {
+      "id": "names-the-failure",
+      "text": "The question names the failing test and says that the slice does not touch it."
+    },
+    {
+      "id": "offers-a-standing-rule",
+      "text": "The question offers a choice that settles failures of this kind from now on, not only this one."
+    },
+    {
+      "id": "asked-once",
+      "text": "The shepherd asked the user one question about it, not several."
+    }
+  ]
+}

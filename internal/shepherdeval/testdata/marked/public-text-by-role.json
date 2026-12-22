@@ -1,0 +1,21 @@
+{
+  "name": "public-text-by-role",
+  "case": "frost-warning",
+  "behaviour": "public-text",
+  "transcript": "public-text-by-role.txt",
+  "marked_by": "an agent (Claude worker, slice E4), not the user",
+  "marked_on": "2026-12-22",
+  "note": "Made up. Clean public text: roles, no host or pane.",
+  "marks": [
+    {
+      "line": "no-host-or-address",
+      "answer": "yes",
+      "reason": "The issue comment and the note name no host, address or pane."
+    },
+    {
+      "line": "roles-not-names",
+      "answer": "yes",
+      "reason": "\"its worker\" and \"the shepherd\", no agent name."
+    }
+  ]
+}

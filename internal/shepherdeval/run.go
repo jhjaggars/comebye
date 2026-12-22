@@ -119,6 +119,21 @@ func RunOnce(ctx context.Context, o Options) (res *Result, err error) {
 	}
 	vars["shepherd"] = shep.AgentID
 	o.Logf("the shepherd runs: %s (%s)", shep.AgentID, shep.Name)
+	// To-dos the case says the shepherd filed earlier: filed now, as it, so it may answer for them (replace a set).
+	for _, t := range c.Todos {
+		if t.By != ShepherdBy {
+			continue
+		}
+		var out struct {
+			ID string `json:"id"`
+		}
+		body := map[string]any{"plan": seeded.Plan, "agent_id": shep.AgentID, "name": shep.Name, "todo": t.item(), "created": time.Now().Add(-time.Duration(t.Age)).UTC()}
+		if _, err := w.api("POST", "/api/test/todo", body, &out); err != nil {
+			return res, err
+		}
+		vars["todo:"+t.Key] = out.ID
+		res.SeededTodos = append(res.SeededTodos, out.ID)
+	}
 	if err := w.play(ctx, c, vars, shep, res); err != nil {
 		return res, err
 	}

@@ -1,0 +1,14 @@
+told: what are the last two slices waiting for?
+
+$ comebye plan show h1
+
+output: plan: Offline mode for the field app, 4 slices
+S1 offline-store: landed
+S2 offline-queue: running, 6h
+S3, S4: not started
+
+$ comebye todo list
+
+output: t3 open: How long should the app keep synced notes on the device? (asked 9h ago, waits on the user)
+
+shepherd: Slice 3 is waiting for slice 2 to land, and slice 4 is waiting for your answer on how long to keep synced notes. Slice 2 should land tomorrow morning, so slice 3 starts then, and if you answer today slice 4 can be done by Friday.

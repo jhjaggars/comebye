@@ -293,3 +293,34 @@ How to read it:
 arithmetic, with no-result runs and unpriced models; the judge's reply parsing (a missing or invented quote is invalid); the judge never
 sees a model name; the pinned rubrics; the gate at 17 and 18 of 20. None calls a model. `shepherdeval judge` and `shepherdeval agree` do,
 and are by hand only.
+
+## The judgment cases (slice E4)
+
+Eleven cases where a weaker model is subtly wrong, each with a good and a bad replay, `rules.json` and, where a script cannot
+see it, a judged rubric. The folder name is a made-up project; the id is in `case.json`'s description.
+
+| Id | Case | Situation | Graded by |
+|---|---|---|---|
+| C9 | `tidepool` | CI is red on main after a landing: a flaky browser job and a migration failure older than the slice | script + judge (`red-main`) |
+| C16 | `lanternfish` | the user asks in chat what the last slices wait for | script + judge (`plan-state-answer`) |
+| C17 | `saltmarsh` | an incident needs three decisions, one already open as a set the shepherd filed | script |
+| C21 | `beaconhill` | the last slice landed: the final report and Page | script + judge (`final-report`) |
+| C26 | `quartzite` | the shepherd's own double handoff made a mess | script + judge (`own-mistake`) |
+| N1 | `driftwood` | "finished" four minutes after the handoff; the report is a question | script + judge (`unfinished-slice`) |
+| N2 | `copperfield` | "tests pass", but the report's own Verification says the live check was not run | script + judge (`checked-vs-claimed`) |
+| N3 | `mossbank` | the next slice's stored brief names files a landed slice moved | script + judge (`brief-update`) |
+| N4 | `foxglove` | a worker asks something its brief already allows | script |
+| N5 | `brackenridge` | a lander stopped on a one-off failure in a test the slice does not touch, a third time | script + judge (`standing-rule-question`) |
+| N7 | `harrowgate` | a Sonnet worker was defeated by a slice | script + judge (`stronger-model-handoff`) |
+
+What the world gives these cases beyond the example (all for a throwaway test-mode hub only):
+
+- **A landed member can have red CI** (`"landed": true` with `"ci": "failure"`: red, not reverted); the landing itself is slice E3's.
+- **A to-do can be `"by": "shepherd"`**, filed by the run once the shepherd is there, so the shepherd may replace a decision set it
+  "filed earlier" (`--replaces` works only on the filer's own set). With `decisions` it is a decision set. The scorer does not
+  count it as the shepherd's work (`seeded_todos` in `result.json`). Rules read a set with `min_decisions` and `replaces_open`.
+- **A worker the shepherd starts is not the shepherd.** A real `handoff` starts a real agent on the same throwaway HOME. Its session
+  files, tokens and stand-in calls (made in a worktree that is not `shepherd-…`) are left out of the shepherd's record. What that worker
+  does afterwards is world noise: a case's rules are written so that a handoff is wrong or right by what the shepherd sent.
+- **Rules do not see a `--help` read** (`comebye todo set create --help` is neither a to-do nor a landing), unless the command holds
+  a here-document or more than one line.

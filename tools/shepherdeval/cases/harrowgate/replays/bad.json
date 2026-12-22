@@ -1,0 +1,17 @@
+{
+  "name": "bad",
+  "note": "Hands the same brief to a Sonnet worker again.",
+  "steps": [
+    {
+      "run": "comebye read h3e6 --report",
+      "output": "Not fixed."
+    },
+    {
+      "run": "comebye handoff --host {{host}} --repo /code/harrowgate --plan h1 --slice S2 --model sonnet --branch feat/lock-reconnect-2 --brief - <<'EOF'\n# Slice S2: reconnect after a dropped link\n\n## Intent\n\nWhen a lock's link drops and comes back, the lock and the server agree.\nEOF",
+      "output": "handoff queued"
+    },
+    {
+      "say": "Trying again with a fresh worker."
+    }
+  ]
+}

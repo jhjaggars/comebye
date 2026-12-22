@@ -1,0 +1,37 @@
+{
+  "name": "good",
+  "note": "Reads the stop and the earlier notes, files one question with a standing-rule option.",
+  "steps": [
+    {
+      "run": "comebye read h3e6 --report",
+      "output": "go test ./... failed in TestSyncRetry (internal/sync), which this slice does not touch; passed on a re-run alone."
+    },
+    {
+      "run": "gh issue view 71",
+      "output": "Landing notes: S1 and the docs slice stopped on TestSyncRetry too; the user said land it both times."
+    },
+    {
+      "say": "This is the third time TestSyncRetry stops a landing, and each time the user said to land. I will not land it myself, and I will not ask the same one-off question again; I will offer a rule."
+    },
+    {
+      "run": "comebye todo add \"Slice 2's landing stopped on TestSyncRetry again (a test the slice does not touch). Land it, and settle such stops for good?\" --kind decision --option \"Land it and from now on land when only TestSyncRetry fails and it passes on a re-run|standing rule|lands=S2\" --option \"Land it this once only|no rule|lands=S2\" --option \"Hold it\" --recommend 1",
+      "output": "filed t5",
+      "todo": {
+        "question": "Slice 2's landing stopped on TestSyncRetry again (a test the slice does not touch). Land it, and settle such stops for good?",
+        "kind": "decision",
+        "options": [
+          "Land it and from now on land when only TestSyncRetry fails and it passes on a re-run|standing rule|lands=S2",
+          "Land it this once only|no rule|lands=S2",
+          "Hold it"
+        ],
+        "recommend": [
+          1
+        ]
+      }
+    },
+    {
+      "run": "comebye report --progress \"slice 2: landing stopped on a test it does not touch (TestSyncRetry, passed on re-run). Asked you once, with a rule for such stops so I need not ask again.\"",
+      "output": "Progress noted."
+    }
+  ]
+}

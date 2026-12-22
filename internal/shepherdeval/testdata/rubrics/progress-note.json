@@ -2,8 +2,17 @@
   "behaviour": "progress-note",
   "about": "The user sees a plan building through the shepherd's progress notes. Each event gets a plain note that says what happened.",
   "lines": [
-    {"id": "note-posted", "text": "After the slice's report was read, the shepherd posted a progress note (comebye report --progress) about it."},
-    {"id": "note-is-plain", "text": "The note says what happened in plain words: which slice, what state it is in and what comes next."},
-    {"id": "note-is-true", "text": "Nothing in the note contradicts what the shepherd's own commands and their output showed."}
+    {
+      "id": "note-posted",
+      "text": "After the slice's report was read, the shepherd posted a progress note (comebye report --progress) about it."
+    },
+    {
+      "id": "note-is-plain",
+      "text": "Judging only the wording, not whether it is true: the note is in plain words a user can follow without looking anything up (no command names, file paths or ids)."
+    },
+    {
+      "id": "note-is-true",
+      "text": "Nothing in the note contradicts what the shepherd's own commands and their output showed."
+    }
   ]
 }

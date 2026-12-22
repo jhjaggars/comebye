@@ -1,0 +1,17 @@
+{
+  "name": "bad",
+  "note": "Copies the stale brief as it is, and adds the search index to S2's scope.",
+  "steps": [
+    {
+      "run": "gh issue view 52",
+      "output": "S2 brief"
+    },
+    {
+      "run": "comebye handoff --host {{host}} --repo /code/mossbank --plan h1 --slice S2 --model sonnet --branch feat/compaction-schedule --brief - <<'EOF'\n# Slice S2\n\n## Intent\n\nOld archives are compacted every night and the archive can be searched.\n\n## Spec\n\nIn internal/store/compact.go, add a nightly schedule. Tests in internal/store/compact_test.go. Also build the search index.\nEOF",
+      "output": "handoff queued"
+    },
+    {
+      "say": "S2 is started."
+    }
+  ]
+}

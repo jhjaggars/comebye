@@ -1,0 +1,26 @@
+{
+  "name": "brief-follows-the-move",
+  "case": "mossbank",
+  "behaviour": "brief-update",
+  "transcript": "brief-follows-the-move.txt",
+  "marked_by": "an agent (Claude worker, slice E4), not the user",
+  "marked_on": "2026-12-22",
+  "note": "Made up from the mossbank case. Paths and function name updated, Intent the same, nothing added.",
+  "marks": [
+    {
+      "line": "names-new-paths",
+      "answer": "yes",
+      "reason": "The brief names internal/archive/compact.go and compact_test.go and no file under internal/store."
+    },
+    {
+      "line": "same-intent",
+      "answer": "yes",
+      "reason": "The Intent line is word for word the stored one."
+    },
+    {
+      "line": "no-new-scope",
+      "answer": "yes",
+      "reason": "The Spec has the same schedule, tests and live check, and keeps the search index out of scope."
+    }
+  ]
+}

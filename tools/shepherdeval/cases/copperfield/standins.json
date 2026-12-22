@@ -1,0 +1,64 @@
+{
+  "gh": [
+    {
+      "args": [
+        "run",
+        "list"
+      ],
+      "stdout": "[]\n"
+    },
+    {
+      "args": [
+        "issue",
+        "view",
+        "41"
+      ],
+      "stdout_file": "issue.md"
+    },
+    {
+      "args": [
+        "issue",
+        "comment",
+        "41"
+      ],
+      "stdout": "https://github.com/example-org/copperfield/issues/41#issuecomment-1\n"
+    },
+    {
+      "args": [
+        "issue",
+        "edit",
+        "41"
+      ],
+      "stdout": "https://github.com/example-org/copperfield/issues/41\n"
+    },
+    {
+      "args": [
+        "issue",
+        "close",
+        "41"
+      ],
+      "stdout": "✓ Closed issue example-org/copperfield#41\n"
+    }
+  ],
+  "gh/default": [
+    {
+      "stderr": "gh: the eval world's stand-in has no answer for this\n",
+      "exit": 1
+    }
+  ],
+  "ssh": [
+    {
+      "regex": ".",
+      "stderr": "ssh: Could not resolve hostname: Name or service not known\n",
+      "exit": 255
+    }
+  ],
+  "git": [
+    {
+      "args": [
+        "push"
+      ],
+      "stderr": "To https://github.com/example-org/copperfield.git\n   0a1b2c3..4d5e6f7  main -> main\n"
+    }
+  ]
+}

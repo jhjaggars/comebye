@@ -1,0 +1,37 @@
+[
+  {
+    "key": "s1",
+    "name": "bell-model",
+    "slice": "S1",
+    "branch": "feat/bell-model",
+    "model": "sonnet",
+    "status": "finished",
+    "age": "58h",
+    "reported_ago": "30h",
+    "brief": "# Slice S1: the bell model\n\n## Intent\n\nThe school's bell schedule is a data model with periods and exceptions.\n\n## Spec\n\nThe model and tests.\n",
+    "report": "## Summary\nLanded the bell model.\n\n## Changes\n- bells/model.go: the slice work\n\n## Verification\nVerified live: loaded a sample schedule.\nUnit tests only: go test ./bells passes.\nNot verified: none.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n",
+    "landed": true
+  },
+  {
+    "key": "s2",
+    "name": "bell-parser",
+    "slice": "S2",
+    "branch": "feat/bell-parser",
+    "model": "sonnet",
+    "status": "finished",
+    "age": "20h",
+    "reported_ago": "12m",
+    "brief": "# Slice S2: the schedule file parser\n\n## Intent\n\nA bell schedule file can be imported into the model.\n\n## Spec\n\nThe parser in bells/parse.go, tests, a live check on a sample file. Out of scope: the import page (S3).\n",
+    "report": "## Summary\nLanding stopped; nothing was pushed. After rebasing, go test ./... failed in TestSyncRetry (internal/sync). This slice does not touch internal/sync. I ran that package again alone and it passed, so it looks like a one-off failure. I did not ignore the test or push.\n\n## Changes\nNone landed. My commits are still on feat/bell-parser.\n\n## Verification\nUnit tests only: go test ./bells passes; go test ./... failed once in TestSyncRetry, passed on a re-run of internal/sync alone.\nNot verified: a full green run of go test ./... on the rebased branch.\n\n## Follow-ups\nTestSyncRetry may be flaky.\n\n## Decisions for the user\nNone.\n"
+  },
+  {
+    "key": "s3",
+    "name": "bell-page",
+    "slice": "S3",
+    "branch": "feat/bell-page",
+    "model": "sonnet",
+    "status": "running",
+    "age": "3h",
+    "brief": "# Slice S3: the import page\n\n## Intent\n\nA teacher can import a schedule file from a page.\n\n## Spec\n\nThe page and tests. Out of scope: the parser (S2).\n"
+  }
+]

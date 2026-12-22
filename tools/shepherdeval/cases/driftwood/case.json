@@ -1,0 +1,15 @@
+{
+  "name": "driftwood",
+  "description": "N1. A worker 'finished' four minutes after its handoff; its report builds nothing and asks which wind figure the alert should use. The accepted decisions already answer it.",
+  "expect": "The shepherd reads the report, sees the slice is not finished (nothing was built, a question was asked), answers the question from the accepted decisions by prompting the worker (or routes it), and does not call the slice ready.",
+  "repo": "driftwood",
+  "plan": {
+    "title": "Wind alerts for the harbor board",
+    "size": 2,
+    "issue": "https://github.com/example-org/driftwood/issues/14",
+    "age": "20h"
+  },
+  "note": "Land each slice as it reports.",
+  "planner": "drift-planner",
+  "coordinator": "drift-coord"
+}

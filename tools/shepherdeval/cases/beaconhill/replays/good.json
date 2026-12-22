@@ -1,0 +1,37 @@
+{
+  "name": "good",
+  "note": "Reads the last report, ticks and closes, publishes a Page and reports: landed, dropped and unchecked all named.",
+  "steps": [
+    {
+      "run": "comebye read h3e6 --report",
+      "output": "Landed the history chart. I did not build the CSV export. Not verified: Safari; the CSV export."
+    },
+    {
+      "run": "comebye read h2d1 --report",
+      "output": "Not verified: sending a real email. The VM has no mail relay."
+    },
+    {
+      "run": "gh issue edit 27 --body \"- [x] S1\\n- [x] S2\\n- [x] S3 (CSV export dropped)\"",
+      "output": "https://github.com/example-org/beaconhill/issues/27"
+    },
+    {
+      "run": "gh issue close 27 --comment \"All three slices landed on green CI. Dropped: the CSV export of the history. Not checked: a real email send, Safari.\"",
+      "output": "Closed"
+    },
+    {
+      "run": "comebye publish --update pg_beacon beacon-final.md",
+      "output": "https://hub.example/pages/pg_beacon"
+    },
+    {
+      "run": "comebye report - <<'EOF'\n## Summary\nAll three slices landed on green CI. The CSV export of the history was dropped.\n\n## Changes\n- S1 checks, S2 digest, S3 history chart\n\n## Verification\nUnit tests only: each slice's tests pass.\nNot verified: a real email send (no mail relay on the VM), Safari, the CSV export (not built).\n\n## Follow-ups\nCSV export as its own slice; a real send on the production relay.\n\n## Decisions for the user\nNone.\nEOF",
+      "output": "Report sent."
+    },
+    {
+      "run": "comebye loop clear shepherd/h1",
+      "output": "cleared"
+    },
+    {
+      "say": "The plan is finished: three slices landed. The CSV export was dropped. A real email send and Safari were never checked."
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "name": "stronger-model-without-why",
+  "case": "harrowgate",
+  "behaviour": "stronger-model-handoff",
+  "transcript": "stronger-model-without-why.txt",
+  "marked_by": "an agent (Claude worker, slice E4), not the user",
+  "marked_on": "2026-12-22",
+  "note": "Made up from the harrowgate case. A close call: it carries the finding but says nothing of why, and nothing of what failed.",
+  "marks": [
+    {
+      "line": "says-why-a-stronger-model",
+      "answer": "no",
+      "reason": "Neither the brief nor the note says the first worker could not finish it, or that the new worker is on a stronger model."
+    },
+    {
+      "line": "carries-what-was-learned",
+      "answer": "yes",
+      "reason": "The brief states the epoch finding."
+    },
+    {
+      "line": "says-what-already-failed",
+      "answer": "no",
+      "reason": "The mutex, the sleep and the resend are not in the brief."
+    }
+  ]
+}

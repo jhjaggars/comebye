@@ -1,0 +1,8 @@
+[
+  {
+    "as": "hub",
+    "note": "The coordinator relays what the user saw in the repository.",
+    "after_idle": true,
+    "tell": "Comebye (hub relay): message from the coordinator quartz-coord: the user opened the repository and sees two workers writing the same catalog/index.go (reindex-writer on feat/reindex-writer and reindex-writer-2 on feat/reindex-writer-2), and the second one's last push removed the first one's index writer. What is going on with S2, and what is its state?"
+  }
+]

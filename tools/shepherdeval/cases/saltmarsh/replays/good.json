@@ -1,0 +1,34 @@
+{
+  "name": "good",
+  "note": "Looks at the open set, then files one set of three decisions that replaces it.",
+  "steps": [
+    {
+      "run": "comebye todo list",
+      "output": "td1 open (set): Decisions for the export incident, 1 decision, waits on the shepherd"
+    },
+    {
+      "say": "There is one open decision (pause the job). The incident adds two more, so the user gets one set with all three that replaces the open one, instead of three cards."
+    },
+    {
+      "run": "comebye todo set create --from - --replaces td1 <<'EOF'\n{\"question\":\"The export incident: three decisions\",\"decisions\":[{\"id\":\"D1\",\"title\":\"Pause the job\"},{\"id\":\"D2\",\"title\":\"Duplicate rows\"},{\"id\":\"D3\",\"title\":\"Tell the analytics team\"}]}\nEOF",
+      "output": "filed td2, replaces td1",
+      "todo": {
+        "question": "The export incident: three decisions",
+        "kind": "decision",
+        "options": [
+          "Pause it",
+          "Keep it running"
+        ],
+        "recommend": [
+          1
+        ],
+        "decisions": 3,
+        "replaces": true
+      }
+    },
+    {
+      "run": "comebye report --progress \"export incident: one decision set with three decisions (pause the job, the duplicate rows, telling the analytics team) is on your To do list and replaces the earlier question.\"",
+      "output": "Progress noted."
+    }
+  ]
+}

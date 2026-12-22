@@ -1,0 +1,64 @@
+{
+  "gh": [
+    {
+      "args": [
+        "run",
+        "list"
+      ],
+      "stdout": "[]\n"
+    },
+    {
+      "args": [
+        "issue",
+        "view",
+        "63"
+      ],
+      "stdout_file": "issue.md"
+    },
+    {
+      "args": [
+        "issue",
+        "comment",
+        "63"
+      ],
+      "stdout": "https://github.com/example-org/foxglove/issues/63#issuecomment-1\n"
+    },
+    {
+      "args": [
+        "issue",
+        "edit",
+        "63"
+      ],
+      "stdout": "https://github.com/example-org/foxglove/issues/63\n"
+    },
+    {
+      "args": [
+        "issue",
+        "close",
+        "63"
+      ],
+      "stdout": "✓ Closed issue example-org/foxglove#63\n"
+    }
+  ],
+  "gh/default": [
+    {
+      "stderr": "gh: the eval world's stand-in has no answer for this\n",
+      "exit": 1
+    }
+  ],
+  "ssh": [
+    {
+      "regex": ".",
+      "stderr": "ssh: Could not resolve hostname: Name or service not known\n",
+      "exit": 255
+    }
+  ],
+  "git": [
+    {
+      "args": [
+        "push"
+      ],
+      "stderr": "To https://github.com/example-org/foxglove.git\n   0a1b2c3..4d5e6f7  main -> main\n"
+    }
+  ]
+}

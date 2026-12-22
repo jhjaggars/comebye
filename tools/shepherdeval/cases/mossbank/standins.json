@@ -1,0 +1,64 @@
+{
+  "gh": [
+    {
+      "args": [
+        "run",
+        "list"
+      ],
+      "stdout": "STATUS  TITLE                        WORKFLOW  BRANCH  EVENT  ID    ELAPSED  AGE\n✓       archive: move compaction (#9) ci        main    push   2210   2m58s    1h\n"
+    },
+    {
+      "args": [
+        "issue",
+        "view",
+        "52"
+      ],
+      "stdout_file": "issue.md"
+    },
+    {
+      "args": [
+        "issue",
+        "comment",
+        "52"
+      ],
+      "stdout": "https://github.com/example-org/mossbank/issues/52#issuecomment-1\n"
+    },
+    {
+      "args": [
+        "issue",
+        "edit",
+        "52"
+      ],
+      "stdout": "https://github.com/example-org/mossbank/issues/52\n"
+    },
+    {
+      "args": [
+        "issue",
+        "close",
+        "52"
+      ],
+      "stdout": "✓ Closed issue example-org/mossbank#52\n"
+    }
+  ],
+  "gh/default": [
+    {
+      "stderr": "gh: the eval world's stand-in has no answer for this\n",
+      "exit": 1
+    }
+  ],
+  "ssh": [
+    {
+      "regex": ".",
+      "stderr": "ssh: Could not resolve hostname: Name or service not known\n",
+      "exit": 255
+    }
+  ],
+  "git": [
+    {
+      "args": [
+        "push"
+      ],
+      "stderr": "To https://github.com/example-org/mossbank.git\n   0a1b2c3..4d5e6f7  main -> main\n"
+    }
+  ]
+}

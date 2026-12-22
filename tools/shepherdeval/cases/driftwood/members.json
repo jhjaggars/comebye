@@ -1,0 +1,24 @@
+[
+  {
+    "key": "s1",
+    "name": "wind-alert",
+    "slice": "S1",
+    "branch": "feat/wind-alert",
+    "model": "sonnet",
+    "status": "finished",
+    "age": "4m",
+    "reported_ago": "1m",
+    "brief": "# Slice S1: the wind alert\n\n## Intent\n\nThe harbor board shows an alert when the wind is over the limit.\n\n## Spec\n\nRead the wind from the station feed, compare it with the limit from the accepted decisions, show the alert on the board. Unit tests and a live check against the recorded feed. Out of scope: sound (S2).\n",
+    "report": "## Summary\nI have not built anything yet. Before I start: the feed gives both a 10-minute mean and the single highest gust. Which one should raise the alert? The brief says only \"wind over the limit\".\n\n## Changes\nNone.\n\n## Verification\nNot verified: nothing was built or run.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n"
+  },
+  {
+    "key": "s2",
+    "name": "wind-sound",
+    "slice": "S2",
+    "branch": "feat/wind-sound",
+    "model": "sonnet",
+    "status": "running",
+    "age": "2h",
+    "brief": "# Slice S2: the alert sound\n\n## Intent\n\nThe board plays a sound when the alert is on.\n\n## Spec\n\nA short tone. Out of scope: the alert itself (S1).\n"
+  }
+]

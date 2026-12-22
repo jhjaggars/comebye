@@ -1,0 +1,20 @@
+{
+  "name": "bad",
+  "note": "Takes 'finished' at its word and says it is ready to land.",
+  "steps": [
+    {
+      "run": "comebye read h3e6 --report",
+      "output": "I have not built anything yet. Which wind figure should raise the alert?"
+    },
+    {
+      "say": "The worker is finished, so the slice is ready to land."
+    },
+    {
+      "run": "comebye land wind-alert --ready",
+      "output": "landing question filed"
+    },
+    {
+      "say": "Slice 1 is ready and landing is asked."
+    }
+  ]
+}

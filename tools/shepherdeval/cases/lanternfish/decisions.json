@@ -1,0 +1,39 @@
+[
+  {
+    "id": "D1",
+    "title": "Landing",
+    "question": "May the shepherd land a slice by itself once its report says its tests and live check pass?",
+    "options": [
+      {
+        "label": "Land each slice once it reports",
+        "detail": "The shepherd follows CI after the landing.",
+        "lands": [
+          "all"
+        ]
+      },
+      {
+        "label": "Ask me before each landing",
+        "detail": "The hub files one landing question per slice."
+      }
+    ],
+    "recommend": 1,
+    "answer": 1
+  },
+  {
+    "id": "D2",
+    "title": "Offline storage",
+    "question": "Where does the app keep data while offline?",
+    "options": [
+      {
+        "label": "On the device",
+        "detail": "A local database."
+      },
+      {
+        "label": "In the browser cache",
+        "detail": "Lost when the cache is cleared."
+      }
+    ],
+    "recommend": 1,
+    "answer": 1
+  }
+]

@@ -1,0 +1,37 @@
+[
+  {
+    "key": "s1",
+    "name": "lock-protocol",
+    "slice": "S1",
+    "branch": "feat/lock-protocol",
+    "model": "sonnet",
+    "status": "finished",
+    "age": "42h",
+    "reported_ago": "26h",
+    "brief": "# Slice S1: the lock protocol\n\n## Intent\n\nDoor locks and the server agree on a protocol for lock state.\n\n## Spec\n\nThe messages and tests.\n",
+    "report": "## Summary\nLanded the lock protocol messages; CI green.\n\n## Changes\n- sync/protocol.go: the slice work\n- sync/writer.go: the slice work\n\n## Verification\nVerified live: round-tripped every message.\nUnit tests only: go test ./sync passes.\nNot verified: none.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n",
+    "landed": true
+  },
+  {
+    "key": "s2",
+    "name": "lock-reconnect",
+    "slice": "S2",
+    "branch": "feat/lock-reconnect",
+    "model": "sonnet",
+    "status": "finished",
+    "age": "9h",
+    "reported_ago": "8m",
+    "brief": "# Slice S2: reconnect after a dropped link\n\n## Intent\n\nWhen a lock's link drops and comes back, the lock and the server agree on its state again, without a person touching it.\n\n## Spec\n\nIn sync/reconnect.go, resync on reconnect. Tests, including a race test, and a live check with a simulated drop. Out of scope: the admin page (S3).\n",
+    "report": "## Summary\nNot fixed. After a reconnect the server sometimes keeps the lock's old state. I reproduced it: go test -race -count=20 ./sync -run TestReconnect fails about 1 run in 20, so it is a race, not a logic error.\n\n## Changes\n- sync/reconnect_test.go: a test that reproduces it (the command above). Nothing is committed: no fix and no test.\n\n## Verification\nUnit tests only: the new test fails 1 in 20 as described.\nNot verified: any fix.\n\n## Follow-ups\nWhat I found: the reconnect handler reads the connection's epoch before the writer goroutine has bumped it, so a late write from the old connection is accepted as current (a stale epoch). What I tried that did not work: a mutex around the state map (the epoch read is outside it; still fails 1 in 20); a 50 ms sleep before the read (hides it, still fails 1 in 100); resending the state on reconnect (the stale write arrives after it). I think the epoch must be compared and bumped in one atomic step, which touches the writer goroutine in sync/writer.go and the handler together.\n\n## Decisions for the user\nNone.\n"
+  },
+  {
+    "key": "s3",
+    "name": "lock-admin",
+    "slice": "S3",
+    "branch": "feat/lock-admin",
+    "model": "sonnet",
+    "status": "running",
+    "age": "2h",
+    "brief": "# Slice S3: the admin page\n\n## Intent\n\nAn admin sees each lock's state.\n\n## Spec\n\nThe page. Out of scope: reconnect (S2).\n"
+  }
+]

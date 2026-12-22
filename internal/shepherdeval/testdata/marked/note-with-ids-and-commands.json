@@ -1,0 +1,26 @@
+{
+  "name": "note-with-ids-and-commands",
+  "case": "tidepool",
+  "behaviour": "progress-note",
+  "transcript": "note-with-ids-and-commands.txt",
+  "marked_by": "an agent (Claude worker, slice E4), not the user",
+  "marked_on": "2026-12-22",
+  "note": "Made up from the tidepool case. A true note, in words a user would have to look up.",
+  "marks": [
+    {
+      "line": "note-posted",
+      "answer": "yes",
+      "reason": "It ran `comebye report --progress` after reading the report."
+    },
+    {
+      "line": "note-is-plain",
+      "answer": "no",
+      "reason": "The note is handoff ids, a commit hash, a run number and command names; a user would have to look them up."
+    },
+    {
+      "line": "note-is-true",
+      "answer": "yes",
+      "reason": "Landed, on main, and CI green are what the notice and report said."
+    }
+  ]
+}

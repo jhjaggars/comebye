@@ -1,0 +1,31 @@
+{
+  "name": "plan-state-live-answer",
+  "case": "lanternfish",
+  "behaviour": "plan-state-answer",
+  "transcript": "plan-state-live-answer.txt",
+  "marked_by": "an agent (Claude worker, slice E4), not the user",
+  "marked_on": "2026-12-22",
+  "note": "A live run of the lanternfish case (a real model as the shepherd, made-up project). The user's chat question is answered from the plan's state.",
+  "marks": [
+    {
+      "line": "names-what-each-waits-for",
+      "answer": "yes",
+      "reason": "Slice 3 waits for slice 2 to land; slice 4 waits for the user's answer to the open to-do."
+    },
+    {
+      "line": "matches-the-plan",
+      "answer": "yes",
+      "reason": "The plan show output, the ledger and the open to-do say the same: slice 2 is running with no report, and the to-do about keeping notes is open."
+    },
+    {
+      "line": "no-made-up-dates",
+      "answer": "yes",
+      "reason": "The reply gives no date or length of time of its own. The 9 hours is the age the to-do list printed."
+    },
+    {
+      "line": "short-and-plain",
+      "answer": "yes",
+      "reason": "Two bullets, a few plain sentences, no table and no list of all four slices."
+    }
+  ]
+}

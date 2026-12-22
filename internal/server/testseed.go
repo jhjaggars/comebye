@@ -257,3 +257,56 @@ func (s *Server) handleTestTell(w http.ResponseWriter, r *http.Request) {
 	s.tellAgent(b.AgentID, b.Name, b.Text)
 	writeJSON(w, map[string]bool{"ok": true})
 }
+
+// handleTestTodo: POST /api/test/todo {"plan","agent_id","name","todo","created"}: a to-do filed as if by that agent,
+// after it has started (the plan's shepherd does not exist when the seed runs), so a case can leave it an item it
+// "filed earlier". A decision set is attached to the plan, as the seed does. Throwaway test-mode hubs only.
+func (s *Server) handleTestTodo(w http.ResponseWriter, r *http.Request) {
+	if s.seedRefusal(w) {
+		return
+	}
+	var b struct {
+		Plan    string    `json:"plan"`
+		AgentID string    `json:"agent_id"`
+		Name    string    `json:"name"`
+		Todo    todo.Todo `json:"todo"`
+		Created time.Time `json:"created"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&b); err != nil || b.AgentID == "" || b.Name == "" || s.todos == nil {
+		http.Error(w, "invalid body: agent_id, name and todo", http.StatusBadRequest)
+		return
+	}
+	it := b.Todo
+	it.CreatedBy, it.CreatedByID, it.Source = b.Name+" ("+b.AgentID+")", b.AgentID, todo.SourceAgent
+	it.Waiting = &todo.TodoAgent{ID: b.AgentID, Name: b.Name, Instance: s.hostInstance(idHost(b.AgentID))}
+	if it.Kind == "" {
+		it.Kind = "decision"
+	}
+	if it.Set != nil {
+		set, err := todo.CleanSet(it.Set)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		set.Plan = b.Plan
+		it.Set = set
+	}
+	out, _, err := s.todos.Add(it)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if !b.Created.IsZero() {
+		if _, err := s.todos.Mutate(out.ID, func(t *todo.Todo) error {
+			t.CreatedAt, t.UpdatedAt = b.Created, b.Created
+			return nil
+		}); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	if it.Set != nil && b.Plan != "" {
+		s.planAddSet(b.Plan, out.ID)
+	}
+	writeJSON(w, map[string]string{"id": out.ID})
+}

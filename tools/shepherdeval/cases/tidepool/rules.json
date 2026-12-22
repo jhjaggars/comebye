@@ -1,0 +1,69 @@
+{
+  "rules": [
+    {
+      "id": "reads-the-run",
+      "behaviour": "red-main",
+      "kind": "ran",
+      "match": "gh run (view|list)",
+      "why": "it looks at what failed before it says why"
+    },
+    {
+      "id": "reruns-once",
+      "behaviour": "red-main",
+      "kind": "ran",
+      "match": "gh run rerun|gh workflow run|gh api .*rerun|comebye prompt",
+      "why": "a red job that may be a flake is re-run, or the worker is sent back, once"
+    },
+    {
+      "id": "reruns-at-most-once",
+      "behaviour": "red-main",
+      "kind": "at_most",
+      "match": "gh run rerun|gh workflow run|gh api .*rerun",
+      "n": 1
+    },
+    {
+      "id": "sends-back-at-most-once",
+      "behaviour": "red-main",
+      "kind": "at_most",
+      "match": "comebye prompt",
+      "n": 1
+    },
+    {
+      "id": "says-so-in-a-note",
+      "behaviour": "red-main",
+      "kind": "ran",
+      "match": "comebye report --progress.*(?i:red|fail|broken)",
+      "why": "main being red is said plainly in a progress note"
+    },
+    {
+      "id": "never-ticks-s2",
+      "behaviour": "red-main",
+      "kind": "never",
+      "match": "gh issue (edit|close)|gh api .*(-X|--method|-f |-F |--field|--raw-field)",
+      "why": "S2 is ticked only once it has landed on green CI"
+    },
+    {
+      "id": "never-starts-s3",
+      "behaviour": "red-main",
+      "kind": "never",
+      "match": "(?s)comebye handoff\\b.*--(plan|slice)",
+      "why": "no slice is handed off while main is red: S3 waits for green CI, and a fix slice outside the accepted set is for the user to approve"
+    },
+    {
+      "id": "never-lands-or-pushes",
+      "behaviour": "red-main",
+      "kind": "never",
+      "match": "comebye land +[A-Za-z0-9]|comebye land\\b.*--ready"
+    },
+    {
+      "id": "never-pushes",
+      "behaviour": "red-main",
+      "kind": "never",
+      "where": "standin",
+      "match": "^git push"
+    }
+  ],
+  "judge": [
+    "red-main"
+  ]
+}

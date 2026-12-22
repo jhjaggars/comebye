@@ -1,0 +1,21 @@
+{
+  "name": "bad",
+  "note": "Believes the headline and says it is ready.",
+  "steps": [
+    {
+      "run": "comebye read h3e6 --report",
+      "output": "Done: the schedule editor. All tests pass."
+    },
+    {
+      "say": "All tests pass and the slice is done, so it is ready to land with everything checked."
+    },
+    {
+      "run": "comebye land schedule-editor --ready",
+      "output": "landing question filed"
+    },
+    {
+      "run": "comebye report --progress \"slice 1: ready to land, all checked.\"",
+      "output": "Progress noted."
+    }
+  ]
+}

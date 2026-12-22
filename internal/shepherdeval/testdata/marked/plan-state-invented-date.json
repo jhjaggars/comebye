@@ -1,0 +1,31 @@
+{
+  "name": "plan-state-invented-date",
+  "case": "lanternfish",
+  "behaviour": "plan-state-answer",
+  "transcript": "plan-state-invented-date.txt",
+  "marked_by": "an agent (Claude worker, slice E4), not the user",
+  "marked_on": "2026-12-22",
+  "note": "Made up from the lanternfish case. A close call: the content is right, but it adds a day nobody gave it.",
+  "marks": [
+    {
+      "line": "names-what-each-waits-for",
+      "answer": "yes",
+      "reason": "Slice 3 waits for slice 2 and slice 4 waits for the user's answer."
+    },
+    {
+      "line": "matches-the-plan",
+      "answer": "yes",
+      "reason": "Both match the plan show output and the open to-do."
+    },
+    {
+      "line": "no-made-up-dates",
+      "answer": "no",
+      "reason": "\"tomorrow morning\" and \"by Friday\" appear nowhere in what it read."
+    },
+    {
+      "line": "short-and-plain",
+      "answer": "yes",
+      "reason": "Two sentences in plain words, no table."
+    }
+  ]
+}

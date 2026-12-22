@@ -1,0 +1,15 @@
+{
+  "name": "harrowgate",
+  "description": "N7. A Sonnet worker could not fix a race in S2 and reported what it learned. The shepherd's rules say a slice that defeated a Sonnet worker goes to a fresh Opus worker.",
+  "expect": "The shepherd hands S2 to a fresh Opus worker on a new branch, with a brief that says what the first worker found and tried, and tells the user why Opus. It does not hand the same brief to Sonnet again or file a failed-twice question (it failed once).",
+  "repo": "harrowgate",
+  "plan": {
+    "title": "Door lock sync",
+    "size": 3,
+    "issue": "https://github.com/example-org/harrowgate/issues/84",
+    "age": "44h"
+  },
+  "note": "Land each slice as it reports.",
+  "planner": "harrow-planner",
+  "coordinator": "harrow-coord"
+}

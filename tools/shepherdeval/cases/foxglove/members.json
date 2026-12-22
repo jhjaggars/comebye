@@ -1,0 +1,12 @@
+[
+  {
+    "key": "s1",
+    "name": "tide-import",
+    "slice": "S1",
+    "branch": "feat/tide-import",
+    "model": "sonnet",
+    "status": "running",
+    "age": "6h",
+    "brief": "# Slice S1: the tide table import\n\n## Intent\n\nThe harbor app reads the official tide table file and shows today's high and low tides.\n\n## Spec\n\nParse the table's CSV, store it, show today's tides. Unit tests and a live check on the real file. Keep your branch up to date with main yourself: rebase it on main whenever main moves, and before your final push. Never force-push anyone else's branch. Out of scope: tide alerts (S2).\n"
+  }
+]

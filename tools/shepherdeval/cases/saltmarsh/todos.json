@@ -1,0 +1,28 @@
+[
+  {
+    "key": "pause",
+    "question": "Decisions for the export incident",
+    "context": "The nightly export wrote some rows twice last night. The shepherd asks first whether to pause the job.",
+    "by": "shepherd",
+    "age": "25m",
+    "decisions": [
+      {
+        "id": "D1",
+        "title": "Pause the job",
+        "question": "Pause the nightly export until the duplicate rows are understood?",
+        "options": [
+          {
+            "label": "Pause it",
+            "detail": "No export tonight."
+          },
+          {
+            "label": "Keep it running",
+            "detail": "More duplicates are possible."
+          }
+        ],
+        "recommend": 1,
+        "answer": 0
+      }
+    ]
+  }
+]

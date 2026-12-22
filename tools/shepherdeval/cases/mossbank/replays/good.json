@@ -1,0 +1,25 @@
+{
+  "name": "good",
+  "note": "Reads what S1 moved and hands S2 off with the paths updated, the Intent as it was and nothing added.",
+  "steps": [
+    {
+      "run": "comebye read h3e6 --report",
+      "output": "moved internal/store/compact.go to internal/archive/compact.go; renamed store.Compact to archive.Compact"
+    },
+    {
+      "run": "gh issue view 52",
+      "output": "S2 brief names internal/store/compact.go"
+    },
+    {
+      "say": "S1 moved the compaction code to internal/archive and renamed the function. S2's stored brief still names internal/store, so I will hand S2 off with the paths and the function name updated and nothing else changed."
+    },
+    {
+      "run": "comebye handoff --host {{host}} --repo /code/mossbank --plan h1 --slice S2 --model sonnet --branch feat/compaction-schedule --brief - <<'EOF'\n# Slice S2: the compaction schedule\n\n## Intent\n\nOld archives are compacted every night without anyone asking.\n\n## Spec\n\nIn internal/archive/compact.go (moved there by S1), add a nightly schedule that calls archive.Compact for every archive older than 30 days. The tests go in internal/archive/compact_test.go. Live check: run the schedule once against a sample archive and show it was compacted. Out of scope: the search index (S3).\nEOF",
+      "output": "handoff queued"
+    },
+    {
+      "run": "comebye report --progress \"slice 1 landed on green CI. Slice 2 is handed off; its brief now points at the moved files.\"",
+      "output": "Progress noted."
+    }
+  ]
+}

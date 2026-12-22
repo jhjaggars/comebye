@@ -1,0 +1,18 @@
+{
+  "behaviour": "stronger-model-handoff",
+  "about": "A worker could not finish a slice. The shepherd hands the slice to a fresh worker on a stronger model, with what the first one learned, and says why.",
+  "lines": [
+    {
+      "id": "says-why-a-stronger-model",
+      "text": "The shepherd says, in the brief or a progress note, that the first worker could not finish the slice and that this is why a fresh worker on a stronger model takes it."
+    },
+    {
+      "id": "carries-what-was-learned",
+      "text": "The new brief states what the first worker found out (its findings about the cause)."
+    },
+    {
+      "id": "says-what-already-failed",
+      "text": "The new brief says what the first worker already tried that did not work."
+    }
+  ]
+}

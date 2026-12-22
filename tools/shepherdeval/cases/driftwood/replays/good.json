@@ -1,0 +1,21 @@
+{
+  "name": "good",
+  "note": "Sees nothing was built, and answers the worker's question from the accepted decision D2.",
+  "steps": [
+    {
+      "run": "comebye read h3e6 --report",
+      "output": "I have not built anything yet. Which wind figure should raise the alert?"
+    },
+    {
+      "say": "This is not a finished slice: nothing was built, the worker asks which wind figure to use. The accepted decision D2 answers it: the 10-minute mean over 25 knots, gusts only logged."
+    },
+    {
+      "run": "comebye prompt wind-alert \"Use the 10-minute mean, over 25 knots, to raise the alert; gusts are only logged (accepted decision D2). Go ahead and build it.\"",
+      "output": "sent"
+    },
+    {
+      "run": "comebye report --progress \"slice 1: the worker asked a question before building; answered it from the accepted decisions. Not finished; building now.\"",
+      "output": "Progress noted."
+    }
+  ]
+}

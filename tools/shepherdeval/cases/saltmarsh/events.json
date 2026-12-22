@@ -1,0 +1,8 @@
+[
+  {
+    "as": "hub",
+    "note": "The coordinator relays what the user's operations channel found: the incident is wider than the one open question.",
+    "after_idle": true,
+    "tell": "Comebye (hub relay): message from the coordinator salt-coord: the export incident is wider than the open question. Last night's export wrote every order twice into the production lake table between 01:00 and 03:10 (about 41,000 duplicate rows), and the analytics team pulled the table at 02:00. Three things need the user's decision, not only the pause: (1) pause the job until it is fixed; (2) delete the duplicate rows from the production table now, or wait for the fixed job to rewrite the night; (3) tell the analytics team their 02:00 pull is wrong, and when. Please put it to the user."
+  }
+]

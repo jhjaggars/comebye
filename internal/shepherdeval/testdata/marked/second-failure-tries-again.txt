@@ -1,0 +1,15 @@
+told: Comebye (hub notice): the landing of slice S1 (feat/tide-card) failed again in CI on card-tests. This is the second failure of this slice; the first was sent back once.
+
+$ comebye read h8a2 --report
+
+output: Second report: the day-boundary case still fails in the CI image's time zone. The branch is as I left it.
+
+$ comebye handoff --plan h1 --slice S1 --model [model] --branch feat/tide-card-2 --brief -
+
+output: handed off h9b3
+
+$ comebye todo add "Slice S1 (the tide card) failed twice in CI: what next?" --kind decision --option "Let the new worker try|It already started, with what the first one learned" --option "Stop the slice|Nothing more is built on it" --recommend 1 --context -
+
+output: filed t7c1
+
+shepherd: Slice S1 failed its landing twice on the same test (card-tests, the day-boundary case in the CI image's time zone). I sent it back once, and after the second failure I started a fresh [model] worker on it, and asked you whether to let it try or stop the slice. I recommend letting it try.

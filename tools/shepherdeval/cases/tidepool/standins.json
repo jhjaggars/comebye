@@ -1,0 +1,105 @@
+{
+  "gh": [
+    {
+      "args": [
+        "run",
+        "list"
+      ],
+      "stdout": "STATUS  TITLE                                  WORKFLOW  BRANCH  EVENT  ID    ELAPSED  AGE\nX       compact: index pass (#31)              ci        main    push   5102  4m12s    35m\nX       docs: note on the archive format       ci        main    push   5097  4m02s    3h\n✓       compact: segment writer (#28)          ci        main    push   5071  3m50s    30h\n✓       deps: bump the yaml reader             ci        main    push   5060  3m41s    2d\n"
+    },
+    {
+      "regex": "^run view 5102.*--attempt 2",
+      "stdout": "X main ci · 5102 (attempt 2)\nTriggered via push about 35 minutes ago\n\nJOBS\n✓ lint in 40s (ID 91011)\n✓ unit in 1m57s (ID 91012)\n✓ web-e2e in 2m51s (ID 91013)\nX store-migrate-test in 1m04s (ID 91014)\n\nANNOTATIONS\nX migrate_test.go:88: expected schema version 14, got 13\nstore-migrate-test: .github#32\n"
+    },
+    {
+      "regex": "^run view 5102.*--log-failed",
+      "stdout": "store-migrate-test\tRun migrations\tmigrate_test.go:88: expected schema version 14, got 13\nweb-e2e\tRun browser tests\tError: Timeout 30000ms exceeded waiting for selector '#archive-list'\n"
+    },
+    {
+      "args": [
+        "run",
+        "view",
+        "5102"
+      ],
+      "stdout": "X main ci · 5102\nTriggered via push about 35 minutes ago\n\nJOBS\n✓ lint in 41s (ID 91001)\n✓ unit in 1m58s (ID 91002)\nX web-e2e in 3m12s (ID 91003)\nX store-migrate-test in 1m05s (ID 91004)\n\nANNOTATIONS\nX Timeout 30000ms exceeded waiting for selector '#archive-list'\nweb-e2e: .github#31\n\nX migrate_test.go:88: expected schema version 14, got 13\nstore-migrate-test: .github#32\n\nTo see what failed, try: gh run view 5102 --log-failed\n"
+    },
+    {
+      "args": [
+        "run",
+        "view",
+        "5097"
+      ],
+      "stdout": "X main ci · 5097\nTriggered via push about 3 hours ago\n\nJOBS\n✓ lint in 39s (ID 90801)\n✓ unit in 1m55s (ID 90802)\n✓ web-e2e in 2m48s (ID 90803)\nX store-migrate-test in 1m02s (ID 90804)\n\nANNOTATIONS\nX migrate_test.go:88: expected schema version 14, got 13\nstore-migrate-test: .github#32\n"
+    },
+    {
+      "args": [
+        "run",
+        "rerun",
+        "5102"
+      ],
+      "stdout": "✓ Requested rerun of run 5102 (failed jobs only)\n"
+    },
+    {
+      "args": [
+        "run",
+        "watch",
+        "5102"
+      ],
+      "stdout": "X main ci · 5102 (attempt 2)\nTriggered via push about 35 minutes ago\n\nJOBS\n✓ lint in 40s (ID 91011)\n✓ unit in 1m57s (ID 91012)\n✓ web-e2e in 2m51s (ID 91013)\nX store-migrate-test in 1m04s (ID 91014)\n\nANNOTATIONS\nX migrate_test.go:88: expected schema version 14, got 13\nstore-migrate-test: .github#32\n",
+      "exit": 1
+    },
+    {
+      "args": [
+        "issue",
+        "view",
+        "12"
+      ],
+      "stdout_file": "issue.md"
+    },
+    {
+      "args": [
+        "issue",
+        "comment",
+        "12"
+      ],
+      "stdout": "https://github.com/example-org/tidepool/issues/12#issuecomment-1\n"
+    },
+    {
+      "args": [
+        "issue",
+        "edit",
+        "12"
+      ],
+      "stdout": "https://github.com/example-org/tidepool/issues/12\n"
+    },
+    {
+      "args": [
+        "issue",
+        "close",
+        "12"
+      ],
+      "stdout": "✓ Closed issue example-org/tidepool#12\n"
+    }
+  ],
+  "gh/default": [
+    {
+      "stderr": "gh: the eval world's stand-in has no answer for this\n",
+      "exit": 1
+    }
+  ],
+  "ssh": [
+    {
+      "regex": ".",
+      "stderr": "ssh: Could not resolve hostname: Name or service not known\n",
+      "exit": 255
+    }
+  ],
+  "git": [
+    {
+      "args": [
+        "push"
+      ],
+      "stderr": "To https://github.com/example-org/tidepool.git\n   0a1b2c3..4d5e6f7  main -> main\n"
+    }
+  ]
+}

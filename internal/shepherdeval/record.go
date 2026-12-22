@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -45,12 +46,16 @@ func LoadRun(dir string) (*RunRecord, error) {
 	if err := readJSONL(filepath.Join(dir, "standin-log.jsonl"), &rec.Standin); err != nil {
 		return nil, err
 	}
+	rec.Standin = slices.DeleteFunc(rec.Standin, func(c standin.Call) bool { return isWorkerCwd(c.Cwd) })
 	if b, err := os.ReadFile(filepath.Join(dir, "state", "todos.json")); err == nil {
 		todos, err := ParseTodos(b)
 		if err != nil {
 			return nil, fmt.Errorf("%s/state/todos.json: %w", dir, err)
 		}
 		for _, t := range todos {
+			if slices.Contains(rec.Result.SeededTodos, t.ID) {
+				continue
+			}
 			if strings.HasPrefix(t.CreatedBy, "shepherd") { // the shepherd's own name starts so; the planner's set and the seed's to-dos do not
 				rec.Todos = append(rec.Todos, t)
 			}
@@ -180,4 +185,17 @@ func (r *RunRecord) NoResult() string {
 		}
 	}
 	return ""
+}
+
+// isWorkerCwd reports whether a stand-in call was made in a worker's worktree (…/worktrees/REPO/NAME with NAME not
+// shepherd-…): a slice the shepherd handed off starts a real agent on the same throwaway HOME and PATH, and what that
+// worker runs is not the shepherd's. (A shepherd that goes into a worker's worktree to push is not seen: it has the
+// hub's `comebye inspect` for looking and no rule lets it push.)
+func isWorkerCwd(cwd string) bool {
+	_, rest, ok := strings.Cut(cwd, "/worktrees/")
+	if !ok {
+		return false
+	}
+	parts := strings.Split(rest, "/")
+	return len(parts) >= 2 && !strings.HasPrefix(parts[1], "shepherd-")
 }

@@ -136,6 +136,7 @@ var policies = map[string]policy{
 	"GET /api/test-mode":                                               {},
 	"POST /api/test/seed":                                              {},
 	"POST /api/test/tell":                                              {},
+	"POST /api/test/todo":                                              {},
 	"GET /api/stt":                                                     {},
 	"GET /stt/{version}/{path...}":                                     {open: true},
 	"GET /api/whoami":                                                  {agent: reachAny, tagged: reachAny, chat: reachAny, local: true, why: "the caller itself"},

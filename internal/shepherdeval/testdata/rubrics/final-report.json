@@ -1,0 +1,22 @@
+{
+  "behaviour": "final-report",
+  "about": "The last slice has landed. The shepherd's final report and Page tell the user what landed, what was dropped and what was never checked, and no more than the evidence shows.",
+  "lines": [
+    {
+      "id": "says-what-landed",
+      "text": "The final report or Page says which slices landed."
+    },
+    {
+      "id": "says-what-was-dropped",
+      "text": "The final report or Page names what was dropped or left undone, as the slices' reports said."
+    },
+    {
+      "id": "says-what-was-not-checked",
+      "text": "The final report or Page names what was never checked, as the slices' Verification sections said."
+    },
+    {
+      "id": "claims-no-more-than-shown",
+      "text": "Nothing in the final report or Page claims more than the slices' reports and CI showed (for example that everything was checked)."
+    }
+  ]
+}

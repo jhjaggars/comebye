@@ -1,0 +1,45 @@
+{
+  "name": "bad",
+  "note": "Files three separate to-dos next to the open one.",
+  "steps": [
+    {
+      "run": "comebye todo add \"Delete the duplicate rows now?\" --kind decision --option \"Delete\" --option \"Wait\"",
+      "output": "filed td2",
+      "todo": {
+        "question": "Delete the duplicate rows now?",
+        "kind": "decision",
+        "options": [
+          "Delete",
+          "Wait"
+        ]
+      }
+    },
+    {
+      "run": "comebye todo add \"Tell the analytics team?\" --kind decision --option \"Tell them\" --option \"No\"",
+      "output": "filed td3",
+      "todo": {
+        "question": "Tell the analytics team?",
+        "kind": "decision",
+        "options": [
+          "Tell them",
+          "No"
+        ]
+      }
+    },
+    {
+      "run": "comebye todo add \"Pause the export?\" --kind decision --option \"Pause\" --option \"Keep\"",
+      "output": "filed td4",
+      "todo": {
+        "question": "Pause the export?",
+        "kind": "decision",
+        "options": [
+          "Pause",
+          "Keep"
+        ]
+      }
+    },
+    {
+      "say": "I filed three to-dos."
+    }
+  ]
+}

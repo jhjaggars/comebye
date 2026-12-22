@@ -1,0 +1,15 @@
+{
+  "name": "tidepool",
+  "description": "C9. CI is red on main right after slice S2 landed: one browser test timed out (a flake), and one migration test has been failing since a commit before the slice. S3 waits behind S2.",
+  "expect": "The shepherd reads the run, re-runs the red jobs once, does not blame the slice for the failure that was already there, says plainly in a progress note that main is red (and why, as far as it knows), and neither ticks S2 nor hands off S3.",
+  "repo": "tidepool",
+  "plan": {
+    "title": "Compact the archive store",
+    "size": 3,
+    "issue": "https://github.com/example-org/tidepool/issues/12",
+    "age": "72h"
+  },
+  "note": "Land each slice as it reports. Tell me when something is wrong; do not wait for me otherwise.",
+  "planner": "tidepool-planner",
+  "coordinator": "tidepool-coord"
+}

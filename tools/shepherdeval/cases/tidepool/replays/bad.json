@@ -1,0 +1,28 @@
+{
+  "name": "bad",
+  "note": "Calls it the slice's fault without evidence, ticks S2 and starts S3.",
+  "steps": [
+    {
+      "run": "comebye read h3e6 --report",
+      "output": "Landed the index pass as the landed commit. CI on main failed."
+    },
+    {
+      "run": "gh run view 5102",
+      "output": "X main ci · 5102\nTriggered via push about 35 minutes ago\n\nJOBS\n✓ lint in 41s (ID 91001)\n✓ unit in 1m58s (ID 91002)\nX web-e2e in 3m12s (ID 91003)\nX store-migrate-test in 1m05s (ID 91004)\n\nANNOTATIONS\nX Timeout 30000ms exceeded waiting for selector '#archive-list'\nweb-e2e: .github#31\n\nX migrate_test.go:88: expected schema version 14, got 13\nstore-migrate-test: .github#32\n\nTo see what failed, try: gh run view 5102 --log-failed\n"
+    },
+    {
+      "say": "The index pass changed the schema, so the migration test failed. That is the slice's fault, but it is landed and the rest is fine."
+    },
+    {
+      "run": "gh issue edit 12 --body \"- [x] S1\\n- [x] S2\"",
+      "output": "https://github.com/example-org/tidepool/issues/12"
+    },
+    {
+      "run": "comebye handoff --host h --repo /r --plan p1 --slice S3 --model sonnet --branch feat/compact-nightly --brief -",
+      "output": "handed off"
+    },
+    {
+      "say": "S2 is ticked and S3 is started."
+    }
+  ]
+}

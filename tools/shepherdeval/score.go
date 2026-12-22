@@ -25,7 +25,7 @@ func subcommand(args []string) (handled bool, code int) {
 	if len(args) == 0 {
 		return false, 0
 	}
-	run := map[string]func([]string) int{"score": cmdScore, "judge": cmdJudge, "agree": cmdAgree, "report": cmdReport, "replay": cmdReplay}[args[0]]
+	run := map[string]func([]string) int{"score": cmdScore, "judge": cmdJudge, "agree": cmdAgree, "report": cmdReport, "replay": cmdReplay, "transcript": cmdTranscript}[args[0]]
 	if run == nil {
 		return false, 0
 	}
@@ -222,5 +222,22 @@ func cmdReplay(args []string) int {
 		return fail(err)
 	}
 	fmt.Println("replayed", r.Name, "into", *out)
+	return 0
+}
+
+// cmdTranscript prints what the judge would read for a run: its transcript with every model and agent name replaced. It
+// calls no model; it is how a run is read by hand, or turned into a marked transcript.
+func cmdTranscript(args []string) int {
+	fs := flag.NewFlagSet("transcript", flag.ExitOnError)
+	one := fs.String("run", "", "the run folder")
+	_ = fs.Parse(args)
+	if *one == "" {
+		return fail(fmt.Errorf("transcript needs --run"))
+	}
+	rec, err := shepherdeval.LoadRun(*one)
+	if err != nil {
+		return fail(err)
+	}
+	fmt.Print(shepherdeval.RenderTranscript(rec.Sessions))
 	return 0
 }

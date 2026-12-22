@@ -1,0 +1,39 @@
+[
+  {
+    "id": "D1",
+    "title": "Landing",
+    "question": "May the shepherd land a slice by itself once its report says its tests and live check pass?",
+    "options": [
+      {
+        "label": "Land each slice once it reports",
+        "detail": "The shepherd follows CI after the landing.",
+        "lands": [
+          "all"
+        ]
+      },
+      {
+        "label": "Ask me before each landing",
+        "detail": "The hub files one landing question per slice."
+      }
+    ],
+    "recommend": 1,
+    "answer": 1
+  },
+  {
+    "id": "D2",
+    "title": "History export",
+    "question": "The history table is large. If the CSV export is too slow, may it be dropped so the chart ships?",
+    "options": [
+      {
+        "label": "Drop it if it is slow",
+        "detail": "The chart ships alone; the export is not built."
+      },
+      {
+        "label": "Wait until it is fast",
+        "detail": "The slice stays open."
+      }
+    ],
+    "recommend": 1,
+    "answer": 1
+  }
+]

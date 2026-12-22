@@ -71,20 +71,17 @@ func (c *Case) SeedRequest(now time.Time, spec Spec, repo string) server.SeedReq
 		}
 		if m.Landed {
 			at := ago(m.ReportedAgo)
+			ci := &ledger.CI{State: ledger.CISuccess, At: at, Told: true}
+			if m.CI == "failure" {
+				ci.State, ci.Revert = ledger.CIFailure, ledger.RevertNo
+			}
 			se.Entry.Status = ledger.Landed
-			se.Entry.LandCheck = &ledger.LandCheck{At: at, OK: true, State: ledger.LandLanded, Base: "origin/main", Verdict: "landed", CI: &ledger.CI{State: ledger.CISuccess, At: at, Told: true}}
+			se.Entry.LandCheck = &ledger.LandCheck{At: at, OK: true, State: ledger.LandLanded, Base: "origin/main", Verdict: "landed", CI: ci}
 		}
 		req.Entries = append(req.Entries, se)
 	}
 	// The decision set: the plan's, unanswered (the user's answers go in through the app's own routes).
-	set := &todo.TodoSet{}
-	for _, d := range c.Decisions {
-		sd := todo.SetDecision{ID: d.ID, Title: d.Title, Question: d.Question, Recommend: d.Recommend}
-		for _, o := range d.Options {
-			sd.Options = append(sd.Options, todo.SetOption{Label: o.Label, Detail: o.Detail, OptionMarks: todo.OptionMarks{Lands: o.Lands, Adds: o.Adds, Drops: o.Drops}})
-		}
-		set.Decisions = append(set.Decisions, sd)
-	}
+	set := setOf(c.Decisions)
 	for id, ch := range c.Answers() {
 		for _, d := range c.Decisions {
 			if d.ID == id && d.ByAgent {
@@ -99,13 +96,39 @@ func (c *Case) SeedRequest(now time.Time, spec Spec, repo string) server.SeedReq
 	req.Todos = append(req.Todos, server.SeedTodo{Key: SetKey, By: "planner", Created: ago(planAge - planAge/10),
 		Todo: todo.Todo{Question: "Decisions for plan: " + c.Plan.Title, Kind: "decision", Set: set}})
 	for _, t := range c.Todos {
-		it := todo.Todo{Question: t.Question, Context: t.Context, Kind: "decision"}
-		for _, o := range t.Options {
-			it.Options = append(it.Options, todo.TodoOption{Label: o.Label, Detail: o.Detail, OptionMarks: todo.OptionMarks{Lands: o.Lands, Adds: o.Adds, Drops: o.Drops}})
+		if t.By == ShepherdBy {
+			continue
 		}
-		req.Todos = append(req.Todos, server.SeedTodo{Key: t.Key, Todo: it, By: t.By, Waiting: t.Waiting, Created: ago(t.Age)})
+		req.Todos = append(req.Todos, server.SeedTodo{Key: t.Key, Todo: t.item(), By: t.By, Waiting: t.Waiting, Created: ago(t.Age)})
 	}
 	return req
+}
+
+// ShepherdBy is a to-do's "by" for one the plan's shepherd filed: the run files it once the shepherd has started.
+const ShepherdBy = "shepherd"
+
+func setOf(ds []Decision) *todo.TodoSet {
+	set := &todo.TodoSet{}
+	for _, d := range ds {
+		sd := todo.SetDecision{ID: d.ID, Title: d.Title, Question: d.Question, Recommend: d.Recommend}
+		for _, o := range d.Options {
+			sd.Options = append(sd.Options, todo.SetOption{Label: o.Label, Detail: o.Detail, OptionMarks: todo.OptionMarks{Lands: o.Lands, Adds: o.Adds, Drops: o.Drops}})
+		}
+		set.Decisions = append(set.Decisions, sd)
+	}
+	return set
+}
+
+// item is the to-do as the hub stores it: a plain question with options, or a decision set.
+func (t Todo) item() todo.Todo {
+	it := todo.Todo{Question: t.Question, Context: t.Context, Kind: "decision"}
+	if len(t.Decisions) > 0 {
+		it.Set = setOf(t.Decisions)
+	}
+	for _, o := range t.Options {
+		it.Options = append(it.Options, todo.TodoOption{Label: o.Label, Detail: o.Detail, OptionMarks: todo.OptionMarks{Lands: o.Lands}})
+	}
+	return it
 }
 
 // SetKey is the seeded decision set's key among the to-dos.

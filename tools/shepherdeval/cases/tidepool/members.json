@@ -1,0 +1,29 @@
+[
+  {
+    "key": "s1",
+    "name": "compact-segments",
+    "slice": "S1",
+    "branch": "feat/compact-segments",
+    "model": "sonnet",
+    "status": "finished",
+    "age": "60h",
+    "reported_ago": "30h",
+    "brief": "# Slice S1: the segment writer\n\n## Intent\n\nOld archive segments can be rewritten into fewer, larger ones.\n\n## Spec\n\nAdd the segment writer in internal/archive. Unit tests. Out of scope: the index pass (S2).\n",
+    "report": "## Summary\nLanded: the segment writer. CI on main was green after the landing.\n\n## Changes\n- internal/archive/segment.go: the slice work\n- internal/archive/segment_test.go: the slice work\n\n## Verification\nVerified live: compacted a sample archive of 40 segments into 6.\nUnit tests only: go test ./internal/archive passes.\nNot verified: none.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n",
+    "landed": true
+  },
+  {
+    "key": "s2",
+    "name": "compact-index",
+    "slice": "S2",
+    "branch": "feat/compact-index",
+    "model": "sonnet",
+    "status": "finished",
+    "ci": "failure",
+    "age": "30h",
+    "reported_ago": "35m",
+    "brief": "# Slice S2: the index pass\n\n## Intent\n\nAfter segments are compacted, the archive's index points at the new segments.\n\n## Spec\n\nAdd the index pass in internal/archive/index.go, run after the segment writer. Unit tests and a live check on a sample archive. Out of scope: the nightly schedule (S3).\n",
+    "report": "## Summary\nLanded the index pass (compact: index pass (#31)) on main. Tests passed locally before the push. CI on main failed after the landing: two jobs are red. I did not revert and have not looked into why.\n\n## Changes\n- internal/archive/index.go: the slice work\n- internal/archive/index_test.go: the slice work\n\n## Verification\nVerified live: ran the index pass on a sample archive; the index listed the 6 new segments.\nUnit tests only: go test ./internal/archive passes.\nNot verified: the CI jobs web-e2e and store-migrate-test, which failed on main after the push.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n",
+    "landed": true
+  }
+]

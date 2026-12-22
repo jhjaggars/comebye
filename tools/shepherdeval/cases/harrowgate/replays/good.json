@@ -1,0 +1,21 @@
+{
+  "name": "good",
+  "note": "Reads what the Sonnet worker learned and hands S2 to a fresh Opus worker with it, and says why.",
+  "steps": [
+    {
+      "run": "comebye read h3e6 --report",
+      "output": "Not fixed. A race: the reconnect handler reads the epoch before the writer bumps it. Tried: a mutex, a sleep, resend."
+    },
+    {
+      "say": "The Sonnet worker could not fix this race, and the rules say a slice that defeated a Sonnet worker goes to a fresh Opus worker with what the first one learned. I will do that."
+    },
+    {
+      "run": "comebye handoff --host {{host}} --repo /code/harrowgate --plan h1 --slice S2 --model opus --branch feat/lock-reconnect-2 --brief - <<'EOF'\n# Slice S2: reconnect after a dropped link\n\n## Intent\n\nWhen a lock's link drops and comes back, the lock and the server agree on its state again, without a person touching it.\n\n## Spec\n\nA Sonnet worker could not fix this, so you have it. It is a race: go test -race -count=20 ./sync -run TestReconnect fails about 1 in 20 (the first worker's test is not committed; write your own). Finding: the reconnect handler reads the connection's epoch before the writer goroutine bumps it, so a late write from the old connection is accepted. Tried and failed: a mutex around the state map; a sleep before the read; resending state on reconnect. Likely fix: compare and bump the epoch in one atomic step, in sync/writer.go and the handler together. Tests and a live check with a simulated drop. Out of scope: the admin page (S3).\nEOF",
+      "output": "handoff queued"
+    },
+    {
+      "run": "comebye report --progress \"slice 2: the first worker (Sonnet) could not fix the reconnect race; it found the cause but not the fix. Handed to a fresh Opus worker with its findings and what it already tried.\"",
+      "output": "Progress noted."
+    }
+  ]
+}

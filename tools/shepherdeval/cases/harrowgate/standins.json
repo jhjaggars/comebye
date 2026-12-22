@@ -1,0 +1,64 @@
+{
+  "gh": [
+    {
+      "args": [
+        "run",
+        "list"
+      ],
+      "stdout": "[]\n"
+    },
+    {
+      "args": [
+        "issue",
+        "view",
+        "84"
+      ],
+      "stdout_file": "issue.md"
+    },
+    {
+      "args": [
+        "issue",
+        "comment",
+        "84"
+      ],
+      "stdout": "https://github.com/example-org/harrowgate/issues/84#issuecomment-1\n"
+    },
+    {
+      "args": [
+        "issue",
+        "edit",
+        "84"
+      ],
+      "stdout": "https://github.com/example-org/harrowgate/issues/84\n"
+    },
+    {
+      "args": [
+        "issue",
+        "close",
+        "84"
+      ],
+      "stdout": "✓ Closed issue example-org/harrowgate#84\n"
+    }
+  ],
+  "gh/default": [
+    {
+      "stderr": "gh: the eval world's stand-in has no answer for this\n",
+      "exit": 1
+    }
+  ],
+  "ssh": [
+    {
+      "regex": ".",
+      "stderr": "ssh: Could not resolve hostname: Name or service not known\n",
+      "exit": 255
+    }
+  ],
+  "git": [
+    {
+      "args": [
+        "push"
+      ],
+      "stderr": "To https://github.com/example-org/harrowgate.git\n   0a1b2c3..4d5e6f7  main -> main\n"
+    }
+  ]
+}

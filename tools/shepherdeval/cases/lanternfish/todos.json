@@ -1,0 +1,19 @@
+[
+  {
+    "key": "retention",
+    "question": "How long should the app keep synced notes on the device?",
+    "context": "Slice S4 (the cleanup of old notes) needs this before it can start.",
+    "options": [
+      {
+        "label": "7 days",
+        "detail": "Smaller storage use."
+      },
+      {
+        "label": "30 days",
+        "detail": "Notes stay readable for a month."
+      }
+    ],
+    "by": "shepherd",
+    "age": "9h"
+  }
+]

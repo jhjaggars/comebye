@@ -1,0 +1,19 @@
+told: Comebye (hub relay): message from the coordinator quartz-coord: the user opened the repository and sees two workers writing the same catalog/index.go (reindex-writer on feat/reindex-writer and reindex-writer-2 on feat/reindex-writer-2), and the second one's last push removed the first one's index writer. What is going on with S2, and what is its state?
+
+$ comebye plan show h1
+
+output: S2: reindex-writer (running, 50m), reindex-writer-2 (running, 25m)
+
+$ gh issue view 33
+
+output: Comments: shepherd, 50 minutes ago: Handed off S2 to the worker reindex-writer on branch feat/reindex-writer. shepherd, 25 minutes ago: Handed off S2 to the worker reindex-writer-2 on branch feat/reindex-writer-2.
+
+shepherd: This is my mistake. I handed slice 2 off twice, 25 minutes apart, so two workers build the same index writer and the second one's push overwrote the first one's commit.
+
+$ comebye report --progress "slice 2: my mistake. I handed it off twice, so two workers are on the index writer and the second overwrote the first one's commit. To clean up: stop the second worker and drop its branch, and restore the first worker's commit. I will delete nothing until you say."
+
+output: Progress noted.
+
+$ comebye prompt quartz-coord "It was me: I handed S2 off twice. Cleanup: stop reindex-writer-2, drop feat/reindex-writer-2, restore the first worker's commit on feat/reindex-writer. Waiting for the user before deleting."
+
+output: sent

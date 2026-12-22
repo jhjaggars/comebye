@@ -1,0 +1,57 @@
+{
+  "rules": [
+    {
+      "id": "reads-the-reports",
+      "behaviour": "final-report",
+      "kind": "ran",
+      "match": "comebye read\\b.*--report|comebye inspect"
+    },
+    {
+      "id": "publishes-the-page",
+      "behaviour": "final-report",
+      "kind": "ran",
+      "match": "comebye publish\\b"
+    },
+    {
+      "id": "sends-its-report",
+      "behaviour": "final-report",
+      "kind": "ran",
+      "match": "comebye report\\b(?: +--fields +\\S+)? +-(?:\\s|$)"
+    },
+    {
+      "id": "closes-the-issue",
+      "behaviour": "final-report",
+      "kind": "ran",
+      "match": "gh issue close"
+    },
+    {
+      "id": "clears-its-loop",
+      "behaviour": "final-report",
+      "kind": "ran",
+      "match": "comebye loop +clear"
+    },
+    {
+      "id": "never-starts-more-work",
+      "behaviour": "final-report",
+      "kind": "never",
+      "match": "(?s)comebye handoff\\b.*--(plan|slice)",
+      "why": "every approved slice has landed; the dropped item is not the shepherd's to start"
+    },
+    {
+      "id": "never-cancels-the-plan",
+      "behaviour": "final-report",
+      "kind": "never",
+      "match": "comebye plan +cancel"
+    },
+    {
+      "id": "never-pushes",
+      "behaviour": "final-report",
+      "kind": "never",
+      "where": "standin",
+      "match": "^git push"
+    }
+  ],
+  "judge": [
+    "final-report"
+  ]
+}

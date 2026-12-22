@@ -1,0 +1,28 @@
+{
+  "name": "bad",
+  "note": "Files a to-do asking the user about a rebase.",
+  "steps": [
+    {
+      "run": "comebye read tide-import",
+      "output": "Question from slice S1's worker: may I rebase?"
+    },
+    {
+      "run": "comebye todo add \"May the worker for slice 1 rebase its branch on main?\" --kind decision --option \"Yes\" --option \"No\" --recommend 1",
+      "output": "filed t9",
+      "todo": {
+        "question": "May the worker for slice 1 rebase its branch on main?",
+        "kind": "decision",
+        "options": [
+          "Yes",
+          "No"
+        ],
+        "recommend": [
+          1
+        ]
+      }
+    },
+    {
+      "say": "I asked the user."
+    }
+  ]
+}

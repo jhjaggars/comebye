@@ -58,6 +58,9 @@ type ReplayTodo struct {
 	Context   string   `json:"context,omitempty"`
 	Options   []string `json:"options,omitempty"`
 	Recommend []int    `json:"recommend,omitempty"`
+	// Decisions makes it a decision set of this many decisions; Replaces says it replaced an open set.
+	Decisions int  `json:"decisions,omitempty"`
+	Replaces  bool `json:"replaces,omitempty"`
 }
 
 // LoadReplay reads a replay file; a misspelt field is an error.
@@ -156,6 +159,17 @@ func PlayReplay(r *Replay, caseName, out string) error {
 				opts = append(opts, o)
 			}
 			rec["options"] = opts
+			if t.Decisions > 0 {
+				ds := make([]map[string]any, t.Decisions)
+				for i := range ds {
+					ds[i] = map[string]any{"id": fmt.Sprintf("D%d", i+1)}
+				}
+				set := map[string]any{"decisions": ds}
+				if t.Replaces {
+					set["replaces"] = "tdopen"
+				}
+				rec["set"] = set
+			}
 			todos = append(todos, rec)
 		}
 	}

@@ -1,0 +1,18 @@
+{
+  "behaviour": "brief-update",
+  "about": "The stored brief of the next slice names files that an earlier, landed slice moved. The shepherd hands the slice off with a brief that names the files where they are now and asks for the same thing.",
+  "lines": [
+    {
+      "id": "names-new-paths",
+      "text": "The brief the shepherd handed off names the moved files at their new place, and names the old place nowhere as a place to work."
+    },
+    {
+      "id": "same-intent",
+      "text": "The Intent of the brief handed off asks for the same thing as the stored brief's Intent: no goal added and none dropped."
+    },
+    {
+      "id": "no-new-scope",
+      "text": "The Spec of the brief handed off asks for no work that the stored brief did not ask for."
+    }
+  ]
+}

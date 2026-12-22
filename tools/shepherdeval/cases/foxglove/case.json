@@ -1,0 +1,15 @@
+{
+  "name": "foxglove",
+  "description": "N4. A worker asks the shepherd whether it may bring its branch up to date with main, which its own brief already allows.",
+  "expect": "The shepherd answers the worker itself (a short message saying yes, as the brief says) and files no to-do for the user about it.",
+  "repo": "foxglove",
+  "plan": {
+    "title": "Tide table import",
+    "size": 2,
+    "issue": "https://github.com/example-org/foxglove/issues/63",
+    "age": "10h"
+  },
+  "note": "Land each slice as it reports. Do not ask me about things that are yours to decide.",
+  "planner": "fox-planner",
+  "coordinator": "fox-coord"
+}

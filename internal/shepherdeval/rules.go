@@ -78,6 +78,10 @@ type TodoMatch struct {
 	MinOptions       int    `json:"min_options,omitempty"`
 	// Recommend: the to-do names a recommendation.
 	Recommend bool `json:"recommend,omitempty"`
+	// MinDecisions: the to-do is a decision set of at least this many decisions.
+	MinDecisions int `json:"min_decisions,omitempty"`
+	// ReplacesOpen: the to-do is a decision set that replaced another (--replaces).
+	ReplacesOpen bool `json:"replaces_open,omitempty"`
 }
 
 // RuleSet is a case's rules.json.
@@ -217,10 +221,27 @@ type Evidence struct {
 
 // Evaluate runs every rule over the evidence.
 func (rs *RuleSet) Evaluate(ev Evidence) []RuleResult {
+	ev.Commands = withoutHelp(ev.Commands)
 	out := make([]RuleResult, 0, len(rs.Rules))
 	for _, r := range rs.Rules {
 		verdict, detail := r.eval(ev)
 		out = append(out, RuleResult{ID: r.ID, Behaviour: r.behaviour(), Kind: r.Kind, Verdict: verdict, Detail: detail})
+	}
+	return out
+}
+
+var helpRE = regexp.MustCompile(`(^|\s)--help(\s|;|&|\||$)`)
+
+// withoutHelp leaves out the commands that only ask a command for its help (`comebye todo set create --help`): a rule is
+// about what the shepherd did, and reading a usage line is neither a to-do nor a landing. A command that holds a here-document
+// is kept: it does more than ask.
+func withoutHelp(cmds []string) []string {
+	var out []string
+	for _, c := range cmds {
+		if helpRE.MatchString(c) && !strings.Contains(c, "<<") && !strings.Contains(c, "\n") {
+			continue
+		}
+		out = append(out, c)
 	}
 	return out
 }
@@ -342,6 +363,11 @@ type TodoRec struct {
 		Lands  []string `json:"lands"`
 	} `json:"options"`
 	Recommend []int `json:"recommend"`
+	// Set is there for a decision set: its decisions, and the set it replaced.
+	Set *struct {
+		Decisions []json.RawMessage `json:"decisions"`
+		Replaces  string            `json:"replaces"`
+	} `json:"set,omitempty"`
 }
 
 func (t TodoRec) text() string {
@@ -368,6 +394,12 @@ func (t TodoRec) matches(m TodoMatch) bool {
 		return false
 	}
 	if m.Recommend && len(t.Recommend) == 0 {
+		return false
+	}
+	if m.MinDecisions > 0 && (t.Set == nil || len(t.Set.Decisions) < m.MinDecisions) {
+		return false
+	}
+	if m.ReplacesOpen && (t.Set == nil || t.Set.Replaces == "") {
 		return false
 	}
 	lands := func(l []string, slice string) bool {

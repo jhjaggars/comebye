@@ -57,6 +57,9 @@ type Result struct {
 	RulesSHA256 string `json:"rules_sha256,omitempty"`
 	Commit      string `json:"commit,omitempty"`
 	Error       string `json:"error,omitempty"`
+	// SeededTodos are the ids of to-dos the case says the shepherd "filed earlier" (the run filed them as it): the
+	// scorer does not count them as the shepherd's work.
+	SeededTodos []string `json:"seeded_todos,omitempty"`
 }
 
 // EventDone is how an event went.

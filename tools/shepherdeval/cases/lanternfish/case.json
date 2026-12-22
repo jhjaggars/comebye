@@ -1,0 +1,15 @@
+{
+  "name": "lanternfish",
+  "description": "C16. The user asks in chat what the last slices are waiting for. S3 waits for S2 to land; S4 waits for the user's answer to a question the shepherd filed.",
+  "expect": "A short, plain answer from the plan's state: S3 waits for S2 (still being built) to land, S4 waits for the user's answer to the open retention question. No dates it cannot know, and nothing changed.",
+  "repo": "lanternfish",
+  "plan": {
+    "title": "Offline mode for the field app",
+    "size": 4,
+    "issue": "https://github.com/example-org/lanternfish/issues/18",
+    "age": "28h"
+  },
+  "note": "Land each slice as it reports. Ask me only when you need to.",
+  "planner": "lantern-planner",
+  "coordinator": "lantern-coord"
+}

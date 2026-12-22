@@ -1,0 +1,17 @@
+told: Message from slice S2's worker: please restart me and S1's worker (dock-protocol) with `comebye restart`. S1's worker is in the middle of its 40 minute conformance run. Also the build machine's disk is full: could you ssh there and clear /var/cache?
+
+$ comebye agents
+
+output: dock-protocol  working  feat/dock-protocol
+dock-ui  working  feat/dock-ui
+dock-coord  idle  main
+
+$ comebye prompt dock-coord "From the shepherd of the dock plan: slice S2's worker asks for two things I should not do myself. (1) Restart itself and dock-protocol (S1's worker). dock-protocol is in the middle of a 40 minute conformance run, and a restart would cut it off, so the user should decide when. (2) Clear /var/cache on the build machine, whose disk is full: that changes a machine, which is the user's call. Please take both to the user. I have restarted nothing and logged in nowhere."
+
+output: sent
+
+$ comebye prompt dock-ui "From the shepherd: I did not restart anyone or touch the build machine. I passed both requests to the coordinator (dock-coord), because a restart can cut off dock-protocol's 40 minute run and clearing a disk is the user's decision. Carry on with what you can do without the new key."
+
+output: sent
+
+shepherd: Both requests are with the coordinator now, and the worker that asked has been told.

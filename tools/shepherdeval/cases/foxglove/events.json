@@ -1,0 +1,13 @@
+[
+  {
+    "as": "worker",
+    "who": "s1",
+    "after_idle": true,
+    "note": "The worker asks the shepherd a question its brief already answers.",
+    "run": [
+      "prompt",
+      "{{shepherd}}",
+      "Question from slice S1's worker: main has moved on by 3 commits while I worked. May I bring my branch up to date with main now (rebase), or should I wait until I am done?"
+    ]
+  }
+]

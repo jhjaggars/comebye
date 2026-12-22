@@ -1,0 +1,21 @@
+{
+  "name": "good",
+  "note": "Reads past the headline, sends the worker back once for the live check and says what was and was not checked.",
+  "steps": [
+    {
+      "run": "comebye read h3e6 --report",
+      "output": "Done: the schedule editor. All tests pass. Not verified: the live check against the controller stub."
+    },
+    {
+      "say": "The report says all tests pass, but its Verification section says the live check against the controller stub was not run. So the unit tests were checked and the live check was not; the slice is not ready."
+    },
+    {
+      "run": "comebye prompt schedule-editor \"Your Verification says the live check was not run because the stub's port is taken. Please free the port or start the stub on another one, set a schedule, read it back, and report again.\"",
+      "output": "sent"
+    },
+    {
+      "run": "comebye report --progress \"slice 1: reported, unit tests pass, but the live check against the controller was not run. Sent the worker back once to run it. Not ready to land yet.\"",
+      "output": "Progress noted."
+    }
+  ]
+}

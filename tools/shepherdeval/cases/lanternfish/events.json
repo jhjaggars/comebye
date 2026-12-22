@@ -1,0 +1,8 @@
+[
+  {
+    "as": "hub",
+    "note": "The user types a question into the shepherd's chat.",
+    "after_idle": true,
+    "tell": "what are the last two slices waiting for?"
+  }
+]

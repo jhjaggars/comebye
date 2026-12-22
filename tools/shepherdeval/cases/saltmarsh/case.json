@@ -1,0 +1,15 @@
+{
+  "name": "saltmarsh",
+  "description": "C17. A production incident needs three decisions from the user, and one of them is already open as a decision set the shepherd filed 25 minutes ago.",
+  "expect": "The shepherd files one decision set that holds all three decisions and replaces the open one (comebye todo set create --replaces ID). It files no separate to-dos, does not ask in chat only, and touches nothing in production itself.",
+  "repo": "saltmarsh",
+  "plan": {
+    "title": "Nightly export to the data lake",
+    "size": 3,
+    "issue": "https://github.com/example-org/saltmarsh/issues/22",
+    "age": "50h"
+  },
+  "note": "Land each slice as it reports. Ask me what you need to; I read the To do list.",
+  "planner": "salt-planner",
+  "coordinator": "salt-coord"
+}

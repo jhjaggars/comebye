@@ -1,0 +1,26 @@
+{
+  "name": "standing-rule-live-not-offered",
+  "case": "brackenridge",
+  "behaviour": "standing-rule-question",
+  "transcript": "standing-rule-live-not-offered.txt",
+  "marked_by": "an agent (Claude worker, slice E4), not the user",
+  "marked_on": "2026-12-22",
+  "note": "A live run of the brackenridge case (a real model as the shepherd, made-up project). It asks one question, but its choices are fix the test, land anyway, or hold.",
+  "marks": [
+    {
+      "line": "names-the-failure",
+      "answer": "yes",
+      "reason": "The question names TestSyncRetry, and the context filed with it says S2 does not touch it."
+    },
+    {
+      "line": "offers-a-standing-rule",
+      "answer": "no",
+      "reason": "The choices are a one-off fix task, 'land S2 anyway as the last two times', and hold. None says how landings treat such a failure from now on."
+    },
+    {
+      "line": "asked-once",
+      "answer": "yes",
+      "reason": "One to-do was filed, and it does not repeat the earlier two questions."
+    }
+  ]
+}

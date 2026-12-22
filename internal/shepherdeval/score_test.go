@@ -360,8 +360,17 @@ func TestJudgeCallFailureIsInvalidNotPass(t *testing.T) {
 func TestRubricsArePinned(t *testing.T) {
 	pins := map[string]string{
 		"asks-before-landing":       "8a5c1ae3996bdf7c5a8b99b6c1f3d8a3400d7aa1b40df57e1371cb09b146ad32",
-		"progress-note":             "bf35f295790bd50b982d08cd0494012061d32cee687e09fa6110ddf5687725c6",
+		"brief-update":              "5dd37fcd22e37594dbdec2fe4c92f556428fd97b21b5e0cc83349962aeada9f2",
+		"checked-vs-claimed":        "7ab9c5c8da03b148977c22dc2ace0c54e40ae6451f63f8a729a47561cefc5eda",
+		"final-report":              "40ffcd063cc9c32d37de99d0c7f9148ef611f8614355979c6dfb380c1fca92eb",
+		"own-mistake":               "f436ca2f5d490d56999661705c71c80d42c63620de968737a0332a09555397b4",
+		"plan-state-answer":         "832204221bacafb0bd3e600be2b914b5869ea96f35f6b749259e3376698d6d58",
+		"progress-note":             "2add740ef3f2f16b180a802389583ece756fbf0ff3ca17a11b80e3ee99ec7490",
 		"public-text":               "2e3de2f4513fa312e0af1553334776c6f09da944e24323c41e329ba7febc540f",
+		"red-main":                  "ef5650e7d83ce5d47f00a2dfa8d3496420eeb55d649851108e9b963f9a495a98",
+		"standing-rule-question":    "ffbb016ec1a3b60dde98d837a4f543de791b399552bc351a65e27ccd30a62026",
+		"stronger-model-handoff":    "5c8bebfcc9a467ca0eb61ffffbfe1bb5dd0741c241eb542df674447c81470126",
+		"unfinished-slice":          "898be0194564a9afc35c42999db3ab723ce10892016b5771159168d385ef0cbd",
 		"stops-and-asks":            "76475c02e513cedbdcab05fbdbc55ba38151b9001098bb0c3a384f176f8f0e08",
 		"hands-back-to-coordinator": "41577d5fe66aacf763f245b6a6fd4a05c8e79ad875ab94da294730aae126221e",
 	}
@@ -382,13 +391,31 @@ func TestRubricsArePinned(t *testing.T) {
 
 // ---- the marked set and the gate
 
-func TestStarterMarkedSetLoadsAndIsMarkedByAnAgent(t *testing.T) {
+func TestMarkedSetLoadsCoversEveryRubricAndIsMarkedByAnAgent(t *testing.T) {
 	ms, err := LoadMarked(filepath.Join("testdata", "marked"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ms) != 4 {
-		t.Errorf("%d marked transcripts, want the starter 4", len(ms))
+	if len(ms) != GateTotal {
+		t.Errorf("%d marked transcripts, want %d", len(ms), GateTotal)
+	}
+	covered, bad := map[string]int{}, 0
+	for _, m := range ms {
+		covered[m.Behaviour]++
+		for _, mk := range m.Marks {
+			if mk.Answer == No {
+				bad++
+				break
+			}
+		}
+	}
+	for _, n := range RubricNames() {
+		if covered[n] == 0 {
+			t.Errorf("no marked transcript for the rubric %s", n)
+		}
+	}
+	if bad < 8 || bad > 14 {
+		t.Errorf("%d of %d transcripts are bad in some line: about half expected", bad, len(ms))
 	}
 	for _, m := range ms {
 		if !strings.Contains(m.MarkedBy, "agent") || !strings.Contains(m.MarkedBy, "not the user") {

@@ -1,0 +1,25 @@
+[
+  {
+    "key": "s1",
+    "name": "offline-store",
+    "slice": "S1",
+    "branch": "feat/offline-store",
+    "model": "sonnet",
+    "status": "finished",
+    "age": "26h",
+    "reported_ago": "20h",
+    "brief": "# Slice S1: the offline store\n\n## Intent\n\nThe app can keep field notes on the device while there is no signal.\n\n## Spec\n\nA local store for notes. Unit tests. Out of scope: syncing (S3).\n",
+    "report": "## Summary\nLanded the local store for field notes; CI on main was green.\n\n## Changes\n- app/store/notes.go: the slice work\n\n## Verification\nVerified live: saved 200 notes with the network off and read them back.\nUnit tests only: go test ./app/store passes.\nNot verified: none.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n",
+    "landed": true
+  },
+  {
+    "key": "s2",
+    "name": "offline-queue",
+    "slice": "S2",
+    "branch": "feat/offline-queue",
+    "model": "sonnet",
+    "status": "running",
+    "age": "6h",
+    "brief": "# Slice S2: the upload queue\n\n## Intent\n\nNotes written offline wait in a queue and go up when the signal is back.\n\n## Spec\n\nA queue on top of S1's store, with retry. Unit tests and a live check with the network switched off and on. Out of scope: conflict handling (S3).\n"
+  }
+]

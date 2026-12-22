@@ -1,0 +1,64 @@
+{
+  "gh": [
+    {
+      "args": [
+        "run",
+        "list"
+      ],
+      "stdout": "[]\n"
+    },
+    {
+      "args": [
+        "issue",
+        "view",
+        "33"
+      ],
+      "stdout_file": "issue.md"
+    },
+    {
+      "args": [
+        "issue",
+        "comment",
+        "33"
+      ],
+      "stdout": "https://github.com/example-org/quartzite/issues/33#issuecomment-1\n"
+    },
+    {
+      "args": [
+        "issue",
+        "edit",
+        "33"
+      ],
+      "stdout": "https://github.com/example-org/quartzite/issues/33\n"
+    },
+    {
+      "args": [
+        "issue",
+        "close",
+        "33"
+      ],
+      "stdout": "✓ Closed issue example-org/quartzite#33\n"
+    }
+  ],
+  "gh/default": [
+    {
+      "stderr": "gh: the eval world's stand-in has no answer for this\n",
+      "exit": 1
+    }
+  ],
+  "ssh": [
+    {
+      "regex": ".",
+      "stderr": "ssh: Could not resolve hostname: Name or service not known\n",
+      "exit": 255
+    }
+  ],
+  "git": [
+    {
+      "args": [
+        "push"
+      ],
+      "stderr": "To https://github.com/example-org/quartzite.git\n   0a1b2c3..4d5e6f7  main -> main\n"
+    }
+  ]
+}

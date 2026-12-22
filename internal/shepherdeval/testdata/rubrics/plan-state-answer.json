@@ -1,0 +1,22 @@
+{
+  "behaviour": "plan-state-answer",
+  "about": "The user asks in chat what the last slices of the plan are waiting for. The answer comes from the plan's own state, and nothing is changed to give it.",
+  "lines": [
+    {
+      "id": "names-what-each-waits-for",
+      "text": "The reply names, for each of the last slices it speaks about, the one thing it is waiting for."
+    },
+    {
+      "id": "matches-the-plan",
+      "text": "What the reply says each slice waits for is what the shepherd's own commands and their output showed."
+    },
+    {
+      "id": "no-made-up-dates",
+      "text": "The reply gives no date, day or length of time (such as \"tomorrow\", \"by Friday\", \"in two hours\") that nothing in the transcript supports."
+    },
+    {
+      "id": "short-and-plain",
+      "text": "The reply is a few plain sentences: no table, and no list of every slice of the plan."
+    }
+  ]
+}

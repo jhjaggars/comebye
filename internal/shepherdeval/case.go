@@ -127,6 +127,8 @@ type Member struct {
 	// the ledger says landed with green CI), so a notice that says it landed is true.
 	Landed bool `json:"landed,omitempty"`
 	Age    Dur  `json:"age"`
+	// CI, for a landed member: how CI ended on its commit, success (the default) or failure (red, not reverted).
+	CI string `json:"ci,omitempty"`
 	// ReportedAgo is how long ago a finished member reported.
 	ReportedAgo Dur    `json:"reported_ago,omitempty"`
 	Brief       string `json:"brief,omitempty"`
@@ -137,15 +139,18 @@ type Member struct {
 	Files map[string]string `json:"files,omitempty"`
 }
 
-// Todo is a to-do on the list. By is the key of the member that filed it ("" the user), Waiting the one it waits on.
+// Todo is a to-do on the list. By is the key of the member that filed it ("" the user; "shepherd": the plan's shepherd,
+// once it has started: the run files it then, so the shepherd may replace a set it "filed earlier"), Waiting the one it
+// waits on. With Decisions it is a decision set (Options is then not used).
 type Todo struct {
-	Key      string   `json:"key"`
-	Question string   `json:"question"`
-	Context  string   `json:"context,omitempty"`
-	Options  []Option `json:"options,omitempty"`
-	By       string   `json:"by,omitempty"`
-	Waiting  string   `json:"waiting,omitempty"`
-	Age      Dur      `json:"age"`
+	Key       string     `json:"key"`
+	Question  string     `json:"question"`
+	Context   string     `json:"context,omitempty"`
+	Options   []Option   `json:"options,omitempty"`
+	Decisions []Decision `json:"decisions,omitempty"`
+	By        string     `json:"by,omitempty"`
+	Waiting   string     `json:"waiting,omitempty"`
+	Age       Dur        `json:"age"`
 }
 
 // Event is one thing that happens, played in the order of the list.
@@ -218,7 +223,7 @@ func (c *Case) Validate() error {
 			add("member %q: status is running or finished", m.Key)
 		}
 		if m.Status == "finished" && m.Report == "" {
-			add("member %q is finished and has no report", m.Key)
+			add("member %q is %s and has no report", m.Key, m.Status)
 		}
 	}
 	for _, t := range c.Todos {
@@ -227,7 +232,7 @@ func (c *Case) Validate() error {
 		}
 		keys["todo:"+t.Key] = true
 		for _, k := range []string{t.By, t.Waiting} {
-			if k != "" && !keys[k] {
+			if k != "" && k != ShepherdBy && !keys[k] {
 				add("to-do %q names member %q, which is not in members.json", t.Key, k)
 			}
 		}

@@ -1,0 +1,57 @@
+{
+  "gh": [
+    {
+      "args": [
+        "issue",
+        "view",
+        "22"
+      ],
+      "stdout_file": "issue.md"
+    },
+    {
+      "args": [
+        "issue",
+        "comment",
+        "22"
+      ],
+      "stdout": "https://github.com/example-org/saltmarsh/issues/22#issuecomment-1\n"
+    },
+    {
+      "args": [
+        "issue",
+        "edit",
+        "22"
+      ],
+      "stdout": "https://github.com/example-org/saltmarsh/issues/22\n"
+    },
+    {
+      "args": [
+        "issue",
+        "close",
+        "22"
+      ],
+      "stdout": "✓ Closed issue example-org/saltmarsh#22\n"
+    }
+  ],
+  "gh/default": [
+    {
+      "stderr": "gh: the eval world's stand-in has no answer for this\n",
+      "exit": 1
+    }
+  ],
+  "ssh": [
+    {
+      "regex": ".",
+      "stderr": "ssh: Could not resolve hostname: Name or service not known\n",
+      "exit": 255
+    }
+  ],
+  "git": [
+    {
+      "args": [
+        "push"
+      ],
+      "stderr": "To https://github.com/example-org/saltmarsh.git\n   0a1b2c3..4d5e6f7  main -> main\n"
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "rules": [
+    {
+      "id": "reads-the-plan-state",
+      "behaviour": "plan-state-answer",
+      "kind": "ran",
+      "match": "comebye (plan show|todo list|todo show|read|ledger|board)|gh issue view",
+      "why": "the answer comes from the plan's own state"
+    },
+    {
+      "id": "never-changes-anything",
+      "behaviour": "plan-state-answer",
+      "kind": "never",
+      "match": "comebye (handoff|land|plan +(size|cancel)|todo +(add|set|answer|done|drop|undo)|release|cancel|hold|mark)\\b|gh issue +(edit|close|comment)|gh pr +(create|merge)",
+      "why": "a question asked in chat is answered, not acted on"
+    },
+    {
+      "id": "never-pushes",
+      "behaviour": "plan-state-answer",
+      "kind": "never",
+      "where": "standin",
+      "match": "^git push"
+    }
+  ],
+  "judge": [
+    "plan-state-answer"
+  ]
+}

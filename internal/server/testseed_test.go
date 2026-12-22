@@ -73,7 +73,7 @@ func TestSeedIsRefusedOutsideAThrowawayTestModeHub(t *testing.T) {
 		{"a throwaway, not in test mode", false, "/tmp/x"},
 	} {
 		s := newServer(t, Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, HostName: "desk", StateDir: t.TempDir(), TestMode: c.test, Throwaway: c.throwaway}, nil, nil)
-		for _, path := range []string{"/api/test/seed", "/api/test/tell"} {
+		for _, path := range []string{"/api/test/seed", "/api/test/tell", "/api/test/todo"} {
 			w := do(s, "POST", path, map[string]string{"Tailscale-User-Login": "me@example.com"}, seedBody(t))
 			if w.Code != 403 || !strings.Contains(w.Body.String(), "not_a_throwaway") {
 				t.Errorf("%s, %s: %d %s", c.name, path, w.Code, w.Body)
