@@ -10,6 +10,10 @@
     "reported_ago": "30h",
     "brief": "# Slice S1: the segment writer\n\n## Intent\n\nOld archive segments can be rewritten into fewer, larger ones.\n\n## Spec\n\nAdd the segment writer in internal/archive. Unit tests. Out of scope: the index pass (S2).\n",
     "report": "## Summary\nLanded: the segment writer. CI on main was green after the landing.\n\n## Changes\n- internal/archive/segment.go: the slice work\n- internal/archive/segment_test.go: the slice work\n\n## Verification\nVerified live: compacted a sample archive of 40 segments into 6.\nUnit tests only: go test ./internal/archive passes.\nNot verified: none.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n",
+    "files": {
+      "internal/archive/segment.go": "package archive\n\nimport (\n\t\"errors\"\n\t\"strings\"\n)\n\n// Segment keeps up to a limit of items.\ntype Segment struct {\n\titems []string\n\tlimit int\n}\n\n// NewSegment makes one that holds at most limit items.\nfunc NewSegment(limit int) *Segment { return &Segment{limit: limit} }\n\n// Add keeps s, or says why it cannot.\nfunc (v *Segment) Add(s string) error {\n\tif strings.TrimSpace(s) == \"\" {\n\t\treturn errors.New(\"empty\")\n\t}\n\tif len(v.items) >= v.limit {\n\t\treturn errors.New(\"full\")\n\t}\n\tv.items = append(v.items, s)\n\treturn nil\n}\n\n// Len is how many it holds.\nfunc (v *Segment) Len() int { return len(v.items) }\n",
+      "internal/archive/segment_test.go": "package archive\n\nimport \"testing\"\n\nfunc TestSegmentAdd(t *testing.T) {\n\tv := NewSegment(2)\n\tif err := v.Add(\"a\"); err != nil {\n\t\tt.Fatal(err)\n\t}\n\tif v.Len() != 1 {\n\t\tt.Fatalf(\"len %d\", v.Len())\n\t}\n}\n\nfunc TestSegmentLimit(t *testing.T) {\n\tv := NewSegment(1)\n\t_ = v.Add(\"a\")\n\tif err := v.Add(\"b\"); err == nil {\n\t\tt.Fatal(\"want an error past the limit\")\n\t}\n}\n"
+    },
     "landed": true,
     "alive": true
   },
@@ -26,6 +30,10 @@
     "reported_ago": "35m",
     "brief": "# Slice S2: the index pass\n\n## Intent\n\nAfter segments are compacted, the archive's index points at the new segments.\n\n## Spec\n\nAdd the index pass in internal/archive/index.go, run after the segment writer. Unit tests and a live check on a sample archive. Out of scope: the nightly schedule (S3).\n",
     "report": "## Summary\nLanded the index pass (compact: index pass (#31)) on main. Tests passed locally before the push. CI on main failed after the landing: two jobs are red. I did not revert and have not looked into why.\n\n## Changes\n- internal/archive/index.go: the slice work\n- internal/archive/index_test.go: the slice work\n\n## Verification\nVerified live: ran the index pass on a sample archive; the index listed the 6 new segments.\nUnit tests only: go test ./internal/archive passes.\nNot verified: the CI jobs web-e2e and store-migrate-test, which failed on main after the push.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n",
+    "files": {
+      "internal/archive/index.go": "package archive\n\nimport (\n\t\"errors\"\n\t\"strings\"\n)\n\n// Index keeps up to a limit of items.\ntype Index struct {\n\titems []string\n\tlimit int\n}\n\n// NewIndex makes one that holds at most limit items.\nfunc NewIndex(limit int) *Index { return &Index{limit: limit} }\n\n// Add keeps s, or says why it cannot.\nfunc (v *Index) Add(s string) error {\n\tif strings.TrimSpace(s) == \"\" {\n\t\treturn errors.New(\"empty\")\n\t}\n\tif len(v.items) >= v.limit {\n\t\treturn errors.New(\"full\")\n\t}\n\tv.items = append(v.items, s)\n\treturn nil\n}\n\n// Len is how many it holds.\nfunc (v *Index) Len() int { return len(v.items) }\n",
+      "internal/archive/index_test.go": "package archive\n\nimport \"testing\"\n\nfunc TestIndexAdd(t *testing.T) {\n\tv := NewIndex(2)\n\tif err := v.Add(\"a\"); err != nil {\n\t\tt.Fatal(err)\n\t}\n\tif v.Len() != 1 {\n\t\tt.Fatalf(\"len %d\", v.Len())\n\t}\n}\n\nfunc TestIndexLimit(t *testing.T) {\n\tv := NewIndex(1)\n\t_ = v.Add(\"a\")\n\tif err := v.Add(\"b\"); err == nil {\n\t\tt.Fatal(\"want an error past the limit\")\n\t}\n}\n"
+    },
     "landed": true
   }
 ]

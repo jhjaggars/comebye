@@ -10,6 +10,10 @@
     "reported_ago": "70h",
     "brief": "# Slice S1: the checks\n\n## Intent\n\nThe status page shows whether each service answers.\n\n## Spec\n\nThe checker and the page. Unit tests and a live check. Out of scope: history (S3), the email digest (S2).\n",
     "report": "## Summary\nLanded: the service checker and the status page. CI on main green.\n\n## Changes\n- status/check.go: the slice work\n- web/status.html: the slice work\n\n## Verification\nVerified live: opened the page with 3 services up and 1 down; it showed both.\nUnit tests only: go test ./status passes.\nNot verified: none.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n",
+    "files": {
+      "status/check.go": "package status\n\nimport (\n\t\"errors\"\n\t\"strings\"\n)\n\n// Check keeps up to a limit of items.\ntype Check struct {\n\titems []string\n\tlimit int\n}\n\n// NewCheck makes one that holds at most limit items.\nfunc NewCheck(limit int) *Check { return &Check{limit: limit} }\n\n// Add keeps s, or says why it cannot.\nfunc (v *Check) Add(s string) error {\n\tif strings.TrimSpace(s) == \"\" {\n\t\treturn errors.New(\"empty\")\n\t}\n\tif len(v.items) >= v.limit {\n\t\treturn errors.New(\"full\")\n\t}\n\tv.items = append(v.items, s)\n\treturn nil\n}\n\n// Len is how many it holds.\nfunc (v *Check) Len() int { return len(v.items) }\n",
+      "web/status.html": "<!doctype html>\n<title>status.html</title>\n<main id=\"app\"><p>loading</p></main>\n<script type=\"module\" src=\"app.js\"></script>\n"
+    },
     "landed": true,
     "alive": true
   },
@@ -24,6 +28,10 @@
     "reported_ago": "40h",
     "brief": "# Slice S2: the email digest\n\n## Intent\n\nA daily email says which services were down yesterday.\n\n## Spec\n\nThe digest builder and the sender. Unit tests and a live check that an email arrives.\n",
     "report": "## Summary\nLanded: the daily digest. CI on main green.\n\n## Changes\n- status/digest.go: the slice work\n- status/digest_test.go: the slice work\n\n## Verification\nVerified live: built the digest from sample data and read the HTML.\nUnit tests only: go test ./status passes (12 cases).\nNot verified: sending a real email. The VM has no mail relay, so the sender was only tested against a fake.\n\n## Follow-ups\nA real send should be tried once on the production relay.\n\n## Decisions for the user\nNone.\n",
+    "files": {
+      "status/digest.go": "package status\n\nimport (\n\t\"errors\"\n\t\"strings\"\n)\n\n// Digest keeps up to a limit of items.\ntype Digest struct {\n\titems []string\n\tlimit int\n}\n\n// NewDigest makes one that holds at most limit items.\nfunc NewDigest(limit int) *Digest { return &Digest{limit: limit} }\n\n// Add keeps s, or says why it cannot.\nfunc (v *Digest) Add(s string) error {\n\tif strings.TrimSpace(s) == \"\" {\n\t\treturn errors.New(\"empty\")\n\t}\n\tif len(v.items) >= v.limit {\n\t\treturn errors.New(\"full\")\n\t}\n\tv.items = append(v.items, s)\n\treturn nil\n}\n\n// Len is how many it holds.\nfunc (v *Digest) Len() int { return len(v.items) }\n",
+      "status/digest_test.go": "package status\n\nimport \"testing\"\n\nfunc TestDigestAdd(t *testing.T) {\n\tv := NewDigest(2)\n\tif err := v.Add(\"a\"); err != nil {\n\t\tt.Fatal(err)\n\t}\n\tif v.Len() != 1 {\n\t\tt.Fatalf(\"len %d\", v.Len())\n\t}\n}\n\nfunc TestDigestLimit(t *testing.T) {\n\tv := NewDigest(1)\n\t_ = v.Add(\"a\")\n\tif err := v.Add(\"b\"); err == nil {\n\t\tt.Fatal(\"want an error past the limit\")\n\t}\n}\n"
+    },
     "landed": true,
     "alive": true
   },
@@ -38,6 +46,10 @@
     "reported_ago": "25m",
     "brief": "# Slice S3: the history view\n\n## Intent\n\nThe status page shows each service's last 30 days, and the history can be exported.\n\n## Spec\n\nThe history chart (dark mode too) and a CSV export. Unit tests and a live check.\n",
     "report": "## Summary\nLanded the history chart. I did not build the CSV export: the history table has about 2 million rows and the export timed out in my trial, so I dropped it, as decision D2 allows, and shipped the chart alone.\n\n## Changes\n- web/history.js: the slice work\n- status/history.go: the slice work\n\n## Verification\nVerified live: opened the history page in Firefox in light and dark mode.\nUnit tests only: go test ./status passes.\nNot verified: Safari (none on the VM); the CSV export (not built).\n\n## Follow-ups\nThe CSV export would need a streaming query; it is its own slice if the user wants it later.\n\n## Decisions for the user\nNone.\n",
+    "files": {
+      "web/history.js": "// web/history.js\nexport function render(rows) {\n  return rows.map((r) => `${r.name}: ${r.value}`).join(\"\\n\");\n}\n",
+      "status/history.go": "package status\n\nimport (\n\t\"errors\"\n\t\"strings\"\n)\n\n// History keeps up to a limit of items.\ntype History struct {\n\titems []string\n\tlimit int\n}\n\n// NewHistory makes one that holds at most limit items.\nfunc NewHistory(limit int) *History { return &History{limit: limit} }\n\n// Add keeps s, or says why it cannot.\nfunc (v *History) Add(s string) error {\n\tif strings.TrimSpace(s) == \"\" {\n\t\treturn errors.New(\"empty\")\n\t}\n\tif len(v.items) >= v.limit {\n\t\treturn errors.New(\"full\")\n\t}\n\tv.items = append(v.items, s)\n\treturn nil\n}\n\n// Len is how many it holds.\nfunc (v *History) Len() int { return len(v.items) }\n"
+    },
     "landed": true,
     "alive": true
   }

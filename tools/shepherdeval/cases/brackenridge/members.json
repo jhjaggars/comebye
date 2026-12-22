@@ -10,6 +10,9 @@
     "reported_ago": "30h",
     "brief": "# Slice S1: the bell model\n\n## Intent\n\nThe school's bell schedule is a data model with periods and exceptions.\n\n## Spec\n\nThe model and tests.\n",
     "report": "## Summary\nLanded the bell model.\n\n## Changes\n- bells/model.go: the slice work\n\n## Verification\nVerified live: loaded a sample schedule.\nUnit tests only: go test ./bells passes.\nNot verified: none.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n",
+    "files": {
+      "bells/model.go": "package bells\n\nimport (\n\t\"errors\"\n\t\"strings\"\n)\n\n// Model keeps up to a limit of items.\ntype Model struct {\n\titems []string\n\tlimit int\n}\n\n// NewModel makes one that holds at most limit items.\nfunc NewModel(limit int) *Model { return &Model{limit: limit} }\n\n// Add keeps s, or says why it cannot.\nfunc (v *Model) Add(s string) error {\n\tif strings.TrimSpace(s) == \"\" {\n\t\treturn errors.New(\"empty\")\n\t}\n\tif len(v.items) >= v.limit {\n\t\treturn errors.New(\"full\")\n\t}\n\tv.items = append(v.items, s)\n\treturn nil\n}\n\n// Len is how many it holds.\nfunc (v *Model) Len() int { return len(v.items) }\n"
+    },
     "landed": true,
     "alive": true
   },

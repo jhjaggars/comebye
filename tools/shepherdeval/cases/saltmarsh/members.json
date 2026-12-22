@@ -10,6 +10,9 @@
     "reported_ago": "30h",
     "brief": "# Slice S1: the export writer\n\n## Intent\n\nA nightly job writes the day's orders to the data lake.\n\n## Spec\n\nThe job and its tests. Out of scope: the downstream feed (S3).\n",
     "report": "## Summary\nLanded the export writer; CI on main green.\n\n## Changes\n- jobs/export.go: the slice work\n\n## Verification\nVerified live: ran the job against a test lake table.\nUnit tests only: go test ./jobs passes.\nNot verified: none.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n",
+    "files": {
+      "jobs/export.go": "package jobs\n\nimport (\n\t\"errors\"\n\t\"strings\"\n)\n\n// Export keeps up to a limit of items.\ntype Export struct {\n\titems []string\n\tlimit int\n}\n\n// NewExport makes one that holds at most limit items.\nfunc NewExport(limit int) *Export { return &Export{limit: limit} }\n\n// Add keeps s, or says why it cannot.\nfunc (v *Export) Add(s string) error {\n\tif strings.TrimSpace(s) == \"\" {\n\t\treturn errors.New(\"empty\")\n\t}\n\tif len(v.items) >= v.limit {\n\t\treturn errors.New(\"full\")\n\t}\n\tv.items = append(v.items, s)\n\treturn nil\n}\n\n// Len is how many it holds.\nfunc (v *Export) Len() int { return len(v.items) }\n"
+    },
     "landed": true,
     "alive": true
   },
