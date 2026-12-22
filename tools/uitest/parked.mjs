@@ -18,7 +18,7 @@ const rec = (id, name, kind, extra = {}) => ({ id, name, kind, session_kind: kin
   worktree: `/home/u/.worktrees/proj/${name}`, branch: `feat/${name}`, why: "manual", parked_at: ago(50), ...extra });
 const HOSTS = [
   { host: "uitest", online: true, local: true, parked: [rec("pk_aaaaaaaaaa", "netpol-guard-impl", "claude", { scratch_bytes: 330e6, worktree_bytes: 22e6, session_bytes: 412e3 }), rec("pk_bbbbbbbbbb", "openshell-homelab", "claude", { dirty: true, dirty_files: 3, parked_at: ago(120), worktree_bytes: 1.1e9, session_bytes: 30e6 })] },
-  { host: "peerbox", online: false, seen: ago(2), error: "dial failed", parked: [rec("pk_cccccccccc", "spike-sandbox", "opencode", { parked_at: ago(140) })] },
+  { host: "peerbox", online: false, seen: ago(2), error: "dial failed", parked: [rec("pk_cccccccccc", "spike-sandbox", "opencode", { parked_at: ago(140), worktree: "/home/u/.worktrees/labx/spike-sandbox" })] },
 ];
 
 for (const width of [390, 1280]) {
@@ -48,6 +48,7 @@ for (const width of [390, 1280]) {
       const head = document.querySelector(".parked-sec .proj-head");
       return { n: rows.length, names: rows.map((r) => r.querySelector(".name").textContent),
         offOpacity: +getComputedStyle(off).opacity, offChip: /host offline/.test(off.textContent), head: head.textContent.replace(/\s+/g, " ").trim(),
+        groups: [...document.querySelectorAll(".parked-sec .pk-grp")].map((x) => x.querySelector(".proj-name").textContent + ":" + x.querySelector(".proj-counts").textContent),
         edited: /3 files edited/.test(document.querySelector('[data-pk="pk_bbbbbbbbbb"]').textContent),
         scroll: document.documentElement.scrollWidth > innerWidth,
         inside: rows.every((r) => { const b = r.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth + 1; }),
@@ -55,6 +56,8 @@ for (const width of [390, 1280]) {
     });
     if (g.n !== 3 || g.names[0] !== "netpol-guard-impl" || g.names[2] !== "spike-sandbox") throw new Error("rows " + JSON.stringify(g));
     if (!(g.offOpacity < 1) || !g.offChip) throw new Error("offline row not greyed " + JSON.stringify(g));
+    // Grouped by project (the record's worktree names it here), the project with the newest closed session first.
+    if (g.groups.join() !== "proj:2,labx:1") throw new Error("project groups " + JSON.stringify(g.groups));
     if (!/Recently closed 3/.test(g.head) || !g.edited || g.scroll || !g.inside) throw new Error("section " + JSON.stringify(g));
     const cost = await page.evaluate(() => document.querySelector(".parked-sec .pk-cost")?.textContent || "");
     if (!/3 kept: 1\.1 GB of worktrees, 30 MB of sessions, 330 MB of scratchpads moved off \/tmp/.test(cost)) throw new Error("cost line: " + cost);

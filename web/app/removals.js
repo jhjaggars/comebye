@@ -1,11 +1,11 @@
 // Comebye, removals: parked agents (Recently closed), Archived, the removals review and the sweep. One of the app's
 // plain scripts, loaded in web.Shell's order; see the top of core.js.
 // Names from the other app scripts (web/crossfile_test.go holds this list to the code):
-//   core: $ AGENT_STATUSES afterInflight agentId api baseName cacheCut cacheItem copyBtnHtml esc fmtAgo hubErrText
-//         maybeReload mdOnOpen multiListed newerReplyHtml refreshAgents renderNav reportAgeHtml srcFail srcNew srcOk
-//         srcWaitHtml state toast vtLeave
-//   list: board collapsed hostIn isCoordinator isDesktop ledger listQ listTab loadBoard loadLedger renderList
-//         wordsMatch
+//   core: $ AGENT_STATUSES afterInflight agentId api baseName cacheCut cacheItem copyBtnHtml esc escAttr fmtAgo
+//         hubErrText maybeReload mdOnOpen multiListed newerReplyHtml refreshAgents renderNav reportAgeHtml srcFail
+//         srcNew srcOk srcWaitHtml state toast vtLeave
+//   list: WT_PATH_RE board collapsed groupKey hostIn isCoordinator isDesktop ledger listQ listTab loadBoard loadLedger
+//         renderList wordsMatch
 //   pages: pageHash
 //   transcripts: rcWorkHash
 //   status: fillHubChecks
@@ -52,7 +52,78 @@ function parkedEntries() {
 function parkMatch(host, rec, q) {
   if (!q.trim()) return true;
   const e = parkLedgerEntry(host, rec) || {};
-  return wordsMatch([rec.name, host, rec.kind, rec.branch, rec.worktree && baseName(rec.worktree), e.repo_name, e.branch, e.purpose], q);
+  return wordsMatch([rec.name, host, rec.kind, rec.branch, rec.worktree && baseName(rec.worktree), e.repo_name, e.branch, e.purpose, parkProject(host, rec)], q);
+}
+
+// pathProject is the project a path names: the repo of ~/.worktrees/<repo>/<branch>, else the folder's own name.
+function pathProject(p) {
+  if (!p) return "";
+  const m = WT_PATH_RE.exec(p);
+  return m ? m[1] : baseName(p);
+}
+// parkProject is the project a park record belongs to, named as the running list names it: the handoff's repo_name,
+// then the record's primary checkout (an automatic removal keeps it), its worktree and its folder. "" has none.
+function parkProject(host, rec) {
+  const e = parkLedgerEntry(host, rec);
+  return (e && e.repo_name) || (rec.repo && baseName(rec.repo)) || pathProject(rec.worktree) || pathProject(rec.cwd);
+}
+// archProject is the same for an archived row (the hub gives the handoff's repo_name as project).
+const archProject = (r) => r.project || pathProject(r.worktree);
+
+// archFound: the filter box against an archived row, by the fields parkMatch reads and its project.
+function archFound(r, q) {
+  const pk = (r.archive && r.archive.park_id) ? parked.hosts.flatMap((h) => h.parked || []).find((x) => x.id === r.archive.park_id) : null;
+  return wordsMatch([r.name, r.host, pk && pk.kind, r.branch, r.worktree && baseName(r.worktree), archProject(r), r.purpose], q);
+}
+
+// closedEntries is what Recently closed lists: the park records parkedEntries has, and, while the box has text, the
+// archived sessions that match it too (their own screen lists them otherwise). Each has its project and its time.
+function closedEntries() {
+  const out = parkedEntries().map((e) => ({ ...e, project: parkProject(e.host, e.rec), at: Date.parse(e.rec.parked_at) || 0 }));
+  const q = listQ();
+  if (q.trim() && arch.data) {
+    for (const r of arch.data.archived) {
+      if (hostIn(r.host) && archFound(r, q)) out.push({ host: r.host, online: true, arch: r, project: archProject(r), at: Date.parse(r.archive.at) || 0 });
+    }
+  }
+  return out.sort((a, b) => b.at - a.at);
+}
+
+// closedPool is every closed session the palette (Ctrl/⌘+K) can find, whatever the Agents filter says: the park
+// records (archived sessions' left out) and the archived ones, each with its name, project, branch, host and time.
+function closedPool() {
+  const inArchive = archParkIds(), out = [];
+  for (const h of parked.hosts) {
+    for (const r of h.parked || []) if (!inArchive.has(r.id)) out.push({ id: r.id, host: h.host, rec: r, name: r.name, project: parkProject(h.host, r), branch: r.branch || "", at: Date.parse(r.parked_at) || 0 });
+  }
+  for (const r of (arch.data && arch.data.archived) || []) out.push({ id: r.id, host: r.host, arch: r, name: r.name || r.id, project: archProject(r), branch: r.branch || "", at: Date.parse(r.archive.at) || 0 });
+  return out;
+}
+
+// loadClosed reads what closedPool needs that is not in yet (the palette may open before the Agents or Archived screen
+// ever did), and resolves when it is.
+function loadClosed() {
+  const ps = [];
+  if (!parked.loaded) ps.push(loadParked());
+  if (!ledger.loadedAt) ps.push(loadLedger()); // the projects' names, and Archived after it
+  else if (!arch.data && !arch.err && ledger.on === true) ps.push(loadArchived());
+  return Promise.allSettled(ps);
+}
+
+// openClosed opens a closed session as its row does: a parked one's sheet (Resume), an archived one's screen (Unarchive).
+function openClosed(c) {
+  if (c.arch) openArchivedFor(c.id); else openParkSheet(c.id, c.host);
+}
+
+// byProject groups newest-first items [{project, at}] under their projects: the project with the newest item first,
+// what has no project ("Other") last, the order inside kept.
+function byProject(items) {
+  const g = new Map();
+  for (const it of items) {
+    if (!g.has(it.project)) g.set(it.project, []);
+    g.get(it.project).push(it);
+  }
+  return [...g.entries()].sort(([na, la], [nb, lb]) => (na === "") - (nb === "") || lb[0].at - la[0].at || na.localeCompare(nb));
 }
 // parkedShown: a status tab (Needs you, Working, Done) is about live status, which a closed agent has none of, so
 // Recently closed is shown under All only.
@@ -103,9 +174,34 @@ function parkedRowHTML(e) {
     <span class="status">${esc(parkLabel(e.host, r))}</span></div>`;
 }
 
+// archivedRowHTML is an archived session found by the filter box: a tap leads to the Archived screen, where Unarchive
+// and Resume are.
+function archivedRowHTML(e) {
+  const r = e.arch, when = r.archive.at ? `archived ${esc(fmtAgo(Date.parse(r.archive.at)))} ago` : "archived";
+  return `<div class="agent parked-row archived-row" role="button" tabindex="0" data-arch="${esc(r.id)}" aria-label="${escAttr((r.name || r.id) + ", archived: open it in Archived")}">
+    <span class="dot park"></span>
+    <div class="meta"><div class="name">${esc(r.name || r.id)}</div>
+      <div class="sub">${esc(e.host)} · ${when}</div>
+      <div class="sub"><span class="chip muted">archived</span>${r.purpose ? ` <span class="chip line">${esc(r.purpose)}</span>` : ""}</div></div>
+    <span class="status">archived</span></div>`;
+}
+
+// closedGroupHTML is one project's heading (its count, folded by the user under its own key) and its rows. While the
+// box has text every group is open: the matches are what was looked for.
+function closedGroupHTML(name, items, searching) {
+  const key = groupKey("closed", name);
+  const open = searching || !collapsed().has(key);
+  return `<div class="pk-grp" data-key="${escAttr("pk:" + key)}">
+    <button type="button" class="proj-head pk-head" data-proj="${esc(key)}" aria-expanded="${open}">
+      <span class="proj-chev" aria-hidden="true"></span><span class="proj-name">${esc(name || "Other")}</span>
+      <span class="proj-counts"><span>${items.length}</span></span>
+    </button>
+    <div class="pk-body"${open ? "" : " hidden"}>${items.map((e) => (e.arch ? archivedRowHTML(e) : parkedRowHTML(e))).join("")}</div></div>`;
+}
+
 function parkedSectionHTML() {
   if (!parkedShown()) return "";
-  const list = parkedEntries(), nArch = archCount(), q = listQ().trim();
+  const list = closedEntries(), nArch = archCount(), q = listQ().trim();
   if (!list.length && !nArch) return "";
   const toArch = nArch ? `<a class="pk-arch" href="${ARCHIVED_HASH}">${nArch} archived: finished work put away<span class="ln-chev" aria-hidden="true">›</span></a>` : "";
   // A search opens it (the matches are what you looked for); a click then closes it for that search only, and the
@@ -116,7 +212,7 @@ function parkedSectionHTML() {
       <span class="proj-chev" aria-hidden="true"></span><span class="proj-name">Recently closed</span>
       <span class="proj-counts"><span>${q ? `${list.length} match${list.length === 1 ? "" : "es"}` : list.length}</span></span>
     </button>
-    <div class="proj-body"${open ? "" : " hidden"}>${parkCostHTML(list)}${list.map(parkedRowHTML).join("")}${toArch}</div></section>`;
+    <div class="proj-body"${open ? "" : " hidden"}>${parkCostHTML(list.filter((e) => e.rec))}${byProject(list).map(([name, items]) => closedGroupHTML(name, items, !!q)).join("")}${toArch}</div></section>`;
 }
 
 function fmtBytes(n) {
@@ -140,6 +236,20 @@ function bindParkedRows(wrap) {
     el.onclick = open; // on* properties: the list is patched, and a kept row is bound again
     el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } };
   });
+  wrap.querySelectorAll(".agent[data-arch]").forEach((el) => {
+    const open = () => openArchivedFor(el.dataset.arch);
+    el.onclick = open;
+    el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } };
+  });
+}
+
+// openArchivedFor goes to the Archived screen with its search set to the session's name, so its row is the one shown.
+function openArchivedFor(id) {
+  const r = arch.data && arch.data.archived.find((x) => x.id === id);
+  if (!r) return;
+  arch.q = r.name || r.id;
+  $("ar-q").value = arch.q;
+  location.hash = ARCHIVED_HASH;
 }
 
 function parkEntry(id, host) {
@@ -460,7 +570,8 @@ function renderArchived() {
   else if (!d) html = srcWaitHtml(archSrc);
   else if (!rows.length) html = `<div class="ln-empty">Nothing is archived. The hub archives finished work after a week with no progress (3 days for research, plans, reviews and the like), and keeps its worktree and branch.</div>`;
   else if (!shown.length) html = `<div class="ln-empty">No archived session matches.</div>`;
-  else html = shown.map(archRowHTML).join("");
+  else html = byProject(shown.map((r) => ({ r, project: archProject(r), at: Date.parse(r.archive.at) || 0 })))
+    .map(([name, items]) => `<section class="ar-grp" aria-label="${escAttr(name || "Other")}"><h2 class="ar-proj"><span class="proj-name">${esc(name || "Other")}</span><span class="ar-pn">${items.length}</span></h2>${items.map((x) => archRowHTML(x.r)).join("")}</section>`).join("");
   const list = $("ar-list");
   if (list._html === html) return;
   list._html = html;

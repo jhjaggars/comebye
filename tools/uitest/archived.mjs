@@ -81,6 +81,9 @@ for (const width of [390, 1280]) {
       seg: document.querySelector("#ar-seg").innerText.replace(/\s+/g, " "), inside: [...document.querySelectorAll("#ar-list .ar-item, #ar-list .btn")].every((el) => { const b = el.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth + 1; }) }));
     if (!/3 archived · 1\.6 GB on disk · 18\.4 GB of build output freed · no source is ever deleted/.test(g.sum)) throw new Error("summary: " + g.sum);
     if (g.items.length !== 3 || !/^oc4025-proof/.test(g.items[0])) throw new Error("rows " + JSON.stringify(g.items));
+    // Grouped by project: the one with the newest archived session first (openclaw, 5h), then homelab's two.
+    const gr = await page.evaluate(() => [...document.querySelectorAll("#ar-list .ar-grp")].map((x) => x.querySelector(".ar-proj").textContent.replace(/\s+/g, " ").trim() + ":" + [...x.querySelectorAll(".rv-name")].map((n) => n.textContent).join("+")));
+    if (gr.join() !== "openclaw1:oc4025-proof,homelab2:kv-spoke-build+docs-sweep") throw new Error("project groups " + JSON.stringify(gr));
     const [a, b, c] = g.items;
     for (const [t, want] of [[a, "2 left"], [a, "Owes you: run tf-apply on the admins root"], [a, "Can’t check: a git stash entry"], [a, "3 commits not merged, 1 on no remote"], [a, "openclaw · feat/oidc-proof"],
       [b, "Freed 18.4 GB of build output (target/)"], [b, "12 commits not merged, pushed"], [b, "Final report"], [c, "cleared when uitest is next up"]]) if (!t.includes(want)) throw new Error(`missing "${want}" in ${t}`);

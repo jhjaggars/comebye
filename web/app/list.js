@@ -8,8 +8,8 @@
 //         takenChipHtml takenOver todosSrc vtOpenAgent whyBlocked
 //   chat: openDetail openRowMenu renderDetailMenu renderDetailNote
 //   todo: TODO_KIND loadTodos openPlan planFocusChanged planPhase plansOfAgent renderPlans renderTodos todoRepSig todos
-//   removals: ARCHIVED_HASH arch archSrc bindParkedRows boardPark loadArchived openParkAll parkBannerHTML parked
-//             parkedEntries parkedSectionHTML parkedShown renderArchived
+//   removals: ARCHIVED_HASH arch archSrc bindParkedRows boardPark closedEntries loadArchived openParkAll parkBannerHTML
+//             parked parkedSectionHTML parkedShown renderArchived
 //   pages: pageHash
 //   status: closeStatusScreen renderStatus statusUi testingHtml
 //   summaries: sumCardHtml sumHourHtml
@@ -147,6 +147,7 @@ function setListGroup(g) {
   syncListHash();
 }
 // Collapse state is per mode: a Project group and a Host group of the same name are two keys. Project keeps the plain name it always had.
+const CLOSED_GROUP = "\u001fclosed\u001f"; // groupKey("closed", …): Recently closed's own project groups
 const groupKey = (mode, name) => (mode === "project" ? name : "\u001f" + mode + "\u001f" + name);
 function urgentFirst(groups) {
   const rank = (list) => Math.min(...list.map(statusRank));
@@ -513,7 +514,7 @@ function renderListRows() {
     const here = !f.length || state.hosts.some((h) => h.local && f.includes(h.name));
     const tabLabel = LIST_TABS.find((t) => t.key === listTab()).label, qq = listQ().trim();
     const why = [listTab() !== "all" ? `status ${esc(tabLabel)}` : "", qq ? `“${esc(qq)}”` : "", f.length ? `on ${esc(f.join(" or "))}` : ""].filter(Boolean).join(", ");
-    const nClosed = qq && parkedShown() ? parkedEntries().length : 0; // closed agents the box finds, listed below
+    const nClosed = qq && parkedShown() ? closedEntries().length : 0; // closed agents the box finds, listed below
     patchHTML(wrap, (state.unauthorized ? `<div class="empty"><b>${esc(UNAUTHORIZED_MSG)}</b></div>`
       : hubOnly && here && !qq && listTab() === "all" ? emptyHtml("No agents here", "This hub hosts none. Agents on its peers appear as they connect.")
       : state.agents.length && filtersOn() && nClosed ? emptyHtml("No running agents match", `Nothing running for ${why}. ${nClosed} closed one${nClosed === 1 ? " does" : "s do"}, below.`, ["Clear filters", "clear-filters"])
@@ -1013,6 +1014,7 @@ function collapsed() {
 }
 function toggleProject(name) { // name is a group's collapse key (groupKey), or "Recently closed"
   if (!name) return;
+  if (name.startsWith(CLOSED_GROUP) && listQ().trim()) return; // a project's closed agents stay open while the box is set
   if (name === "Recently closed" && listQ().trim()) { // while the box is set: for this search only, the saved state kept
     const q = listQ().trim();
     parked.qClosed = parked.qClosed === q ? "" : q;

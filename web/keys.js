@@ -215,6 +215,7 @@
     $("pal-q").focus();
     buildPalette();
     syncMode();
+    loadClosed().then(() => { if (pal.open && !pal.step) buildPalette(); }); // the closed sessions, if this visit has not read them yet
   }
 
   // closePalette hides it. restore puts the focus back where it was before it opened.
@@ -374,11 +375,32 @@
     }
     // Typing: the group holding the best match comes first (so "stop" finds the command, not an agent).
     if (!step && parseQuery(raw).q) groups.sort((x, y) => ((y[1][0] && y[1][0].rank) || -1) - ((x[1][0] && x[1][0].rank) || -1));
+    // Closed sessions come last, below the live agents, and only once something is typed.
+    if (!step) { const { p, q } = parseQuery(raw); if (q && (p === "" || p === "@")) groups.push(["Closed", closedMatches(q)]); }
     renderGroups(list, groups, raw);
     foot.textContent = "";
     if (hint) { const s = document.createElement("span"); s.textContent = hint; foot.append(s); }
     else if (!step) { const s = document.createElement("span"); s.append("type ", kbd(">"), " commands, ", kbd("@"), " agents, ", kbd("#"), " to-dos"); foot.append(s); }
     foot.append(keyHint("↑↓", "move"), keyHint("Enter", "run"), keyHint("Esc", step ? "back" : "close"));
+  }
+
+  // closedMatches: the parked and archived sessions the query finds, matched as the live agents are: the name (a name
+  // containing it first), else the project, branch or host it lives in. At most 10.
+  function closedMatches(q) {
+    const out = [];
+    for (const c of closedPool()) {
+      const f = fuzzy(q, c.name);
+      const tight = f && c.name.toLowerCase().includes(q.toLowerCase());
+      let w = null;
+      if (!tight) for (const t of [c.project, c.branch, c.host]) {
+        const g = t && fuzzy(q, t);
+        if (g && (!w || g.score > w.score)) w = { score: g.score, text: t, sub: t.toLowerCase().includes(q.toLowerCase()) };
+      }
+      if (f && w && !w.sub) w = null;
+      if (!f && !w) continue;
+      out.push({ kind: "closed", c, rank: (w || f).score, tier: tight ? 2 : w && w.sub ? 1 : 0, why: w ? w.text : "", idx: w ? [] : f.idx });
+    }
+    return out.sort((x, y) => y.tier - x.tier || y.rank - x.rank || y.c.at - x.c.at).slice(0, 10);
   }
 
   const kbd = (t) => { const k = document.createElement("kbd"); k.textContent = t; return k; };
@@ -413,7 +435,7 @@
     d.id = "pal-o" + n;
     d.dataset.n = n;
     // A key that outlives a rebuild, so the item a step was opened from is marked on the way back (the app's RET_LISTS).
-    d.dataset.key = it.kind === "agent" ? "a:" + agentId(it.a) : it.kind === "todo" ? "t:" + it.t.id : it.kind === "choice" ? "c:" + it.label : "k:" + (it.c.id || it.c.label);
+    d.dataset.key = it.kind === "agent" ? "a:" + agentId(it.a) : it.kind === "todo" ? "t:" + it.t.id : it.kind === "closed" ? "x:" + it.c.id : it.kind === "choice" ? "c:" + it.label : "k:" + (it.c.id || it.c.label);
     d.setAttribute("role", "option");
     d.setAttribute("aria-selected", "false");
     const ic = document.createElement("span");
@@ -430,6 +452,16 @@
       main.append(marked(agentName(x), it.idx));
       const where = [x.host && multiHost() ? x.host : "", x.worktree && x.worktree.repo].filter(Boolean).join(" · ");
       meta.textContent = [it.why && !where.includes(it.why) ? it.why : "", where, statusLabel[x.agent_status] || x.agent_status].filter(Boolean).join(" · ");
+      if (it.why) meta.classList.add("ws-hit");
+      d.append(ic, main, meta);
+    } else if (it.kind === "closed") {
+      const c = it.c;
+      const dot = document.createElement("span");
+      dot.className = "dot park";
+      ic.append(dot);
+      main.append(marked(c.name, it.idx));
+      const hint = it.why && it.why !== c.project ? it.why : "";
+      meta.textContent = [hint, c.project, c.host && multiHost() ? c.host : "", c.arch ? "archived" : "closed"].filter(Boolean).join(" · ");
       if (it.why) meta.classList.add("ws-hit");
       d.append(ic, main, meta);
     } else if (it.kind === "todo") {
@@ -466,6 +498,7 @@
   function runItem(it) {
     if (!it) return;
     if (it.kind === "agent") { closePalette(false); openDetail(agentId(it.a)); focusRow(agentId(it.a)); return; }
+    if (it.kind === "closed") { closePalette(false); openClosed(it.c); return; }
     if (it.kind === "todo") { closePalette(false); openPage("todo"); todos.nxt = null; todoExpand(it.t.id); return; }
     if (it.kind === "choice") { it.run(); return; }
     const c = it.c;

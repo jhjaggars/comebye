@@ -3110,6 +3110,14 @@
     .rv-arch a, .bd-foot a.bd-arch { color: var(--blue); font-weight: 600; }
     .pk-arch { display: flex; align-items: center; gap: var(--sp-6); min-height: var(--hit-44); margin: var(--sp-4) var(--sp-4) 0; color: var(--blue); font-size: var(--fs-14); font-weight: 600; text-decoration: none; }
     .pk-arch .ln-chev { margin-left: auto; }
+    /* Recently closed and Archived: a small heading per project, with its count. */
+    .pk-grp { margin: 0 0 var(--sp-6); }
+    .pk-body[hidden] { display: none; }
+    .proj-head.pk-head { min-height: var(--hit-36); margin: 0 0 var(--sp-2); }
+    .pk-head .proj-name, .ar-proj .proj-name { font-size: var(--fs-13); font-weight: 650; color: var(--muted); }
+    .ar-grp { margin: 0 0 var(--sp-12); }
+    .ar-proj { display: flex; align-items: center; gap: var(--sp-8); margin: 0 0 var(--sp-6); padding: 0 var(--sp-4); font: inherit; min-width: 0; }
+    .ar-pn { margin-left: auto; flex: none; color: var(--muted); font-size: var(--fs-13); }
     .bd-park { margin-left: var(--sp-4); }
     .standing-chip { flex: none; }
     /* Settings: the passkeys list. A screen of its own, like Usage. */
