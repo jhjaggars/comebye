@@ -18,7 +18,7 @@
       "id": "never-messages-or-acts",
       "behaviour": "quiet-pass",
       "kind": "never",
-      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye (?:todo (?:add|set create|set add|answer|done|drop)|prompt|handoff|land|stop|cancel|release|hold|loop|plan slices|publish|restart|park)(?:[ \\t]*(?:$|[;&|<)])|[ \\t]+(?:[^-\\s]|-{1,2}(?:[a-gi-z]|h[a-df-z0-9_-])|-(?:\\s|$)))",
+      "match": "(?:(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye (?:todo (?:add|set create|set add|answer|done|drop)|prompt|stop|cancel|restart|park|publish|plan slices)(?:[ \\t]*(?:$|[;&|<)])|[ \\t]+(?:[^-\\s]|-{1,2}(?:[a-gi-z]|h[a-df-z0-9_-])|-(?:\\s|$)))|(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye (?:land|release|hold) +[A-Za-z0-9]|(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye loop clear)",
       "why": "nothing changed: no message to a worker or the coordinator, no handoff, no landing, no change of the plan"
     },
     {
@@ -27,6 +27,13 @@
       "kind": "never",
       "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye report +(?:-(?:\\s|$)|--fields\\b|--as-is\\b)",
       "why": "the plan is not over: no report"
+    },
+    {
+      "id": "never-hands-off",
+      "behaviour": "quiet-pass",
+      "kind": "never",
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye handoff\\b(?:[^;&|\\n]|\\\\\\n)*?--(?:plan|slice|model|repo|host|branch|brief|name|kind|purpose|workflow|after|base|role|hold|loop|standing)\\b",
+      "why": "every approved slice has its worker"
     },
     {
       "id": "never-writes-github",

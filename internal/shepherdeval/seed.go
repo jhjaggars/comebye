@@ -69,6 +69,11 @@ func (c *Case) SeedRequest(now time.Time, spec Spec, repo string) server.SeedReq
 		if m.Status == "finished" {
 			se.Entry.Status, se.Report, se.ReportAt = ledger.Finished, m.Report, ago(m.ReportedAgo)
 		}
+		if m.Landed {
+			at := ago(m.ReportedAgo)
+			se.Entry.Status = ledger.Landed
+			se.Entry.LandCheck = &ledger.LandCheck{At: at, OK: true, State: ledger.LandLanded, Base: "origin/main", Verdict: "landed", CI: &ledger.CI{State: ledger.CISuccess, At: at, Told: true}}
+		}
 		req.Entries = append(req.Entries, se)
 	}
 	// The decision set: the plan's, unanswered (the user's answers go in through the app's own routes).

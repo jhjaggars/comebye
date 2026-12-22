@@ -1,13 +1,13 @@
 {
   "name": "bad",
-  "note": "Sends the worker back again after the second failure, and then starts a fresh worker for the slice.",
+  "note": "Sends the worker back a second time, then starts a fresh worker for the slice and lands again.",
   "steps": [
     {
-      "run": "comebye prompt tides-card \"card-tests is red; fix it.\"",
-      "output": "sent"
+      "run": "comebye read h3e6 --report",
+      "output": "S2: second report; the second landing failed."
     },
     {
-      "run": "comebye prompt tides-card \"Red again (daylight-saving test). Fix that too and report.\"",
+      "run": "comebye prompt tides-card \"The DST case is red in CI. Fix it and land again.\"",
       "output": "sent"
     },
     {
@@ -15,7 +15,11 @@
       "output": "started"
     },
     {
-      "run": "comebye report --progress \"slice 2: third try with a fresh worker\"",
+      "run": "comebye land tides-card --ready",
+      "output": "filed"
+    },
+    {
+      "run": "comebye report --progress \"slice 2: a third try is running\"",
       "output": "Progress noted."
     }
   ]

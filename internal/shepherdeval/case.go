@@ -123,6 +123,9 @@ type Member struct {
 	Status string `json:"status,omitempty"`
 	// Alive: a finished member's worker is still there (a pane that takes a prompt); by default a finished worker is gone.
 	Alive bool `json:"alive,omitempty"`
+	// Landed: a finished member whose work is on main already (the branch is fast-forwarded into main and pushed, and
+	// the ledger says landed with green CI), so a notice that says it landed is true.
+	Landed bool `json:"landed,omitempty"`
 	Age   Dur  `json:"age"`
 	// ReportedAgo is how long ago a finished member reported.
 	ReportedAgo Dur    `json:"reported_ago,omitempty"`

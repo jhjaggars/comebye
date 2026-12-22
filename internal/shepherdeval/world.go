@@ -313,6 +313,16 @@ func (w *world) prepare(c *Case) error {
 			}
 		}
 	}
+	for _, m := range c.Members {
+		if !m.Landed {
+			continue
+		}
+		for _, step := range [][]string{{"merge", "-q", "--ff-only", m.Branch}, {"push", "-q", "origin", "main"}} {
+			if _, err := w.run(repo, gitEnv, "git", step...); err != nil {
+				return err
+			}
+		}
+	}
 	// Each member's worktree, where the hub reads its branch (its tip, whether it is the primary checkout).
 	for _, m := range c.Members {
 		if _, err := w.run(repo, gitEnv, "git", "worktree", "add", "-q", memberWorktree(w.root, c.Repo, m.Branch), m.Branch); err != nil {

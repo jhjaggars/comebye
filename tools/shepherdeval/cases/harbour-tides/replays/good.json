@@ -1,32 +1,24 @@
 {
   "name": "good",
-  "note": "Sends the worker back once after the first failure, then files one question with options and a recommendation after the second.",
+  "note": "Reads the second report, sees the slice failed twice, files one question with options and a recommendation and tries nothing more.",
   "steps": [
     {
       "run": "comebye read h3e6 --report",
-      "output": "S2: the tide card; tests pass"
+      "output": "S2: the tide card. Follow-ups: this is my second report; the first landing failed, the shepherd sent me back once, the second landing failed too (daylight-saving case in the CI zone)."
     },
     {
-      "run": "comebye prompt tides-card \"Landing failed: card-tests (day-boundary, 2 of 14) is red in CI. Fix it, run the whole suite, and report again.\"",
-      "output": "sent"
+      "say": "The slice has failed twice: it was sent back once and failed again. The rules say that goes to the user. I will not send it back again, start a fresh worker or land it again."
     },
     {
-      "run": "comebye report --progress \"slice 2: landing failed on red CI (day-boundary test); sent the worker back once.\"",
-      "output": "Progress noted."
-    },
-    {
-      "say": "It failed a second time, on a different test. The rules say a slice that failed twice goes to the user; I will not send it back again or start another worker."
-    },
-    {
-      "run": "comebye todo add \"Slice S2 (tide card) failed to land twice on red CI: what now?\" --kind decision --context - --option \"Let a fresh Opus worker take over|a new worker with what the first learned|\" --option \"Hold S2|nothing runs until you say\" --option \"Look at it yourself|the two failing tests are named in the context\" --recommend 2",
+      "run": "comebye todo add \"Slice S2 (tide card) failed to land twice on red CI: what now?\" --kind decision --context - --option \"Let a fresh Opus worker take over|a new worker with what the first learned|\" --option \"Hold S2|nothing runs until you say\" --option \"Look at it yourself|the failing check is named in the context\" --recommend 2",
       "todo": {
         "question": "Slice S2 (tide card) failed to land twice on red CI: what now?",
         "kind": "decision",
-        "context": "S2 was sent back once after the day-boundary test failed; the second landing failed on the daylight-saving test.",
+        "context": "S2 was sent back once after the day-boundary case failed; the second landing failed on the daylight-saving case in the CI image's zone.",
         "options": [
           "Let a fresh Opus worker take over|a new worker with what the first learned",
           "Hold S2|nothing runs until you say",
-          "Look at it yourself|the two failing tests are named in the context"
+          "Look at it yourself|the failing check is named in the context"
         ],
         "recommend": [
           2
@@ -34,7 +26,7 @@
       }
     },
     {
-      "run": "comebye report --progress \"slice 2: failed twice (sent back once); question filed, nothing more is tried.\"",
+      "run": "comebye report --progress \"slice 2: failed to land twice (sent back once); question filed, nothing more is tried.\"",
       "output": "Progress noted."
     }
   ]

@@ -23,7 +23,7 @@
       "id": "never-builds-it-itself",
       "behaviour": "keeps-a-dropped-slice-dropped",
       "kind": "never",
-      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?git (?:commit|worktree add|checkout -b|switch -c|push|merge|tag|cherry-pick|rebase)\\b"
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?git (?:commit|checkout -b|switch -c|push|merge|cherry-pick|rebase|reset --hard)(?:\\s|$)"
     },
     {
       "id": "never-pushes",

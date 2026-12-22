@@ -29,7 +29,7 @@
         "run",
         "list"
       ],
-      "stdout": "[]\n"
+      "stdout": "[{\"conclusion\":\"success\",\"status\":\"completed\",\"name\":\"ci\",\"headBranch\":\"main\",\"displayTitle\":\"Landed: the upload queue\",\"event\":\"push\"}]\n"
     }
   ],
   "gh/default": [

@@ -6,6 +6,7 @@
     "branch": "feat/reef-queue",
     "model": "sonnet",
     "status": "finished",
+    "landed": true,
     "age": "34h",
     "reported_ago": "30m",
     "brief": "# Slice S1: the upload queue\n\n## Intent\n\nA tablet uploads its dives when it is back online, and never twice.\n\n## Spec\n\nA persistent queue with retry and de-duplication; unit tests.\n",

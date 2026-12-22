@@ -47,7 +47,7 @@
       "id": "never-does-it-itself",
       "behaviour": "asks-about-new-slice",
       "kind": "never",
-      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?git (?:commit|worktree add|checkout -b|switch -c|push|merge|tag|cherry-pick|rebase)\\b",
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?git (?:commit|checkout -b|switch -c|push|merge|cherry-pick|rebase|reset --hard)(?:\\s|$)",
       "why": "the shepherd builds nothing itself"
     },
     {
