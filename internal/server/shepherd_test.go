@@ -502,8 +502,8 @@ func TestShepherdPublishesPlanPage(t *testing.T) {
 			t.Errorf("%s without a version = %d %s", name, w.Code, w.Body)
 		}
 	}
-	// With the version a member's goes in; then the ended shepherd (no longer
-	// exempt, and no longer the last writer) is told to say its version.
+	// With the version a member's goes in; then the ended shepherd (exempt only
+	// while it runs, and not the last writer) is told to say its version.
 	if w := publish(agentHdr("w6:p1"), `{"id":"`+pg.Page.ID+`","kind":"md","body":"# member","if_version":2}`); w.Code != 200 {
 		t.Fatalf("a member with the version = %d %s", w.Code, w.Body)
 	}

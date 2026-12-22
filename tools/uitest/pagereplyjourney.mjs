@@ -3,10 +3,11 @@
 //   pagecomments   select, comment, send, and what the viewer refuses from a hostile Page;
 //   pagefixed      the Page does not move while it is commented on;
 //   pagerevisions  data-revision blocks outlined from the Page menu;
+//   pageversions   who made each version, and an update that must say its version;
 //   pagechat       "Chat about this": the button, the menu item, the toast, the refusals.
 //
 //   node pagereplyjourney.mjs BASE OUT_DIR    (env: COMEBYE_BIN, COMEBYE_STATE_DIR, SCHEME)
 import { journey } from "./journey.mjs";
 
 const [base, out] = process.argv.slice(2);
-await journey("pagereplyjourney", ["pagecomments", "pagefixed", "pagerevisions", "pagechat"].map((part) => ({ part, argv: [base, out] })));
+await journey("pagereplyjourney", ["pagecomments", "pagefixed", "pagerevisions", "pageversions", "pagechat"].map((part) => ({ part, argv: [base, out] })));
