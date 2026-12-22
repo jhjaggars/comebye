@@ -126,9 +126,10 @@ func TestPagesWhoMayChange(t *testing.T) {
 	// A coordinator is w1:p1 (todoServer); w2:p1 and w3:p1 are workers.
 	p := pageOf(t, do(s, "POST", "/api/pages", agentHdr("w2:p1"), pubJSON(map[string]any{"key": "k", "body": "<p>x"})).Body.Bytes())
 	other := agentHdr("w3:p1")
-	// Another agent can neither update (by id or by key) nor delete it.
+	// Another agent on the host may add a version, but only saying which
+	// one it started from, and may not delete (pagerule_test.go has the rest).
 	for _, body := range []map[string]any{{"id": p.ID, "body": "<p>y"}, {"key": "k", "body": "<p>y"}} {
-		if w := do(s, "POST", "/api/pages", other, pubJSON(body)); w.Code != 403 || !strings.Contains(w.Body.String(), "page_forbidden") {
+		if w := do(s, "POST", "/api/pages", other, pubJSON(body)); w.Code != 409 || !strings.Contains(w.Body.String(), "version_required") {
 			t.Errorf("other updates %v: %d %s", body, w.Code, w.Body)
 		}
 	}
@@ -371,7 +372,11 @@ func TestPagesTaggedNodeSeesOnlyItsOwnHost(t *testing.T) {
 	}
 	// Its own page it may update and delete; it cannot read pages in the
 	// browser's way.
-	if code, body := r.serve("POST", "/api/pages", `{"key":"k","body":"<p>again"}`, map[string]string{HeaderAgent: "w:2"}); code != 200 {
+	// (another pane on the node: its pane is only claimed, so it says the version)
+	if code, body := r.serve("POST", "/api/pages", `{"key":"k","body":"<p>again"}`, map[string]string{HeaderAgent: "w:2"}); code != 409 || !strings.Contains(body, "version_required") {
+		t.Errorf("tagged update without a version: %d %s", code, body)
+	}
+	if code, body := r.serve("POST", "/api/pages", `{"key":"k","body":"<p>again","if_version":1}`, map[string]string{HeaderAgent: "w:2"}); code != 200 {
 		t.Errorf("tagged update of its own: %d %s", code, body)
 	}
 	if code, _ := r.serve("GET", "/p/"+mine.ID, "", nil); code != 404 {

@@ -80,8 +80,9 @@ func TestPageImageNeedsTheGrant(t *testing.T) {
 	if w := imagePost(s, userPage, helper, jpg); w.Code != http.StatusForbidden || !strings.Contains(w.Body, "chat_role") {
 		t.Errorf("another page: %d %s", w.Code, w.Body)
 	}
-	if w := imagePost(s, page, agentHdr("w5:p1"), jpg); w.Code != http.StatusForbidden || !strings.Contains(w.Body, "page_forbidden") {
-		t.Errorf("another agent: %d %s", w.Code, w.Body)
+	other := map[string]string{HeaderAgent: "w5:p1", HeaderAgentHost: "elsewhere", "Tailscale-User-Login": "me@example.com", HeaderForwarded: "1"}
+	if w := imagePost(s, page, other, jpg); w.Code != http.StatusForbidden || !strings.Contains(w.Body, "page_forbidden") {
+		t.Errorf("an agent on another host: %d %s", w.Code, w.Body)
 	}
 	// Turned off again: refused at once.
 	grantPost(s, page, false)

@@ -116,16 +116,17 @@ func TestPageEditWhoMay(t *testing.T) {
 	if err := s.recordRole("desk/w1:p1", "coordinator", RoleCoordinator, "me"); err != nil {
 		t.Fatal(err)
 	}
-	// Another agent, neither the publisher nor a coordinator.
-	if w := editPost(s, page, agentHdr("w3:p1"), editJSON(1, "Visible heading", "x")); w.Code != http.StatusForbidden || !strings.Contains(w.Body, `"page_forbidden"`) {
-		t.Fatalf("other agent: %d %s", w.Code, w.Body)
+	// An agent on another host may not edit.
+	far := map[string]string{HeaderAgent: "w3:p1", HeaderAgentHost: "elsewhere", "Tailscale-User-Login": "me@example.com", HeaderForwarded: "1"}
+	if w := editPost(s, page, far, editJSON(1, "Visible heading", "x")); w.Code != http.StatusForbidden || !strings.Contains(w.Body, `"page_forbidden"`) {
+		t.Fatalf("other-host agent: %d %s", w.Code, w.Body)
 	}
 	// A grant to the chat is not a grant to anyone else.
 	if w := grantPost(s, page, true); w.Code != 200 {
 		t.Fatal(w.Body)
 	}
-	if w := editPost(s, page, agentHdr("w3:p1"), editJSON(1, "Visible heading", "x")); w.Code != http.StatusForbidden || !strings.Contains(w.Body, `"page_forbidden"`) {
-		t.Fatalf("other agent with a grant on: %d %s", w.Code, w.Body)
+	if w := editPost(s, page, far, editJSON(1, "Visible heading", "x")); w.Code != http.StatusForbidden || !strings.Contains(w.Body, `"page_forbidden"`) {
+		t.Fatalf("other-host agent with a grant on: %d %s", w.Code, w.Body)
 	}
 	// The publisher, a coordinator and the user may; theirs are not via chat.
 	for i, h := range []map[string]string{agentHdr("w2:p1"), agentHdr("w1:p1"), userHdr} {
@@ -274,7 +275,7 @@ func TestChatMarkSaysTheChatEditedThePage(t *testing.T) {
 		t.Fatalf("mark = %+v %+v", m, m.Edited)
 	}
 	// After the publisher's next version, the line goes.
-	do(s, "POST", "/api/pages", agentHdr("w2:p1"), pubJSON(map[string]any{"id": page, "body": "<h1>by home</h1>"}))
+	do(s, "POST", "/api/pages", agentHdr("w2:p1"), pubJSON(map[string]any{"id": page, "body": "<h1>by home</h1>", "if_version": 2}))
 	if m := agentChat(t, s, "desk/w9:p1"); m.Edited != nil {
 		t.Fatalf("mark after the author's publish = %+v", m.Edited)
 	}
@@ -290,7 +291,11 @@ func TestPublishOverAChatVersionCarriesANote(t *testing.T) {
 	if w := do(s, "POST", "/api/pages", agentHdr("w2:p1"), pubJSON(map[string]any{"id": page, "body": "<h1>v</h1>", "if_version": 1})); w.Code != http.StatusConflict {
 		t.Fatalf("if_version: %d %s", w.Code, w.Body)
 	}
-	w := do(s, "POST", "/api/pages", agentHdr("w2:p1"), pubJSON(map[string]any{"id": page, "body": "<h1>v</h1>"}))
+	// Without one: told to say it (the chat made v2, not this agent).
+	if w := do(s, "POST", "/api/pages", agentHdr("w2:p1"), pubJSON(map[string]any{"id": page, "body": "<h1>v</h1>"})); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "version_required") {
+		t.Fatalf("no version: %d %s", w.Code, w.Body)
+	}
+	w := do(s, "POST", "/api/pages", agentHdr("w2:p1"), pubJSON(map[string]any{"id": page, "body": "<h1>v</h1>", "if_version": 2}))
 	var r struct {
 		Note string `json:"note"`
 	}

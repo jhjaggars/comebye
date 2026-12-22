@@ -195,6 +195,9 @@ type PageWho struct {
 	// planPages are the Pages of the plans this caller is the running
 	// shepherd of: it may add versions to them (#151), not delete them.
 	PlanPages map[string]bool
+	// Owner: the route found this caller is the agent now working on the
+	// publisher's thread (a resumed publisher), which may delete the Page.
+	Owner bool
 	// chatEdit is the Page the caller edits as its chat helper, on the
 	// user's grant: set only by the edit route, after it checked the grant.
 	ChatEdit string
@@ -210,14 +213,31 @@ func (w PageWho) RateKey() string {
 	return "host:" + w.Host
 }
 
-// mayChange: the user, a coordinator, the page's publisher, or (for a tagged
-// node, whose pane is only claimed) any caller on the page's host; and on the
-// edit route, the Page's own chat helper while the user's grant is on.
+// MayChange: who may add a version to a Page (publish with --update or
+// --key, edit, images, thumbnails): the user, a coordinator, any agent on the
+// Page's host (a pane id is only claimed, and a resumed agent has a new one,
+// so the publisher's own id is no better a proof than the host), and on the
+// edit route the Page's own chat helper while the user's grant is on. A
+// caller that may not read the Page is stopped before this, by the routes.
 func (w PageWho) MayChange(p Page) bool {
 	switch {
 	case w.User || w.Coord:
 		return true
 	case w.ChatEdit != "" && w.ChatEdit == p.ID:
+		return true
+	case w.Tagged || w.Agent != "":
+		return sameHost(p.Host, w.Host)
+	}
+	return false
+}
+
+// MayDelete: who may remove a Page: the user, a coordinator, its publisher
+// (or, set by the route, the agent now working on the publisher's thread:
+// Owner), and for a tagged node, whose pane is only claimed, any caller on
+// the Page's host. Other agents on the host may add versions but not delete.
+func (w PageWho) MayDelete(p Page) bool {
+	switch {
+	case w.User || w.Coord || w.Owner:
 		return true
 	case w.Tagged:
 		return sameHost(p.Host, w.Host)
@@ -225,6 +245,26 @@ func (w PageWho) MayChange(p Page) bool {
 		return p.Agent == w.Agent
 	}
 	return false
+}
+
+// needsVersion: an agent adding a version to an existing Page must say which
+// version it started from, unless it made the newest one itself (nobody wrote
+// since, so it cannot overwrite anyone), or it is the plan's shepherd. The
+// user and a coordinator, the app's own paths (chat edit, restore) are not
+// asked. Its By is compared too: a reused pane id, or a resumed agent, is not
+// the maker.
+func (w PageWho) needsVersion(p Page) bool {
+	if w.User || w.Coord || w.ChatEdit != "" || w.PlanPages[p.ID] {
+		return false
+	}
+	if w.Agent != "" {
+		for _, v := range p.History {
+			if v.N == p.Version && v.Via == "" && v.Agent == w.Agent && v.By == w.By {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // pageStore keeps the index and the version files.
@@ -336,10 +376,13 @@ var (
 	ErrPageNotFound  = errors.New("not_found")
 	ErrPageForbidden = errors.New("page_forbidden")
 	ErrPageConflict  = errors.New("version_conflict")
-	ErrPageQuota     = errors.New("page_quota")
-	ErrPageFull      = errors.New("page_full")
-	ErrPageRate      = errors.New("page_rate")
-	ErrPageNoBody    = errors.New("body_gone")
+	// ErrPageNeedVersion: an agent updated an existing Page without saying
+	// which version it started from.
+	ErrPageNeedVersion = errors.New("version_required")
+	ErrPageQuota       = errors.New("page_quota")
+	ErrPageFull        = errors.New("page_full")
+	ErrPageRate        = errors.New("page_rate")
+	ErrPageNoBody      = errors.New("body_gone")
 )
 
 // pageIn is one publish.
@@ -390,6 +433,9 @@ func (st *PageStore) publishLocked(in PageIn, who PageWho, prevOut *PageVersion)
 		p := st.Data.Pages[idx]
 		if !who.MayChange(p) && !who.PlanPages[p.ID] {
 			return Page{}, false, ErrPageForbidden
+		}
+		if in.IfVersion == nil && who.needsVersion(p) {
+			return p.withScript(), false, ErrPageNeedVersion
 		}
 		if in.IfVersion != nil && *in.IfVersion != p.Version {
 			return p.withScript(), false, ErrPageConflict
@@ -569,7 +615,7 @@ func (st *PageStore) Remove(id string, who PageWho) error {
 		if p.ID != id {
 			continue
 		}
-		if !who.MayChange(p) {
+		if !who.MayDelete(p) {
 			return ErrPageForbidden
 		}
 		prev := st.Data

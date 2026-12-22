@@ -299,10 +299,15 @@ func (s *Server) deliverReviewRoutes(agents []herdr.AgentInfo) {
 		var target *herdr.AgentInfo
 		via := "coordinator"
 		if it.Page.Agent != "" {
-			for i := range agents {
-				if agents[i].ID == it.Page.Agent && s.pageAgentSame(it, agents[i]) {
-					target, via = &agents[i], "publisher"
+			// The agent on the Page's thread now: after a resume it has a new id.
+			pg := pages.Page{ID: it.Page.ID, Agent: it.Page.Agent, By: it.Page.By}
+			if s.pages != nil {
+				if sp, ok := s.pages.Get(it.Page.ID); ok {
+					pg = sp
 				}
+			}
+			if a, how, ok := s.pageThread(pg, agents); ok {
+				target, via = &a, how
 			}
 		}
 		if target == nil {
@@ -348,12 +353,6 @@ func (s *Server) deliverReviewRoutes(agents []herdr.AgentInfo) {
 			s.todos.SettleRoute(it.ID, "sent", a.ID, a.Name, via)
 		}(it, *target, via)
 	}
-}
-
-// pageAgentSame: the pane at the publisher's id is still the one that
-// published (the host incarnation did not change).
-func (s *Server) pageAgentSame(it todo.Todo, a herdr.AgentInfo) bool {
-	return it.Page.Agent == a.ID
 }
 
 // ---- store ----

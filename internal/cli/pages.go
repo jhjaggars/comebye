@@ -109,8 +109,8 @@ func (o *publishOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.title, "title", "", "the page's title (default: its <title> or first heading)")
 	fs.StringVar(&o.kind, "kind", "", "html or md (default: from the file's extension, else guessed from the content)")
 	fs.StringVar(&o.key, "key", "", "a stable name: publishing again with the same key adds a version to the same page")
-	fs.StringVar(&o.update, "update", "", "the id of a page of yours to add a new version to (same link)")
-	fs.IntVar(&o.ifVersion, "if-version", 0, "with --update or --key: refuse unless the page is still at this version")
+	fs.StringVar(&o.update, "update", "", "the id of a page to add a new version to (same link); any agent on the page's host may, with --if-version unless it made the newest version")
+	fs.IntVar(&o.ifVersion, "if-version", 0, "with --update or --key: the version you started from; refuse unless the page is still at it. Required when someone else made the newest version")
 	fs.StringVar(&o.handoff, "handoff", "", "the ledger handoff this page is about")
 	fs.StringVar(&o.plan, "plan", "", "the plan this page is (from `comebye plan create`): it becomes the plan's Page. A plan's planner publishing its first Page files it there too")
 	fs.StringVar(&o.review, "review", "", `also file a review for the user in To do, titled "Review: <this>" (what you built, e.g. the slice); needs a page with something to look at`)
@@ -230,7 +230,7 @@ func cmdPublish(e *Env, args []string) error {
 	case r.Created:
 		fmt.Fprintf(e.Stderr, "Published %s (%s, %s). Update it with `comebye publish FILE --update %s`.\n", r.Page.ID, r.Page.Kind, humanSize(r.Page.Size), r.Page.ID)
 	default:
-		fmt.Fprintf(e.Stderr, "Updated %s to version %d (%s).\n", r.Page.ID, r.Page.Version, humanSize(r.Page.Size))
+		fmt.Fprintf(e.Stderr, "Updated %s to version %d (%s). Another agent updating it next says --if-version %d.\n", r.Page.ID, r.Page.Version, humanSize(r.Page.Size), r.Page.Version)
 	}
 	if r.Note != "" {
 		// The version this one replaced was a chat's edit for the user.
@@ -351,7 +351,7 @@ var pagesSpec = &cmdSpec{
 			examples: []string{`comebye pages link pg_0123456789`}},
 		{name: "note", args: "ID TEXT", summary: "hand back one finding or question about a page as a to-do linking it (a chat helper's one way to file)", flags: []string{"kind", "context", "json"},
 			examples: []string{`comebye pages note pg_0123456789 "the legend hides the last bar"`, `comebye pages note pg_0123456789 "numbers disagree" --context - < details.md`, `comebye pages note pg_0123456789 "Keep option 2?" --kind decision --context - < options.md`}},
-		{name: "edit", args: "ID [-]", summary: `publish a new version of a page by replacing text in its newest version: the edits are JSON on standard input, [{"old": "...", "new": "..."}], each old found exactly once, applied in order, all or nothing; --body - sends a whole new page on standard input instead. No file path: everything comes on standard input. A page's chat helper may run it only while the user has let it edit`, flags: []string{"if-version", "edits", "body", "json"},
+		{name: "edit", args: "ID [-]", summary: `publish a new version of a page by replacing text in its newest version: the edits are JSON on standard input, [{"old": "...", "new": "..."}], each old found exactly once, applied in order, all or nothing; --body - sends a whole new page on standard input instead. No file path: everything comes on standard input. Any agent on the page's host may (with the version it read); a page's chat helper only while the user has let it edit`, flags: []string{"if-version", "edits", "body", "json"},
 			examples: []string{`comebye pages edit pg_0123456789 --if-version 2 <<'EOF'
 [{"old": "<td>8 GB</td>", "new": "<td>16 GB</td>"}]
 EOF`, `comebye pages edit pg_0123456789 --if-version 2 --edits '[{"old": "<td>8 GB</td>", "new": "<td>16 GB</td>"}]'`, `comebye pages edit pg_0123456789 --if-version 2 --body - < page.html`}},

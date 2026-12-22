@@ -122,6 +122,19 @@ func (s *Server) pageCaller(r *http.Request) pageReader {
 		PlanPages: s.shepherdPages(c)}, rs: s.readScopeOf(r)}
 }
 
+// needVersionMsg is what an agent is told when it updates a Page without
+// saying which version it started from. It names the newest version, who made
+// it and the flag; an older CLI that has --if-version can follow it as it is.
+func needVersionMsg(p pages.Page) string {
+	by := ""
+	for _, v := range p.History {
+		if v.N == p.Version && v.By != "" {
+			by = ", made by " + oneLine(v.By, 80)
+		}
+	}
+	return fmt.Sprintf("this page already exists at version %d%s, and other agents may have changed it: say which version you started from. Read it (comebye pages show %s --body), then publish again with --if-version %d (the API: if_version). Nothing was published.", p.Version, by, p.ID, p.Version)
+}
+
 func pageErr(w http.ResponseWriter, err error) {
 	var code, msg string
 	var status int
@@ -129,7 +142,7 @@ func pageErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, pages.ErrPageNotFound):
 		status, code, msg = http.StatusNotFound, "not_found", "no such page"
 	case errors.Is(err, pages.ErrPageForbidden):
-		status, code, msg = http.StatusForbidden, "page_forbidden", "only the user, the page's publisher or a coordinator can change or delete a page"
+		status, code, msg = http.StatusForbidden, "page_forbidden", "you may not change this page (only the user, a coordinator and agents on the host it came from may add a version), or delete it (only the user, a coordinator and its publisher)"
 	case errors.Is(err, pages.ErrPageConflict):
 		status, code, msg = http.StatusConflict, "version_conflict", "the page changed since that version: read it again"
 	case errors.Is(err, pages.ErrPageQuota):
@@ -305,7 +318,11 @@ func (s *Server) handlePageCreate(w http.ResponseWriter, r *http.Request) {
 	p, prev, created, err := s.pages.PublishPrev(in, who.PageWho)
 	if err != nil {
 		if errors.Is(err, pages.ErrPageConflict) {
-			writeJSONStatus(w, http.StatusConflict, map[string]any{"code": "version_conflict", "message": "the page changed since that version: read it again", "page": p})
+			writeJSONStatus(w, http.StatusConflict, map[string]any{"code": "version_conflict", "message": fmt.Sprintf("the page is at version %d, not %d: read it again (comebye pages show %s --body) and publish with --if-version %d", p.Version, *in.IfVersion, p.ID, p.Version), "page": p})
+			return
+		}
+		if errors.Is(err, pages.ErrPageNeedVersion) {
+			writeJSONStatus(w, http.StatusConflict, map[string]any{"code": "version_required", "message": needVersionMsg(p), "page": p})
 			return
 		}
 		pageErr(w, err)
@@ -459,9 +476,17 @@ func (s *Server) handlePageDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	who := s.pageCaller(r)
 	id := r.PathValue("id")
-	if p, ok := s.pages.Get(id); ok && !who.sees(p) {
-		pageErr(w, pages.ErrPageNotFound)
-		return
+	if p, ok := s.pages.Get(id); ok {
+		if !who.sees(p) {
+			pageErr(w, pages.ErrPageNotFound)
+			return
+		}
+		if !who.User && !who.Coord && who.Agent != "" && p.Agent != "" && p.Agent != who.Agent {
+			// A publisher resumed in a new pane is still on its thread.
+			if ta, _, ok := s.pageThread(p, s.fleet.Agents()); ok && ta.ID == who.Agent {
+				who.Owner = true
+			}
+		}
 	}
 	if err := s.pages.Remove(id, who.PageWho); err != nil {
 		pageErr(w, err)
@@ -741,18 +766,13 @@ func (s *Server) handlePageComments(w http.ResponseWriter, r *http.Request) {
 	case s.pq == nil:
 		resp["sent"], resp["note"] = "none", "the prompt queue is off: the comments are in To do"
 	default:
-		var target string
-		var name string
 		agents := s.fleet.Agents()
-		for _, a := range agents {
-			if a.ID == p.Agent {
-				target, name = a.ID, a.Name
-			}
-		}
-		if target == "" {
-			resp["note"] = "the publisher is not running: the comments are in To do"
+		ta, _, found := s.pageThread(p, agents)
+		if !found {
+			resp["note"] = "no agent is working on this page's thread now (its publisher is not running): the comments are in To do"
 			break
 		}
+		target, name := ta.ID, ta.Name
 		q, _, qerr := s.pq.add(QueuedPrompt{Agent: target, Name: name, Text: commentsPrompt(p, ver, link, out.ID, cs), From: s.by(r, "")})
 		if qerr != nil {
 			resp["note"] = "the message to the publisher could not be queued (" + qerr.Error() + "): the comments are in To do"
@@ -1188,9 +1208,17 @@ func (s *Server) handlePageThumbsPut(w http.ResponseWriter, r *http.Request) {
 	}
 	who := s.pageCaller(r)
 	id := r.PathValue("id")
-	if p, ok := s.pages.Get(id); ok && !who.sees(p) {
-		pageErr(w, pages.ErrPageNotFound)
-		return
+	if p, ok := s.pages.Get(id); ok {
+		if !who.sees(p) {
+			pageErr(w, pages.ErrPageNotFound)
+			return
+		}
+		if !who.User && !who.Coord && who.Agent != "" && p.Agent != "" && p.Agent != who.Agent {
+			// A publisher resumed in a new pane is still on its thread.
+			if ta, _, ok := s.pageThread(p, s.fleet.Agents()); ok && ta.ID == who.Agent {
+				who.Owner = true
+			}
+		}
 	}
 	if err := s.pages.PutThumbs(id, b.Version, imgs, who.PageWho); err != nil {
 		pageErr(w, err)

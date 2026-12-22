@@ -999,11 +999,24 @@ would be you. So a page never runs as the app:
 - **POSTs stay JSON-only** (and cross-origin-protected) as everywhere else, so
   a page cannot post as you.
 - **Who is who.** The publisher shown in the app is the authenticated caller,
-  never a field in the body. Only the user, the publisher or a recorded
-  coordinator updates or deletes a page, and the page's own chat helper edits
-  it (and adds images) only while the user's grant is on. A tagged node sees
-  only its own host's pages and changes only those: its pane is only claimed,
-  so any caller on that host counts as the same. A Page filed on a plan is
+  never a field in the body. An agent's id is only claimed (it is the pane id
+  the CLI names), and a resumed agent has a new one, so the publisher's id is
+  no better proof than the host. The user, a recorded coordinator and any
+  agent on the host the page came from add versions to it (publish with
+  `--update` or `--key`, edit, images, thumbnails); what an agent can already
+  not read (labels, scope) it cannot change. To keep one agent from silently
+  overwriting another's work, an agent updating an existing page must name the
+  version it started from (`if_version`: 409 `version_required` with the
+  current version and the flag; 409 `version_conflict` when old). The agent
+  that made the newest version, by id and name, may go on without; the user, a
+  coordinator, the app's own paths (chat edit, restore) and a plan's shepherd
+  on its plan's page are not asked. Every version keeps the name and id its
+  maker claimed (shown in the app's version list); they are claims, not proof.
+  Only the user, a recorded coordinator and the publisher (or the agent now on
+  its thread after a resume) delete a page, and the page's own chat helper
+  edits it (and adds images) only while the user's grant is on. A tagged node
+  sees only its own host's pages and changes only those: its pane is only
+  claimed, so any caller on that host counts as the same (and may delete). A Page filed on a plan is
   filed by the plan's owner (the agent that made it, or its shepherd), its
   planner, a coordinator or the user; a tagged node files none. Reading a page
   is the user's alone (`/p/`), and an agent reads a body back only for its own
@@ -1032,7 +1045,11 @@ would be you. So a page never runs as the app:
     characters stripped. Anything else drops the message.
   - **No recipient.** The message has no recipient, page id or version. The
     comments go to the page the viewer shows, and the hub sends them to the
-    page's publisher from its own record. `POST /api/pages/{id}/comments`
+    agent working on the page's thread from its own records: the handoff's
+    current agent, else the agent a park record of the publisher resumed as,
+    else the publisher if it runs; each must also carry the name the page
+    recorded, so a pane id reused by another agent gets nothing. With none, the
+    comments stay in To do and the answer says so. `POST /api/pages/{id}/comments`
     refuses a body with any other field.
   - **Rate limits.** The app takes at most 10 such messages a second. The hub
     takes at most 10 batches a minute per page, 20 comments and 64 KiB a batch.
@@ -1168,7 +1185,8 @@ commands run.
   page, but only that page. The damage is bounded:
   - every chat version is marked as the chat's (`via: chat`, and the app shows
     it);
-  - pruning never drops the publisher's own newest version;
+  - pruning never drops the first publisher's own newest version (with several
+    agents writing it is one anchor kept among the ten, whoever wrote last);
   - the user can Restore any kept version (`POST /api/pages/{id}/restore`,
     user only);
   - the author is warned before publishing over a chat's version.

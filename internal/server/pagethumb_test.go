@@ -67,9 +67,13 @@ func TestPageThumbnails(t *testing.T) {
 	if c := do(s, "GET", "/api/pages/"+p.ID+"/thumb?v=1&scheme=../x", userHdr, "").Code; c != 404 {
 		t.Errorf("odd scheme: %d", c)
 	}
-	// Another agent may not send one for it; a missing version or page is 404.
-	if c := put(agentHdr("w3:p1"), map[string]any{"version": 1, "light_b64": b64(good)}); c != 403 {
-		t.Errorf("other agent put: %d", c)
+	// An agent on another host may not send one for it; one on its host may
+	// (any agent there may add a version). A missing version or page is 404.
+	if c := put(fwd, map[string]any{"version": 1, "light_b64": b64(good)}); c != 403 {
+		t.Errorf("other-host agent put: %d", c)
+	}
+	if c := put(agentHdr("w3:p1"), map[string]any{"version": 1, "light_b64": b64(good)}); c != 200 {
+		t.Errorf("same-host agent put: %d", c)
 	}
 	if c := put(agentHdr("w2:p1"), map[string]any{"version": 7, "light_b64": b64(good)}); c != 404 {
 		t.Errorf("unknown version: %d", c)

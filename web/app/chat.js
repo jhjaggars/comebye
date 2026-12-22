@@ -607,11 +607,13 @@ async function pageRestore(id, n) {
   return r;
 }
 
-// pgsVerMaker: how a version was made, as the version menu and the (i) popover say it ("" for a plain publish).
+// pgsVerMaker: who or how a version was made, as the version menu and the (i) popover say it: the agent that published it (the
+// name it claimed; several agents on a host may add versions to one Page), "" for a version kept before names or the user's own.
 function pgsVerMaker(v) {
   if (!v) return "";
   if (v.via === "chat") return `by ${(v.by || "a chat").replace(/ \(.*\)$/, "")} for you`;
   if (v.via === "restore") return v.from ? `restored v${v.from}` : "restored";
+  if (v.agent && v.by) return `by ${v.by.replace(/ \(.*\)$/, "")}`;
   return "";
 }
 

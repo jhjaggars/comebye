@@ -481,16 +481,34 @@ func TestShepherdPublishesPlanPage(t *testing.T) {
 		path   string
 		body   string
 	}{
-		"another Page":    {agentHdr("w5:p1"), "POST", "/api/pages", `{"id":"` + og.Page.ID + `","kind":"md","body":"# no"}`},
 		"delete the Page": {agentHdr("w5:p1"), "DELETE", "/api/pages/" + pg.Page.ID, ``},
-		"a member":        {agentHdr("w6:p1"), "POST", "/api/pages", `{"id":"` + pg.Page.ID + `","kind":"md","body":"# no"}`},
 	} {
 		if w := do(s, c.method, c.path, c.h, c.body); w.Code != 403 {
 			t.Errorf("%s = %d %s", name, w.Code, w.Body)
 		}
 	}
+	// Any agent on the host may add a version to a Page (docs/security.md), but
+	// a member, and the shepherd of another plan's Page, must say which version
+	// they started from: only the running shepherd is let off, for its own plan's Page.
+	for name, body := range map[string]string{
+		"another Page": `{"id":"` + og.Page.ID + `","kind":"md","body":"# no"}`,
+		"a member":     `{"id":"` + pg.Page.ID + `","kind":"md","body":"# no"}`,
+	} {
+		h := agentHdr("w6:p1")
+		if name == "another Page" {
+			h = agentHdr("w5:p1")
+		}
+		if w := do(s, "POST", "/api/pages", h, body); w.Code != 409 || !strings.Contains(w.Body.String(), "version_required") {
+			t.Errorf("%s without a version = %d %s", name, w.Code, w.Body)
+		}
+	}
+	// With the version a member's goes in; then the ended shepherd (no longer
+	// exempt, and no longer the last writer) is told to say its version.
+	if w := publish(agentHdr("w6:p1"), `{"id":"`+pg.Page.ID+`","kind":"md","body":"# member","if_version":2}`); w.Code != 200 {
+		t.Fatalf("a member with the version = %d %s", w.Code, w.Body)
+	}
 	s.ledger.Fixture(sh.ID, func(e *ledger.Entry) { e.Status = ledger.Finished })
-	if w := publish(agentHdr("w5:p1"), `{"id":"`+pg.Page.ID+`","kind":"md","body":"# late"}`); w.Code != 403 {
+	if w := publish(agentHdr("w5:p1"), `{"id":"`+pg.Page.ID+`","kind":"md","body":"# late"}`); w.Code != 409 {
 		t.Fatalf("an ended shepherd = %d %s", w.Code, w.Body)
 	}
 }
