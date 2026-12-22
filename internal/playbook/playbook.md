@@ -48,7 +48,7 @@ with the matches listed.
 | `comebye usage [--by kind\|model\|host\|project\|role\|purpose\|handoff\|session\|token] [--since 14d]` | tokens spent (fresh = input + output + cache writes; cache reads apart) with estimated dollars, top handoffs and sessions, and cache efficiency; yours to read, workers cannot |
 | `comebye settings [--host H]` | a host's agent settings: the default kind, the model and thinking level each kind starts with, the allowed kinds (read only for you) |
 | `comebye models [--host H] [--kind K]` | the models an agent kind can start with on a host (for `--model`) |
-| `comebye plan create --title T [--size N]` / `plan show ID` / `plan list` / `plan size ID N` / `plan link ID [--issue URL]` / `plan cancel ID` | group handoffs that make up one change; `handoff --plan ID --role planner` hands off the agent that writes it, `publish --plan ID` files its Page; once its set is submitted, its shepherd owns it, on the hub's `shepherd_model` setting (`opus` until the user sets another; `plan show` names it) |
+| `comebye plan create --title T [--size N]` / `plan show ID` / `plan list` / `plan size ID N` / `plan slices ID --from FILE` / `plan link ID [--issue URL]` / `plan cancel ID` | group handoffs that make up one change; `handoff --plan ID --role planner` hands off the agent that writes it, `publish --plan ID` files its Page, `plan slices` its slice table; once its set is submitted, its shepherd owns it, on the hub's `shepherd_model` setting (`opus` until the user sets another; `plan show` names it) |
 | `comebye land --status` / `comebye land AGENT --skip` / `--move N` | show the landing queues (who is landing now, who waits), send a worker's landing to the back, or move it up or down (see Landing) |
 | `comebye land AGENT --note "<the user's OK>" [--base main] [--branch B] [--deploy] [--queue]` | after the user OKs it, record their OK and tell a finished worker to land its own work (see Landing); refused unless its ledger entry is finished with a report |
 | `comebye land AGENT --via HOST --note "<the user's OK>" [--commit SHA] [--repo PATH]` | for a worker that cannot push: the hub checks the OK (and the plan's permission for the slice), records the approved commit, queues it and starts a lander on HOST itself (see Landing) |
@@ -139,8 +139,23 @@ comebye plan create --title "Add export endpoint"
 comebye handoff --plan ID --role planner --host … --repo … --branch plan/export --brief plan.md
 ```
 
-The planner publishes the plan's Page (`publish --plan ID`) and files one
-decision set naming the plan. Say in the planner's brief: a question about
+The planner publishes the plan's Page (`publish --plan ID`), files the
+plan's slices as data beside it, and files one decision set naming the
+plan:
+
+```
+comebye plan slices ID --from slices.json
+```
+
+`slices.json` is `{"slices": [{"id": "P1", "title": "…", "waits_for": [],
+"model": "…", "hosts": ["…"], "intent": "…", "spec": "…"}]}`: one entry
+per slice of the Page, the brief (Intent and Spec) as the worker will get
+it, and `"optional": true` for a slice the user should opt into. The hub
+refuses duplicate ids, unknown `waits_for` and cycles. Submitting the set
+approves every slice not marked optional; an option marked `adds=P7` or
+`drops=P5` (in the set, or later in a to-do) changes that. From then on the
+hub hands off only approved slices whose earlier slices have landed, and
+says to ask the user otherwise. Say in the planner's brief: a question about
 how something looks or feels comes with a small clickable prototype on the
 Page (`pages new --type mockup`), and its decision names it. You may queue
 the approved slices behind the set with `comebye handoff --plan ID …`.

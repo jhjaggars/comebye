@@ -3143,7 +3143,34 @@ type apiPlan struct {
 			PlanTitle string `json:"plan_title"`
 			Outcome   string `json:"outcome"`
 		} `json:"moved_to"`
+		Slice string `json:"slice"`
 	} `json:"members"`
+	// Slices is the plan's slice table with each slice's state (none for a
+	// plan without one); Approved is its approved list once frozen.
+	Slices     []apiSlice `json:"slices"`
+	Approved   []string   `json:"approved"`
+	ApprovedAt string     `json:"approved_at"`
+}
+
+// apiSlice is one slice of a plan's table, as the hub shows it.
+type apiSlice struct {
+	ID        string   `json:"id"`
+	Title     string   `json:"title"`
+	WaitsFor  []string `json:"waits_for"`
+	Model     string   `json:"model"`
+	Hosts     []string `json:"hosts"`
+	Optional  bool     `json:"optional"`
+	State     string   `json:"state"`
+	WaitsOpen []string `json:"waits_open"`
+	Members   []string `json:"members"`
+}
+
+// sliceStateText is a slice state in words.
+func sliceStateText(st string) string {
+	if st == "handed_off" {
+		return "handed off"
+	}
+	return st
 }
 
 // planOpts are plan's flags (planSpec.flags binds them).
@@ -3152,9 +3179,11 @@ type planOpts struct {
 	title  string
 	size   int
 	issue  string
+	from   string
 }
 
 func (o *planOpts) bind(fs *flag.FlagSet) {
+	fs.StringVar(&o.from, "from", "", "slices: the slice table as JSON (a file, or - for stdin)")
 	fs.BoolVar(&o.asJSON, "json", false, "machine-readable output")
 	fs.StringVar(&o.title, "title", "", "create: what the change is, in a few words")
 	fs.IntVar(&o.size, "size", 0, "create: how many workers the whole change takes (leave it out while the plan is drafted: it is set when its decision set is submitted, or with `plan size`)")
@@ -3166,7 +3195,7 @@ var planSpec = &cmdSpec{
 	flags:        func(fs *flag.FlagSet) { new(planOpts).bind(fs) },
 	summary:      "group handoffs into one change: the user is told once when all of them are done",
 	common:       []string{"json"},
-	placeholders: map[string]string{"title": "TEXT", "size": "N", "issue": "URL"},
+	placeholders: map[string]string{"title": "TEXT", "size": "N", "issue": "URL", "from": "FILE|-"},
 	examples: []string{
 		`comebye plan create --title "AXI CLI"`,
 		`comebye plan show p0123456789`,
@@ -3177,6 +3206,8 @@ var planSpec = &cmdSpec{
 			examples: []string{`comebye plan create --title "AXI CLI"`, `comebye plan create --title "AXI CLI" --size 6`}},
 		{name: "show", args: "ID", summary: "one plan: its phase, planner, Page, decision sets, issue, and each of its handoffs and where it stands",
 			examples: []string{`comebye plan show p0123456789`}},
+		{name: "slices", args: "ID --from FILE", summary: "file the plan's slice table (the planner runs it, beside the plan's Page): each slice's id, title, waits_for, model, hosts, intent and spec, as JSON. Submitting the plan's set approves it; the hub then hands off only approved slices whose earlier slices landed", flags: []string{"from"},
+			examples: []string{`comebye plan slices p0123456789 --from slices.json`, `comebye plan slices p0123456789 --from - < slices.json`}},
 		{name: "list", summary: "every plan",
 			examples: []string{`comebye plan list`, `comebye plan list --json`}},
 		{name: "size", args: "ID N", summary: "set how many workers the plan takes (a plan made without --size takes the handoffs queued on it when its set is submitted)",
@@ -3216,7 +3247,7 @@ func cmdPlan(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if pos[0] == "size" || pos[0] == "link" || pos[0] == "cancel" {
+	if pos[0] == "size" || pos[0] == "link" || pos[0] == "cancel" || pos[0] == "slices" {
 		c.ownerAs(e)
 	}
 	decode := func(data []byte) (apiPlan, error) {
@@ -3274,6 +3305,40 @@ func cmdPlan(e *Env, args []string) error {
 			return err
 		}
 		fmt.Fprintf(e.Stdout, "Plan %s takes %d workers (%s).\n", p.ID, p.Size, p.Phase)
+		return nil
+	case "slices":
+		if len(pos) != 2 || o.from == "" {
+			return usageErr("want plan slices ID --from FILE")
+		}
+		text, err := readInput(e, o.from, ledgerMaxSliceFile)
+		if err != nil {
+			return err
+		}
+		table, err := parseSliceTable([]byte(text))
+		if err != nil {
+			return usageErr("%s: %v", o.from, err)
+		}
+		data, err := c.raw("POST", "/api/plans/"+url.PathEscape(pos[1])+"/slices", nil, map[string]any{"slices": table})
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return rawJSON(e, data)
+		}
+		p, err := decode(data)
+		if err != nil {
+			return err
+		}
+		ids := make([]string, 0, len(p.Slices))
+		for _, sl := range p.Slices {
+			ids = append(ids, sl.ID)
+		}
+		fmt.Fprintf(e.Stdout, "Plan %s: slice table filed (%d slices: %s).\n", p.ID, len(p.Slices), strings.Join(ids, ", "))
+		if p.ApprovedAt == "" {
+			fmt.Fprintln(e.Stdout, "Submitting the plan's decision set approves it: every slice not marked optional, and the set's adds=/drops= choices.")
+		} else {
+			fmt.Fprintf(e.Stdout, "Approved: %s (new slices wait for an answer marked adds=ID).\n", strings.Join(p.Approved, ", "))
+		}
 		return nil
 	case "cancel":
 		if len(pos) != 2 {
@@ -3379,6 +3444,43 @@ func cmdPlan(e *Env, args []string) error {
 					}
 				}
 			}
+			if len(p.Slices) > 0 {
+				approved := "not yet (the plan's decision set is not submitted)"
+				if p.ApprovedAt != "" {
+					approved = strings.Join(p.Approved, ", ")
+					if approved == "" {
+						approved = "none"
+					}
+				}
+				fmt.Fprintf(e.Stdout, "  slices (approved: %s):\n", approved)
+				for _, sl := range p.Slices {
+					var more []string
+					if len(sl.WaitsFor) > 0 {
+						w := "waits for " + strings.Join(sl.WaitsFor, ", ")
+						if len(sl.WaitsOpen) > 0 && sl.State == "waiting" {
+							w += " (not landed: " + strings.Join(sl.WaitsOpen, ", ") + ")"
+						}
+						more = append(more, w)
+					}
+					if sl.Model != "" {
+						more = append(more, sl.Model)
+					}
+					if len(sl.Hosts) > 0 {
+						more = append(more, "on "+strings.Join(sl.Hosts, ", "))
+					}
+					if sl.Optional {
+						more = append(more, "optional")
+					}
+					if len(sl.Members) > 0 {
+						more = append(more, strings.Join(sl.Members, ", "))
+					}
+					tail := ""
+					if len(more) > 0 {
+						tail = " (" + strings.Join(more, "; ") + ")"
+					}
+					fmt.Fprintf(e.Stdout, "    %s  %s  %s%s\n", sl.ID, sliceStateText(sl.State), sl.Title, tail)
+				}
+			}
 			for _, m := range p.Members {
 				if t := m.MovedTo; t != nil {
 					// The slice was run again in another plan: that plan's
@@ -3399,7 +3501,31 @@ func cmdPlan(e *Env, args []string) error {
 		}
 		return nil
 	}
-	return usageErr("want create, show ID, list, size ID N, link ID or cancel ID")
+	return usageErr("want create, show ID, list, size ID N, slices ID --from FILE, link ID or cancel ID")
+}
+
+// ledgerMaxSliceFile bounds a slice table file (the hub caps the briefs at
+// 128 kB).
+const ledgerMaxSliceFile = 256 << 10
+
+// parseSliceTable reads a slice table file: {"slices": [...]} or a bare
+// list of slices. The hub checks the slices themselves.
+func parseSliceTable(data []byte) ([]map[string]any, error) {
+	var wrapped struct {
+		Slices []map[string]any `json:"slices"`
+	}
+	trim := bytes.TrimSpace(data)
+	if len(trim) > 0 && trim[0] == '[' {
+		if err := json.Unmarshal(trim, &wrapped.Slices); err != nil {
+			return nil, fmt.Errorf("not JSON: %v", err)
+		}
+	} else if err := json.Unmarshal(trim, &wrapped); err != nil {
+		return nil, fmt.Errorf("not JSON: %v", err)
+	}
+	if len(wrapped.Slices) == 0 {
+		return nil, fmt.Errorf(`no slices: want {"slices": [{"id": "P1", "title": "...", "waits_for": [], "model": "...", "hosts": [], "intent": "...", "spec": "..."}]}`)
+	}
+	return wrapped.Slices, nil
 }
 
 // stringList is a repeatable, comma-separable flag.

@@ -626,6 +626,15 @@ Its ownership:
   (`loop clear`). The coordinator gets "shepherd started" at the start and
   its report at the end.
 
+A plan whose planner filed a **slice table** (`comebye plan slices ID
+--from FILE`; `docs/lifecycle.md`, *Plans*) holds its shepherd to it: the
+hub hands off only a slice the user approved (the set's submit freezes the
+list; an answer marked `adds=ID` or `drops=ID` changes it), and only once
+the slices it waits for have landed (the hub's landing check, not a
+report). Anything else is refused with the reason and "ask the user".
+`comebye plan show ID` lists each slice, its brief's model and hosts, and
+its state.
+
 The steward's plans check leaves a plan's tracking issue to its shepherd
 while the shepherd runs. `comebye plan cancel ID` (the user, a
 coordinator or the plan's owner) stops a plan: its queued handoffs fail,

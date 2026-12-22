@@ -634,6 +634,37 @@ func SetLandPerms(it Todo) []ledger.LandPerm {
 	return out
 }
 
+// SetSliceChanges are the changes to a plan's approved slices a submitted
+// set gives: each decision the user (not an agent) answered with an option
+// marked "adds" or "drops". A set an agent submitted gives none.
+func SetSliceChanges(it Todo) []ledger.SliceChange {
+	if it.Set == nil || it.Set.Result == nil || it.Answer == nil || it.Answer.Via != "app" {
+		return nil
+	}
+	var out []ledger.SliceChange
+	for _, d := range it.Set.Decisions {
+		c, ok := it.Set.Result.Decisions[d.ID]
+		if !ok || c.Agent || c.Option < 1 || c.Option > len(d.Options) {
+			continue
+		}
+		out = append(out, OptionSliceChanges(it.ID+"/"+d.ID, d.Options[c.Option-1].Label, d.Options[c.Option-1].OptionMarks, it.Answer.By, it.Answer.At)...)
+	}
+	return out
+}
+
+// OptionSliceChanges are the changes one chosen option's adds and drops
+// marks make (todoID names the item, or the set and its decision).
+func OptionSliceChanges(todoID, label string, o OptionMarks, by string, at time.Time) []ledger.SliceChange {
+	var out []ledger.SliceChange
+	for _, sl := range o.Adds {
+		out = append(out, ledger.SliceChange{Slice: sl, Todo: todoID, Option: label, By: by, At: at})
+	}
+	for _, sl := range o.Drops {
+		out = append(out, ledger.SliceChange{Slice: sl, Drop: true, Todo: todoID, Option: label, By: by, At: at})
+	}
+	return out
+}
+
 const (
 	TodoMaxNote = 2 << 10
 )

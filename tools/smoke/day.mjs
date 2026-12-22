@@ -568,6 +568,83 @@ await check("8. the stand-in lander fetches the branch, rebases as plain commits
   must((await entryOf("viatwo")).status === "finished", "V2 changed");
 });
 
+// ---- 9. A plan's slices are data ---------------------------------------------------------------------------------------------
+// The planner files the slice table; the user's set approves it (P3 is optional and left out); the shepherd's handoffs are
+// held to it: an unapproved slice and one whose earlier slice has not landed are refused with the reason, the first slice goes.
+let plan8, shep8;
+await check("9. the stand-in planner files the plan's slice table with `comebye plan slices`; `plan show` lists each slice as proposed", async () => {
+  const o = ok(cli(await coord.pane(), ["plan", "create", "--title", "Slices as data"]), "plan create");
+  plan8 = o.match(/Plan (\S+) created/)[1];
+  ok(cli(await coord.pane(), ["handoff", "--plan", plan8, "--role", "planner", "--host", "smoke", "--repo", repo, "--branch", "plan/slices", "--name", "planner", "--kind", "claude", "--model", "sonnet", "--brief", "-"],
+    "Intent: plan the slices. File the slice table and the decision set.\n"), "handoff planner");
+  const planner = new Agent("planner");
+  await planner.gotPrompt(/handed this task by coord/, "its brief");
+  await until(() => agentNamed("planner"), "the hub to list the planner");
+  const table = { slices: [
+    { id: "P1", title: "Store the table", model: "opus", hosts: ["smoke"], intent: "Keep the slices as data.", spec: "Write slices.go." },
+    { id: "P2", title: "Guard the handoffs", waits_for: ["P1"], intent: "Refuse what the user did not approve." },
+    { id: "P3", title: "Show it on the card", waits_for: ["P2"], optional: true, intent: "The card lists each slice." },
+  ] };
+  const f = ok(await planner.run(["plan", "slices", plan8, "--from", "-"], JSON.stringify(table)), "plan slices");
+  must(/slice table filed \(3 slices: P1, P2, P3\)/.test(f), "plan slices said: " + f);
+  const bad = await planner.run(["plan", "slices", plan8, "--from", "-"], JSON.stringify({ slices: [{ id: "P1", title: "a", waits_for: ["P2"] }, { id: "P2", title: "b", waits_for: ["P1"] }] }));
+  must(bad.code !== 0 && /circle: P1 → P2 → P1/.test(bad.out), "a cycle was not refused with the reason: " + bad.out);
+  const s = ok(cli(await coord.pane(), ["plan", "show", plan8]), "plan show");
+  must(/slices \(approved: not yet/.test(s) && /P1  proposed  Store the table \(opus; on smoke\)/.test(s) && /P3  proposed  Show it on the card \(waits for P2; optional\)/.test(s), "plan show:\n" + s);
+  console.log("     " + s.trim().split("\n").join("\n     "));
+  const set = { question: "Which slices do we build?", plan: plan8, decisions: [
+    { id: "D1", title: "The card", options: [{ label: "Not now", detail: "leave P3 out" }, { label: "Build it", adds: ["P3"] }], recommend: 1 },
+  ] };
+  const so = ok(await planner.run(["todo", "set", "create", "--from", "-", "--no-wait"], JSON.stringify(set)), "set create");
+  check.set8 = so.match(/(t[0-9a-f]{10})/)[1];
+  ok(await planner.run(["report", "-"], REPORT("Filed the slice table and the set.", "- none")), "planner report");
+  await planner.idle();
+});
+await check("9. the user submits the set: the approved list is frozen (P3 left out) and the plan's size is set from it", async () => {
+  must((await fetch(`${rawBase}/api/todos/${check.set8}/draft`, { method: "PUT", headers: J, body: JSON.stringify({ choices: { D1: { option: 1, confirmed: true } } }) })).status === 200, "draft");
+  const r = await post(`/api/todos/${check.set8}/submit`, {});
+  must(r.status === 200, "submit: " + JSON.stringify(r));
+  const j = JSON.parse(ok(cli(await coord.pane(), ["plan", "show", plan8, "--json"]), "plan show --json")).plan;
+  must(JSON.stringify(j.approved) === '["P1","P2"]' && j.size === 2 && j.approved_at, "approved: " + JSON.stringify({ a: j.approved, s: j.size }));
+  must(JSON.stringify(j.slices.map((s) => s.state)) === '["ready","waiting","dropped"]', "states: " + JSON.stringify(j.slices.map((s) => [s.id, s.state])));
+  must(j.slices[0].intent === "Keep the slices as data.", "plan show --json has no brief: " + JSON.stringify(j.slices[0]));
+  shep8 = new Agent("shepherd-" + plan8);
+  await shep8.gotPrompt(/Shepherd for plan/, "its brief");
+  await until(() => agentNamed("shepherd-" + plan8), "the hub to list the shepherd");
+});
+await check("9. the shepherd hands off an unapproved slice (P3): refused, saying it is not approved and to ask the user", async () => {
+  const r = await shep8.run(["handoff", "--plan", plan8, "--slice", "P3", "--host", "smoke", "--repo", repo, "--branch", "feat/p3", "--kind", "claude", "--model", "sonnet", "--brief", "-"], "Build P3.\n");
+  must(r.code !== 0 && /slice P3 of plan \S+ is not approved \(approved: P1, P2\)/.test(r.out) && /Ask the user/.test(r.out), "P3: " + r.out);
+  console.log("     " + r.out.trim());
+});
+await check("9. the shepherd hands off P2 before P1 has landed: refused, saying what it waits for", async () => {
+  const r = await shep8.run(["handoff", "--plan", plan8, "--slice", "P2", "--host", "smoke", "--repo", repo, "--branch", "feat/p2", "--kind", "claude", "--model", "sonnet", "--brief", "-"], "Build P2.\n");
+  must(r.code !== 0 && /slice P2 of plan \S+ waits for P1, which has not landed yet/.test(r.out) && /ask the user/.test(r.out), "P2: " + r.out);
+  console.log("     " + r.out.trim());
+});
+await check("9. the shepherd hands off P1: it goes; `plan show` and the plan card at 390px show P1 handed off, P2 waiting, P3 dropped", async () => {
+  ok(await shep8.run(["handoff", "--plan", plan8, "--slice", "P1", "--host", "smoke", "--repo", repo, "--branch", "feat/p1", "--name", "p1w", "--kind", "claude", "--model", "sonnet", "--brief", "-"], "Build P1.\n"), "handoff P1");
+  await new Agent("p1w").gotPrompt(/handed this task by/, "its brief");
+  const s = ok(cli(await coord.pane(), ["plan", "show", plan8]), "plan show");
+  must(/slices \(approved: P1, P2\)/.test(s) && /P1  handed off  Store the table/.test(s) && /P2  waiting  Guard the handoffs \(waits for P1 \(not landed: P1\)\)/.test(s) && /P3  dropped  Show it on the card/.test(s), "plan show:\n" + s);
+  console.log("     " + s.trim().split("\n").join("\n     "));
+  await page.goto(base + "/", { waitUntil: "load" });
+  const card = `#plans .plan:has(a.plan-title[data-plan="${plan8}"])`;
+  // The card is a short overview: its chevron opens it, with the slice table.
+  await page.waitForSelector(`${card} button.plan-chev`, { state: "visible", timeout: 15000 });
+  await page.locator(`${card} button.plan-chev`).click();
+  await page.waitForSelector(`${card} .plan-slices .ps-dropped`, { state: "visible", timeout: 15000 });
+  const rows = await page.locator(`${card} .plan-slices .ps`).allInnerTexts();
+  must(rows.length === 3 && /P1[\s\S]*handed off/.test(rows[0]) && /P2[\s\S]*after P1[\s\S]*waiting/.test(rows[1]) && /P3[\s\S]*dropped/.test(rows[2]), "card rows: " + JSON.stringify(rows));
+  await page.locator(card).scrollIntoViewIfNeeded();
+  await noScroll("plan card");
+  await page.locator(card).screenshot({ path: `${out}/9-plan-slices-390-dark.png` });
+  await page.emulateMedia({ colorScheme: "light" });
+  await sleep(300);
+  await page.locator(card).screenshot({ path: `${out}/9-plan-slices-390-light.png` });
+  await page.emulateMedia({ colorScheme: process.env.SCHEME === "light" ? "light" : "dark" });
+});
+
 await check("the browser run was clean: no page errors", async () => { must(pageErrors.length === 0, pageErrors.join("; ")); });
 await check("the browser run was clean: no failed loads and no console errors from the app", async () => {
   // Two things are expected and are not the app's fault: this Chrome does not know the CSP directive 'webrtc' the app sends on

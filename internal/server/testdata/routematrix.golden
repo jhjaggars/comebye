@@ -143,6 +143,7 @@ POST /api/plans | 401 | in | 403 agent_origin | in | in | in | in | in | 403 cha
 GET /api/plans | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
 GET /api/plans/{id} | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
 POST /api/plans/{id}/size | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
+POST /api/plans/{id}/slices | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
 POST /api/plans/{id}/issue | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
 POST /api/plans/{id}/cancel | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | 403 worker_forbidden
 POST /api/queue | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
@@ -413,6 +414,7 @@ POST /api/plans | 401 | in | fwd | fwd | 403 chat_role
 GET /api/plans | 401 | in | fwd | fwd | 403 chat_role
 GET /api/plans/{id} | 401 | in | fwd | fwd | 403 chat_role
 POST /api/plans/{id}/size | 401 | in | fwd | fwd | 403 chat_role
+POST /api/plans/{id}/slices | 401 | in | fwd | fwd | 403 chat_role
 POST /api/plans/{id}/issue | 401 | in | fwd | fwd | 403 chat_role
 POST /api/plans/{id}/cancel | 401 | in | fwd | fwd | 403 chat_role
 POST /api/queue | 401 | in | fwd | fwd | 403 chat_role

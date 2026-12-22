@@ -460,6 +460,7 @@ func (s *Server) handleTodoAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	if via == "app" {
 		s.grantLanding(it)
+		s.grantSliceChanges(it)
 	}
 	if via == "app" {
 		s.deliverTodoNotices(s.fleet.Agents())

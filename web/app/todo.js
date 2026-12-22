@@ -209,18 +209,36 @@ function planOverview(p) {
   return { state, bad: failed ? failed + " failed" : "", waits: open ? planWaits(p, total) : "", work: busy.length ? "Working: " + planNames(busy) : "", needs: planNeeds(p) };
 }
 
+// The plan's slice table (#172, slice M5): each slice the planner filed, in its order, with where it stands. The hub
+// computes the state: proposed (the set is not submitted yet), waiting (an earlier slice has not landed), ready, handed
+// off, reported, landed (the hub's landing check found it on the base) or dropped (not approved).
+const SLICE_STATE = { proposed: "proposed", waiting: "waiting", ready: "ready", handed_off: "handed off", reported: "reported", landed: "landed", dropped: "dropped" };
+function planSliceTableHtml(p) {
+  const ss = Array.isArray(p.slices) ? p.slices : [];
+  if (!ss.length) return "";
+  const rows = ss.map((s) => {
+    const st = SLICE_STATE[s.state] || s.state || "";
+    const open = s.state === "waiting" && Array.isArray(s.waits_open) && s.waits_open.length ? s.waits_open : [];
+    const waits = open.length ? "after " + open.join(", ") : "";
+    const tip = [`${s.id}: ${s.title}`, st, open.length ? "waits for " + open.join(", ") + " to land" : "", s.model || "", (s.hosts || []).length ? "on " + s.hosts.join(", ") : "", s.optional ? "optional" : ""].filter(Boolean).join(" · ");
+    return `<li class="ps ps-${escAttr(s.state || "")}" title="${escAttr(tip)}"><span class="ps-id">${esc(s.id)}</span><span class="ps-t">${esc(s.title)}</span>${waits ? `<span class="ps-w">${esc(waits)}</span>` : ""}<span class="ps-st">${esc(st)}</span></li>`;
+  }).join("");
+  return `<ul class="plan-slices" aria-label="Slices">${rows}</ul>`;
+}
+
 function planCardHtml(p) {
   const open = planOpen.has(p.id), settled = p.state !== "open", ph = planPhase(p);
   const early = !settled && (ph === "drafting" || ph === "deciding");
-  const o = planOverview(p), nm = p.members.length, created = Date.parse(p.created_at);
+  const o = planOverview(p), nm = p.members.length, ns = (p.slices || []).length, created = Date.parse(p.created_at);
   const href = "#/plan/" + escAttr(encodeURIComponent(p.id));
   // The title opens the plan's focus (#/plan/<id>); the chevron shows and hides the slices.
-  const chev = nm ? `<button type="button" class="plan-chev" data-plan-tog="${esc(p.id)}" aria-expanded="${open}" aria-label="${escAttr((open ? "Hide" : "Show") + " the slices of " + p.title)}" title="${open ? "Hide the slices" : "Show the slices"}"><span aria-hidden="true">${open ? "▾" : "▸"}</span></button>` : "";
+  const chev = nm || ns ? `<button type="button" class="plan-chev" data-plan-tog="${esc(p.id)}" aria-expanded="${open}" aria-label="${escAttr((open ? "Hide" : "Show") + " the slices of " + p.title)}" title="${open ? "Hide the slices" : "Show the slices"}"><span aria-hidden="true">${open ? "▾" : "▸"}</span></button>` : "";
   let body = "";
   if (open) {
     // Opened, the card lists what is left; the finished slices of a plan under way are on the plan itself.
     const rows = p.state === "done" ? p.members : p.members.filter((m) => m.outcome !== "ok"), hid = nm - rows.length;
     body = `<div class="plan-meta">${[p.moved ? `${p.moved} moved to another plan` : "", created ? `started ${fmtAgo(created)} ago` : "", p.by ? `by ${esc(p.by)}` : ""].filter(Boolean).join(" · ")}</div>
+      ${planSliceTableHtml(p)}
       ${rows.length ? `<ul class="plan-members">${rows.map((m) => planMemberHtml(m, p, true)).join("")}</ul>` : ""}
       <a class="plan-all" href="${href}" data-plan="${esc(p.id)}">${hid ? `Open the whole plan (${hid} finished slice${hid === 1 ? "" : "s"} not shown)` : "Open the whole plan"} <span aria-hidden="true">›</span></a>`;
   }
@@ -425,9 +443,10 @@ function planSlicesPart(box, p) {
   if (box._html !== html) { box._html = html; patchHTML(box, html); }
 }
 function planSlicesEarlyHtml(p) {
-  const ms = p.members || [];
+  const ms = p.members || [], table = planSliceTableHtml(p);
   return ms.length
-    ? `<div class="pf-sl"><div class="plan-meta">${p.done} of ${p.size || ms.length} finished</div><ul class="plan-members">${ms.map((m) => planMemberHtml(m, p, true)).join("")}</ul></div>`
+    ? `<div class="pf-sl">${table}<div class="plan-meta">${p.done} of ${p.size || ms.length} finished</div><ul class="plan-members">${ms.map((m) => planMemberHtml(m, p, true)).join("")}</ul></div>`
+    : table ? `<div class="pf-sl">${table}<div class="plan-meta">Proposed: the user approves the slices when the plan's set is submitted.</div></div>`
     : `<div class="empty" role="status"><b>No slices yet.</b><br>The plan's workers show up here once its set is accepted.</div>`;
 }
 
@@ -444,7 +463,7 @@ function planBuildingHtml(p) {
   const list = ms.length
     ? `<ul class="plan-members pfs-list">${rows.map((r) => r.html).join("")}</ul>`
     : `<div class="empty pfs-none" role="status"><b>No slices handed off yet.</b><br>The shepherd hands off one worker per slice.</div>`;
-  return `<div class="pf-sl pfs">${planShepherdHtml(p)}
+  return `<div class="pf-sl pfs">${planShepherdHtml(p)}${planSliceTableHtml(p)}
     <div class="plan-meta pfs-meta">${p.done} of ${p.size || ms.length} finished${counts ? " · " + counts : ""}${need ? `<span class="pfs-need"> · ${esc(need)}</span>` : ""}</div>
     ${list}</div>`;
 }

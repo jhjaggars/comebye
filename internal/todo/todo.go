@@ -81,10 +81,14 @@ type TodoOption struct {
 // the relay holds it for the coordinator; false, it does not, so the hub
 // relays it; nil, not said, so the relay matches the words as for a typed
 // answer. Lands lists the plan's slices (or "all") the user allows its
-// shepherd to land by choosing the option (ledger.LandPerm).
+// shepherd to land by choosing the option (ledger.LandPerm). Adds and
+// Drops list slices of the plan's table the option puts on its approved
+// list or takes off it (ledger.SliceChange).
 type OptionMarks struct {
 	StartsWork *bool    `json:"starts_work,omitempty"`
 	Lands      []string `json:"lands,omitempty"`
+	Adds       []string `json:"adds,omitempty"`
+	Drops      []string `json:"drops,omitempty"`
 }
 
 // optMaxLands bounds the slices one option covers.
@@ -106,6 +110,30 @@ func cleanMarks(m OptionMarks) (OptionMarks, error) {
 		}
 	}
 	m.Lands = lands
+	for _, f := range []struct {
+		name string
+		ids  *[]string
+	}{{"adds", &m.Adds}, {"drops", &m.Drops}} {
+		if len(*f.ids) > optMaxLands {
+			return m, fmt.Errorf("%s names %d slices, at most %d", f.name, len(*f.ids), optMaxLands)
+		}
+		var ids []string
+		for _, sl := range *f.ids {
+			sl = strings.TrimSpace(sl)
+			if !SetIDRE.MatchString(sl) || strings.EqualFold(sl, ledger.LandAll) {
+				return m, fmt.Errorf("%s %q: a slice id (a letter, then letters, digits, _ or -, up to 16)", f.name, oneLine(sl, 20))
+			}
+			if !slices.Contains(ids, sl) {
+				ids = append(ids, sl)
+			}
+		}
+		*f.ids = ids
+	}
+	for _, sl := range m.Adds {
+		if slices.Contains(m.Drops, sl) {
+			return m, fmt.Errorf("an option both adds and drops %s", sl)
+		}
+	}
 	return m, nil
 }
 

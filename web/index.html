@@ -2182,6 +2182,19 @@
     .plan.done .plan-state { color: var(--green); }
     .plan.partial .plan-state { color: var(--orange); }
     .plan-meta { margin-top: var(--sp-4); font-size: var(--fs-12); color: var(--muted); }
+    /* The plan's slice table (M5): id, title, what it waits for, and its state, one row each. */
+    .plan-slices { margin: var(--sp-6) 0 0; padding: 0; list-style: none; font-size: var(--fs-13); color: var(--muted); }
+    .plan-slices .ps { display: flex; align-items: baseline; gap: var(--sp-6); padding: var(--sp-2) 0; min-width: 0; }
+    .plan-slices .ps-id { flex: none; font-family: var(--ff-sysmono); font-size: var(--fs-12); color: var(--text); min-width: 2.5em; }
+    .plan-slices .ps-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+    .plan-slices .ps-w { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-12); }
+    .plan-slices .ps-st { flex: none; font-size: var(--fs-11); font-weight: 600; padding: 0 var(--sp-6); border-radius: var(--r-8); border: 1px solid currentColor; }
+    .plan-slices .ps-ready .ps-st, .plan-slices .ps-handed_off .ps-st { color: var(--blue); }
+    .plan-slices .ps-reported .ps-st { color: var(--teal); }
+    .plan-slices .ps-landed .ps-st { color: var(--green); }
+    .plan-slices .ps-waiting .ps-st { color: var(--orange); }
+    .plan-slices .ps-dropped { opacity: .7; }
+    .plan-slices .ps-dropped .ps-t { text-decoration: line-through; }
     .plan-members { margin: var(--sp-6) 0 0; padding: 0; list-style: none; font-size: var(--fs-13); color: var(--muted); }
     .plan-members li { padding: 0; min-width: 0; }
     .plan-members a.pm { display: flex; gap: var(--sp-6); padding: var(--sp-4) var(--sp-4); margin: 0 -4px; border-radius: var(--r-8); min-width: 0; color: inherit; text-decoration: none; }

@@ -49,6 +49,8 @@ type memberView struct {
 	Status   string `json:"status"`
 	Outcome  string `json:"outcome"`
 	Reported bool   `json:"reported"`
+	// Slice is the id of the plan's slice the member builds, when named.
+	Slice string `json:"slice,omitempty"`
 	// AgentID is "<host>/<pane>" while the member has an agent (the entry
 	// may outlive it); Followup is "working" or "landing" when a member of
 	// a settled plan is at work again.
@@ -133,9 +135,17 @@ type planView struct {
 	Landing int          `json:"landing,omitempty"`
 	Working int          `json:"working,omitempty"`
 	Members []memberView `json:"members"`
+	// Slices is the plan's slice table with each slice's state (absent for
+	// a plan without one); the list of plans leaves the briefs out.
+	Slices []sliceView `json:"slices,omitempty"`
 }
 
 func (s *Server) planViewOf(p ledger.Plan) planView {
+	return s.planViewBriefs(p, true)
+}
+
+// planViewBriefs is planViewOf; briefs false leaves the slices' briefs out.
+func (s *Server) planViewBriefs(p ledger.Plan, briefs bool) planView {
 	v := planView{Plan: p, Phase: s.planPhase(p), State: ledger.PlanOpen, Members: []memberView{}}
 	if v.Sets = p.Sets; v.Sets == nil {
 		v.Sets = []string{}
@@ -148,9 +158,11 @@ func (s *Server) planViewOf(p ledger.Plan) planView {
 			v.ShepherdModel = e.Model
 		}
 	}
-	for _, e := range s.ledger.Members(p.ID) {
+	members := s.ledger.Members(p.ID)
+	v.Slices = slicesViewOf(p, members, briefs)
+	for _, e := range members {
 		m := memberView{ID: e.ID, Host: e.Host, RepoName: e.RepoName, Branch: e.Branch, Status: string(e.Status),
-			Outcome: ledger.MemberOutcome(e), Reported: e.FinalReport != "", After: e.After, AgentID: e.AgentID, PaneID: e.PaneID, Hold: s.holdViewOf(e, time.Now())}
+			Outcome: ledger.MemberOutcome(e), Reported: e.FinalReport != "", Slice: e.Slice, After: e.After, AgentID: e.AgentID, PaneID: e.PaneID, Hold: s.holdViewOf(e, time.Now())}
 		if p.Outcome != "" && m.Outcome != ledger.MemberFailed {
 			switch e.Status {
 			case ledger.Landing:
@@ -187,7 +199,7 @@ func (s *Server) planViewOf(p ledger.Plan) planView {
 func (s *Server) planViews() []planView {
 	out := []planView{}
 	for _, p := range s.ledger.Plans() {
-		out = append(out, s.planViewOf(p))
+		out = append(out, s.planViewBriefs(p, false))
 	}
 	return out
 }
@@ -417,17 +429,21 @@ func (s *Server) planAddSet(plan, todoID string) {
 	}
 }
 
-// planSetSubmitted: the user submitted a set naming the plan. A plan made
-// without a size takes the number of handoffs queued on it so far (a
-// later `plan size` corrects it). From then on the plan's shepherd lands
-// only what the user's answers allow: perms, the set's own, and those a
-// later answer gives (grantLanding).
-func (s *Server) planSetSubmitted(plan string, perms []ledger.LandPerm) {
+// planSetSubmitted: the user submitted a set naming the plan. A plan with a
+// slice table freezes its approved list (the set's adds and drops,
+// changes, applied) and takes its size from it; a plan made without a
+// size and without a table takes the number of handoffs queued on it so
+// far (a later `plan size` corrects it). From then on the plan's shepherd
+// lands only what the user's answers allow: perms, the set's own, and
+// those a later answer gives (grantLanding).
+func (s *Server) planSetSubmitted(plan string, perms []ledger.LandPerm, changes []ledger.SliceChange) {
 	if s.ledger == nil {
 		return
 	}
 	n := len(s.ledger.Members(plan))
+	now := time.Now()
 	if _, _, err := s.ledger.UpdatePlan(plan, func(p *ledger.Plan) error {
+		planFreezeSlices(p, changes, now)
 		if p.Size == 0 && n > 0 {
 			p.Size = min(n, maxPlanSize)
 		}

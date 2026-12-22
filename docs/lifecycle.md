@@ -542,6 +542,9 @@ record holds:
 | `shepherd` | the handoff id of the worker that sees it through while building | the hub, when the set is submitted |
 | `issue` | the tracking issue's URL | `plan link P --issue URL` |
 | `size` | how many workers the change takes (the planner is not one) | `plan create --size`, the set's submit, or `plan size P N` |
+| `slices` | the slice table: each slice's id, title, `waits_for`, model, hosts and brief (`intent`, `spec`); `slices_by` and `slices_at` say who filed it and when | `plan slices P --from FILE` (the planner) |
+| `approved`, `approved_at` | the approved list of slice ids, in the table's order, and when it was frozen | the set's submit; then answers marked `adds` or `drops` |
+| `slice_changes` | each answer that added or dropped a slice (`{slice, drop, todo, option, by, at}`) | the set's submit and later answers |
 
 The hub derives a **phase** from the record and its sets:
 
@@ -558,6 +561,63 @@ drafting → deciding → building → done | partial
   handed off without a set. On submit a plan without a size takes the
   number of handoffs queued on it; `plan size` corrects it.
 - **done** or **partial**: it settled.
+
+**The slice table** (#172, slice M5). The planner files the plan's slices
+as data beside its Page, so the hub (and a shepherd whose context was
+compacted) can read what is next without re-reading the Page:
+
+```
+comebye plan slices P --from slices.json
+```
+
+The file is `{"slices": [{"id": "P1", "title": "…", "waits_for": [],
+"model": "opus", "hosts": ["lab"], "intent": "…", "spec": "…"}, …]}`
+(or the bare list). An id is a letter, then up to 15 letters, digits,
+`_` or `-`; the hub refuses a table with a duplicate id, a `waits_for`
+naming a slice that is not in it, or slices that wait for each other in a
+circle (400 `bad_slices`, with the reason). A slice marked `"optional":
+true` is offered, not proposed. At most 20 slices, and 128 kB of briefs.
+
+- While the plan is drafted or decided the table may be filed again; a
+  plan that is already building without a table keeps its rules (409
+  `plan_running`).
+- **Submitting the set freezes the approved list**: every slice not
+  marked optional, then the set's choices marked `adds` or `drops`. The
+  plan's `size` becomes the number of approved slices.
+- **An answer changes the list.** An option marked `adds=P7` or `drops=P5`
+  (`todo add --option "label|detail|adds=P7"`, or `"adds": ["P7"]` in a
+  set's option) adds or drops those slices when the user chooses it: in
+  the plan's set, or in a to-do its running shepherd waits on. An agent's
+  recorded answer changes nothing. A table filed again after the freeze
+  must keep every approved slice; a new one is not approved until an
+  answer adds it.
+
+**The slice guard.** Once a plan has a table, the hub decides each
+handoff into it (`sliceGuard` in `internal/server/slices.go`, the one
+place for these rules):
+
+| The handoff | Answer |
+| --- | --- |
+| before the set is submitted, with no set open | 409 `slices_not_approved` |
+| while the set is open | queued; checked again when it would start |
+| names no slice (and is not a member that has one) | 400 `slice_required` |
+| names a slice that is not in the table | 404 `unknown_slice` |
+| names a slice that is not approved | 403 `slice_not_approved` |
+| names a slice whose `waits_for` has not all landed | 409 `slice_waiting` |
+
+Each refusal says to ask the user. "Landed" is the hub's own landing check
+of the earlier slice's handoff (its `land_check` found the work on the
+base), not a report; a slice that was dropped is nothing to wait for. A
+handoff queued while the set was open fails ("skipped") when its slice was
+not approved, and waits while an earlier slice has not landed: the hub
+starts it once that lands. A plan without a table is never refused here.
+
+A slice's **state**, in `plan show`, `--json` and the plan card:
+`proposed` (the set is not submitted yet), `waiting` (an earlier slice has
+not landed), `ready`, `handed_off` (a worker builds it), `reported`,
+`landed` or `dropped` (not approved). `GET /api/plans/{id}` carries each
+slice with its `state`, `approved`, `waits_open` (what it still waits
+for) and `members` (handoff ids); the list of plans leaves the briefs out.
 
 **Moved slices.** A slice cancelled in one plan and run again in another
 (on another host, say) moved: the hub reads a member that failed before

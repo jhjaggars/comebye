@@ -168,7 +168,8 @@ var linkLabelRE = regexp.MustCompile(`^([^=]{1,40})=(https?://.*)$`)
 // detail: starts-work (choosing it starts work: the answer waits for the
 // coordinator), no-work (it does not: the hub relays it), and
 // lands=P3[,P4|all] (choosing it lets the plan's shepherd land those
-// slices). A trailing part that is not a mark stays in the detail.
+// slices), adds=P7[,P8] and drops=P5 (choosing it puts those slices on
+// the plan's approved list or takes them off). A trailing part that is not a mark stays in the detail.
 func parseAskOptions(options, recommends []string) ([]map[string]any, []int, error) {
 	if len(options) == 0 {
 		return nil, nil, usageErr("--recommend goes with --option")
@@ -199,6 +200,18 @@ func parseAskOptions(options, recommends []string) ([]map[string]any, []int, err
 					return nil, nil, usageErr("--option %d: lands= names the slices it lets the shepherd land, such as lands=P3 or lands=all", i+1)
 				}
 				m["lands"] = lands
+			case strings.HasPrefix(mark, "adds=") || strings.HasPrefix(mark, "drops="):
+				key, ids, _ := strings.Cut(mark, "=")
+				var list []string
+				for _, sl := range strings.Split(ids, ",") {
+					if sl = strings.TrimSpace(sl); sl != "" {
+						list = append(list, sl)
+					}
+				}
+				if len(list) == 0 {
+					return nil, nil, usageErr("--option %d: %s= names slices of the plan's table, such as %s=P7", i+1, key, key)
+				}
+				m[key] = list
 			default:
 				goto label
 			}
@@ -302,7 +315,7 @@ func (o *todoOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.ctxFile, "context", "", "add, set add: the context as plain Markdown (not JSON): a file, or - for stdin")
 	fs.StringVar(&o.waiting, "waiting", "", "add, set create: the agent waiting on this item (default: you, unless you are a coordinator)")
 	fs.BoolVar(&o.noWait, "no-wait", false, "add, set create: nobody is waiting on this item")
-	fs.Var(&o.options, "option", `add: one choice of the question, as "label", "label|detail" or "label|detail|marks" (repeatable; 2 to 9). Marks: starts-work (the answer waits for the coordinator), no-work (the hub relays it to you), lands=P3[,P4|all] (choosing it lets the plan's shepherd land those slices)`)
+	fs.Var(&o.options, "option", `add: one choice of the question, as "label", "label|detail" or "label|detail|marks" (repeatable; 2 to 9). Marks: starts-work (the answer waits for the coordinator), no-work (the hub relays it to you), lands=P3[,P4|all] (choosing it lets the plan's shepherd land those slices), adds=P7[,P8] and drops=P5 (choosing it puts those slices of the plan's table on its approved list or takes them off)`)
 	fs.Var(&o.recommends, "recommend", "add: the option number(s) you recommend, e.g. 2 or 1,3 (needs --option)")
 	fs.Var(&o.links, "link", "add, set create: a PR, artifact or report URL, as URL or LABEL=URL (repeatable)")
 	fs.Var(&o.handoffs, "handoff", "add: a ledger handoff id this is about (repeatable)")
@@ -370,7 +383,7 @@ var todoSpec = &cmdSpec{
 		"state":     oneOf(vocab.TodoStates...),
 		"note-kind": oneOf(vocab.ReviewNoteKinds...),
 	},
-	placeholders: map[string]string{"fields": "a,b|all", "limit": "N", "context": "FILE|-", "from": "FILE|-", "page": "pg_ID[@vN]", "version": "vX.Y.Z", "commit": "REV", "option": `"LABEL[|DETAIL][|starts-work|no-work][|lands=ID,...]"`, "recommend": "N[,N]", "link": "[LABEL=]URL", "handoff": "ID", "waiting": "AGENT", "login": "LOGIN", "replaces": "ID"},
+	placeholders: map[string]string{"fields": "a,b|all", "limit": "N", "context": "FILE|-", "from": "FILE|-", "page": "pg_ID[@vN]", "version": "vX.Y.Z", "commit": "REV", "option": `"LABEL[|DETAIL][|starts-work|no-work][|lands=ID,...][|adds=ID,...][|drops=ID,...]"`, "recommend": "N[,N]", "link": "[LABEL=]URL", "handoff": "ID", "waiting": "AGENT", "login": "LOGIN", "replaces": "ID"},
 	examples: []string{
 		`comebye todo add "Which slice first?" --option "Start with the small one|P2|no-work" --option "Do both now|starts-work" --recommend 1`,
 		`comebye todo list --state answered`,

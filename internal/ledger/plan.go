@@ -60,6 +60,18 @@ type Plan struct {
 	// member, as the shepherd's brief allows.
 	LandRule  string     `json:"land_rule,omitempty"`
 	LandPerms []LandPerm `json:"land_perms,omitempty"`
+	// Slices is the plan's slice table (slices.go), filed by its planner
+	// with `comebye plan slices`; SlicesBy and SlicesAt say who filed it
+	// and when. Empty: a plan without a table, which works as before.
+	Slices   []Slice    `json:"slices,omitempty"`
+	SlicesBy string     `json:"slices_by,omitempty"`
+	SlicesAt *time.Time `json:"slices_at,omitempty"`
+	// Approved is the approved list, in the table's order: fixed
+	// (ApprovedAt) when the plan's decision set is submitted, then changed
+	// only by answers marked adds or drops (SliceChanges records them).
+	Approved     []string      `json:"approved,omitempty"`
+	ApprovedAt   *time.Time    `json:"approved_at,omitempty"`
+	SliceChanges []SliceChange `json:"slice_changes,omitempty"`
 }
 
 // LandRuleAnswers: the plan's shepherd lands only what the user's answers
@@ -109,6 +121,26 @@ func copyPlan(p *Plan) Plan {
 	}
 	if len(p.LandPerms) == 0 {
 		c.LandPerms = nil
+	}
+	if p.Slices != nil {
+		c.Slices = make([]Slice, len(p.Slices))
+		for i, sl := range p.Slices {
+			sl.WaitsFor = append([]string(nil), sl.WaitsFor...)
+			sl.Hosts = append([]string(nil), sl.Hosts...)
+			c.Slices[i] = sl
+		}
+	}
+	if p.Approved != nil {
+		c.Approved = append([]string{}, p.Approved...)
+	}
+	c.SliceChanges = append([]SliceChange(nil), p.SliceChanges...)
+	if p.SlicesAt != nil {
+		t := *p.SlicesAt
+		c.SlicesAt = &t
+	}
+	if p.ApprovedAt != nil {
+		t := *p.ApprovedAt
+		c.ApprovedAt = &t
 	}
 	if p.ReplyTo != nil {
 		r := *p.ReplyTo

@@ -267,7 +267,7 @@ func (s *Server) handleTodoSubmit(w http.ResponseWriter, r *http.Request) {
 		s.deliverTodoNotices(s.fleet.Agents())
 	}
 	if it.Set.Plan != "" {
-		s.planSetSubmitted(it.Set.Plan, todo.SetLandPerms(it))
+		s.planSetSubmitted(it.Set.Plan, todo.SetLandPerms(it), todo.SetSliceChanges(it))
 		s.startShepherd(it.Set.Plan, setMD, strings.TrimSpace(strings.Join([]string{it.Set.Result.Note, note}, "\n\n")), shepherdFrom(g, it.Set))
 		s.kickQueued() // the plan's handoffs waited on this answer
 	}

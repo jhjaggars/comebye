@@ -861,6 +861,7 @@ func (s *Server) routeTable(app http.HandlerFunc) []route {
 		{"GET /api/plans", s.handleListPlans},
 		{"GET /api/plans/{id}", s.handleGetPlan},
 		{"POST /api/plans/{id}/size", s.handlePlanSize},
+		{"POST /api/plans/{id}/slices", s.handlePlanSlices},
 		{"POST /api/plans/{id}/issue", s.handlePlanIssue},
 		{"POST /api/plans/{id}/cancel", s.handlePlanCancel},
 		{"POST /api/queue", s.handleQueueAdd},

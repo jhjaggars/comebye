@@ -597,7 +597,10 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 		} else if why := s.planOwnerRefusal(r, p); why != "" {
 			writeJSONStatus(w, http.StatusForbidden, map[string]string{"code": "not_plan_owner", "message": why})
 			return
-		} else if members := s.ledger.Members(p.ID); p.Size > 0 && len(members) >= p.Size && !slices.ContainsFunc(members, func(m ledger.Entry) bool {
+		} else if f := s.sliceGuard(p, s.handoffSlice(p, b), s.planHeld(p.ID)); f != nil {
+			f.write(w)
+			return
+		} else if members := s.ledger.Members(p.ID); !p.SlicesFrozen() && p.Size > 0 && len(members) >= p.Size && !slices.ContainsFunc(members, func(m ledger.Entry) bool {
 			return m.Host == b.Host && m.RepoName == filepath.Base(filepath.Clean(b.Repo)) && m.Branch == strings.TrimSpace(b.Branch)
 		}) {
 			writeJSONStatus(w, http.StatusConflict, map[string]string{"code": "plan_full", "message": "the plan already has all its members"})

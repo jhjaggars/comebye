@@ -809,6 +809,7 @@ class MemberView(Record):
         "status": ("status", "str"),
         "outcome": ("outcome", "str"),
         "reported": ("reported", "bool"),
+        "slice": ("slice", "str"),
         "agent_id": ("agent_id", "str"),
         "pane_id": ("pane_id", "str"),
         "followup": ("followup", "str"),
@@ -971,6 +972,11 @@ class PlanView(Record):
         "cancelled": ("cancelled", "str"),
         "land_rule": ("land_rule", "str"),
         "land_perms": ("land_perms", "[LandPerm]"),
+        "slices_by": ("slices_by", "str"),
+        "slices_at": ("slices_at", "time?"),
+        "approved": ("approved", "[str]"),
+        "approved_at": ("approved_at", "time?"),
+        "slice_changes": ("slice_changes", "[SliceChange]"),
         "phase": ("phase", "str"),
         "sets": ("sets", "[str]"),
         "shepherd_model": ("shepherd_model", "str"),
@@ -980,6 +986,7 @@ class PlanView(Record):
         "landing": ("landing", "int"),
         "working": ("working", "int"),
         "members": ("members", "[MemberView]"),
+        "slices": ("slices", "[SliceView]"),
     }
 
 
@@ -1291,6 +1298,8 @@ class SetOption(Record):
         "short": ("short", "str"),
         "starts_work": ("starts_work", "bool?"),
         "lands": ("lands", "[str]"),
+        "adds": ("adds", "[str]"),
+        "drops": ("drops", "[str]"),
     }
 
 
@@ -1338,6 +1347,53 @@ class SetRule(Record):
         "when": ("when", "{int}"),
         "say": ("say", "str"),
         "fix": ("fix", "SetFix?"),
+    }
+
+
+class Slice(Record):
+    "One row of a plan's slice table. (Go: ledger.Slice)"
+    _go = "ledger.Slice"
+    _fields = {
+        "id": ("id", "str"),
+        "title": ("title", "str"),
+        "waits_for": ("waits_for", "[str]"),
+        "model": ("model", "str"),
+        "hosts": ("hosts", "[str]"),
+        "intent": ("intent", "str"),
+        "spec": ("spec", "str"),
+        "optional": ("optional", "bool"),
+    }
+
+
+class SliceChange(Record):
+    "One answer that added a slice to the approved list or dropped it: the user chose an option marked adds=ID or drops=ID in a to-do (Todo, the option's label... (Go: ledger.SliceChange)"
+    _go = "ledger.SliceChange"
+    _fields = {
+        "slice": ("slice", "str"),
+        "drop": ("drop", "bool"),
+        "todo": ("todo", "str"),
+        "option": ("option", "str"),
+        "by": ("by", "str"),
+        "at": ("at", "time"),
+    }
+
+
+class SliceView(Record):
+    "A slice of the plan's table with where it stands. (Go: server.sliceView)"
+    _go = "server.sliceView"
+    _fields = {
+        "id": ("id", "str"),
+        "title": ("title", "str"),
+        "waits_for": ("waits_for", "[str]"),
+        "model": ("model", "str"),
+        "hosts": ("hosts", "[str]"),
+        "intent": ("intent", "str"),
+        "spec": ("spec", "str"),
+        "optional": ("optional", "bool"),
+        "state": ("state", "str"),
+        "approved": ("approved", "bool"),
+        "waits_open": ("waits_open", "[str]"),
+        "members": ("members", "[str]"),
     }
 
 
@@ -1523,6 +1579,8 @@ class TodoOption(Record):
         "detail": ("detail", "str"),
         "starts_work": ("starts_work", "bool?"),
         "lands": ("lands", "[str]"),
+        "adds": ("adds", "[str]"),
+        "drops": ("drops", "[str]"),
     }
 
 
@@ -1851,6 +1909,9 @@ RECORDS = {
     "SetResultChoice": SetResultChoice,
     "SetRisk": SetRisk,
     "SetRule": SetRule,
+    "Slice": Slice,
+    "SliceChange": SliceChange,
+    "SliceView": SliceView,
     "SweepDone": SweepDone,
     "Taken": Taken,
     "TestRun": TestRun,
