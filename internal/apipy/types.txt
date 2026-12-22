@@ -477,6 +477,9 @@ IssueNote  (ledger.IssueNote)  One line of Notes.
 IssueSync  (ledger.IssueSync)  The hub's record of its work on a plan's issue.
   managed bool         The plan's set was submitted with the hub keeping the issue (a plan whose set was submitted before it, or one without a slice table, is never touched).
   own bool             The hub created the issue (a linked one is only edited when it is in the plan's own repository).
+  own_url str          The exact URL of the issue the hub made (or adopted): Own holds only while the plan's issue is still this one (a later `plan link` to another issue ends it).
+  flags_url str        The issue Closed and CancelNoted were recorded for.
+  create_tries int     Counts the attempts to create the issue, recorded before gh is called: a later pass looks for the issue by its marker before it tries again, and gives up...
   closed bool          The hub closed the issue (every approved slice landed on green CI), or found it closed; it is never closed again.
   cancel_noted bool    The hub said on the issue that the plan was cancelled.
   told [str]           The keys of the notices the plan's owner got (each once).

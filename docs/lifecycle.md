@@ -608,6 +608,13 @@ the hub keeps the tracking issue; no agent edits it
   `- [ ] <!-- comebye:slice=P1 --> **P1** Title`. If the plan already has an
   issue (`plan link --issue`) the hub makes none and keeps that issue's
   checklist.
+- **Creating it once.** The body ends with a hidden marker unique to the
+  plan (`<!-- comebye:plan=ID -->`), and the attempt is recorded before gh
+  runs. When a create fails (a timeout, a lost connection, an answer with no
+  URL, a hub that stopped before it recorded the URL) the issue may exist, so
+  the next pass first lists the repository's recent issues of any state by
+  body, adopts the one with the marker, and creates nothing if that look-up
+  fails. After 3 attempts the hub stops and tells the plan's owner.
 - **Keeping it.** Each pass reads the issue just before it writes, and
   changes only the hub's own checklist lines, found by the marker or, in an
   issue it did not write, by a checkbox line that starts with the slice id
@@ -625,7 +632,10 @@ the hub keeps the tracking issue; no agent edits it
   with a fixed comment. When the plan is cancelled it ticks what landed,
   says so in a comment, and leaves the issue open. Both comments carry a
   marker, so neither is posted twice.
-- **Only the plan's own repository.** An issue linked by hand is edited
+- **Only the plan's own repository.** Every write goes to an issue in the
+  plan's own repository, whoever made it: the hub's claim on an issue it made
+  ends when `plan link --issue` points the plan at another one (what it did
+  to the old one is forgotten). An issue linked by hand is edited
   only when it is in the plan's own repository; otherwise the hub leaves it
   alone and notes it on the plan. A plan whose set was submitted before the
   hub kept issues, and a plan without a table, are never touched.

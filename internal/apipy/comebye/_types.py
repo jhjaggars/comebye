@@ -699,6 +699,9 @@ class IssueSync(Record):
     _fields = {
         "managed": ("managed", "bool"),
         "own": ("own", "bool"),
+        "own_url": ("own_url", "str"),
+        "flags_url": ("flags_url", "str"),
+        "create_tries": ("create_tries", "int"),
         "closed": ("closed", "bool"),
         "cancel_noted": ("cancel_noted", "bool"),
         "told": ("told", "[str]"),

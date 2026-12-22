@@ -69,6 +69,7 @@ const (
 	droppedMark     = "<!-- comebye:dropped -->"
 	droppedNote     = " — dropped (not approved) " + droppedMark
 	cancelMark      = "<!-- comebye:cancelled -->"
+	planMarkPrefix  = "<!-- comebye:plan="
 	doneMark        = "<!-- comebye:done -->"
 	cancelComment   = "The plan was cancelled. The slices ticked above landed on green CI; the others were not built. This issue stays open. " + cancelMark
 	doneComment     = "Every approved slice of this plan has landed on green CI: closing. " + doneMark
@@ -537,12 +538,20 @@ func (s *Server) syncPlanIssue(ctx context.Context, id string) bool {
 			return res == createdNone
 		}
 	}
+	if sy := p.IssueSync; (sy.Own && sy.OwnURL != p.Issue) || ((sy.Closed || sy.CancelNoted) && sy.FlagsURL != p.Issue) {
+		// The plan was linked to another issue: what the hub did to the one it made says nothing about this one.
+		p, _, _ = s.ledger.UpdatePlan(id, func(q *ledger.Plan) error {
+			sy := q.Sync()
+			sy.Own, sy.OwnURL, sy.Closed, sy.CancelNoted, sy.FlagsURL = false, "", false, false, ""
+			return nil
+		})
+	}
 	repo, n, ok := issueRef(p.Issue)
 	switch {
 	case !ok:
 		s.issueNotice(id, "foreign_issue", "badlink", "its linked issue is not a GitHub issue URL the hub can read, so it is left alone.")
 		return true
-	case !p.IssueSync.Own && (origin == "" || repo != origin):
+	case origin == "" || repo != origin: // whoever made it, only the plan's own repository is written to
 		s.issueNotice(id, "foreign_issue", "foreign:"+repo, "its linked issue is not in the plan's own repository, so the hub leaves it alone (link an issue of the repository to have it kept).")
 		return true
 	}
@@ -620,49 +629,108 @@ const (
 	createdFail                     // gh failed: a later pass tries again
 )
 
+// planMark is the hidden marker unique to a plan, put in the body of its
+// issue so a creation that may have happened can be found again.
+func planMark(id string) string { return planMarkPrefix + id + " -->" }
+
+// findPlanIssue looks, among the repository's recent issues of any state
+// (listed by body, not through the search index, which lags), for the one
+// carrying the plan's marker. found false with a nil error: there is none.
+func (s *Server) findPlanIssue(ctx context.Context, dir, origin, id string) (link string, found bool, err error) {
+	raw, err := ghIssueCmd(ctx, dir, "", "issue", "list", "--repo", origin, "--state", "all", "--limit", "100", "--json", "url,body")
+	if err != nil {
+		return "", false, err
+	}
+	var list []struct {
+		URL  string `json:"url"`
+		Body string `json:"body"`
+	}
+	if json.Unmarshal(raw, &list) != nil {
+		return "", false, fmt.Errorf("gh answered with something that is not a list of issues")
+	}
+	for _, it := range list {
+		if strings.Contains(it.Body, planMark(id)) {
+			return cleanIssueURL(it.URL), true, nil
+		}
+	}
+	return "", false, nil
+}
+
 // createPlanIssue makes the plan's issue from the planner's text and the
-// checklist of its approved slices.
+// checklist of its approved slices. It is safe to repeat: the body carries the
+// plan's marker, the attempt is recorded before gh runs, and a later attempt
+// first looks for an issue with the marker and adopts it; when that look-up
+// fails nothing is created.
 func (s *Server) createPlanIssue(ctx context.Context, p ledger.Plan, origin, dir string, green map[string]bool) (ledger.Plan, createResult) {
 	if origin == "" {
-		s.issueNotice(p.ID, "unavailable", "norepo", "the hub does not know the plan's repository (none of its handoffs told its origin), so it makes no issue; link one with `comebye plan link`.")
+		s.issueNotice(p.ID, "unavailable", "norepo", "the hub does not know the plan's repository (none of its handoffs told its origin, or it is not a GitHub repository), so it makes no issue; link one with `comebye plan link`.")
 		return p, createdNone
 	}
 	body := editChecklist(p.IssueText, p, green, true, false)
 	title := plainText(p.Title, 120)
 	if !s.issueTextOK(p.ID, "the planner's issue text", p.IssueText) ||
 		!s.issueTextOK(p.ID, "the issue's title", title) ||
-		!s.issueTextOK(p.ID, "the checklist of slices", body.Added...) {
+		!s.issueTextOK(p.ID, "the checklist of slices", body.Added...) ||
+		!s.issueTextOK(p.ID, "the plan's marker", planMark(p.ID)) {
 		return p, createdNone
 	}
-	out, ran, err := s.issueWrite(ctx, p.ID, dir, body.Body, "issue", "create", "--repo", origin, "--title", title, "--body-file", "-")
-	switch {
-	case err != nil:
+	full := strings.TrimRight(body.Body, "\n") + "\n\n" + planMark(p.ID)
+	if s.githubDryRun() {
+		s.issueWrite(ctx, p.ID, dir, full, "issue", "create", "--repo", origin, "--title", title, "--body-file", "-")
+		return p, createdNone // recorded, not run
+	}
+	adopt := func(link string) (ledger.Plan, createResult) {
+		q, _, uerr := s.ledger.UpdatePlan(p.ID, func(q *ledger.Plan) error {
+			if q.Issue == "" {
+				q.Issue = link
+				sy := q.Sync()
+				sy.Own, sy.OwnURL = true, link
+			}
+			return nil
+		})
+		if uerr != nil {
+			log.Printf("plan %s: issue: %v", p.ID, uerr)
+			return p, createdFail
+		}
+		return q, createdOK
+	}
+	tries := 0
+	if p.IssueSync != nil {
+		tries = p.IssueSync.CreateTries
+	}
+	if tries >= ledger.MaxIssueCreateTries {
+		s.issueNotice(p.ID, "unavailable", "createtries", fmt.Sprintf("the hub tried %d times to create the issue and could not confirm it; it makes no more. Link the issue by hand with `comebye plan link`, or look for one with the plan's marker in the repository.", tries))
+		return p, createdNone
+	}
+	if tries > 0 { // an earlier attempt may have made it
+		link, found, err := s.findPlanIssue(ctx, dir, origin, p.ID)
+		if err != nil {
+			s.issueUnavailable(p.ID, err)
+			return p, createdFail // not sure there is none: create nothing
+		}
+		if found && link != "" {
+			return adopt(link)
+		}
+	}
+	if _, _, uerr := s.ledger.UpdatePlan(p.ID, func(q *ledger.Plan) error { q.Sync().CreateTries++; return nil }); uerr != nil {
+		log.Printf("plan %s: issue: %v", p.ID, uerr)
+		return p, createdFail // the attempt could not be recorded: do not make one
+	}
+	out, err := ghIssueCmd(ctx, dir, full, "issue", "create", "--repo", origin, "--title", title, "--body-file", "-")
+	if err != nil {
 		s.issueUnavailable(p.ID, err)
 		return p, createdFail
-	case !ran:
-		return p, createdNone // dry run: recorded
 	}
-	link := issueURLRE.FindString(string(out))
-	if cleanIssueURL(link) == "" {
+	link := cleanIssueURL(issueURLRE.FindString(string(out)))
+	if link == "" {
 		s.issueUnavailable(p.ID, fmt.Errorf("gh did not print the new issue's URL"))
-		return p, createdFail
+		return p, createdFail // the next pass finds it by its marker
 	}
-	q, _, uerr := s.ledger.UpdatePlan(p.ID, func(q *ledger.Plan) error {
-		if q.Issue == "" {
-			q.Issue = cleanIssueURL(link)
-			q.Sync().Own = true
-		}
-		return nil
-	})
-	if uerr != nil {
-		log.Printf("plan %s: issue: %v", p.ID, uerr)
-		return p, createdFail
-	}
-	return q, createdOK
+	return adopt(link)
 }
 
 func (s *Server) issueFlag(id string, f func(*ledger.IssueSync)) {
-	if _, _, err := s.ledger.UpdatePlan(id, func(q *ledger.Plan) error { f(q.Sync()); return nil }); err != nil {
+	if _, _, err := s.ledger.UpdatePlan(id, func(q *ledger.Plan) error { f(q.Sync()); q.Sync().FlagsURL = q.Issue; return nil }); err != nil {
 		log.Printf("plan %s: issue: %v", id, err)
 	}
 }

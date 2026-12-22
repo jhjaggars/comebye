@@ -10,6 +10,9 @@ import "time"
 // filed with it).
 const MaxIssueText = 32 << 10
 
+// MaxIssueCreateTries bounds the attempts to create a plan's issue.
+const MaxIssueCreateTries = 3
+
 // Bounds on what is kept.
 const (
 	maxIssueNotes    = 20
@@ -27,6 +30,16 @@ type IssueSync struct {
 	// Own: the hub created the issue (a linked one is only edited when it
 	// is in the plan's own repository).
 	Own bool `json:"own,omitempty"`
+	// OwnURL is the exact URL of the issue the hub made (or adopted): Own
+	// holds only while the plan's issue is still this one (a later `plan link`
+	// to another issue ends it).
+	OwnURL string `json:"own_url,omitempty"`
+	// FlagsURL is the issue Closed and CancelNoted were recorded for.
+	FlagsURL string `json:"flags_url,omitempty"`
+	// CreateTries counts the attempts to create the issue, recorded before gh
+	// is called: a later pass looks for the issue by its marker before it
+	// tries again, and gives up after MaxIssueCreateTries.
+	CreateTries int `json:"create_tries,omitempty"`
 	// Closed: the hub closed the issue (every approved slice landed on
 	// green CI), or found it closed; it is never closed again.
 	Closed bool `json:"closed,omitempty"`

@@ -22,6 +22,14 @@ type fakeGH struct {
 	stdins   []string
 	fail     error
 	url      string
+	// created are the issues made (the list answers with them); createErr is
+	// returned by a create after the issue exists (a timeout), createLost by
+	// one that made nothing; noURL makes a create print nothing; listErr fails the list.
+	created    []string
+	createErr  error
+	createLost error
+	noURL      bool
+	listErr    error
 }
 
 func (g *fakeGH) run(_ context.Context, _ string, stdin string, args ...string) ([]byte, error) {
@@ -45,10 +53,33 @@ func (g *fakeGH) run(_ context.Context, _ string, stdin string, args ...string) 
 			cs = append(cs, c{b})
 		}
 		return json.Marshal(map[string]any{"body": g.body, "state": g.state, "comments": cs})
+	case "issue list":
+		if g.listErr != nil {
+			return nil, g.listErr
+		}
+		type it struct {
+			URL  string `json:"url"`
+			Body string `json:"body"`
+		}
+		var out []it
+		for i, b := range g.created {
+			out = append(out, it{"https://github.com/o/r/issues/" + string(rune('7'+i)), b})
+		}
+		return json.Marshal(out)
 	case "issue create":
+		if g.createLost != nil {
+			return nil, g.createLost
+		}
 		g.body = stdin
+		g.created = append(g.created, stdin)
 		if g.url == "" {
 			g.url = "https://github.com/o/r/issues/7"
+		}
+		if g.createErr != nil {
+			return nil, g.createErr
+		}
+		if g.noURL {
+			return nil, nil
 		}
 		return []byte(g.url + "\n"), nil
 	case "issue edit":
@@ -181,7 +212,7 @@ func TestPlanIssueCreatedWithGeneratedChecklist(t *testing.T) {
 	}
 	want := plannerText + "\n\n## Slices\n\n" +
 		"- [ ] <!-- comebye:slice=P1 --> **P1** Store the table\n" +
-		"- [ ] <!-- comebye:slice=P2 --> **P2** Guard the handoff"
+		"- [ ] <!-- comebye:slice=P2 --> **P2** Guard the handoff\n\n" + planMark(w.plan)
 	if w.gh.body != want {
 		t.Fatalf("body = %q\nwant %q", w.gh.body, want)
 	}
@@ -341,7 +372,7 @@ func TestPlanIssueDropAndAdd(t *testing.T) {
 	want := plannerText + "\n\n## Slices\n\n" +
 		"- [ ] <!-- comebye:slice=P1 --> **P1** Store the table\n" +
 		"- [ ] <!-- comebye:slice=P2 --> **P2** Guard the handoff — dropped (not approved) <!-- comebye:dropped -->\n" +
-		"- [ ] <!-- comebye:slice=P3 --> **P3** Show the card"
+		"- [ ] <!-- comebye:slice=P3 --> **P3** Show the card\n\n" + planMark(w.plan)
 	if w.gh.body != want {
 		t.Fatalf("body = %q\nwant %q", w.gh.body, want)
 	}
@@ -737,5 +768,128 @@ func TestPlanIssueNeedsAHostedRepository(t *testing.T) {
 		if n := w.get().IssueSync.Notes; len(n) != 1 || !strings.Contains(n[0].Text, "repository") {
 			t.Fatalf("origin %q: notes = %+v", origin, n)
 		}
+	}
+}
+
+// ---- creation is safe to repeat ----
+
+func (w *issueWorld) creates() int { return w.gh.count("issue create") }
+
+// A create that times out after GitHub made the issue ends with one issue.
+func TestPlanIssueCreateTimeoutAfterTheIssueExists(t *testing.T) {
+	w := newIssueWorld(t, plannerText)
+	w.gh.createErr = errors.New("signal: killed (the 30 s timeout)")
+	w.submit()
+	if w.get().Issue != "" || w.creates() != 1 {
+		t.Fatalf("after the timeout: %q %d", w.get().Issue, w.creates())
+	}
+	w.gh.createErr = nil
+	for i := 0; i < 3; i++ {
+		w.pass()
+	}
+	p := w.get()
+	if w.creates() != 1 || p.Issue != "https://github.com/o/r/issues/7" || !p.IssueSync.Own || p.IssueSync.OwnURL != p.Issue {
+		t.Fatalf("creates %d plan %+v", w.creates(), p.IssueSync)
+	}
+	if !strings.Contains(w.gh.created[0], planMark(w.plan)) {
+		t.Fatal("the body has no marker")
+	}
+}
+
+// The hub stops after gh made the issue and before the ledger knew it: the next pass finds it by its marker.
+func TestPlanIssueRestartBetweenCreateAndRecord(t *testing.T) {
+	w := newIssueWorld(t, plannerText)
+	w.submit()
+	w.s.ledger.UpdatePlan(w.plan, func(q *ledger.Plan) error { q.Issue = ""; q.IssueSync.Own, q.IssueSync.OwnURL = false, ""; return nil })
+	w.pass()
+	if w.creates() != 1 || w.get().Issue == "" {
+		t.Fatalf("creates %d issue %q", w.creates(), w.get().Issue)
+	}
+}
+
+// An answer without a URL ends with one issue.
+func TestPlanIssueCreateAnswerWithoutURL(t *testing.T) {
+	w := newIssueWorld(t, plannerText)
+	w.gh.noURL = true
+	w.submit()
+	if w.get().Issue != "" {
+		t.Fatal("an issue without a URL was recorded")
+	}
+	w.gh.noURL = false
+	w.pass()
+	w.pass()
+	if w.creates() != 1 || w.get().Issue == "" {
+		t.Fatalf("creates %d issue %q", w.creates(), w.get().Issue)
+	}
+}
+
+// When the look-up fails nothing is created; the attempts are bounded, and the owner is told.
+func TestPlanIssueLookupFailureCreatesNone(t *testing.T) {
+	w := newIssueWorld(t, plannerText)
+	w.gh.createErr = errors.New("connection lost")
+	w.submit()
+	w.gh.listErr = errors.New("gh: HTTP 502")
+	for i := 0; i < 4; i++ {
+		if w.pass() {
+			t.Fatal("a pass that could not look says it is done")
+		}
+	}
+	if w.creates() != 1 {
+		t.Fatalf("created again with no look-up: %d", w.creates())
+	}
+	// The issue was not made at all: attempts are bounded.
+	w2 := newIssueWorld(t, plannerText)
+	w2.gh.createLost = errors.New("exit status 1")
+	w2.submit()
+	for i := 0; i < 6; i++ {
+		w2.pass()
+	}
+	if got := len(w2.gh.calls) - w2.listCalls(); got != ledger.MaxIssueCreateTries {
+		t.Fatalf("create attempts = %d", got)
+	}
+	found := false
+	for _, n := range w2.get().IssueSync.Notes {
+		found = found || strings.Contains(n.Text, "makes no more")
+	}
+	if !found {
+		t.Fatalf("owner not told: %+v", w2.get().IssueSync.Notes)
+	}
+}
+
+func (w *issueWorld) listCalls() int {
+	n := 0
+	for _, c := range w.gh.calls {
+		if c[1] == "list" {
+			n++
+		}
+	}
+	return n
+}
+
+// An issue the hub made, relinked to another repository's issue, gets no write; relinked inside the repository it is kept as a linked issue.
+func TestPlanIssueRelinkedIssue(t *testing.T) {
+	w := newIssueWorld(t, plannerText)
+	w.submit()
+	w.build("P1", ledger.CISuccess)
+	w.build("P2", ledger.CISuccess)
+	w.pass() // ticks, closes
+	w.s.ledger.UpdatePlan(w.plan, func(q *ledger.Plan) error { q.Sync().CancelNoted = true; return nil })
+	n := len(w.gh.calls)
+	w.s.ledger.UpdatePlan(w.plan, func(q *ledger.Plan) error { q.Issue = "https://github.com/someone/else/issues/9"; return nil })
+	w.pass()
+	if len(w.gh.calls) != n {
+		t.Fatalf("a call for a foreign repository: %v", w.gh.calls[n:])
+	}
+	if sy := w.get().IssueSync; sy.Own || sy.Closed || sy.CancelNoted {
+		t.Fatalf("flags of the old issue stayed: %+v", sy)
+	}
+	// Inside the repository: kept as a linked issue (no lines added for slices nobody added).
+	w.s.ledger.UpdatePlan(w.plan, func(q *ledger.Plan) error { q.Issue = "https://github.com/o/r/issues/12"; return nil })
+	w.gh.mu.Lock()
+	w.gh.body, w.gh.state, w.gh.comments = "Mine.\n\n- [ ] P1 first", "OPEN", nil
+	w.gh.mu.Unlock()
+	w.pass()
+	if w.gh.body != "Mine.\n\n- [x] P1 first" || w.gh.count("issue close") != 2 {
+		t.Fatalf("body %q writes %v", w.gh.body, w.gh.writes())
 	}
 }

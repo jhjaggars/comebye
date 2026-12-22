@@ -575,13 +575,12 @@ let plan8, shep8;
 // The tracking issue (slice M6): the hub makes it from the planner's text and a checklist of the approved slices, ticks a slice when it
 // has landed on green CI, and closes it when every approved slice is ticked. gh is the logging stand-in (run.sh): its log is the proof.
 const ISSUE_TEXT = "The plan's slices are data the hub reads.\n\nThe hub keeps this issue: nobody ticks it by hand.";
-const ISSUE_BODY = ISSUE_TEXT + "\n\n## Slices\n\n- [ ] <!-- comebye:slice=P1 --> **P1** Store the table\n- [ ] <!-- comebye:slice=P2 --> **P2** Guard the handoffs";
+const issueBody = () => ISSUE_TEXT + "\n\n## Slices\n\n- [ ] <!-- comebye:slice=P1 --> **P1** Store the table\n- [ ] <!-- comebye:slice=P2 --> **P2** Guard the handoffs\n\n<!-- comebye:plan=" + plan8 + " -->"; // the marker is how a repeated create finds the issue
 const ghLog = () => (fs.existsSync(`${tmp}/gh.log`) ? fs.readFileSync(`${tmp}/gh.log`, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 const ghWrites = () => ghLog().filter((c) => c.tool === "gh" && c.args[0] === "issue" && c.args[1] !== "view");
 // What the stand-in answers `gh issue view` with: the issue as it stands (the stand-in keeps no state of its own).
 const serveIssue = (body, state = "OPEN") => fs.writeFileSync(`${tmp}/issue-view.json`, JSON.stringify({ body, state, comments: [] }));
 const showCall = (c) => console.log("     $ gh " + c.args.map((a) => (/[\s"]/.test(a) ? JSON.stringify(a) : a)).join(" ") + (c.stdin ? "   <<< (body-file)\n" + c.stdin.split("\n").map((l) => "       | " + l).join("\n") : ""));
-serveIssue(ISSUE_BODY);
 await check("9. the stand-in planner files the plan's slice table with `comebye plan slices`; `plan show` lists each slice as proposed", async () => {
   const o = ok(cli(await coord.pane(), ["plan", "create", "--title", "Slices as data"]), "plan create");
   plan8 = o.match(/Plan (\S+) created/)[1];
@@ -612,6 +611,7 @@ await check("9. the stand-in planner files the plan's slice table with `comebye 
   await planner.idle();
 });
 await check("9. the user submits the set: the approved list is frozen (P3 left out) and the plan's size is set from it", async () => {
+  serveIssue(issueBody()); // what `gh issue view` answers once the hub has made the issue
   must((await fetch(`${rawBase}/api/todos/${check.set8}/draft`, { method: "PUT", headers: J, body: JSON.stringify({ choices: { D1: { option: 1, confirmed: true }, LAND: { option: 1, confirmed: true } } }) })).status === 200, "draft");
   const r = await post(`/api/todos/${check.set8}/submit`, {});
   must(r.status === 200, "submit: " + JSON.stringify(r));
@@ -681,7 +681,7 @@ await check("9. the hub made the tracking issue when the set was submitted: the 
   const c = await until(() => ghWrites().find((x) => x.args[1] === "create"), "the hub's `gh issue create`");
   showCall(c);
   must(c.args.includes("--repo") && c.args[c.args.indexOf("--repo") + 1] === "github.com/smoke/proj", "the repository: " + c.args.join(" "));
-  must(c.stdin === ISSUE_BODY, "the issue's text:\n" + c.stdin);
+  must(c.stdin === issueBody(), "the issue's text:\n" + c.stdin);
   must(ghWrites().length === 1, "the hub wrote more than the create: " + JSON.stringify(ghWrites().map((x) => x.args.slice(0, 2))));
   const j = JSON.parse(ok(cli(await coord.pane(), ["plan", "show", plan8, "--json"]), "plan show --json")).plan;
   must(j.issue === "https://github.com/smoke/proj/issues/1" && j.issue_sync.own, "the plan's issue: " + JSON.stringify([j.issue, j.issue_sync]));
@@ -692,7 +692,7 @@ await check("9. P1 is built and landed by the shepherd, CI is green: the hub tic
   await buildAndLand(p1w, "P1", "feat/p1", "p1.txt");
   const e = await until(() => ghWrites().find((x) => x.args[1] === "edit"), "the hub's `gh issue edit`");
   showCall(e);
-  must(e.stdin === ISSUE_BODY.replace("- [ ] <!-- comebye:slice=P1", "- [x] <!-- comebye:slice=P1"), "the edited issue:\n" + e.stdin);
+  must(e.stdin === issueBody().replace("- [ ] <!-- comebye:slice=P1", "- [x] <!-- comebye:slice=P1"), "the edited issue:\n" + e.stdin);
   await sleep(1500);
   must(ghWrites().map((x) => x.args[1]).join() === "create,edit", "writes: " + ghWrites().map((x) => x.args.slice(0, 2).join(" ")));
   serveIssue(e.stdin); // the issue as the hub left it
@@ -706,7 +706,7 @@ await check("9. P2 the same: the hub ticks it, then closes the issue with its fi
   const cl = await until(() => ghWrites().find((x) => x.args[1] === "close"), "the hub's `gh issue close`");
   const edits = ghWrites().filter((x) => x.args[1] === "edit");
   showCall(edits[1]); showCall(cl);
-  must(edits.length === 2 && edits[1].stdin === ISSUE_BODY.replaceAll("- [ ] <!--", "- [x] <!--"), "the second edit:\n" + edits[1]?.stdin);
+  must(edits.length === 2 && edits[1].stdin === issueBody().replaceAll("- [ ] <!--", "- [x] <!--"), "the second edit:\n" + edits[1]?.stdin);
   must(/Every approved slice of this plan has landed on green CI/.test(cl.args.join(" ")), "the closing comment: " + cl.args.join(" "));
   await sleep(1500);
   must(ghWrites().map((x) => x.args[1]).join() === "create,edit,edit,close", "writes: " + ghWrites().map((x) => x.args.slice(0, 2).join(" ")));
