@@ -11,14 +11,14 @@ ARG HERDR_VERSION=0.9.5
 # comebye's own claude, for streamed agents: the version comebye pins
 # (internal/driver/claude.Version), checked against its SHA-256 below. The
 # claude on PATH (herdr's agents') comes from Claude Code's installer.
-ARG CLAUDE_VERSION=2.1.352
+ARG CLAUDE_VERSION=2.1.355
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git jq openssh-client socat procps iproute2 xz-utils bash tinyproxy \
  && rm -rf /var/lib/apt/lists/*
 # Everything lives in /usr/local: on Kubernetes a PVC masks /sandbox, and the
 # image root is read-only to the workload.
 RUN set -eux; \
-    case "$(uname -m)" in x86_64) arch=amd64; narch=x64; hsha=14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d; csha=8bc94a846d365351c589c3e249b3c15de0f4fa7b17e32b903ad137d9cfdfa2fa ;; aarch64) arch=arm64; narch=arm64; hsha=17d7536f2da50859523680ef279dffcac8e4a235f4e46fe8da6c2ec44141897c; csha=c8cb45c2b0d99c8ff8c8d5c82bee3164a367da500de74635afb656278edf8588 ;; *) exit 1 ;; esac; \
+    case "$(uname -m)" in x86_64) arch=amd64; narch=x64; hsha=14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d; csha=74c5538dddbdbacc701f55ada9b49f5b28790929678fcefe7e2e0c0331e48eb2 ;; aarch64) arch=arm64; narch=arm64; hsha=17d7536f2da50859523680ef279dffcac8e4a235f4e46fe8da6c2ec44141897c; csha=9122e782be1afe2477fc686d38ef821670a92d5a9ae1b7a24835bf924b4d9947 ;; *) exit 1 ;; esac; \
     base=https://github.com/jhjaggars/comebye/releases/download/${COMEBYE_VERSION}; \
     a=comebye_linux_${arch}.tar.gz; cd /tmp; curl -fsSL $base/$a -o $a; curl -fsSL $base/SHA256SUMS -o SUMS; \
     grep " \*\?$a\$" SUMS | sha256sum -c -; \

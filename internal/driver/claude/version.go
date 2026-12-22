@@ -37,18 +37,18 @@ import (
 // Version is the claude every streamed agent runs. Changing it is a change
 // of its own: record the new version with the live conformance test
 // (docs/agents.md, "Claude over the stream") and update Checksums.
-const Version = "2.1.352"
+const Version = "2.1.355"
 
 // Checksums are the SHA-256 of Version's binary per platform, from its
 // release manifest (DownloadBase/<version>/manifest.json). Install refuses a
 // download that does not match.
 var Checksums = map[string]string{
-	"linux-x64":        "8bc94a846d365351c589c3e249b3c15de0f4fa7b17e32b903ad137d9cfdfa2fa",
-	"linux-arm64":      "c8cb45c2b0d99c8ff8c8d5c82bee3164a367da500de74635afb656278edf8588",
-	"linux-x64-musl":   "ab4bf3550a626975d2460a1f779ab86458cb953de7c54e7450af44dee4c5cfcb",
-	"linux-arm64-musl": "25faf184d030daada8f53e358b7d54f6b1f57a2e0937d8d7f1423c9213caede4",
-	"darwin-arm64":     "366bea1a9845844a54b928f99fb746a1c1924c3eaceac684b9f601e7a65d5148",
-	"darwin-x64":       "172c1ec0299008064dc4247800cdfa93099a24d820832b159ca30295f8e4bdc0",
+	"linux-x64":        "74c5538dddbdbacc701f55ada9b49f5b28790929678fcefe7e2e0c0331e48eb2",
+	"linux-arm64":      "9122e782be1afe2477fc686d38ef821670a92d5a9ae1b7a24835bf924b4d9947",
+	"linux-x64-musl":   "9379e8d2af9f9c0f5ee053d18facf0b6eac6b230fbf2333a519a030e4aff2b18",
+	"linux-arm64-musl": "5e2998af7aca24fd14b62700389a056dcced847ebafc610a09e73c5002436b1c",
+	"darwin-arm64":     "6242fc4c883d615fa49ad051efe64b5879bc8d580252cf5e85ebb6860ee64853",
+	"darwin-x64":       "fe99e8b15d56c7411accf28e98ad0d72975520690b4f609ff44e0438d7347ec9",
 }
 
 // DownloadBase is where Claude Code's releases are published (the address

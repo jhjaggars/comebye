@@ -15,7 +15,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/playbook"
 )
 
-// The mode each kind of host gets: what the pinned claude 2.1.352 answered to
+// The mode each kind of host gets: what claude 2.1.352 answered to
 // get_settings there, and the mode its interactive self then started in (read
 // off its screen). auto: it started in auto and a bare -p did not, so comebye
 // passes the flag; everywhere else a bare -p starts in the same mode.
