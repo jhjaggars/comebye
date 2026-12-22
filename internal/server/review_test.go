@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/pages"
+	"github.com/jhjaggars/comebye/internal/park"
 	"github.com/jhjaggars/comebye/internal/todo"
 )
 
@@ -286,5 +288,47 @@ func TestReviewNoticeKeepsTitleReadable(t *testing.T) {
 	}
 	if strings.Contains(got, "?") || strings.ContainsRune(got, 0x1b) {
 		t.Errorf("notice has a ? or an escape:\n%s", got)
+	}
+}
+
+// A verdict goes to the agent now on the Page's thread: the publisher resumed
+// in a new pane gets it; a stranger at the publisher's old pane id does not
+// (the verdict falls back to the coordinator).
+func TestReviewVerdictReachesAResumedPublisher(t *testing.T) {
+	for _, resumedUp := range []bool{true, false} {
+		s, p, sent, mu := reviewServer(t, "desk/w2:p1")
+		now := time.Now()
+		rec := park.Record{ID: "pk_review0001", Name: "home", Kind: "claude", Host: "desk", PaneID: "w2:p1", ParkedAt: now.Add(-time.Hour)}
+		if err := s.parkStore().Add(rec); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.parkStore().Update(rec.ID, func(x *park.Record) { x.ResumedAt, x.ResumedPane = &now, "w7:p1" }); err != nil {
+			t.Fatal(err)
+		}
+		it := addReview(t, s, p, "")
+		if w := do(s, "POST", "/api/todos/"+it.ID+"/verdict", userHdr, `{"verdict":"good","note":"fine"}`); w.Code != 200 {
+			t.Fatalf("verdict = %d %s", w.Code, w.Body)
+		}
+		s.todos.Mutate(it.ID, func(t *todo.Todo) error { t.Review.Route.Due = time.Now().Add(-time.Second); return nil })
+		agents := agentsOf(cbAgent("w2:p1", "stranger", herdr.StatusIdle), cbAgent("w1:p1", "coordinator", herdr.StatusIdle))
+		if resumedUp {
+			agents = append(agents, cbAgent("w7:p1", "home", herdr.StatusIdle))
+		}
+		s.deliverReviewRoutes(agents)
+		waitFor(t, func() bool { g, _ := s.todos.Get(it.ID); return g.Review.Route.State == "sent" })
+		g, _ := s.todos.Get(it.ID)
+		mu.Lock()
+		all := strings.Join(*sent, "\n")
+		mu.Unlock()
+		if strings.Contains(all, "desk/w2:p1: ") {
+			t.Fatalf("resumed up %v: the stranger at the reused pane id got it: %s", resumedUp, all)
+		}
+		wantTo, wantVia := "desk/w1:p1", "coordinator"
+		if resumedUp {
+			wantTo, wantVia = "desk/w7:p1", "resumed"
+		}
+		if g.Review.Route.To != wantTo || g.Review.Route.Via != wantVia {
+			t.Fatalf("resumed up %v: route = %+v", resumedUp, g.Review.Route)
+		}
 	}
 }
