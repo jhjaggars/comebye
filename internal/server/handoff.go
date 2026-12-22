@@ -1468,7 +1468,10 @@ func (s *Server) handleRemovals(w http.ResponseWriter, r *http.Request) {
 	sem := make(chan struct{}, 4)
 	for i, it := range items {
 		wg.Add(1)
+		// A row may outlive the answer (removalsWait): waitBackground covers it.
+		s.bg.Add(1)
 		go func() {
+			defer s.bg.Done()
 			defer wg.Done()
 			select {
 			case sem <- struct{}{}:
