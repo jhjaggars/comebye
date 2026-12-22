@@ -164,7 +164,9 @@ pi's thinking level, when the handoff chose them), worktree, brief, who asked, a
 - `running`: the worker is at it;
 - `finished`: it reported (`comebye report`), or went idle or done after
   working (its last assistant message is kept as the final report, up to
-  20 kB). It goes back to `running` if it gets more work;
+  20 kB; a worker that posted a progress note in the hour before is given 30
+  minutes of quiet first, see [lifecycle.md](lifecycle.md#stopped-without-a-report)).
+  It goes back to `running` if it gets more work;
   The agent that asked for the handoff gets one "worker finished" hub
   notice, and only when there is something new for it: the first time the
   worker finishes (even without reporting, so a forgetful worker surfaces

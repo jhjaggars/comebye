@@ -238,7 +238,7 @@ func TestCallbackStopAtEveryStepSendsOnce(t *testing.T) {
 			waitFor(t, func() bool { return stopped() != "" })
 			s.waitBackground()
 			r.stopped(step)
-			before := r.count("finished. Read its report")
+			before := r.count("stopped without a report")
 
 			s2 := r.hub(t, stopped())
 			for i := 0; i < 3; i++ {
@@ -248,7 +248,7 @@ func TestCallbackStopAtEveryStepSendsOnce(t *testing.T) {
 				s2.deliverCallbacks(coord(s2))
 				s2.waitBackground()
 			}
-			if n := r.count("finished. Read its report"); n != 1 {
+			if n := r.count("stopped without a report"); n != 1 {
 				t.Fatalf("notices in the transcript = %d (before the restart %d), want 1", n, before)
 			}
 			if g, _ := s2.ledger.Get(e.ID); g.Callback == nil || g.Callback.State != ledger.CallbackDelivered {

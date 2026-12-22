@@ -549,6 +549,7 @@ class Entry(Record):
         "error": ("error", "str"),
         "created_at": ("created_at", "time"),
         "saw_working": ("saw_working", "bool"),
+        "idle_at": ("idle_at", "time?"),
         "finished_at": ("finished_at", "time?"),
         "final_report": ("final_report", "str"),
         "report_tries": ("report_tries", "int"),

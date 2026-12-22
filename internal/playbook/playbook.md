@@ -250,6 +250,11 @@ its brief, quoted as data (cut at 8 kB each; the rest is
   notice)" naming the branch and handoff id, once the report is captured and
   only while you are idle. Read the report and tell the user in a few
   lines. Workers end with `comebye report -`.
+- A notice that says a worker "stopped without a report" does not say it is
+  done: the hub took its last message. Read it, and do not tell the user it
+  finished until what it says is left is done. The hub sends it after the
+  worker has been idle 30 minutes when the worker posted a progress note in
+  the hour before it stopped.
 - The hub handles routine things itself and does not message you about
   them: work that landed with CI not failed, automatic parks, removals and
   cleanups, a dialog that cleared, a queued prompt held for typing. See

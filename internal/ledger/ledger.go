@@ -164,7 +164,11 @@ type Entry struct {
 	CreatedAt    time.Time `json:"created_at"`
 	// SawWorking: the agent was seen working since it started (or since
 	// it last finished), so going idle now means it finished.
-	SawWorking  bool       `json:"saw_working,omitempty"`
+	SawWorking bool `json:"saw_working,omitempty"`
+	// IdleAt is when a running worker that had just posted a progress note
+	// went idle without a report: the hub waits from then before it takes
+	// its last reply (stopped.go). Nil while it works.
+	IdleAt      *time.Time `json:"idle_at,omitempty"`
 	FinishedAt  *time.Time `json:"finished_at,omitempty"`
 	FinalReport string     `json:"final_report,omitempty"`
 	ReportTries int        `json:"report_tries,omitempty"`
@@ -824,6 +828,10 @@ func copyEntry(e *Entry) Entry {
 		}
 		c.Approval = &a
 	}
+	if e.IdleAt != nil {
+		t := *e.IdleAt
+		c.IdleAt = &t
+	}
 	if e.Progress != nil {
 		p := *e.Progress
 		c.Progress = &p
@@ -1395,6 +1403,10 @@ func (s *Store) Observe(agents []herdr.AgentInfo, now time.Time) []Entry {
 		}
 		a := byID[e.AgentID]
 		if a == nil {
+			if e.Status == Running && e.IdleAt != nil && !notStoppedYet(e, now) {
+				finishGone(e, now)
+				changed = true
+			}
 			continue
 		}
 		if e.Origin == "" && a.Origin != "" && (e.AgentName == "" || a.Name == e.AgentName) &&
@@ -1476,6 +1488,9 @@ func (s *Store) Observe(agents []herdr.AgentInfo, now time.Time) []Entry {
 			if !e.SawWorking {
 				e.SawWorking, changed = true, true
 			}
+			if e.IdleAt != nil {
+				e.IdleAt, changed = nil, true
+			}
 			if e.Reported() && !(e.AwaitIdle && e.FinishedAt != nil && now.Sub(*e.FinishedAt) < reportTurnGrace) {
 				// A new round. The worker's own report stays until it files
 				// another: what it says next on going idle is not a report
@@ -1500,23 +1515,29 @@ func (s *Store) Observe(agents []herdr.AgentInfo, now time.Time) []Entry {
 				markPass(e, t)
 				changed = true
 				capture = append(capture, copyEntry(e))
-			} else if e.Status == Running && e.SawWorking {
-				t := now.UTC()
-				setStatus(e, EvIdle, Finished)
-				e.FinishedAt, e.SawWorking, e.ReportTries = &t, false, 0
-				if e.FinalReport != "" {
-					// Finished again without a new report: the report on file
-					// is an earlier round's, and this turn's last reply is
-					// newer. It goes beside the report, not over it.
+			} else if e.Status == Running && e.SawWorking && notStoppedYet(e, now) {
+				// Not finished yet. Its reply is kept beside the report
+				// meanwhile, for a reader and in case its pane closes.
+				if e.IdleAt == nil {
+					t := now.UTC()
+					e.IdleAt, changed = &t, true
 					markPass(e, t)
 				}
-				queueNotice(e, t)
+				if e.PassCapturePending() {
+					capture = append(capture, copyEntry(e))
+				}
+			} else if e.Status == Running && e.SawWorking {
+				finishStopped(e, now)
 				changed = true
 				capture = append(capture, copyEntry(e))
 			} else if e.Reported() && e.FinalReport == "" && e.ReportTries < maxReportTries {
 				capture = append(capture, copyEntry(e))
 			} else if e.PassCapturePending() {
 				capture = append(capture, copyEntry(e))
+			}
+		default:
+			if e.IdleAt != nil {
+				e.IdleAt, changed = nil, true
 			}
 		}
 	}
@@ -1756,7 +1777,7 @@ func (s *Store) ReportFields(agentID, text string, asIs bool, f *report.Fields, 
 	}
 	e.ReportSeq++
 	setStatus(e, EvReport, Finished)
-	e.FinishedAt = &t
+	e.FinishedAt, e.IdleAt = &t, nil
 	queueNotice(e, t)
 	e.FinalReport, e.ReportSource, e.ReportTries = TruncateReport(text, MaxReport), "explicit", 0
 	freshReport(e, t)

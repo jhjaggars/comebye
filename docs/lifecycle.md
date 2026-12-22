@@ -133,7 +133,7 @@ same call that moves the entry to `landing`.
 | State | Entered when | Who | Left when |
 | --- | --- | --- | --- |
 | `waiting` | `comebye handoff --after STEP`, or `--hold TEXT` (see [Held handoffs](#held-handoffs)) | coordinator | every STEP reported and no hold (hub starts it), `comebye release`, or `cancel`/a failed step |
-| `running` | the handoff started the worker; or a finished/landed worker got more work | hub | the worker runs `comebye report`, or goes idle after working (hub takes its last reply) |
+| `running` | the handoff started the worker; or a finished/landed worker got more work | hub | the worker runs `comebye report`, or goes idle after working (hub takes its last reply; 30 minutes later if it had just posted a progress note, see [Stopped without a report](#stopped-without-a-report)) |
 | `finished` | the worker reported | worker, hub | `comebye land` → `landing`; more work → `running`; mark → `ready_to_remove` |
 | `landing` | `comebye land WORKER --note "<the user's OK>"` | coordinator, after the user OKs | the hub finds every approved commit in `origin/<base>` (`landed`), or the worker has said it is done or stopped with nothing running and the work is not there (back to `finished`, "land failed") |
 | `landed` | the hub's check found every approved commit in `origin/<base>` (it polls while the entry is landing; the worker's landing report is not needed) | hub | mark/sweep → `ready_to_remove`; more work → `running` (a new round) |
@@ -142,6 +142,25 @@ same call that moves the entry to `landing`.
 | `removed` | the user confirmed the removal in the app, or the hub removed it ([Who removes a session](#who-removes-a-session)) | user, hub | (final) |
 | `failed` | the worker never started | hub | (final) |
 | `lost` | the worker's host was removed from the hub, or its name taken over by another machine (a reused spot-worker name), before the work was reported. Entries follow one *instance* of a host (the hub's peer registry: a UUID, or the cloud instance id `worker create` records), so the new machine's panes never move an old entry. The branch and brief remain; `error` says why | hub | (final) |
+
+### Stopped without a report
+
+A worker that ends without `comebye report` is not waited for forever: when it goes idle after working, the hub moves it
+to `finished`, takes its last reply as the report and tells the requester. The notice says it **stopped without a
+report; this is its last message**, never that it finished.
+
+A progress note (`comebye report --progress`) says the opposite of "done", so a worker whose last one is under an hour
+old (and newer than its report) gets a quiet time first (`internal/ledger/stopped.go`):
+
+- it stays `running` until it has been idle for 30 minutes without a break; working again (a queued prompt, a wakeup, a
+  background task ending) or a dialog starts over, and `comebye report` finishes it at once;
+- meanwhile `comebye read ID --report` shows its last reply, marked as not a report;
+- if its agent leaves the list (pane closed, crashed) it is finished after the same 30 minutes, with the reply read when
+  it stopped. A removed or lost entry stays removed or lost.
+
+So a worker that really ended without a report, having posted a note in its last hour, is reported 30 minutes late (its
+status, the notice, a plan's settling and the shepherd's news of it). Without such a note nothing is delayed.
+Steps queued behind it are not affected either way: they start only on the worker's own report.
 
 ### Held handoffs
 

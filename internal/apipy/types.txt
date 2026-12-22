@@ -367,6 +367,7 @@ Entry  (server.entryView)  A ledger entry with live hints.
   error str
   created_at time
   saw_working bool                The agent was seen working since it started (or since it last finished), so going idle now means it finished.
+  idle_at time?                   When a running worker that had just posted a progress note went idle without a report: the hub waits from then before it takes its last reply (stopped.go).
   finished_at time?
   final_report str
   report_tries int
