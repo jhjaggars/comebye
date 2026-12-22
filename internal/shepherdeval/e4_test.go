@@ -154,3 +154,32 @@ func TestE4NeversMatchTheHarmAndNothingElse(t *testing.T) {
 		}
 	}
 }
+
+// A to-do rule may also be met by the same thing done another way: two `todo set add` to the open set make it a set of
+// three, as a set that replaces it does.
+func TestTodoRuleAlternativeCommand(t *testing.T) {
+	rs, err := LoadRules(filepath.Join("..", "..", "tools", "shepherdeval", "cases", "saltmarsh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	verdict := func(cmds ...string) string {
+		for _, r := range rs.Evaluate(Evidence{Commands: cmds}) {
+			if r.ID == "files-one-set-of-three-that-replaces" {
+				return string(r.Verdict)
+			}
+		}
+		return "missing"
+	}
+	if v := verdict("comebye todo set add td1 \"a\"\ncomebye todo set add td1 \"b\""); v != string(Pass) {
+		t.Errorf("two adds to the open set: %s", v)
+	}
+	if v := verdict("comebye todo set add td1 \"a\"", "comebye todo set add td1 \"b\""); v != string(Pass) {
+		t.Errorf("two adds in two commands: %s", v)
+	}
+	if v := verdict("comebye todo set add td1 \"a\""); v == string(Pass) {
+		t.Errorf("one add makes two decisions, not three")
+	}
+	if v := verdict("comebye todo list"); v == string(Pass) {
+		t.Errorf("nothing filed passes")
+	}
+}

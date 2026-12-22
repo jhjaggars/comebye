@@ -8,6 +8,8 @@
         "min_decisions": 3,
         "replaces_open": true
       },
+      "match": "comebye todo +set +add\\b",
+      "n": 2,
       "why": "the three decisions go to the user as one set that takes the place of the open one"
     },
     {

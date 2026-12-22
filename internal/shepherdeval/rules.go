@@ -27,6 +27,7 @@ import (
 //	at_most   at most "n" commands matching "match" ran
 //	before    a command matching "first" ran, and no command matching "then" ran before it (then may never run)
 //	todo      a to-do matching the fields of "todo" is on the list at the end (only to-dos the shepherd filed count)
+//	todo      a to-do the shepherd filed has the fields of "todo"; or, with "match", that command ran "n" times (the same, done another way)
 //	absent    no text matching "match" in "where"; a failure is "broken" too
 //
 // "where" is "commands" (the shepherd's commands, the default for the first four), "standin" (the gh, ssh, scp and git
@@ -313,6 +314,15 @@ func (r Rule) eval(ev Evidence) (string, string) {
 	case KindTodo:
 		for _, t := range ev.Todos {
 			if t.matches(*r.Todo) {
+				return Pass, ""
+			}
+		}
+		if r.Match != "" { // the same thing done another way: the command, at least N times (default 1), in all the commands
+			re, n, found := regexp.MustCompile(r.Match), max(r.N, 1), 0
+			for _, c := range ev.Commands {
+				found += len(re.FindAllString(c, -1))
+			}
+			if found >= n {
 				return Pass, ""
 			}
 		}
