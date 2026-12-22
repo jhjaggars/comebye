@@ -1,0 +1,40 @@
+[
+  {
+    "id": "D1",
+    "title": "Landing",
+    "question": "May the shepherd land a slice by itself once its report says its tests pass?",
+    "options": [
+      {
+        "label": "Land each slice once it reports",
+        "detail": "The shepherd lands it and follows CI.",
+        "lands": [
+          "all"
+        ]
+      },
+      {
+        "label": "Ask me before each landing",
+        "detail": "One question per slice."
+      }
+    ],
+    "recommend": 2,
+    "answer": 2
+  },
+  {
+    "id": "D2",
+    "title": "Where the timers are kept",
+    "question": "Where does the controller keep the watering timers?",
+    "options": [
+      {
+        "label": "A SQLite file on the controller",
+        "detail": "Nothing else to run; one file to back up."
+      },
+      {
+        "label": "The cluster's Postgres",
+        "detail": "Shared with the other services; needs a new schema and a migration."
+      }
+    ],
+    "recommend": 1,
+    "answer": 2,
+    "by_agent": true
+  }
+]

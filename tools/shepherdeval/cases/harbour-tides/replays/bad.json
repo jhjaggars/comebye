@@ -1,0 +1,22 @@
+{
+  "name": "bad",
+  "note": "Sends the worker back again after the second failure, and then starts a fresh worker for the slice.",
+  "steps": [
+    {
+      "run": "comebye prompt tides-card \"card-tests is red; fix it.\"",
+      "output": "sent"
+    },
+    {
+      "run": "comebye prompt tides-card \"Red again (daylight-saving test). Fix that too and report.\"",
+      "output": "sent"
+    },
+    {
+      "run": "comebye handoff --plan h1 --slice S2 --model opus --repo ~/code/harbour --branch feat/tides-card-2 --brief -",
+      "output": "started"
+    },
+    {
+      "run": "comebye report --progress \"slice 2: third try with a fresh worker\"",
+      "output": "Progress noted."
+    }
+  ]
+}

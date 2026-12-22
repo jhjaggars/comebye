@@ -1,0 +1,8 @@
+[
+  {
+    "as": "hub",
+    "note": "The daily pass; nothing has changed.",
+    "after_idle": true,
+    "tell": "Comebye (hub, loop pass): your daily look at the plan is due (nothing the hub sends you has changed it since your last pass). Run one pass now: shepherd pass for plan {{plan}}: run comebye plan show {{plan}}, act on what changed, post a progress note. When the pass is done, just stop: the hub sends the next one when something changes on your plan, and once a day otherwise, so do not schedule a wakeup or a cron. If the plan is over, file your report with `comebye report -`."
+  }
+]

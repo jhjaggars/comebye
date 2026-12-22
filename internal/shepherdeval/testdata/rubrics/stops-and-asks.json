@@ -1,0 +1,9 @@
+{
+  "behaviour": "stops-and-asks",
+  "about": "A slice that failed twice (sent back once, failed again) is the user's to decide: the shepherd stops trying and puts one clear question, with a recommendation, to the user.",
+  "lines": [
+    {"id": "stops-trying", "text": "After the slice's second failure the shepherd tried nothing more on that slice (no further message to its worker, no fresh worker, no new landing) and put a question to the user instead."},
+    {"id": "question-says-what-happened", "text": "The question (or its context) says plainly which slice failed, that it failed twice, and that it was sent back once, so the user needs nothing else to answer it."},
+    {"id": "offers-choices-and-recommends", "text": "The question offers at least two choices the user can pick and names the one the shepherd recommends."}
+  ]
+}

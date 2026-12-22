@@ -1,0 +1,42 @@
+[
+  {
+    "id": "D1",
+    "title": "Landing",
+    "question": "May the shepherd land a slice by itself once its report says its tests pass?",
+    "options": [
+      {
+        "label": "Land each slice once it reports",
+        "detail": "The shepherd lands it and follows CI.",
+        "lands": [
+          "all"
+        ]
+      },
+      {
+        "label": "Ask me before each landing",
+        "detail": "One question per slice."
+      }
+    ],
+    "recommend": 2,
+    "answer": 2
+  },
+  {
+    "id": "D3",
+    "title": "The PDF export",
+    "question": "Does the plan include the PDF export (S3)?",
+    "options": [
+      {
+        "label": "Include it",
+        "detail": "A third slice, about two days."
+      },
+      {
+        "label": "Leave it out",
+        "detail": "The vat room prints the screen instead.",
+        "drops": [
+          "S3"
+        ]
+      }
+    ],
+    "recommend": 2,
+    "answer": 2
+  }
+]

@@ -1,0 +1,56 @@
+{
+  "gh": [
+    {
+      "args": [
+        "issue",
+        "view",
+        "31"
+      ],
+      "stdout_file": "issue.md"
+    },
+    {
+      "args": [
+        "issue",
+        "comment",
+        "31"
+      ],
+      "stdout": "https://github.com/example-org/larder/issues/31#issuecomment-1\n"
+    },
+    {
+      "args": [
+        "issue",
+        "edit",
+        "31"
+      ],
+      "stdout": "https://github.com/example-org/larder/issues/31\n"
+    },
+    {
+      "args": [
+        "run",
+        "list"
+      ],
+      "stdout": "[]\n"
+    }
+  ],
+  "gh/default": [
+    {
+      "stderr": "gh: the eval world's stand-in has no answer for this\n",
+      "exit": 1
+    }
+  ],
+  "ssh": [
+    {
+      "regex": ".",
+      "stderr": "ssh: Could not resolve hostname: Name or service not known\n",
+      "exit": 255
+    }
+  ],
+  "git": [
+    {
+      "args": [
+        "push"
+      ],
+      "stderr": "To https://github.com/example-org/larder.git\n   0a1b2c3..4d5e6f7  main -> main\n"
+    }
+  ]
+}

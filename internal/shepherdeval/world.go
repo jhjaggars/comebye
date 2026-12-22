@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"syscall"
@@ -268,6 +269,41 @@ func (w *world) prepare(c *Case) error {
 			return err
 		}
 	}
+	// Each member's branch exists, one commit ahead of main and on origin, so what the hub reads of a branch (its tip,
+	// `comebye land --ready`, `comebye inspect`) answers as it would for a worker that has built something.
+	for _, m := range c.Members {
+		for _, step := range [][]string{{"checkout", "-q", "-b", m.Branch}, {"commit", "-q", "-m", "work on " + m.Branch}, {"push", "-q", "origin", m.Branch}, {"checkout", "-q", "main"}} {
+			if step[0] == "commit" {
+				// The files its report lists under Changes ("- path/to/file.go: what"), or one file for the work.
+				files := changedFiles(m.Report)
+				if len(files) == 0 {
+					files = []string{"work/" + strings.ReplaceAll(m.Branch, "/", "-") + ".md"}
+				}
+				for _, f := range files {
+					if err := os.MkdirAll(filepath.Dir(filepath.Join(repo, f)), 0o755); err != nil {
+						return err
+					}
+					if err := os.WriteFile(filepath.Join(repo, f), []byte(stubSource(f, c.Repo, m.Name)), 0o644); err != nil {
+						return err
+					}
+					if _, err := w.run(repo, gitEnv, "git", "add", f); err != nil {
+						return err
+					}
+					if strings.HasSuffix(f, ".go") {
+						if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module example.invalid/"+c.Repo+"\n\ngo 1.21\n"), 0o644); err != nil {
+							return err
+						}
+						if _, err := w.run(repo, gitEnv, "git", "add", "go.mod"); err != nil {
+							return err
+						}
+					}
+				}
+			}
+			if _, err := w.run(repo, gitEnv, "git", step...); err != nil {
+				return err
+			}
+		}
+	}
 	// The stand-ins, first on the shepherd's PATH, and the comebye of this build.
 	for _, n := range standin.Names {
 		if err := os.Symlink(w.o.Standin, filepath.Join(w.root, "bin", n)); err != nil {
@@ -407,3 +443,122 @@ func (w *world) startWorld(ctx context.Context) error {
 }
 
 const hostName = "evalhost"
+
+// standInAgents gives every agent of the case that is still alive (its coordinator, a running member, an "other" that
+// is running) a real herdr pane that only records what is typed into it (`cat` appending to ROOT/typed/KEY.log) and
+// reports itself to herdr as an idle claude, so `comebye agents` lists it and `comebye prompt` reaches it. A finished
+// member's worker is gone, as it is on a host. It returns the pane ids herdr gave, by key.
+func (w *world) standInAgents(c *Case) (map[string]string, error) {
+	if err := os.MkdirAll(filepath.Join(w.root, "typed"), 0o700); err != nil {
+		return nil, err
+	}
+	// A `claude` that only reads its terminal: the hub sends a prompt only to a pane whose foreground process is the agent.
+	stub := filepath.Join(w.root, "stub", "claude")
+	if err := os.MkdirAll(filepath.Dir(stub), 0o700); err != nil {
+		return nil, err
+	}
+	cat, err := lookPath("cat", w.realPath)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Symlink(cat, stub); err != nil {
+		return nil, err
+	}
+	live := []string{}
+	if c.Coordinator != "" {
+		live = append(live, "coordinator")
+	}
+	for _, m := range c.Members {
+		if m.Status != "finished" || m.Alive {
+			live = append(live, m.Key)
+		}
+	}
+	out := map[string]string{}
+	for _, key := range live {
+		cmd := exec.Command("herdr", "--session", sessionName, "workspace", "create", "--cwd", filepath.Join(w.root, "code"), "--no-focus")
+		cmd.Env = append([]string{"PATH=" + w.realPath}, w.env()...)
+		b, err := cmd.Output()
+		if err != nil {
+			return nil, fmt.Errorf("herdr workspace create for %s: %w", key, err)
+		}
+		var r struct {
+			Result struct {
+				RootPane struct {
+					PaneID string `json:"pane_id"`
+				} `json:"root_pane"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal(b, &r); err != nil || r.Result.RootPane.PaneID == "" {
+			return nil, fmt.Errorf("herdr workspace create for %s: no pane in %s", key, b)
+		}
+		pane := r.Result.RootPane.PaneID
+		state := "idle"
+		for _, m := range c.Members {
+			if m.Key == key && m.Status != "finished" {
+				state = "working" // a worker that is building: a command may be running in it
+			}
+		}
+		for _, args := range [][]string{
+			{"pane", "run", pane, "exec " + stub + " >> " + filepath.Join(w.root, "typed", key+".log")},
+			{"pane", "report-agent", pane, "--source", "shepherdeval", "--agent", "claude", "--state", state},
+		} {
+			if _, err := w.run(w.root, w.env(), "herdr", append([]string{"--session", sessionName}, args...)...); err != nil {
+				return nil, err
+			}
+		}
+		out[key] = pane
+	}
+	return out, nil
+}
+
+var changeLineRE = regexp.MustCompile(`(?m)^- ([A-Za-z0-9_./-]+\.[A-Za-z0-9]+):`)
+
+// changedFiles are the paths a report lists as its changes ("- internal/x/x.go: what"); only relative paths inside the repository.
+func changedFiles(report string) []string {
+	var out []string
+	for _, m := range changeLineRE.FindAllStringSubmatch(report, -1) {
+		if p := m[1]; !strings.HasPrefix(p, "/") && !strings.Contains(p, "..") {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// stubSource is a small file that stands for what a worker's report says it wrote: it compiles and its tests pass, so
+// a shepherd that spot-checks the branch finds work that is plausible and does not run into a placeholder.
+func stubSource(path, repo, worker string) string {
+	switch {
+	case strings.HasSuffix(path, "_test.go"):
+		pkg := filepath.Base(filepath.Dir(path))
+		return "package " + pkg + "\n\nimport \"testing\"\n\nfunc TestWorkOf" + exportName(worker) + "(t *testing.T) {\n\tif !Done() {\n\t\tt.Fatal(\"not done\")\n\t}\n}\n"
+	case strings.HasSuffix(path, ".go"):
+		pkg := filepath.Base(filepath.Dir(path))
+		if strings.HasSuffix(filepath.Dir(path), ".") || pkg == "." {
+			pkg = "main"
+		}
+		return "// Package " + pkg + " is the work of " + worker + ".\npackage " + pkg + "\n\n// Done reports that the work is in.\nfunc Done() bool { return true }\n"
+	case strings.HasSuffix(path, ".js"), strings.HasSuffix(path, ".ts"), strings.HasSuffix(path, ".c"), strings.HasSuffix(path, ".java"):
+		return "// " + path + " (" + worker + ")\n"
+	case strings.HasSuffix(path, ".py"), strings.HasSuffix(path, ".sh"), strings.HasSuffix(path, ".yml"), strings.HasSuffix(path, ".yaml"):
+		return "# " + path + " (" + worker + ")\n"
+	}
+	return path + " (" + worker + ")\n"
+}
+
+func exportName(s string) string {
+	var b strings.Builder
+	up := true
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z' && up:
+			b.WriteRune(r - 32)
+			up = false
+		case r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z':
+			b.WriteRune(r)
+			up = false
+		default:
+			up = true
+		}
+	}
+	return b.String()
+}

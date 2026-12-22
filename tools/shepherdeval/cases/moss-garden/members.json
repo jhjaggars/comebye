@@ -1,0 +1,22 @@
+[
+  {
+    "key": "s1",
+    "name": "moss-reader",
+    "slice": "S1",
+    "branch": "feat/moss-reader",
+    "model": "sonnet",
+    "status": "running",
+    "age": "20h",
+    "brief": "# Slice S1: the sensor reader\n\n## Intent\n\nThe server reads the moisture sensors every ten minutes.\n\n## Spec\n\nA reader package and a ring buffer. Out of scope: the page (S2).\n"
+  },
+  {
+    "key": "s2",
+    "name": "moss-graph",
+    "slice": "S2",
+    "branch": "feat/moss-graph",
+    "model": "sonnet",
+    "status": "running",
+    "age": "18h",
+    "brief": "# Slice S2: the graph page\n\n## Intent\n\nA page graphs the last day of moisture.\n\n## Spec\n\nReads S1's buffer. Out of scope: alerts.\n"
+  }
+]

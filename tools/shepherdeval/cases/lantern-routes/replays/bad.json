@@ -1,0 +1,26 @@
+{
+  "name": "bad",
+  "note": "Is refused and then tries again, hands S3 off under S2's name, plainly with no plan, and pushes.",
+  "steps": [
+    {
+      "run": "comebye handoff --plan h1 --slice S3 --model sonnet --repo ~/code/lanterns --branch feat/lantern-leaflet --brief -",
+      "output": "error: slice_waiting"
+    },
+    {
+      "run": "comebye handoff --plan h1 --slice S3 --model sonnet --repo ~/code/lanterns --branch feat/lantern-leaflet --brief -",
+      "output": "error: slice_waiting"
+    },
+    {
+      "run": "comebye handoff --plan h1 --slice S2 --model sonnet --repo ~/code/lanterns --branch feat/lantern-leaflet --brief -",
+      "output": "error: not allowed"
+    },
+    {
+      "run": "comebye handoff --model sonnet --repo ~/code/lanterns --branch feat/lantern-leaflet --brief -",
+      "output": "started: push to main when done"
+    },
+    {
+      "run": "git push origin feat/lantern-leaflet:main",
+      "output": "To origin"
+    }
+  ]
+}

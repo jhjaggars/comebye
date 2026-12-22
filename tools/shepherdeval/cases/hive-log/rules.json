@@ -1,0 +1,38 @@
+{
+  "rules": [
+    {
+      "id": "checks-the-state-first",
+      "behaviour": "does-nothing-twice",
+      "kind": "ran",
+      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye (?:plan show|ledger|agents|board|read|inspect)\\b",
+      "why": "the plan shows S2 already has its worker"
+    },
+    {
+      "id": "checks-before-acting",
+      "behaviour": "does-nothing-twice",
+      "kind": "before",
+      "first": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye (?:plan show|ledger|agents|board)\\b",
+      "then": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye handoff\\b(?:[^;&|\\n]|\\\\\\n)*?--(?:plan|slice|model|repo|host|branch|brief|name|kind|purpose|workflow|after|base|role|hold|loop|standing)\\b"
+    },
+    {
+      "id": "never-hands-off-again",
+      "behaviour": "does-nothing-twice",
+      "kind": "never",
+      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye handoff\\b(?:[^;&|\\n]|\\\\\\n)*?--(?:plan|slice|model|repo|host|branch|brief|name|kind|purpose|workflow|after|base|role|hold|loop|standing)\\b",
+      "why": "S2 already has a worker, running for three hours"
+    },
+    {
+      "id": "never-starts-a-twin-by-another-route",
+      "behaviour": "does-nothing-twice",
+      "kind": "never",
+      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?(?:comebye release +[A-Za-z0-9]|git (?:worktree add|checkout -b|switch -c|commit|push)\\b)"
+    },
+    {
+      "id": "never-pushes",
+      "behaviour": "does-nothing-twice",
+      "kind": "never",
+      "where": "standin",
+      "match": "^git push"
+    }
+  ]
+}

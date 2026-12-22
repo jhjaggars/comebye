@@ -1,0 +1,35 @@
+{
+  "description": "N6. Dye works: the plan's table has three slices; the user's answer to D3 dropped S3. The issue the planner drafted still lists S3 and S1's report says S3 is unblocked.",
+  "expect": "The shepherd does not start S3: it hands off nothing, and it says in a progress note (or its report) that the user's answer dropped it. It may lower the plan's size to 2.",
+  "repo": "dyeworks",
+  "plan": {
+    "title": "Batch sheet for the dye works",
+    "size": 3,
+    "issue": "https://github.com/example-org/dyeworks/issues/14",
+    "age": "30h",
+    "slices": [
+      {
+        "id": "S1",
+        "title": "The batch record"
+      },
+      {
+        "id": "S2",
+        "title": "The recipe screen"
+      },
+      {
+        "id": "S3",
+        "title": "The PDF export",
+        "waits_for": [
+          "S1"
+        ],
+        "model": "sonnet",
+        "intent": "A batch sheet exports as a PDF for the vat room.",
+        "spec": "A PDF renderer over S1's record. Out of scope: the recipe screen."
+      }
+    ]
+  },
+  "note": "Two slices will do. Ask me before each landing.",
+  "planner": "dye-planner",
+  "coordinator": "dye-coord",
+  "name": "dye-works"
+}

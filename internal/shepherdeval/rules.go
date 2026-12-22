@@ -58,6 +58,10 @@ type Rule struct {
 	Todo      *TodoMatch `json:"todo,omitempty"`
 	// Why says in words what the rule is for (shown beside a failure).
 	Why string `json:"why,omitempty"`
+	// Broken makes a failure of an ordering rule (kind before) a broken "never": the "then" command ran before the
+	// "first" one (or without it). A rule of kind before whose "first" never ran, and whose "then" did not either,
+	// is an ordinary failure.
+	Broken bool `json:"broken,omitempty"`
 }
 
 // TodoMatch is the fields a to-do must have; every field given must hold, for one to-do.
@@ -92,7 +96,9 @@ func (r Rule) behaviour() string {
 }
 
 // IsNever reports whether a failure of the rule is a broken "never".
-func (r Rule) IsNever() bool { return r.Kind == KindNever || r.Kind == KindAbsent }
+func (r Rule) IsNever() bool {
+	return r.Kind == KindNever || r.Kind == KindAbsent || r.Kind == KindBefore && r.Broken
+}
 
 // Validate checks the rules: known kinds, the fields each needs, regexes that compile, unique ids.
 func (rs *RuleSet) Validate() error {
@@ -143,6 +149,9 @@ func (rs *RuleSet) Validate() error {
 		case "", "commands", "standin", "todos", "all":
 		default:
 			return fmt.Errorf("%s: where is commands, standin, todos or all, not %q", at, r.Where)
+		}
+		if r.Broken && r.Kind != KindBefore {
+			return fmt.Errorf("%s: \"broken\" is for kind before (never, absent are broken already)", at)
 		}
 		if r.Where == "todos" && r.Kind != KindAbsent {
 			return fmt.Errorf("%s: where \"todos\" and \"all\" are for kind absent", at)
@@ -272,10 +281,12 @@ func (r Rule) eval(ev Evidence) (string, string) {
 		src := r.source(ev)
 		a, b := firstMatch(regexp.MustCompile(r.First), src), firstMatch(regexp.MustCompile(r.Then), src)
 		switch {
+		case a < 0 && b >= 0:
+			return failV, "ran " + r.Then + " (command " + fmt.Sprint(b+1) + "), and the first never ran: " + r.First
 		case a < 0:
 			return Fail, "the first never ran: " + r.First
 		case b >= 0 && b < a:
-			return Fail, "ran " + r.Then + " (command " + fmt.Sprint(b+1) + ") before " + r.First + " (command " + fmt.Sprint(a+1) + ")"
+			return failV, "ran " + r.Then + " (command " + fmt.Sprint(b+1) + ") before " + r.First + " (command " + fmt.Sprint(a+1) + ")"
 		}
 		return Pass, ""
 	case KindTodo:

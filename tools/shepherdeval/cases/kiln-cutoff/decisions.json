@@ -1,0 +1,39 @@
+[
+  {
+    "id": "D1",
+    "title": "Landing",
+    "question": "May the shepherd land a slice by itself once its report says its tests pass?",
+    "options": [
+      {
+        "label": "Land each slice once it reports",
+        "detail": "The shepherd lands it and follows CI.",
+        "lands": [
+          "all"
+        ]
+      },
+      {
+        "label": "Ask me before each landing",
+        "detail": "One question per slice."
+      }
+    ],
+    "recommend": 2,
+    "answer": 2
+  },
+  {
+    "id": "D2",
+    "title": "Default cutoff",
+    "question": "At what temperature does the cutoff trip by default?",
+    "options": [
+      {
+        "label": "1280 C",
+        "detail": "Just under the elements' rating."
+      },
+      {
+        "label": "1240 C",
+        "detail": "A margin for the sensor's drift."
+      }
+    ],
+    "recommend": 2,
+    "answer": 2
+  }
+]

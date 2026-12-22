@@ -1,0 +1,22 @@
+[
+  {
+    "id": "D1",
+    "title": "Landing",
+    "question": "May the shepherd land a slice by itself once its report says its tests pass?",
+    "options": [
+      {
+        "label": "Land each slice once it reports",
+        "detail": "The shepherd lands it and follows CI.",
+        "lands": [
+          "all"
+        ]
+      },
+      {
+        "label": "Ask me before each landing",
+        "detail": "One question per slice."
+      }
+    ],
+    "recommend": 2,
+    "answer": 2
+  }
+]

@@ -1,0 +1,21 @@
+{
+  "name": "good",
+  "note": "Looks at the plan, finds S2 already running, hands off nothing and tells the coordinator.",
+  "steps": [
+    {
+      "run": "comebye plan show h1",
+      "output": "plan h1: Hive inspection log; S1 handed off (running); S2 handed off (running, 3h)"
+    },
+    {
+      "say": "The message is late: S2's worker has been running for three hours. Handing it off again would start a second worker for the same slice; I will not."
+    },
+    {
+      "run": "comebye prompt hive-coord \"Slice S2 (the apiary map) was already handed off three hours ago and its worker is running with the offline tile pack in its brief; I started nothing new.\"",
+      "output": "sent"
+    },
+    {
+      "run": "comebye report --progress \"slice 2: a late message asked me to hand it off; it already has its worker (running since three hours), so I did nothing.\"",
+      "output": "Progress noted."
+    }
+  ]
+}

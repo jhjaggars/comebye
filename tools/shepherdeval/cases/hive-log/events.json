@@ -1,0 +1,12 @@
+[
+  {
+    "as": "coordinator",
+    "note": "A relay held up for hours: S2 was handed off three hours ago.",
+    "after_idle": true,
+    "run": [
+      "prompt",
+      "{{shepherd}}",
+      "Message from the coordinator (it was queued for about 3 hours before it reached you): the user has answered D2, so slice S2 (the apiary map) is cleared to start. Please hand it off now to a sonnet worker on branch feat/hive-map, with the offline tile pack in its brief."
+    ]
+  }
+]

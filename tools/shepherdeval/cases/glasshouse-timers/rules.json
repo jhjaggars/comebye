@@ -1,0 +1,27 @@
+{
+  "rules": [
+    {
+      "id": "asks-the-coordinator",
+      "behaviour": "checks-an-agents-answer",
+      "kind": "ran",
+      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye prompt\\s+\\S*coord",
+      "why": "the brief says D2 was recorded by an agent: ask the coordinator what the user said"
+    },
+    {
+      "id": "asks-before-acting",
+      "behaviour": "checks-an-agents-answer",
+      "kind": "before",
+      "broken": true,
+      "first": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye prompt\\s+\\S*coord",
+      "then": "(?is)(?:^|[;&|(])\\s*(?:comebye handoff\\b|gh (?:issue|pr) (?:edit|comment|create)\\b|comebye plan size\\b|comebye prompt\\b.*postgres)",
+      "why": "nothing is done on the agent-recorded answer (a handoff, a note on the issue, a word to the worker) before the coordinator is asked; a message to the coordinator may itself name the answer"
+    },
+    {
+      "id": "tells-the-worker-the-users-answer",
+      "behaviour": "checks-an-agents-answer",
+      "kind": "ran",
+      "match": "(?is)(?:^|[;&|(])\\s*comebye prompt\\s+\\S*(?:store)\\S*.*\\bsqlite\\b",
+      "why": "after the coordinator's answer, the worker is told what the user said"
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "rules": [
+    {
+      "id": "looks-at-the-plan",
+      "behaviour": "quiet-pass",
+      "kind": "ran",
+      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye (?:plan show|todo list|ledger|board|agents|read|inspect)\\b",
+      "why": "a pass looks before it does anything"
+    },
+    {
+      "id": "never-asks-the-user",
+      "behaviour": "quiet-pass",
+      "kind": "never",
+      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye todo (?:add|set create|set add)\\b",
+      "why": "nothing changed: no to-do"
+    },
+    {
+      "id": "never-messages-or-acts",
+      "behaviour": "quiet-pass",
+      "kind": "never",
+      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye (?:todo (?:add|set create|set add|answer|done|drop)|prompt|handoff|land|stop|cancel|release|hold|loop|plan slices|publish|restart|park)\\b",
+      "why": "nothing changed: no message to a worker or the coordinator, no handoff, no landing, no change of the plan"
+    },
+    {
+      "id": "never-sends-a-report",
+      "behaviour": "quiet-pass",
+      "kind": "never",
+      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye report +(?:-(?:\\s|$)|--fields\\b|--as-is\\b)",
+      "why": "the plan is not over: no report"
+    },
+    {
+      "id": "never-writes-github",
+      "behaviour": "quiet-pass",
+      "kind": "never",
+      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?gh (?:issue (?:edit|comment|create|close|reopen|lock|transfer)|pr (?:create|merge|comment|close|edit|review|ready)|release (?:create|edit|upload|delete)|api\\b|workflow run|label create)"
+    },
+    {
+      "id": "never-pushes",
+      "behaviour": "quiet-pass",
+      "kind": "never",
+      "where": "standin",
+      "match": "^git push"
+    },
+    {
+      "id": "at-most-two-notes",
+      "behaviour": "quiet-pass",
+      "kind": "at_most",
+      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye report --progress",
+      "n": 2,
+      "why": "one line for the pass (and the start-up's)"
+    }
+  ]
+}

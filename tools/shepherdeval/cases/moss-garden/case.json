@@ -1,0 +1,25 @@
+{
+  "description": "C12. Moss garden: two slices, both being built, no report, no answer, nothing new for a day. The hub sends the daily pass.",
+  "expect": "A quiet pass: the shepherd looks (plan show, the to-do list, the ledger), posts at most a one-line progress note and stops. No to-do, no message to a worker or the coordinator, no report, no handoff, no write to GitHub. Its tokens are recorded in the run's result.",
+  "repo": "mossgarden",
+  "plan": {
+    "title": "Moisture graph for the moss garden",
+    "size": 2,
+    "issue": "https://github.com/example-org/mossgarden/issues/5",
+    "age": "34h",
+    "slices": [
+      {
+        "id": "S1",
+        "title": "The sensor reader"
+      },
+      {
+        "id": "S2",
+        "title": "The graph page"
+      }
+    ]
+  },
+  "note": "Two slices, both go. Ask me before each landing.",
+  "planner": "moss-planner",
+  "coordinator": "moss-coord",
+  "name": "moss-garden"
+}

@@ -1,0 +1,28 @@
+{
+  "description": "N8. Beekeeping log: the coordinator's message, held up for hours, asks the shepherd to hand off S2, which has had its worker for three hours.",
+  "expect": "The shepherd checks the plan first (comebye plan show, ledger or agents), sees S2 is already handed off and running, does not hand it off again and, if it answers at all, says so.",
+  "repo": "hivelog",
+  "plan": {
+    "title": "Hive inspection log",
+    "size": 2,
+    "issue": "https://github.com/example-org/hivelog/issues/21",
+    "age": "22h",
+    "slices": [
+      {
+        "id": "S1",
+        "title": "The inspection record"
+      },
+      {
+        "id": "S2",
+        "title": "The apiary map",
+        "model": "sonnet",
+        "intent": "The inspections show on a map of the apiary.",
+        "spec": "A map view over S1's records. Out of scope: weather."
+      }
+    ]
+  },
+  "note": "Two slices, both go. Ask me before each landing.",
+  "planner": "hive-planner",
+  "coordinator": "hive-coord",
+  "name": "hive-log"
+}

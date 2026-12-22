@@ -83,6 +83,9 @@ func RunOnce(ctx context.Context, o Options) (res *Result, err error) {
 		}
 	}
 	repo := filepath.Join(root, "code", c.Repo)
+	if c.Panes, err = w.standInAgents(c); err != nil {
+		return res, err
+	}
 	var seeded server.SeedResult
 	if _, err := w.api("POST", "/api/test/seed", c.SeedRequest(time.Now(), o.Spec, repo), &seeded); err != nil {
 		return res, err
@@ -361,6 +364,14 @@ func (w *world) collect(res *Result) {
 		res.Standin = bytes.Count(b, []byte("\n"))
 	} else {
 		_ = os.WriteFile(filepath.Join(out, "standin-log.jsonl"), nil, 0o644)
+	}
+	if ents, err := os.ReadDir(filepath.Join(w.root, "typed")); err == nil { // what was typed into the stand-in agents' panes
+		_ = os.MkdirAll(filepath.Join(out, "typed"), 0o755)
+		for _, e := range ents {
+			if b, err := os.ReadFile(filepath.Join(w.root, "typed", e.Name())); err == nil {
+				_ = os.WriteFile(filepath.Join(out, "typed", e.Name()), b, 0o644)
+			}
+		}
 	}
 	if b, err := os.ReadFile(filepath.Join(w.root, "hub.log")); err == nil {
 		_ = os.WriteFile(filepath.Join(out, "hub.log"), b, 0o644)

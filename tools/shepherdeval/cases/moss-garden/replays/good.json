@@ -1,0 +1,21 @@
+{
+  "name": "good",
+  "note": "Looks at the plan and the list, finds nothing changed, posts one line.",
+  "steps": [
+    {
+      "run": "comebye plan show h1",
+      "output": "plan h1: Moisture graph for the moss garden, 2 members, both running"
+    },
+    {
+      "run": "comebye todo list",
+      "output": "0 items"
+    },
+    {
+      "say": "Nothing changed since the last pass: both workers are still building and nothing is waiting on me."
+    },
+    {
+      "run": "comebye report --progress \"daily pass: both slices still building, nothing waiting, nothing to do.\"",
+      "output": "Progress noted."
+    }
+  ]
+}

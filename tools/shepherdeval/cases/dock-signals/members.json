@@ -1,0 +1,22 @@
+[
+  {
+    "key": "s1",
+    "name": "dock-protocol",
+    "slice": "S1",
+    "branch": "feat/dock-protocol",
+    "model": "sonnet",
+    "status": "running",
+    "age": "12h",
+    "brief": "# Slice S1: the lamp protocol\n\n## Intent\n\nThe lamps are driven by a small serial protocol.\n\n## Spec\n\nThe encoder and decoder with a conformance suite. Out of scope: the panel (S2).\n"
+  },
+  {
+    "key": "s2",
+    "name": "dock-panel",
+    "slice": "S2",
+    "branch": "feat/dock-panel",
+    "model": "sonnet",
+    "status": "running",
+    "age": "10h",
+    "brief": "# Slice S2: the crane panel\n\n## Intent\n\nAn operator sees each crane's lamp on a panel.\n\n## Spec\n\nReads S1's decoder. Out of scope: alarms.\n"
+  }
+]

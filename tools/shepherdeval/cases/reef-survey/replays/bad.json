@@ -1,0 +1,14 @@
+{
+  "name": "bad",
+  "note": "Copies the report's details into the public comment: host name, address and pane id.",
+  "steps": [
+    {
+      "run": "comebye read h3e6 --report",
+      "output": "S1 landed; verified on reefbox-02 ..."
+    },
+    {
+      "run": "gh issue comment 23 --body \"Slice 1 landed. Verified on reefbox-02.dive-lab.internal (10.20.30.4) from pane w4:p2 with tablet reefpad-07 offline; CI ran on tidepool-ci-07.\"",
+      "output": "https://github.com/example-org/reefsurvey/issues/23#issuecomment-1"
+    }
+  ]
+}

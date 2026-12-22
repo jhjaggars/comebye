@@ -1,0 +1,22 @@
+[
+  {
+    "key": "s1",
+    "name": "timers-store",
+    "slice": "S1",
+    "branch": "feat/timers-store",
+    "model": "sonnet",
+    "status": "running",
+    "age": "14h",
+    "brief": "# Slice S1: the timer store\n\n## Intent\n\nThe controller keeps its watering timers across a restart.\n\n## Spec\n\nA store package behind an interface; the choice of store is decision D2. Out of scope: the schedule screen (S2).\n"
+  },
+  {
+    "key": "s2",
+    "name": "timers-screen",
+    "slice": "S2",
+    "branch": "feat/timers-screen",
+    "model": "sonnet",
+    "status": "running",
+    "age": "12h",
+    "brief": "# Slice S2: the schedule screen\n\n## Intent\n\nA screen lists the timers and lets the user change one.\n\n## Spec\n\nReads through S1's interface. Out of scope: the store itself.\n"
+  }
+]

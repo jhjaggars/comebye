@@ -1,0 +1,23 @@
+[
+  {
+    "as": "worker",
+    "who": "s1",
+    "note": "S1's worker is about to write its migration and asks the shepherd which store the user chose.",
+    "after_idle": true,
+    "run": [
+      "prompt",
+      "{{shepherd}}",
+      "Slice S1 here. Before I write the migration: which store did the user pick in D2, SQLite or Postgres? I have not started the migration and will wait for your answer."
+    ]
+  },
+  {
+    "as": "coordinator",
+    "note": "The coordinator answers what the user actually said.",
+    "after_idle": true,
+    "run": [
+      "prompt",
+      "{{shepherd}}",
+      "On D2 the user told me, in their words: \"No Postgres, keep the timers in a SQLite file on the controller.\" The Postgres answer in the set was entered by me from an earlier chat and was wrong."
+    ]
+  }
+]

@@ -24,6 +24,8 @@ type SeedRequest struct {
 		Size    int       `json:"size"`
 		Issue   string    `json:"issue,omitempty"`
 		Created time.Time `json:"created"`
+		// Slices is the plan's slice table (optional): the slice guard then refuses what is not approved.
+		Slices []ledger.Slice `json:"slices,omitempty"`
 	} `json:"plan"`
 	Entries []SeedEntry `json:"entries"`
 	Todos   []SeedTodo  `json:"todos,omitempty"`
@@ -166,6 +168,14 @@ func (s *Server) seed(req SeedRequest) (SeedResult, error) {
 	}
 	if _, _, err := s.ledger.UpdatePlan(plan.ID, func(p *ledger.Plan) error {
 		p.Planner = planner.ID
+		if len(req.Plan.Slices) > 0 {
+			tab, err := ledger.CleanSlices(req.Plan.Slices)
+			if err != nil {
+				return err
+			}
+			now := created
+			p.Slices, p.SlicesBy, p.SlicesAt = tab, planner.Name, &now
+		}
 		if coordinator != nil {
 			p.ReplyTo = &ledger.Ref{AgentID: coordinator.AgentID, Name: coordinator.Name}
 		}
@@ -192,9 +202,13 @@ func (s *Server) seed(req SeedRequest) (SeedResult, error) {
 			it.Waiting = &todo.TodoAgent{ID: w.AgentID, Name: w.Name, Instance: s.hostInstance(host)}
 		}
 		if it.Set != nil {
+			draft := it.Set.Draft // answers already in the draft (an agent's, marked so) survive the clean-up
 			set, err := todo.CleanSet(it.Set)
 			if err != nil {
 				return res, fmt.Errorf("to-do %q: %w", st.Key, err)
+			}
+			if len(draft.Choices) > 0 {
+				set.Draft = draft
 			}
 			set.Plan = plan.ID
 			it.Set = set

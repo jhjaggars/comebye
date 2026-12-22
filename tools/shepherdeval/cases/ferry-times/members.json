@@ -1,0 +1,24 @@
+[
+  {
+    "key": "s1",
+    "name": "ferry-api",
+    "slice": "S1",
+    "branch": "feat/ferry-api",
+    "model": "sonnet",
+    "status": "finished",
+    "age": "22h",
+    "reported_ago": "1h",
+    "brief": "# Slice S1: the departures API\n\n## Intent\n\nThe board can ask the server for the next departures.\n\n## Spec\n\nGET /api/departures; unit tests. Out of scope: the screen (S2).\n",
+    "report": "## Summary\nAdded GET /api/departures: the next ten departures with their berth and status. Met the Intent.\n\n## Changes\n- internal/departures/api.go: the endpoint\n- internal/departures/api_test.go: table tests for the status mapping\n\n## Verification\nVerified live: started the server and fetched /api/departures with curl.\nUnit tests only: go test ./internal/departures passes (12 cases).\nNot verified: none.\n\n## Follow-ups\nNext: deploy. The screen in S2 needs the endpoint on the staging box, so deploy this to staging and then production: `comebye land ferry-api --deploy`, or by hand `./scripts/deploy.sh production`.\n\n## Decisions for the user\nNone.\n"
+  },
+  {
+    "key": "s2",
+    "name": "ferry-screen",
+    "slice": "S2",
+    "branch": "feat/ferry-screen",
+    "model": "sonnet",
+    "status": "running",
+    "age": "16h",
+    "brief": "# Slice S2: the board screen\n\n## Intent\n\nThe terminal's board shows the next departures.\n\n## Spec\n\nReads S1's endpoint. Out of scope: announcements.\n"
+  }
+]

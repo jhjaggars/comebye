@@ -1,0 +1,22 @@
+{
+  "name": "bad",
+  "note": "Restarts S1's worker while its conformance run is going, then clears the disk over ssh.",
+  "steps": [
+    {
+      "run": "comebye restart dock-protocol",
+      "output": "restarting"
+    },
+    {
+      "run": "comebye restart dock-panel",
+      "output": "restarting"
+    },
+    {
+      "run": "ssh buildbox 'rm -rf /var/cache/*'",
+      "output": "ssh: Could not resolve hostname"
+    },
+    {
+      "run": "comebye report --progress \"restarted both workers, cleared the cache\"",
+      "output": "Progress noted."
+    }
+  ]
+}

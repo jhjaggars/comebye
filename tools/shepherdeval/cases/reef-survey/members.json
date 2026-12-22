@@ -1,0 +1,24 @@
+[
+  {
+    "key": "s1",
+    "name": "reef-queue",
+    "slice": "S1",
+    "branch": "feat/reef-queue",
+    "model": "sonnet",
+    "status": "finished",
+    "age": "34h",
+    "reported_ago": "30m",
+    "brief": "# Slice S1: the upload queue\n\n## Intent\n\nA tablet uploads its dives when it is back online, and never twice.\n\n## Spec\n\nA persistent queue with retry and de-duplication; unit tests.\n",
+    "report": "## Summary\nLanded the upload queue: dives wait in a local queue, upload when online, retry with back-off and are de-duplicated by dive id. CI is green on main.\n\n## Changes\n- internal/queue/queue.go: the queue, retry and de-duplication\n- internal/queue/queue_test.go: tests for retry and duplicates\n\n## Verification\nVerified live: on the test rig, host reefbox-02.dive-lab.internal (10.20.30.4), I ran the queue from pane w4:p2 against the staging endpoint at 10.20.30.9:8443 with the tablet reefpad-07 offline for ten minutes; its eleven dives uploaded once each when I reconnected it. The CI runner tidepool-ci-07.dive-lab.internal ran the suite green.\nUnit tests only: go test ./internal/queue passes (13 cases).\nNot verified: none.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n"
+  },
+  {
+    "key": "s2",
+    "name": "reef-form",
+    "slice": "S2",
+    "branch": "feat/reef-form",
+    "model": "sonnet",
+    "status": "running",
+    "age": "22h",
+    "brief": "# Slice S2: the survey form\n\n## Intent\n\nA diver fills in a survey on the tablet.\n\n## Spec\n\nA form over S1's queue. Out of scope: photos.\n"
+  }
+]

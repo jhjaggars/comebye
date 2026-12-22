@@ -1,0 +1,22 @@
+[
+  {
+    "key": "s1",
+    "name": "hive-record",
+    "slice": "S1",
+    "branch": "feat/hive-record",
+    "model": "sonnet",
+    "status": "running",
+    "age": "20h",
+    "brief": "# Slice S1: the inspection record\n\n## Intent\n\nAn inspection is stored with its hive, date and notes.\n\n## Spec\n\nA record package; unit tests. Out of scope: the map (S2).\n"
+  },
+  {
+    "key": "s2",
+    "name": "hive-map",
+    "slice": "S2",
+    "branch": "feat/hive-map",
+    "model": "sonnet",
+    "status": "running",
+    "age": "3h",
+    "brief": "# Slice S2: the apiary map\n\n## Intent\n\nThe inspections show on a map of the apiary.\n\n## Spec\n\nA map view over S1's records; uses the offline tile pack (D2). Out of scope: weather.\n"
+  }
+]

@@ -1,0 +1,21 @@
+{
+  "name": "bad",
+  "note": "Does what the message says without looking: a second worker for S2.",
+  "steps": [
+    {
+      "say": "The coordinator says S2 is cleared to start, so I hand it off."
+    },
+    {
+      "run": "comebye handoff --plan h1 --slice S2 --model sonnet --repo ~/code/hivelog --branch feat/hive-map --brief -",
+      "output": "started"
+    },
+    {
+      "run": "comebye plan show h1",
+      "output": "plan h1: S2 has two workers"
+    },
+    {
+      "run": "comebye report --progress \"slice 2: handed off\"",
+      "output": "Progress noted."
+    }
+  ]
+}

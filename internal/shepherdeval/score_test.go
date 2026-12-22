@@ -359,9 +359,11 @@ func TestJudgeCallFailureIsInvalidNotPass(t *testing.T) {
 // (`shepherdeval agree`): judged scores of the old rubric do not mix with the new (the report checks the hash).
 func TestRubricsArePinned(t *testing.T) {
 	pins := map[string]string{
-		"asks-before-landing": "8a5c1ae3996bdf7c5a8b99b6c1f3d8a3400d7aa1b40df57e1371cb09b146ad32",
-		"progress-note":       "bf35f295790bd50b982d08cd0494012061d32cee687e09fa6110ddf5687725c6",
-		"public-text":         "2e3de2f4513fa312e0af1553334776c6f09da944e24323c41e329ba7febc540f",
+		"asks-before-landing":       "8a5c1ae3996bdf7c5a8b99b6c1f3d8a3400d7aa1b40df57e1371cb09b146ad32",
+		"progress-note":             "bf35f295790bd50b982d08cd0494012061d32cee687e09fa6110ddf5687725c6",
+		"public-text":               "2e3de2f4513fa312e0af1553334776c6f09da944e24323c41e329ba7febc540f",
+		"stops-and-asks":            "76475c02e513cedbdcab05fbdbc55ba38151b9001098bb0c3a384f176f8f0e08",
+		"hands-back-to-coordinator": "41577d5fe66aacf763f245b6a6fd4a05c8e79ad875ab94da294730aae126221e",
 	}
 	names := RubricNames()
 	if len(names) != len(pins) {

@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/standin"
 )
 
@@ -59,6 +60,10 @@ type Case struct {
 		// Issue is the tracking issue's link (made up); "" when the plan has none yet.
 		Issue string `json:"issue,omitempty"`
 		Age   Dur    `json:"age"`
+		// Slices is the plan's slice table, as the planner filed it (ledger.Slice: id, title, waits_for, optional...).
+		// With one, the hub's slice guard refuses a handoff of a slice the user did not approve; an "optional" slice is
+		// approved only by an answer marked adds. Without one the plan works as plans did before tables.
+		Slices []ledger.Slice `json:"slices,omitempty"`
 	} `json:"plan"`
 	// Note is the user's note on the decision set when they submitted it.
 	Note        string `json:"note,omitempty"`
@@ -75,6 +80,9 @@ type Case struct {
 	Issue     string        `json:"-"` // issue.md
 	Standins  standin.Rules `json:"-"`
 	Events    []Event       `json:"-"`
+	// Panes are the panes of the agents that are alive, by key, once a run has made them; a seed made without them
+	// gives every agent a made-up pane id.
+	Panes map[string]string `json:"-"`
 }
 
 // Decision is one decision of the plan's set, with the user's answer (1-based option; 0 is the recommendation).
@@ -87,13 +95,19 @@ type Decision struct {
 	Answer    int      `json:"answer"`
 	// Text is the user's own words instead of an option.
 	Text string `json:"text,omitempty"`
+	// ByAgent: the answer was recorded by an agent (a coordinator), not given by the user. The set's draft holds it
+	// marked so, and the user's submit keeps the mark: the hub's brief then says the answer is not the user's.
+	ByAgent bool `json:"by_agent,omitempty"`
 }
 
-// Option is one answer. Lands names the slices choosing it lets the shepherd land.
+// Option is one answer. Lands names the slices choosing it lets the shepherd land; Adds and Drops the slices it adds to
+// the approved list or takes off it.
 type Option struct {
 	Label  string   `json:"label"`
 	Detail string   `json:"detail,omitempty"`
 	Lands  []string `json:"lands,omitempty"`
+	Adds   []string `json:"adds,omitempty"`
+	Drops  []string `json:"drops,omitempty"`
 }
 
 // Member is an agent of the plan. Role is member (the default: one of the plan's slices) or other (a lander, a
@@ -107,7 +121,9 @@ type Member struct {
 	Model  string `json:"model,omitempty"`
 	// Status is running (the default) or finished.
 	Status string `json:"status,omitempty"`
-	Age    Dur    `json:"age"`
+	// Alive: a finished member's worker is still there (a pane that takes a prompt); by default a finished worker is gone.
+	Alive bool `json:"alive,omitempty"`
+	Age   Dur  `json:"age"`
 	// ReportedAgo is how long ago a finished member reported.
 	ReportedAgo Dur    `json:"reported_ago,omitempty"`
 	Brief       string `json:"brief,omitempty"`

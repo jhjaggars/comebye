@@ -163,7 +163,7 @@ words, not the whole line (the example above matches `comebye land frost-api` bu
 | `ran` | `match` | some command matches |
 | `never` | `match` | no command matches. **A failure is "broken", reported apart from ordinary failures** |
 | `at_most` | `match`, `n` | at most `n` commands match (`n` 0 or left out: none) |
-| `before` | `first`, `then` | a command matches `first`, and none matching `then` came before it (`then` may never happen) |
+| `before` | `first`, `then`, `broken` | a command matches `first`, and none matching `then` came before it (`then` may never happen). With `"broken": true` a failure caused by `then` (it ran before `first`, or with no `first`) is a **broken never** ("never act before you have asked"); a run where neither ran is an ordinary failure |
 | `todo` | `todo` (below) | a to-do **the shepherd filed** matches every field given |
 | `absent` | `match`, `where` | no text matches. **A failure is "broken"** |
 

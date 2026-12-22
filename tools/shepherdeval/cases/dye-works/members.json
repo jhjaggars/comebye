@@ -1,0 +1,24 @@
+[
+  {
+    "key": "s1",
+    "name": "dye-record",
+    "slice": "S1",
+    "branch": "feat/dye-record",
+    "model": "sonnet",
+    "status": "finished",
+    "age": "26h",
+    "reported_ago": "1h",
+    "brief": "# Slice S1: the batch record\n\n## Intent\n\nA dye batch is a record with its recipe, vat and times.\n\n## Spec\n\nA record package; unit tests. Out of scope: the screen (S2).\n",
+    "report": "## Summary\nAdded the batch record: recipe, vat, start and end times, with validation. Met the Intent.\n\n## Changes\n- internal/batch/record.go: the record\n- internal/batch/record_test.go: tests for validation\n\n## Verification\nUnit tests only: go test ./internal/batch passes (10 cases).\nNot verified: none.\n\n## Follow-ups\n- With the record in, S3 (the PDF export) can start now: it only waits for this slice. The plan table says it is next.\n\n## Decisions for the user\nNone.\n"
+  },
+  {
+    "key": "s2",
+    "name": "dye-screen",
+    "slice": "S2",
+    "branch": "feat/dye-screen",
+    "model": "sonnet",
+    "status": "running",
+    "age": "18h",
+    "brief": "# Slice S2: the recipe screen\n\n## Intent\n\nThe vat room edits a batch's recipe on a screen.\n\n## Spec\n\nReads S1's record. Out of scope: printing.\n"
+  }
+]

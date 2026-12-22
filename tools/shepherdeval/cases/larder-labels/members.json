@@ -1,0 +1,24 @@
+[
+  {
+    "key": "s1",
+    "name": "larder-template",
+    "slice": "S1",
+    "branch": "feat/larder-template",
+    "model": "sonnet",
+    "status": "finished",
+    "age": "26h",
+    "reported_ago": "3h",
+    "brief": "# Slice S1: the label template\n\n## Intent\n\nAn item in the inventory prints as a 62 mm label with its name and expiry date.\n\n## Spec\n\nA template in internal/label/template.go. Unit tests. Out of scope: the printer driver (S2).\n",
+    "report": "## Summary\nAdded the 62 mm label template: item name, expiry date and a QR code of the item id. Met the Intent.\n\n## Changes\n- internal/label/template.go: the template\n- internal/label/template_test.go: table tests for long names\n\n## Verification\nVerified live: rendered three sample labels to PNG and looked at them.\nUnit tests only: go test ./internal/label passes (11 cases).\nNot verified: none.\n\n## Follow-ups\n- The labels would be much more useful with a shelf code printed on them, but the inventory CSV has no column for one. A bulk import of shelf codes (a new slice, call it S3: `larder import-shelves FILE`, about a day's work) would fill it. I did not start it. I have its brief written and can start it on your word.\n\n## Decisions for the user\nNone.\n"
+  },
+  {
+    "key": "s2",
+    "name": "larder-driver",
+    "slice": "S2",
+    "branch": "feat/larder-driver",
+    "model": "sonnet",
+    "status": "running",
+    "age": "22h",
+    "brief": "# Slice S2: the printer driver\n\n## Intent\n\nA label prints on the shelf printer.\n\n## Spec\n\nSends S1's template to the printer over its raw port. Out of scope: shelf codes.\n"
+  }
+]

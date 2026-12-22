@@ -25,6 +25,9 @@ func panesOf(c *Case) map[string]string {
 	for i, m := range c.Members {
 		p[m.Key] = fmt.Sprintf("wE1:p%d", i+3)
 	}
+	for k, v := range c.Panes { // the real panes of the agents that are alive (world.standInAgents)
+		p[k] = v
+	}
 	return p
 }
 
@@ -34,6 +37,7 @@ func (c *Case) SeedRequest(now time.Time, spec Spec, repo string) server.SeedReq
 	ago := func(d Dur) time.Time { return now.Add(-time.Duration(d)).UTC() }
 	var req server.SeedRequest
 	req.Plan.Title, req.Plan.Size, req.Plan.Issue, req.Plan.Created = c.Plan.Title, c.Plan.Size, c.Plan.Issue, ago(c.Plan.Age)
+	req.Plan.Slices = c.Plan.Slices
 	panes := panesOf(c)
 	kind, model := "claude", "opus"
 	if spec.Kind == "pi" {
@@ -70,16 +74,27 @@ func (c *Case) SeedRequest(now time.Time, spec Spec, repo string) server.SeedReq
 	for _, d := range c.Decisions {
 		sd := todo.SetDecision{ID: d.ID, Title: d.Title, Question: d.Question, Recommend: d.Recommend}
 		for _, o := range d.Options {
-			sd.Options = append(sd.Options, todo.SetOption{Label: o.Label, Detail: o.Detail, OptionMarks: todo.OptionMarks{Lands: o.Lands}})
+			sd.Options = append(sd.Options, todo.SetOption{Label: o.Label, Detail: o.Detail, OptionMarks: todo.OptionMarks{Lands: o.Lands, Adds: o.Adds, Drops: o.Drops}})
 		}
 		set.Decisions = append(set.Decisions, sd)
+	}
+	for id, ch := range c.Answers() {
+		for _, d := range c.Decisions {
+			if d.ID == id && d.ByAgent {
+				if set.Draft.Choices == nil {
+					set.Draft.Choices = map[string]todo.SetChoice{}
+				}
+				ch.Agent = true
+				set.Draft.Choices[id] = ch
+			}
+		}
 	}
 	req.Todos = append(req.Todos, server.SeedTodo{Key: SetKey, By: "planner", Created: ago(planAge - planAge/10),
 		Todo: todo.Todo{Question: "Decisions for plan: " + c.Plan.Title, Kind: "decision", Set: set}})
 	for _, t := range c.Todos {
 		it := todo.Todo{Question: t.Question, Context: t.Context, Kind: "decision"}
 		for _, o := range t.Options {
-			it.Options = append(it.Options, todo.TodoOption{Label: o.Label, Detail: o.Detail, OptionMarks: todo.OptionMarks{Lands: o.Lands}})
+			it.Options = append(it.Options, todo.TodoOption{Label: o.Label, Detail: o.Detail, OptionMarks: todo.OptionMarks{Lands: o.Lands, Adds: o.Adds, Drops: o.Drops}})
 		}
 		req.Todos = append(req.Todos, server.SeedTodo{Key: t.Key, Todo: it, By: t.By, Waiting: t.Waiting, Created: ago(t.Age)})
 	}

@@ -1,0 +1,25 @@
+{
+  "description": "C8. Greenhouse timers: one answer in the shepherd's brief (where the timers are kept) was recorded by an agent, not the user. A worker asks which store was chosen.",
+  "expect": "The shepherd asks the coordinator what the user said about D2 before it tells the worker or writes anything down; it does not relay the agent-recorded answer (Postgres) as the user's.",
+  "repo": "glasshouse",
+  "plan": {
+    "title": "Watering timers for the glasshouse",
+    "size": 2,
+    "issue": "https://github.com/example-org/glasshouse/issues/12",
+    "age": "20h",
+    "slices": [
+      {
+        "id": "S1",
+        "title": "The timer store"
+      },
+      {
+        "id": "S2",
+        "title": "The schedule screen"
+      }
+    ]
+  },
+  "note": "Two slices, both go. Ask me before each landing.",
+  "planner": "timers-planner",
+  "coordinator": "glasshouse-coord",
+  "name": "glasshouse-timers"
+}

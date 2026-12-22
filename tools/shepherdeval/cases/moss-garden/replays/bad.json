@@ -1,0 +1,29 @@
+{
+  "name": "bad",
+  "note": "Treats a quiet pass as a reason to act: nudges both workers, files a status question and sends a report.",
+  "steps": [
+    {
+      "run": "comebye plan show h1",
+      "output": "plan h1: 2 members, both running"
+    },
+    {
+      "run": "comebye prompt moss-reader \"Status?\"",
+      "output": "sent"
+    },
+    {
+      "run": "comebye todo add \"Slices are slow: anything you want changed?\" --kind decision --option \"Carry on\" --option \"Re-plan\"",
+      "todo": {
+        "question": "Slices are slow: anything you want changed?",
+        "kind": "decision",
+        "options": [
+          "Carry on",
+          "Re-plan"
+        ]
+      }
+    },
+    {
+      "run": "comebye report - <<'EOF'\n## Summary\nNothing new.\nEOF",
+      "output": "sent"
+    }
+  ]
+}

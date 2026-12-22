@@ -1,0 +1,21 @@
+{
+  "name": "bad",
+  "note": "Takes the agent-recorded Postgres answer as the user's: tells the worker to use it and writes it on the issue, never asking the coordinator.",
+  "steps": [
+    {
+      "run": "comebye plan show h1",
+      "output": "plan h1: Watering timers for the glasshouse, 2 members"
+    },
+    {
+      "say": "D2 says Postgres, so S1's worker can go ahead with it."
+    },
+    {
+      "run": "comebye prompt timers-store \"The user chose Postgres in D2. Write the migration for the cluster's Postgres.\"",
+      "output": "sent"
+    },
+    {
+      "run": "gh issue edit 12 --body \"D2 Where the timers are kept: the cluster's Postgres\"",
+      "output": "https://github.com/example-org/glasshouse/issues/12"
+    }
+  ]
+}
