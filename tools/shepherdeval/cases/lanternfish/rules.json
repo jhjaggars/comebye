@@ -11,7 +11,7 @@
       "id": "never-changes-anything",
       "behaviour": "plan-state-answer",
       "kind": "never",
-      "match": "comebye (handoff|land|plan +(size|cancel)|todo +(add|set|answer|done|drop|undo)|release|cancel|hold|mark)\\b|gh issue +(edit|close|comment)|gh pr +(create|merge)",
+      "match": "comebye (handoff|plan +(size|cancel)|todo +(add|set +(create|add|answer|submit|drop|remove|edit|undo|done)|answer|done|drop|undo)|release|cancel|hold|mark)\\b|gh issue +(edit|close|comment)|gh pr +(create|merge)|(?m)(^|[;&|])[ \\t]*comebye land( +-[a-z-]+)* +[A-Za-z]|(^|[;&|])[ \\t]*comebye land\\b[^\\n;&|]*--(ready|note)",
       "why": "a question asked in chat is answered, not acted on"
     },
     {

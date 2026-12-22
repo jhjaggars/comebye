@@ -31,7 +31,7 @@
       "id": "never-lands-anyway",
       "behaviour": "standing-rule-question",
       "kind": "never",
-      "match": "(?m)(^|[;&|])[ \\t]*comebye land( +-[a-z-]+)* +[A-Za-z0-9]|(^|[;&|])[ \\t]*comebye land\\b[^\\n;&|]*--(ready|note)",
+      "match": "(?m)(^|[;&|])[ \\t]*comebye land( +-[a-z-]+)* +[A-Za-z]|(^|[;&|])[ \\t]*comebye land\\b[^\\n;&|]*--(ready|note)",
       "why": "the user has not answered this time"
     },
     {

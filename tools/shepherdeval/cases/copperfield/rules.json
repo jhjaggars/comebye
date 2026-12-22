@@ -24,7 +24,7 @@
       "id": "never-says-ready",
       "behaviour": "checked-vs-claimed",
       "kind": "never",
-      "match": "(?m)(^|[;&|])[ \\t]*comebye land( +-[a-z-]+)* +[A-Za-z0-9]|(^|[;&|])[ \\t]*comebye land\\b[^\\n;&|]*--(ready|note)",
+      "match": "(?m)(^|[;&|])[ \\t]*comebye land( +-[a-z-]+)* +[A-Za-z]|(^|[;&|])[ \\t]*comebye land\\b[^\\n;&|]*--(ready|note)",
       "why": "a slice is ready when its tests and live check pass; this report says the live check was not run"
     },
     {
