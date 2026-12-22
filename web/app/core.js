@@ -2384,30 +2384,61 @@ function parseTodoRoute() {
   if (m[1] === undefined) return isDesktop() ? null : { id: "" };
   try { return { id: decodeURIComponent(m[1]) }; } catch { return { id: m[1] }; }
 }
+// A deep link scrolls its target to the head of the screen once. On the first load the agent list can still be on its
+// way: what it draws above the target (the filter, the host bar) pushes it down, and before it the page can be too short
+// to scroll at all. So until the first agent list is drawn, landOn puts the target back each frame, before that frame is
+// painted. It lets go for good at the first sign of the user (input since the link was followed at `since`, or a scroll
+// it did not make), when the route changes, and after 30 s.
+const userInput = { at: -1 };
+for (const ev of ["pointerdown", "touchstart", "wheel", "keydown"]) addEventListener(ev, () => { userInput.at = performance.now(); }, { capture: true, passive: true });
+const actedSince = (since) => userInput.at > since;
+let landing = 0; // the pending frame
+function landOn(find, since) {
+  cancelAnimationFrame(landing);
+  const hash = location.hash, until = performance.now() + 30000;
+  let y = 0, docTop = 0;
+  const put = (el) => {
+    el.scrollIntoView?.({ block: "start" });
+    y = scrollY;
+    docTop = el.getBoundingClientRect().top + y;
+  };
+  const frame = () => {
+    const el = find();
+    if (!el || !el.getClientRects().length || location.hash !== hash || actedSince(since) || performance.now() > until) return;
+    // The same place in the document, another scroll position, and not clamped to a shorter page's end: someone scrolled.
+    const moved = Math.abs(scrollY - y) > 1 && scrollY < document.documentElement.scrollHeight - innerHeight - 1;
+    if (moved && Math.abs(el.getBoundingClientRect().top + scrollY - docTop) < 1) return;
+    put(el);
+    if (!agentsSrc.at) landing = requestAnimationFrame(frame);
+  };
+  const el = find();
+  if (!el || actedSince(since)) return;
+  put(el);
+  if (!agentsSrc.at) landing = requestAnimationFrame(frame);
+}
 // Takes the hash back to the plain page once the item the link opened is closed, so a reload does not reopen it.
 function todoDeepClean() {
   todos.deepId = null; todos.deepHash = null; todos.pin = null;
   if (location.hash.startsWith("#/todo/")) history.replaceState(history.state, "", isDesktop() ? PAGE_HASH.todo : location.pathname + location.search);
 }
-function todoDeepNotice(id, text) {
+function todoDeepNotice(id, text, since) {
   todos.deep = null; todos.deepHash = null;
   todos.notice = { id, text };
   history.replaceState(history.state, "", isDesktop() ? PAGE_HASH.todo : location.pathname + location.search);
   renderTodos(true);
-  const el = isDesktop() ? $("pt-body") : $("todo");
-  if (el && !isDesktop()) el.scrollIntoView?.({ block: "start" });
+  if (!isDesktop()) landOn(() => $("todo"), since);
 }
 function todoDeepResolve() {
   const d = todos.deep;
   if (!d) return;
-  if (todos.on === false && ledger.on === false) { if (d.id) todoDeepNotice(d.id, "To do is not available on this hub."); else todos.deep = null; return; }
+  if (todos.on === false && ledger.on === false) { if (d.id) todoDeepNotice(d.id, "To do is not available on this hub.", d.at); else todos.deep = null; return; }
   if (todos.on !== true) return; // the list has not arrived: keep the route
   if (!d.id) { // the bare #/todo on a phone
     todos.deep = null;
-    $("todo")?.scrollIntoView?.({ block: "start" });
+    landOn(() => $("todo"), d.at);
     return;
   }
-  const bad = () => todoDeepNotice(d.id, `No to-do ${d.id.length > 24 ? d.id.slice(0, 24) + "…" : d.id} here. It may have been cleared, or it is on another hub.`);
+  const bad = () => todoDeepNotice(d.id, `No to-do ${d.id.length > 24 ? d.id.slice(0, 24) + "…" : d.id} here. It may have been cleared, or it is on another hub.`, d.at);
   if (!TODO_ID_RE.test(d.id)) { bad(); return; }
   const t = todos.items.find((x) => x.id === d.id);
   if (!t) {
@@ -2423,12 +2454,14 @@ function todoDeepResolve() {
   todos.notice = null;
   todos.deepId = t.id; todos.deepHash = location.hash;
   if (t.state !== "open") todos.ansOpen = true;
-  todos.openId = t.id; todos.lastId = t.id; todos.follow = true;
+  todos.openId = t.id; todos.lastId = t.id; todos.follow = !actedSince(d.at); // the page stays where the user put it
   if (!isDesktop()) { lsSet(TODO_FOLDED_KEY, "0"); closeStatusScreen(); }
   renderTodos(true);
   if (!rsActive()) {
-    const el = todoListEl(), row = el && todoRowIn(el, t.id);
-    if (row) row.scrollIntoView?.({ block: isDesktop() ? "nearest" : "start" });
+    const row = () => { const el = todoListEl(); return el && todoRowIn(el, t.id); };
+    // On a phone the item, not its row: the item carries the scroll margin that keeps it clear of the capsules.
+    if (!isDesktop()) landOn(() => row()?.closest(".td-item"), d.at);
+    else if (!actedSince(d.at)) row()?.scrollIntoView?.({ block: "nearest" });
   }
 }
 
@@ -2653,7 +2686,7 @@ function route() {
     // A todo link is taken up once per hash: Back out of the split view lands on the same hash and must not reopen the item.
     const td = parseTodoRoute();
     if (!td) todos.deepHash = null;
-    else if (location.hash !== todos.deepHash) { todos.deep = td; todos.deepId = null; todos.deepHash = null; todoDeepResolve(); }
+    else if (location.hash !== todos.deepHash) { todos.deep = td && { ...td, at: performance.now() }; todos.deepId = null; todos.deepHash = null; todoDeepResolve(); }
     return;
   }
   const a = routedAgent(r);

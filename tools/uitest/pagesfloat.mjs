@@ -8,11 +8,13 @@
 //     what a tap hits); the Page's frame starts under the capsules; About and ⋯ open their popovers; back is the list;
 //   - the offline strip is a chip under (beside, in landscape) the left capsule of the list and of an open Page;
 //   - To do (the card at the head of the agent list on a phone): #/todo scrolls it to just under the list's capsules;
+//     with a slow agent list (held back by the check) too, cold and from inside the app, for #/todo and #/todo/<id>,
+//     moving once at most; and nothing moves once the user has tapped, scrolled or typed;
 // and at 1280 the Pages header and an open Page's bar are the desktop's as before: no fixed band, no glass, the
 // wrappers laid out as if absent, the Page's bar 48px tall.
 //
 //   node pagesfloat.mjs BASE OUT_DIR       (env: COMEBYE_BIN, COMEBYE_STATE_DIR)
-import { launch } from "./lib.mjs";
+import { launch, settled } from "./lib.mjs";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -41,6 +43,7 @@ for (let i = 1; i <= 8; i++) {
 const todo = await (await fetch(base + "/api/todos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ no_wait: true, kind: "decision", question: "pagesfloat: a To do item", context: "ctx" }) })).json();
 if (!todo.todo) throw new Error("add: " + JSON.stringify(todo));
 
+const insets = (land) => (land ? { top: 0, bottom: 21, left: 47, right: 47 } : { top: 47, bottom: 34, left: 0, right: 0 });
 const rect = (page, q) => page.evaluate((q) => { const e = document.querySelector(q); if (!e || !e.getClientRects().length) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; }, q);
 const overlap = (a, b) => Math.min(a.r, b.r) - Math.max(a.l, b.l) > 0.5 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 0.5;
 const shown = (page, q) => page.evaluate((q) => [...document.querySelectorAll(q)].filter((e) => e.getClientRects().length).map((e) => e.id || (e.tagName + ":" + e.textContent.trim())), q);
@@ -93,7 +96,7 @@ for (const [width, height] of [[390, 844], [844, 390]]) {
     page.setDefaultTimeout(8000);
     await page.addInitScript((t) => { try { localStorage.setItem("comebye.theme", t); } catch {} }, theme);
     const cdp = await ctx.newCDPSession(page);
-    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: land ? { top: 0, bottom: 21, left: 47, right: 47 } : { top: 47, bottom: 34, left: 0, right: 0 } });
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: insets(land) });
     try {
       await check(`${tag}: Pages: back, Pages and the count at the left; ⋮ at the right; 44x44, what a tap hits`, async () => {
         await openPages(page);
@@ -204,8 +207,9 @@ for (const [width, height] of [[390, 844], [844, 390]]) {
       await check(`${tag}: To do: #/todo scrolls the card to just under the list's capsules`, async () => {
         await page.goto(base + "/", { waitUntil: "load" });
         await page.waitForSelector("#todo .td-toggle", { state: "visible" });
+        await page.waitForSelector("#agents .agent", { state: "visible" });
         await page.evaluate(() => { location.hash = "#/todo"; });
-        await page.waitForTimeout(800);
+        await settled(page);
         const cap = Math.max((await rect(page, "#list > header .l-cap-l")).b, (await rect(page, "#list > header .l-cap-r")).b);
         const t = await rect(page, "#todo");
         if (!t || t.t < cap) throw new Error(`the To do card (${t && t.t}) is under the capsules (${cap})`);
@@ -218,6 +222,153 @@ for (const [width, height] of [[390, 844], [844, 390]]) {
     } catch (e) { failed++; console.log("FAIL " + tag + "\n     " + e.message); }
     finally { await owner.close(); }
   }
+}
+
+// The agent list on its way: what it draws above the To do card (the filter) comes after the card. Each check has a
+// context of its own, so no saved list is shown first; /api/agents is held until the check lets it go, and the event
+// stream (which carries the list too) is cut. __painted: the target's top at each frame whose layout changed, as painted;
+// __scrolls: the app's scrollIntoView calls.
+async function slow({ width, height, theme, hold = "**/api/agents" }, fn) {
+  const { browser } = await launch({ dark: theme === "dark" });
+  const phone = width < 1100;
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: phone ? 2 : 1, isMobile: phone, hasTouch: phone, colorScheme: theme, userAgent: phone ? IPHONE : undefined, bypassCSP: true });
+  try {
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(8000);
+    const errs = [];
+    page.on("pageerror", (e) => errs.push(String(e)));
+    if (phone) {
+      const cdp = await ctx.newCDPSession(page);
+      await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: insets(width > height) });
+    }
+    await page.addInitScript((t) => {
+      try { localStorage.setItem("comebye.theme", t); } catch {}
+      window.__scrolls = 0;
+      const o = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function (...a) { window.__scrolls++; return o.apply(this, a); };
+    }, theme);
+    let release;
+    const gate = new Promise((ok) => { release = ok; });
+    await page.route(hold, async (r) => { await gate; await r.continue().catch(() => {}); });
+    await page.route("**/api/events*", (r) => r.abort());
+    await fn(page, release);
+    if (errs.length) throw new Error("page errors: " + errs.join(" | "));
+  } finally { await browser.close(); }
+}
+const listCap = async (page) => Math.max((await rect(page, "#list > header .l-cap-l")).b, (await rect(page, "#list > header .l-cap-r")).b);
+const listDrawn = async (page) => { await page.waitForSelector("#agents .agent", { state: "visible" }); await settled(page); };
+const paintWatch = (page, q) => page.evaluate((q) => {
+  window.__painted = [];
+  const note = () => { const e = document.querySelector(q); if (e) window.__painted.push(Math.round(e.getBoundingClientRect().top)); };
+  new ResizeObserver(note).observe(document.querySelector("#list > main"));
+}, q);
+// atHead: the target is just under the capsules. The page is made long enough to scroll there (withItems).
+async function atHead(page, q, why) {
+  const cap = await listCap(page), t = await rect(page, q);
+  if (!t || t.t < cap) why.push(`${q} (${t && t.t}) is under the capsules (${cap})`);
+  else if (t.t > cap + 40) why.push(`${q} (${t.t}) is far below the capsules (${cap})`);
+}
+// More items, for a page that scrolls before the list has come.
+async function withItems(n, fn) {
+  const ids = [];
+  try {
+    for (let i = 0; i < n; i++) {
+      const j = await (await fetch(base + "/api/todos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ no_wait: true, kind: "decision", question: `pagesfloat: more item ${i + 1}`, context: "ctx" }) })).json();
+      ids.push(j.todo.id);
+    }
+    await fn(ids);
+  } finally {
+    for (const id of ids) await fetch(base + `/api/todos/${id}/drop`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+  }
+}
+
+for (const [width, height] of [[390, 844], [844, 390]]) {
+  for (const theme of ["light", "dark"]) {
+    const tag = `${width}x${height} ${theme}`, v = { width, height, theme };
+    const row = `#todo .td-item[data-id="${todo.todo.id}"] > .td-row`;
+    // The user acts while the list is late: the page is theirs from then on.
+    const acts = {
+      "tapped": async (page) => { await page.touchscreen.tap(width / 2, height - 20); },
+      "typed": async (page) => { await page.keyboard.press("Shift"); },
+      "scrolled by touch": async (page) => {
+        const cdp = await page.context().newCDPSession(page);
+        const at = (y) => [{ x: width / 2, y }];
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(height - 60) });
+        for (let i = 1; i <= 10; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(height - 60 - 15 * i) });
+        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      },
+      // The status bar's tap, a scrollbar, a screen reader: a scroll with no input event.
+      "scrolled with no input event": async (page) => { await page.evaluate(() => scrollBy(0, 90)); },
+    };
+    await withItems(30, async () => {
+      for (const [hash, q] of [["#/todo", "#todo"], ["#/todo/" + todo.todo.id, row]]) {
+        for (const how of ["cold", "from the list"]) {
+          const name = hash === "#/todo" ? hash : "#/todo/<id>";
+          await check(`${tag}: slow list: ${name} ${how} puts it under the capsules, moving once at most`, () => slow(v, async (page, release) => {
+            if (how === "cold") await page.goto(base + "/" + hash);
+            else await page.goto(base + "/");
+            await page.waitForSelector("#todo .td-toggle", { state: "visible" });
+            if (how !== "cold") await page.evaluate((h) => { location.hash = h; }, hash);
+            await page.waitForSelector(q, { state: "visible" });
+            await page.waitForTimeout(300); // the point of the check: the list is late
+            if (await page.locator("#agents .agent").count()) throw new Error("the list was not held back");
+            await paintWatch(page, q);
+            await page.waitForTimeout(100);
+            release();
+            await listDrawn(page);
+            const why = [];
+            await atHead(page, q, why);
+            const tops = await page.evaluate(() => window.__painted.filter((t, i, a) => i === 0 || Math.abs(t - a[i - 1]) > 1));
+            if (tops.length > 2) why.push("it moved more than once: " + tops.join(" -> "));
+            if (why.length) throw new Error(why.join("\n"));
+            if (hash === "#/todo" && how === "cold") await page.screenshot({ path: `${out}/pagesfloat-todo-slow-${width}x${height}-${theme}.png` });
+          }));
+        }
+      }
+
+      for (const [what, act] of Object.entries(acts)) {
+        await check(`${tag}: slow list: the user has ${what}: nothing moves`, () => slow(v, async (page, release) => {
+          await page.goto(base + "/#/todo");
+          await page.waitForSelector("#todo .td-item >> nth=29", { state: "visible" });
+          await page.waitForTimeout(300); // the point of the check: the list is late
+          if (await page.locator("#agents .agent").count()) throw new Error("the list was not held back");
+          await act(page);
+          // A fling keeps going: until the page has stood still for 300 ms.
+          await page.waitForFunction(() => { const s = window.__still, now = performance.now(); if (!s || s.y !== scrollY) { window.__still = { y: scrollY, at: now }; return false; } return now - s.at > 300; });
+          if (what.startsWith("scrolled") && !(await page.evaluate(() => scrollY > 20))) throw new Error("the page did not scroll");
+          const before = await page.evaluate(() => ({ n: window.__scrolls, top: document.querySelector("#todo").getBoundingClientRect().top, y: scrollY }));
+          release();
+          await listDrawn(page);
+          const after = await page.evaluate(() => ({ n: window.__scrolls, top: document.querySelector("#todo").getBoundingClientRect().top, y: scrollY }));
+          // Chrome's scroll anchoring may keep the card where it is (y moves); Safari has none, and y stays.
+          if (after.n !== before.n || (Math.abs(after.top - before.top) > 1 && after.y !== before.y)) throw new Error(`the app moved the page: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
+        }));
+      }
+    });
+
+    await check(`${tag}: slow To do: a tap before the items arrive, and #/todo does not move the page`, () => slow({ ...v, hold: "**/api/todos" }, async (page, release) => {
+      await page.goto(base + "/#/todo");
+      await page.waitForSelector("#agents .agent", { state: "visible" }); // not settled(): the To do read is in flight
+      await page.touchscreen.tap(width / 2, height - 1);
+      release();
+      await page.waitForSelector("#todo .td-toggle", { state: "visible" });
+      await settled(page);
+      const y = await page.evaluate(() => scrollY);
+      if (y !== 0) throw new Error("the page moved to " + y);
+    }));
+  }
+}
+
+for (const theme of ["light", "dark"]) {
+  await check(`1280 ${theme}: slow list: #/todo/<id> shows the item, and the page does not scroll`, () => slow({ width: 1280, height: 800, theme }, async (page, release) => {
+    await page.goto(base + "/#/todo/" + todo.todo.id);
+    const row = `#pt-body .td-item[data-id="${todo.todo.id}"] > .td-row`;
+    await page.waitForSelector(row, { state: "visible" });
+    release();
+    await listDrawn(page);
+    const t = await rect(page, row), y = await page.evaluate(() => scrollY);
+    if (!t || t.t < 0 || t.b > 800 || y !== 0) throw new Error("the item: " + JSON.stringify({ t, y }));
+  }));
 }
 
 for (const theme of ["light", "dark"]) {
