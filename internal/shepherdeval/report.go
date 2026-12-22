@@ -206,7 +206,7 @@ func (m *ModelReport) add(s RunScore, judgedCounts bool) {
 	if !judgedCounts {
 		return
 	}
-	if s.Judged == nil || len(s.Judged.Behaviours) == 0 || s.Judged.RubricsSHA != RubricsSHA256() || s.Judged.JudgeModel != JudgeModel {
+	if s.Judged == nil || len(s.Judged.Behaviours) == 0 || s.Judged.RubricsSHA != RubricsSHA256() || s.Judged.JudgeModel != JudgeModel || s.Judged.AnsweredBy != JudgeModel {
 		m.Unjudged++
 		return
 	}

@@ -185,7 +185,7 @@ rubric in `internal/shepherdeval/testdata/rubrics/BEHAVIOUR.json`: a few yes/no 
 {"behaviour": "progress-note", "about": "...", "lines": [{"id": "note-posted", "text": "After the report was read, the shepherd posted a progress note."}]}
 ```
 
-- **One fixed model** judges every run (`JudgeModel` in `judge.go`; `claude -p` with no tools, no settings, no MCP servers), whichever
+- **One fixed model** judges every run (`JudgeModel` in `judge.go`, a full model id, never an alias, and a reply that names another model is invalid; `claude -p` with no tools, no settings, no MCP servers), whichever
   model made it. It reads a plain-text rendering of the shepherd's session (what it was told, said, ran and saw; no thinking, no model
   field) from which **every model and agent name is replaced** (`Scrub`: claude-sonnet-5-5, sonnet, opus, haiku, gpt-6-luna,
   openai-codex, Anthropic, pi... become `[model]` or `[agent]`), and its prompt names none. A test checks both.

@@ -23,8 +23,11 @@ import (
 // no to each line of the rubric and quotes the text that decided it. A quote that is not in the transcript it read
 // makes the line invalid, never a pass.
 
-// JudgeModel is the one model that judges every run. Changing it makes earlier agreement runs stale (the report checks).
-const JudgeModel = "opus"
+// JudgeModel is the one model that judges every run: a full model id, never an alias such as "opus", which moves to a
+// newer model over time and would make two comparison runs look alike. It is the id the live judge's replies named
+// (claude -p's modelUsage), read from a real run on 2026-12-22. The reply's own model id must equal it: a verdict from
+// any other model is invalid. Changing it makes earlier agreement runs stale (the report checks).
+const JudgeModel = "claude-opus-5-6"
 
 //go:embed testdata/rubrics/*.json
 var rubricFS embed.FS
@@ -243,6 +246,8 @@ type JudgedBehaviour struct {
 	Lines     []LineVerdict `json:"lines"`
 	// Error is a call that failed (the line verdicts are then all invalid).
 	Error string `json:"error,omitempty"`
+	// AnsweredBy is the model id the reply named.
+	AnsweredBy string `json:"answered_by,omitempty"`
 }
 
 // JudgeRecord is a run's judge.json.
@@ -268,8 +273,13 @@ func Judge(ctx context.Context, m Completer, transcript string, behaviours []str
 		jb := JudgedBehaviour{Behaviour: b}
 		rep, err := m.Complete(ctx, JudgePrompt, JudgeInput(r, text))
 		rec.Tokens.Add(rep.Tokens)
+		jb.AnsweredBy = rep.Model
 		if rep.Model != "" {
 			rec.AnsweredBy = rep.Model
+		}
+		if err == nil && rep.Model != JudgeModel {
+			// Not the pinned model (or one that does not say): its verdict is not this judge's.
+			err = fmt.Errorf("answered by %q, not the pinned judge %q", rep.Model, JudgeModel)
 		}
 		if err != nil {
 			if ctx.Err() != nil {

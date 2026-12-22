@@ -113,7 +113,9 @@ type TranscriptAgreement struct {
 
 // AgreementRecord is agreement.json: the judge's agreement with the marked set, at one rubric version.
 type AgreementRecord struct {
-	JudgeModel  string                `json:"judge_model"`
+	JudgeModel string `json:"judge_model"`
+	// AnsweredBy is the model id that answered (equal to JudgeModel, or the verdicts were invalid).
+	AnsweredBy  string                `json:"answered_by,omitempty"`
 	RubricsSHA  string                `json:"rubrics_sha256"`
 	Agree       int                   `json:"agree"`
 	Total       int                   `json:"total"`
@@ -131,6 +133,7 @@ func CheckAgreement(ctx context.Context, m Completer, marked []Marked) (*Agreeme
 			return nil, err
 		}
 		rec.Tokens.Add(jr.Tokens)
+		rec.AnsweredBy = jr.AnsweredBy
 		ta := TranscriptAgreement{Name: mk.Name, Behaviour: mk.Behaviour, MarkedBy: mk.MarkedBy}
 		jb := jr.Behaviours[0]
 		ta.Error = jb.Error
@@ -158,6 +161,8 @@ func (a *AgreementRecord) Counts() (bool, string) {
 		return false, "the judge has not been checked against hand-marked transcripts (no agreement.json)"
 	case a.JudgeModel != JudgeModel:
 		return false, fmt.Sprintf("the agreement was measured for another judge model (%s, now %s)", a.JudgeModel, JudgeModel)
+	case a.AnsweredBy != JudgeModel:
+		return false, fmt.Sprintf("the judge that answered was %q, not the pinned %s", a.AnsweredBy, JudgeModel)
 	case a.RubricsSHA != RubricsSHA256():
 		return false, "the rubrics changed since the agreement was measured"
 	case a.Total < GateTotal:

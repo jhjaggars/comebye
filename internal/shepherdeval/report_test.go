@@ -84,7 +84,7 @@ func TestReportArithmetic(t *testing.T) {
 func TestReportJudgedScoresCountOnlyWithTheGate(t *testing.T) {
 	judged := func(v string) RunScore {
 		s := run("m", "h", true, 100)
-		s.Judged = &JudgeRecord{JudgeModel: JudgeModel, RubricsSHA: RubricsSHA256(), Behaviours: []JudgedBehaviour{{Behaviour: "b1", Verdict: v}}}
+		s.Judged = &JudgeRecord{JudgeModel: JudgeModel, AnsweredBy: JudgeModel, RubricsSHA: RubricsSHA256(), Behaviours: []JudgedBehaviour{{Behaviour: "b1", Verdict: v}}}
 		return s
 	}
 	scores := []RunScore{judged(Pass), judged(Fail), judged(Invalid), run("m", "h", true, 100)}
@@ -92,14 +92,14 @@ func TestReportJudgedScoresCountOnlyWithTheGate(t *testing.T) {
 	if rep.JudgedCount || rep.Groups[0].Models[0].Judged.Total != 0 || !strings.Contains(rep.Markdown(), "The judged scores do not count") {
 		t.Errorf("without an agreement: %+v", rep.Groups[0].Models[0])
 	}
-	good := &AgreementRecord{JudgeModel: JudgeModel, RubricsSHA: RubricsSHA256(), Agree: 18, Total: 20}
+	good := &AgreementRecord{JudgeModel: JudgeModel, AnsweredBy: JudgeModel, RubricsSHA: RubricsSHA256(), Agree: 18, Total: 20}
 	rep = Summarise(scores, good)
 	m := rep.Groups[0].Models[0]
 	// Of the 4 scored runs, 3 were judged: 1 passes (the fail and the invalid line do not), and 1 was not judged.
 	if !rep.JudgedCount || m.Judged != (Rate{1, 3}) || m.Unjudged != 1 || m.Behaviours["b1"].Judged != (Rate{1, 3}) {
 		t.Errorf("%+v", m)
 	}
-	short := &AgreementRecord{JudgeModel: JudgeModel, RubricsSHA: RubricsSHA256(), Agree: 17, Total: 20}
+	short := &AgreementRecord{JudgeModel: JudgeModel, AnsweredBy: JudgeModel, RubricsSHA: RubricsSHA256(), Agree: 17, Total: 20}
 	if Summarise(scores, short).JudgedCount {
 		t.Error("17 of 20 does not count")
 	}

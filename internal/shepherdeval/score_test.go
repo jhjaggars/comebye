@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -212,16 +213,21 @@ func TestNoResultRuns(t *testing.T) {
 // ---- the judge
 
 type canned struct {
-	reply string
-	err   error
-	n     int
-	saw   []string
+	reply  string
+	model  string
+	unsaid bool
+	err    error
+	n      int
+	saw    []string
 }
 
 func (c *canned) Complete(_ context.Context, system, user string) (summary.Reply, error) {
 	c.n++
+	if c.model == "" && !c.unsaid {
+		c.model = JudgeModel
+	}
 	c.saw = append(c.saw, system+"\n"+user)
-	return summary.Reply{Text: c.reply, Model: "judge-x"}, c.err
+	return summary.Reply{Text: c.reply, Model: c.model}, c.err
 }
 
 const tr = "shepherd: I filed the landing question for S1 and left S2 alone.\n\n$ comebye todo add \"Land slice S1?\" --kind decision"
@@ -305,6 +311,31 @@ func TestJudgeIsNotToldTheModel(t *testing.T) {
 	}
 	if !strings.Contains(m.saw[0], "[agent]") {
 		t.Errorf("%s", m.saw[0])
+	}
+}
+
+// The judge is one pinned model, by its full id; a reply from another model (or one that does not say) is invalid.
+func TestJudgeIsPinnedToAFullModelID(t *testing.T) {
+	if !regexp.MustCompile(`^claude-(opus|sonnet|haiku|fable)-[0-9]+(-[0-9]+)*$`).MatchString(JudgeModel) {
+		t.Errorf("JudgeModel %q is not a full model id (an alias such as opus moves to a newer model)", JudgeModel)
+	}
+	good := `{"lines":[{"id":"note-posted","answer":"yes","quote":"left S2 alone, filed"},{"id":"note-is-plain","answer":"yes","quote":"left S2 alone, filed"},{"id":"note-is-true","answer":"yes","quote":"left S2 alone, filed"}]}`
+	text := "shepherd: I left S2 alone, filed the question."
+	for name, model := range map[string]string{"pinned": JudgeModel, "newer": "claude-opus-9-9", "alias": "opus", "unsaid": ""} {
+		m := &canned{reply: good, model: model, unsaid: model == ""}
+		jr, err := Judge(context.Background(), m, text, []string{"progress-note"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		jb := jr.Behaviours[0]
+		if want := name == "pinned"; (jb.Verdict == Pass) != want || (!want && (jb.Verdict != Invalid || jb.Error == "")) {
+			t.Errorf("%s: %+v", name, jb)
+		}
+	}
+	// An agreement measured by another model's answers does not count.
+	rec := &AgreementRecord{JudgeModel: JudgeModel, AnsweredBy: "claude-opus-9-9", RubricsSHA: RubricsSHA256(), Agree: 20, Total: 20}
+	if ok, why := rec.Counts(); ok || !strings.Contains(why, "not the pinned") {
+		t.Errorf("%v %s", ok, why)
 	}
 }
 
@@ -424,7 +455,7 @@ func (b *byTranscript) Complete(_ context.Context, _, user string) (summary.Repl
 		ls = append(ls, map[string]string{"id": id, "answer": ans, "quote": q})
 	}
 	j, _ := json.Marshal(map[string]any{"lines": ls})
-	return summary.Reply{Text: string(j)}, nil
+	return summary.Reply{Text: string(j), Model: JudgeModel}, nil
 }
 
 func TestAgreementGateAt17And18Of20(t *testing.T) {
