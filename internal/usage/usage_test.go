@@ -494,6 +494,21 @@ func TestDefaultPrices56(t *testing.T) {
 	}
 }
 
+// Fable 5.1's cache reads are 0.025x its input price, not Fable 5's 0.1x.
+func TestDefaultPricesFable(t *testing.T) {
+	tab := Effective(nil)
+	for model, want := range map[string]Price{
+		"claude-fable-5-1":          {10, 50, 12.5, 0.25},
+		"claude-fable-5-1-20261201": {10, 50, 12.5, 0.25},
+		"claude-fable-5":            {10, 50, 12.5, 1},
+		"claude-fable-5-2":          {8, 40, 10, 0.20},
+	} {
+		if got, ok := tab.Lookup(model); !ok || got != want {
+			t.Errorf("%s: got %v %v want %v", model, got, ok, want)
+		}
+	}
+}
+
 func TestContextWindow(t *testing.T) {
 	for _, c := range []struct {
 		model  string

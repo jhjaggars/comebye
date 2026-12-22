@@ -14,8 +14,8 @@ type Price struct {
 }
 
 // DefaultPrices are list prices for the Claude models, as of 2026-11-03
-// (Anthropic's published first-party API rates); the Opus 5.6 and Sonnet 5.6
-// entries are as of 2026-12-22. They are estimates: cache
+// (Anthropic's published first-party API rates); the Fable 5.1, Opus 5.6 and
+// Sonnet 5.6 entries are as of 2026-12-22. They are estimates: cache
 // writes are priced at the 5-minute rate (1.25x input; the 1-hour tier is
 // dearer), a prompt over a model's long-context threshold is not repriced,
 // and a discount or a different platform is not known here. Models without
@@ -23,7 +23,7 @@ type Price struct {
 // counted and no dollars are estimated until the user enters a price.
 var DefaultPrices = map[string]Price{
 	"claude-fable-5-2":  {8, 40, 10, 0.20},
-	"claude-fable-5-1":  {10, 50, 12.5, 1},
+	"claude-fable-5-1":  {10, 50, 12.5, 0.25},
 	"claude-fable-5":    {10, 50, 12.5, 1},
 	"claude-opus-5-6":   {4, 20, 5, 0.20},
 	"claude-opus-5-5":   {4, 20, 5, 0.20},
