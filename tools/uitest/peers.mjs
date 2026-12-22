@@ -7,7 +7,7 @@
 //   node peers.mjs OUT_DIR       (env: COMEBYE_BIN, FAKE_SOCK; SCHEME=dark|light)
 //
 // Each check runs at 1280 (two panes) and at 390 (a list, then one host).
-import { launch, freePort, throwaway, workDir } from "./lib.mjs";
+import { launch, freePort, throwaway, workDir, stopProcs } from "./lib.mjs";
 import { releaseView } from "./relfix.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -253,7 +253,7 @@ try {
   });
 } finally {
   if (browser) await browser.close().catch(() => {});
-  for (const p of procs) p.kill();
+  await stopProcs(procs);
   fs.rmSync(work, { recursive: true, force: true });
 }
 

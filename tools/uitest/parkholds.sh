@@ -22,7 +22,8 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 d="$(mktemp -d -t comebye-parkholds.XXXXXX)"
 pids=()
-cleanup() { for p in "${pids[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done; sleep 0.3; rm -rf "$d"; }
+. "$here/../stopwait.sh"
+cleanup() { stop_and_wait "${pids[@]:-}" || true; rm -rf "$d"; }
 trap cleanup EXIT
 (cd "$root" && go build -o "$d/fake-herdr" ./tools/devserver && go build -o "$d/comebye" .)
 throwaway_env "$d"

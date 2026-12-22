@@ -146,6 +146,32 @@ const throwawayRoot = process.env.THROWAWAY_ROOT || "";
 export const throwaway = throwawayRoot ? ["-throwaway", throwawayRoot] : [];
 export const workDir = (prefix) => fs.mkdtempSync(path.join(throwawayRoot || os.tmpdir(), prefix));
 
+// Stop the processes a script started and wait until each has exited, before the script deletes the folder they write
+// in (a hub still flushing its state into it makes rmSync fail with ENOTEMPTY). SIGTERM first; one still running after
+// `grace` ms gets SIGKILL, and one that outlives that too (`hard` ms) is reported as well. Whatever did not stop on
+// SIGTERM is named on stderr, so a process that outlives its test is seen. Takes an array or an object of child
+// processes; returns the names of those that needed SIGKILL.
+export async function stopProcs(procs, { grace = 5000, hard = 5000 } = {}) {
+  const list = Array.isArray(procs) ? procs.map((p, i) => ["#" + i, p]) : Object.entries(procs);
+  const gone = (p) => p.exitCode !== null || p.signalCode !== null;
+  const waitExit = (p, ms) => gone(p) ? Promise.resolve(true) : new Promise((res) => {
+    const on = () => { clearTimeout(t); res(true); };
+    const t = setTimeout(() => { p.off("exit", on); res(false); }, ms);
+    p.once("exit", on);
+  });
+  const killed = [];
+  await Promise.all(list.map(async ([name, p]) => {
+    if (gone(p)) return;
+    p.kill("SIGTERM");
+    if (await waitExit(p, grace)) return;
+    killed.push(name);
+    console.error(`uitest: process ${name} (pid ${p.pid}) still running ${grace} ms after SIGTERM; sent SIGKILL`);
+    p.kill("SIGKILL");
+    if (!(await waitExit(p, hard))) console.error(`uitest: process ${name} (pid ${p.pid}) STILL running ${hard} ms after SIGKILL`);
+  }));
+  return killed;
+}
+
 // The flag that turns on the app's "settled" signal (web/app.js, settle): set in every page before its scripts run.
 // Only the app's own page reads it; a Page's frame and a plain site ignore it.
 const settleFlag = () => { window.__cbSettle = 1; };

@@ -4,7 +4,7 @@
 // herdr (-fixtures) and hub; the fake herdr stands in for Claude: GOOD-CODE signs the pane in, no real sign-in.
 //
 //   node signincode.mjs OUT_DIR       (env: COMEBYE_BIN, FAKE_HERDR; SCHEME=dark|light)
-import { launch, freePort, throwaway, workDir } from "./lib.mjs";
+import { launch, freePort, throwaway, workDir, stopProcs } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -111,8 +111,7 @@ try {
   console.log("FAIL setup: " + e.message);
 } finally {
   if (browser) await browser.close().catch(() => {});
-  for (const p of procs) p.kill();
-  await sleep(300);
+  await stopProcs(procs);
   fs.rmSync(work, { recursive: true, force: true });
 }
 const bad = results.filter((r) => !r.ok).length;

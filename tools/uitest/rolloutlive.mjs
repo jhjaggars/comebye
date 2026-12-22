@@ -9,7 +9,7 @@
 // stops (issue #141, slice 5), none after the hub restart, the Retry or the catch-up.
 //
 //   node rolloutlive.mjs OUT_DIR       (env: COMEBYE_BIN, FAKE_SOCK; SCHEME=dark|light)
-import { launch, freePort, throwaway, workDir } from "./lib.mjs";
+import { launch, freePort, throwaway, workDir, stopProcs } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -223,7 +223,7 @@ try {
   results.push(["setup", false, String(e.stack || e).split("\n").slice(0, 3).join(" | ")]);
 } finally {
   if (browser) await browser.close().catch(() => {});
-  for (const p of Object.values(procs)) p.kill("SIGKILL");
+  await stopProcs(procs);
   ntfy.close();
   fs.rmSync(work, { recursive: true, force: true });
 }

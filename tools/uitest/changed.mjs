@@ -11,7 +11,7 @@
 //     lost) and comes back, the open Pages gallery and the to-dos catch up by themselves, long before any safety read.
 //
 //   node changed.mjs OUT_DIR       (env: COMEBYE_BIN, FAKE_SOCK; SCHEME=dark|light)
-import { launch, freePort, throwaway, workDir } from "./lib.mjs";
+import { launch, freePort, throwaway, workDir, stopProcs } from "./lib.mjs";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -167,8 +167,7 @@ try {
   results.push(["setup", false, String(e.message).split("\n")[0]]);
 } finally {
   if (browser) await browser.close().catch(() => {});
-  for (const p of procs) p.kill();
-  await sleep(300);
+  await stopProcs(procs);
   fs.rmSync(work, { recursive: true, force: true });
 }
 let fail = 0;

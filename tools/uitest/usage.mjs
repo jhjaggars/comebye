@@ -7,7 +7,7 @@
 //   node usage.mjs OUT_DIR   (env: COMEBYE_BIN, FAKE_HERDR, SCHEME=dark|light)
 //
 // Each check runs at 1280 (desktop) and 390 (phone).
-import { launch, freePort, settled, shotOf, throwaway, workDir } from "./lib.mjs";
+import { launch, freePort, settled, shotOf, throwaway, workDir, stopProcs } from "./lib.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -437,7 +437,7 @@ try {
   });
 } finally {
   if (browser) await browser.close().catch(() => {});
-  for (const p of procs) p.kill();
+  await stopProcs(procs);
   stub.close();
   fs.rmSync(work, { recursive: true, force: true });
 }

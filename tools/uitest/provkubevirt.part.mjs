@@ -8,7 +8,7 @@
 //
 // A part of fleetjourney.mjs (journey.mjs): the script as it was, as the body of run(process); `process` is the one the
 // journey gives it (its own argv and env), and process.exit ends the part.
-import { launch, freePort, throwaway, workDir } from "./lib.mjs";
+import { launch, freePort, throwaway, workDir, stopProcs } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -182,7 +182,7 @@ try {
   }
 } finally {
   if (browser) await browser.close().catch(() => {});
-  for (const p of procs) p.kill();
+  await stopProcs(procs);
   fs.writeFileSync(path.join(out, "provkubevirt-console.log"), log.join("\n"));
 }
 let failed = 0;

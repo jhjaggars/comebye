@@ -6,7 +6,7 @@
 //
 // Click Sign in, read the link, type a wrong code (failed, Try again), try again with GOOD-CODE and expect green chips.
 // Each width (1280, then the 390 phone) starts on fresh servers: a host's sign-in state is cached for a minute.
-import { clickStable, launch, readInPage, freePort, throwaway, workDir } from "./lib.mjs";
+import { clickStable, launch, readInPage, freePort, throwaway, workDir, stopProcs } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -187,12 +187,12 @@ try {
     await page.close();
     await browser.close();
     browser = null;
-    for (const p of procs) p.kill();
+    await stopProcs(procs);
     procs = [];
   }
 } finally {
   if (browser) await browser.close().catch(() => {});
-  for (const p of procs) p.kill();
+  await stopProcs(procs);
   fs.rmSync(work, { recursive: true, force: true });
 }
 

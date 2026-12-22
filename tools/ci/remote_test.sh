@@ -500,9 +500,14 @@ flk=$(grep -o 'for p in [0-9 ]*; do' "$here/flakes.sh" | tr ' ' '\n' | grep -E '
 fits() { [ $((3 * 1000 + maxoff)) -lt 5000 ] && [ $((3 * 1000 + ${flk:-9999})) -lt 5000 ] &&
   grep -qF 'PORT=$(( base_port + (i - 1) * 1000 ))' "$here/browser.sh" && grep -qF 'port=$((base + 1000 * free))' "$here/flakes.sh"; }
 check "a slot's 5000 ports hold run.sh (+$maxoff), 4 PARALLEL parts and 4 flakes jobs (+$flk)" fits
-# The VM's slots from here: 27000-27900 (+5401 for the second slot), clear of a real run.sh or flakes run on this
-# machine (18741..about 24500) and mostly below the kernel's ephemeral ports (32768 up), which outgoing connections take.
-export COMEBYE_SLOT_PORT_BASE=$((27000 + RANDOM % 10 * 100))
+# The VM's slots from here: the first at 25000-25900, the second 5000 higher (30000-30900), each holding run.sh's ports up
+# to +$maxoff (431 today). The highest port held is 30900 + 431 = 31331: below 32768, where the kernel hands out ports to
+# outgoing connections (a held port up there can be taken by one before the test binds it), and clear of a real run.sh or
+# flakes run on this machine (18741..about 24500). The check below keeps both true if the offsets or this base change.
+export COMEBYE_SLOT_PORT_BASE=$((25000 + RANDOM % 10 * 100))
+top=$((COMEBYE_SLOT_PORT_BASE + 5000 + maxoff))
+check "the slots' ports ($COMEBYE_SLOT_PORT_BASE up to $top) lie below the kernel's ephemeral range (32768) and above a real run's (24500)" \
+  bash -c '[ "$1" -lt 32768 ] && [ "$2" -gt 24500 ]' _ "$top" "$COMEBYE_SLOT_PORT_BASE"
 if command -v python3 >/dev/null; then touch "$root/bind"; else echo "skip: no python3, so the browser stand-ins hold no ports"; fi
 
 # two runs on a 2-slot VM run together, each in its own slot with its own share; a third waits for either

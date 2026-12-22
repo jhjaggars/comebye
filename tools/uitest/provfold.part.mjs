@@ -7,7 +7,7 @@
 //   (a part of fleetjourney.mjs) provfold OUT_DIR       (env: COMEBYE_BIN, FAKE_SOCK; SCHEME=dark|light)
 //
 // Each check runs at 1280 and at 390.
-import { launch, freePort, throwaway, workDir } from "./lib.mjs";
+import { launch, freePort, throwaway, workDir, stopProcs } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -148,7 +148,7 @@ try {
   }
 } finally {
   if (browser) await browser.close().catch(() => {});
-  for (const p of Object.values(procs)) p.kill();
+  await stopProcs(procs);
   fs.writeFileSync(path.join(out, "provfold-console.log"), log.join("\n"));
 }
 let failed = 0;

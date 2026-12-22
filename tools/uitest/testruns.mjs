@@ -12,7 +12,7 @@
 // colour, duration, age, agent link and temperatures; "Log" opens the run's output, read from the VM through the hub;
 // the agent's row shows its last result once its runs have ended. Then the VM goes down: the hub keeps its history,
 // and its log says the VM is not answering.
-import { launch, freePort, throwaway, workDir } from "./lib.mjs";
+import { launch, freePort, throwaway, workDir, stopProcs } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -272,7 +272,7 @@ try {
   });
 } finally {
   if (browser) await browser.close().catch(() => {});
-  for (const p of procs) p.kill();
+  await stopProcs(procs);
   fs.rmSync(work, { recursive: true, force: true });
 }
 

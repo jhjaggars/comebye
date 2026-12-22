@@ -12,7 +12,7 @@
 //
 // A part of fleetjourney.mjs (journey.mjs): the script as it was, as the body of run(process); `process` is the one the
 // journey gives it (its own argv and env), and process.exit ends the part.
-import { launch, freePort, throwaway, workDir } from "./lib.mjs";
+import { launch, freePort, throwaway, workDir, stopProcs } from "./lib.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -178,9 +178,9 @@ try {
 } finally {
   clearInterval(boot);
   if (browser) await browser.close().catch(() => {});
-  for (const p of procs) p.kill();
+  await stopProcs(procs);
   fs.writeFileSync(path.join(out, "multiconfig-console.log"), log.join("\n"));
-  try { fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 }); } catch {} // the servers may still be exiting
+  fs.rmSync(work, { recursive: true, force: true });
 }
 let failed = 0;
 for (const [name, ok, why] of results) { console.log(`${ok ? "PASS" : "FAIL"} ${name}${ok ? "" : ": " + why}`); if (!ok) failed++; }
