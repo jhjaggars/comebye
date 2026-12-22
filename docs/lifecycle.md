@@ -754,8 +754,9 @@ one, keeps its rules: the hub counts nothing for it.
 
 - **One nudge.** A member that builds a slice, has not reported, and sits
   idle for 10 minutes gets one nudge (`Comebye (hub nudge)`), typed to it.
-  It is never nudged again. If it works again and later goes idle again
-  without a report (10 minutes), the plan's owner is told, once. A worker
+  It is never nudged again. If it is still idle without a report 10
+  minutes after the nudge was typed (it ignored it, or answered it and went
+  idle again), the plan's owner is told, once, in words that fit each case. A worker
   is not idle, and is not nudged, while it waits on a question to the user
   (an open to-do waiting on it), on a prompt in the queue, on a sign-in or
   dialog (it is blocked, or its handoff still waits to start), or on a
@@ -786,9 +787,11 @@ one, keeps its rules: the hub counts nothing for it.
   sends that message, counts nothing and is kept apart (`counts.X.updates`).
   A report's text is the worker's data: the hub never reads it for a
   send-back.
-- **One reminder.** A question of the plan (a to-do its owner filed or
-  waits on, the hub's "failed twice" included) that is still open a day
-  after it was filed or last changed is raised once: a push to the user
+- **One reminder.** A question of the plan (a to-do its running shepherd
+  filed or waits on, the hub's "failed twice" ones, the plan's own decision
+  sets, and those tied to one of its members; a coordinator's other questions
+  are not the plan's) that is still open a day
+  after it was filed or last changed is raised once in all (also when two plans could claim it): a push to the user
   (the way plan news is pushed) and a notice to the owner, saying the hub
   raised it so the owner does not. A question the user put aside on
   purpose (dropped or dismissed), a guess they have not kept, and an

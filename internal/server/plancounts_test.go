@@ -437,7 +437,7 @@ func (r *countRig) nudges() int {
 func (r *countRig) told() int {
 	n := 0
 	for _, m := range r.toOwner() {
-		if strings.Contains(m, "idle again without a report") {
+		if strings.Contains(m, "The hub nudges it no more") {
 			n++
 		}
 	}
@@ -458,32 +458,24 @@ func TestNudgeOnceThenTellTheOwner(t *testing.T) {
 	if m := r.toOwner()[0]; !strings.HasPrefix(m, rigWorker+": Comebye (hub nudge)") || !strings.Contains(m, "slice P1") {
 		t.Fatalf("nudge = %q", m)
 	}
-	// Idle for hours: no second nudge, and nobody told (it did not start again).
+	// Idle on: no second nudge, and the owner is told once, a full wait after it.
 	r.idleAt(30)
 	r.idleAt(600)
-	if r.nudges() != 1 || r.told() != 0 {
+	if r.nudges() != 1 || r.told() != 1 {
 		t.Fatalf("nudges %d told %d: %q", r.nudges(), r.told(), r.toOwner())
 	}
-	// It starts again, goes idle again without a report: the owner is told, once.
+	// It starts again and goes idle again without a report: nothing more is sent.
 	r.setAgents(herdr.StatusWorking, autoT0.Add(601*time.Minute))
 	r.idleAt(601)
 	r.setAgents(herdr.StatusIdle, autoT0.Add(605*time.Minute))
 	r.idleAt(605)
-	r.idleAt(614)
-	if r.told() != 0 {
-		t.Fatal("told before it was idle for 10 minutes")
-	}
 	r.idleAt(615)
+	r.idleAt(5000)
 	if r.told() != 1 || r.nudges() != 1 {
-		t.Fatalf("nudges %d told %d: %q", r.nudges(), r.told(), r.toOwner())
+		t.Fatalf("more messages: %q", r.toOwner())
 	}
 	if m := r.toOwner()[len(r.toOwner())-1]; !strings.HasPrefix(m, rigOwner+":") || !strings.Contains(m, "comebye plan sendback "+r.plan+" --slice P1") {
 		t.Fatalf("told = %q", m)
-	}
-	r.idleAt(900)
-	r.idleAt(5000)
-	if r.nudges() != 1 || r.told() != 1 {
-		t.Fatalf("more messages: %q", r.toOwner())
 	}
 }
 
@@ -494,22 +486,16 @@ func TestNudgeAndToldSurviveARestart(t *testing.T) {
 	r.restart()
 	// After the restart the idle spell starts again, and the nudge is still one.
 	r.idleAt(11)
-	r.idleAt(40)
-	r.idleAt(100)
-	if r.nudges() != 1 {
-		t.Fatalf("nudged again after a restart: %q", r.toOwner())
+	r.idleAt(15)
+	if r.nudges() != 1 || r.told() != 0 {
+		t.Fatalf("nudges %d told %d", r.nudges(), r.told())
 	}
-	r.setAgents(herdr.StatusWorking, autoT0.Add(101*time.Minute))
-	r.idleAt(101)
-	r.restart() // the "worked again" is in the plan, not in memory
-	r.setAgents(herdr.StatusIdle, autoT0.Add(102*time.Minute))
-	r.idleAt(102)
-	r.idleAt(112)
-	if r.told() != 1 {
-		t.Fatalf("told = %d: %q", r.told(), r.toOwner())
+	r.idleAt(25)
+	if r.nudges() != 1 || r.told() != 1 {
+		t.Fatalf("nudges %d told %d: %q", r.nudges(), r.told(), r.toOwner())
 	}
 	r.restart()
-	r.idleAt(113)
+	r.idleAt(26)
 	r.idleAt(200)
 	if r.told() != 1 || r.nudges() != 1 {
 		t.Fatalf("after a restart nudges %d told %d", r.nudges(), r.told())
@@ -558,7 +544,9 @@ func TestNudgeSkipsWorkersThatAreNotIdle(t *testing.T) {
 
 func (r *countRig) ask(question string) todo.Todo {
 	r.t.Helper()
-	it, _, err := r.s.todos.Add(todo.Todo{Question: question, Kind: "decision", CreatedBy: "coordinator", CreatedByID: rigOwner})
+	// Tied to the plan's member, so it is the plan's.
+	it, _, err := r.s.todos.Add(todo.Todo{Question: question, Kind: "decision", CreatedBy: "coordinator", CreatedByID: rigOwner,
+		Links: []todo.TodoLink{{Label: "worker", Handoff: r.worker.ID}}})
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -656,5 +644,121 @@ func TestReminderLeavesAlonePutAsideAnsweredAndOtherPlans(t *testing.T) {
 	r2.remind(100)
 	if r2.reminders() != 0 {
 		t.Fatal("a plan without a table was reminded")
+	}
+}
+
+func TestReminderOnlyForTheQuestionsOfThePlan(t *testing.T) {
+	r := newCountRig(t, true)
+	r.reported()
+	// The coordinator owns the plan, and files other things too.
+	r.s.todos.Add(todo.Todo{Question: "Unrelated: which colour?", Kind: "decision", CreatedBy: "coordinator", CreatedByID: rigOwner})
+	r.s.todos.Add(todo.Todo{Question: "Unrelated, waiting on it", Kind: "decision", CreatedBy: "x", CreatedByID: "desk/w7:p1", Waiting: &todo.TodoAgent{ID: rigOwner}})
+	mine := r.ask("About the worker?")
+	r.remind(30)
+	if r.reminders() != 1 || !strings.Contains(r.pushes.get()[0][1], "About the worker?") {
+		t.Fatalf("pushes = %v", r.pushes.get())
+	}
+	// A second plan that could claim the same question does not raise it again.
+	p2, _ := r.s.ledger.AddPlan(ledger.Plan{Title: "Other", Size: 1, ReplyTo: &ledger.Ref{AgentID: rigOwner}})
+	r.s.ledger.UpdatePlan(p2.ID, func(q *ledger.Plan) error {
+		q.Slices, _ = ledger.CleanSlices([]ledger.Slice{{ID: "Q1", Title: "t"}})
+		q.Sets = []string{mine.ID}
+		return nil
+	})
+	r.remind(60)
+	if r.reminders() != 1 {
+		t.Fatalf("raised twice: %v", r.pushes.get())
+	}
+	// The plan's own decision set counts.
+	r.s.ledger.UpdatePlan(r.plan, func(q *ledger.Plan) error { return nil })
+}
+
+func TestOwnerToldWhenTheWorkerIgnoresTheNudge(t *testing.T) {
+	r := newCountRig(t, true)
+	r.idleAt(0)
+	r.idleAt(10) // nudged
+	if r.nudges() != 1 {
+		t.Fatal("no nudge")
+	}
+	r.idleAt(19)
+	if r.told() != 0 {
+		t.Fatal("told before a full wait after the nudge")
+	}
+	r.idleAt(20)
+	r.idleAt(300)
+	if r.told() != 1 || r.nudges() != 1 {
+		t.Fatalf("nudges %d told %d: %q", r.nudges(), r.told(), r.toOwner())
+	}
+	if m := r.toOwner()[1]; !strings.Contains(m, "has not answered") || strings.Contains(m, "worked again") {
+		t.Fatalf("told = %q", m)
+	}
+}
+
+func TestOwnerNotToldWhileTheNudgeIsOnlyQueued(t *testing.T) {
+	r := newCountRig(t, true)
+	r.s.ledger.UpdatePlan(r.plan, func(q *ledger.Plan) error {
+		q.Nudges = map[string]ledger.NudgeRecord{r.worker.ID: {At: autoT0}}
+		return nil
+	})
+	r.s.outbox.Put(outbox.Record{Key: "plannudge/" + r.worker.ID, To: rigWorker, State: outbox.Queued, Mark: -1})
+	r.idleAt(0)
+	r.idleAt(60)
+	if r.told() != 0 {
+		t.Fatalf("told with the nudge still queued: %q", r.toOwner())
+	}
+	r.s.outbox.Put(outbox.Record{Key: "plannudge/" + r.worker.ID, To: rigWorker, State: outbox.Sent, Mark: -1})
+	r.idleAt(61)
+	if r.told() != 1 {
+		t.Fatalf("not told once typed: %q", r.toOwner())
+	}
+}
+
+func TestFailedTwiceQuestionNotFiledIsSaidAndRetried(t *testing.T) {
+	r := newCountRig(t, true)
+	r.reported()
+	r.back(owner, `{"slice":"P1","reason":"first"}`)
+	r.s.todos.RateMax = 1
+	r.s.todos.Add(todo.Todo{Question: "fills the minute", Kind: "decision", CreatedBy: "me"})
+	code, body := r.back(owner, `{"slice":"P1","reason":"second"}`)
+	if code != http.StatusConflict || !strings.Contains(body, "could not file the question") || strings.Contains(body, "(to-do )") || len(r.questions()) != 0 {
+		t.Fatalf("not filed = %d %s", code, body)
+	}
+	r.s.todos.RateMax = -1
+	code, body = r.back(owner, `{"slice":"P1","reason":"second again"}`)
+	if code != http.StatusConflict || !strings.Contains(body, "filed one question") || len(r.questions()) != 1 || len(r.count().Counted) != 1 {
+		t.Fatalf("retry = %d %s (questions %d)", code, body, len(r.questions()))
+	}
+}
+
+func TestSendBackDeliversOutsideTheLock(t *testing.T) {
+	r := newCountRig(t, true)
+	r.reported()
+	hold, in := make(chan struct{}), make(chan struct{})
+	r.s.counts.send = func(context.Context, herdr.AgentInfo, string) (bool, error) {
+		close(in)
+		<-hold
+		return false, nil
+	}
+	done := make(chan int)
+	go func() { c, _ := r.back(owner, `{"slice":"P1","reason":"x"}`); done <- c }()
+	<-in // delivering now
+	fin := make(chan struct{})
+	go func() {
+		r.s.counts.idleSince("x", autoT0)
+		r.s.counts.notIdle("x")
+		r.s.planCountsStep(context.Background(), r.agentsSnapshot(), autoT0)
+		if r.s.counts.sendMu.TryLock() {
+			r.s.counts.sendMu.Unlock()
+			close(fin)
+		}
+	}()
+	select {
+	case <-fin:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the watcher or the answer is held up by a delivery in progress")
+	}
+	close(hold)
+	if c := <-done; c != 200 {
+		t.Fatalf("send-back = %d", c)
 	}
 }

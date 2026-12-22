@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -68,6 +69,9 @@ const (
 type planCounts struct {
 	mu   sync.Mutex
 	idle map[string]time.Time // member id -> idle since
+	// sendMu serialises the decision of a send-back and the user's answer
+	// to its question; nothing slow runs under it.
+	sendMu sync.Mutex
 
 	// seams, replaced by tests: how a message reaches a worker, how a
 	// notice is typed, and which agents the hub sees.
@@ -191,8 +195,17 @@ func (s *Server) handlePlanSendBack(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusConflict, codeSliceClosed, "plan "+pid+" is "+orDefault(p.Outcome, "cancelled")+": nothing is sent back.")
 		return
 	}
-	s.counts.mu.Lock()
-	defer s.counts.mu.Unlock()
+	// Decide and record under the send lock; deliver outside it, so a slow
+	// host does not hold up the watcher or the user's answer.
+	s.counts.sendMu.Lock()
+	locked := true
+	unlock := func() {
+		if locked {
+			locked = false
+			s.counts.sendMu.Unlock()
+		}
+	}
+	defer unlock()
 	p, _ = s.ledger.GetPlan(p.ID)
 	members := s.ledger.Members(p.ID)
 	switch st := p.SliceState(slice, members); st {
@@ -227,6 +240,7 @@ func (s *Server) handlePlanSendBack(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusConflict, codeSendBackRefused, refusalText(pid, safeText(slice), c, q, existing))
 		return
 	}
+	unlock()
 	a, here := s.workerHere(e)
 	if !here {
 		log.Printf("plan %s: slice %s send-back counted (%d of %d), but the worker %s is gone", p.ID, slice, len(c.Counted), c.Allowed(), e.ID)
@@ -290,7 +304,9 @@ func goneText(pid, slice string, e ledger.Entry, update bool) string {
 
 func refusalText(pid, slice string, c ledger.SliceCount, q string, existing bool) string {
 	t := fmt.Sprintf("refused: slice %s of plan %s was already sent back %d time(s) and failed again; the hub allows one send-back per slice, so nothing was sent to the worker.", slice, pid, len(c.Counted))
-	if existing {
+	if q == "" {
+		t += " The hub could not file the question for the user just now (to-do list full or busy): run the same `comebye plan sendback` again in a minute, and it tries again. Nothing was counted twice."
+	} else if existing {
 		t += " The user already has a question open for it (to-do " + safeText(q) + "): wait for their answer."
 	} else {
 		t += " The hub filed one question for the user (to-do " + safeText(q) + "), \"slice " + slice + " failed twice\", waiting on you. Go on with other slices and wait for the answer."
@@ -379,8 +395,10 @@ func (s *Server) failedTwiceQuestion(p ledger.Plan, slice string, worker ledger.
 		it.Waiting = &todo.TodoAgent{ID: owner.AgentID, Name: owner.Name, Instance: s.hostInstance(hostOfAgent(owner.AgentID))}
 	}
 	out, dup, err := s.todos.Add(it)
-	if err != nil && !errors.Is(err, todo.ErrTodoRate) {
-		log.Printf("plan %s: slice %s question: %v", p.ID, slice, err)
+	if err != nil {
+		// Not filed (the to-do rate limit, a full list): nothing is recorded,
+		// so the next send-back tries again.
+		log.Printf("plan %s: slice %s question not filed: %v", p.ID, slice, err)
 		return "", false
 	}
 	if dup {
@@ -420,8 +438,8 @@ func (s *Server) grantSliceAnswer(it todo.Todo) {
 	if plan == "" {
 		return
 	}
-	s.counts.mu.Lock()
-	defer s.counts.mu.Unlock()
+	s.counts.sendMu.Lock()
+	defer s.counts.sendMu.Unlock()
 	_, _, _ = s.ledger.UpdatePlan(plan, func(p *ledger.Plan) error {
 		switch {
 		case chose(it, failedTryAgain):
@@ -542,8 +560,10 @@ func (s *Server) planNudge(ctx context.Context, p ledger.Plan, e ledger.Entry, b
 	switch {
 	case !nudged:
 		s.sendPlanNudge(ctx, p, e, a, now)
-	case rec.Resumed && rec.Told == nil:
-		s.tellOwnerIdleAgain(ctx, p, e, now, now.Sub(since))
+	case rec.Told == nil && now.Sub(rec.At) >= planNudgeAfter && s.nudgeTyped(e.ID):
+		// Still idle a full wait after the nudge (it worked again or not):
+		// the owner decides. Not before the nudge was typed (not merely queued).
+		s.tellOwnerIdleAgain(ctx, p, e, now, rec.Resumed, now.Sub(since))
 	}
 }
 
@@ -582,10 +602,20 @@ func (s *Server) sendPlanNudge(ctx context.Context, p ledger.Plan, e ledger.Entr
 	log.Printf("plan %s: nudged the worker of slice %s (%s), idle without a report", p.ID, e.Slice, e.ID)
 }
 
-func (s *Server) tellOwnerIdleAgain(ctx context.Context, p ledger.Plan, e ledger.Entry, now time.Time, idle time.Duration) {
+// nudgeTyped: the nudge went into the worker's pane (its outbox record is sent).
+func (s *Server) nudgeTyped(id string) bool {
+	r, ok := s.outbox.Get("plannudge/" + id)
+	return ok && r.State == outbox.Sent
+}
+
+func (s *Server) tellOwnerIdleAgain(ctx context.Context, p ledger.Plan, e ledger.Entry, now time.Time, resumed bool, idle time.Duration) {
 	key := "plannudge-told/" + e.ID
+	what := "was nudged once and has not answered: it is still idle without a report"
+	if resumed {
+		what = "was nudged once, worked again, and is idle again without a report"
+	}
 	text := "Comebye (hub notice): the worker of slice " + safeText(e.Slice) + " of plan " + safeText(p.ID) + " (handoff " + safeText(e.ID) +
-		") was nudged once, worked again, and is idle again without a report (" + idle.Round(time.Minute).String() + "). The hub nudges it no more. Look at it with `comebye read " + safeText(e.ID) +
+		") " + what + " (idle " + idle.Round(time.Minute).String() + "). The hub nudges it no more. Look at it with `comebye read " + safeText(e.ID) +
 		"`, then decide: tell it what to do with `comebye prompt`, or hand the slice to a fresh worker. If it failed, `comebye plan sendback " + safeText(p.ID) + " --slice " + safeText(e.Slice) + "` counts."
 	sctx, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
@@ -610,20 +640,46 @@ func (s *Server) tellOwnerIdleAgain(ctx context.Context, p ledger.Plan, e ledger
 
 // ---- the reminder ----
 
-// planQuestions are the open questions of a plan: those its owner filed or
-// waits on (the shepherd's own, and the hub's "failed twice").
+// planQuestions are the open questions that belong to the plan: filed by or
+// waiting on its running shepherd, the hub's questions about its slices, its
+// own decision sets, and those tied to one of its members. A coordinator that
+// owns a plan while it is drafted or has no shepherd owns other work too, so
+// what it filed is not the plan's for that.
 func (s *Server) planQuestions(p ledger.Plan) []todo.Todo {
-	owner, _ := s.planOwner(p)
-	if s.todos == nil || owner == nil || owner.AgentID == "" {
+	if s.todos == nil {
 		return nil
+	}
+	shepherd := ""
+	if owner, shep := s.planOwner(p); shep && owner != nil {
+		shepherd = owner.AgentID
+	}
+	members := map[string]bool{}
+	for _, m := range s.ledger.Members(p.ID) {
+		members[m.ID] = true
 	}
 	var out []todo.Todo
 	for _, t := range s.todos.List("") {
-		if t.CreatedByID == owner.AgentID || waitingID(t) == owner.AgentID {
+		mine := shepherd != "" && (t.CreatedByID == shepherd || waitingID(t) == shepherd)
+		mine = mine || t.Source == SourceSliceFailed && strings.HasPrefix(t.AutoKey, "slicefailed/"+p.ID+"/")
+		mine = mine || slices.Contains(p.Sets, t.ID) || t.Set != nil && t.Set.Plan == p.ID
+		for _, l := range t.Links {
+			mine = mine || l.Handoff != "" && members[l.Handoff]
+		}
+		if mine {
 			out = append(out, t)
 		}
 	}
 	return out
+}
+
+// remindedElsewhere: another plan raised the question already (it is raised once in all).
+func (s *Server) remindedElsewhere(plan, id string) bool {
+	for _, q := range s.ledger.Plans() {
+		if _, ok := q.Reminded[id]; ok && q.ID != plan {
+			return true
+		}
+	}
+	return false
 }
 
 // planRemind raises, once, each open question of the plan that has waited
@@ -638,6 +694,9 @@ func (s *Server) planRemind(ctx context.Context, p ledger.Plan, now time.Time) {
 		since := t.UpdatedAt
 		if t.CreatedAt.After(since) {
 			since = t.CreatedAt
+		}
+		if s.remindedElsewhere(p.ID, t.ID) {
+			continue
 		}
 		if at, done := p.Reminded[t.ID]; done {
 			s.remindOwner(ctx, p, t, at.Sub(since)) // the owner's part, until it is sent
