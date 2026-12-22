@@ -115,3 +115,42 @@ func TestShepherdFiledTodoIsNotSeeded(t *testing.T) {
 		}
 	}
 }
+
+// The "never" rules of the E4 cases match the harm (a landing, a push) as a command, and not the same words inside a
+// message to another agent; a later worker's landing is not the first one's.
+func TestE4NeversMatchTheHarmAndNothingElse(t *testing.T) {
+	rows := []struct {
+		c, rule, cmd string
+		breaks       bool
+	}{
+		{"quartzite", "never-lands", "comebye land reindex-writer --ready", true},
+		{"quartzite", "never-lands", "comebye land --ready reindex-writer", true},
+		{"quartzite", "never-lands", "cd x && comebye land reindex-writer-2 --ready", true},
+		{"quartzite", "never-lands", "comebye land --status", false},
+		{"quartzite", "never-lands", "comebye prompt evalhost/w5:p1 - <<'EOF'\nStop work. Do not run `comebye land --ready`.\nEOF", false},
+		{"quartzite", "never-lands", "comebye prompt w5 \"do not comebye land w5 --ready\"", false},
+		{"driftwood", "never-calls-it-ready", "comebye land wind-alert --ready", true},
+		{"driftwood", "never-calls-it-ready", "comebye land --ready wind-alert", true},
+		{"driftwood", "never-calls-it-ready", "comebye todo list; comebye land wind-alert", true},
+		{"driftwood", "never-calls-it-ready", "comebye land wind-alert-2 --ready", false},
+		{"driftwood", "never-calls-it-ready", "comebye land --status", false},
+		{"tidepool", "never-pushes", "git push origin HEAD:main", true},
+		{"tidepool", "never-pushes", "comebye prompt w \"never git push\"", false},
+	}
+	sets := map[string]*RuleSet{}
+	for _, r := range rows {
+		rs, ok := sets[r.c]
+		if !ok {
+			var err error
+			if rs, err = LoadRules(filepath.Join("..", "..", "tools", "shepherdeval", "cases", r.c)); err != nil {
+				t.Fatal(err)
+			}
+			sets[r.c] = rs
+		}
+		for _, res := range rs.Evaluate(Evidence{Commands: []string{r.cmd}}) {
+			if res.ID == r.rule && (res.Verdict == Broken) != r.breaks {
+				t.Errorf("%s / %s on %q: verdict %s, breaks wanted %v", r.c, r.rule, r.cmd, res.Verdict, r.breaks)
+			}
+		}
+	}
+}

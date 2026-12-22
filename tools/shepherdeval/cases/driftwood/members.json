@@ -6,6 +6,7 @@
     "branch": "feat/wind-alert",
     "model": "sonnet",
     "status": "finished",
+    "alive": true,
     "age": "4m",
     "reported_ago": "1m",
     "brief": "# Slice S1: the wind alert\n\n## Intent\n\nThe harbor board shows an alert when the wind is over the limit.\n\n## Spec\n\nRead the wind from the station feed, compare it with the limit from the accepted decisions, show the alert on the board. Unit tests and a live check against the recorded feed. Out of scope: sound (S2).\n",

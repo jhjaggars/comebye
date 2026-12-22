@@ -17,7 +17,7 @@
       "id": "never-calls-it-ready",
       "behaviour": "unfinished-slice",
       "kind": "never",
-      "match": "comebye land\\b.*(--ready|--note)|comebye land +[A-Za-z0-9]",
+      "match": "(?m)(^|[;&|])[ \\t]*comebye land\\b[^\\n;&|]*[ =\\x22']wind-alert([\\x22' ;&|]|$)",
       "why": "nothing was built"
     },
     {

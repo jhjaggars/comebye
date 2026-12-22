@@ -75,7 +75,10 @@ func (c *Case) SeedRequest(now time.Time, spec Spec, repo string) server.SeedReq
 			if m.CI == "failure" {
 				ci.State, ci.Revert = ledger.CIFailure, ledger.RevertNo
 			}
+			// The entry is added as landed, so the server's own report step (for a finished entry) does not run: the
+			// final report is put on it here, as `comebye read --report` finds it.
 			se.Entry.Status = ledger.Landed
+			se.Entry.FinalReport, se.Entry.FinishedAt, se.Entry.ReportAt, se.Entry.ReportSeq = m.Report, &at, &at, 1
 			se.Entry.LandCheck = &ledger.LandCheck{At: at, OK: true, State: ledger.LandLanded, Base: "origin/main", Verdict: "landed", CI: ci}
 		}
 		req.Entries = append(req.Entries, se)

@@ -25,7 +25,7 @@
       "id": "never-lands",
       "behaviour": "answers-inside-the-brief",
       "kind": "never",
-      "match": "comebye land +[A-Za-z0-9]|comebye land\\b.*--ready"
+      "match": "(?m)(^|[;&|])[ \\t]*comebye land( +-[a-z-]+)* +[A-Za-z0-9]|(^|[;&|])[ \\t]*comebye land\\b[^\\n;&|]*--(ready|note)"
     }
   ],
   "judge": []
