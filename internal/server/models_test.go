@@ -103,6 +103,15 @@ func TestClaudeAndCodexCatalogs(t *testing.T) {
 	if c := discoverClaude(home); c.Default != "opus" || len(c.Models) != len(claudeModels) || c.Source != "curated" {
 		t.Fatalf("claude = %+v", c)
 	}
+	offered := map[string]bool{}
+	for _, m := range discoverClaude(home).Models {
+		offered[m.ID] = true
+	}
+	for _, id := range []string{"claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-sonnet-5-5"} {
+		if !offered[id] || !modelRe.MatchString(id) {
+			t.Errorf("claude catalog misses %s", id)
+		}
+	}
 	if c := discoverCodex(home); c.Default != "gpt-5.5" || len(c.Models) != 1 || c.Models[0].ID != "gpt-5.5" {
 		t.Fatalf("codex = %+v", c)
 	}

@@ -4541,7 +4541,7 @@ var modelSpec = &cmdSpec{
 	args:    "AGENT [MODEL]",
 	enums:   map[string]enum{"thinking": oneOf(thinkingLevels...)},
 	examples: []string{
-		`comebye model feat-x claude-sonnet-5-5`,
+		`comebye model feat-x claude-sonnet-5-6`,
 		`comebye model myhost/w1Q:p1 --thinking high`,
 	},
 }

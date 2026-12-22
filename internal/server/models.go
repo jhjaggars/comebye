@@ -402,7 +402,9 @@ var claudeModels = []modelInfo{
 	{ID: "sonnet", Provider: "Aliases", Note: "newest Sonnet"},
 	{ID: "haiku", Provider: "Aliases", Note: "newest Haiku"},
 	{ID: "claude-fable-5-1", Provider: "Full ids"},
+	{ID: "claude-opus-5-6", Provider: "Full ids"},
 	{ID: "claude-opus-5-5", Provider: "Full ids"},
+	{ID: "claude-sonnet-5-6", Provider: "Full ids"},
 	{ID: "claude-sonnet-5-5", Provider: "Full ids"},
 	{ID: "claude-haiku-5-5", Provider: "Full ids"},
 }
