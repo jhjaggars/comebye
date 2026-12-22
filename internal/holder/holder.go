@@ -73,6 +73,11 @@ type holder struct {
 	stopReq bool
 	taking  chan struct{} // closed when a terminal may have the agent; nil: none asked
 	takeReq chan struct{} // told that one asked
+	// gate is closed once a newer copy being tried is settled (move.go; nil:
+	// none is), and up is told each line of output meanwhile.
+	gate   chan struct{}
+	up     func(line string)
+	specMu sync.Mutex // one change of the spec file at a time
 
 	inMu  sync.Mutex
 	stdin *os.File
@@ -132,13 +137,13 @@ func Run(ctx context.Context, o Options) error {
 		reason = "started again"
 	case KindDown:
 		reason = "back after its holder was stopped"
-		argv = resumeArgv(spec)
+		argv = nil // a come-back: worked out as it starts
 	case KindTaken:
 		reason = "back from the terminal"
 		argv = nil // worked out once the terminal is done
 	default:
 		reason = "back after its holder was lost (killed, or the machine went down)"
-		argv = resumeArgv(spec)
+		argv = nil
 	}
 
 	sock := SocketPath(o.Dir, o.ID)
@@ -189,6 +194,7 @@ run:
 			reason, argv = "back from the terminal", nil
 		}
 		endTermProcess(o.Dir, o.ID)
+		var move *Move
 		if argv == nil {
 			if s, err := ReadSpec(o.Dir, o.ID); err == nil {
 				h.mu.Lock()
@@ -196,8 +202,11 @@ run:
 				h.mu.Unlock()
 			}
 			argv = resumeArgv(h.spec)
+			if Upgrade != nil {
+				move = Upgrade(h.spec)
+			}
 		}
-		waited, pumps, err := h.start(argv, reason)
+		waited, pumps, err := h.comeBack(ctx, argv, reason, move, accept)
 		if err != nil {
 			h.append(KindExit, "could not start: "+err.Error())
 			h.markSpec(StateExited)
@@ -278,23 +287,32 @@ func (h *holder) setState(state string) {
 
 // take stops the agent for the terminal that holds its lock, if the journal
 // has nothing after after; code says why not.
-func (h *holder) take(after uint64, caller int) (env []string, code, msg string) {
+func (h *holder) take(after uint64, caller int) (env []string, program, code, msg string) {
 	if !TermHeld(h.o.Dir, h.o.ID) {
-		return nil, "not_yours", "no terminal holds this agent's lock"
+		return nil, "", "not_yours", "no terminal holds this agent's lock"
 	}
 	for _, id := range CallerAgents(caller) {
 		if ValidID(id) {
-			return nil, "not_yours", "taking an agent over is the user's alone, and this was asked for held agent " + id
+			return nil, "", "not_yours", "taking an agent over is the user's alone, and this was asked for held agent " + id
+		}
+	}
+	h.settled()
+	// What the hand-back would move to, so that the terminal opens the same.
+	if Upgrade != nil {
+		if s, err := ReadSpec(h.o.Dir, h.o.ID); err == nil {
+			if m := Upgrade(s); m != nil {
+				program = m.Argv[0]
+			}
 		}
 	}
 	h.mu.Lock()
 	switch {
 	case h.ended || h.stopReq || h.taking != nil || h.st.State != "running":
 		h.mu.Unlock()
-		return nil, "not_running", "the agent is not running"
+		return nil, "", "not_running", "the agent is not running"
 	case h.st.Last != after:
 		h.mu.Unlock()
-		return nil, "moved", "the agent has moved on"
+		return nil, "", "moved", "the agent has moved on"
 	}
 	done := make(chan struct{})
 	h.taking = done
@@ -304,9 +322,9 @@ func (h *holder) take(after uint64, caller int) (env []string, code, msg string)
 	h.takeReq <- struct{}{}
 	select {
 	case <-done:
-		return env, "", ""
+		return env, program, "", ""
 	case <-h.exited:
-		return nil, "not_running", "the agent ended"
+		return nil, "", "not_running", "the agent ended"
 	}
 }
 
@@ -337,7 +355,7 @@ func exitText(err error) string {
 }
 
 // start starts the agent: waited answers its end, pumps its output's end.
-func (h *holder) start(argv []string, reason string) (<-chan error, *sync.WaitGroup, error) {
+func (h *holder) start(argv []string, reason string) (chan error, *sync.WaitGroup, error) {
 	inR, inW, err := os.Pipe()
 	if err != nil {
 		return nil, nil, err
@@ -385,7 +403,11 @@ func (h *holder) start(argv []string, reason string) (<-chan error, *sync.WaitGr
 	h.stdin = inW
 	h.inMu.Unlock()
 	h.mu.Lock()
-	h.st.AgentPID, h.st.State, h.st.Started, h.st.Argv = cmd.Process.Pid, "running", time.Now().UTC(), argv
+	state := "running"
+	if h.gate != nil {
+		state = "starting" // nothing is sent to it until it is up
+	}
+	h.st.AgentPID, h.st.State, h.st.Started, h.st.Argv = cmd.Process.Pid, state, time.Now().UTC(), argv
 	h.appendLocked(KindStart, fmt.Sprintf("%s: pid %d: %s", reason, cmd.Process.Pid, strings.Join(argv, " ")))
 	h.mu.Unlock()
 	pumps := &sync.WaitGroup{}
@@ -434,6 +456,12 @@ func (h *holder) pump(r io.Reader, kind string) {
 				k += "+" // a piece: the line goes on in the next event
 			}
 			h.append(k, strings.TrimSuffix(string(piece), "\n"))
+			h.mu.Lock()
+			up := h.up
+			h.mu.Unlock()
+			if up != nil && k == KindOut {
+				up(string(piece))
+			}
 		}
 		if err != nil && !full {
 			return
@@ -539,6 +567,8 @@ func (h *holder) status() Status {
 }
 
 func (h *holder) markSpec(state string) {
+	h.specMu.Lock()
+	defer h.specMu.Unlock()
 	s, err := ReadSpec(h.o.Dir, h.o.ID)
 	if err != nil {
 		s = h.spec
@@ -608,10 +638,10 @@ func (h *holder) serve(c net.Conn) {
 				err = send(Answer{OK: true, Seq: e.Seq})
 			}
 		case "take":
-			if env, code, msg := h.take(req.After, peerPID(c)); code != "" {
+			if env, program, code, msg := h.take(req.After, peerPID(c)); code != "" {
 				err = fail(code, msg)
 			} else {
-				err = send(Answer{OK: true, Env: env})
+				err = send(Answer{OK: true, Env: env, Program: program})
 			}
 		case "stop":
 			h.stop()
@@ -709,6 +739,7 @@ func (h *holder) send(text string, more bool) (Event, error) {
 	if len(text) > maxData {
 		return Event{}, fmt.Errorf("the text is longer than %d bytes", maxData)
 	}
+	h.settled()
 	h.inMu.Lock()
 	defer h.inMu.Unlock()
 	h.mu.Lock()

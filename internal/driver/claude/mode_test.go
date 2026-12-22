@@ -118,7 +118,7 @@ func TestStartArgsCarryTheMode(t *testing.T) {
 			if got := sessionArgv(s.Argv, s.Labels[LabelSession], true); !slices.Equal(got[i+2:], c.want) {
 				t.Fatalf("comes back with %q", got)
 			}
-			if got, err := TerminalArgv(s, "hook"); err != nil || !slices.Equal(got[len(got)-len(c.want):], c.want) {
+			if got, err := TerminalArgv(s, "", "hook"); err != nil || !slices.Equal(got[len(got)-len(c.want):], c.want) {
 				t.Fatalf("in a terminal: %q, %v", got, err)
 			}
 		})

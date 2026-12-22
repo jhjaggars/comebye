@@ -147,16 +147,17 @@ var ErrMoved = errors.New("the agent has moved on")
 
 // Take stops the agent for the terminal that holds its lock (LockTerm), if
 // nothing happened since event after (else ErrMoved), and answers the
-// environment it ran in.
-func (c *Conn) Take(after uint64) ([]string, error) {
+// environment it ran in, with the program it will start the agent on again
+// when that is not the spec's ("" from a holder that moves nothing).
+func (c *Conn) Take(after uint64) (env []string, program string, err error) {
 	if !c.has("take") {
-		return nil, ErrUnsupported
+		return nil, "", ErrUnsupported
 	}
 	a, err := c.call(Request{Op: "take", After: after})
 	if a.Code == "moved" {
-		return nil, ErrMoved
+		return nil, "", ErrMoved
 	}
-	return a.Env, err
+	return a.Env, a.Program, err
 }
 
 // Read reads the events after after, handing each event or gap to fn, to

@@ -366,6 +366,9 @@ func (f *fake) init() {
 	f.emit("system/init", func(m map[string]any) {
 		m["cwd"] = f.cwd
 		m["claude_code_version"] = Version
+		if v := f.o.Getenv("FAKE_CLAUDE_VERSION"); v != "" { // a test's older copy
+			m["claude_code_version"] = v
+		}
 		m["apiKeySource"] = "none"
 		if f.auth == "api_key" {
 			m["apiKeySource"] = "ANTHROPIC_API_KEY"

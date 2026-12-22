@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -202,7 +203,7 @@ func cmdAttach(e *Env, args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	env, err := claude.Take{Dir: dir, ID: s.ID, Now: o.now,
+	env, program, err := claude.Take{Dir: dir, ID: s.ID, Now: o.now,
 		OnWait: func(note string) {
 			switch {
 			case o.now:
@@ -232,7 +233,7 @@ func cmdAttach(e *Env, args []string) error {
 	stop()
 
 	// From here the agent is this terminal's until release.
-	runErr := runInTerminal(dir, s.ID, env, in, out, term)
+	runErr := runInTerminal(dir, s.ID, program, env, in, out, term)
 	release()
 	if runErr != nil {
 		fmt.Fprintf(e.Stderr, "comebye attach: %v\n", runErr)
@@ -252,8 +253,9 @@ func cmdAttach(e *Env, args []string) error {
 	return fmt.Errorf("%s did not come back yet: see %s/%s.log on this host", name, dir, s.ID)
 }
 
-// runInTerminal runs id's claude in this terminal until it is quit.
-func runInTerminal(dir, id string, env []string, in, out *os.File, term *holder.Term) error {
+// runInTerminal runs id's claude in this terminal until it is quit. program,
+// when set, is the newer copy its holder moves it to at the hand-back.
+func runInTerminal(dir, id, program string, env []string, in, out *os.File, term *holder.Term) error {
 	s, err := holder.ReadSpec(dir, id)
 	if err != nil {
 		return err
@@ -262,7 +264,11 @@ func runInTerminal(dir, id string, env []string, in, out *os.File, term *holder.
 	if err != nil {
 		return err
 	}
-	argv, err := claude.TerminalArgv(s, shellWords(exe, "claude", "session", "--holders", dir, id))
+	if program != "" {
+		fmt.Fprintf(out, "Opening Claude Code %s, which %s runs from the hand-back on. Should the session not resume on it, comebye goes back to the copy it had, on the same session.\n",
+			filepath.Base(filepath.Dir(program)), firstNonEmpty(s.Labels[claude.LabelName], s.ID))
+	}
+	argv, err := claude.TerminalArgv(s, program, shellWords(exe, "claude", "session", "--holders", dir, id))
 	if err != nil {
 		return err
 	}

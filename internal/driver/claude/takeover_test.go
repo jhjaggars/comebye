@@ -33,7 +33,7 @@ func testTerminal() int {
 		return fail(err)
 	}
 	defer term.Release()
-	env, err := Take{Dir: dir, ID: id, Now: os.Getenv("CLAUDE_TEST_NOW") == "1"}.Do(context.Background())
+	env, program, err := Take{Dir: dir, ID: id, Now: os.Getenv("CLAUDE_TEST_NOW") == "1"}.Do(context.Background())
 	if err != nil {
 		return fail(err)
 	}
@@ -41,7 +41,7 @@ func testTerminal() int {
 	if err != nil {
 		return fail(err)
 	}
-	argv, err := TerminalArgv(s, fmt.Sprintf("CLAUDE_TEST_FAKE= CLAUDE_TEST_MAIN=1 %s claude session --holders %s %s", os.Args[0], dir, id))
+	argv, err := TerminalArgv(s, program, fmt.Sprintf("CLAUDE_TEST_FAKE= CLAUDE_TEST_MAIN=1 %s claude session --holders %s %s", os.Args[0], dir, id))
 	if err != nil {
 		return fail(err)
 	}
@@ -310,7 +310,7 @@ func TestTakeAsksAboutBackgroundWork(t *testing.T) {
 	}
 	defer term.Release()
 	var asked []agent.BackgroundTask
-	_, err = Take{Dir: r.dir, ID: r.id, OK: func(ts []agent.BackgroundTask) bool { asked = ts; return false }}.Do(context.Background())
+	_, _, err = Take{Dir: r.dir, ID: r.id, OK: func(ts []agent.BackgroundTask) bool { asked = ts; return false }}.Do(context.Background())
 	if !errors.Is(err, ErrDeclined) || len(asked) != 1 {
 		t.Fatalf("%v, asked about %v", err, asked)
 	}
@@ -328,7 +328,7 @@ func TestTakeIsRefused(t *testing.T) {
 	}
 	defer c.Close()
 	last := c.Status().Last
-	if _, err := c.Take(last); err == nil || !strings.Contains(err.Error(), "no terminal holds") {
+	if _, _, err := c.Take(last); err == nil || !strings.Contains(err.Error(), "no terminal holds") {
 		t.Fatalf("with no lock: %v", err)
 	}
 	term, err := holder.LockTerm(r.dir, r.id)
@@ -336,7 +336,7 @@ func TestTakeIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer term.Release()
-	if _, err := c.Take(last); err == nil || !strings.Contains(err.Error(), "the user's alone") {
+	if _, _, err := c.Take(last); err == nil || !strings.Contains(err.Error(), "the user's alone") {
 		t.Fatalf("from an agent: %v", err)
 	}
 	if a, _ := drv.Get(context.Background(), r.id); a.Taken != nil {
@@ -356,7 +356,7 @@ func TestTakeAfterItMovedOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	if _, err := c.Take(c.Status().Last - 1); !errors.Is(err, holder.ErrMoved) {
+	if _, _, err := c.Take(c.Status().Last - 1); !errors.Is(err, holder.ErrMoved) {
 		t.Fatalf("got %v, want ErrMoved", err)
 	}
 }
@@ -366,7 +366,7 @@ func TestTerminalArgv(t *testing.T) {
 	s := holder.Spec{ID: holder.NewID(), Dir: "/work/proj", Env: []string{"HOME=" + home},
 		Labels: map[string]string{LabelDriver: DriverLabel, LabelSession: sid}}
 	s.Argv = append(append([]string{"/pin/claude"}, StartArgs()...), "--session-id", sid, "--model", "haiku", "--allowedTools", "A", "B")
-	argv, err := TerminalArgv(s, "hook")
+	argv, err := TerminalArgv(s, "", "hook")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +380,7 @@ func TestTerminalArgv(t *testing.T) {
 	p := filepath.Join(home, ".claude", "projects", "-work-proj", sid+".jsonl")
 	_ = os.MkdirAll(filepath.Dir(p), 0o700)
 	_ = os.WriteFile(p, []byte("{}\n"), 0o600)
-	if argv, _ = TerminalArgv(s, "hook"); argv[3] != "--resume" || argv[4] != sid {
+	if argv, _ = TerminalArgv(s, "", "hook"); argv[3] != "--resume" || argv[4] != sid {
 		t.Fatalf("a session with a file: %q", argv)
 	}
 	if got := comeBackArgv(s); !slices.Contains(got, "--resume") || got[1] != "-p" {

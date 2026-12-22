@@ -1,9 +1,11 @@
 package claude
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jhjaggars/comebye/internal/holder"
 )
@@ -20,6 +22,18 @@ func TestMain(m *testing.M) {
 	if os.Getenv("CLAUDE_TEST_MAIN") == "1" && len(os.Args) > 1 && os.Args[1] == "holder" {
 		// These tests may run in an agent themselves.
 		holder.CallerAgents = func(int) []string { return strings.Fields(os.Getenv("CLAUDE_TEST_CALLER")) }
+		// The copies of the move tests are scripts: one is whole unless it
+		// says it is partial.
+		verifyCopy = func(p string) error {
+			b, err := os.ReadFile(p)
+			if err == nil && strings.Contains(string(b), "partial") {
+				err = errors.New("not the pinned build")
+			}
+			return err
+		}
+		if w, err := time.ParseDuration(os.Getenv("CLAUDE_TEST_TRIAL_WAIT")); err == nil {
+			holder.TrialWait = w
+		}
 		os.Exit(holder.Main(os.Args[2:], os.Stdout, os.Stderr, os.Getenv))
 	}
 	if os.Getenv("CLAUDE_TEST_MAIN") == "1" && len(os.Args) > 1 && os.Args[1] == "claude" {

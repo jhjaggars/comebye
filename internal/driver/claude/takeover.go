@@ -21,9 +21,9 @@ import (
 // Taking a streamed claude over from a terminal (comebye attach; docs/agents.md,
 // "Taking over from a terminal"). It is a switch: the holder's claude stops
 // between two turns, the terminal runs claude's normal interface on the same
-// session, with the same binary, arguments and environment, and when it ends
-// the holder resumes the session over the stream (holder/term.go has who holds
-// the agent).
+// session, with the same arguments and environment and the copy of claude the
+// agent comes back on (move.go), and when it ends the holder resumes the
+// session over the stream (holder/term.go has who holds the agent).
 //
 // The session may change under it (/clear, /resume). Claude tells a
 // SessionStart hook, which comebye adds to the terminal's claude, and
@@ -118,10 +118,11 @@ func sessionArgv(argv []string, sid string, resume bool) []string {
 }
 
 // TerminalArgv is the command of s's claude in a terminal: the holder's own
-// (the same pinned binary, the caller's arguments) without the stream, on the
-// same session. hook, a shell command, is run with each session claude starts
-// or moves to.
-func TerminalArgv(s holder.Spec, hook string) ([]string, error) {
+// (the same copy, the caller's arguments) without the stream, on the
+// same session. program, when set, is the copy the holder will start it on
+// again (Take), so that the terminal runs that one. hook, a shell command, is
+// run with each session claude starts or moves to.
+func TerminalArgv(s holder.Spec, program, hook string) ([]string, error) {
 	exists, err := sessionExists(s)
 	if err != nil {
 		return nil, err
@@ -131,7 +132,10 @@ func TerminalArgv(s holder.Spec, hook string) ([]string, error) {
 	if len(argv) <= len(start) || !slices.Equal(argv[1:1+len(start)], start) {
 		return nil, errors.New("the agent's command is not one this comebye started")
 	}
-	argv = append([]string{argv[0]}, argv[1+len(start):]...)
+	if program == "" {
+		program = argv[0]
+	}
+	argv = append([]string{program}, argv[1+len(start):]...)
 	settings, err := json.Marshal(map[string]any{"hooks": map[string]any{"SessionStart": []any{
 		map[string]any{"hooks": []any{map[string]any{"type": "command", "command": hook}}}}}})
 	if err != nil {
@@ -214,18 +218,19 @@ type Take struct {
 // ErrDeclined: OK said no.
 var ErrDeclined = errors.New("not taken over")
 
-// Do waits and stops the agent; env is what it ran in.
-func (t Take) Do(ctx context.Context) (env []string, err error) {
+// Do waits and stops the agent; env is what it ran in, and program the copy
+// its holder will start it on again, where that is another one (TerminalArgv).
+func (t Take) Do(ctx context.Context) (env []string, program string, err error) {
 	var s Session
 	note, asked := "\x00", ""
 	interrupted, at := -1, time.Time{}
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		c, err := holder.Dial(t.Dir, t.ID, 5*time.Second)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if err := c.Read(s.Seq, false, func(a holder.Answer) error {
 			if a.Gap != nil {
@@ -238,34 +243,34 @@ func (t Take) Do(ctx context.Context) (env []string, err error) {
 			return nil
 		}); err != nil {
 			c.Close()
-			return nil, err
+			return nil, "", err
 		}
 		switch {
 		case !s.Running && s.Ended != "":
 			c.Close()
-			return nil, errors.New("claude has ended: " + s.Ended)
+			return nil, "", errors.New("claude has ended: " + s.Ended)
 		case s.Quiet() || t.Now && s.Running && !s.turn && !s.Compacting:
 			// With Now, what waits in claude's queue goes back to comebye,
 			// which sends it after the hand-back.
 			if tasks := taskNames(s.Background); tasks != "" && tasks != asked && t.OK != nil {
 				if !t.OK(s.Background) {
 					c.Close()
-					return nil, ErrDeclined
+					return nil, "", ErrDeclined
 				}
 				asked = tasks
 				c.Close()
 				continue // it may have gone on meanwhile
 			}
-			env, err = c.Take(s.Seq)
+			env, program, err = c.Take(s.Seq)
 			if !errors.Is(err, holder.ErrMoved) {
 				c.Close()
-				return env, err
+				return env, program, err
 			}
 		case t.Now && s.Running && (interrupted != s.Results || time.Since(at) > confirmWait):
 			interrupted, at = s.Results, time.Now()
 			if _, err := c.SendLine(ControlLine(NewRequestID(), "interrupt")); err != nil {
 				c.Close()
-				return nil, err
+				return nil, "", err
 			}
 		}
 		c.Close()

@@ -48,7 +48,8 @@ import "time"
 //
 //	take {"after":N}            -> {"ok":true,"env":[...]}: the agent is stopped for a
 //	                               terminal that holds its lock (term.go), and env is
-//	                               the environment it ran in. "moved" when the journal
+//	                               the environment it ran in ("program", when set, is
+//	                               what it will be started on again: move.go). "moved" when the journal
 //	                               has an event after N (the caller decided on what it
 //	                               had read: it reads on and asks again), "not_yours"
 //	                               when no terminal holds the lock or the caller is an
@@ -111,9 +112,11 @@ type Answer struct {
 	First uint64 `json:"first,omitempty"`
 	Last  uint64 `json:"last,omitempty"`
 	Seq   uint64 `json:"seq,omitempty"`
-	// Env answers take.
-	Env []string `json:"env,omitempty"`
-	Ev  *Event   `json:"ev,omitempty"`
-	Gap *Gap     `json:"gap,omitempty"`
-	End bool     `json:"end,omitempty"`
+	// Env answers take, and Program, when set, the program the holder will
+	// start the agent on again, where that is not the spec's (move.go).
+	Env     []string `json:"env,omitempty"`
+	Program string   `json:"program,omitempty"`
+	Ev      *Event   `json:"ev,omitempty"`
+	Gap     *Gap     `json:"gap,omitempty"`
+	End     bool     `json:"end,omitempty"`
 }

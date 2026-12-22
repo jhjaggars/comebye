@@ -192,6 +192,9 @@ func (d *Driver) scan(ctx context.Context) {
 			if t.spec.Labels[LabelSession] != s.Labels[LabelSession] {
 				gone = true // a terminal's /clear or /resume: it has another session
 			}
+			if len(t.spec.Argv) > 0 && len(s.Argv) > 0 && t.spec.Argv[0] != s.Argv[0] {
+				gone = true // moved to another copy: it has another version
+			}
 			t.spec = s
 		}
 		d.mu.Unlock()
@@ -397,8 +400,12 @@ func (t *tracked) info(id string) agent.AgentInfo {
 	s := &t.sess
 	sid := t.spec.Labels[LabelSession]
 	// What this claude said it is: a holder started before an upgrade runs
-	// the earlier pin. Until it has spoken, it is the pin.
+	// the earlier pin. Until it has spoken, it is the copy the spec names,
+	// else the pin.
 	version := s.Version
+	if version == "" && len(t.spec.Argv) > 0 {
+		version = copyVersion(t.spec.Argv[0], os.Getenv)
+	}
 	if version == "" {
 		version = Version
 	}

@@ -176,6 +176,7 @@ func (s *Session) Apply(e holder.Event) {
 		s.Taken = false
 		s.Running, s.Ended, s.turn, s.Compacting = true, "", false, false
 		s.run++
+		s.Version = "" // this claude has not said what it is
 		s.Pending, s.Background = nil, nil
 		s.part = nil
 	case holder.KindExit, holder.KindDown:
