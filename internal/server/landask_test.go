@@ -199,6 +199,9 @@ func TestLandItStartsTheLanderAndGoesToTheOwner(t *testing.T) {
 		t.Fatal("the permission covers a slice the question is not about")
 	}
 	l := landerFor(t, a.s, a.e.ID)
+	if n := landersOf(a); n != 1 {
+		t.Fatalf("%d landers", n)
+	}
 	if l.Lands != a.e.ID || !strings.Contains(l.Brief, a.tip) {
 		t.Fatalf("lander = %+v", l)
 	}
@@ -349,4 +352,60 @@ func TestAnswerThatLandsAndAddsDoesEachOnce(t *testing.T) {
 	if e, _ := a.s.ledger.Get(a.e.ID); e.Status != ledger.Finished {
 		t.Fatalf("the hand-written question landed: %s", e.Status)
 	}
+}
+
+// The user's answer to the hub's own landing question does not wake the
+// shepherd with a pass while the hub is deciding what it does: the relay of
+// what the hub did is its one prompt (the lander is started first). Any
+// other answer on the plan still wakes it.
+func TestLandingAnswerIsNoPlanEventUntilTheHubActs(t *testing.T) {
+	a := newAskRig(t)
+	_, it, _ := a.ready(t, agentHdr("w2:p1"), `{}`)
+	if _, err := a.s.todos.Answer(it.ID, todo.TodoAnswer{Text: "ok 1", Choice: []int{1}, By: "me", Via: "app"}); err != nil {
+		t.Fatal(err) // answered, and landAnswered not run: the window the hub is deciding in
+	}
+	shep, _ := a.s.ledger.ByAgent("desk/w3:p1")
+	p, _ := a.s.ledger.GetPlan(a.plan.ID)
+	now := time.Now().Add(time.Minute)
+	if ev, ok := a.s.planEventOf(p, shep, now); ok {
+		t.Fatalf("the undecided landing answer woke the shepherd: %q", ev.What)
+	}
+	// Another question of the shepherd's, answered and not relayed, does.
+	other, _, err := a.s.todos.Add(todo.Todo{Question: "Which name?", Kind: "decision", CreatedBy: "shep", CreatedByID: shep.AgentID, Source: todo.SourceAgent})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.s.todos.Answer(other.ID, todo.TodoAnswer{Text: "the second", By: "me", Via: "app"}); err != nil {
+		t.Fatal(err)
+	}
+	if ev, ok := a.s.planEventOf(p, shep, time.Now().Add(time.Minute)); !ok || !strings.Contains(ev.What, other.ID) {
+		t.Fatalf("an ordinary answer did not wake the shepherd: %v %q", ok, ev.What)
+	}
+}
+
+// A shepherd that is told early could land the slice itself beside the
+// hub's lander. It cannot: the landing is recorded once, so a second asker
+// gets the same landing, never a second lander.
+func TestShepherdLandingBesideTheHubsIsOneLander(t *testing.T) {
+	a := newAskRig(t)
+	_, it, _ := a.ready(t, agentHdr("w2:p1"), `{}`)
+	a.answer(t, it.ID, `{"text":"ok 1","choice":[1]}`)
+	body := `{"agent_id":"desk/w2:p1","note":"the user said land it","via":"desk","commit":"` + a.tip + `"}`
+	w := do(a.s, "POST", "/api/landings", agentHdr("w3:p1"), body)
+	t.Logf("shepherd's own landing: %d %s", w.Code, strings.TrimSpace(w.Body.String()))
+	a.settled(t, it.ID)
+	l := landerFor(t, a.s, a.e.ID)
+	if n := landersOf(a); n != 1 {
+		t.Fatalf("%d landers for one slice (%s)", n, l.ID)
+	}
+}
+
+func landersOf(a *askRig) int {
+	n := 0
+	for _, x := range a.s.ledger.Entries() {
+		if x.Lands == a.e.ID {
+			n++
+		}
+	}
+	return n
 }

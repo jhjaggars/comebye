@@ -1837,6 +1837,11 @@ func (s *Store) StartLanding(agentID string, a Approval) (Entry, bool, error) {
 		a.ReportedAt = e.FinishedAt
 	case e.Status == Landing && e.FinishedAt == nil && e.Approval != nil:
 		a.ReportedAt = e.Approval.ReportedAt
+		if a.Lander == "" && a.Via != "" && a.Via == e.Approval.Via {
+			// A second ask for the landing already under way (the user's answer
+			// and a shepherd's own `land`) is the same landing: its lander stays.
+			a.Lander = e.Approval.Lander
+		}
 	default:
 		return copyEntry(e), false, nil
 	}

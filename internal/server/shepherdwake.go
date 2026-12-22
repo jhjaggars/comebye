@@ -84,6 +84,13 @@ func (s *Server) planEventOf(p ledger.Plan, shep ledger.Entry, now time.Time) (p
 			if !mine || t.Answer == nil || s.relayGate(t) == "" {
 				continue // not its own, unanswered, or the hub types the answer into its pane
 			}
+			if landUndecided(t) {
+				// The user's answer to the hub's own landing question: the hub is
+				// acting on it (landask.go) and then types what it did into the
+				// shepherd's pane, once. A pass now would reach the shepherd
+				// before the lander does, and tell it nothing the relay will not.
+				continue
+			}
 			note(t.Answer.At, "to-do "+safeText(t.ID)+" was answered")
 		}
 	}
