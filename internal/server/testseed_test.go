@@ -89,3 +89,25 @@ func TestSeedIsRefusedOutsideAThrowawayTestModeHub(t *testing.T) {
 		t.Errorf("an agent seeded a throwaway hub: %d %s", w.Code, w.Body)
 	}
 }
+
+// POST /api/test/todo files a to-do as if by an agent that has started since the seed: a plain question, or a decision
+// set that joins the plan.
+func TestTestTodoFilesAsTheAgent(t *testing.T) {
+	s := newServer(t, Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, HostName: "desk", StateDir: t.TempDir(), TestMode: true, Throwaway: t.TempDir()}, nil, nil)
+	hdr := map[string]string{"Tailscale-User-Login": "me@example.com"}
+	w := do(s, "POST", "/api/test/todo", hdr, `{"agent_id":"desk/w9:p1","name":"shepherd-x","todo":{"question":"Pause the job?","options":[{"label":"Pause"},{"label":"Keep"}]},"created":"2026-01-02T03:04:05Z"}`)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"id"`) {
+		t.Fatalf("file: %d %s", w.Code, w.Body)
+	}
+	var out struct{ ID string }
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	it, ok := s.todos.Get(out.ID)
+	if !ok || it.Question != "Pause the job?" || it.Waiting == nil || it.Waiting.Name != "shepherd-x" || it.Kind != "decision" || it.CreatedAt.Year() != 2026 {
+		t.Errorf("the to-do: %+v", it)
+	}
+	if w := do(s, "POST", "/api/test/todo", hdr, `{"name":"x","todo":{"question":"q"}}`); w.Code != 400 {
+		t.Errorf("no agent id: %d", w.Code)
+	}
+}

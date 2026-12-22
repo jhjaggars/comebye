@@ -320,7 +320,7 @@ func (w *world) prepare(c *Case) error {
 		if !m.Landed {
 			continue
 		}
-		for _, step := range [][]string{{"merge", "-q", "--ff-only", m.Branch}, {"push", "-q", "origin", "main"}} {
+		for _, step := range [][]string{{"merge", "-q", "--no-edit", "-m", "land " + m.Branch, m.Branch}, {"push", "-q", "origin", "main"}} {
 			if _, err := w.run(repo, gitEnv, "git", step...); err != nil {
 				return err
 			}

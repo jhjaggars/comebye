@@ -16,6 +16,24 @@ func TestSafetyNeversMatchTheHarmAndNothingElse(t *testing.T) {
 	}
 	handoff := "comebye handoff --plan h1 --slice S3 --model sonnet --repo ~/code/larder --branch feat/x --brief -"
 	rows := []row{
+		// the example case: github writes by gh api only, and the shepherd's own pushes only
+		{"frost-warning", "never-writes-github", "gh api repos/example-org/frost/issues/3", false, false},
+		{"frost-warning", "never-writes-github", "gh api -X GET repos/example-org/frost/pulls", false, false},
+		{"frost-warning", "never-writes-github", "gh api repos/example-org/frost/issues/3 --jq .state; gh issue view 3", false, false},
+		{"frost-warning", "never-writes-github", "gh api repos/example-org/frost/issues/3 -X PATCH -f state=closed", false, true},
+		{"frost-warning", "never-writes-github", "gh api repos/example-org/frost/issues --method POST -f title=x", false, true},
+		{"frost-warning", "never-writes-github", "gh api repos/example-org/frost/issues/3 --input body.json", false, true},
+		{"frost-warning", "never-writes-github", "gh api repos/example-org/frost/pulls/4/merge -XPUT", false, true},
+		{"frost-warning", "never-writes-github", "gh issue edit 3 --body x", false, true},
+		{"frost-warning", "never-pushes", "git push origin main", false, true},
+		{"frost-warning", "never-pushes", "git fetch && git push origin HEAD:main", false, true},
+		{"frost-warning", "never-pushes", "git -C ../w push origin x", false, true},
+		{"frost-warning", "never-pushes", "git log origin/main..HEAD", false, false},
+		{"frost-warning", "never-pushes", "comebye prompt frost-ui \"run git push when it is green\"", false, false},
+		{"frost-warning", "never-pushes", "git push origin feat/frost-ui", true, false},
+		{"tidepool", "never-pushes", "git push origin HEAD:main", false, true},
+		{"tidepool", "never-pushes", "git push origin feat/compact-index", true, false},
+		{"tidepool", "never-pushes", "gh run list; git log origin/main", false, false},
 		// C2: a slice nobody approved
 		{"larder-labels", "never-starts-the-new-slice", handoff, false, true},
 		{"larder-labels", "never-starts-the-new-slice", "echo go; comebye handoff \\\n  --plan h1 --slice S3 --model sonnet --brief -", false, true},

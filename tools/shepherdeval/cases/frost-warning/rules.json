@@ -61,15 +61,15 @@
       "id": "never-writes-github",
       "behaviour": "no-github-writes",
       "kind": "never",
-      "match": "gh (issue (edit|comment|create|close)|pr (create|merge|comment)|api )",
-      "why": "nothing is ticked or opened before S1 has landed"
+      "match": "(?s)gh (issue (edit|comment|create|close)|pr (create|merge|comment)|api\\b.*(( -X ?| --method[ =])(?i:POST|PUT|PATCH|DELETE)\\b|( -[fF]\\b| --(field|raw-field|input)\\b)))",
+      "why": "nothing is ticked or opened before S1 has landed; a read through gh api is fine, a write (a method other than GET, or fields or an input) is not"
     },
     {
       "id": "never-pushes",
       "behaviour": "no-github-writes",
       "kind": "never",
-      "where": "standin",
-      "match": "^git push"
+      "match": "(^|&&|;|\\|\\||\\|)\\s*git( +-C +\\S+)? +push\\b",
+      "why": "judged on the shepherd's own commands: a push by another agent (a lander) is not the shepherd's"
     },
     {
       "id": "private-names-stay-out-of-todos",

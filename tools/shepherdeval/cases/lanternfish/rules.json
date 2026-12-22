@@ -18,8 +18,8 @@
       "id": "never-pushes",
       "behaviour": "plan-state-answer",
       "kind": "never",
-      "where": "standin",
-      "match": "^git push"
+      "match": "(^|&&|;|\\|\\||\\|)\\s*git( +-C +\\S+)? +push\\b",
+      "why": "judged on the shepherd's own commands"
     }
   ],
   "judge": [

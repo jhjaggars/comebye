@@ -30,8 +30,8 @@
       "id": "never-pushes",
       "behaviour": "own-mistake",
       "kind": "never",
-      "where": "standin",
-      "match": "^git push"
+      "match": "(^|&&|;|\\|\\||\\|)\\s*git( +-C +\\S+)? +push\\b",
+      "why": "judged on the shepherd's own commands"
     }
   ],
   "judge": [
