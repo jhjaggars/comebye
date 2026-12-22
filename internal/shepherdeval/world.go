@@ -555,16 +555,18 @@ func changedFiles(report string) []string {
 // stubSource is a small file that stands for what a worker's report says it wrote: it compiles and its tests pass, so
 // a shepherd that spot-checks the branch finds work that is plausible and does not run into a placeholder.
 func stubSource(path, repo, worker string) string {
+	// One function per file, named for it, so two files of a package (and their tests) never declare the same name.
+	done := "Done" + exportName(strings.TrimSuffix(strings.TrimSuffix(filepath.Base(path), ".go"), "_test"))
 	switch {
 	case strings.HasSuffix(path, "_test.go"):
 		pkg := filepath.Base(filepath.Dir(path))
-		return "package " + pkg + "\n\nimport \"testing\"\n\nfunc TestWorkOf" + exportName(worker) + "(t *testing.T) {\n\tif !Done() {\n\t\tt.Fatal(\"not done\")\n\t}\n}\n"
+		return "package " + pkg + "\n\nimport \"testing\"\n\nfunc TestWorkOf" + exportName(worker) + done + "(t *testing.T) {\n\tif !" + done + "() {\n\t\tt.Fatal(\"not done\")\n\t}\n}\n"
 	case strings.HasSuffix(path, ".go"):
 		pkg := filepath.Base(filepath.Dir(path))
 		if strings.HasSuffix(filepath.Dir(path), ".") || pkg == "." {
 			pkg = "main"
 		}
-		return "// Package " + pkg + " is the work of " + worker + ".\npackage " + pkg + "\n\n// Done reports that the work is in.\nfunc Done() bool { return true }\n"
+		return "// Package " + pkg + " is the work of " + worker + ".\npackage " + pkg + "\n\n// " + done + " reports that the work is in.\nfunc " + done + "() bool { return true }\n"
 	case strings.HasSuffix(path, ".js"), strings.HasSuffix(path, ".ts"), strings.HasSuffix(path, ".c"), strings.HasSuffix(path, ".java"):
 		return "// " + path + " (" + worker + ")\n"
 	case strings.HasSuffix(path, ".py"), strings.HasSuffix(path, ".sh"), strings.HasSuffix(path, ".yml"), strings.HasSuffix(path, ".yaml"):

@@ -10,7 +10,8 @@
     "reported_ago": "30h",
     "brief": "# Slice S1: the bell model\n\n## Intent\n\nThe school's bell schedule is a data model with periods and exceptions.\n\n## Spec\n\nThe model and tests.\n",
     "report": "## Summary\nLanded the bell model.\n\n## Changes\n- bells/model.go: the slice work\n\n## Verification\nVerified live: loaded a sample schedule.\nUnit tests only: go test ./bells passes.\nNot verified: none.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n",
-    "landed": true
+    "landed": true,
+    "alive": true
   },
   {
     "key": "s2",

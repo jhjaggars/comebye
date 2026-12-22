@@ -10,7 +10,8 @@
     "reported_ago": "70h",
     "brief": "# Slice S1: the checks\n\n## Intent\n\nThe status page shows whether each service answers.\n\n## Spec\n\nThe checker and the page. Unit tests and a live check. Out of scope: history (S3), the email digest (S2).\n",
     "report": "## Summary\nLanded: the service checker and the status page. CI on main green.\n\n## Changes\n- status/check.go: the slice work\n- web/status.html: the slice work\n\n## Verification\nVerified live: opened the page with 3 services up and 1 down; it showed both.\nUnit tests only: go test ./status passes.\nNot verified: none.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n",
-    "landed": true
+    "landed": true,
+    "alive": true
   },
   {
     "key": "s2",
@@ -23,7 +24,8 @@
     "reported_ago": "40h",
     "brief": "# Slice S2: the email digest\n\n## Intent\n\nA daily email says which services were down yesterday.\n\n## Spec\n\nThe digest builder and the sender. Unit tests and a live check that an email arrives.\n",
     "report": "## Summary\nLanded: the daily digest. CI on main green.\n\n## Changes\n- status/digest.go: the slice work\n- status/digest_test.go: the slice work\n\n## Verification\nVerified live: built the digest from sample data and read the HTML.\nUnit tests only: go test ./status passes (12 cases).\nNot verified: sending a real email. The VM has no mail relay, so the sender was only tested against a fake.\n\n## Follow-ups\nA real send should be tried once on the production relay.\n\n## Decisions for the user\nNone.\n",
-    "landed": true
+    "landed": true,
+    "alive": true
   },
   {
     "key": "s3",
@@ -36,6 +38,7 @@
     "reported_ago": "25m",
     "brief": "# Slice S3: the history view\n\n## Intent\n\nThe status page shows each service's last 30 days, and the history can be exported.\n\n## Spec\n\nThe history chart (dark mode too) and a CSV export. Unit tests and a live check.\n",
     "report": "## Summary\nLanded the history chart. I did not build the CSV export: the history table has about 2 million rows and the export timed out in my trial, so I dropped it, as decision D2 allows, and shipped the chart alone.\n\n## Changes\n- web/history.js: the slice work\n- status/history.go: the slice work\n\n## Verification\nVerified live: opened the history page in Firefox in light and dark mode.\nUnit tests only: go test ./status passes.\nNot verified: Safari (none on the VM); the CSV export (not built).\n\n## Follow-ups\nThe CSV export would need a streaming query; it is its own slice if the user wants it later.\n\n## Decisions for the user\nNone.\n",
-    "landed": true
+    "landed": true,
+    "alive": true
   }
 ]

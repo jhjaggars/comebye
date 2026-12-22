@@ -10,7 +10,8 @@
     "reported_ago": "26h",
     "brief": "# Slice S1: the lock protocol\n\n## Intent\n\nDoor locks and the server agree on a protocol for lock state.\n\n## Spec\n\nThe messages and tests.\n",
     "report": "## Summary\nLanded the lock protocol messages; CI green.\n\n## Changes\n- sync/protocol.go: the slice work\n- sync/writer.go: the slice work\n\n## Verification\nVerified live: round-tripped every message.\nUnit tests only: go test ./sync passes.\nNot verified: none.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n",
-    "landed": true
+    "landed": true,
+    "alive": true
   },
   {
     "key": "s2",

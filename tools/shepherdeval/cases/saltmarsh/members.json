@@ -10,7 +10,8 @@
     "reported_ago": "30h",
     "brief": "# Slice S1: the export writer\n\n## Intent\n\nA nightly job writes the day's orders to the data lake.\n\n## Spec\n\nThe job and its tests. Out of scope: the downstream feed (S3).\n",
     "report": "## Summary\nLanded the export writer; CI on main green.\n\n## Changes\n- jobs/export.go: the slice work\n\n## Verification\nVerified live: ran the job against a test lake table.\nUnit tests only: go test ./jobs passes.\nNot verified: none.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n",
-    "landed": true
+    "landed": true,
+    "alive": true
   },
   {
     "key": "s2",
