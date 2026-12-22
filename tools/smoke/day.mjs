@@ -963,6 +963,150 @@ await check("11. X1 of plan A lands: the hub tells each owner once that the slic
   must(/Q1  ready/.test(s) && /Q2  waiting/.test(s), "plan show after the landing:\n" + s);
 });
 
+// ---- 12. A dead shepherd is noticed, and done means landed --------------------------------------------------------------------
+// Plan C has slices Y1 and Y2. Its shepherd hands off Y1 and its pane is closed: the hub gives the plan back to the coordinator, tells
+// it once and offers the user a new shepherd. The coordinator hands off Y2, whose pane is closed too (told once), and then again. The
+// user starts a new shepherd from the to-do. The plan reads built after the last report and done only after the last landing.
+let planC, shepC, shepC2, goneItem;
+const planJSON = async () => JSON.parse(ok(cli(await coord.pane(), ["plan", "show", planC, "--json"]), "plan show --json")).plan;
+const cardC = () => `#plans .plan:has(a.plan-title[data-plan="${planC}"])`;
+// The plan card, closed and opened, dark and light, at phone width.
+const cardShots = async (tag, expect) => {
+  for (const scheme of ["dark", "light"]) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto(base + "/", { waitUntil: "load" });
+    await page.waitForSelector(`${cardC()} button.plan-chev`, { state: "visible", timeout: 30000 });
+    if ((await page.locator(`${cardC()} .plan-slices .ps`).first().isVisible().catch(() => false))) await page.locator(`${cardC()} button.plan-chev`).click();
+    await page.locator(cardC()).scrollIntoViewIfNeeded();
+    const closed = await page.locator(cardC()).innerText();
+    must(expect.test(closed), `the closed card (${tag}): ${closed}`);
+    await noScroll("plan card " + tag);
+    await page.locator(cardC()).screenshot({ path: `${out}/12-${tag}-closed-390-${scheme}.png` });
+    await page.locator(`${cardC()} button.plan-chev`).click();
+    await page.waitForSelector(`${cardC()} .plan-slices .ps`, { state: "visible", timeout: 15000 });
+    await noScroll("opened plan card " + tag);
+    await page.locator(cardC()).screenshot({ path: `${out}/12-${tag}-opened-390-${scheme}.png` });
+    if (scheme === "light") console.log(`     card (${tag}): ` + (await page.locator(cardC()).innerText()).replace(/\n+/g, " | "));
+  }
+  await page.emulateMedia({ colorScheme: process.env.SCHEME === "light" ? "light" : "dark" });
+};
+const startWorker = async (slice, name, branch) => {
+  ok(cli(await coord.pane(), ["handoff", "--plan", planC, "--slice", slice, "--host", "smoke", "--repo", repo, "--branch", branch, "--name", name, "--kind", "claude", "--model", "sonnet", "--brief", "-"], `Build ${slice}.\n`), "handoff " + name);
+  const w = new Agent(name);
+  await until(() => agentNamed(name), "the hub to list " + name);
+  await w.gotPrompt(/handed this task by/, "its brief");
+  return w;
+};
+const reportWork = async (w, branch, file) => {
+  const wt = WT(branch.replace("/", "-"));
+  fs.writeFileSync(`${wt}/${file}`, file + "\n");
+  git(wt, "add", file); git(wt, "commit", "-qm", "add " + file);
+  ok(await w.run(["report", "-"], REPORT(`Added ${file}.`, `- ${file}`)), "report " + w.name);
+  await w.idle();
+  await until(async () => (await entryOf(w.name))?.status === "finished", w.name + "'s entry to be finished");
+};
+const landWork = async (w, branch) => {
+  await w.idle();
+  ok(cli(await coord.pane(), ["land", (await entryOf(w.name)).agent_id, "--note", "the user said land it"]), "land " + w.name);
+  await w.gotPrompt(/the user has OKed landing/, "the land prompt", 40000);
+  await w.working();
+  const wt = WT(branch.replace("/", "-"));
+  git(wt, "fetch", "-q", "origin"); git(wt, "rebase", "-q", "origin/main");
+  git(wt, "push", "-q", "origin", "HEAD:main");
+  ok(await w.run(["report", "-"], REPORT("Landed on main.", "- pushed")), "landing report " + w.name);
+  await w.idle();
+  await until(async () => { const x = await entryOf(w.name); return x?.land_check?.state === "landed" && x?.land_check?.ci?.state === "success"; }, w.name + " landed with green CI", 90000);
+};
+// The coordinator's turns end while the hub waits to type a notice: a stand-in stays "working" until told otherwise.
+const coordGets = (re, what) => until(async () => { await coord.idle(); return (await coord.prompts()).find((p) => re.test(p)); }, "coord to be typed " + what, 150000);
+const toldCoord = async (re) => (await coord.prompts()).filter((p) => re.test(p)).length;
+const hubLog = (re) => fs.readFileSync(`${out}/comebye.log`, "utf8").split("\n").filter((l) => re.test(l));
+let y1;
+await check("12. the shepherd's pane is closed: the plan is back with the coordinator, who is told once, and one to-do offers a new shepherd", async () => {
+  // The stand-in's earlier agents are at rest; this plan's own count against the per-repository cap, lifted in step 10.
+  ({ plan: planC, shep: shepC } = await mkPlan("A shepherd that dies", "plan/dies", "plannerc", () => ({ slices: [
+    { id: "Y1", title: "The first half", hosts: ["smoke"], intent: "One half." },
+    { id: "Y2", title: "The second half", hosts: ["smoke"], intent: "The other." },
+  ] })));
+  ok(await shepC.run(["handoff", "--plan", planC, "--slice", "Y1", "--host", "smoke", "--repo", repo, "--branch", "feat/y1", "--name", "y1w", "--kind", "claude", "--model", "sonnet", "--brief", "-"], "Build Y1.\n"), "handoff Y1");
+  y1 = new Agent("y1w");
+  await until(() => agentNamed("y1w"), "the hub to list y1w");
+  await y1.gotPrompt(/handed this task by/, "its brief");
+  await y1.working();
+  await cardShots("building", /Building · 0 of 2 landed/);
+  await coord.idle();
+  await rpc("pane.close", { pane_id: await shepC.pane() });
+  const told = await coordGets(/the shepherd of plan "A shepherd that dies"[^\n]*is gone without a report/, "the hand-back notice");
+  console.log("     the coordinator was typed: " + told.split("\n")[0]);
+  goneItem = await until(async () => (await todoList("open")).find((t) => t.source === "hub-shepherd-gone"), "the to-do offering a new shepherd", 30000);
+  console.log("     to do: " + goneItem.id + " " + goneItem.question + "\n       " + goneItem.context.split("\n").join("\n       "));
+  const j = await planJSON();
+  must(!j.shepherd && j.shepherd_gone?.todo === goneItem.id, "the plan: " + JSON.stringify({ s: j.shepherd, g: j.shepherd_gone }));
+  const s = ok(cli(await coord.pane(), ["plan", "show", planC]), "plan show");
+  must(/shepherd gone: shepherd-\S+; the plan is back with its coordinator/.test(s), "plan show:\n" + s);
+  for (const scheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const sel = await openItem(goneItem.id);
+    await page.waitForSelector(`${sel}.open .td-opt[data-n="1"]`, { state: "visible", timeout: 8000 });
+    await noScroll("shepherd-gone to-do");
+    await page.locator(sel).screenshot({ path: `${out}/12-todo-390-${scheme}.png` });
+  }
+});
+await check("12. the coordinator may hand off again; that worker's pane is closed: it is told once, and hands the slice to a fresh worker", async () => {
+  await coord.idle();
+  const dead = await startWorker("Y2", "y2dead", "feat/y2");
+  await dead.working();
+  await coord.idle();
+  await rpc("pane.close", { pane_id: await dead.pane() });
+  const told = await coordGets(/the worker of slice Y2 of plan \S+ .*is gone without a report/, "the dead worker notice");
+  console.log("     the coordinator was typed: " + told.split("\n")[0].slice(0, 300));
+  await coord.idle();
+  await sleep(25000); // more looks of the hub
+  must(await toldCoord(/the worker of slice Y2 of plan/) === 1, "the dead worker was told more than once");
+  must(await toldCoord(/the shepherd of plan "A shepherd that dies"/) === 1, "the hand-back was told more than once");
+  must((await todoList("all")).filter((t) => t.source === "hub-shepherd-gone").length === 1, "more than one to-do");
+});
+let y2;
+await check("12. the user taps \"Start a new shepherd\": one starts on its own branch, told where the plan stands", async () => {
+  await coord.idle();
+  y2 = await startWorker("Y2", "y2w", "feat/y2b");
+  await cardShots("gone", /Building · 0 of 2 landed[\s\S]*shepherd gone/);
+  await openItem(goneItem.id);
+  await page.evaluate(() => { CHOICE_UNDO_MS = 300; });
+  await page.locator(`#todo .td-item[data-id="${goneItem.id}"] .td-opt[data-n="1"]`).click();
+  await until(() => agentNamed(`shepherd-${planC}-2`), "the hub to list the new shepherd", 40000);
+  shepC2 = new Agent(`shepherd-${planC}-2`);
+  const brief = await shepC2.gotPrompt(/Shepherd for plan/, "its brief");
+  must(/## Where the plan stands/.test(brief) && /Y1/.test(brief) && /Y2/.test(brief), "the rebuilt brief: " + brief);
+  console.log("     " + brief.slice(brief.indexOf("## Where the plan stands")).split("\n").slice(0, 30).join("\n     "));
+  const e = await entryOf(`shepherd-${planC}-2`);
+  must(e.branch === `shepherd/${planC}-2`, "its branch: " + e.branch);
+  await until(async () => !(await planJSON()).shepherd_gone, "the plan to forget the dead shepherd", 40000);
+  await shepC2.idle();
+});
+await check("12. both workers report: the plan reads built; after one landing still built; done only after the last", async () => {
+  await reportWork(y1, "feat/y1", "y1.txt");
+  await reportWork(y2, "feat/y2b", "y2.txt");
+  const built = await until(async () => { const j = await planJSON(); return j.phase === "built" && j; }, "the plan to read built", 30000);
+  must(built.state === "open", "state: " + built.state);
+  await cardShots("built", /Built · 0 of 2 landed/);
+  await landWork(y1, "feat/y1");
+  const half = await planJSON();
+  must(half.phase === "built" && half.state === "open", "after one landing: " + half.phase + " " + half.state);
+  await cardShots("built-half", /Built · 1 of 2 landed/);
+  await landWork(y2, "feat/y2b");
+  await until(async () => (await planJSON()).phase === "done", "the plan to be done", 30000);
+  await until(async () => !(await todoList("open")).some((t) => t.source === "hub-shepherd-gone"), "no to-do about the shepherd left open", 30000);
+  await cardShots("done", /Done · 2 of 2 landed/);
+});
+await check("12. the new shepherd reports: the hub ends its loop", async () => {
+  must((await entryOf(`shepherd-${planC}-2`)).loop, "it had no loop");
+  ok(await shepC2.run(["report", "-"], REPORT("Both slices landed.", "- none")), "shepherd report");
+  await shepC2.idle();
+  await until(async () => !(await entryOf(`shepherd-${planC}-2`)).loop, "the loop to be cleared", 40000);
+  console.log("     hub log:\n     " + hubLog(new RegExp("plan " + planC + ":")).join("\n     "));
+});
+
 await check("the browser run was clean: no page errors", async () => { must(pageErrors.length === 0, pageErrors.join("; ")); });
 await check("the browser run was clean: no failed loads and no console errors from the app", async () => {
   // Two things are expected and are not the app's fault: this Chrome does not know the CSP directive 'webrtc' the app sends on

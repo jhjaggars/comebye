@@ -391,6 +391,7 @@ func TestReplaceShepherdStartsOne(t *testing.T) {
 		q.Shepherd, q.Shepherds = "", 1
 		q.Gone = &ledger.ShepherdGone{Entry: old.ID, Name: old.AgentName, At: autoT0}
 		q.Accepted = &ledger.AcceptedSet{Result: "D1 -> Option A", Note: "Go."}
+		q.Issue = "https://github.com/example/proj/issues/7"
 		return nil
 	})
 
@@ -412,7 +413,7 @@ func TestReplaceShepherdStartsOne(t *testing.T) {
 	if shepherds != 2 || n.Branch != "shepherd/"+p.ID+"-2" || got.Shepherds != 2 {
 		t.Fatalf("%d shepherd entries, new one %+v", shepherds, n)
 	}
-	for _, want := range []string{"# Shepherd for plan " + p.ID, "## Where the plan stands", "D1 -> Option A", "P1", worker.ID, "--- BEGIN plan "} {
+	for _, want := range []string{"# Shepherd for plan " + p.ID, "## Where the plan stands", "Tracking issue: https://github.com/example/proj/issues/7", "D1 -> Option A", "P1", worker.ID, "--- BEGIN plan "} {
 		if !strings.Contains(n.Brief, want) {
 			t.Errorf("brief lacks %q:\n%s", want, n.Brief)
 		}

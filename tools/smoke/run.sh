@@ -92,7 +92,7 @@ HOME="$tmp/lab/home" COMEBYE_TEST_INSECURE_PEERS=1 PATH="$tmp/bin:$PATH" "$tmp/c
 COMEBYE_TEST_INSECURE_PEERS=1 PATH="$tmp/bin:$PATH" "$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/h.sock" -addr "127.0.0.1:$port" -insecure-no-auth -test-mode -push=false -hub-mode \
   -pages-listen "127.0.0.1:$pport" -pages-url "http://localhost:$pport" -public-url "http://localhost:$port" \
   -recall-index "$tmp/recall.db" -state-dir "$tmp/state" -host-name smoke -launch-root "$tmp/code" -worktree-root "$tmp/worktrees" \
-  -auto-todo off -park-mode off -auto-remove=false >"$out/comebye.log" 2>&1 &
+  -auto-todo off -park-mode off -auto-remove=false -agent-gone-after 10s >"$out/comebye.log" 2>&1 &
 for _ in $(seq 300); do curl -sf "http://127.0.0.1:$port/api/agents" >/dev/null && break; sleep 0.1; done
 curl -sf "http://127.0.0.1:$port/api/agents" >/dev/null || { echo "the hub did not start:"; tail -20 "$out/comebye.log"; exit 1; }
 for _ in $(seq 300); do curl -sf "http://127.0.0.1:$lport/api/agents" >/dev/null && break; sleep 0.1; done

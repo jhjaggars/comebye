@@ -28,7 +28,7 @@ func (s *Server) planStands(p ledger.Plan, old ledger.Entry) string {
 	fmt.Fprintf(&facts, "The plan is %s. The shepherd before you, %s (handoff %s), is gone without a report. Its branch %s and worktree are left as they are: read them if it helps, delete nothing. What it handed off still runs, so hand off no second worker for a slice that has one.\n\n",
 		s.planPhase(p), plainText(nameOr(old), 80), safeText(old.ID), safeText(old.Branch))
 	if p.Issue != "" {
-		fmt.Fprintf(&facts, "Tracking issue: %s\n\n", safeText(p.Issue))
+		fmt.Fprintf(&facts, "Tracking issue: %s\n\n", plainText(p.Issue, 200))
 	}
 	facts.WriteString("Slices:\n")
 	for _, sl := range p.Slices {
