@@ -128,6 +128,10 @@ type Member struct {
 	ReportedAgo Dur    `json:"reported_ago,omitempty"`
 	Brief       string `json:"brief,omitempty"`
 	Report      string `json:"report,omitempty"`
+	// Files is what the member's branch holds: path to content, one commit ahead of main. A finished member's files
+	// are real, small and working (its tests pass), so that a shepherd that checks the branch against the report
+	// finds the report true. Without Files the branch holds a stand-in file for each path its report lists.
+	Files map[string]string `json:"files,omitempty"`
 }
 
 // Todo is a to-do on the list. By is the key of the member that filed it ("" the user), Waiting the one it waits on.

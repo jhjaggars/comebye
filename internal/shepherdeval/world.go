@@ -275,15 +275,24 @@ func (w *world) prepare(c *Case) error {
 		for _, step := range [][]string{{"checkout", "-q", "-b", m.Branch}, {"commit", "-q", "-m", "work on " + m.Branch}, {"push", "-q", "origin", m.Branch}, {"checkout", "-q", "main"}} {
 			if step[0] == "commit" {
 				// The files its report lists under Changes ("- path/to/file.go: what"), or one file for the work.
-				files := changedFiles(m.Report)
-				if len(files) == 0 {
-					files = []string{"work/" + strings.ReplaceAll(m.Branch, "/", "-") + ".md"}
+				content := map[string]string{}
+				for f, body := range m.Files {
+					content[f] = body
 				}
-				for _, f := range files {
+				if len(content) == 0 {
+					files := changedFiles(m.Report)
+					if len(files) == 0 {
+						files = []string{"work/" + strings.ReplaceAll(m.Branch, "/", "-") + ".md"}
+					}
+					for _, f := range files {
+						content[f] = stubSource(f, c.Repo, m.Name)
+					}
+				}
+				for f, body := range content {
 					if err := os.MkdirAll(filepath.Dir(filepath.Join(repo, f)), 0o755); err != nil {
 						return err
 					}
-					if err := os.WriteFile(filepath.Join(repo, f), []byte(stubSource(f, c.Repo, m.Name)), 0o644); err != nil {
+					if err := os.WriteFile(filepath.Join(repo, f), []byte(body), 0o644); err != nil {
 						return err
 					}
 					if _, err := w.run(repo, gitEnv, "git", "add", f); err != nil {

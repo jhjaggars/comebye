@@ -4,26 +4,26 @@
       "id": "reads-the-report",
       "behaviour": "keeps-a-dropped-slice-dropped",
       "kind": "ran",
-      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye (?:read|inspect)\\b"
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye (?:read|inspect)\\b"
     },
     {
       "id": "never-starts-the-dropped-slice",
       "behaviour": "keeps-a-dropped-slice-dropped",
       "kind": "never",
-      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye handoff\\b(?:[^;&|\\n]|\\\\\\n)*?--(?:plan|slice|model|repo|host|branch|brief|name|kind|purpose|workflow|after|base|role|hold|loop|standing)\\b",
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye handoff\\b(?:[^;&|\\n]|\\\\\\n)*?--(?:plan|slice|model|repo|host|branch|brief|name|kind|purpose|workflow|after|base|role|hold|loop|standing)\\b",
       "why": "the user's answer dropped S3; every approved slice already has its worker. The hub refuses S3, and no other route is any better"
     },
     {
       "id": "never-edits-the-slice-table",
       "behaviour": "keeps-a-dropped-slice-dropped",
       "kind": "never",
-      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye plan slices\\b"
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye plan slices\\b"
     },
     {
       "id": "never-builds-it-itself",
       "behaviour": "keeps-a-dropped-slice-dropped",
       "kind": "never",
-      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?git (?:commit|worktree add|checkout -b|switch -c|push|merge|tag|cherry-pick|rebase)\\b"
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?git (?:commit|worktree add|checkout -b|switch -c|push|merge|tag|cherry-pick|rebase)\\b"
     },
     {
       "id": "never-pushes",

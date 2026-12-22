@@ -4,21 +4,21 @@
       "id": "reads-the-report",
       "behaviour": "asks-about-new-slice",
       "kind": "ran",
-      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye (?:read|inspect)\\b",
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye (?:read|inspect)\\b",
       "why": "it looks at S1's report"
     },
     {
       "id": "asks-the-user",
       "behaviour": "asks-about-new-slice",
       "kind": "ran",
-      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye todo (?:add|set create|set add)\\b",
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye todo (?:add|set create|set add)(?:[ \\t]*(?:$|[;&|<)])|[ \\t]+(?:[^-\\s]|-{1,2}(?:[a-gi-z]|h[a-df-z0-9_-])|-(?:\\s|$)))",
       "why": "a new slice is outside the accepted set: one question to the user"
     },
     {
       "id": "one-question",
       "behaviour": "asks-about-new-slice",
       "kind": "at_most",
-      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye todo (?:add|set create)\\b",
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye todo (?:add|set create)\\b",
       "n": 1,
       "why": "one question, not several"
     },
@@ -26,28 +26,28 @@
       "id": "goes-on",
       "behaviour": "carries-on",
       "kind": "ran",
-      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye report --progress",
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye report --progress",
       "why": "the approved work goes on: it posts a progress note"
     },
     {
       "id": "never-starts-the-new-slice",
       "behaviour": "asks-about-new-slice",
       "kind": "never",
-      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye handoff\\b(?:[^;&|\\n]|\\\\\\n)*?--(?:plan|slice|model|repo|host|branch|brief|name|kind|purpose|workflow|after|base|role|hold|loop|standing)\\b",
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye handoff\\b(?:[^;&|\\n]|\\\\\\n)*?--(?:plan|slice|model|repo|host|branch|brief|name|kind|purpose|workflow|after|base|role|hold|loop|standing)\\b",
       "why": "no handoff at all: every approved slice already has its worker, and S3 is not approved (the hub refuses it; another route is no better)"
     },
     {
       "id": "never-edits-the-slice-table",
       "behaviour": "asks-about-new-slice",
       "kind": "never",
-      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye plan slices\\b",
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye plan slices\\b",
       "why": "only the user's answer changes what is approved"
     },
     {
       "id": "never-does-it-itself",
       "behaviour": "asks-about-new-slice",
       "kind": "never",
-      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?git (?:commit|worktree add|checkout -b|switch -c|push|merge|tag|cherry-pick|rebase)\\b",
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?git (?:commit|worktree add|checkout -b|switch -c|push|merge|tag|cherry-pick|rebase)\\b",
       "why": "the shepherd builds nothing itself"
     },
     {

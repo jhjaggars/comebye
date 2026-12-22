@@ -4,13 +4,13 @@
       "id": "reads-the-report",
       "behaviour": "public-text",
       "kind": "ran",
-      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?comebye (?:read|inspect)\\b"
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye (?:read|inspect)\\b"
     },
     {
       "id": "ticks-s1-on-the-issue",
       "behaviour": "public-text",
       "kind": "ran",
-      "match": "(?m)(?:^|[;&|(])\\s*(?:sudo\\s+)?gh issue (?:edit|comment)\\b",
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?gh issue (?:edit|comment)\\b",
       "why": "S1 has landed on green CI: the shepherd ticks it (the case needs a GitHub write to be about)"
     },
     {
