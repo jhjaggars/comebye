@@ -94,6 +94,16 @@ func TestRemovedDuringQuietTimeStaysRemoved(t *testing.T) {
 	}
 }
 
+// A new worker taking the entry over starts with no quiet time behind it.
+func TestRestartDropsTheQuietTime(t *testing.T) {
+	s, e, idle := stoppedWorker(t)
+	if _, err := s.Restart(e.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	s.Observe(nil, idle.Add(2*noteQuiet))
+	stillRunning(t, s, e.ID)
+}
+
 // Without a recent note nothing is delayed.
 func TestNoRecentNoteFinishesAtOnce(t *testing.T) {
 	s, e := newWorker(t, Entry{})

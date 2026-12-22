@@ -1403,7 +1403,7 @@ func (s *Store) Observe(agents []herdr.AgentInfo, now time.Time) []Entry {
 		}
 		a := byID[e.AgentID]
 		if a == nil {
-			if e.Status == Running && e.IdleAt != nil && !notStoppedYet(e, now) {
+			if e.Status == Running && e.Loop == "" && e.IdleAt != nil && !notStoppedYet(e, now) {
 				finishGone(e, now)
 				changed = true
 			}

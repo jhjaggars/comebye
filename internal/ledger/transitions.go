@@ -202,6 +202,7 @@ func (s *Store) Restart(id string, apply func(*Entry)) (Entry, error) {
 		e.LostAt = nil
 		e.Callback = nil
 		e.SawWorking, e.FinishedAt, e.FinalReport, e.ReportTries = false, nil, "", 0
+		e.IdleAt = nil
 		e.Mark, e.MarkedFrom = nil, ""
 		e.ReportSource, e.AwaitIdle, e.ReportAt = "", false, nil
 		e.LastPassReport, e.LastPassReportAt, e.PassCaptureAt, e.PassTries = "", nil, nil, 0
