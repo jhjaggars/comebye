@@ -223,8 +223,8 @@ tools/ci/flakes.sh repeat 5 navjourney reviewcard   # these two, five runs each,
 tools/ci/flakes.sh repeat 3                         # every script run.sh knows
 ```
 
-It prints `FLAKY script / check: failed k of N` for a check that failed in some runs and not all (exit 1), and `BROKEN` for one
-that failed every time. Slow runners are mimicked locally with `taskset -c 0,1` plus a few busy loops on those cores. It runs by hand only, not in CI. The cause is nearly always a wait on a fixed time or on
+It prints `FLAKY script / check: failed k of N` for a check that failed in some runs and not all, and `BROKEN` for one
+that failed every time (with 1 run, every failure is `BROKEN`). The exit status is 1 when any run failed, `FLAKY` or `BROKEN`, and 0 only when every run passed. Slow runners are mimicked locally with `taskset -c 0,1` plus a few busy loops on those cores. It runs by hand only, not in CI. The cause is nearly always a wait on a fixed time or on
 state the app refreshes underneath the test: wait on the condition that the next step needs instead.
 
 ## Releasing

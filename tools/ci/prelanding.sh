@@ -107,6 +107,7 @@ else
     clean=(env -u SCHEME -u EXTRA -u PARALLEL -u JOBS -u JOBS_FORCE -u GOTEST_P -u CAP_MEM -u BASE -u PORT -u REPEAT_PORT)
     step "select.sh self-test" "${clean[@]}" tools/ci/select_test.sh
     step "remote.sh self-test" "${clean[@]}" tools/ci/remote_test.sh
+    step "flakes.sh self-test" "${clean[@]}" tools/ci/flakes_test.sh
   fi
   if grep -qE '^tools/ci/|_test\.go$' <<< "$changed"; then step "select.sh covers the tests' file reads" go test ./tools/ci; fi
   if [ -n "$docs_run" ]; then step "docs: go test ./internal/cli" go test ./internal/cli; fi

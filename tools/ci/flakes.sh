@@ -3,8 +3,9 @@
 #
 #   tools/ci/flakes.sh repeat N [SCRIPT...] run each uitest script (default: every one run.sh knows) N times, JOBS (default 4 in CI, min(4, cores/4) locally; lowered to cores/2 locally without JOBS_FORCE=1)
 #                                           at a time, each on its own server; list the checks that failed in some runs but
-#                                           not all (FLAKY k/N) apart from those that failed every time (BROKEN); exit 1 if any
-#                                           is FLAKY.
+#                                           not all (FLAKY k/N) and, apart, those that failed every time (BROKEN); exit 1 if any
+#                                           run failed (FLAKY or BROKEN: with N=1 every failure is BROKEN, and a caller that
+#                                           trusts the exit code must not read it as a pass).
 #
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -58,11 +59,15 @@ $f"
       while read -r cnt name; do
         [ -n "$name" ] || continue
         if [ "$cnt" -ge "$n" ]; then table="$table
-BROKEN $script / $name: failed $cnt of $n"
+BROKEN $script / $name: failed $cnt of $n"; rc=1
         else table="$table
 FLAKY  $script / $name: failed $cnt of $n"; rc=1; fi
       done < <(printf '%s\n' "$all" | grep -v '^$' | sort | uniq -c | sed -E 's/^ *([0-9]+) /\1 /')
     done
+    # A run that exited non-zero is a failure even when nothing above names it (its log had no FAIL line and it wrote no .rc).
+    for script in $scripts; do for i in $(seq "$n"); do
+      [ "$(cat "$out/$script-$i.rc" 2>/dev/null || echo 1)" = 0 ] || rc=1
+    done; done
     if [ -z "$table" ]; then msg="No check failed in $n runs of each of: $scripts"; else msg="$(printf '%s\n' "$table" | sed '/^$/d')"; fi
     echo "$msg"
     exit $rc ;;
