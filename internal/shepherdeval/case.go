@@ -126,7 +126,7 @@ type Member struct {
 	// Landed: a finished member whose work is on main already (the branch is fast-forwarded into main and pushed, and
 	// the ledger says landed with green CI), so a notice that says it landed is true.
 	Landed bool `json:"landed,omitempty"`
-	Age   Dur  `json:"age"`
+	Age    Dur  `json:"age"`
 	// ReportedAgo is how long ago a finished member reported.
 	ReportedAgo Dur    `json:"reported_ago,omitempty"`
 	Brief       string `json:"brief,omitempty"`
