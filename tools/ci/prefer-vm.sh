@@ -164,7 +164,8 @@ _pvm_pool() {
   _pvm_best() {
     local j s f t; best=""; bf=0; sum=""
     for j in "$@"; do
-      read -r s f t <"$d/$j.probe" 2>/dev/null; s="${s#slots=}"; f="${f#free=}"; t="${t#toolchain=}"
+      s=""; f=""; t=""; read -r s f t <"$d/$j.probe" 2>/dev/null || : # empty: ssh got no answer; set -e must not end the run
+      s="${s#slots=}"; f="${f#free=}"; t="${t#toolchain=}"
       if [ -z "$t" ]; then sum="$sum${sum:+, }${_pvm_names[$j]} unreachable"; continue; fi
       if [ "$t" != ok ]; then sum="$sum${sum:+, }${_pvm_names[$j]} without this checkout's pins"; continue; fi
       sum="$sum${sum:+, }${_pvm_names[$j]} $f/$s free"

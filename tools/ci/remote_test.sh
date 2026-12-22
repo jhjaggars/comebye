@@ -761,4 +761,15 @@ exec 6>&-; wait "$q"; rc=$?
 check "...then runs here (rc=$rc)" [ "$rc:$(where)" = 0:local ]
 check "...the lock free afterwards" flock -n "$TEST_LOCAL_LOCK" true
 rm -f "$TEST_VM_CONFIG"
+# a running VM whose probe gets no answer, under set -e (gotest.sh, smoke/run.sh): passed over, never a silent exit
+mkvm kv-a 2 RUNNING; mkvm kv-b 1 RUNNING; rm -f "$root"/node-kv-*; touch "$root/down-kv-a"
+printf 'go=1.2.3\nnode=4.5.6\nchrome=7.8.9.10\n' >"$root/vm-kv-b/etc/test-runner"
+printf 'vm kv-a\nvm kv-b\n' >"$TEST_POOL_CONFIG"
+out="$(timeout 60 "$caller/tools/ci/gotest.sh" 2>&1)"; rc=$?
+check "pool under set -e, one VM unreachable: the other takes the run (rc=$rc)" \
+  rc_says "$rc" 0 '^tests: running gotest on the test VM kv-b: ' "$out"
+touch "$root/down-kv-b"; out="$(timeout 60 "$caller/tools/ci/gotest.sh" 2>&1)"; rc=$?
+check "...all unreachable: here, saying why (rc=$rc)" \
+  rc_says "$rc" 0 '^tests: running on this machine: no test VM in the pool is available' "$out"
+rm -f "$root"/down-kv-* "$TEST_POOL_CONFIG"
 exit $fail
