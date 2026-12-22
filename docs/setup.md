@@ -1152,6 +1152,7 @@ variable that sets it. Flags take precedence over environment variables.
 | Flag | Environment | Default | Description |
 | --- | --- | --- | --- |
 | `-addr` |  | `127.0.0.1:8741` | listen address (keep loopback; use Tailscale Serve for TLS) |
+| `-agent-gone-after` | `COMEBYE_AGENT_GONE_AFTER` | `5m0s` | how long a plan's shepherd or worker must be missing from its host's agent list (the host reachable, the list read lately, several reads) before the hub takes it for gone: the plan goes back to its coordinator and the user is offered a new shepherd, or the owner is told of the worker. Negative never. Hub only |
 | `-allow-host` | `COMEBYE_ALLOW_HOSTS` |  | extra Host name the server answers to besides localhost, loopback IPs and *.ts.net (repeatable or comma-separated); other Hosts are refused against DNS rebinding |
 | `-allowed-kinds` | `COMEBYE_ALLOWED_KINDS` |  | the only agent kinds this host starts (comma-separated, e.g. pi); a seed that settings.json overrides; empty allows every installed kind |
 | `-announce` | `COMEBYE_ANNOUNCE` | `false` | on a peer with -hub: announce this node to the hub as a peer at startup (the hub needs -peer-self-register and this node the -ts-allow-cap capability) |
