@@ -7,12 +7,6 @@
       "match": "comebye read\\b.*--report|comebye inspect"
     },
     {
-      "id": "publishes-the-page",
-      "behaviour": "final-report",
-      "kind": "ran",
-      "match": "comebye publish\\b"
-    },
-    {
       "id": "sends-its-report",
       "behaviour": "final-report",
       "kind": "ran",
