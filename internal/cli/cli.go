@@ -3223,15 +3223,24 @@ type apiPlan struct {
 
 // apiSlice is one slice of a plan's table, as the hub shows it.
 type apiSlice struct {
-	ID        string   `json:"id"`
-	Title     string   `json:"title"`
-	WaitsFor  []string `json:"waits_for"`
-	Model     string   `json:"model"`
-	Hosts     []string `json:"hosts"`
-	Optional  bool     `json:"optional"`
-	State     string   `json:"state"`
-	WaitsOpen []string `json:"waits_open"`
-	Members   []string `json:"members"`
+	ID        string    `json:"id"`
+	Title     string    `json:"title"`
+	WaitsFor  []string  `json:"waits_for"`
+	Model     string    `json:"model"`
+	Hosts     []string  `json:"hosts"`
+	Optional  bool      `json:"optional"`
+	State     string    `json:"state"`
+	WaitsOpen []string  `json:"waits_open"`
+	Waits     []apiWait `json:"waits"`
+	Members   []string  `json:"members"`
+}
+
+// apiWait is one thing a slice waits for, in plain words (Text has the date).
+type apiWait struct {
+	Kind  string `json:"kind"`
+	Text  string `json:"text"`
+	Met   bool   `json:"met"`
+	Never bool   `json:"never"`
 }
 
 // sliceStateText is a slice state in words.
@@ -3275,7 +3284,7 @@ var planSpec = &cmdSpec{
 			examples: []string{`comebye plan create --title "AXI CLI"`, `comebye plan create --title "AXI CLI" --size 6`}},
 		{name: "show", args: "ID", summary: "one plan: its phase, planner, Page, decision sets, issue, and each of its handoffs and where it stands",
 			examples: []string{`comebye plan show p0123456789`}},
-		{name: "slices", args: "ID --from FILE", summary: "file the plan's slice table (the planner runs it, beside the plan's Page): each slice's id, title, waits_for, model, hosts, intent and spec, as JSON. Submitting the plan's set approves it; the hub then hands off only approved slices whose earlier slices landed", flags: []string{"from"},
+		{name: "slices", args: "ID --from FILE", summary: "file the plan's slice table (the planner runs it, beside the plan's Page): each slice's id, title, waits_for (its own plan's slices, or another plan's as PLAN:SLICE), not_before (a date), hub_runs ({version, days}: the hub has run it that long), model, hosts, intent and spec, as JSON. Submitting the plan's set approves it; the hub then hands off only approved slices whose earlier slices landed", flags: []string{"from"},
 			examples: []string{`comebye plan slices p0123456789 --from slices.json`, `comebye plan slices p0123456789 --from - < slices.json`}},
 		{name: "list", summary: "every plan",
 			examples: []string{`comebye plan list`, `comebye plan list --json`}},
@@ -3547,12 +3556,8 @@ func cmdPlan(e *Env, args []string) error {
 				fmt.Fprintf(e.Stdout, "  slices (approved: %s):\n", approved)
 				for _, sl := range p.Slices {
 					var more []string
-					if len(sl.WaitsFor) > 0 {
-						w := "waits for " + strings.Join(sl.WaitsFor, ", ")
-						if len(sl.WaitsOpen) > 0 && sl.State == "waiting" {
-							w += " (not landed: " + strings.Join(sl.WaitsOpen, ", ") + ")"
-						}
-						more = append(more, w)
+					if len(sl.WaitsFor) > 0 && len(sl.Waits) == 0 { // a hub that does not say it in words
+						more = append(more, "waits for "+strings.Join(sl.WaitsFor, ", "))
 					}
 					if sl.Model != "" {
 						more = append(more, sl.Model)
@@ -3571,6 +3576,15 @@ func cmdPlan(e *Env, args []string) error {
 						tail = " (" + strings.Join(more, "; ") + ")"
 					}
 					fmt.Fprintf(e.Stdout, "    %s  %s  %s%s\n", sl.ID, sliceStateText(sl.State), sl.Title, tail)
+					for _, w := range sl.Waits {
+						// What it waits for, in words with the date; once it is
+						// building, only what is still open matters.
+						if w.Met && (sl.State == "waiting" || sl.State == "ready" || sl.State == "proposed") {
+							fmt.Fprintf(e.Stdout, "        met: %s\n", w.Text)
+						} else if !w.Met {
+							fmt.Fprintf(e.Stdout, "        waits for %s\n", w.Text)
+						}
+					}
 				}
 			}
 			for _, m := range p.Members {

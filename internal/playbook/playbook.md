@@ -156,7 +156,22 @@ itself when the set is submitted, with a checklist of the approved slices
 it ticks, closes and notes by itself, so nobody edits it by hand. One entry
 per slice of the Page, the brief (Intent and Spec) as the worker will get
 it, and `"optional": true` for a slice the user should opt into. The hub
-refuses duplicate ids, unknown `waits_for` and cycles. Submitting the set
+refuses duplicate ids, unknown `waits_for` and cycles.
+
+Write each wait as data, never as a sentence in the brief or a message to
+another shepherd; the hub judges them and tells the owner once when a slice
+is ready. All of a slice's waits must be met:
+
+- earlier slices of this plan: `"waits_for": ["P1"]`;
+- a slice of another plan: `"waits_for": ["PLAN_ID:P2"]` (the plan's id from
+  `comebye plan show`, a colon, its slice id; never your own plan's id);
+- a date: `"not_before": "2026-12-30"` (that day, UTC);
+- a release that must have run a while: `"hub_runs": {"version": "v0.5.99",
+  "days": 7}` (the hub has run that version or a newer one for 7 days; a
+  development build never counts).
+
+The hub refuses an unknown plan or slice, a cancelled plan, and a circle
+across plans, with the reason. Submitting the set
 approves every slice not marked optional; an option marked `adds=P7` or
 `drops=P5` (in the set, or later in a to-do) changes that. From then on the
 hub hands off only approved slices whose earlier slices have landed, and

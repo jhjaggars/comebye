@@ -146,16 +146,43 @@ func editDistance(a, b string) int {
 
 // cmdVersion is `comebye version`: the bare version.
 func cmdVersion(e *Env, args []string) error {
+	hub := false
 	for _, a := range args {
-		if a == "-h" || a == "-help" || a == "--help" {
-			fmt.Fprintln(e.Stdout, "usage: comebye version\n\nprint this binary's version (also comebye -v, -V or --version)")
+		switch a {
+		case "-h", "-help", "--help":
+			fmt.Fprintln(e.Stdout, "usage: comebye version [--hub]\n\nprint this binary's version (also comebye -v, -V or --version)\n\n  --hub  ask the hub which version it runs and when it first ran each version it has run")
 			return errHelpShown
+		case "--hub", "-hub":
+			hub = true
+		default:
+			return usageErr("unexpected argument %q", a)
 		}
 	}
-	if len(args) > 0 {
-		return usageErr("unexpected argument %q", args[0])
-	}
 	fmt.Fprintln(e.Stdout, Version)
+	if !hub {
+		return nil
+	}
+	c, err := newClient(e)
+	if err != nil {
+		return err
+	}
+	var r struct {
+		Version string `json:"version"`
+		Runs    []struct {
+			Version  string `json:"version"`
+			FirstRun string `json:"first_run"`
+		} `json:"runs"`
+	}
+	if err := c.call("GET", "/api/hub/versions", nil, nil, &r); err != nil {
+		return err
+	}
+	fmt.Fprintf(e.Stdout, "hub: %s\n", dash(r.Version))
+	if len(r.Runs) == 0 {
+		fmt.Fprintln(e.Stdout, "the hub has recorded no release version yet (a development build is not recorded)")
+	}
+	for _, v := range r.Runs {
+		fmt.Fprintf(e.Stdout, "  %s  first ran %s\n", v.Version, v.FirstRun)
+	}
 	return nil
 }
 

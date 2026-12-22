@@ -464,6 +464,10 @@ Host  (server.browserHost)  Drops LastSeen, which changes with every peer ping a
   test_runs [TestRun]
   test_history [TestRun]
 
+HubRuns  (ledger.HubRuns)  "the hub has run Version, or newer, for Days days".
+  version str
+  days int
+
 IssueCmd  (ledger.IssueCmd)  One recorded gh command (its arguments, and the text it would have read on its standard input).
   at time
   args [str]
@@ -689,6 +693,8 @@ PlanView  (server.planView)  A plan with its members, for the app and CLI.
   approved [str]               The approved list, in the table's order: fixed (ApprovedAt) when the plan's decision set is submitted, then changed only by answers marked adds or drops...
   approved_at time?
   slice_changes [SliceChange]
+  ready_notices bool           The hub tells the owner when a slice that waited becomes ready, or can never (set when the approved list is fixed; a plan approved before keeps its rules).
+  slice_noticed [str]
   phase str                    Drafting, deciding, building, done or partial
   sets [str]                   The to-do ids of the plan's decision sets, newest last ([] when it has none).
   shepherd_model str           The model the plan's shepherd was queued or started with ("" when it has none, or runs on its kind's default).
@@ -928,12 +934,14 @@ SetRule  (todo.SetRule)  Fires when every decision in When has the given (1-base
 Slice  (ledger.Slice)  One row of a plan's slice table.
   id str
   title str
-  waits_for [str]  The ids of the slices that land before this one starts.
+  waits_for [str]    The slices that land before this one starts: an id of this table ("P1"), or another plan's slice as "PLAN:P1" (waits.go).
+  not_before str     A date ("2026-12-30") or an RFC 3339 time: the slice is not ready before it.
+  hub_runs HubRuns?
   model str
-  hosts [str]      Where the slice may be built (the planner's suggestion).
+  hosts [str]        Where the slice may be built (the planner's suggestion).
   intent str
   spec str
-  optional bool    The slice is offered, not proposed.
+  optional bool      The slice is offered, not proposed.
 
 SliceChange  (ledger.SliceChange)  One answer that added a slice to the approved list or dropped it: the user chose an option marked adds=ID or drops=ID in a to-do (Todo, the option's label...
   slice str
@@ -946,16 +954,19 @@ SliceChange  (ledger.SliceChange)  One answer that added a slice to the approved
 SliceView  (server.sliceView)  A slice of the plan's table with where it stands.
   id str
   title str
-  waits_for [str]   The ids of the slices that land before this one starts.
+  waits_for [str]    The slices that land before this one starts: an id of this table ("P1"), or another plan's slice as "PLAN:P1" (waits.go).
+  not_before str     A date ("2026-12-30") or an RFC 3339 time: the slice is not ready before it.
+  hub_runs HubRuns?
   model str
-  hosts [str]       Where the slice may be built (the planner's suggestion).
+  hosts [str]        Where the slice may be built (the planner's suggestion).
   intent str
   spec str
-  optional bool     The slice is offered, not proposed.
-  state str         Proposed, waiting, ready, handed_off, reported, landed or dropped (ledger.Slice* constants).
+  optional bool      The slice is offered, not proposed.
+  state str          Proposed, waiting, ready, handed_off, reported, landed or dropped (ledger.Slice* constants).
   approved bool
-  waits_open [str]  The slices it waits for that have not landed.
-  members [str]     The handoffs (ids) that build it.
+  waits_open [str]   The slices it waits for that have not landed.
+  waits [Wait]       Every wait of the slice with whether it is met (plain words in Text, with the date); WaitsOpen lists the slice waits not met.
+  members [str]      The handoffs (ids) that build it.
 
 SweepDone  (server.sweepDone)  One thing the loop did: a session it removed, or a remote branch it deleted.
   at time
@@ -1211,6 +1222,15 @@ Usage  (scratch.Usage)  How full the temporary directory is.
   disk_used int
   disk_pct int
   disk_warn bool  DiskPct is at or above WarnPct
+
+Wait  (ledger.Wait)  One thing a slice waits for, and whether it is met.
+  kind str
+  ref str     The slice ("P1", "PLAN:P1"), the date, or the version.
+  short str   The wait in a few words, for a card ("P1", "30 Dec 2026").
+  text str    The wait in plain words, with the date.
+  met bool
+  never bool  It can never be met (the other plan was cancelled, or its slice dropped).
+  why str
 
 WorktreeChecks  (server.worktreeChecks)  The safety checks before a worker's worktree is removed: it must be clean and have nothing its base lacks.
   path str

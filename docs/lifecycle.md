@@ -542,7 +542,7 @@ record holds:
 | `shepherd` | the handoff id of the worker that sees it through while building | the hub, when the set is submitted |
 | `issue` | the tracking issue's URL | `plan link P --issue URL` |
 | `size` | how many workers the change takes (the planner is not one) | `plan create --size`, the set's submit, or `plan size P N` |
-| `slices` | the slice table: each slice's id, title, `waits_for`, model, hosts and brief (`intent`, `spec`); `slices_by` and `slices_at` say who filed it and when | `plan slices P --from FILE` (the planner) |
+| `slices` | the slice table: each slice's id, title, `waits_for`, `not_before`, `hub_runs`, model, hosts and brief (`intent`, `spec`); `slices_by` and `slices_at` say who filed it and when | `plan slices P --from FILE` (the planner) |
 | `issue_text` | the planner's text for the tracking issue the hub creates (see *The tracking issue*) | `plan slices P --from FILE`, the file's `issue_text` field |
 | `issue_sync` | what the hub did about the issue: `own` (it made it), `notes` (what it did not do and why) and, with the dry run on, the `recorded` gh commands | the hub |
 | `approved`, `approved_at` | the approved list of slice ids, in the table's order, and when it was frozen | the set's submit; then answers marked `adds` or `drops` |
@@ -659,6 +659,52 @@ the hub keeps the tracking issue; no agent edits it
   work runs in the background, no landing or handoff waits for it, and the
   hub tries again every five minutes and when the plan changes.
 
+**What a slice waits for** (#172, slice M7). All of a slice's waits must
+be met before it is ready; the hub judges them, not the shepherd:
+
+| Wait | Written as | Met when |
+| --- | --- | --- |
+| a slice of its own plan | `"waits_for": ["P1"]` | P1 landed (or was dropped) |
+| a slice of another plan | `"waits_for": ["PLAN:P2"]`, the plan's id, a colon, the slice's id | that slice landed |
+| a date | `"not_before": "2026-12-30"` (that day's start, UTC), or an RFC 3339 time | the date has passed |
+| a release | `"hub_runs": {"version": "v0.5.99", "days": 7}` | the hub runs that version or a newer one now, and has run one for 7 days |
+
+The cross-plan entry shares `waits_for` with the own-plan ids (an id has no
+colon), so a table written before M7 loads and means what it did. Filing
+refuses, with the reason (400 `bad_slices`): an unknown plan or slice; a
+wait on its own plan written as another (write `P2`, not `PLAN:P2`); a
+cancelled plan, or a slice that plan dropped; a date that is not a date; a
+version that is not a release number; and slices that wait for each other
+in a circle across plans (P1 of plan A for P2 of plan B, which waits for
+A's P1). If the other plan is cancelled or its slice dropped *after*
+filing, the wait can never be met: the hub does not treat it as met and
+tells the plan's owner once. "Landed" is the same record as above, in the
+other plan too (a slice that landed before its plan was cancelled still
+counts).
+
+The hub keeps when it first ran each version (`hubversions.json` in its
+state directory, so it survives restarts): a version is recorded the first
+time the hub starts on it, unless a newer one was recorded before (a
+downgrade is not a first run, and while downgraded the hub does not "run"
+the newer version). Versions compare as numbers (v0.5.100 is newer than
+v0.5.99); a build after a tag orders by its commit count; a development
+build (no version number, a module pseudo-version, a dirty build) is not
+recorded and never satisfies a wait.
+`comebye version --hub` prints the hub's version and when it first ran each
+one.
+
+**The ready notice.** For a plan whose set was submitted with this rule
+(`ready_notices`; a plan approved before keeps its rules and gets none),
+when a slice that waited for something becomes ready, the hub types one
+notice into its owner's pane (the running shepherd, else the coordinator):
+which slice, and a host from the slice's `hosts` that is up and signed in,
+or that none is, and why for each. It is sent once, kept by the outbox and
+on the plan (`slice_noticed`), also across a hub restart. A wait that can
+never be met gets one notice too. The notice wakes the shepherd by itself:
+the shepherd's own wake rules (`shepherdwake.go`) do not count it as an
+event, so no second pass follows. The hub does not start the slice: the
+owner hands it off.
+
 **The slice guard.** Once a plan has a table, the hub decides each
 handoff into it (`sliceGuard` in `internal/server/slices.go`, the one
 place for these rules):
@@ -670,7 +716,7 @@ place for these rules):
 | names no slice (and is not a member that has one) | 400 `slice_required` |
 | names a slice that is not in the table | 404 `unknown_slice` |
 | names a slice that is not approved | 403 `slice_not_approved` |
-| names a slice whose `waits_for` has not all landed | 409 `slice_waiting` |
+| names a slice whose waits are not all met | 409 `slice_waiting`, saying what it still waits for, with the date |
 
 Each refusal says to ask the user. "Landed" is the hub's own landing check
 of the earlier slice's handoff (its `land_check` found the work on the
@@ -683,8 +729,8 @@ A slice's **state**, in `plan show`, `--json` and the plan card:
 `proposed` (the set is not submitted yet), `waiting` (an earlier slice has
 not landed), `ready`, `handed_off` (a worker builds it), `reported`,
 `landed` or `dropped` (not approved). `GET /api/plans/{id}` carries each
-slice with its `state`, `approved`, `waits_open` (what it still waits
-for) and `members` (handoff ids); the list of plans leaves the briefs out.
+slice with its `state`, `approved`, `waits_open` (the slices it still waits
+for), `waits` (every wait in plain words with the date, `met`, and `never`) and `members` (handoff ids); the list of plans leaves the briefs out.
 
 **Moved slices.** A slice cancelled in one plan and run again in another
 (on another host, say) moved: the hub reads a member that failed before

@@ -76,6 +76,13 @@ type Plan struct {
 	Approved     []string      `json:"approved,omitempty"`
 	ApprovedAt   *time.Time    `json:"approved_at,omitempty"`
 	SliceChanges []SliceChange `json:"slice_changes,omitempty"`
+	// ReadyNotices: the hub tells the owner when a slice that waited
+	// becomes ready, or can never (set when the approved list is fixed; a
+	// plan approved before keeps its rules). SliceNoticed are the notices
+	// sent, "ready/P2" and "never/P2", so each goes once, also across a
+	// restart.
+	ReadyNotices bool     `json:"ready_notices,omitempty"`
+	SliceNoticed []string `json:"slice_noticed,omitempty"`
 }
 
 // LandRuleAnswers: the plan's shepherd lands only what the user's answers
@@ -130,6 +137,10 @@ func copyPlan(p *Plan) Plan {
 		c.Slices = make([]Slice, len(p.Slices))
 		for i, sl := range p.Slices {
 			sl.WaitsFor = append([]string(nil), sl.WaitsFor...)
+			if sl.HubRuns != nil {
+				h := *sl.HubRuns
+				sl.HubRuns = &h
+			}
 			sl.Hosts = append([]string(nil), sl.Hosts...)
 			c.Slices[i] = sl
 		}
@@ -139,6 +150,7 @@ func copyPlan(p *Plan) Plan {
 	}
 	c.SliceChanges = append([]SliceChange(nil), p.SliceChanges...)
 	c.IssueSync = p.IssueSync.clone()
+	c.SliceNoticed = append([]string(nil), p.SliceNoticed...)
 	if p.SlicesAt != nil {
 		t := *p.SlicesAt
 		c.SlicesAt = &t

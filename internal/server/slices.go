@@ -48,7 +48,7 @@ const askUser = " Ask the user: only their answer changes what is approved (a to
 // p. queuing says the handoff only queues now (the plan's set is still
 // open) and is checked again when it would start. nil: it may go.
 //
-// Every slice rule lives here, so later rules (dates, other plans, counts)
+// Every slice rule lives here, so later rules (counts) add to this one function.
 // add to this one function.
 func (s *Server) sliceGuard(p ledger.Plan, slice string, queuing bool) *sliceRefusal {
 	if !p.HasSlices() {
@@ -74,10 +74,10 @@ func (s *Server) sliceGuard(p ledger.Plan, slice string, queuing bool) *sliceRef
 		return &sliceRefusal{http.StatusForbidden, codeSliceNotApproved,
 			fmt.Sprintf("slice %s of plan %s is not approved (approved: %s).", safeText(slice), pid, orNone(p.Approved)) + askUser}
 	}
-	if open := p.SliceWaitsOpen(slice, s.ledger.Members(p.ID)); len(open) > 0 {
+	if open := ledger.OpenWaits(p.SliceWaits(slice, s.ledger.Members(p.ID), s.waitEnv())); len(open) > 0 {
 		return &sliceRefusal{http.StatusConflict, codeSliceWaiting,
-			fmt.Sprintf("slice %s of plan %s waits for %s, which has not landed yet (the hub's landing check has not found it on the base).", safeText(slice), pid, strings.Join(open, ", ")) +
-				" Hand it off once that lands; to start it out of order, ask the user."}
+			fmt.Sprintf("slice %s of plan %s still waits for: %s (a slice has landed when the hub's landing check has found its work on the base).", safeText(slice), pid, waitsOpenText(open)) +
+				" Hand it off once that is met; to start it out of order, ask the user."}
 	}
 	return nil
 }
@@ -145,17 +145,25 @@ type sliceView struct {
 	Approved bool   `json:"approved"`
 	// WaitsOpen are the slices it waits for that have not landed.
 	WaitsOpen []string `json:"waits_open,omitempty"`
+	// Waits is every wait of the slice with whether it is met (plain words
+	// in Text, with the date); WaitsOpen lists the slice waits not met.
+	Waits []ledger.Wait `json:"waits,omitempty"`
 	// Members are the handoffs (ids) that build it.
 	Members []string `json:"members,omitempty"`
 }
 
-func slicesViewOf(p ledger.Plan, members []ledger.Entry, briefs bool) []sliceView {
+func slicesViewOf(p ledger.Plan, members []ledger.Entry, briefs bool, env *ledger.WaitEnv) []sliceView {
 	if !p.HasSlices() {
 		return nil
 	}
 	out := make([]sliceView, 0, len(p.Slices))
 	for _, sl := range p.Slices {
-		v := sliceView{Slice: sl, State: p.SliceState(sl.ID, members), Approved: p.SliceApproved(sl.ID), WaitsOpen: p.SliceWaitsOpen(sl.ID, members)}
+		v := sliceView{Slice: sl, State: p.SliceStateIn(env, sl.ID, members), Approved: p.SliceApproved(sl.ID), Waits: p.SliceWaits(sl.ID, members, env)}
+		for _, w := range v.Waits {
+			if !w.Met && (w.Kind == ledger.WaitSlice || w.Kind == ledger.WaitPlanSlice) {
+				v.WaitsOpen = append(v.WaitsOpen, w.Ref)
+			}
+		}
 		if !briefs {
 			v.Intent, v.Spec = "", ""
 		}
@@ -206,6 +214,10 @@ func (s *Server) handlePlanSlices(w http.ResponseWriter, r *http.Request) {
 	}
 	p, ok := s.planFor(w, r)
 	if !ok || !s.mayActOnPlan(w, r, p, true, "only its planner, its owner, a coordinator or the user files its slice table") {
+		return
+	}
+	if err := s.checkSliceRefs(p.ID, table); err != nil {
+		writeJSONStatus(w, http.StatusBadRequest, apiErr("bad_slices", err.Error()))
 		return
 	}
 	switch {

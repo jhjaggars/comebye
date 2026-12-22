@@ -23,6 +23,10 @@ import (
 //   - an answer to a to-do the shepherd filed (or waits on) that the hub
 //     does not relay to it: a relay is typed into its pane, which wakes it.
 //
+// A slice's ready notice (a slice that waited is ready, or can never be;
+// slicewaits.go) is typed into the shepherd's pane the same way: it wakes
+// the shepherd by itself and is not an event here.
+//
 // A member's report, a landing's result, red CI and a worker at a dialog
 // reach the shepherd as hub notices (noticeRef), and a message for it is
 // typed into its pane: those wake it themselves and add no pass of their

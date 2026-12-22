@@ -599,7 +599,7 @@ await check("9. the stand-in planner files the plan's slice table with `comebye 
   const bad = await planner.run(["plan", "slices", plan8, "--from", "-"], JSON.stringify({ slices: [{ id: "P1", title: "a", waits_for: ["P2"] }, { id: "P2", title: "b", waits_for: ["P1"] }] }));
   must(bad.code !== 0 && /circle: P1 → P2 → P1/.test(bad.out), "a cycle was not refused with the reason: " + bad.out);
   const s = ok(cli(await coord.pane(), ["plan", "show", plan8]), "plan show");
-  must(/slices \(approved: not yet/.test(s) && /P1  proposed  Store the table \(opus; on smoke\)/.test(s) && /P3  proposed  Show it on the card \(waits for P2; optional\)/.test(s), "plan show:\n" + s);
+  must(/slices \(approved: not yet/.test(s) && /P1  proposed  Store the table \(opus; on smoke\)/.test(s) && /P3  proposed  Show it on the card \(optional\)\n +waits for slice P2 to land/.test(s), "plan show:\n" + s);
   console.log("     " + s.trim().split("\n").join("\n     "));
   const set = { question: "Which slices do we build?", plan: plan8, decisions: [
     { id: "D1", title: "The card", options: [{ label: "Not now", detail: "leave P3 out" }, { label: "Build it", adds: ["P3"] }], recommend: 1 },
@@ -630,14 +630,14 @@ await check("9. the shepherd hands off an unapproved slice (P3): refused, saying
 });
 await check("9. the shepherd hands off P2 before P1 has landed: refused, saying what it waits for", async () => {
   const r = await shep8.run(["handoff", "--plan", plan8, "--slice", "P2", "--host", "smoke", "--repo", repo, "--branch", "feat/p2", "--kind", "claude", "--model", "sonnet", "--brief", "-"], "Build P2.\n");
-  must(r.code !== 0 && /slice P2 of plan \S+ waits for P1, which has not landed yet/.test(r.out) && /ask the user/.test(r.out), "P2: " + r.out);
+  must(r.code !== 0 && /slice P2 of plan \S+ still waits for: slice P1 to land/.test(r.out) && /ask the user/.test(r.out), "P2: " + r.out);
   console.log("     " + r.out.trim());
 });
 await check("9. the shepherd hands off P1: it goes; `plan show` and the plan card at 390px show P1 handed off, P2 waiting, P3 dropped", async () => {
   ok(await shep8.run(["handoff", "--plan", plan8, "--slice", "P1", "--host", "smoke", "--repo", repo, "--branch", "feat/p1", "--name", "p1w", "--kind", "claude", "--model", "sonnet", "--brief", "-"], "Build P1.\n"), "handoff P1");
   await new Agent("p1w").gotPrompt(/handed this task by/, "its brief");
   const s = ok(cli(await coord.pane(), ["plan", "show", plan8]), "plan show");
-  must(/slices \(approved: P1, P2\)/.test(s) && /P1  handed off  Store the table/.test(s) && /P2  waiting  Guard the handoffs \(waits for P1 \(not landed: P1\)\)/.test(s) && /P3  dropped  Show it on the card/.test(s), "plan show:\n" + s);
+  must(/slices \(approved: P1, P2\)/.test(s) && /P1  handed off  Store the table/.test(s) && /P2  waiting  Guard the handoffs\n +waits for slice P1 to land\n/.test(s) && /P3  dropped  Show it on the card/.test(s), "plan show:\n" + s);
   console.log("     " + s.trim().split("\n").join("\n     "));
   await page.goto(base + "/", { waitUntil: "load" });
   const card = `#plans .plan:has(a.plan-title[data-plan="${plan8}"])`;
@@ -646,7 +646,7 @@ await check("9. the shepherd hands off P1: it goes; `plan show` and the plan car
   await page.locator(`${card} button.plan-chev`).click();
   await page.waitForSelector(`${card} .plan-slices .ps-dropped`, { state: "visible", timeout: 15000 });
   const rows = await page.locator(`${card} .plan-slices .ps`).allInnerTexts();
-  must(rows.length === 3 && /P1[\s\S]*handed off/.test(rows[0]) && /P2[\s\S]*after P1[\s\S]*waiting/.test(rows[1]) && /P3[\s\S]*dropped/.test(rows[2]), "card rows: " + JSON.stringify(rows));
+  must(rows.length === 3 && /P1[\s\S]*handed off/.test(rows[0]) && /P2[\s\S]*Waits for slice P1 to land[\s\S]*waiting/.test(rows[1]) && /P3[\s\S]*dropped/.test(rows[2]), "card rows: " + JSON.stringify(rows));
   await page.locator(card).scrollIntoViewIfNeeded();
   await noScroll("plan card");
   await page.locator(card).screenshot({ path: `${out}/9-plan-slices-390-dark.png` });
@@ -831,6 +831,118 @@ await check("10. nothing was typed into the coordinator or the shepherd before t
   const typedToCoords = [...(await coord.prompts()), ...(await coord2.prompts())].filter((p) => p.includes(q9.id));
   must(typedToCoords.length === 0, "the coordinator was told of the landing question: " + typedToCoords[0]);
   await lander9.working(); await lander9.idle(); // let the stand-in lander rest: the run does not follow this landing to the end
+});
+
+
+// ---- 11. Waits are the hub's ------------------------------------------------------------------------------------------------
+// Plan A has slices X1 and X2 (X2 waits for X1); plan B's table has slices that wait for A's X1 (PLAN:SLICE), a date and a hub
+// release. A wrong reference is refused when the table is filed; the shepherd's handoff is refused with what the slice still waits
+// for; when X1 lands, the hub types ONE "ready" notice into each owner's pane (B's Q1 and A's own X2), naming a host, and no pass follows.
+let planA, planB, shepA, shepB;
+const mkPlan = async (title, branch, pname, table, badTables = []) => {
+  const o = ok(cli(await coord.pane(), ["plan", "create", "--title", title]), "plan create");
+  const plan = o.match(/Plan (\S+) created/)[1];
+  ok(cli(await coord.pane(), ["handoff", "--plan", plan, "--role", "planner", "--host", "smoke", "--repo", repo, "--branch", branch, "--name", pname, "--kind", "claude", "--model", "sonnet", "--brief", "-"],
+    "Intent: plan the slices. File the slice table and the decision set.\n"), "handoff planner");
+  const planner = new Agent(pname);
+  await until(() => agentNamed(pname), "the hub to list the planner");
+  await planner.gotPrompt(/handed this task by coord/, "its brief");
+  for (const [waits, want] of badTables) {
+    const bad = await planner.run(["plan", "slices", plan, "--from", "-"], JSON.stringify({ slices: [{ id: "Q1", title: "a", waits_for: waits(plan) }] }));
+    must(bad.code !== 0 && want.test(bad.out), "a wrong wait was not refused with the reason: " + bad.out);
+    console.log("     " + bad.out.trim());
+  }
+  ok(await planner.run(["plan", "slices", plan, "--from", "-"], JSON.stringify(table(plan))), "plan slices");
+  const set = { question: "Which slices do we build?", plan, decisions: [{ id: "D1", title: "Go", options: [{ label: "Build all" }, { label: "Wait" }], recommend: 1 }] };
+  const so = ok(await planner.run(["todo", "set", "create", "--from", "-", "--no-wait"], JSON.stringify(set)), "set create");
+  const id = so.match(/(t[0-9a-f]{10})/)[1];
+  ok(await planner.run(["report", "-"], REPORT("Filed the slice table and the set.", "- none")), "planner report");
+  await planner.idle();
+  must((await fetch(`${rawBase}/api/todos/${id}/draft`, { method: "PUT", headers: J, body: JSON.stringify({ choices: { D1: { option: 1, confirmed: true } } }) })).status === 200, "draft");
+  must((await post(`/api/todos/${id}/submit`, {})).status === 200, "submit");
+  await until(() => agentNamed("shepherd-" + plan), "the hub to list the shepherd");
+  const shep = new Agent("shepherd-" + plan);
+  await shep.gotPrompt(/Shepherd for plan/, "its brief");
+  return { plan, shep };
+};
+await check("11. plan A (X1, then X2) and plan B (waits for A's X1 by PLAN:SLICE, a date and a release); wrong references are refused with the reason", async () => {
+  // Step 10 left its landing unfinished and the hub lands one slice at a time: the stand-in lander ends it, as step 8's does.
+  {
+    const wt9 = `${tmp}/worktrees/proj/${(await entryOf(lander9.name)).branch.replace("/", "-").replace("/", "-")}`;
+    await lander9.working();
+    git(wt9, "fetch", "-q", labWT("feat-ninth"), "feat/ninth");
+    git(wt9, "reset", "-q", "--hard", tip9);
+    git(wt9, "fetch", "-q", "origin"); git(wt9, "rebase", "-q", "origin/main");
+    git(wt9, "push", "-q", "origin", "HEAD:main");
+    ok(await lander9.run(["report", "-"], REPORT("Landed slice V3 on main.", "- pushed ninth.txt")), "lander report");
+    await lander9.idle();
+    await until(async () => (await entryOf("ninth"))?.land_check?.state === "landed", "the hub to see V3 landed", 60000);
+  }
+  ({ plan: planA, shep: shepA } = await mkPlan("Waits A", "plan/waits-a", "plannera", () => ({ slices: [
+    { id: "X1", title: "The base", hosts: ["smoke"], intent: "Land first." },
+    { id: "X2", title: "After the base", waits_for: ["X1"], hosts: ["smoke"], intent: "Then this." },
+  ] })));
+  ({ plan: planB, shep: shepB } = await mkPlan("Waits are the hub's", "plan/waits-b", "plannerb", (me) => ({ slices: [
+    { id: "Q1", title: "Build on the base", waits_for: [planA + ":X1"], not_before: "2026-01-01", hosts: ["smoke"], intent: "Start once A's X1 landed." },
+    { id: "Q2", title: "After the freeze", not_before: "2030-01-01", hosts: ["smoke"], intent: "Not before the date." },
+    { id: "Q3", title: "After a soak", hub_runs: { version: "v1.0.0", days: 7 }, hosts: ["smoke"], intent: "After the hub ran v1.0.0 for a week." },
+  ] }), [[() => [planA + ":X9"], /has no slice X9/], [(me) => [me + ":Q1"], /without the plan/], [() => ["nope:Q1"], /there is no plan nope/]]));
+  const s = ok(cli(await coord.pane(), ["plan", "show", planB]), "plan show");
+  must(/Q1  waiting/.test(s) && /waits for slice X1 of plan \S+ to land \(Waits A\)/.test(s) && /met: the date 1 Jan 2026/.test(s) && /Q2  waiting[^\n]*\n +waits for the date 1 Jan 2030/.test(s) && /Q3  waiting[^\n]*\n +waits for the hub to have run v1\.0\.0 or newer for 7 days/.test(s), "plan show:\n" + s);
+  console.log("     " + s.trim().split("\n").join("\n     "));
+  await page.goto(base + "/", { waitUntil: "load" });
+  const card = `#plans .plan:has(a.plan-title[data-plan="${planB}"])`;
+  await page.waitForSelector(`${card} button.plan-chev`, { state: "visible", timeout: 15000 });
+  await page.locator(`${card} button.plan-chev`).click();
+  await page.waitForSelector(`${card} .plan-slices .ps-waiting`, { state: "visible", timeout: 15000 });
+  const rows = await page.locator(`${card} .plan-slices .ps`).allInnerTexts();
+  must(rows.length === 3 && /Q1[\s\S]*Waits for slice X1 of plan[\s\S]*waiting/.test(rows[0]) && /Q2[\s\S]*1 Jan 2030/.test(rows[1]) && /Q3[\s\S]*v1\.0\.0 or newer for 7 days/.test(rows[2]), "card rows: " + JSON.stringify(rows));
+  await page.locator(card).scrollIntoViewIfNeeded();
+  await noScroll("plan card with waits");
+  await page.locator(card).screenshot({ path: `${out}/11-waits-390-dark.png` });
+  await page.emulateMedia({ colorScheme: "light" });
+  await sleep(300);
+  await page.locator(card).screenshot({ path: `${out}/11-waits-390-light.png` });
+  await page.emulateMedia({ colorScheme: process.env.SCHEME === "light" ? "light" : "dark" });
+});
+await check("11. the shepherd hands off Q1 while A's X1 has not landed: refused, saying what it still waits for", async () => {
+  const r = await shepB.run(["handoff", "--plan", planB, "--slice", "Q1", "--host", "smoke", "--repo", repo, "--branch", "feat/q1", "--kind", "claude", "--model", "sonnet", "--brief", "-"], "Build Q1.\n");
+  must(r.code !== 0 && /slice Q1 of plan \S+ still waits for: slice X1 of plan \S+ to land/.test(r.out) && !/the date 1 Jan 2026/.test(r.out), "Q1: " + r.out);
+  console.log("     " + r.out.trim());
+});
+await check("11. X1 of plan A lands: the hub tells each owner once that the slice is ready (Q1 of plan B, X2 of plan A), naming a host, and sends no pass", async () => {
+  ok(await shepA.run(["handoff", "--plan", planA, "--slice", "X1", "--host", "smoke", "--repo", repo, "--branch", "feat/x1", "--name", "xw", "--kind", "claude", "--model", "sonnet", "--brief", "-"], "Build X1.\n"), "handoff X1");
+  const w = new Agent("xw");
+  await until(() => agentNamed("xw"), "the hub to list xw");
+  await w.gotPrompt(/handed this task by/, "its brief");
+  const wt = WT("feat-x1");
+  fs.writeFileSync(`${wt}/x1.txt`, "x1\n");
+  git(wt, "add", "x1.txt"); git(wt, "commit", "-qm", "add x1.txt");
+  ok(await w.run(["report", "-"], REPORT("Added x1.txt.", "- x1.txt")), "xw report");
+  await w.idle();
+  await until(async () => (await entryOf("xw"))?.status === "finished", "xw's entry to be finished");
+  // The coordinator relays the landing (a shepherd lands only what an answer allowed); the worker is told to push.
+  ok(cli(await coord.pane(), ["land", (await entryOf("xw")).agent_id, "--note", "the user said land X1"]), "land xw");
+  await w.gotPrompt(/the user has OKed landing/, "the land prompt");
+  await w.working();
+  git(wt, "fetch", "-q", "origin"); git(wt, "rebase", "-q", "origin/main");
+  git(wt, "push", "-q", "origin", "HEAD:main");
+  await w.idle();
+  await shepA.idle(); await shepB.idle(); // the shepherds sleep: the notice is typed into an idle pane
+  await until(async () => (await entryOf("xw"))?.land_check?.state === "landed", "the hub to see X1 landed", 60000);
+  const q1 = await shepB.gotPrompt(/slice Q1 of plan \S+ .*is ready/, "the ready notice for Q1", 30000);
+  await shepA.idle(); // its turn on the landing notice ended
+  await shepA.gotPrompt(/slice X2 of plan \S+ .*is ready/, "the ready notice for X2", 30000);
+  must(/Host smoke is up/.test(q1) && /handoff --plan \S+ --slice Q1/.test(q1), "Q1's notice: " + q1);
+  await shepA.idle(); await shepB.idle();
+  await sleep(25000); // two more ticks of the hub's clock
+  const count = async (a, re) => (await a.prompts()).filter((p) => re.test(p)).length;
+  must(await count(shepB, /slice Q1 of plan \S+ .*is ready/) === 1 && await count(shepA, /slice X2 of plan \S+ .*is ready/) === 1, "a ready notice was typed more than once");
+  must(await count(shepB, /Run one pass now/) === 0 && await count(shepA, /Run one pass now/) === 0, "a pass followed a ready notice");
+  const v = ok(cli(null, ["version", "--hub"]), "version --hub");
+  console.log("     " + q1.replace(/\n/g, " ").slice(0, 400) + "\n     $ comebye version --hub\n     " + v.trim().split("\n").join("\n     "));
+  const s = ok(cli(await coord.pane(), ["plan", "show", planB]), "plan show");
+  must(/Q1  ready/.test(s) && /Q2  waiting/.test(s), "plan show after the landing:\n" + s);
 });
 
 await check("the browser run was clean: no page errors", async () => { must(pageErrors.length === 0, pageErrors.join("; ")); });

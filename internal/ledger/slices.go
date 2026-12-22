@@ -49,9 +49,15 @@ var sliceHostRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
 type Slice struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
-	// WaitsFor are the ids of the slices that land before this one starts.
+	// WaitsFor are the slices that land before this one starts: an id of
+	// this table ("P1"), or another plan's slice as "PLAN:P1" (waits.go).
 	WaitsFor []string `json:"waits_for,omitempty"`
-	Model    string   `json:"model,omitempty"`
+	// NotBefore is a date ("2026-12-30") or an RFC 3339 time: the slice is
+	// not ready before it. HubRuns: not before the hub has run a version,
+	// or a newer one, for some days (waits.go).
+	NotBefore string   `json:"not_before,omitempty"`
+	HubRuns   *HubRuns `json:"hub_runs,omitempty"`
+	Model     string   `json:"model,omitempty"`
 	// Hosts are where the slice may be built (the planner's suggestion).
 	Hosts  []string `json:"hosts,omitempty"`
 	Intent string   `json:"intent,omitempty"`
@@ -152,6 +158,10 @@ func CleanSlices(in []Slice) ([]Slice, error) {
 			}
 		}
 		s.WaitsFor = waits
+		var err error
+		if s, err = cleanWaitFields(s, at); err != nil {
+			return nil, err
+		}
 		out = append(out, s)
 	}
 	if briefs > MaxSliceBriefs {
@@ -159,6 +169,9 @@ func CleanSlices(in []Slice) ([]Slice, error) {
 	}
 	for _, s := range out {
 		for _, w := range s.WaitsFor {
+			if plan, _ := WaitRef(w); plan != "" {
+				continue // another plan's slice: the hub checks it against that plan (CheckSliceRefs)
+			}
 			switch {
 			case w == s.ID:
 				return nil, fmt.Errorf("slice %s waits for itself", s.ID)
@@ -178,7 +191,11 @@ func CleanSlices(in []Slice) ([]Slice, error) {
 func sliceCycle(t []Slice) []string {
 	waits := map[string][]string{}
 	for _, s := range t {
-		waits[s.ID] = s.WaitsFor
+		for _, w := range s.WaitsFor {
+			if plan, _ := WaitRef(w); plan == "" {
+				waits[s.ID] = append(waits[s.ID], w)
+			}
+		}
 	}
 	const (
 		unseen = iota
@@ -271,6 +288,7 @@ func (p *Plan) FreezeSlices(changes []SliceChange, at time.Time) {
 	}
 	t := at.UTC()
 	p.ApprovedAt = &t
+	p.ReadyNotices = true
 	p.applySliceChanges(changes)
 }
 
@@ -320,8 +338,15 @@ func SliceLandedBy(e Entry, id string) bool {
 }
 
 // SliceState is where a slice of the plan stands, from the plan's members
-// (Members: superseded failures left out).
+// (Members: superseded failures left out). Only the plan's own slices are
+// judged: SliceStateIn also judges the other waits.
 func (p Plan) SliceState(id string, members []Entry) string {
+	return p.SliceStateIn(nil, id, members)
+}
+
+// SliceStateIn is SliceState with env for the waits on other plans, dates
+// and versions.
+func (p Plan) SliceStateIn(env *WaitEnv, id string, members []Entry) string {
 	if !p.SlicesFrozen() {
 		return SliceProposed
 	}
@@ -348,7 +373,7 @@ func (p Plan) SliceState(id string, members []Entry) string {
 	if state != "" {
 		return state
 	}
-	if len(p.SliceWaitsOpen(id, members)) > 0 {
+	if len(OpenWaits(p.SliceWaits(id, members, env))) > 0 {
 		return SliceWaiting
 	}
 	return SliceReady
@@ -363,6 +388,9 @@ func (p Plan) SliceWaitsOpen(id string, members []Entry) []string {
 	}
 	var open []string
 	for _, w := range s.WaitsFor {
+		if plan, _ := WaitRef(w); plan != "" {
+			continue // another plan's: SliceWaits judges it
+		}
 		if p.SlicesFrozen() && !slices.Contains(p.Approved, w) {
 			continue // dropped: nothing to wait for
 		}

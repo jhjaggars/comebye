@@ -218,9 +218,12 @@ function planSliceTableHtml(p) {
   if (!ss.length) return "";
   const rows = ss.map((s) => {
     const st = SLICE_STATE[s.state] || s.state || "";
-    const open = s.state === "waiting" && Array.isArray(s.waits_open) && s.waits_open.length ? s.waits_open : [];
-    const waits = open.length ? "after " + open.join(", ") : "";
-    const tip = [`${s.id}: ${s.title}`, st, open.length ? "waits for " + open.join(", ") + " to land" : "", s.model || "", (s.hosts || []).length ? "on " + s.hosts.join(", ") : "", s.optional ? "optional" : ""].filter(Boolean).join(" · ");
+    // What it still waits for (M7): slices of its plan or another's, a date, a hub version. Short is for the row,
+    // Text (plain words, with the date) for the tooltip; an older hub sends only waits_open.
+    const ws = Array.isArray(s.waits) ? s.waits.filter((w) => !w.met) : (s.waits_open || []).map((r) => ({ short: r, text: "slice " + r + " to land" }));
+    const open = s.state === "waiting" || s.state === "proposed" ? ws : [];
+    const waits = open.length ? "Waits for " + open.map((w) => w.text).join("; ") : "";
+    const tip = [`${s.id}: ${s.title}`, st, open.length ? "waits for " + open.map((w) => w.text).join("; ") : "", s.model || "", (s.hosts || []).length ? "on " + s.hosts.join(", ") : "", s.optional ? "optional" : ""].filter(Boolean).join(" · ");
     return `<li class="ps ps-${escAttr(s.state || "")}" title="${escAttr(tip)}"><span class="ps-id">${esc(s.id)}</span><span class="ps-t">${esc(s.title)}</span>${waits ? `<span class="ps-w">${esc(waits)}</span>` : ""}<span class="ps-st">${esc(st)}</span></li>`;
   }).join("");
   return `<ul class="plan-slices" aria-label="Slices">${rows}</ul>`;

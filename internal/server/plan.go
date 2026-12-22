@@ -159,7 +159,7 @@ func (s *Server) planViewBriefs(p ledger.Plan, briefs bool) planView {
 		}
 	}
 	members := s.ledger.Members(p.ID)
-	v.Slices = slicesViewOf(p, members, briefs)
+	v.Slices = slicesViewOf(p, members, briefs, s.waitEnv())
 	for _, e := range members {
 		m := memberView{ID: e.ID, Host: e.Host, RepoName: e.RepoName, Branch: e.Branch, Status: string(e.Status),
 			Outcome: ledger.MemberOutcome(e), Reported: e.FinalReport != "", Slice: e.Slice, After: e.After, AgentID: e.AgentID, PaneID: e.PaneID, Hold: s.holdViewOf(e, time.Now())}

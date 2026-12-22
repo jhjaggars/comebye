@@ -640,10 +640,21 @@ A plan whose planner filed a **slice table** (`comebye plan slices ID
 --from FILE`; `docs/lifecycle.md`, *Plans*) holds its shepherd to it: the
 hub hands off only a slice the user approved (the set's submit freezes the
 list; an answer marked `adds=ID` or `drops=ID` changes it), and only once
-the slices it waits for have landed (the hub's landing check, not a
-report). Anything else is refused with the reason and "ask the user".
-`comebye plan show ID` lists each slice, its brief's model and hosts, and
-its state.
+everything it waits for is met: earlier slices of the plan, a slice of
+another plan (`PLAN:SLICE`), a date (`not_before`), and the hub having run
+a version for some days (`hub_runs`). "Landed" is the hub's landing check,
+not a report. Anything else is refused with what the slice still waits for
+(with the date) and "ask the user". These waits are the hub's, not the
+shepherd's: when a slice that waited becomes ready, the hub types one
+notice into the shepherd's pane naming a host of the slice's list that is
+up and signed in (or saying none is, and why), and the notice wakes it, so
+no second pass follows; the shepherd then hands the slice off. A wait that
+can never be met (the other plan was cancelled, or its slice dropped) is
+told once too, and the shepherd asks the user. A shepherd keeps no wait in
+its own conversation and does not message another shepherd to keep an
+order between plans. `comebye plan show ID` lists each slice, its brief's
+model and hosts, its state and what it waits for; `comebye version --hub`
+shows when the hub first ran each version.
 
 For such a plan the **hub keeps the tracking issue**: it creates it when
 the set is submitted, from the `issue_text` the planner filed beside the

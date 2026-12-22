@@ -673,6 +673,15 @@ class Host(Record):
     }
 
 
+class HubRuns(Record):
+    "\"the hub has run Version, or newer, for Days days\". (Go: ledger.HubRuns)"
+    _go = "ledger.HubRuns"
+    _fields = {
+        "version": ("version", "str"),
+        "days": ("days", "int"),
+    }
+
+
 class IssueCmd(Record):
     "One recorded gh command (its arguments, and the text it would have read on its standard input). (Go: ledger.IssueCmd)"
     _go = "ledger.IssueCmd"
@@ -1016,6 +1025,8 @@ class PlanView(Record):
         "approved": ("approved", "[str]"),
         "approved_at": ("approved_at", "time?"),
         "slice_changes": ("slice_changes", "[SliceChange]"),
+        "ready_notices": ("ready_notices", "bool"),
+        "slice_noticed": ("slice_noticed", "[str]"),
         "phase": ("phase", "str"),
         "sets": ("sets", "[str]"),
         "shepherd_model": ("shepherd_model", "str"),
@@ -1396,6 +1407,8 @@ class Slice(Record):
         "id": ("id", "str"),
         "title": ("title", "str"),
         "waits_for": ("waits_for", "[str]"),
+        "not_before": ("not_before", "str"),
+        "hub_runs": ("hub_runs", "HubRuns?"),
         "model": ("model", "str"),
         "hosts": ("hosts", "[str]"),
         "intent": ("intent", "str"),
@@ -1424,6 +1437,8 @@ class SliceView(Record):
         "id": ("id", "str"),
         "title": ("title", "str"),
         "waits_for": ("waits_for", "[str]"),
+        "not_before": ("not_before", "str"),
+        "hub_runs": ("hub_runs", "HubRuns?"),
         "model": ("model", "str"),
         "hosts": ("hosts", "[str]"),
         "intent": ("intent", "str"),
@@ -1432,6 +1447,7 @@ class SliceView(Record):
         "state": ("state", "str"),
         "approved": ("approved", "bool"),
         "waits_open": ("waits_open", "[str]"),
+        "waits": ("waits", "[Wait]"),
         "members": ("members", "[str]"),
     }
 
@@ -1811,6 +1827,20 @@ class Usage(Record):
     }
 
 
+class Wait(Record):
+    "One thing a slice waits for, and whether it is met. (Go: ledger.Wait)"
+    _go = "ledger.Wait"
+    _fields = {
+        "kind": ("kind", "str"),
+        "ref": ("ref", "str"),
+        "short": ("short", "str"),
+        "text": ("text", "str"),
+        "met": ("met", "bool"),
+        "never": ("never", "bool"),
+        "why": ("why", "str"),
+    }
+
+
 class WorktreeChecks(Record):
     "The safety checks before a worker's worktree is removed: it must be clean and have nothing its base lacks. (Go: server.worktreeChecks)"
     _go = "server.worktreeChecks"
@@ -1915,6 +1945,7 @@ RECORDS = {
     "Hold": Hold,
     "HoldView": HoldView,
     "Host": Host,
+    "HubRuns": HubRuns,
     "IssueCmd": IssueCmd,
     "IssueNote": IssueNote,
     "IssueSync": IssueSync,
@@ -1993,6 +2024,7 @@ RECORDS = {
     "TranscriptBackgroundTask": TranscriptBackgroundTask,
     "Unmark": Unmark,
     "Usage": Usage,
+    "Wait": Wait,
     "WorktreeChecks": WorktreeChecks,
     "WorktreeDetail": WorktreeDetail,
     "WorktreeInfo": WorktreeInfo,

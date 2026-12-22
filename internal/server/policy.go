@@ -252,6 +252,7 @@ var policies = map[string]policy{
 	"GET /api/landings/queue":                                          {agent: reachAny},
 	"POST /api/landings/queue":                                         {agent: reachCoordinator},
 	"POST /api/plans":                                                  {agent: reachAny},
+	"GET /api/hub/versions":                                            {agent: reachAny},
 	"GET /api/plans":                                                   {agent: reachAny},
 	"GET /api/plans/{id}":                                              {agent: reachAny},
 	"POST /api/plans/{id}/size":                                        {agent: reachOwnerOrCoord},

@@ -209,6 +209,14 @@ func newWatcher(s *Server) *watcher {
 			tick:  func(ctx context.Context, agents []herdr.AgentInfo, _ time.Time) { s.loopStep(ctx, agents, time.Now()) },
 		},
 		{
+			name:  "slicewaits",
+			on:    func() bool { return s.ledger != nil },
+			every: loopTick,
+			tick: func(ctx context.Context, agents []herdr.AgentInfo, _ time.Time) {
+				s.sliceNoticeStep(ctx, agents, time.Now())
+			},
+		},
+		{
 			name:  "park",
 			on:    func() bool { return s.parkSug != nil },
 			every: parkSugTick,

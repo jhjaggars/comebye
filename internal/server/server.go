@@ -295,6 +295,8 @@ type Server struct {
 	recall *archive.Reader
 	// viewerKey signs the viewer value of /api/version (viewer.go).
 	viewerKey []byte
+	// sw is the hub's state for slice waits: the versions it ran, the notices (slicewaits.go).
+	sw sliceWaits
 	// client is herdr's, for the screen-bound work that still calls it
 	// directly (restart, park, reset, model switch, goose: herdrcalls_test.go
 	// lists those calls); everything else goes through drivers.
@@ -584,6 +586,7 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 			log.Printf("handoff ledger disabled: %v", err)
 		} else {
 			s.ledger = l
+			s.sw.runs = openHubRuns(hubRunsPath(cfg.StateDir), cfg.Version, time.Now())
 			s.ro.OpenRollout(filepath.Join(cfg.StateDir, "release", "rollout.json"), TestPollMs*time.Millisecond)
 			s.events = openEvents(eventsPath(cfg.StateDir))
 			s.shadowN = openShadowCounts(shadowCountsPath(cfg.StateDir))
@@ -717,6 +720,7 @@ func (s *Server) routeTable(app http.HandlerFunc) []route {
 	t = append(t, s.usageRouteTable()...)
 	t = append(t, []route{
 		{"GET /api/version", s.handleVersion},
+		{"GET /api/hub/versions", s.handleHubVersions},
 		{"GET /api/test-mode", s.handleTestMode},
 		{"POST /api/test/seed", s.handleTestSeed},
 		{"POST /api/test/tell", s.handleTestTell},
