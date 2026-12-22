@@ -292,6 +292,7 @@ func (p *Plan) FreezeSlices(changes []SliceChange, at time.Time) {
 	t := at.UTC()
 	p.ApprovedAt = &t
 	p.ReadyNotices = true
+	p.Lifecycle = true
 	p.applySliceChanges(changes)
 }
 

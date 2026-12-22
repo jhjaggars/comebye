@@ -79,11 +79,14 @@ type movedView struct {
 
 // A plan's phases, in order: drafting (no decision set yet), deciding (a
 // set is open), building (a set was submitted, or the plan was made with a
-// size and no set), then done or partial once it settles.
+// size and no set), built (a plan with a slice table whose workers have all
+// reported, while slices are still to land), then done or partial once it
+// settles.
 const (
 	phaseDrafting = "drafting"
 	phaseDeciding = "deciding"
 	phaseBuilding = "building"
+	phaseBuilt    = "built" // the workers have reported, slices are still to land
 )
 
 // planPhase derives a plan's phase from its outcome and its decision sets.
@@ -97,12 +100,14 @@ func (s *Server) planPhase(p ledger.Plan) string {
 		anySet, open, submitted = s.todos.PlanSets(p.ID)
 	}
 	switch {
-	case submitted:
-		return phaseBuilding
-	case open:
+	case !submitted && open:
 		return phaseDeciding
-	case !anySet && p.Size > 0 && len(s.ledger.Members(p.ID)) > 0:
-		return phaseBuilding // a plan made with a size, handed off without a set
+	case submitted, !anySet && p.Size > 0 && len(s.ledger.Members(p.ID)) > 0:
+		// Building, also for a plan made with a size and handed off without a set.
+		if p.Lifecycle && p.Cancelled == "" && s.ledger.SlicesReported(p.ID) {
+			return phaseBuilt
+		}
+		return phaseBuilding
 	}
 	return phaseDrafting
 }
@@ -120,7 +125,7 @@ func (s *Server) planBuilding(p ledger.Plan) bool {
 // planView is a plan with its members, for the app and CLI.
 type planView struct {
 	ledger.Plan
-	Phase string `json:"phase"` // drafting, deciding, building, done or partial
+	Phase string `json:"phase"` // drafting, deciding, building, built, done or partial
 	// Sets are the to-do ids of the plan's decision sets, newest last ([]
 	// when it has none).
 	Sets []string `json:"sets"`
@@ -160,6 +165,7 @@ func (s *Server) planViewBriefs(p ledger.Plan, briefs bool) planView {
 	}
 	members := s.ledger.Members(p.ID)
 	v.Slices = slicesViewOf(p, members, briefs, s.waitEnv())
+	s.sliceEvents(p, members, v.Slices)
 	for _, e := range members {
 		m := memberView{ID: e.ID, Host: e.Host, RepoName: e.RepoName, Branch: e.Branch, Status: string(e.Status),
 			Outcome: ledger.MemberOutcome(e), Reported: e.FinalReport != "", Slice: e.Slice, After: e.After, AgentID: e.AgentID, PaneID: e.PaneID, Hold: s.holdViewOf(e, time.Now())}
@@ -519,7 +525,8 @@ func (s *Server) evalPlans() {
 	if s.ledger == nil {
 		return
 	}
-	for _, p := range s.ledger.EvalPlans(time.Now(), s.planBuilding) {
+	now := time.Now()
+	for _, p := range s.ledger.EvalPlans(now, s.planBuilding, s.landedGreen(now)) {
 		if s.planPush == nil {
 			continue
 		}
@@ -539,6 +546,12 @@ func planPushTitle(p ledger.Plan) string {
 func (s *Server) planBody(p ledger.Plan) string {
 	v := s.planViewOf(p)
 	body := fmt.Sprintf("%d of %d workers finished.", v.Done, len(v.Members))
+	if p.Lifecycle && p.Outcome == ledger.PlanDone {
+		body = fmt.Sprintf("All %d slices have landed.", len(p.Approved))
+		if len(p.Approved) == 1 {
+			body = "Its one slice has landed."
+		}
+	}
 	var failed []string
 	for _, m := range v.Members {
 		if m.Outcome == ledger.MemberFailed || m.MovedTo != nil && m.MovedTo.Outcome == ledger.MemberFailed {

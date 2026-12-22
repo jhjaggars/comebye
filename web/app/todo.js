@@ -122,7 +122,8 @@ function planHoldTick() {
 function planNeeds(p) {
   const ids = new Set();
   for (const x of [...p.members, planEntry(p.shepherd), planEntry(p.planner)]) if (x && x.agent_id && BOARD_STATUS.has(x.status)) ids.add(x.agent_id);
-  const mine = (t) => (t.set && t.set.plan ? t.set.plan === p.id : !!(t.waiting && ids.has(t.waiting.id)));
+  const asked = new Set([p.shepherd_gone && p.shepherd_gone.todo, ...(p.slices || []).map((s) => s.question)].filter(Boolean));
+  const mine = (t) => (t.set && t.set.plan ? t.set.plan === p.id : asked.has(t.id) || !!(t.waiting && ids.has(t.waiting.id)));
   const tds = todos.on === true ? todos.items.filter((t) => t.state === "open" && !(t.set && t.set.submitted_at) && mine(t)) : [];
   if (tds.length) return { text: tds.length === 1 ? "1 to-do for you" : tds.length + " to-dos for you", hash: "#/todo/" + tds[0].id, tip: tds.map((t) => t.question).join("\n") };
   const stuck = [...ids].map((id) => agentById(id)).filter((a) => a && a.agent_status === "blocked");
@@ -191,6 +192,29 @@ function planWaits(p, total) {
   return out.join("; ") + (said ? ". Shepherd: " + said : "");
 }
 
+// planProgress: how far the slices of a plan the hub follows are, from the hub's own events (never an agent's notes):
+// {landed, total, line}. A slice has landed once its landed commit's CI is not red or running.
+function planProgress(p) {
+  const ss = (p.slices || []).filter((s) => s.approved);
+  const n = (f) => ss.filter(f).length;
+  const landed = n((s) => s.state === "landed" && !s.ci);
+  const held = p.members.filter((m) => m.status === "waiting" && (planHold(m) || {}).over === false).length;
+  const parts = [
+    [n((s) => s.landing), "landing"],
+    [n((s) => s.ci === "running"), "waiting for CI"],
+    [n((s) => s.ci === "red"), "with red CI"],
+    [n((s) => s.state === "reported" && !s.landing), "reported"],
+    [n((s) => s.state === "handed_off" && !s.worker_gone), "handed off"],
+    [n((s) => s.worker_gone), "with no worker"],
+    [held, "held"],
+    [n((s) => s.state === "ready"), "ready"],
+    [n((s) => s.state === "waiting"), "waiting"],
+    [n((s) => s.sent_back && s.state !== "landed"), "sent back"],
+    [n((s) => s.question), "with a question open"],
+  ].filter(([c]) => c).map(([c, what]) => c + " " + what);
+  return { landed, total: ss.length, line: parts.join(" · ") };
+}
+
 // planOverview: {state, bad, waits, work, needs} for the card. "landed" only when every finished slice is known to have
 // landed; a plan whose slices only report (or whose landing the hub did not see) says "finished".
 function planOverview(p) {
@@ -200,6 +224,13 @@ function planOverview(p) {
   const ok = ms.filter((m) => m.outcome === "ok");
   const word = p.done === ok.length && ok.every(landed) ? "landed" : "finished";
   const failed = ms.filter((m) => m.outcome === "failed").length;
+  const gone = p.shepherd_gone && p.state !== "done" ? (p.shepherd_gone.replacing ? "new shepherd starting" : "shepherd gone") : "";
+  if (p.lifecycle && ph !== "drafting" && ph !== "deciding") {
+    const pr = planProgress(p);
+    const lead = p.state === "done" ? "Done" : p.state === "partial" ? "Needs a look" : ph === "built" ? "Built" : "Building";
+    return { state: lead + " · " + pr.landed + " of " + pr.total + " landed", bad: [failed && p.state !== "done" ? failed + " failed" : "", gone].filter(Boolean).join(" · "),
+      waits: p.state === "done" ? "" : pr.line, work: "", needs: planNeeds(p) };
+  }
   const follow = [p.landing ? p.landing + " landing" : "", p.working ? p.working + " working" : ""].filter(Boolean).join(", ");
   const count = follow || (total ? p.done + " of " + total + " " + word : "");
   const lead = p.state === "done" ? "Done" : p.state === "partial" ? "Needs a look" : ph === "drafting" ? "Drafting" : ph === "deciding" ? "Deciding" : "";
@@ -224,7 +255,9 @@ function planSliceTableHtml(p) {
     const open = s.state === "waiting" || s.state === "proposed" ? ws : [];
     const waits = open.length ? "Waits for " + open.map((w) => w.text).join("; ") : "";
     const tip = [`${s.id}: ${s.title}`, st, open.length ? "waits for " + open.map((w) => w.text).join("; ") : "", s.model || "", (s.hosts || []).length ? "on " + s.hosts.join(", ") : "", s.optional ? "optional" : ""].filter(Boolean).join(" · ");
-    return `<li class="ps ps-${escAttr(s.state || "")}" title="${escAttr(tip)}"><span class="ps-id">${esc(s.id)}</span><span class="ps-t">${esc(s.title)}</span>${waits ? `<span class="ps-w">${esc(waits)}</span>` : ""}<span class="ps-st">${esc(st)}</span></li>`;
+    const marks = [s.landing ? "landing" : "", s.ci === "red" ? "CI red" : s.ci === "running" ? "CI running" : "", s.sent_back && s.state !== "landed" ? "sent back" : "", s.question ? "question open" : "", s.worker_gone ? "worker gone" : ""].filter(Boolean);
+    const ev = marks.map((m) => `<span class="ps-ev${m === "CI red" || m === "worker gone" ? " bad" : ""}">${esc(m)}</span>`).join("");
+    return `<li class="ps ps-${escAttr(s.state || "")}" title="${escAttr([tip, ...marks].join(" · "))}"><span class="ps-id">${esc(s.id)}</span><span class="ps-t">${esc(s.title)}</span>${waits ? `<span class="ps-w">${esc(waits)}</span>` : ""}${ev}<span class="ps-st">${esc(st)}</span></li>`;
   }).join("");
   return `<ul class="plan-slices" aria-label="Slices">${rows}</ul>`;
 }
@@ -322,6 +355,7 @@ function planOfPage(pid) {
 // #/plan/<id> opens when the plan's current agent is gone. An agent is a plan's planner or shepherd by its handoff id
 // (its active ledger entry), never by its pane.
 const PLAN_PHASES = ["drafting", "deciding", "building", "done"];
+const PLAN_PHASES_LANDED = ["drafting", "deciding", "building", "built", "done"]; // a plan the hub follows (M9)
 const pfPart = new Map();     // plan id -> the part the user picked (none: the phase picks)
 const pfFetched = new Map();  // set id -> the item, read once when it is not on the To do list any more
 const plf = { id: "", mode: "", timer: null }; // the full-screen view: mode "wait" (the ledger or the agents not read yet) or "gone"
@@ -348,7 +382,7 @@ function plansOfAgent(id) {
 // shepherd that never started (no entry, or one that failed) leaves the plan the planner's.
 function planCurrent(p) {
   const ph = planPhase(p), se = planEntry(p.shepherd);
-  const role = se && BOARD_STATUS.has(se.status) && (ph === "building" || ph === "done" || ph === "partial") ? "shepherd" : "planner";
+  const role = se && BOARD_STATUS.has(se.status) && (ph === "building" || ph === "built" || ph === "done" || ph === "partial") ? "shepherd" : "planner";
   const handoff = role === "shepherd" ? p.shepherd : p.planner || "";
   const e = planEntry(handoff);
   const a = e && e.agent_id && BOARD_STATUS.has(e.status) ? agentById(e.agent_id) : null;
@@ -373,9 +407,11 @@ const planIssueLabel = (u) => { const m = /\/(?:issues|pull)\/(\d+)/.exec(u || "
 
 function planHeadHtml(p, part, ctx) {
   const ph = planPhase(p), partial = ph === "partial";
-  const cur = partial ? 3 : Math.max(0, PLAN_PHASES.indexOf(ph));
-  const labels = ["Drafting", "Deciding", "Building", partial ? "Needs a look" : "Done"];
-  const steps = labels.map((l, i) => `<li class="${i < cur ? "past" : i === cur ? "cur" : ""}${i === 3 && partial ? " partial" : ""}"${i === cur ? ' aria-current="step"' : ""}>${esc(l)}</li>`).join("");
+  const phases = p.lifecycle ? PLAN_PHASES_LANDED : PLAN_PHASES, last = phases.length - 1;
+  const cur = partial ? last : Math.max(0, phases.indexOf(ph));
+  const labels = phases.map((x) => x[0].toUpperCase() + x.slice(1));
+  if (partial) labels[last] = "Needs a look";
+  const steps = labels.map((l, i) => `<li class="${i < cur ? "past" : i === cur ? "cur" : ""}${i === last && partial ? " partial" : ""}"${i === cur ? ' aria-current="step"' : ""}>${esc(l)}</li>`).join("");
   const pg = p.page && pgs.items.find((x) => x.id === p.page);
   const set = (p.sets || [])[p.sets ? p.sets.length - 1 : 0];
   const links = [
@@ -442,7 +478,7 @@ function planDecidePart(box, p, s, force) {
 
 function planSlicesPart(box, p) {
   const ph = planPhase(p);
-  const html = ph === "building" || ph === "done" || ph === "partial" || p.shepherd ? planBuildingHtml(p) : planSlicesEarlyHtml(p);
+  const html = ph === "building" || ph === "built" || ph === "done" || ph === "partial" || p.shepherd ? planBuildingHtml(p) : planSlicesEarlyHtml(p);
   if (box._html !== html) { box._html = html; patchHTML(box, html); }
 }
 function planSlicesEarlyHtml(p) {
@@ -467,7 +503,7 @@ function planBuildingHtml(p) {
     ? `<ul class="plan-members pfs-list">${rows.map((r) => r.html).join("")}</ul>`
     : `<div class="empty pfs-none" role="status"><b>No slices handed off yet.</b><br>The shepherd hands off one worker per slice.</div>`;
   return `<div class="pf-sl pfs">${planShepherdHtml(p)}${planSliceTableHtml(p)}
-    <div class="plan-meta pfs-meta">${p.done} of ${p.size || ms.length} finished${counts ? " · " + counts : ""}${need ? `<span class="pfs-need"> · ${esc(need)}</span>` : ""}</div>
+    <div class="plan-meta pfs-meta">${p.lifecycle ? planProgress(p).landed + " of " + planProgress(p).total + " landed" : p.done + " of " + (p.size || ms.length) + " finished"}${counts ? " · " + counts : ""}${need ? `<span class="pfs-need"> · ${esc(need)}</span>` : ""}</div>
     ${list}</div>`;
 }
 
@@ -476,6 +512,11 @@ function planShepherdHtml(p) {
     ? `<a class="pfs-issue pf-l" href="${escAttr(p.issue)}" target="_blank" rel="noopener noreferrer" title="${escAttr(p.issue)}">Tracking ${esc(planIssueLabel(p.issue).replace(/^Issue/, "issue"))} ↗</a>`
     : `<span class="pfs-noissue">No tracking issue yet: the shepherd opens it first.</span>`;
   if (!p.shepherd) {
+    if (p.shepherd_gone) {
+      const t = p.shepherd_gone.todo;
+      return `<section class="pfs-shep" aria-label="Shepherd"><div class="pfs-sh1"><span class="pfs-shl">Shepherd</span><span class="pfs-shn">${esc(p.shepherd_gone.name || "the shepherd")}</span><span class="chip red">gone</span></div>
+      <div class="pfs-note muted">The coordinator has the plan.${t ? ` <a href="#/todo/${escAttr(t)}">Start a new shepherd?</a>` : ""}</div><div class="pfs-iss">${issue}</div></section>`;
+    }
     return `<section class="pfs-shep" aria-label="Shepherd"><div class="pfs-sh1"><span class="pfs-shl">Shepherd</span><span class="pfs-shn">none</span></div>
       <div class="pfs-note muted">No shepherd: the coordinator sees this plan through.</div><div class="pfs-iss">${issue}</div></section>`;
   }

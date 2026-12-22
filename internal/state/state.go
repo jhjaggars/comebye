@@ -59,6 +59,8 @@ type Manager struct {
 	// sources add agents that are not herdr panes (an OpenClaw gateway's
 	// sessions); see AddSource.
 	sources []Source
+	// listedAt is when agent.list (and every source) was last read in full.
+	listedAt time.Time
 }
 
 // Source is a set of agents herdr does not know: another driver's, such as
@@ -294,10 +296,12 @@ func (m *Manager) refresh(ctx context.Context) error {
 	}
 	// Agents from other sources are not panes: no screen to read, so they
 	// skip the dialog checks above and carry their own status.
+	complete := true
 	for _, src := range sources {
 		more, err := src.List(ctx)
 		if err != nil {
 			log.Printf("agents from another driver: %v", err)
+			complete = false
 			continue
 		}
 		agents = append(agents, more...)
@@ -317,6 +321,9 @@ func (m *Manager) refresh(ctx context.Context) error {
 		agents[i].StatusSince = timeOrNil(since)
 	}
 	m.agents = agents
+	if complete {
+		m.listedAt = time.Now()
+	}
 	snapshot := agents
 	m.mu.Unlock()
 
@@ -552,6 +559,15 @@ func (m *Manager) resubscribe(ctx context.Context) {
 		}
 	}
 	m.stream.Start(subs)
+}
+
+// ListedAt is when the agent list was last read in full (zero: never). A list
+// that could not be read, or whose other sources failed, does not move it, so
+// an agent missing from an old or partial list is not taken for gone.
+func (m *Manager) ListedAt() time.Time {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.listedAt
 }
 
 // Agents returns the current cached agent list.

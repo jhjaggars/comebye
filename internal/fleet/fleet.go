@@ -274,6 +274,26 @@ func (f *Fleet) Agents() []herdr.AgentInfo {
 	return out
 }
 
+// ListedAt is when host's agent list was last read; false when the host is
+// not one of this instance's, is not reachable now, or has sent no list since
+// it last was (a peer's pings are not a list: its herdr may be down).
+func (f *Fleet) ListedAt(host string) (time.Time, bool) {
+	if host == "" || host == f.localName {
+		if f.local == nil {
+			return time.Time{}, false
+		}
+		at := f.local.ListedAt()
+		return at, !at.IsZero()
+	}
+	p := f.lookup(host)
+	if p == nil {
+		return time.Time{}, false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.listedAt, p.status == StatusOK && !p.listedAt.IsZero()
+}
+
 // Hosts reports every host's status, the local one first.
 func (f *Fleet) Hosts() []state.HostStatus {
 	n := 0
@@ -384,6 +404,7 @@ type peer struct {
 	noAgents  bool   // the peer said (NoAgentsHeader) it runs no herdr: no agents by design
 	role      string // what the peer said it is for (RoleHeader): RoleProvisioner or ""
 	agents    []herdr.AgentInfo
+	listedAt  time.Time // when the agent list last came from the peer (zero while it is down)
 	tracker   *state.Tracker
 	checked   bool   // the peer's push setting was checked
 	capped    bool   // the last snapshot was cut to maxPeerAgents (logged once)
@@ -797,6 +818,7 @@ func (p *peer) setAgents(agents []herdr.AgentInfo, hosts []state.HostStatus) {
 	wasOK := p.status == StatusOK
 	transitions := p.tracker.Observe(kept, now)
 	p.agents = kept
+	p.listedAt = now
 	p.status, p.lastErr, p.lastSeen = StatusOK, "", now
 	if !wasOK {
 		p.since, p.class = now, ""
@@ -840,6 +862,7 @@ func (p *peer) markDown(err error) {
 	wasDown := p.status == StatusDown
 	now := time.Now()
 	p.status, p.lastErr, p.agents = StatusDown, msg, nil
+	p.listedAt = time.Time{}
 	p.class = class
 	if !wasDown {
 		p.since = now

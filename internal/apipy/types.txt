@@ -73,6 +73,11 @@ Removals  (server.removalsView)  Answers GET /api/removals (the user's).
 Coordinators  (server.coordinatorsView)  Answers GET /api/coordinators.
   coordinators [Coordinator]
 
+AcceptedSet  (ledger.AcceptedSet)  The submitted decision set: its result and note as Markdown, and who other than the user gave answers ("" for none).
+  result str
+  note str
+  not_user str
+
 Agent  (server.browserAgent)
   id str
   host str
@@ -703,7 +708,12 @@ PlanView  (server.planView)  A plan with its members, for the app and CLI.
   counts {SliceCount}          The hub's counts per slice (counts.go: send-backs, the question "failed twice"); Nudges, per member (handoff id), the one nudge of an idle worker; Reminded,...
   nudges {NudgeRecord}
   reminded {time}
-  phase str                    Drafting, deciding, building, done or partial
+  lifecycle bool               The hub follows this plan's life (M9): it is "built" once its workers have reported and "done" only when every approved slice has landed, a dead shepherd or...
+  shepherd_gone ShepherdGone?  The shepherd whose agent died, from the hand-back until a new one runs or the same one turns up again.
+  gone_told {time}
+  shepherds int                Counts the shepherds the plan has had (a new one gets its own branch).
+  accepted AcceptedSet?        The submitted set as the first shepherd's brief had it, kept so a new shepherd's brief can be built after the to-do is gone.
+  phase str                    Drafting, deciding, building, built, done or partial
   sets [str]                   The to-do ids of the plan's decision sets, newest last ([] when it has none).
   shepherd_model str           The model the plan's shepherd was queued or started with ("" when it has none, or runs on its kind's default).
   state str                    Open, done or partial
@@ -946,6 +956,15 @@ SetRule  (todo.SetRule)  Fires when every decision in When has the given (1-base
   say str
   fix SetFix?
 
+ShepherdGone  (ledger.ShepherdGone)  Records a dead shepherd (Plan.Gone).
+  entry str      Its handoff id
+  name str
+  at time
+  told time?     The coordinator was told.
+  todo str
+  replacing str
+  why str
+
 Slice  (ledger.Slice)  One row of a plan's slice table.
   id str
   title str
@@ -991,6 +1010,11 @@ SliceView  (server.sliceView)  A slice of the plan's table with where it stands.
   waits_open [str]   The slices it waits for that have not landed.
   waits [Wait]       Every wait of the slice with whether it is met (plain words in Text, with the date); WaitsOpen lists the slice waits not met.
   members [str]      The handoffs (ids) that build it.
+  landing bool       What the hub saw of it, for a plan whose life it follows (M9): its worker is landing, the landed commit's CI is "red" or "running", how often it was sent...
+  ci str
+  sent_back int
+  question str
+  worker_gone bool
 
 SweepDone  (server.sweepDone)  One thing the loop did: a session it removed, or a remote branch it deleted.
   at time

@@ -460,9 +460,10 @@ func (s *Server) handleTodoAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	if via == "app" {
 		s.grantLanding(it)
-		s.grantSliceChanges(it) // first: the slice table is current before a landing is decided
-		s.landAnswered(it)      // a hub-filed landing question starts its landing
-		s.grantSliceAnswer(it)  // the answer to "slice X failed twice"
+		s.grantSliceChanges(it)   // first: the slice table is current before a landing is decided
+		s.landAnswered(it)        // a hub-filed landing question starts its landing
+		s.grantSliceAnswer(it)    // the answer to "slice X failed twice"
+		s.grantShepherdAnswer(it) // the answer to "the shepherd is gone"
 	}
 	if via == "app" {
 		s.deliverTodoNotices(s.fleet.Agents())

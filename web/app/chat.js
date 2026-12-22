@@ -11,7 +11,7 @@
 //         ledger ledgerEntry ledgerOpt loadLedger markSelectedRow noteHtml quietMs quietText quietTitle redrawMarks
 //         unmarkedOf unmarkedText
 //   requests: reqHtml
-//   todo: planPhase planSetItem plansOfAgent setDone
+//   todo: planPhase planProgress planSetItem plansOfAgent setDone
 //   removals: agentById canPark
 //   pages: pagesLoad pgs
 //   transcripts: rcWorkHash
@@ -558,6 +558,7 @@ function planStripCount(p) {
   const ph = planPhase(p);
   if (ph === "drafting") { const pg = p.page && pgs.items.find((x) => x.id === p.page); return pg ? "Page v" + pg.version : p.page ? "Page" : "no Page yet"; }
   if (ph === "deciding") { const t = planSetItem(p); return t && t.set ? `${setDone(t)}/${t.set.decisions.length} decided` : "set to decide"; }
+  if (p.lifecycle) { const pr = planProgress(p); return `${pr.landed} of ${pr.total} landed`; }
   return `${p.done || 0} of ${p.size || (p.members || []).length} slices`;
 }
 function renderPlanStrip() {

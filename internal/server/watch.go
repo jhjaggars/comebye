@@ -228,6 +228,16 @@ func newWatcher(s *Server) *watcher {
 			},
 		},
 		{
+			// plangone: dead shepherds and workers, and the end of a done
+			// plan's shepherd (plangone.go).
+			name:  "plangone",
+			on:    func() bool { return s.ledger != nil },
+			every: loopTick,
+			tick: func(ctx context.Context, agents []herdr.AgentInfo, _ time.Time) {
+				s.planGoneStep(ctx, agents, time.Now())
+			},
+		},
+		{
 			name:  "park",
 			on:    func() bool { return s.parkSug != nil },
 			every: parkSugTick,

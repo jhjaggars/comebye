@@ -137,6 +137,16 @@ class Coordinators(Record):
     }
 
 
+class AcceptedSet(Record):
+    "The submitted decision set: its result and note as Markdown, and who other than the user gave answers (\"\" for none). (Go: ledger.AcceptedSet)"
+    _go = "ledger.AcceptedSet"
+    _fields = {
+        "result": ("result", "str"),
+        "note": ("note", "str"),
+        "not_user": ("not_user", "str"),
+    }
+
+
 class Agent(Record):
     "Agent. (Go: server.browserAgent)"
     _go = "server.browserAgent"
@@ -1040,6 +1050,11 @@ class PlanView(Record):
         "counts": ("counts", "{SliceCount}"),
         "nudges": ("nudges", "{NudgeRecord}"),
         "reminded": ("reminded", "{time}"),
+        "lifecycle": ("lifecycle", "bool"),
+        "shepherd_gone": ("shepherd_gone", "ShepherdGone?"),
+        "gone_told": ("gone_told", "{time}"),
+        "shepherds": ("shepherds", "int"),
+        "accepted": ("accepted", "AcceptedSet?"),
         "phase": ("phase", "str"),
         "sets": ("sets", "[str]"),
         "shepherd_model": ("shepherd_model", "str"),
@@ -1425,6 +1440,20 @@ class SetRule(Record):
     }
 
 
+class ShepherdGone(Record):
+    "Records a dead shepherd (Plan.Gone). (Go: ledger.ShepherdGone)"
+    _go = "ledger.ShepherdGone"
+    _fields = {
+        "entry": ("entry", "str"),
+        "name": ("name", "str"),
+        "at": ("at", "time"),
+        "told": ("told", "time?"),
+        "todo": ("todo", "str"),
+        "replacing": ("replacing", "str"),
+        "why": ("why", "str"),
+    }
+
+
 class Slice(Record):
     "One row of a plan's slice table. (Go: ledger.Slice)"
     _go = "ledger.Slice"
@@ -1488,6 +1517,11 @@ class SliceView(Record):
         "waits_open": ("waits_open", "[str]"),
         "waits": ("waits", "[Wait]"),
         "members": ("members", "[str]"),
+        "landing": ("landing", "bool"),
+        "ci": ("ci", "str"),
+        "sent_back": ("sent_back", "int"),
+        "question": ("question", "str"),
+        "worker_gone": ("worker_gone", "bool"),
     }
 
 
@@ -1955,6 +1989,7 @@ RECORDS = {
     "Archived": Archived,
     "Removals": Removals,
     "Coordinators": Coordinators,
+    "AcceptedSet": AcceptedSet,
     "Agent": Agent,
     "Approval": Approval,
     "Archival": Archival,
@@ -2038,6 +2073,7 @@ RECORDS = {
     "SetResultChoice": SetResultChoice,
     "SetRisk": SetRisk,
     "SetRule": SetRule,
+    "ShepherdGone": ShepherdGone,
     "Slice": Slice,
     "SliceChange": SliceChange,
     "SliceCount": SliceCount,

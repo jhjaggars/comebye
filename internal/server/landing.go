@@ -296,14 +296,14 @@ func (s *Server) landNext(e ledger.Entry, now time.Time, first, max time.Duratio
 // checkLandings starts the checks of the landings that are due.
 func (s *Server) checkLandings() {
 	now := time.Now()
-	for _, e := range s.ledger.LandingsToCheck() {
+	for _, e := range append(s.ledger.LandingsToCheck(), s.awaitedCI(now)...) {
 		if e.Status == ledger.Landing && e.FinishedAt == nil && (e.Approval == nil || e.Approval.Tip == "") {
 			continue // no report, and no approved tip to look for
 		}
 		if a := e.Approval; e.Status == ledger.Landing && a != nil && a.Queued && a.TurnAt == nil {
 			continue // waiting for its turn: nothing to find on the base yet
 		}
-		if e.Status == ledger.Landed && ciOver(e, now) {
+		if e.Status == ledger.Landed && ciOver(e, now) && !s.stillAwaited(e, now) {
 			continue
 		}
 		if !s.landDue(e, now) {
@@ -327,6 +327,65 @@ func (s *Server) checkLandings() {
 			}()
 			s.checkLanding(e)
 		}()
+	}
+}
+
+// ciRecheck is how often the CI of a landed commit that a plan still waits
+// for is read again once the usual watch is over (a rerun may turn it green),
+// and ciAwaitFor how long after the landing.
+const (
+	ciRecheck  = 10 * time.Minute
+	ciAwaitFor = 7 * 24 * time.Hour
+)
+
+// stillAwaited: a plan that is done only when its slices landed green is
+// waiting for this entry's CI, which was red or still running when the usual
+// watch ended.
+func (s *Server) stillAwaited(e ledger.Entry, now time.Time) bool {
+	l := e.LandCheck
+	if e.PlanID == "" || e.Slice == "" || e.Status != ledger.Landed || l == nil || !l.OK || l.CI == nil ||
+		(l.CI.State != ledger.CIFailure && l.CI.State != ledger.CIRunning) || now.Sub(l.At) > ciAwaitFor {
+		return false
+	}
+	p, ok := s.ledger.GetPlan(e.PlanID)
+	return ok && p.Lifecycle && p.Cancelled == "" && p.Outcome != ledger.PlanDone
+}
+
+// awaitedCI are the settled red (LandingsToCheck lists the unsettled) commits
+// that a plan still waits for.
+func (s *Server) awaitedCI(now time.Time) []ledger.Entry {
+	var out []ledger.Entry
+	for _, p := range s.ledger.Plans() {
+		if !p.Lifecycle || p.Cancelled != "" || p.Outcome == ledger.PlanDone {
+			continue
+		}
+		for _, e := range s.ledger.Members(p.ID) {
+			if l := e.LandCheck; l != nil && l.CI != nil && l.CI.State == ledger.CIFailure && !e.CIUntold() && s.stillAwaited(e, now) {
+				out = append(out, e)
+			}
+		}
+	}
+	return out
+}
+
+// landedGreen says whether a member whose work is on the base counts as
+// landed for "done": its CI succeeded, or there is none to wait for (a
+// repository not on a forge at once; no run found, or CI that cannot be read,
+// after the hub's usual watch of it). Red or running CI does not.
+func (s *Server) landedGreen(now time.Time) func(ledger.Entry) bool {
+	return func(e ledger.Entry) bool {
+		l := e.LandCheck
+		if l == nil {
+			return false
+		}
+		switch {
+		case l.CI == nil:
+			o := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(e.Origin)), ".git")
+			return !hostedOrigin(o) || now.Sub(l.At) > ciStopAfter
+		case l.CI.State == ledger.CINone:
+			return now.Sub(l.At) > ciNoneAfter
+		}
+		return l.CI.State == ledger.CISuccess
 	}
 }
 
@@ -414,7 +473,12 @@ func (s *Server) checkCI(ctx context.Context, e ledger.Entry, now time.Time) {
 			log.Printf("ledger: %v", err)
 		} else if e.PlanID != "" {
 			s.planIssueKick(e.PlanID)
+			s.evalPlans()
 		}
+	}
+	if ciOver(e, now) {
+		s.landNext(e, now, ciRecheck, ciRecheck, false) // awaited by a plan (stillAwaited)
+		return
 	}
 	s.landNext(e, now, ciPoll, ciPollMax, false)
 }

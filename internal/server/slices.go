@@ -82,6 +82,54 @@ func (s *Server) sliceGuard(p ledger.Plan, slice string, queuing bool) *sliceRef
 	return nil
 }
 
+// sliceEvents adds to each slice of a followed plan what the hub saw of it
+// (not what an agent says in its notes).
+func (s *Server) sliceEvents(p ledger.Plan, members []ledger.Entry, views []sliceView) {
+	if !p.Lifecycle {
+		return
+	}
+	var open []todo.Todo
+	if s.todos != nil {
+		for _, t := range s.todos.List("") {
+			if t.State == todo.TodoOpen && t.Land != nil && t.Land.Plan == p.ID {
+				open = append(open, t)
+			}
+		}
+	}
+	for i := range views {
+		v := &views[i]
+		id := v.ID
+		c := p.Counts[id]
+		v.SentBack = len(c.Counted)
+		for _, t := range open {
+			if t.Land.Slice == id {
+				v.Question = t.ID
+			}
+		}
+		if c.Question != "" && s.todos != nil {
+			if t, ok := s.todos.Get(c.Question); ok && t.State == todo.TodoOpen {
+				v.Question = t.ID
+			}
+		}
+		for _, e := range members {
+			if e.Slice != id {
+				continue
+			}
+			if _, gone := p.GoneTold[e.ID]; gone && !replacedWorker(members, e) && v.State == ledger.SliceHandedOff {
+				v.WorkerGone = true
+			}
+			switch {
+			case e.Status == ledger.Landing:
+				v.Landing = true
+			case ledger.SliceLandedBy(e, id) && e.LandCheck.CI != nil && e.LandCheck.CI.State == ledger.CIFailure:
+				v.CI = "red"
+			case ledger.SliceLandedBy(e, id) && e.LandCheck.CI != nil && e.LandCheck.CI.State == ledger.CIRunning:
+				v.CI = "running"
+			}
+		}
+	}
+}
+
 func sliceIDs(p ledger.Plan) []string {
 	out := make([]string, 0, len(p.Slices))
 	for _, sl := range p.Slices {
@@ -150,6 +198,15 @@ type sliceView struct {
 	Waits []ledger.Wait `json:"waits,omitempty"`
 	// Members are the handoffs (ids) that build it.
 	Members []string `json:"members,omitempty"`
+	// What the hub saw of it, for a plan whose life it follows (M9): its
+	// worker is landing, the landed commit's CI is "red" or "running", how
+	// often it was sent back, the open question about it (a to-do id), and
+	// whether its worker is gone without a report.
+	Landing    bool   `json:"landing,omitempty"`
+	CI         string `json:"ci,omitempty"`
+	SentBack   int    `json:"sent_back,omitempty"`
+	Question   string `json:"question,omitempty"`
+	WorkerGone bool   `json:"worker_gone,omitempty"`
 }
 
 func slicesViewOf(p ledger.Plan, members []ledger.Entry, briefs bool, env *ledger.WaitEnv) []sliceView {

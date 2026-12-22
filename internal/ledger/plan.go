@@ -91,6 +91,45 @@ type Plan struct {
 	Counts   map[string]SliceCount  `json:"counts,omitempty"`
 	Nudges   map[string]NudgeRecord `json:"nudges,omitempty"`
 	Reminded map[string]time.Time   `json:"reminded,omitempty"`
+	// Lifecycle: the hub follows this plan's life (M9): it is "built" once its
+	// workers have reported and "done" only when every approved slice has
+	// landed, a dead shepherd or worker is noticed, and the shepherd's loop
+	// ends with it. Set when the approved list is fixed; a plan approved
+	// before, or without a table, keeps its rules.
+	Lifecycle bool `json:"lifecycle,omitempty"`
+	// Gone is the shepherd whose agent died, from the hand-back until a new
+	// one runs or the same one turns up again. GoneTold are the members
+	// (handoff ids) whose dead worker the owner was told of, once.
+	Gone     *ShepherdGone        `json:"shepherd_gone,omitempty"`
+	GoneTold map[string]time.Time `json:"gone_told,omitempty"`
+	// Shepherds counts the shepherds the plan has had (a new one gets its own branch).
+	Shepherds int `json:"shepherds,omitempty"`
+	// Accepted is the submitted set as the first shepherd's brief had it, kept
+	// so a new shepherd's brief can be built after the to-do is gone.
+	Accepted *AcceptedSet `json:"accepted,omitempty"`
+}
+
+// AcceptedSet is the submitted decision set: its result and note as Markdown,
+// and who other than the user gave answers ("" for none).
+type AcceptedSet struct {
+	Result  string `json:"result,omitempty"`
+	Note    string `json:"note,omitempty"`
+	NotUser string `json:"not_user,omitempty"`
+}
+
+// ShepherdGone records a dead shepherd (Plan.Gone).
+type ShepherdGone struct {
+	Entry string    `json:"entry"` // its handoff id
+	Name  string    `json:"name,omitempty"`
+	At    time.Time `json:"at"`
+	// Told: the coordinator was told. Todo is the user's to-do offering a new
+	// shepherd ("" until filed). Replacing is the handoff id of the new one
+	// while it is queued or starting. Why says why the last try to start one
+	// failed.
+	Told      *time.Time `json:"told,omitempty"`
+	Todo      string     `json:"todo,omitempty"`
+	Replacing string     `json:"replacing,omitempty"`
+	Why       string     `json:"why,omitempty"`
 }
 
 // LandRuleAnswers: the plan's shepherd lands only what the user's answers
@@ -160,6 +199,19 @@ func copyPlan(p *Plan) Plan {
 	c.IssueSync = p.IssueSync.clone()
 	c.SliceNoticed = append([]string(nil), p.SliceNoticed...)
 	c.Counts, c.Nudges, c.Reminded = copyCounts(p.Counts), copyNudges(p.Nudges), copyTimes(p.Reminded)
+	c.GoneTold = copyTimes(p.GoneTold)
+	if p.Gone != nil {
+		g := *p.Gone
+		if g.Told != nil {
+			t := *g.Told
+			g.Told = &t
+		}
+		c.Gone = &g
+	}
+	if p.Accepted != nil {
+		a := *p.Accepted
+		c.Accepted = &a
+	}
 	if p.SlicesAt != nil {
 		t := *p.SlicesAt
 		c.SlicesAt = &t
@@ -293,8 +345,14 @@ func (s *Store) UpdatePlan(id string, fn func(*Plan) error) (Plan, bool, error) 
 // building says whether a plan has reached its building phase: one that
 // has not (it is still being drafted or decided) never settles, and nor
 // does one whose size is not known yet. A nil building lets every plan
-// with a size settle.
-func (s *Store) EvalPlans(now time.Time, building func(Plan) bool) []Plan {
+// with a size settle. A plan with Lifecycle is done only when every approved
+// slice has landed, green being what landed says of a member whose work the
+// landing check found on the base (nil: its CI succeeded).
+func (s *Store) EvalPlans(now time.Time, building func(Plan) bool, landed ...func(Entry) bool) []Plan {
+	green := ciSucceeded
+	if len(landed) > 0 && landed[0] != nil {
+		green = landed[0]
+	}
 	// Asked before the lock: building may read other stores (or this one).
 	ready := map[string]bool{}
 	for _, p := range s.Plans() {
@@ -310,6 +368,11 @@ func (s *Store) EvalPlans(now time.Time, building func(Plan) bool) []Plan {
 		}
 		if p.Size < 1 || !ready[p.ID] {
 			continue // not building yet: its members may still be queued or unnamed
+		}
+		lifecycle := p.Lifecycle && p.Cancelled == "" && len(p.Approved) > 0
+		allLanded, lost := false, false
+		if lifecycle {
+			allLanded, lost = s.approvedLandedLocked(p, green)
 		}
 		members, pending, failed, moved := 0, 0, 0, 0
 		for _, e := range s.data.Entries {
@@ -334,11 +397,19 @@ func (s *Store) EvalPlans(now time.Time, building func(Plan) bool) []Plan {
 				failed++
 			}
 		}
-		if members < p.Size || pending > 0 {
-			continue // never reopens: a partial plan waits for its retried member to finish
-		}
 		outcome := PlanDone
-		if failed > 0 {
+		switch {
+		case lifecycle && allLanded:
+			// Done, whatever else is still at work or failed: the slices are on the base.
+		case lifecycle:
+			// Built until it has landed; partial when a slice has no worker left.
+			if members < p.Size || pending > 0 || !lost {
+				continue
+			}
+			outcome = PlanPartial
+		case members < p.Size || pending > 0:
+			continue // never reopens: a partial plan waits for its retried member to finish
+		case failed > 0:
 			outcome = PlanPartial
 		}
 		if p.Outcome == outcome || (p.Cancelled != "" && (outcome != PlanDone || moved == 0)) {
@@ -362,6 +433,82 @@ func (s *Store) EvalPlans(now time.Time, building func(Plan) bool) []Plan {
 		_ = s.save()
 	}
 	return settled
+}
+
+// ciSucceeded: the landed commit's CI finished well.
+func ciSucceeded(e Entry) bool {
+	return e.LandCheck != nil && e.LandCheck.CI != nil && e.LandCheck.CI.State == CISuccess
+}
+
+// approvedLandedLocked says whether every approved slice of p has landed
+// (green says so of a member on the base), and whether one has no worker left
+// (every one of them failed). A member whose slice moved counts as the handoff
+// that took it up.
+func (s *Store) approvedLandedLocked(p *Plan, green func(Entry) bool) (all, lost bool) {
+	all = true
+	for _, id := range p.Approved {
+		landed, workers, failed := false, 0, 0
+		for _, e := range s.data.Entries {
+			if e.PlanID != p.ID || e.Slice != id || e.Status == Failed && s.supersededLocked(e) {
+				continue
+			}
+			workers++
+			at := s.takenUpLocked(e)
+			if MemberOutcome(*at) == MemberFailed {
+				failed++
+			}
+			if SliceLandedBy(*at, at.Slice) && green(copyEntry(at)) {
+				landed = true
+			}
+		}
+		all = all && landed
+		lost = lost || workers > 0 && workers == failed
+	}
+	return all, lost
+}
+
+// takenUpLocked follows a failed member's moves to the handoff that stands for it.
+func (s *Store) takenUpLocked(e *Entry) *Entry {
+	for range 16 {
+		if MemberOutcome(*e) != MemberFailed {
+			break
+		}
+		to := s.movedToLocked(e)
+		if to == nil {
+			break
+		}
+		e = to
+	}
+	return e
+}
+
+// SlicesReported: every approved slice of plan id has a report (or has
+// landed), following moves. It is what makes a plan "built".
+func (s *Store) SlicesReported(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.data.Plans {
+		if p.ID != id {
+			continue
+		}
+		for _, sl := range p.Approved {
+			reported := false
+			for _, e := range s.data.Entries {
+				if e.PlanID != p.ID || e.Slice != sl {
+					continue
+				}
+				at := s.takenUpLocked(e)
+				if MemberOutcome(*at) != MemberFailed && at.Status != Waiting && (at.FinishedAt != nil || at.Status == Landing || at.Status == Landed) {
+					reported = true
+				}
+			}
+			if !reported {
+				return false
+			}
+		}
+		return len(p.Approved) > 0
+	}
+	return false
 }
 
 // CancelPlan settles an open or partial plan as partial for good: by is

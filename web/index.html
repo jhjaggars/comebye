@@ -2180,6 +2180,7 @@
 
     .plan-state { font-weight: 600; color: var(--text); }
     .plan.done .plan-state { color: var(--green); }
+    .plan[data-phase="built"] .plan-state { color: var(--teal); }
     .plan.partial .plan-state { color: var(--orange); }
     .plan-meta { margin-top: var(--sp-4); font-size: var(--fs-12); color: var(--muted); }
     /* The plan's slice table (M5): id, title, what it waits for, and its state, one row each. */
@@ -2189,6 +2190,8 @@
     .plan-slices .ps-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
     /* What a waiting slice waits for, in plain words with the date: a line of its own under the row. */
     .plan-slices .ps-w { order: 1; flex: 1 1 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: var(--fs-12); padding-left: calc(2.5em + var(--sp-6)); }
+    .plan-slices .ps-ev { flex: none; font-size: var(--fs-11); color: var(--orange); }
+    .plan-slices .ps-ev.bad { color: var(--red); font-weight: 600; }
     .plan-slices .ps-st { flex: none; font-size: var(--fs-11); font-weight: 600; padding: 0 var(--sp-6); border-radius: var(--r-8); border: 1px solid currentColor; }
     .plan-slices .ps-ready .ps-st, .plan-slices .ps-handed_off .ps-st { color: var(--blue); }
     .plan-slices .ps-reported .ps-st { color: var(--teal); }

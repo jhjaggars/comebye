@@ -3171,6 +3171,12 @@ type apiPlan struct {
 	Page     string   `json:"page"`
 	Sets     []string `json:"sets"`
 	Shepherd string   `json:"shepherd"`
+	// ShepherdGone is set while the plan's shepherd is gone and no new one
+	// has taken over.
+	ShepherdGone *struct {
+		Name      string `json:"name"`
+		Replacing bool   `json:"replacing"`
+	} `json:"shepherd_gone"`
 	// ShepherdModel is the model the shepherd runs on.
 	ShepherdModel string `json:"shepherd_model"`
 	Issue         string `json:"issue"`
@@ -3563,6 +3569,13 @@ func cmdPlan(e *Env, args []string) error {
 						fmt.Fprintf(e.Stdout, "  %s: %s\n", kv[0], kv[1])
 					}
 				}
+			}
+			if g := p.ShepherdGone; r.Plan != nil && g != nil {
+				now := "the plan is back with its coordinator"
+				if g.Replacing {
+					now = "a new one is starting"
+				}
+				fmt.Fprintf(e.Stdout, "  shepherd gone: %s; %s\n", g.Name, now)
 			}
 			if r.Plan != nil && p.IssueSync != nil {
 				if p.IssueSync.Own {

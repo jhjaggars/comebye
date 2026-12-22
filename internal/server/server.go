@@ -237,6 +237,10 @@ type Config struct {
 	// first gets a nudge, the second after the first, and the requester is
 	// told the grace (LoopNudgeAfter) after the second. Hub only.
 	LoopNudgeAfter, LoopNudgeAgain time.Duration
+	// AgentGoneAfter is how long a shepherd's or a plan worker's agent must
+	// be missing from its host's list to count as gone (plangone.go); 0 is
+	// the default, negative never.
+	AgentGoneAfter time.Duration
 	// ParkSuggestAfter, when positive, is how long an agent must have been idle
 	// before the hub suggests parking it (at least an hour). Suggest only: nothing is parked by itself.
 	ParkSuggestAfter time.Duration
@@ -387,6 +391,7 @@ type Server struct {
 	// under it, and shepherdStarted and shepherdFailed take it before they
 	// look the plan up (shepherd.go).
 	shepherdMu sync.Mutex
+	gone       goneWatch // missing shepherds and workers (plangone.go)
 	latest     func(ctx context.Context, host, pane string) *transcript.Latest
 	// input replaces inputOf in tests; unmark is the auto-unmark's state
 	// (unmark.go).
@@ -639,6 +644,10 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 			s.initBlockedRelay(cfg.RelayBlocked)
 			s.initQuiet(cfg.QuietAfter)
 			s.initLoopNudge(cfg.LoopNudgeAfter, cfg.LoopNudgeAgain)
+			s.gone.after = cfg.AgentGoneAfter
+			if s.gone.after == 0 {
+				s.gone.after = DefaultAgentGoneAfter
+			}
 			if s.pages, err = pages.OpenPageStore(filepath.Join(cfg.StateDir, "pages")); err != nil {
 				log.Printf("pages: %v (published pages are off)", err)
 				s.pages = nil // never overwrite the unreadable index

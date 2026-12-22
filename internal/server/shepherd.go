@@ -171,7 +171,7 @@ func (s *Server) startShepherd(planID, result, note, notUser string) {
 	s.shepherdMu.Lock()
 	defer s.shepherdMu.Unlock()
 	p, ok := s.ledger.GetPlan(planID)
-	if !ok || p.Shepherd != "" || p.Outcome != "" || p.Planner == "" {
+	if !ok || p.Shepherd != "" || p.Gone != nil || p.Outcome != "" || p.Planner == "" {
 		return
 	}
 	planner, ok := s.ledger.Get(p.Planner)
@@ -207,7 +207,13 @@ func (s *Server) startShepherd(planID, result, note, notUser string) {
 		log.Printf("plan %s: the shepherd could not be queued (HTTP %d): %v", p.ID, status, payload)
 		return
 	}
-	if _, _, err := s.ledger.UpdatePlan(p.ID, func(q *ledger.Plan) error { q.Shepherd = e.ID; return nil }); err != nil {
+	if _, _, err := s.ledger.UpdatePlan(p.ID, func(q *ledger.Plan) error {
+		q.Shepherd, q.Shepherds = e.ID, 1
+		if q.Lifecycle {
+			q.Accepted = &ledger.AcceptedSet{Result: ledger.Truncate(result, maxShepherdQuote), Note: note, NotUser: notUser}
+		}
+		return nil
+	}); err != nil {
 		log.Printf("plan %s: %v", p.ID, err)
 	}
 }
@@ -262,6 +268,10 @@ func (s *Server) shepherdFailed(e ledger.Entry) {
 		if _, _, err := s.ledger.UpdatePlan(p.ID, func(q *ledger.Plan) error {
 			if q.Shepherd == e.ID {
 				q.Shepherd, cleared = "", true
+				if q.Gone != nil && q.Gone.Replacing == e.ID {
+					// The replacement never ran: ask the user again.
+					q.Gone.Replacing, q.Gone.Todo, q.Gone.Why = "", "", e.Error
+				}
 			}
 			return nil
 		}); err != nil {
