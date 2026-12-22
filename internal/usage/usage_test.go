@@ -473,12 +473,35 @@ func TestPricesOverlay(t *testing.T) {
 	}
 }
 
+// The 5.6 models have their own prices (a dated id too), not the shorter
+// "claude-opus-5" and "claude-sonnet-5" ones; the 5.5 prices are unchanged.
+func TestDefaultPrices56(t *testing.T) {
+	tab := Effective(nil)
+	opus, sonnet := Price{4, 20, 5, 0.20}, Price{2, 10, 2.5, 0.10}
+	for model, want := range map[string]Price{
+		"claude-opus-5-6":            opus,
+		"claude-opus-5-6-20261201":   opus,
+		"claude-sonnet-5-6":          sonnet,
+		"claude-sonnet-5-6-20261201": sonnet,
+		"claude-opus-5-5":            opus,
+		"claude-sonnet-5-5":          sonnet,
+		"claude-opus-5":              {5, 25, 6.25, 0.50},
+		"claude-sonnet-5":            {2, 10, 2.5, 0.20},
+	} {
+		if got, ok := tab.Lookup(model); !ok || got != want {
+			t.Errorf("%s: got %v %v want %v", model, got, ok, want)
+		}
+	}
+}
+
 func TestContextWindow(t *testing.T) {
 	for _, c := range []struct {
 		model  string
 		tokens int
 		want   int
 	}{
+		{"claude-opus-5-6", 5000, 1_000_000},
+		{"claude-sonnet-5-6-20261201", 900_000, 1_000_000},
 		{"claude-opus-5-5", 5000, 1_000_000},
 		{"claude-sonnet-5-5", 900_000, 1_000_000},
 		{"claude-opus-4-6", 50_000, 200_000},
