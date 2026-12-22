@@ -385,7 +385,7 @@ func (w *world) startWorld(ctx context.Context) error {
 	if _, err := w.start("herdr", filepath.Join(w.root, "herdr-client.log"), denv, "python3", "-I", w.o.Attach, "herdr", "--session", sessionName); err != nil {
 		return err
 	}
-	if err := w.waitFor("herdr's socket", 15*time.Second, func() bool { _, err := os.Stat(w.sock); return err == nil }); err != nil {
+	if err := w.waitFor("herdr's socket", 60*time.Second, func() bool { _, err := os.Stat(w.sock); return err == nil }); err != nil {
 		return err
 	}
 	// The hub itself runs with no COMEBYE_URL or state variable (the throwaway guard refuses them): its state is a flag.
@@ -396,7 +396,7 @@ func (w *world) startWorld(ctx context.Context) error {
 		"-auto-todo", "off", "-park-mode", "off", "-auto-remove=false"); err != nil {
 		return err
 	}
-	return w.waitFor("the hub", 30*time.Second, func() bool {
+	return w.waitFor("the hub", 60*time.Second, func() bool {
 		_, err := w.api("GET", "/api/agents", nil, nil)
 		return err == nil
 	})
