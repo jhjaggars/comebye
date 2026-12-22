@@ -177,6 +177,15 @@ func TestSessionUnknownAndPieces(t *testing.T) {
 	}
 }
 
+func TestInfoNamesTheRunningVersion(t *testing.T) {
+	for said, want := range map[string]string{"": Version, "0.0.1": "0.0.1"} {
+		tr := &tracked{sess: Session{Version: said}}
+		if got := tr.info("held-x").StateLabels["claude_version"]; got != want {
+			t.Errorf("claude said %q: claude_version %q, want %q", said, got, want)
+		}
+	}
+}
+
 func TestSignInCheck(t *testing.T) {
 	status := func(out string, err error) func(context.Context, string, []string) ([]byte, error) {
 		return func(context.Context, string, []string) ([]byte, error) { return []byte(out), err }

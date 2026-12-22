@@ -396,10 +396,16 @@ func (d *Driver) List(context.Context) ([]agent.AgentInfo, error) {
 func (t *tracked) info(id string) agent.AgentInfo {
 	s := &t.sess
 	sid := t.spec.Labels[LabelSession]
+	// What this claude said it is: a holder started before an upgrade runs
+	// the earlier pin. Until it has spoken, it is the pin.
+	version := s.Version
+	if version == "" {
+		version = Version
+	}
 	a := agent.AgentInfo{
 		Name: t.spec.Labels[LabelName], PaneID: id, Agent: Kind, DisplayAgent: "Claude Code",
 		Status: s.Status(), CWD: t.spec.Dir, InteractiveReady: s.Running,
-		StateLabels:  map[string]string{"runtime": Runtime, "claude_version": Version},
+		StateLabels:  map[string]string{"runtime": Runtime, "claude_version": version},
 		AgentSession: &agent.AgentSessionInfo{Source: "stream", Agent: Kind, Kind: "id", Value: sid},
 		StatusNote:   t.note(),
 		Background:   slices.Clone(s.Background),

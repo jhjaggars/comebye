@@ -1443,7 +1443,9 @@ never guessed at.
 A new claude version is a change of its own, tested before anything uses it:
 
 1. Set `Version` and the checksums (from
-   `https://downloads.claude.ai/claude-code-releases/<version>/manifest.json`).
+   `https://downloads.claude.ai/claude-code-releases/<version>/manifest.json`),
+   and `CLAUDE_VERSION` with its two checksums in
+   `tools/worker/openshell/Dockerfile`.
 2. Run the live conformance test against it, signed in to the subscription:
    `COMEBYE_CLAUDE_LIVE=1 COMEBYE_CLAUDE_RECORD=1 go test ./internal/driver/claude -run TestPinnedClaude -v`.
    It installs the new version (checking its checksum), then drives it
@@ -1455,7 +1457,22 @@ A new claude version is a change of its own, tested before anything uses it:
    `TestRecordedMessagesAreKnown` until `protocol.go` knows it.
 
 Until step 2 has run, `TestPinIsRecorded` fails, and a comebye built with
-that pin refuses to start a streamed agent (`claude_pin_untested`).
+that pin refuses to start a streamed agent (`claude_pin_untested`). Remove the
+earlier version's recording: a build reads only its own pin's.
+
+On a host that upgrades to a comebye with a new pin:
+
+- With `claude_stream` on, comebye installs the new copy when it starts, in the
+  background. Until it is there, a new streamed agent is refused
+  (`claude_not_installed`). If the download failed, run
+  `comebye claude install`, or apply the setting again. With the setting off,
+  nothing is downloaded.
+- A streamed agent keeps the copy its command names, which is the version it
+  was started on: its process runs through the upgrade, and it comes back on
+  the same version after a reboot, a take-over or a hand-back. So it keeps the
+  earlier version's models too. To move to the new version, remove it and start
+  a new one. Earlier copies are not deleted; deleting one leaves its agents
+  unable to start.
 
 ### Turning it on
 
