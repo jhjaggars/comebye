@@ -339,7 +339,7 @@ func (g gen) oneCase(st lifecycle.Stage) (lifecycle.Decision, lifecycle.Facts) {
 		// worktree that is checked and clean: so a guard Decide lacks cannot
 		// hide behind an unchecked tree (the streamed guard did).
 		f := parkShadowFacts(*a, gd, after)
-		f.Hold, f.Tree = hold, parkTree(known, clean)
+		f.Hold, f.Tree, f.HoldUnknown = hold, parkTree(known, clean), g.one(10)
 		why := parkGuard(*a, gd, after, now)
 		if why == "" {
 			why = hold

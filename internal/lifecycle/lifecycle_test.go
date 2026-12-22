@@ -22,7 +22,7 @@ func randFacts(r *rand.Rand, now time.Time) Facts {
 	}
 	n := func(lo, hi int) int { return lo + r.Intn(hi-lo+1) }
 	statuses := []herdr.AgentStatus{herdr.StatusIdle, herdr.StatusDone, herdr.StatusWorking, herdr.StatusBlocked, herdr.StatusUnknown}
-	f := Facts{Stage: Stages[r.Intn(len(Stages))], KnownHost: !one(8), Pinned: one(10), PlanWaiting: one(10)}
+	f := Facts{Stage: Stages[r.Intn(len(Stages))], HoldUnknown: one(10), KnownHost: !one(8), Pinned: one(10), PlanWaiting: one(10)}
 	if one(4) {
 		f.Hold = "held: something"
 	}
@@ -88,6 +88,8 @@ func TestDecideInvariants(t *testing.T) {
 			t.Fatalf("busy, but %v: %+v", d, f)
 		case f.Agent.Coordinator && down:
 			t.Fatalf("a coordinator, but %v: %+v", d, f)
+		case f.HoldUnknown && d.Do == Park:
+			t.Fatalf("what holds it is unknown, but parked: %+v", f)
 		case f.Agent.Streamed && d.Do == Park:
 			t.Fatalf("streamed, but parked: %+v", f)
 		case f.Agent.Streamed && f.Agent.Present && d.Do == Archive:

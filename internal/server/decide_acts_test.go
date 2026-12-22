@@ -10,6 +10,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/lifecycle"
+	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
 // Parking and archiving take Decide's answer by default and the old rules'
@@ -166,5 +167,30 @@ func TestArchiveStepReasonIsDecides(t *testing.T) {
 				t.Errorf("archive = %+v", got.Archive)
 			}
 		})
+	}
+}
+
+// An unreadable session is an unknown hold: the automatic park is not made on
+// it (the host would refuse it, too), where the old rules went on to ask.
+func TestAutoParkKeepsAnUnreadableSession(t *testing.T) {
+	r := newSugRig(t)
+	withDecider(t, r.s, "")
+	r.s.parkSug.auto = true
+	var parked []string
+	r.s.parkSug.parkOne = func(_ context.Context, a herdr.AgentInfo) (string, error) {
+		parked = append(parked, a.Name)
+		return "pk", nil
+	}
+	r.s.latest = func(context.Context, string, string) *transcript.Latest { return nil }
+	a := r.idleFor("w1:p1", "blind", 30*time.Hour)
+	r.hinted(a)
+	if len(parked) != 0 {
+		t.Fatalf("parked %v on a session it could not read", parked)
+	}
+	withDecider(t, r.s, DeciderOld)
+	r.now = r.now.Add(2 * time.Hour)
+	r.hinted(a)
+	if len(parked) != 1 {
+		t.Errorf("old rules: parked %v", parked)
 	}
 }

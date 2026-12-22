@@ -200,6 +200,9 @@ type Facts struct {
 	Agent Agent
 	// Hold is the hold set's answer (holds.go): "" when nothing holds it.
 	Hold string
+	// HoldUnknown: the hold set could not be read for it (its session was not
+	// read), so "nothing holds it" is not known. Only the park stage asks.
+	HoldUnknown bool
 	// KnownHost: its host is in the fleet.
 	KnownHost bool
 	// Pinned: its park record is pinned. PlanWaiting: its plan has steps
@@ -342,6 +345,9 @@ func idleFor(a Agent, d time.Duration, now time.Time) bool {
 }
 
 func decidePark(f Facts, now time.Time) Decision {
+	if f.HoldUnknown {
+		return keep("unknown.hold", "what holds it (a background task, a cron) could not be read")
+	}
 	if !f.Agent.ChatHelper && (!f.Tree.Checked || !f.Tree.Exists) {
 		return keep("unknown.tree", "its worktree could not be checked")
 	}

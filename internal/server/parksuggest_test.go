@@ -11,6 +11,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/todo"
+	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
 type sugRig struct {
@@ -24,6 +25,11 @@ func newSugRig(t *testing.T) *sugRig {
 	t.Helper()
 	s, _, _ := coordServer(t)
 	s.initParkSuggest(24 * time.Hour)
+	// A session the hub could read, with nothing in the background: without
+	// it the hold would be unknown, and Decide keeps an agent whose hold is.
+	s.latest = func(context.Context, string, string) *transcript.Latest {
+		return &transcript.Latest{BackgroundKnown: true}
+	}
 	r := &sugRig{s: s, now: time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC), dirty: map[string]bool{}}
 	s.parkSug.checkClean = func(_ context.Context, a herdr.AgentInfo) (bool, bool) { r.reads++; return !r.dirty[a.ID], true }
 	return r

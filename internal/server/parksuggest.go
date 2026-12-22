@@ -244,6 +244,16 @@ func (s *Server) parkLook(ctx context.Context, a herdr.AgentInfo, after time.Dur
 	}
 	if read {
 		l.f.Hold = hold
+		// A local claude agent's session says what runs in the background
+		// and what is scheduled; when it could not be read, "nothing holds
+		// it" is not known, and Decide keeps it (the host would refuse the
+		// park too: auto_uncertain, park.go). Asked where a park rests on
+		// the look (the session is read now); the suggestion's cached read
+		// may simply not have come back yet.
+		if hold == "" && o.wait && s.deciderActs() && a.Agent == "claude" && s.isLocalHost(a.Host) {
+			_, known := s.backgroundOf(ctx, ledger.Entry{AgentID: a.ID, PaneID: a.PaneID, Host: a.Host}, true)
+			l.f.HoldUnknown = !known
+		}
 	}
 	return l
 }

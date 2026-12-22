@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"github.com/jhjaggars/comebye/internal/transcript"
 	"path/filepath"
 	"testing"
 	"time"
@@ -41,6 +42,9 @@ func TestIdleChatHelperIsSuggestedAndAutoParked(t *testing.T) {
 		return "pk_" + a.Name, nil
 	}
 	s.parkSug.checkClean = func(context.Context, herdr.AgentInfo) (bool, bool) { checked++; return false, false }
+	s.latest = func(context.Context, string, string) *transcript.Latest {
+		return &transcript.Latest{BackgroundKnown: true}
+	} // a session the hub can read
 
 	young := chatAgent(t, s, page, 5*time.Hour, now)
 	s.parkSuggestStep(context.Background(), []herdr.AgentInfo{young}, now)
