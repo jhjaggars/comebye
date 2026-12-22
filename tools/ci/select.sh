@@ -180,6 +180,8 @@ while IFS= read -r f; do
     tools/uitest/*|tools/devserver/*) lint=true; smoke=true; merge_browser=true ;;
     # A leaf Go package: nothing the browser scripts reach (they go through the hub), so Go tests only.
     internal/*/*.go|internal/*/*/*) lint=true; merge_go=true; add_pkg "$(pkg_of "$f")" ;;
+    # The shepherd eval world (by hand, with a real model): its Go packages' tests, which need no model.
+    tools/shepherdeval/*|tools/standin/*) lint=true; merge_go=true; add_pkg ./internal/shepherdeval; add_pkg ./internal/standin ;;
     tools/genicon/*) lint=true; merge_go=true; add_pkg "$(pkg_of "$f")" ;;
     # No Go files: node --check and the static checks only.
     tools/demo/*|tools/release/*|tools/stt/*|tools/livecheck/*) lint=true ;; # livecheck needs a real herdr: run by hand

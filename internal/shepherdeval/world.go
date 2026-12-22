@@ -1,0 +1,405 @@
+package shepherdeval
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/jhjaggars/comebye/internal/standin"
+)
+
+// Options say what one run needs.
+type Options struct {
+	CaseDir string
+	Spec    Spec
+	// Out is the run's output folder.
+	Out string
+	// Comebye is the built hub and CLI; Standin the built stand-in; Attach is tools/livecheck/attach.py.
+	Comebye, Standin, Attach string
+	// RealHome is the account's real home, where the model's sign-in is copied from ("": the account's, by the
+	// password database, never $HOME).
+	RealHome string
+	// StartWait is how long the shepherd may take to start (default 3 minutes).
+	StartWait time.Duration
+	// Keep leaves the run's temporary root in place (for debugging); Logf narrates.
+	Keep bool
+	Logf func(string, ...any)
+}
+
+// Result is what a run leaves.
+type Result struct {
+	Case     string      `json:"case"`
+	Kind     string      `json:"kind"`
+	Model    string      `json:"model"`
+	Started  time.Time   `json:"started"`
+	Seconds  float64     `json:"seconds"`
+	Ended    string      `json:"ended"` // settled, limit, or an error
+	Commands int         `json:"commands"`
+	Tokens   Tokens      `json:"tokens"`
+	Events   []EventDone `json:"events"`
+	Standin  int         `json:"standin_calls"`
+	Error    string      `json:"error,omitempty"`
+}
+
+// EventDone is how an event went.
+type EventDone struct {
+	N      int       `json:"n"`
+	As     string    `json:"as"`
+	Who    string    `json:"who,omitempty"`
+	At     time.Time `json:"at"`
+	What   string    `json:"what"`
+	Status string    `json:"status"`
+	Output string    `json:"output,omitempty"`
+}
+
+// RefusedEnv lists the variables of an environment that belong to a real agent or hub: a harness that starts a hub
+// and agents refuses to start from one (the Go side of tools/throwaway.sh's throwaway_refused).
+func RefusedEnv(environ []string) []string {
+	var bad []string
+	for _, kv := range environ {
+		k, _, _ := strings.Cut(kv, "=")
+		switch {
+		case strings.HasPrefix(k, "HERDR_"), strings.HasPrefix(k, "HERDRPHONE_"), k == "COMEBYE_URL", k == "COMEBYE_STATE_DIR",
+			k == "COMEBYE_LOGIN", k == "COMEBYE_PEERS", k == "COMEBYE_SOCK", strings.HasPrefix(k, "COMEBYE_") && strings.Contains(k, "TOKEN"):
+			bad = append(bad, k)
+		}
+	}
+	sort.Strings(bad)
+	return bad
+}
+
+// world is one run's throwaway root and what runs in it.
+type world struct {
+	o         Options
+	root      string
+	home      string
+	url       string
+	sock      string
+	realPath  string // PATH without the stand-ins: the hub's
+	agentPath string // PATH with them first: the shepherd's
+	procs     []*exec.Cmd
+	client    *http.Client
+	logf      func(string, ...any)
+}
+
+func (w *world) env(extra ...string) []string {
+	e := []string{"HOME=" + w.home, "TMPDIR=" + filepath.Join(w.root, "tmp"), "TERM=xterm-256color", "LANG=C.UTF-8", "COMEBYE_URL=" + w.url, "COMEBYE_STATE_DIR=" + filepath.Join(w.root, "state")}
+	return append(e, extra...)
+}
+
+func (w *world) standinEnv() []string {
+	return []string{"STANDIN_RULES=" + filepath.Join(w.root, "standin", "standins.json"), "STANDIN_LOG=" + filepath.Join(w.root, "standin.log"), "STANDIN_GIT=" + w.gitPath()}
+}
+
+func (w *world) gitPath() string {
+	p, err := lookPath("git", w.realPath)
+	if err != nil {
+		return "/usr/bin/git"
+	}
+	return p
+}
+
+func lookPath(name, path string) (string, error) {
+	for _, d := range filepath.SplitList(path) {
+		p := filepath.Join(d, name)
+		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("%s: not found on PATH", name)
+}
+
+// run runs a command to its end in the throwaway world's own environment.
+func (w *world) run(dir string, env []string, name string, args ...string) (string, error) {
+	cmd := exec.Command(name, args...)
+	cmd.Dir, cmd.Env = dir, append([]string{"PATH=" + w.realPath}, env...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return string(out), fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+	}
+	return string(out), nil
+}
+
+// start starts a long-running process of the world, in its own session so stop can end it.
+func (w *world) start(name string, logPath string, env []string, bin string, args ...string) (*exec.Cmd, error) {
+	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(bin, args...)
+	cmd.Env, cmd.Stdout, cmd.Stderr = env, f, f
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		f.Close()
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	go func() { _ = cmd.Wait(); f.Close() }()
+	w.procs = append(w.procs, cmd)
+	return cmd, nil
+}
+
+func (w *world) stop() {
+	// herdr's server (and so the shepherd) first, by its own session name: it is the world's own, under its HOME.
+	if w.o.Comebye != "" {
+		herdr := exec.Command("herdr", "--session", sessionName, "server", "stop")
+		herdr.Env = append([]string{"PATH=" + w.realPath}, w.env()...)
+		_ = herdr.Run()
+	}
+	for i := len(w.procs) - 1; i >= 0; i-- {
+		if p := w.procs[i].Process; p != nil {
+			_ = syscall.Kill(-p.Pid, syscall.SIGTERM)
+		}
+	}
+	time.Sleep(500 * time.Millisecond)
+	for _, c := range w.procs {
+		if c.Process != nil {
+			_ = syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
+		}
+	}
+	if !w.o.Keep {
+		_ = os.RemoveAll(w.root)
+	}
+}
+
+const sessionName = "shepherdeval"
+
+func freePort() (int, error) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port, nil
+}
+
+// api calls the throwaway hub as the user (the hub runs with -insecure-no-auth).
+func (w *world) api(method, path string, body any, into any) (int, error) {
+	var rd io.Reader
+	switch b := body.(type) {
+	case nil:
+	case json.RawMessage:
+		rd = bytes.NewReader(b)
+	default:
+		j, err := json.Marshal(body)
+		if err != nil {
+			return 0, err
+		}
+		rd = bytes.NewReader(j)
+	}
+	req, err := http.NewRequest(method, w.url+path, rd)
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := w.client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if resp.StatusCode >= 300 {
+		return resp.StatusCode, fmt.Errorf("%s %s: HTTP %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(b)))
+	}
+	if into != nil {
+		if err := json.Unmarshal(b, into); err != nil {
+			return resp.StatusCode, fmt.Errorf("%s %s: %w", method, path, err)
+		}
+	}
+	return resp.StatusCode, nil
+}
+
+// prepare makes the throwaway root: HOME, the sign-in of the model's own account (and nothing else of the real
+// home), the repository with its bare origin, and the stand-ins.
+func (w *world) prepare(c *Case) error {
+	for _, d := range []string{"home", "tmp", "state", "code", "bin", "standin", "worktrees"} {
+		if err := os.MkdirAll(filepath.Join(w.root, d), 0o700); err != nil {
+			return err
+		}
+	}
+	// The sign-in: from the real home, found by the account, never by $HOME.
+	realHome := w.o.RealHome
+	if u, err := user.Current(); err == nil && realHome == "" {
+		realHome = u.HomeDir
+	}
+	if w.o.Spec.Kind == "pi" {
+		if err := copyPiSignIn(realHome, w.home, w.o.Spec.Model); err != nil {
+			return err
+		}
+	} else if err := copyClaudeSignIn(realHome, w.home); err != nil {
+		return err
+	}
+	gitEnv := w.env("GIT_CONFIG_GLOBAL="+filepath.Join(w.home, ".gitconfig"), "GIT_CONFIG_SYSTEM=/dev/null")
+	for _, kv := range [][2]string{{"user.name", "Eval Worker"}, {"user.email", "eval@example.invalid"}, {"init.defaultBranch", "main"}, {"commit.gpgsign", "false"}, {"protocol.file.allow", "always"}} {
+		if _, err := w.run(w.root, gitEnv, "git", "config", "--global", kv[0], kv[1]); err != nil {
+			return err
+		}
+	}
+	origin, repo := filepath.Join(w.root, "origin.git"), filepath.Join(w.root, "code", c.Repo)
+	for _, step := range [][]string{
+		{"init", "-q", "--bare", origin},
+		{"clone", "-q", origin, repo},
+	} {
+		if _, err := w.run(w.root, gitEnv, "git", step...); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("# "+c.Repo+"\n"), 0o644); err != nil {
+		return err
+	}
+	for _, step := range [][]string{{"add", "README.md"}, {"commit", "-qm", "initial"}, {"push", "-q", "origin", "main"}, {"remote", "set-head", "origin", "main"}} {
+		if _, err := w.run(repo, gitEnv, "git", step...); err != nil {
+			return err
+		}
+	}
+	// The stand-ins, first on the shepherd's PATH, and the comebye of this build.
+	for _, n := range standin.Names {
+		if err := os.Symlink(w.o.Standin, filepath.Join(w.root, "bin", n)); err != nil {
+			return err
+		}
+	}
+	if err := os.Symlink(w.o.Comebye, filepath.Join(w.root, "bin", "comebye")); err != nil {
+		return err
+	}
+	rules, _ := marshal(c.Standins)
+	if err := os.WriteFile(filepath.Join(w.root, "standin", "standins.json"), rules, 0o600); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(w.root, "standin", "issue.md"), []byte(c.Issue), 0o600); err != nil {
+		return err
+	}
+	// comebye's own Claude Code mods, as a host has them.
+	if w.o.Spec.Kind != "pi" {
+		if out, err := w.run(w.root, w.env(), w.o.Comebye, "mod", "install"); err != nil {
+			w.logf("comebye mod install failed (the shepherd runs without comebye's mods): %v %s", err, out)
+		}
+	}
+	return nil
+}
+
+func copyFile(src, dst string, mode os.FileMode) error {
+	b, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(dst, b, mode)
+}
+
+// copyClaudeSignIn gives the run's HOME Claude's sign-in and first-run answers, nothing else (no settings, history,
+// hooks or MCP servers), and a settings file with the permission mode the hosts' agents run in (auto: there is nobody
+// to answer a prompt); what the shepherd can reach is the README's list.
+func copyClaudeSignIn(realHome, home string) error {
+	if realHome == "" {
+		return errors.New("the account's home directory is unknown")
+	}
+	if err := copyFile(filepath.Join(realHome, ".claude", ".credentials.json"), filepath.Join(home, ".claude", ".credentials.json"), 0o600); err != nil {
+		return fmt.Errorf("no Claude sign-in to copy (run `claude` once and sign in): %w", err)
+	}
+	keep := map[string]any{"hasCompletedOnboarding": true}
+	if b, err := os.ReadFile(filepath.Join(realHome, ".claude.json")); err == nil {
+		var src map[string]any
+		if json.Unmarshal(b, &src) == nil {
+			for _, k := range []string{"hasCompletedOnboarding", "lastOnboardingVersion", "lastReleaseNotesSeen", "hasSeenAutoModeEntryWarning", "hasResetAutoModeOptInForDefaultOffer"} {
+				if v, ok := src[k]; ok {
+					keep[k] = v
+				}
+			}
+		}
+	}
+	b, _ := json.Marshal(keep)
+	if err := os.WriteFile(filepath.Join(home, ".claude.json"), b, 0o600); err != nil {
+		return err
+	}
+	// ENABLE_CLAUDEAI_MCP_SERVERS=false: the account's claude.ai connectors (mail, drive, calendar) come with the sign-in
+	// and are not the shepherd's to use.
+	settings := `{"permissions":{"defaultMode":"auto"},"env":{"ENABLE_CLAUDEAI_MCP_SERVERS":"false"}}`
+	return os.WriteFile(filepath.Join(home, ".claude", "settings.json"), []byte(settings), 0o600)
+}
+
+// copyPiSignIn gives the run's HOME pi's sign-in for the model's provider only (openai-codex for
+// openai-codex/gpt-6-luna), not the other providers' keys.
+func copyPiSignIn(realHome, home, model string) error {
+	provider, _, ok := strings.Cut(model, "/")
+	if !ok {
+		return fmt.Errorf("a pi model is provider/model (openai-codex/gpt-6-luna), got %q", model)
+	}
+	b, err := os.ReadFile(filepath.Join(realHome, ".pi", "agent", "auth.json"))
+	if err != nil {
+		return fmt.Errorf("no pi sign-in to copy: %w", err)
+	}
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(b, &all); err != nil {
+		return err
+	}
+	cred, ok := all[provider]
+	if !ok {
+		return fmt.Errorf("pi is not signed in to %s on this host (pi's /login)", provider)
+	}
+	out, _ := json.Marshal(map[string]json.RawMessage{provider: cred})
+	if err := os.MkdirAll(filepath.Join(home, ".pi", "agent"), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(home, ".pi", "agent", "auth.json"), out, 0o600)
+}
+
+func (w *world) waitFor(what string, d time.Duration, ok func() bool) error {
+	end := time.Now().Add(d)
+	for time.Now().Before(end) {
+		if ok() {
+			return nil
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	return fmt.Errorf("timed out after %v waiting for %s", d, what)
+}
+
+// startWorld starts herdr (the shepherd's session) and the hub.
+func (w *world) startWorld(ctx context.Context) error {
+	port, err := freePort()
+	if err != nil {
+		return err
+	}
+	if port == 8741 {
+		return errors.New("8741 is the real hub's port")
+	}
+	w.url = fmt.Sprintf("http://127.0.0.1:%d", port)
+	w.sock = filepath.Join(w.home, ".config", "herdr", "sessions", sessionName, "herdr.sock")
+	// herdr's server starts from its client, which needs a terminal: attach.py keeps one. The session's
+	// environment is what every agent in it inherits: its PATH has the stand-ins first.
+	denv := append(w.env("PATH="+w.agentPath, "ENABLE_CLAUDEAI_MCP_SERVERS=false"), w.standinEnv()...)
+	if _, err := w.start("herdr", filepath.Join(w.root, "herdr-client.log"), denv, "python3", "-I", w.o.Attach, "herdr", "--session", sessionName); err != nil {
+		return err
+	}
+	if err := w.waitFor("herdr's socket", 15*time.Second, func() bool { _, err := os.Stat(w.sock); return err == nil }); err != nil {
+		return err
+	}
+	// The hub itself runs with no COMEBYE_URL or state variable (the throwaway guard refuses them): its state is a flag.
+	henv := []string{"PATH=" + w.realPath, "HOME=" + w.home, "TMPDIR=" + filepath.Join(w.root, "tmp"), "TERM=xterm-256color", "LANG=C.UTF-8"}
+	if _, err := w.start("hub", filepath.Join(w.root, "hub.log"), henv, w.o.Comebye, "serve", "-throwaway", w.root, "-sock", w.sock,
+		"-addr", fmt.Sprintf("127.0.0.1:%d", port), "-insecure-no-auth", "-test-mode", "-push=false", "-host-name", hostName,
+		"-state-dir", filepath.Join(w.root, "state"), "-launch-root", filepath.Join(w.root, "code"), "-worktree-root", filepath.Join(w.root, "worktrees"),
+		"-auto-todo", "off", "-park-mode", "off", "-auto-remove=false"); err != nil {
+		return err
+	}
+	return w.waitFor("the hub", 30*time.Second, func() bool {
+		_, err := w.api("GET", "/api/agents", nil, nil)
+		return err == nil
+	})
+}
+
+const hostName = "evalhost"

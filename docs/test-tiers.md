@@ -15,6 +15,10 @@ bare origin, a Page and its chat, park, resume, restart, GPG unlock and the coor
 throwaway hub with stand-in agents. It is the guard for hardening: a slice that makes normal use hard turns it red.
 See `tools/smoke/README.md`.
 
+The **shepherd eval world** (`tools/shepherdeval/run.sh`, by hand only, never in CI) is the other end: a real model in the
+shepherd's seat of a made-up plan in the middle of building, on a throwaway hub, with stand-ins for `gh`, `ssh` and
+`git push`, recording its commands, the hub's state and its tokens. See `tools/shepherdeval/README.md`.
+
 Workers land by fast-forward after the **changed tier** on their own machine: `tools/ci/prelanding.sh`, this
 repository's land check (`land_check` in `.comebye.toml`, which the land prompt names). CI runs the merge tier after
 the push (for most code, all Go and every browser script; only what `select.sh` picks), so a landing runs nothing more. Put the block it prints in the landing report. The worker keeps its landing
@@ -124,7 +128,7 @@ from a CI log into the file. `ci-status` is still the one required check; it wai
 ## Throwaway hubs never reach the real one
 
 Every harness here that starts a hub (`tools/uitest/run.sh`, `dev.sh`, `archived.sh`, `sweeploop.sh`,
-`tools/smoke/run.sh`, `tools/livecheck/realherdr.sh`) runs a throwaway hub, and that is enforced by code, not by
+`tools/smoke/run.sh`, `tools/livecheck/realherdr.sh`, `tools/shepherdeval/run.sh`) runs a throwaway hub, and that is enforced by code, not by
 instructions:
 
 - **The scripts** (`tools/throwaway.sh`) refuse to start from an environment that belongs to a real agent or hub: an

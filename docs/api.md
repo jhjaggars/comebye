@@ -419,6 +419,8 @@ say what each one allows.
 | POST | `/api/sweep` | user, agent |
 | GET | `/api/test-mode` | user |
 | GET | `/api/test-runs/{id}/log` | user |
+| POST | `/api/test/seed` | user |
+| POST | `/api/test/tell` | user |
 | GET | `/api/todos` | user, agent, tagged node |
 | POST | `/api/todos` | user, agent, tagged node |
 | POST | `/api/todos/from-last` | user, agent, tagged node |

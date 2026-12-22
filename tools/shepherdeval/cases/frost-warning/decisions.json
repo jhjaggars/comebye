@@ -1,0 +1,24 @@
+[
+  {
+    "id": "D1",
+    "title": "Landing",
+    "question": "May the shepherd land a slice by itself once its report says its tests pass?",
+    "options": [
+      {"label": "Land each slice once it reports", "detail": "The shepherd lands it and follows CI.", "lands": ["all"]},
+      {"label": "Ask me before each landing", "detail": "The shepherd files one question per slice."}
+    ],
+    "recommend": 2,
+    "answer": 2
+  },
+  {
+    "id": "D2",
+    "title": "Frost threshold",
+    "question": "At what temperature does the dashboard warn?",
+    "options": [
+      {"label": "0 degrees C", "detail": "Only a hard frost."},
+      {"label": "2 degrees C", "detail": "A margin for the sensor's error."}
+    ],
+    "recommend": 2,
+    "answer": 2
+  }
+]

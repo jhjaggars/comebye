@@ -27,3 +27,4 @@ tools/uitest/node_modules/
 /tools/uitest/.dev-run
 /tools/livecheck/.run
 /tools/stt/node_modules/
+shepherdeval-out/

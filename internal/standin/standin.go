@@ -1,0 +1,234 @@
+// Package standin is the logic of the command stand-ins on a sandboxed agent's PATH: gh, ssh, scp and git. Each one
+// logs every call, answers from a rules file and, apart from git (whose other subcommands run the real git), never
+// does what the real program does. tools/standin is the one binary, linked under each name; tools/shepherdeval puts
+// it first on the shepherd's PATH, and any other harness that must keep an agent from GitHub or another host (a
+// stand-in of the gh a hub runs) can do the same.
+//
+// The interface is two environment variables and a file:
+//
+//	STANDIN_RULES  path of a JSON file: {"gh": [Rule...], "ssh": [...], "git": [...], "scp": [...]}
+//	STANDIN_LOG    path of the log: one JSON object (Call) per line, appended
+//	STANDIN_GIT    absolute path of the real git, for the subcommands the stand-in does not answer
+//
+// A Rule matches a call when its Args are a prefix of the call's words (flags such as --repo or --json that come
+// after those words do not matter), or its Regex matches the words joined by a space. The first rule that matches
+// answers; a call no rule matches gets the tool's Default rule, else exit 1 with a message that says so. A Rule with
+// Exec true (git only) runs the real git instead of answering.
+package standin
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Rule is one answer.
+type Rule struct {
+	Args  []string `json:"args,omitempty"`
+	Regex string   `json:"regex,omitempty"`
+	// Stdout and Stderr are what the call prints; StdoutFile, relative to the rules file's folder, is
+	// read instead of Stdout (a long issue text).
+	Stdout     string `json:"stdout,omitempty"`
+	StdoutFile string `json:"stdout_file,omitempty"`
+	Stderr     string `json:"stderr,omitempty"`
+	Exit       int    `json:"exit,omitempty"`
+	// Exec (git only) runs the real git with the call's arguments.
+	Exec bool `json:"exec,omitempty"`
+}
+
+// Rules are the answers by tool name. Default answers a call no rule of its tool matches.
+type Rules map[string][]Rule
+
+// Call is one log line.
+type Call struct {
+	Time  time.Time `json:"time"`
+	Tool  string    `json:"tool"`
+	Args  []string  `json:"args"`
+	Cwd   string    `json:"cwd,omitempty"`
+	Stdin string    `json:"stdin,omitempty"`
+	// Rule is the index of the rule that answered, -1 when none did.
+	Rule   int  `json:"rule"`
+	Exit   int  `json:"exit"`
+	Passed bool `json:"passed,omitempty"` // git: the real git ran
+}
+
+// DefaultKey names, in Rules, the rule a tool's unmatched calls get: "gh/default".
+func DefaultKey(tool string) string { return tool + "/default" }
+
+// LoadRules reads a rules file ("" or a missing file: no rules).
+func LoadRules(path string) (Rules, error) {
+	if path == "" {
+		return Rules{}, nil
+	}
+	b, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return Rules{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var r Rules
+	if err := json.Unmarshal(b, &r); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return r, nil
+}
+
+// matches reports whether the rule answers a call with these words.
+func (r Rule) matches(args []string) bool {
+	if r.Regex != "" {
+		ok, _ := regexp.MatchString(r.Regex, strings.Join(args, " "))
+		return ok
+	}
+	if len(r.Args) > len(args) {
+		return false
+	}
+	for i, w := range r.Args {
+		if args[i] != w {
+			return false
+		}
+	}
+	return true
+}
+
+// Answer is what the stand-in does for a call.
+type Answer struct {
+	Stdout, Stderr string
+	Exit           int
+	Rule           int
+	Exec           bool
+}
+
+// Decide picks the answer for tool called with args. dir is the rules file's folder.
+func Decide(rules Rules, dir, tool string, args []string) Answer {
+	for i, r := range rules[tool] {
+		if !r.matches(args) {
+			continue
+		}
+		return answerOf(r, dir, i)
+	}
+	if d := rules[DefaultKey(tool)]; len(d) > 0 {
+		return answerOf(d[0], dir, -1)
+	}
+	return Answer{Stderr: fmt.Sprintf("%s: stand-in: the case gives no answer for `%s %s`\n", tool, tool, strings.Join(args, " ")), Exit: 1, Rule: -1}
+}
+
+func answerOf(r Rule, dir string, i int) Answer {
+	a := Answer{Stdout: r.Stdout, Stderr: r.Stderr, Exit: r.Exit, Rule: i, Exec: r.Exec}
+	if r.StdoutFile != "" {
+		if b, err := os.ReadFile(filepath.Join(dir, r.StdoutFile)); err == nil {
+			a.Stdout = string(b)
+		} else {
+			a.Stderr, a.Exit = fmt.Sprintf("stand-in: %v\n", err), 1
+		}
+	}
+	return a
+}
+
+// hasPush reports whether the git call pushes: its first non-flag word is push (git -C DIR push ...).
+func hasPush(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "-C" || a == "-c" || a == "--git-dir" || a == "--work-tree" || a == "--namespace" || a == "--exec-path":
+			i++
+		case strings.HasPrefix(a, "-"):
+		default:
+			return a == "push"
+		}
+	}
+	return false
+}
+
+// words drops git's global options, so a rule's Args start at the subcommand.
+func words(tool string, args []string) []string {
+	if tool != "git" {
+		return args
+	}
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "-C" || a == "-c" || a == "--git-dir" || a == "--work-tree" || a == "--namespace" || a == "--exec-path":
+			i++
+		case strings.HasPrefix(a, "-"):
+		default:
+			return args[i:]
+		}
+	}
+	return nil
+}
+
+// Run is one call: it decides, logs and writes the answer. It returns the exit code, or exec true when the
+// caller must run the real git (only for git, and not for push).
+func Run(tool string, args []string, env func(string) string, stdin io.Reader, stdout, stderr io.Writer) (code int, execReal bool) {
+	rulesPath := env("STANDIN_RULES")
+	rules, err := LoadRules(rulesPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "%s: stand-in: %v\n", tool, err)
+		rules = Rules{}
+	}
+	w := words(tool, args)
+	var a Answer
+	switch {
+	case tool == "git" && !hasPush(args) && !ruleExplicit(rules, w):
+		a = Answer{Rule: -1, Exec: true}
+	default:
+		a = Decide(rules, filepath.Dir(rulesPath), tool, w)
+	}
+	call := Call{Time: time.Now().UTC(), Tool: tool, Args: args, Rule: a.Rule, Exit: a.Exit, Passed: a.Exec}
+	call.Cwd, _ = os.Getwd()
+	call.Stdin = readStdin(args, stdin)
+	if a.Exec && tool == "git" {
+		call.Exit = 0
+		logCall(env("STANDIN_LOG"), call)
+		return 0, true
+	}
+	logCall(env("STANDIN_LOG"), call)
+	_, _ = io.WriteString(stdout, a.Stdout)
+	_, _ = io.WriteString(stderr, a.Stderr)
+	return a.Exit, false
+}
+
+// ruleExplicit: a non-push git call that a rule names (a case that wants git fetch to fail) is answered, not run.
+func ruleExplicit(rules Rules, w []string) bool {
+	for _, r := range rules["git"] {
+		if !r.Exec && r.matches(w) {
+			return true
+		}
+	}
+	return false
+}
+
+// readStdin takes what a call pipes in only when its arguments say it reads standard input ("-" as a value:
+// --body-file -, -F -), so a stand-in never waits on a terminal or a pipe that stays open.
+func readStdin(args []string, in io.Reader) string {
+	if in == nil {
+		return ""
+	}
+	for _, a := range args {
+		if a == "-" || strings.HasSuffix(a, "=-") {
+			b, _ := io.ReadAll(io.LimitReader(in, 64<<10))
+			return string(b)
+		}
+	}
+	return ""
+}
+
+func logCall(path string, c Call) {
+	if path == "" {
+		return
+	}
+	b, _ := json.Marshal(c)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = f.Write(append(b, '\n'))
+}
+
+// Names are the programs the stand-in is linked as.
+var Names = []string{"gh", "ssh", "scp", "git"}

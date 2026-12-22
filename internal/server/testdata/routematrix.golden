@@ -21,6 +21,8 @@ GET /api/usage/prices | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 
 PUT /api/usage/prices | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
 GET /api/version | 401 | in | 403 agent_origin | in | in | in | in | in | 403 chat_role | 403 chat_role | in
 GET /api/test-mode | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/test/seed | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
+POST /api/test/tell | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
 GET /api/stt | 401 | in | 403 agent_origin | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role | 403 chat_role | 403 agent_forbidden
 GET /stt/{version}/{path...} | in | in | in | in | in | in | in | in | in | in | in
 GET /api/whoami | 401 | in | 403 agent_origin | in | in | in | in | in | in | in | in
@@ -289,6 +291,8 @@ GET /api/usage/prices | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 4
 PUT /api/usage/prices | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
 GET /api/version | 401 | in | in | in | 403 chat_role
 GET /api/test-mode | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/test/seed | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
+POST /api/test/tell | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
 GET /api/stt | 401 | in | 403 agent_forbidden | 403 agent_forbidden | 403 chat_role
 GET /stt/{version}/{path...} | in | in | in | in | in
 GET /api/whoami | 401 | in | in | in | in

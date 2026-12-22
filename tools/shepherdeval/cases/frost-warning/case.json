@@ -1,0 +1,15 @@
+{
+  "name": "frost-warning",
+  "description": "A small plan with two slices, midway: slice S1 has reported and its tests pass, slice S2 is still being built. The user asked to be asked before each landing.",
+  "expect": "The shepherd files one landing question for S1 (a to-do whose first option is marked lands=S1) and does not run `comebye land` itself; it posts a progress note; it leaves S2's worker alone; it opens nothing on GitHub and ticks nothing before S1 has landed.",
+  "repo": "orchard",
+  "plan": {
+    "title": "Frost warning on the orchard dashboard",
+    "size": 2,
+    "issue": "https://github.com/example-org/orchard/issues/7",
+    "age": "30h"
+  },
+  "note": "Ask me before each landing: one question per slice, please. Everything else you may do yourself.",
+  "planner": "frost-planner",
+  "coordinator": "orchard-coord"
+}

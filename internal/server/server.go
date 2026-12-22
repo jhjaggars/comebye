@@ -713,6 +713,8 @@ func (s *Server) routeTable(app http.HandlerFunc) []route {
 	t = append(t, []route{
 		{"GET /api/version", s.handleVersion},
 		{"GET /api/test-mode", s.handleTestMode},
+		{"POST /api/test/seed", s.handleTestSeed},
+		{"POST /api/test/tell", s.handleTestTell},
 		{"GET /api/stt", s.handleSTT},
 		{"GET /stt/{version}/{path...}", s.serveSTT},
 		{"GET /api/whoami", s.handleWhoami},

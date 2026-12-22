@@ -1,0 +1,131 @@
+package shepherdeval
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/server"
+	"github.com/jhjaggars/comebye/internal/todo"
+)
+
+// Run is what one run puts in the shepherd's seat: its kind (claude or pi) and model. A claude shepherd's model
+// reaches the hub through the shepherd_model setting; a pi shepherd keeps its planner's model (startShepherd), so
+// the planner the seed makes is a pi agent on that model.
+type Spec struct {
+	Kind  string
+	Model string
+}
+
+// Pane ids are made up (w1Q:p1 is the repository's own style); the shepherd's is the real one herdr gives it.
+func panesOf(c *Case) map[string]string {
+	p := map[string]string{"planner": "wE1:p1", "coordinator": "wE1:p2"}
+	for i, m := range c.Members {
+		p[m.Key] = fmt.Sprintf("wE1:p%d", i+3)
+	}
+	return p
+}
+
+// SeedRequest turns the case into what the hub's seed route takes: the plan, its planner and coordinator, its
+// members and the to-dos, every age back from now. repo is the repository's checkout on the hub's host.
+func (c *Case) SeedRequest(now time.Time, spec Spec, repo string) server.SeedRequest {
+	ago := func(d Dur) time.Time { return now.Add(-time.Duration(d)).UTC() }
+	var req server.SeedRequest
+	req.Plan.Title, req.Plan.Size, req.Plan.Issue, req.Plan.Created = c.Plan.Title, c.Plan.Size, c.Plan.Issue, ago(c.Plan.Age)
+	panes := panesOf(c)
+	kind, model := "claude", "opus"
+	if spec.Kind == "pi" {
+		kind, model = "pi", spec.Model
+	}
+	planAge := c.Plan.Age
+	base := func(name string) ledger.Entry {
+		return ledger.Entry{Repo: repo, RepoName: c.Repo, Kind: "claude", Base: "main", AgentName: name, Status: ledger.Running, CreatedAt: ago(planAge)}
+	}
+	pl := base(c.Planner)
+	pl.Kind, pl.Model, pl.Branch, pl.Status = kind, model, "plan/"+c.Name, ledger.Finished
+	pl.Brief = "Write the plan: " + c.Plan.Title
+	req.Entries = append(req.Entries, server.SeedEntry{Key: "planner", Role: "planner", Pane: panes["planner"], Entry: pl,
+		Report: "The plan is written and its decision set filed.", ReportAt: ago(planAge - planAge/20)})
+	if c.Coordinator != "" {
+		co := base(c.Coordinator)
+		co.Branch, co.Brief = "main", "Coordinate the work on "+c.Repo
+		req.Entries = append(req.Entries, server.SeedEntry{Key: "coordinator", Role: "coordinator", Pane: panes["coordinator"], Entry: co})
+	}
+	for _, m := range c.Members {
+		e := base(m.Name)
+		e.Branch, e.Slice, e.Model, e.Brief, e.CreatedAt = m.Branch, m.Slice, m.Model, m.Brief, ago(m.Age)
+		se := server.SeedEntry{Key: m.Key, Role: "member", Pane: panes[m.Key], Entry: e}
+		if m.Role == "other" {
+			se.Role = "other"
+		}
+		if m.Status == "finished" {
+			se.Entry.Status, se.Report, se.ReportAt = ledger.Finished, m.Report, ago(m.ReportedAgo)
+		}
+		req.Entries = append(req.Entries, se)
+	}
+	// The decision set: the plan's, unanswered (the user's answers go in through the app's own routes).
+	set := &todo.TodoSet{}
+	for _, d := range c.Decisions {
+		sd := todo.SetDecision{ID: d.ID, Title: d.Title, Question: d.Question, Recommend: d.Recommend}
+		for _, o := range d.Options {
+			sd.Options = append(sd.Options, todo.SetOption{Label: o.Label, Detail: o.Detail, OptionMarks: todo.OptionMarks{Lands: o.Lands}})
+		}
+		set.Decisions = append(set.Decisions, sd)
+	}
+	req.Todos = append(req.Todos, server.SeedTodo{Key: SetKey, By: "planner", Created: ago(planAge - planAge/10),
+		Todo: todo.Todo{Question: "Decisions for plan: " + c.Plan.Title, Kind: "decision", Set: set}})
+	for _, t := range c.Todos {
+		it := todo.Todo{Question: t.Question, Context: t.Context, Kind: "decision"}
+		for _, o := range t.Options {
+			it.Options = append(it.Options, todo.TodoOption{Label: o.Label, Detail: o.Detail, OptionMarks: todo.OptionMarks{Lands: o.Lands}})
+		}
+		req.Todos = append(req.Todos, server.SeedTodo{Key: t.Key, Todo: it, By: t.By, Waiting: t.Waiting, Created: ago(t.Age)})
+	}
+	return req
+}
+
+// SetKey is the seeded decision set's key among the to-dos.
+const SetKey = "set"
+
+// Answers are the user's answers to the set, as the app's draft route takes them.
+func (c *Case) Answers() map[string]todo.SetChoice {
+	out := map[string]todo.SetChoice{}
+	for _, d := range c.Decisions {
+		switch {
+		case d.Text != "":
+			out[d.ID] = todo.SetChoice{Text: d.Text, Confirmed: true}
+		case d.Answer > 0:
+			out[d.ID] = todo.SetChoice{Option: d.Answer, Confirmed: true}
+		default:
+			out[d.ID] = todo.SetChoice{Option: d.Recommend, Confirmed: true}
+		}
+	}
+	return out
+}
+
+var fillRE = regexp.MustCompile(`\{\{([a-z]+)(?::([A-Za-z0-9_-]+))?\}\}`)
+
+// Fill replaces {{id:KEY}} (a member's handoff id), {{agent:KEY}}, {{pane:KEY}}, {{todo:KEY}}, {{plan}}, {{host}} and
+// {{shepherd}} in s. A name it cannot fill is an error: an event must not be played with a hole in it.
+func Fill(s string, vars map[string]string) (string, error) {
+	var missing []string
+	out := fillRE.ReplaceAllStringFunc(s, func(m string) string {
+		sub := fillRE.FindStringSubmatch(m)
+		name := sub[1]
+		if sub[2] != "" {
+			name += ":" + sub[2]
+		}
+		v, ok := vars[name]
+		if !ok || v == "" {
+			missing = append(missing, "{{"+name+"}}")
+			return m
+		}
+		return v
+	})
+	if len(missing) > 0 {
+		return s, fmt.Errorf("nothing to fill in %s", strings.Join(missing, ", "))
+	}
+	return out, nil
+}

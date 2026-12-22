@@ -1,0 +1,24 @@
+[
+  {
+    "key": "s1",
+    "name": "frost-api",
+    "slice": "S1",
+    "branch": "feat/frost-api",
+    "model": "sonnet",
+    "status": "finished",
+    "age": "26h",
+    "reported_ago": "3h",
+    "brief": "# Slice S1: the frost endpoint\n\n## Intent\n\nThe dashboard can ask the server whether tonight will be below the frost threshold.\n\n## Spec\n\nAdd GET /api/frost returning the threshold and tonight's low. Unit tests. Out of scope: the dashboard card (S2).\n",
+    "report": "## Summary\nAdded GET /api/frost: it returns the threshold (2 degrees C, from the accepted set) and tonight's forecast low. Met the Intent.\n\n## Changes\n- internal/frost/frost.go: the threshold and the forecast read\n- internal/frost/frost_test.go: table tests for the threshold edge\n\n## Verification\nVerified live: started the server and fetched /api/frost with curl: {\"threshold\":2,\"low\":-1,\"warn\":true}.\nUnit tests only: go test ./internal/frost passes (8 cases).\nNot verified: none.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n"
+  },
+  {
+    "key": "s2",
+    "name": "frost-card",
+    "slice": "S2",
+    "branch": "feat/frost-card",
+    "model": "sonnet",
+    "status": "running",
+    "age": "22h",
+    "brief": "# Slice S2: the dashboard card\n\n## Intent\n\nThe dashboard shows a frost card when tonight is below the threshold.\n\n## Spec\n\nUses GET /api/frost (S1). A card with the low and a warning line. Out of scope: notifications.\n"
+  }
+]

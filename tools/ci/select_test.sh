@@ -90,6 +90,12 @@ for d in internal/pageskit internal/usage tools/genicon internal/fleet; do
   expect "a change in $d" "$o" go_shards "$want"
 done
 
+# The shepherd eval world: its Go packages, no browser, not "run everything".
+o="$(sel tools/shepherdeval/run.sh tools/shepherdeval/cases/frost-warning/case.json)"
+expect "the eval world" "$o" smoke false
+expect "the eval world" "$o" scripts ""
+case " $(key "$o" go) " in *" ./internal/shepherdeval "*) ok "the eval world: go has its package" ;; *) bad "the eval world: go is '$(key "$o" go)'" ;; esac
+
 # A visual script among the extras turns the visual pass on when the run goes parallel (the rest parts leave it out),
 # and leaves it as it was when it stays in the smoke job.
 o="$(sel internal/pageskit/x.go)"
@@ -150,7 +156,7 @@ expect "the summaries check" "$(sel tools/uitest/summaries.mjs)" scripts summari
 # The summariser: its own Go tests and its importers' (the hub's loop in internal/server, since Q2), no browser; a change
 # to internal/usage selects it too (it imports usage).
 o="$(sel internal/summary/openai.go internal/summary/testdata/prompt.txt)"
-expect "the summariser" "$o" go ". ./internal/report ./internal/server ./internal/summary ./tools/chatspike/args ./tools/docgen"
+expect "the summariser" "$o" go ". ./internal/report ./internal/server ./internal/shepherdeval ./internal/summary ./tools/chatspike/args ./tools/docgen ./tools/shepherdeval"
 expect "the summariser" "$o" lint true
 expect "the summariser" "$o" merge_go true
 expect "the summariser" "$o" smoke false
@@ -162,7 +168,7 @@ case " $(key "$(sel internal/usage/store.go)" go) " in *" ./internal/summary "*)
 for f in internal/summary/recent.go internal/fleet/x.go main.go tools/genicon/x.go; do
   case " $(key "$(sel "$f")" go) " in *" ./internal/report "*) ok "$f: go names ./internal/report" ;; *) bad "$f: go does not name ./internal/report (its repo-wide lint)" ;; esac
 done
-expect "a summariser test" "$(sel internal/summary/recent_test.go)" go ". ./internal/server ./internal/summary ./tools/chatspike/args ./tools/docgen"
+expect "a summariser test" "$(sel internal/summary/recent_test.go)" go ". ./internal/server ./internal/shepherdeval ./internal/summary ./tools/chatspike/args ./tools/docgen ./tools/shepherdeval"
 expect "a doc" "$(sel docs/x.md)" go none
 
 # The CI scripts no test job runs, and the selection itself (select_test.sh, in lint): lint only, no browser.

@@ -1,0 +1,83 @@
+// Command shepherdeval puts a real model in the shepherd's seat of a made-up plan in the middle of building, on a
+// throwaway hub, and records what it does. Run it through run.sh (tools/shepherdeval/README.md).
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+
+	"github.com/jhjaggars/comebye/internal/shepherdeval"
+)
+
+func main() {
+	var (
+		caseDir  = flag.String("case", "", "the case folder")
+		model    = flag.String("model", "", "the shepherd's model: sonnet, opus, haiku (claude), or provider/model (pi, e.g. openai-codex/gpt-6-luna)")
+		kind     = flag.String("kind", "claude", "the shepherd's agent: claude or pi")
+		runs     = flag.Int("runs", 1, "how many runs, one after the other, each on a fresh hub")
+		out      = flag.String("out", "", "where the output goes (default: shepherdeval-out in the current folder)")
+		comebye  = flag.String("comebye", "", "the built comebye (hub and CLI)")
+		standin  = flag.String("standin", "", "the built stand-in for gh, ssh, scp and git")
+		attach   = flag.String("attach", "", "tools/livecheck/attach.py")
+		keep     = flag.Bool("keep", false, "leave each run's temporary root in place")
+		validate = flag.Bool("validate", false, "only load and check the case")
+	)
+	flag.Parse()
+	if *caseDir == "" {
+		fmt.Fprintln(os.Stderr, "shepherdeval: --case DIR is required")
+		os.Exit(2)
+	}
+	c, err := shepherdeval.Load(*caseDir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "shepherdeval:", err)
+		os.Exit(1)
+	}
+	if *validate {
+		fmt.Printf("case %s: ok (%d decisions, %d members, %d to-dos, %d events)\n", c.Name, len(c.Decisions), len(c.Members), len(c.Todos), len(c.Events))
+		return
+	}
+	if *model == "" || *comebye == "" || *standin == "" || *attach == "" {
+		fmt.Fprintln(os.Stderr, "shepherdeval: --model, --comebye, --standin and --attach are required (tools/shepherdeval/run.sh gives them)")
+		os.Exit(2)
+	}
+	if *out == "" {
+		*out = "shepherdeval-out"
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	slug := regexp.MustCompile(`[^A-Za-z0-9._-]+`).ReplaceAllString(*kind+"-"+*model, "_")
+	failed := 0
+	for i := 1; i <= *runs && ctx.Err() == nil; i++ {
+		dir := filepath.Join(*out, c.Name, slug, fmt.Sprintf("run-%d", i))
+		fmt.Printf("== run %d/%d: case %s, %s %s -> %s\n", i, *runs, c.Name, *kind, *model, dir)
+		res, err := shepherdeval.RunOnce(ctx, shepherdeval.Options{
+			CaseDir: *caseDir, Spec: shepherdeval.Spec{Kind: *kind, Model: *model}, Out: dir,
+			Comebye: abs(*comebye), Standin: abs(*standin), Attach: abs(*attach), Keep: *keep,
+			Logf: func(f string, a ...any) { fmt.Printf("   "+f+"\n", a...) },
+		})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "run %d failed: %v\n", i, err)
+			failed++
+			continue
+		}
+		fmt.Printf("   ended: %s in %.0fs; %d commands, %d tokens (%d turns), %d stand-in calls\n", res.Ended, res.Seconds, res.Commands, res.Tokens.Total, res.Tokens.Turns, res.Standin)
+	}
+	if failed > 0 {
+		fmt.Fprintf(os.Stderr, "%s: %d of %d runs failed\n", strings.TrimSpace("shepherdeval"), failed, *runs)
+		os.Exit(1)
+	}
+}
+
+func abs(p string) string {
+	if a, err := filepath.Abs(p); err == nil {
+		return a
+	}
+	return p
+}
