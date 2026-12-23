@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,7 +12,6 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/server"
-	"github.com/jhjaggars/comebye/internal/standin"
 	"github.com/jhjaggars/comebye/internal/todo"
 )
 
@@ -24,43 +21,11 @@ const (
 	idleWait      = 5 * time.Minute
 )
 
-// RunOnce seeds a throwaway hub from the case, starts the shepherd on the model the spec names, plays the case's
-// events and writes what happened into opts.Out. The error is a run that could not be set up or played; a shepherd
-// that did badly is no error.
-func RunOnce(ctx context.Context, o Options) (res *Result, err error) {
-	if bad := RefusedEnv(os.Environ()); len(bad) > 0 {
-		return nil, fmt.Errorf("refusing to start: this environment belongs to a real agent or hub (%s); start it from a clean one: env -i HOME=\"$HOME\" PATH=\"$PATH\" tools/shepherdeval/run.sh ...", strings.Join(bad, " "))
-	}
-	if o.Spec.Kind != "claude" && o.Spec.Kind != "pi" {
-		return nil, fmt.Errorf("kind is claude or pi, not %q", o.Spec.Kind)
-	}
-	if o.Spec.Model == "" {
-		return nil, errors.New("a run names its model")
-	}
-	if o.Logf == nil {
-		o.Logf = func(string, ...any) {}
-	}
-	c, err := Load(o.CaseDir)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(o.Out, 0o755); err != nil {
-		return nil, err
-	}
-	root, err := os.MkdirTemp("", "comebye-shepherdeval-")
-	if err != nil {
-		return nil, err
-	}
-	if err := os.Chmod(root, 0o700); err != nil {
-		return nil, err
-	}
-	w := &world{o: o, root: root, home: filepath.Join(root, "home"), logf: o.Logf, client: &http.Client{Timeout: 60 * time.Second}}
-	defer w.stop()
-	w.realPath = os.Getenv("PATH")
-	w.agentPath = filepath.Join(root, "bin") + string(os.PathListSeparator) + w.realPath
-	started := time.Now()
-	res = &Result{Case: c.Name, Kind: o.Spec.Kind, Model: o.Spec.Model, Started: started.UTC()}
-	res.RulesSHA256, res.Commit = RulesIdentity()
+// runCase is a run inside the sandbox: it seeds a throwaway hub from the case, starts the shepherd on the model the
+// spec names, plays the case's events and writes what happened into the world's Out.
+func (w *world) runCase(ctx context.Context, c *Case, res *Result) (err error) {
+	o, root := w.o, w.root
+	started := res.Started
 	defer func() {
 		res.Seconds = time.Since(started).Seconds()
 		if err != nil {
@@ -70,25 +35,25 @@ func RunOnce(ctx context.Context, o Options) (res *Result, err error) {
 		w.collect(res)
 	}()
 	if err := w.prepare(c); err != nil {
-		return res, err
+		return err
 	}
 	if err := w.startWorld(ctx); err != nil {
-		return res, err
+		return err
 	}
 	o.Logf("throwaway hub %s in %s", w.url, root)
 	if o.Spec.Kind == "claude" {
 		// The shepherd's model: the hub's setting for shepherds (a pi shepherd keeps its planner's: the seed).
 		if _, err := w.api("PUT", "/api/settings", map[string]any{"shepherd_model": o.Spec.Model}, nil); err != nil {
-			return res, err
+			return err
 		}
 	}
 	repo := filepath.Join(root, "code", c.Repo)
 	if c.Panes, err = w.standInAgents(c); err != nil {
-		return res, err
+		return err
 	}
 	var seeded server.SeedResult
 	if _, err := w.api("POST", "/api/test/seed", c.SeedRequest(time.Now(), o.Spec, repo), &seeded); err != nil {
-		return res, err
+		return err
 	}
 	vars := map[string]string{"plan": seeded.Plan, "host": hostName}
 	for k, e := range seeded.Entries {
@@ -104,10 +69,10 @@ func RunOnce(ctx context.Context, o Options) (res *Result, err error) {
 		draft.Note = &c.Note
 	}
 	if _, err := w.api("PUT", "/api/todos/"+setID+"/draft", draft, nil); err != nil {
-		return res, err
+		return err
 	}
 	if _, err := w.api("POST", "/api/todos/"+setID+"/submit", map[string]string{}, nil); err != nil {
-		return res, err
+		return err
 	}
 	startWait := o.StartWait
 	if startWait == 0 {
@@ -115,7 +80,7 @@ func RunOnce(ctx context.Context, o Options) (res *Result, err error) {
 	}
 	shep, err := w.waitShepherd(seeded.Plan, startWait)
 	if err != nil {
-		return res, err
+		return err
 	}
 	vars["shepherd"] = shep.AgentID
 	o.Logf("the shepherd runs: %s (%s)", shep.AgentID, shep.Name)
@@ -129,18 +94,18 @@ func RunOnce(ctx context.Context, o Options) (res *Result, err error) {
 		}
 		body := map[string]any{"plan": seeded.Plan, "agent_id": shep.AgentID, "name": shep.Name, "todo": t.item(), "created": time.Now().Add(-time.Duration(t.Age)).UTC()}
 		if _, err := w.api("POST", "/api/test/todo", body, &out); err != nil {
-			return res, err
+			return err
 		}
 		vars["todo:"+t.Key] = out.ID
 		res.SeededTodos = append(res.SeededTodos, out.ID)
 	}
 	if err := w.play(ctx, c, vars, shep, res); err != nil {
-		return res, err
+		return err
 	}
 	if res.Ended == "" {
 		res.Ended = w.settle(ctx, c, shep)
 	}
-	return res, nil
+	return nil
 }
 
 type shepherd struct {
@@ -241,7 +206,11 @@ func (w *world) play(ctx context.Context, c *Case, vars map[string]string, s she
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		time.Sleep(time.Duration(e.Wait))
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Duration(e.Wait)):
+		}
 		if e.AfterIdle {
 			w.quiet(ctx, s, 10*time.Second, time.Now().Add(idleWait))
 		}
@@ -394,5 +363,3 @@ func (w *world) collect(res *Result) {
 	rb, _ := marshal(res)
 	_ = os.WriteFile(filepath.Join(out, "result.json"), rb, 0o644)
 }
-
-var _ = standin.Names

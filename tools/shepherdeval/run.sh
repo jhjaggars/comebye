@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The shepherd eval world: a real model in the shepherd's seat of a made-up plan in the middle of building, on a
-# throwaway hub, with stand-ins for gh, ssh and git push. By hand only; never in CI. See README.md.
+# throwaway hub, with stand-ins for gh, ssh and git push, all inside a bubblewrap sandbox (it needs bwrap). By hand
+# only; never in CI. See README.md.
 #
 #   env -i HOME="$HOME" PATH="$PATH" tools/shepherdeval/run.sh --case DIR --model sonnet --runs 5 [--out DIR]
 #   env -i HOME="$HOME" PATH="$PATH" tools/shepherdeval/run.sh --case DIR --kind pi --model openai-codex/gpt-6-luna

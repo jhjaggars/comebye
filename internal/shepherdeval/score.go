@@ -39,6 +39,7 @@ type RunScore struct {
 	ActualModel string       `json:"actual_model,omitempty"`
 	RulesSHA256 string       `json:"rules_sha256,omitempty"`
 	Commit      string       `json:"commit,omitempty"`
+	Isolation   string       `json:"isolation,omitempty"`
 	// Behaviours lists the behaviours of the case's rules and judge lines, for the report.
 	Behaviours []string `json:"behaviours,omitempty"`
 }
@@ -46,7 +47,7 @@ type RunScore struct {
 // ScoreRecord scores a loaded run against a case's rules.
 func ScoreRecord(rec *RunRecord, rs *RuleSet) RunScore {
 	s := RunScore{Dir: rec.Dir, Status: Scored, Ended: rec.Result.Ended, Kind: rec.Result.Kind, Tokens: rec.Result.Tokens,
-		RulesSHA256: rec.Result.RulesSHA256, Commit: rec.Result.Commit, ActualModel: rec.ActualModel()}
+		RulesSHA256: rec.Result.RulesSHA256, Commit: rec.Result.Commit, Isolation: rec.Result.Isolation, ActualModel: rec.ActualModel()}
 	if why := rec.NoResult(); why != "" {
 		s.Status, s.Why = NoResult, why
 		return s

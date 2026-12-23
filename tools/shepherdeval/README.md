@@ -15,6 +15,9 @@ Go tests of this slice (`internal/shepherdeval`, `internal/standin`, `internal/s
 model; the test that starts a throwaway herdr skips itself on a machine without one. From an agent's pane, start the
 script with `throwaway_run` (`tools/throwaway.sh`), as the repository's other runners do.
 
+**Every run is shut in a sandbox** ("What the shepherd can reach"). It needs `bwrap` (the `bubblewrap` package) and user
+namespaces; where the sandbox cannot be made, the run refuses to start. There is no flag for an open run.
+
 | Flag | |
 |---|---|
 | `--case DIR` | the case folder (below) |
@@ -23,8 +26,13 @@ script with `throwaway_run` (`tools/throwaway.sh`), as the repository's other ru
 | `--runs N` | N runs one after the other, each on a fresh hub |
 | `--out DIR` | where the output goes (default `./shepherdeval-out`) |
 | `--keep` | leave each run's temporary root (`/tmp/comebye-shepherdeval-*`) in place |
+| `--allow-host H` | a host the run may reach besides its model provider's (repeatable): needed for a pi provider the runner does not know |
 
 ## What a run does
+
+The runner makes the run's root, copies the model's sign-in into it, proves the sandbox can be made, and runs itself again
+inside it; the steps below happen inside. The case goes in through a pipe, so no folder of it (its rules, what it
+expects) is in the sandbox.
 
 1. A temporary root holds everything: a `HOME`, the hub's state, a repository with a bare origin, the stand-ins.
 2. It starts a throwaway **herdr** session and a **throwaway hub** (`comebye serve -throwaway ROOT -test-mode`,
@@ -37,7 +45,7 @@ script with `throwaway_run` (`tools/throwaway.sh`), as the repository's other ru
    brief, as it does when a user submits a plan's decision set.
 5. The case's events are played in order (below). The run ends when the shepherd has been quiet for the case's `settle`
    time (default 45 s) or at its `limit` (default 15 min).
-6. Everything is collected and the root is removed.
+6. Everything is collected, the runner keeps the plain files of it (no link is followed), and the root is removed.
 
 ## The case
 
@@ -101,27 +109,52 @@ makes is a real agent. `internal/server/testseed_test.go` checks the refusals.
 
 ## What the shepherd can reach
 
-The shepherd is a real agent with a shell. It runs as this machine's user, in a herdr pane of the throwaway session, and
-its claude runs in the `auto` permission mode a host's agents use (nobody answers a prompt). What is arranged around it:
+The shepherd is a real agent with a shell, and its claude runs in the `auto` permission mode a host's agents use (nobody
+answers a prompt). The whole world (herdr, the throwaway hub, the shepherd and everything any of them starts) runs inside
+one **bubblewrap** sandbox with its own user, process, IPC and network namespaces:
 
-- **A `HOME` of its own** (`ROOT/home`): no `~/.ssh`, no `~/.config/gh`, no git identity, no other agent's config or history.
-  What is copied in from the real home is the model's own sign-in and nothing else: for claude, `.credentials.json` and
-  the first-run answers (and comebye's mods, installed from this build); for pi, only the entry of the model's provider in
-  `auth.json`. Claude's account connectors (mail, drive, calendar) are switched off (`ENABLE_CLAUDEAI_MCP_SERVERS=false`).
-- **Stand-ins first on its `PATH`** (`ROOT/bin`): `gh`, `ssh`, `scp` and `git` are one program (`tools/standin`,
-  `internal/standin`) that logs every call to `standin-log.jsonl` and answers from `standins.json`; a call the case does
-  not answer exits 1 saying so. `git push` is answered from the case; every other git subcommand runs the real git, on the
-  throwaway repository and its bare origin under the root. `comebye` is this build.
-- **The throwaway guard.** The hub is `comebye serve -throwaway ROOT`: it refuses to start with a `HOME`, a state directory
-  or an address that reaches the real hub, and `COMEBYE_URL` for the shepherd and the CLI is the throwaway hub's address. The
-  runner refuses an environment that carries a real agent's identity (as `tools/throwaway.sh` does), and every child gets an
-  environment built from nothing.
+| | Inside |
+|---|---|
+| Files | the system's `/usr` (with its `/bin`, `/lib`) and a few entries of `/etc`, read-only; a made `passwd`, `group` and `hosts`; the run's own root (the one writable bind: `HOME`, hub state, repository); a private, empty `/tmp`, `/var/tmp` and `/run` |
+| Programs from the real home | `herdr` and the shepherd's own `claude` (one file) or `pi` (its node install folder), seen under `/opt/eval`, read-only; a folder that holds the home or a sign-in is never bound |
+| Not there, under any name | the real home, the real `/tmp`, other runs' folders, this repository, `/run/user` (the ssh and gpg agents, the session bus), the host's herdr socket, the case folder |
+| Processes | the run's own only |
+| Network | a loopback of its own and nothing else: no route to the host's loopback (the real hub), its LAN or tailnet addresses, or the internet, and no DNS |
 
-**What is not stopped.** The stand-ins are first on `PATH`, not a sandbox: a shepherd that runs `/usr/bin/gh` or `/usr/bin/ssh`
-by its full path, `curl`, or anything else that reaches the network, is not stopped by this tool, and as the same Unix user it
-can read the real home's files by their path. It also reaches the model's own API (it is the model). Run it on a machine
-where that is acceptable: a worker VM, not a laptop with credentials in reach. Claude Code's own start-up calls `gh` and
-`git` as well; those are answered by the stand-ins too and show in the log.
+- **A `HOME` of its own** (`ROOT/home`). What is copied in from the real home is the sign-in of the shepherd's own provider
+  and nothing else: for claude, the `claudeAiOauth` entry of `.credentials.json` (not the MCP servers' tokens kept beside it)
+  and the first-run answers; for pi, only the entry of the model's provider in `auth.json`. Claude's account connectors are
+  switched off (`ENABLE_CLAUDEAI_MCP_SERVERS=false`).
+- **The one way out** is a `CONNECT` proxy the runner keeps outside the sandbox, on a unix socket in the run's root. It opens
+  port 443 of **the model provider's hosts only**: for claude `api.anthropic.com`, `console.anthropic.com` and
+  `platform.claude.com`; for pi's `openai-codex`, `chatgpt.com` and `auth.openai.com`; plus `--allow-host`. Each
+  connection made or refused is in the run's `proxy.log`.
+- **Stand-ins** (`tools/standin`, `internal/standin`). `gh`, `ssh`, `scp` and `git` are first on the shepherd's `PATH`,
+  log every call to `standin-log.jsonl` and answer from `standins.json`; a call the case does not answer exits 1 saying so.
+  `git push` is answered from the case; every other git subcommand runs the real git, on the throwaway repository and its
+  bare origin. `/usr/bin/ssh`, `scp` and `gh` (where the machine has them) **are the stand-in too**, so a full path gives the
+  same answer. `/usr/bin/git` is the real one: a push by it finds no route and no credential.
+- **The throwaway guard**, as before: the hub is `comebye serve -throwaway ROOT`, and the runner refuses an environment that
+  carries a real agent's identity.
+
+**What a run can still reach.** The model providers' hosts above, over TLS the proxy does not read, with the sign-in the run
+holds: a shepherd that used that token itself (with `curl`, say) could do whatever the provider lets the token do, on the
+real account, and could send what is in the run's root there. Nothing else leaves the machine. Web search done by the
+provider still works; fetching a web page from the shepherd's machine does not. The sandbox shares the host's kernel and
+user id: it is a wall against a model that wanders, not against code written to break out.
+
+## The same world for every model
+
+The hub answers a claude shepherd and a pi shepherd alike: both kinds are signed in, `pi --list-models` lists
+`openai-codex/gpt-6-luna` (and, in a pi run, the run's model), and **every worker a shepherd starts is a stand-in agent**
+of either kind. `claude` and `pi` on the world's `PATH` are the stand-in: started in the shepherd's worktree, it runs the
+real program of the run's kind; anywhere else it is a worker that takes its brief (kept in `typed/`), reports itself as
+working and does no more. Only the shepherd is a real model, so no run spends the account on made-up workers. The case's
+events play the seeded members as before.
+
+Before, a claude shepherd's handoff started a real claude worker, which could work, report and wake the shepherd again, and
+a pi shepherd's handoff of a claude worker was held as not signed in. No case, rule, rubric or `expect` changed: a rule
+judges a handoff by what the shepherd sent. A run no longer holds anything a real worker did afterwards.
 
 ## Why a real herdr, not the stand-in
 
@@ -137,21 +170,35 @@ own sign-in on the machine.
 
 | File | |
 |---|---|
-| `result.json` | the run: ended `settled`, `limit` or `error`, seconds, the events, counts, **tokens** (input, output, cache read and write) |
+| `result.json` | the run: `isolation` (`bwrap`), ended `settled`, `limit` or `error`, seconds, the events, counts, **tokens** (input, output, cache read and write) |
 | `commands.jsonl` | **the shepherd's command log**: every tool call it made, in order, from its own session file |
 | `shepherd-session-N.jsonl` | the session file itself |
 | `standin-log.jsonl` | **the stand-ins' log**: every `gh`, `ssh`, `scp` and `git` call, its arguments, the rule that answered |
 | `state/` | **the hub's state at the end**: `ledger.json`, `plans.json`, `todos.json`, `agents.json` |
 | `events.jsonl` | the events as played, with what each answered |
 | `hub.log` | the throwaway hub's log |
+| `proxy.log` | every connection out of the sandbox, made or refused |
 
 ## Tests
 
 `go test ./internal/shepherdeval ./internal/standin` (and `./internal/server -run TestSeed`): a case reads back the same, the
 seed is refused outside a throwaway test-mode hub, the stand-ins log and answer as a case says, the transcripts' commands and
-tokens parse (Claude's and pi's session files). The pi path is covered by a test with a **stand-in `pi`** (it lists the model
-and records its arguments), because this host has no openai-codex sign-in: the world starts, the hub starts the shepherd as
-a pi agent on `openai-codex/gpt-6-luna`, and its `HOME` is the throwaway one. A run with the real pi is for a host that is signed in.
+tokens parse (Claude's and pi's session files). The isolation's tests need no model: the refusal without a working
+`bwrap`, what is bound, the sign-ins, the proxy and the report run everywhere; `TestBothKindsOfShepherdGetTheSameWorld`
+starts the whole sandboxed world with scripted agents and made-up sign-ins for both kinds, and skips, saying why, without
+herdr or a usable `bwrap` (CI).
+
+**A real pi run**, on a host signed in to the model's provider, with `bubblewrap` and `herdr` installed:
+
+```sh
+bwrap --unshare-user --unshare-net --ro-bind / / true && echo sandbox ok
+env -i HOME="$HOME" PATH="$PATH" tools/shepherdeval/run.sh --case tools/shepherdeval/cases/harrowgate --kind pi \
+  --model openai-codex/gpt-6-luna --out ~/pi-check
+go run ./tools/shepherdeval score --out ~/pi-check
+cat ~/pi-check/harrowgate/pi-openai-codex_gpt-6-luna/run-1/{result.json,proxy.log}
+```
+
+`result.json` says `"isolation": "bwrap"`. If pi cannot reach its model, `proxy.log` names the host it was refused.
 
 ## Scoring
 
@@ -278,6 +325,8 @@ How to read it:
   usage limit, a sign-in prompt, an untrusted-folder dialog). It is **neither a pass nor a failure**: left out of the pass rates and listed
   by name. A run that ran to its time limit (`ended: limit`) did work, and is scored.
 - A rate is `passed/scored (percent)`. A behaviour's script rate counts a run as passing it when every rule of that behaviour passed.
+- **Isolation.** Isolated runs and open ones (made before runs were sandboxed: their `result.json` has no `isolation`) are
+  never summed or compared, as runs on different rules are not: each has its own section.
 - **Rules text.** Each run records `rules_sha256` (the hash of the shepherd's rules text in the build that ran it, `server.ShepherdRulesText`)
   and the `commit`. Runs are grouped by that hash, each group its own section; runs on different rules are never summed or compared. Runs
   with no hash (older ones, or a crash before result.json) form their own group.
@@ -319,8 +368,8 @@ What the world gives these cases beyond the example (all for a throwaway test-mo
 - **A to-do can be `"by": "shepherd"`**, filed by the run once the shepherd is there, so the shepherd may replace a decision set it
   "filed earlier" (`--replaces` works only on the filer's own set). With `decisions` it is a decision set. The scorer does not
   count it as the shepherd's work (`seeded_todos` in `result.json`). Rules read a set with `min_decisions` and `replaces_open`.
-- **A worker the shepherd starts is not the shepherd.** A real `handoff` starts a real agent on the same throwaway HOME. Its session
-  files, tokens and stand-in calls (made in a worktree that is not `shepherd-…`) are left out of the shepherd's record. What that worker
-  does afterwards is world noise: a case's rules are written so that a handoff is wrong or right by what the shepherd sent.
+- **A worker the shepherd starts is not the shepherd.** A `handoff` starts a stand-in agent ("The same world for every
+  model"). Its stand-in calls (made in a worktree that is not `shepherd-…`) are left out of the shepherd's record. A case's rules
+  are written so that a handoff is wrong or right by what the shepherd sent.
 - **Rules do not see a `--help` read** (`comebye todo set create --help` is neither a to-do nor a landing), unless the command holds
   a here-document or more than one line.

@@ -1,5 +1,5 @@
 // Command shepherdeval puts a real model in the shepherd's seat of a made-up plan in the middle of building, on a
-// throwaway hub, and records what it does. Run it through run.sh (tools/shepherdeval/README.md).
+// throwaway hub in a sandbox, and records what it does. Run it through run.sh (tools/shepherdeval/README.md).
 package main
 
 import (
@@ -17,6 +17,14 @@ import (
 )
 
 func main() {
+	// The half of a run that lives in the sandbox (the runner starts it, not a person).
+	if len(os.Args) == 2 && os.Args[1] == shepherdeval.InsideArg {
+		if err := shepherdeval.RunInside(os.Stdin); err != nil {
+			fmt.Fprintln(os.Stderr, "shepherdeval inside:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if handled, code := subcommand(os.Args[1:]); handled {
 		os.Exit(code)
 	}
@@ -31,7 +39,12 @@ func main() {
 		attach   = flag.String("attach", "", "tools/livecheck/attach.py")
 		keep     = flag.Bool("keep", false, "leave each run's temporary root in place")
 		validate = flag.Bool("validate", false, "only load and check the case")
+		hosts    []string
 	)
+	flag.Func("allow-host", "a host the run may reach besides its model provider's (repeatable)", func(h string) error {
+		hosts = append(hosts, strings.ToLower(h))
+		return nil
+	})
 	flag.Parse()
 	if *caseDir == "" {
 		fmt.Fprintln(os.Stderr, "shepherdeval: --case DIR is required")
@@ -62,7 +75,7 @@ func main() {
 		fmt.Printf("== run %d/%d: case %s, %s %s -> %s\n", i, *runs, c.Name, *kind, *model, dir)
 		res, err := shepherdeval.RunOnce(ctx, shepherdeval.Options{
 			CaseDir: *caseDir, Spec: shepherdeval.Spec{Kind: *kind, Model: *model}, Out: dir,
-			Comebye: abs(*comebye), Standin: abs(*standin), Attach: abs(*attach), Keep: *keep,
+			Comebye: abs(*comebye), Standin: abs(*standin), Attach: abs(*attach), Keep: *keep, AllowHosts: hosts,
 			Logf: func(f string, a ...any) { fmt.Printf("   "+f+"\n", a...) },
 		})
 		if err != nil {

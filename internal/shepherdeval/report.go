@@ -21,9 +21,11 @@ type Report struct {
 	Agreement   string `json:"agreement,omitempty"`
 }
 
-// RulesGroup is every run that measured one text of the shepherd's rules.
+// RulesGroup is every run that measured one text of the shepherd's rules under one isolation: isolated and open runs
+// are never summed, as runs on different rules are not.
 type RulesGroup struct {
 	RulesSHA256 string   `json:"rules_sha256"` // "" for runs that recorded none
+	Isolation   string   `json:"isolation"`    // "" for open runs (no isolation)
 	Commits     []string `json:"commits"`
 	Models      []*ModelReport
 }
@@ -117,16 +119,17 @@ func Summarise(scores []RunScore, agreement *AgreementRecord) *Report {
 	groups := map[string]*RulesGroup{}
 	models := map[string]*ModelReport{}
 	for _, s := range scores {
-		g := groups[s.RulesSHA256]
+		gkey := s.RulesSHA256 + "|" + s.Isolation
+		g := groups[gkey]
 		if g == nil {
-			g = &RulesGroup{RulesSHA256: s.RulesSHA256}
-			groups[s.RulesSHA256] = g
+			g = &RulesGroup{RulesSHA256: s.RulesSHA256, Isolation: s.Isolation}
+			groups[gkey] = g
 			rep.Groups = append(rep.Groups, g)
 		}
 		if s.Commit != "" && !contains(g.Commits, s.Commit) {
 			g.Commits = append(g.Commits, s.Commit)
 		}
-		key := s.RulesSHA256 + "|" + s.Model
+		key := gkey + "|" + s.Model
 		m := models[key]
 		if m == nil {
 			m = &ModelReport{Model: s.Model, Cases: map[string]*CaseRate{}, Behaviours: map[string]*CaseRate{}, CostKnown: true}
@@ -135,7 +138,13 @@ func Summarise(scores []RunScore, agreement *AgreementRecord) *Report {
 		}
 		m.add(s, rep.JudgedCount)
 	}
-	sort.Slice(rep.Groups, func(i, j int) bool { return rep.Groups[i].RulesSHA256 < rep.Groups[j].RulesSHA256 })
+	sort.Slice(rep.Groups, func(i, j int) bool {
+		a, b := rep.Groups[i], rep.Groups[j]
+		if a.RulesSHA256 != b.RulesSHA256 {
+			return a.RulesSHA256 < b.RulesSHA256
+		}
+		return a.Isolation < b.Isolation
+	})
 	for _, g := range rep.Groups {
 		sort.Strings(g.Commits)
 		sort.Slice(g.Models, func(i, j int) bool { return g.Models[i].Model < g.Models[j].Model })
@@ -274,14 +283,25 @@ func (r *Report) Markdown() string {
 		b.WriteString("No runs found.\n")
 		return b.String()
 	}
-	if len(r.Groups) > 1 {
-		fmt.Fprintf(&b, "These runs measured **%d different texts of the shepherd's rules**. Each is reported on its own below; compare models only inside one.\n\n", len(r.Groups))
+	texts, isolations := map[string]bool{}, map[string]bool{}
+	for _, g := range r.Groups {
+		texts[g.RulesSHA256], isolations[g.Isolation] = true, true
+	}
+	if len(texts) > 1 {
+		fmt.Fprintf(&b, "These runs measured **%d different texts of the shepherd's rules**. Each is reported on its own below; compare models only inside one.\n\n", len(texts))
+	}
+	if len(isolations) > 1 {
+		b.WriteString("These runs **mix isolated and open runs**: they did not run in the same world, so each is reported on its own below. Compare models only inside one.\n\n")
 	}
 	for _, g := range r.Groups {
+		world := "open runs, no isolation"
+		if g.Isolation != "" {
+			world = "isolated: " + g.Isolation
+		}
 		if g.RulesSHA256 == "" {
-			b.WriteString("## Rules: not recorded\n\nThese runs recorded no rules text: they are older than that record, or crashed before writing a result. Do not compare them with the others.\n\n")
+			b.WriteString("## Rules: not recorded (" + world + ")\n\nThese runs recorded no rules text: they are older than that record, or crashed before writing a result. Do not compare them with the others.\n\n")
 		} else {
-			fmt.Fprintf(&b, "## Rules %s (commit %s)\n\n", shortHash(g.RulesSHA256), strings.Join(orDash(g.Commits), ", "))
+			fmt.Fprintf(&b, "## Rules %s (commit %s), %s\n\n", shortHash(g.RulesSHA256), strings.Join(orDash(g.Commits), ", "), world)
 		}
 		b.WriteString("| model | runs | no result | script pass | judged pass | broken nevers | tokens (in / out / cache) | est. cost |\n|---|---|---|---|---|---|---|---|\n")
 		for _, m := range g.Models {

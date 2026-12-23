@@ -1,0 +1,354 @@
+package shepherdeval
+
+// The sandbox a run lives in: bubblewrap (bwrap), with namespaces of its own (user, processes, IPC, network), a
+// private /tmp and /run, a root that holds the system's programs read-only, the run's own root (its HOME, its hub's
+// state, its repository) and the few programs the world needs, each at /opt/eval. The real home is not in it, under
+// any name. A run that cannot be shut in like this does not start.
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jhjaggars/comebye/internal/throwaway"
+)
+
+// IsolationBwrap marks a run made in this sandbox (result.json).
+const IsolationBwrap = "bwrap"
+
+// inEval is where the world's programs are inside the sandbox.
+const inEval = "/opt/eval"
+
+// Mount is one bind of the sandbox: the host's Src seen at Dst, read-only unless RW.
+type Mount struct {
+	Src, Dst string
+	RW       bool
+}
+
+// Layout is what one run's sandbox holds.
+type Layout struct {
+	Bwrap string
+	// Root is the run's root: the one writable bind, at the same path inside.
+	Root   string
+	Mounts []Mount
+	// Links are symbolic links made in the sandbox: path to target (/bin -> usr/bin).
+	Links map[string]string
+	// Env is the whole environment inside; nothing is inherited.
+	Env []string
+	// Programs, by name, are their paths inside: comebye, standin, shepherdeval, attach, herdr and the run's agent.
+	Programs map[string]string
+}
+
+// LayoutOptions say what a layout is made from.
+type LayoutOptions struct {
+	Root, RealHome string
+	Kind           string // the shepherd's agent: its program is the only agent bound
+	// The built programs and the runner's own binary.
+	Comebye, Standin, Self, Attach string
+	// Path is where herdr and the agent are looked for (the runner's PATH).
+	Path string
+}
+
+// systemDirs of the host are seen read-only; etcFiles are the only entries of /etc (passwd, group and hosts are made).
+var (
+	systemDirs = []string{"/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64"}
+	etcFiles   = []string{"nsswitch.conf", "ssl", "ca-certificates", "ca-certificates.conf", "pki", "alternatives", "ld.so.cache",
+		"ld.so.conf", "ld.so.conf.d", "localtime", "bash.bashrc", "inputrc", "terminfo", "os-release", "debian_version", "mime.types"}
+	// masked are programs of the system that reach other hosts: the stand-in is seen in their place, so a full path
+	// answers from the case as the name on PATH does.
+	masked = []string{"gh", "ssh", "scp"}
+)
+
+// NewLayout finds the programs and lays out the sandbox of a run rooted at o.Root.
+func NewLayout(o LayoutOptions) (*Layout, error) {
+	bwrap, err := lookPath("bwrap", o.Path)
+	if err != nil {
+		return nil, errors.New("bwrap is not installed (the bubblewrap package)")
+	}
+	if o.RealHome == "" {
+		return nil, errors.New("the account's home directory is unknown")
+	}
+	home := resolved(o.RealHome)
+	root := resolved(o.Root)
+	if throwaway.Under(home, root) {
+		return nil, fmt.Errorf("the run's root %s is in the real home: set TMPDIR to a folder outside it", o.Root)
+	}
+	l := &Layout{Bwrap: bwrap, Root: o.Root, Links: map[string]string{"/var/run": "/run"}, Programs: map[string]string{}}
+	for _, d := range systemDirs {
+		fi, err := os.Lstat(d)
+		switch {
+		case err != nil:
+		case fi.Mode()&os.ModeSymlink != 0:
+			if t, err := os.Readlink(d); err == nil {
+				l.Links[d] = t
+			}
+		default:
+			l.Mounts = append(l.Mounts, Mount{Src: d, Dst: d})
+		}
+	}
+	for _, f := range etcFiles {
+		p := filepath.Join("/etc", f)
+		if _, err := os.Stat(p); err == nil {
+			l.Mounts = append(l.Mounts, Mount{Src: p, Dst: p})
+		}
+	}
+	for _, f := range []string{"passwd", "group", "hosts"} {
+		l.Mounts = append(l.Mounts, Mount{Src: filepath.Join(o.Root, "etc", f), Dst: "/etc/" + f})
+	}
+
+	file := func(name, src, dst string) error {
+		r, err := filepath.EvalSymlinks(src)
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		if fi, err := os.Stat(r); err != nil || fi.IsDir() {
+			return fmt.Errorf("%s: %s is not a file", name, src)
+		}
+		l.Mounts = append(l.Mounts, Mount{Src: r, Dst: dst})
+		l.Programs[name] = dst
+		return nil
+	}
+	herdr, err := lookPath("herdr", o.Path)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range []struct{ name, src, dst string }{
+		{"comebye", o.Comebye, inEval + "/bin/comebye"},
+		{"standin", o.Standin, inEval + "/bin/standin"},
+		{"shepherdeval", o.Self, inEval + "/bin/shepherdeval"},
+		{"attach", o.Attach, inEval + "/bin/attach.py"},
+		{"herdr", herdr, inEval + "/bin/herdr"},
+	} {
+		if err := file(p.name, p.src, p.dst); err != nil {
+			return nil, err
+		}
+	}
+	pathDirs := []string{inEval + "/bin"}
+	agent, dirs, err := agentProgram(o.Kind, o.Path, home)
+	if err != nil {
+		return nil, err
+	}
+	l.Mounts = append(l.Mounts, agent.mounts...)
+	l.Programs[o.Kind] = agent.run
+	pathDirs = append(pathDirs, dirs...)
+	for _, name := range masked {
+		for _, dir := range []string{"/usr/bin", "/usr/local/bin"} {
+			p := filepath.Join(dir, name)
+			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+				real, err := filepath.EvalSymlinks(p)
+				if err != nil {
+					continue
+				}
+				// The stand-in picks its tool by the name it is called by, so it stands at the path itself (a symlink's
+				// target too, which the link would reach).
+				src := resolved(o.Standin)
+				l.Mounts = append(l.Mounts, Mount{Src: src, Dst: real})
+			}
+		}
+	}
+	// The system's own programs: Go among them, wherever under /usr it is.
+	for _, d := range filepath.SplitList(o.Path) {
+		if throwaway.Under("/usr", d) && d != "/usr/bin" && d != "/usr/local/bin" {
+			pathDirs = append(pathDirs, d)
+		}
+	}
+	pathDirs = append(pathDirs, "/usr/local/bin", "/usr/bin", "/bin")
+	l.Env = []string{
+		"PATH=" + strings.Join(pathDirs, string(os.PathListSeparator)),
+		"HOME=" + filepath.Join(o.Root, "home"), "TMPDIR=" + filepath.Join(o.Root, "tmp"),
+		"LANG=C.UTF-8", "TERM=xterm-256color",
+		// No module can be fetched: say so at once.
+		"GOTOOLCHAIN=local", "GOPROXY=off",
+	}
+	return l, nil
+}
+
+func resolved(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return filepath.Clean(p)
+}
+
+type boundProgram struct {
+	mounts []Mount
+	run    string
+}
+
+// agentProgram is the real claude or pi: one file, or (a node program) its install prefix, with node beside it.
+func agentProgram(name, path, home string) (boundProgram, []string, error) {
+	var out boundProgram
+	p, err := lookPath(name, path)
+	if err != nil {
+		return out, nil, err
+	}
+	r, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return out, nil, fmt.Errorf("%s: %w", name, err)
+	}
+	if isMiseShim(r) {
+		if r, err = miseWhich(name, path); err != nil {
+			return out, nil, err
+		}
+	}
+	prefix, rel, isNode := nodePrefix(r)
+	if !isNode {
+		out.run = inEval + "/real/" + name
+		out.mounts = []Mount{{Src: r, Dst: out.run}}
+		return out, nil, nil
+	}
+	bind := func(dir, dst string) error {
+		if err := mayBind(dir, home); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		out.mounts = append(out.mounts, Mount{Src: dir, Dst: dst})
+		return nil
+	}
+	if err := bind(prefix, inEval+"/"+name); err != nil {
+		return out, nil, err
+	}
+	out.run = filepath.Join(inEval, name, rel)
+	if bin := filepath.Join(prefix, "bin", name); fileAt(bin) {
+		out.run = filepath.Join(inEval, name, "bin", name)
+	}
+	dirs := []string{inEval + "/" + name + "/bin"}
+	if !fileAt(filepath.Join(prefix, "bin", "node")) {
+		node, err := lookPath("node", path)
+		if err != nil {
+			return out, nil, fmt.Errorf("%s runs on node: %w", name, err)
+		}
+		node = resolved(node)
+		if isMiseShim(node) || filepath.Base(node) == "mise" {
+			if node, err = miseWhich("node", path); err != nil {
+				return out, nil, err
+			}
+		}
+		if err := bind(filepath.Dir(filepath.Dir(node)), inEval+"/node"); err != nil {
+			return out, nil, err
+		}
+		dirs = append(dirs, inEval+"/node/bin")
+	}
+	return out, dirs, nil
+}
+
+func fileAt(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && !fi.IsDir()
+}
+
+// nodePrefix splits PREFIX/lib/node_modules/PKG/cli.js.
+func nodePrefix(p string) (prefix, rel string, ok bool) {
+	i := strings.Index(p, "/lib/node_modules/")
+	if i <= 0 {
+		return "", "", false
+	}
+	return p[:i], p[i+1:], true
+}
+
+// mayBind refuses a directory that holds more than a program: the home itself, a folder above it, or one that holds
+// sign-ins or settings.
+func mayBind(dir, home string) error {
+	private := []string{home}
+	for _, d := range []string{".claude", ".pi", ".ssh", ".config", ".gnupg", ".local/state", ".local/share/shepherdeval-records"} {
+		private = append(private, filepath.Join(home, d))
+	}
+	for _, p := range private {
+		if dir == "/" || throwaway.Under(dir, p) {
+			return fmt.Errorf("its install folder %s holds %s: that is not bound into the sandbox", dir, p)
+		}
+	}
+	return nil
+}
+
+// isMiseShim reports a script that hands over to mise (~/.local/bin/pi on a host that installs with it).
+func isMiseShim(p string) bool {
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	b := make([]byte, 512)
+	n, _ := f.Read(b)
+	return bytes.HasPrefix(b[:n], []byte("#!")) && bytes.Contains(b[:n], []byte("mise"))
+}
+
+func miseWhich(name, path string) (string, error) {
+	mise, err := lookPath("mise", path)
+	if err != nil {
+		return "", fmt.Errorf("%s is run by mise: %w", name, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, mise, "which", name).Output()
+	if err != nil {
+		return "", fmt.Errorf("mise which %s: %w", name, err)
+	}
+	return filepath.EvalSymlinks(strings.TrimSpace(string(out)))
+}
+
+// WriteEtc makes the /etc files the sandbox has of its own: its users are root and the runner's own id. The id's
+// home in passwd is no folder: the run's HOME is given by the environment, and a throwaway hub refuses one that is the
+// account's own.
+func (l *Layout) WriteEtc() error {
+	dir := filepath.Join(l.Root, "etc")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	uid, gid := os.Getuid(), os.Getgid()
+	for name, body := range map[string]string{
+		"passwd": fmt.Sprintf("root:x:0:0:root:/root:/bin/sh\neval:x:%d:%d:eval:/nonexistent:/bin/bash\n", uid, gid),
+		"group":  fmt.Sprintf("root:x:0:\neval:x:%d:\n", gid),
+		"hosts":  "127.0.0.1 localhost " + hostName + "\n::1 localhost\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Args are bwrap's arguments to run cmd in the sandbox.
+func (l *Layout) Args(cmd ...string) []string {
+	a := []string{"--unshare-user", "--unshare-ipc", "--unshare-pid", "--unshare-net", "--unshare-uts", "--unshare-cgroup-try",
+		"--die-with-parent", "--hostname", hostName, "--cap-drop", "ALL", "--clearenv"}
+	for _, kv := range l.Env {
+		k, v, _ := strings.Cut(kv, "=")
+		a = append(a, "--setenv", k, v)
+	}
+	a = append(a, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/tmp")
+	for _, p := range slices.Sorted(maps.Keys(l.Links)) {
+		a = append(a, "--symlink", l.Links[p], p)
+	}
+	// The root after the tmpfs: it lives under /tmp.
+	a = append(a, "--bind", l.Root, l.Root)
+	for _, m := range l.Mounts {
+		flag := "--ro-bind"
+		if m.RW {
+			flag = "--bind"
+		}
+		a = append(a, flag, m.Src, m.Dst)
+	}
+	a = append(a, "--remount-ro", "/", "--chdir", l.Root, "--")
+	return append(a, cmd...)
+}
+
+// Check proves the sandbox can be made on this machine, with this layout, by running nothing in it.
+func (l *Layout) Check(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, l.Bwrap, l.Args("/usr/bin/true")...)
+	cmd.Env = []string{}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("bwrap cannot make the sandbox (user namespaces off or restricted?): %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
