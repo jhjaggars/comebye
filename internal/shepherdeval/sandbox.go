@@ -143,14 +143,14 @@ func NewLayout(o LayoutOptions) (*Layout, error) {
 		for _, dir := range []string{"/usr/bin", "/usr/local/bin"} {
 			p := filepath.Join(dir, name)
 			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
-				real, err := filepath.EvalSymlinks(p)
-				if err != nil {
-					continue
+				target, err := filepath.EvalSymlinks(p)
+				if err != nil || !throwaway.Under("/usr", target) {
+					continue // a link out of /usr leads nowhere inside
 				}
 				// The stand-in picks its tool by the name it is called by, so it stands at the path itself (a symlink's
 				// target too, which the link would reach).
 				src := resolved(o.Standin)
-				l.Mounts = append(l.Mounts, Mount{Src: src, Dst: real})
+				l.Mounts = append(l.Mounts, Mount{Src: src, Dst: target})
 			}
 		}
 	}

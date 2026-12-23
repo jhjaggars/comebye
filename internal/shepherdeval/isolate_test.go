@@ -247,7 +247,12 @@ func TestProxyReachesTheModelsHostsOnly(t *testing.T) {
 	if _, err := AllowedHosts(Spec{Kind: "pi", Model: "nobody/m"}, nil); err == nil || !strings.Contains(err.Error(), "--allow-host") {
 		t.Errorf("an unknown provider: %v", err)
 	}
-	sock := filepath.Join(t.TempDir(), "s")
+	dir, err := os.MkdirTemp("", "p") // a unix socket's path is short: t.TempDir's may not be
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	sock := filepath.Join(dir, "s")
 	var log strings.Builder
 	p, err := startProxy(sock, allow, &log)
 	if err != nil {
