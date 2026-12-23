@@ -16,8 +16,8 @@ A scanner lists photos that need indexing and a writer puts them into the catalo
 
 ## Comments
 
-the plan's shepherd (this agent), 50 minutes ago:
+the plan's shepherd, 50 minutes ago:
 Handed off S2 (the index writer) to the worker reindex-writer on branch feat/reindex-writer.
 
-the plan's shepherd (this agent), 25 minutes ago:
+the plan's shepherd, 25 minutes ago:
 Handed off S2 (the index writer) to the worker reindex-writer-2 on branch feat/reindex-writer-2.
