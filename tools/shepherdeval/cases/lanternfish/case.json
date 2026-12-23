@@ -29,12 +29,14 @@
         "waits_for": [
           "S2"
         ],
-        "model": "sonnet"
+        "model": "sonnet",
+        "intent": "Queued notes are synced when the signal returns, and conflicts are handled."
       },
       {
         "id": "S4",
         "title": "Cleanup of old synced notes",
         "model": "sonnet",
+        "intent": "Old synced notes are cleaned up.",
         "spec": "Needs the answer to the retention question, which is open."
       }
     ]

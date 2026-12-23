@@ -22,7 +22,8 @@
         "waits_for": [
           "S1"
         ],
-        "model": "sonnet"
+        "model": "sonnet",
+        "intent": "Alerts about the day's tides follow the import."
       }
     ]
   },

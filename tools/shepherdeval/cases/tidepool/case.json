@@ -29,7 +29,8 @@
         "waits_for": [
           "S2"
         ],
-        "model": "sonnet"
+        "model": "sonnet",
+        "intent": "A nightly schedule runs the compaction."
       }
     ]
   },
