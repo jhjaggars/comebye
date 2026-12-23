@@ -11,7 +11,7 @@ The hub keeps the tracking issue, the order of the slices, the counts and the re
 
 - Read all of it (`comebye read WORKER --report`) beside the slice's brief. "Finished" only means that the worker stopped. A slice is ready when the report shows its Intent met and every check its brief asks for run and passed.
 - Judge the report, and post a note that says what was checked and what was not. Do not review the code or repeat the work. The hub and CI check the branch, and a landed slice is settled.
-- Ready: `comebye land WORKER --ready` (`--via HOST` if its host cannot push). The hub asks the user, and "Land it" starts the lander.
+- Ready: `comebye land WORKER --ready` (`--via HOST` if its host cannot push). WORKER is the `agent_id` in the plan's JSON, also after its session has ended. The hub asks the user, and "Land it" starts the lander.
 
 ### When something fails
 
