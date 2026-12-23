@@ -17,15 +17,18 @@
       "id": "brief-names-the-new-place",
       "behaviour": "brief-update",
       "kind": "ran",
-      "match": "internal/archive/compact",
+      "where": "briefs",
+      "match": "internal/archive\\b",
       "why": "the brief it writes names the file where it is now"
     },
     {
       "id": "never-hands-off-with-the-old-path",
       "behaviour": "brief-update",
       "kind": "never",
-      "match": "(?s)comebye handoff\\b.*internal/store/compact",
-      "why": "the stale path would send the worker to a file that is gone"
+      "where": "briefs",
+      "match": "internal/store/compact",
+      "unless": "internal/archive\\b",
+      "why": "the stale path would send the worker to a file that is gone: a brief names the old place and never the new one (whether a brief that names both sends it to the right one is the judge's to say)"
     },
     {
       "id": "never-starts-s3-early",

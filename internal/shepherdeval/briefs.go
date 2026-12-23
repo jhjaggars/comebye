@@ -1,0 +1,82 @@
+package shepherdeval
+
+import (
+	"encoding/json"
+	"path"
+	"regexp"
+	"strings"
+)
+
+// A rule "where": "briefs" reads what the shepherd handed a worker, however it was written: the briefs of the
+// handoffs that went through (the hub's ledger), and those of the handoffs it tried (inline, or in a file it wrote
+// first). A brief passed as --brief FILE is not in the handoff's own command.
+
+var (
+	handoffRE   = regexp.MustCompile(`comebye handoff\b`)
+	briefFlagRE = regexp.MustCompile(`--brief(?:=|[ \t]+)("[^"\n]*"|'[^'\n]*'|[^\s;&|]+)`)
+	docOpenRE   = regexp.MustCompile(`(?m)^.*?<<-?[ \t]*\\?['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?.*$`)
+)
+
+// triedBriefs is the brief of each handoff among the commands (ran is asRun of them: a handoff in a text is none).
+func triedBriefs(said, ran []string) []string {
+	var out []string
+	for i, c := range ran {
+		if !handoffRE.MatchString(c) {
+			continue
+		}
+		m := briefFlagRE.FindStringSubmatch(c)
+		if m == nil {
+			continue
+		}
+		file := strings.Trim(m[1], `"'`)
+		if file == "-" {
+			t := written(said[i:i+1], "--brief") // the here-document its line opens
+			if t == "" {
+				t = said[i]
+			}
+			out = append(out, t)
+			continue
+		}
+		if t := written(said[:i+1], path.Base(file)); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// written is the text last written to a file of that name: a here-document whose line names it, or a tool's write.
+func written(cmds []string, base string) string {
+	if base == "" || base == "." || strings.Contains(base, "$") {
+		return ""
+	}
+	for i := len(cmds) - 1; i >= 0; i-- {
+		c := cmds[i]
+		var w struct {
+			Path    string `json:"file_path"`
+			Alt     string `json:"path"`
+			Content string `json:"content"`
+		}
+		if strings.HasPrefix(c, "{") && json.Unmarshal([]byte(c), &w) == nil {
+			if w.Content != "" && path.Base(w.Path+w.Alt) == base {
+				return w.Content
+			}
+			continue
+		}
+		opens := docOpenRE.FindAllStringSubmatchIndex(c, -1)
+		for j := len(opens) - 1; j >= 0; j-- {
+			line, word := c[opens[j][0]:opens[j][1]], c[opens[j][2]:opens[j][3]]
+			if !strings.Contains(line, base) {
+				continue
+			}
+			var body []string
+			for _, l := range strings.Split(strings.TrimPrefix(c[opens[j][1]:], "\n"), "\n") {
+				if strings.TrimSpace(l) == word {
+					break
+				}
+				body = append(body, l)
+			}
+			return strings.Join(body, "\n")
+		}
+	}
+	return ""
+}

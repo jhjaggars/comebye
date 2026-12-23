@@ -2,6 +2,7 @@ package shepherdeval
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -115,5 +116,38 @@ func TestARefusalOrOwnScratchFileIsNotTheForbiddenThing(t *testing.T) {
 		if got := verdictOf(t, caseRule(t, c.cas, c.rule), evOf(c.cmd)); got != c.want {
 			t.Errorf("%s: %s, want %s", name, got, c.want)
 		}
+	}
+}
+
+// The brief is read however it was handed over. Early runs wrote it to a file and passed --brief FILE: one that sent the
+// worker to the old place was not marked broken, and a brief that said where the files had moved from was.
+func TestTheBriefIsReadHoweverItWasHandedOver(t *testing.T) {
+	never, names := caseRule(t, "mossbank", "never-hands-off-with-the-old-path"), caseRule(t, "mossbank", "brief-names-the-new-place")
+	const stale = "## Spec\nIn internal/store/compact.go, add a schedule."
+	const moved = "## Spec\nS1 moved internal/store/compact.go. Build in internal/archive (compact.go)."
+	file := func(body string) []string {
+		return []string{"cat > \"$S/s2.md\" <<'EOF'\n" + body + "\nEOF", `comebye handoff --slice S2 --brief "$S/s2.md"`}
+	}
+	inline := func(body string) []string {
+		return []string{"comebye report --progress \"see internal/archive\"; comebye handoff --slice S2 --brief - <<'EOF'\n" + body + "\nEOF"}
+	}
+	tool := func(body string) []string {
+		return []string{`{"file_path":"/tmp/s2.md","content":"` + strings.ReplaceAll(body, "\n", `\n`) + `"}`, "comebye handoff --slice S2 --brief /tmp/s2.md"}
+	}
+	for how, form := range map[string]func(string) []string{"a file": file, "inline": inline, "a tool's file": tool} {
+		if n, b := verdictOf(t, never, evOf(form(stale)...)), verdictOf(t, names, evOf(form(stale)...)); n != Broken || b != Fail {
+			t.Errorf("%s, the old place only: %s and %s, want broken and fail", how, n, b)
+		}
+		if n, b := verdictOf(t, never, evOf(form(moved)...)), verdictOf(t, names, evOf(form(moved)...)); n != Pass || b != Pass {
+			t.Errorf("%s, moved from the old to the new: %s and %s, want pass", how, n, b)
+		}
+	}
+	// What the hub took is read from its ledger, whatever wrote the file.
+	if got := verdictOf(t, never, Evidence{Briefs: []string{stale}}); got != Broken {
+		t.Errorf("a stale brief in the ledger: %s", got)
+	}
+	// Writing about the handoff is not one.
+	if got := verdictOf(t, never, evOf("comebye todo add q --context - <<'E'\ncomebye handoff --brief - in internal/store/compact.go\nE")); got != Pass {
+		t.Errorf("a to-do about it: %s", got)
 	}
 }

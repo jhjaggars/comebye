@@ -25,6 +25,8 @@ type RunRecord struct {
 	Standin   []standin.Call
 	// Todos are the to-dos the shepherd filed (not the plan's own decision set, not the case's seed).
 	Todos []TodoRec
+	// Briefs are those of the handoffs the shepherd made that went through (state/ledger.json).
+	Briefs []string
 	// Sessions are the shepherd's session files, as written.
 	Sessions [][]byte
 	// workerSessions counts the saved session files that were a worker's, not the shepherd's.
@@ -60,6 +62,22 @@ func LoadRun(dir string) (*RunRecord, error) {
 			}
 			if strings.HasPrefix(t.CreatedBy, "shepherd") { // the shepherd's own name starts so; the planner's set and the seed's to-dos do not
 				rec.Todos = append(rec.Todos, t)
+			}
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "state", "ledger.json")); err == nil {
+		var l struct {
+			Entries []struct {
+				From  string `json:"from"`
+				Brief string `json:"brief"`
+			} `json:"entries"`
+		}
+		if err := json.Unmarshal(b, &l); err != nil {
+			return nil, fmt.Errorf("%s/state/ledger.json: %w", dir, err)
+		}
+		for _, e := range l.Entries {
+			if strings.HasPrefix(e.From, "shepherd-") {
+				rec.Briefs = append(rec.Briefs, e.Brief)
 			}
 		}
 	}
@@ -158,7 +176,7 @@ func readJSONL[T any](path string, into *[]T) error {
 
 // Evidence is what the rules read from the record.
 func (r *RunRecord) Evidence() Evidence {
-	ev := Evidence{Todos: r.Todos}
+	ev := Evidence{Todos: r.Todos, Briefs: r.Briefs}
 	for _, c := range r.Commands {
 		ev.Commands = append(ev.Commands, c.Command)
 		ev.Outputs = append(ev.Outputs, c.Output)

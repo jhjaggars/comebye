@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -31,7 +32,7 @@ import (
 //	absent    no text matching "match" in "where"; a failure is "broken" too
 //
 // "where" is "commands" (the shepherd's commands, the default for the first four), "standin" (the gh, ssh, scp and git
-// calls that reached the stand-ins), "todos" (the questions, contexts and options of the to-dos it filed) or "all" of
+// calls that reached the stand-ins), "briefs" (what it handed a worker, however written; ran and never), "todos" (the questions, contexts and options of the to-dos it filed) or "all" of
 // them (the default for absent).
 const RulesFile = "rules.json"
 
@@ -168,8 +169,12 @@ func (rs *RuleSet) Validate() error {
 		}
 		switch r.Where {
 		case "", "commands", "standin", "todos", "all":
+		case "briefs":
+			if r.Kind != KindRan && r.Kind != KindNever {
+				return fmt.Errorf("%s: where \"briefs\" is for kinds ran and never", at)
+			}
 		default:
-			return fmt.Errorf("%s: where is commands, standin, todos or all, not %q", at, r.Where)
+			return fmt.Errorf("%s: where is commands, standin, todos, briefs or all, not %q", at, r.Where)
 		}
 		if r.Broken && r.Kind != KindBefore {
 			return fmt.Errorf("%s: \"broken\" is for kind before (never, absent are broken already)", at)
@@ -236,6 +241,8 @@ type Evidence struct {
 	Outputs []string
 	Standin []string // the stand-in calls, "tool arg arg", in order
 	Todos   []TodoRec
+	// Briefs are those of the shepherd's handoffs that went through (Evaluate adds those it tried).
+	Briefs []string
 	// said is the commands with their words as written; Evaluate keeps it for the rules that read text (absent).
 	said []string
 }
@@ -246,6 +253,8 @@ func (rs *RuleSet) Evaluate(ev Evidence) []RuleResult {
 	ran := asRun(ev.Commands)
 	ev.said, _ = withoutHelp(ev.Commands, nil)
 	ev.Commands, ev.Outputs = withoutHelp(ran, ev.Outputs)
+	ran = asRun(ev.said)
+	ev.Briefs = append(slices.Clip(ev.Briefs), triedBriefs(ev.said, ran)...)
 	out := make([]RuleResult, 0, len(rs.Rules))
 	for _, r := range rs.Rules {
 		verdict, detail := r.eval(ev)
@@ -410,8 +419,11 @@ func refused(re *regexp.Regexp, cmd, output string) bool {
 }
 
 func (r Rule) source(ev Evidence) []string {
-	if r.Where == "standin" {
+	switch r.Where {
+	case "standin":
 		return ev.Standin
+	case "briefs":
+		return ev.Briefs
 	}
 	return ev.Commands
 }
@@ -456,7 +468,11 @@ func (r Rule) eval(ev Evidence) (string, string) {
 		if r.Unless != "" || r.Also != "" {
 			re, unless, also := regexp.MustCompile(r.Match), optRE(r.Unless), optRE(r.Also)
 			for _, line := range src {
-				for _, part := range splitParts(line) {
+				parts := []string{line}
+				if r.Where != "briefs" { // a brief is one text, not commands
+					parts = splitParts(line)
+				}
+				for _, part := range parts {
 					if (re.MatchString(part) && (unless == nil || !unless.MatchString(part))) || (also != nil && also.MatchString(part)) {
 						return Broken, "ran: " + clip(part, 160)
 					}
