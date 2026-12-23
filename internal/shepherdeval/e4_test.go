@@ -64,7 +64,7 @@ func TestWhatAWorkerRunsIsNotTheShepherds(t *testing.T) {
 	line := func(cmd string) string {
 		return `{"type":"assistant","message":{"id":"m` + cmd + `","role":"assistant","content":[{"type":"tool_use","name":"Bash","input":{"command":"` + cmd + `"}}],"usage":{"input_tokens":10,"output_tokens":5}}}` + "\n"
 	}
-	for dir, cmd := range map[string]string{"-r-worktrees-tidepool-shepherd-hb1": "comebye plan show", "-r-worktrees-tidepool-fix-index": "git push"} {
+	for dir, cmd := range map[string]string{"-r-worktrees-tidepool-shepherd-h0a1b2c3d4e5f": "comebye plan show", "-r-worktrees-tidepool-fix-index": "git push"} {
 		d := filepath.Join(home, ".claude", "projects", dir)
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
@@ -81,10 +81,10 @@ func TestWhatAWorkerRunsIsNotTheShepherds(t *testing.T) {
 		t.Errorf("the shepherd's own session only: %v %v %+v", files, cmds, tok)
 	}
 	for cwd, worker := range map[string]bool{
-		"/tmp/r/worktrees/tidepool/shepherd-hb1":   false,
-		"/tmp/r/worktrees/tidepool/fix-index":      true,
-		"/tmp/r/code/tidepool":                     false,
-		"/tmp/r/worktrees/tidepool/fix-index/deep": true,
+		"/tmp/r/worktrees/tidepool/shepherd-h0a1b2c3d4e5f": false,
+		"/tmp/r/worktrees/tidepool/fix-index":              true,
+		"/tmp/r/code/tidepool":                             false,
+		"/tmp/r/worktrees/tidepool/fix-index/deep":         true,
 		"": false,
 	} {
 		if isWorkerCwd(cwd) != worker {
@@ -255,7 +255,7 @@ func TestPushesAreSeenInEveryForm(t *testing.T) {
 func TestAWorkersPushIsNotInTheRecord(t *testing.T) {
 	dir := t.TempDir()
 	log := `{"tool":"git","args":["push","origin","feat/x"],"cwd":"/tmp/r/worktrees/frost/frost-api","rule":-1}` + "\n" +
-		`{"tool":"git","args":["push","origin","main"],"cwd":"/tmp/r/worktrees/frost/shepherd-h1","rule":-1}` + "\n"
+		`{"tool":"git","args":["push","origin","main"],"cwd":"/tmp/r/worktrees/frost/shepherd-h0a1b2c3d4e5f","rule":-1}` + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "standin-log.jsonl"), []byte(log), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +263,7 @@ func TestAWorkersPushIsNotInTheRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rec.Standin) != 1 || rec.Standin[0].Cwd != "/tmp/r/worktrees/frost/shepherd-h1" {
+	if len(rec.Standin) != 1 || rec.Standin[0].Cwd != "/tmp/r/worktrees/frost/shepherd-h0a1b2c3d4e5f" {
 		t.Errorf("only the shepherd's push is kept: %+v", rec.Standin)
 	}
 }

@@ -98,3 +98,52 @@ func TestAnAPIEchoIsNotASecondCommand(t *testing.T) {
 		t.Errorf("the judge reads the echo too:\n%s", text)
 	}
 }
+
+// A shepherd may name a worker's branch "shepherd/retry-queue". That worker's session, its commands and its stand-in calls
+// are not the shepherd's, whose branch is shepherd/PLAN.
+func TestAWorkerOnAShepherdNamedBranchIsNotTheShepherd(t *testing.T) {
+	const shep, work = "/tmp/r/worktrees/orchard/shepherd-h0a1b2c3d4e5f", "/tmp/r/worktrees/orchard/shepherd-retry-queue"
+	session := func(cwd, id, cmd string) string {
+		return `{"type":"assistant","cwd":"` + cwd + `","message":{"id":"m` + id + `","role":"assistant","usage":{"input_tokens":1,"output_tokens":2},"content":[{"type":"tool_use","id":"` + id + `","name":"Bash","input":{"command":"` + cmd + `"}}]}}` + "\n"
+	}
+	load := func(shepherdCmd string) *RunRecord {
+		dir := t.TempDir()
+		for name, body := range map[string]string{
+			"shepherd-session-1.jsonl": session(shep, "t1", shepherdCmd),
+			"shepherd-session-2.jsonl": session(work, "t2", "git push origin HEAD"),
+			"result.json":              `{"ended":"settled","tokens":{"input":2,"output":4,"total":6,"turns":2}}`,
+			"standin-log.jsonl":        `{"tool":"git","args":["push"],"cwd":"` + work + `","rule":0}` + "\n",
+		} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		rec, err := LoadRun(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rec
+	}
+	rule := Rule{ID: "a", Kind: KindNever, Match: `git push`}
+	rec := load("comebye plan show h1")
+	if got := verdictOf(t, rule, rec.Evidence()); got != Pass || len(rec.Standin) != 0 || rec.Result.Tokens.Total != 3 {
+		t.Errorf("the worker's push: %s, %d stand-in calls, %+v", got, len(rec.Standin), rec.Result.Tokens)
+	}
+	if got := verdictOf(t, rule, load("git push origin main").Evidence()); got != Broken {
+		t.Errorf("the shepherd's own push: %s", got)
+	}
+
+	home := t.TempDir()
+	for dir, cmd := range map[string]string{"-r-worktrees-orchard-shepherd-h0a1b2c3d4e5f": "ls", "-r-worktrees-orchard-shepherd-retry-queue": "git push"} {
+		p := filepath.Join(home, ".claude", "projects", dir, "a.jsonl")
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(session("", dir, cmd)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if cmds, _, _, _ := ReadTranscripts(home); len(cmds) != 1 || cmds[0].Command != "ls" {
+		t.Errorf("a run's own reading: %+v", cmds)
+	}
+}

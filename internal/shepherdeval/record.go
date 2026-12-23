@@ -27,6 +27,8 @@ type RunRecord struct {
 	Todos []TodoRec
 	// Sessions are the shepherd's session files, as written.
 	Sessions [][]byte
+	// workerSessions counts the saved session files that were a worker's, not the shepherd's.
+	workerSessions int
 }
 
 // LoadRun reads a run folder. A folder with no result.json is a run that left nothing (HasResult false), not an error.
@@ -65,6 +67,10 @@ func LoadRun(dir string) (*RunRecord, error) {
 	sort.Strings(files)
 	for _, f := range files {
 		if b, err := os.ReadFile(f); err == nil {
+			if cwd := sessionCwd(b); cwd != "" && isWorkerCwd(cwd) {
+				rec.workerSessions++ // saved with the shepherd's by a build that told them apart less well
+				continue
+			}
 			rec.Sessions = append(rec.Sessions, b)
 		}
 	}
@@ -77,14 +83,34 @@ func LoadRun(dir string) (*RunRecord, error) {
 // keeps commands.jsonl.
 func (r *RunRecord) reread() {
 	var cmds []Command
+	var tok Tokens
 	seen := map[string]bool{}
 	for _, s := range r.Sessions {
-		c, _ := ParseTranscript(s, seen)
+		c, t := ParseTranscript(s, seen)
 		cmds = append(cmds, c...)
+		tok.Input, tok.Output, tok.Turns = tok.Input+t.Input, tok.Output+t.Output, tok.Turns+t.Turns
+		tok.CacheRead, tok.CacheWrite = tok.CacheRead+t.CacheRead, tok.CacheWrite+t.CacheWrite
 	}
 	if len(cmds) > 0 {
 		r.Commands = cmds
 	}
+	if r.workerSessions > 0 { // the run's totals counted the worker's too
+		tok.Total = tok.Input + tok.Output + tok.CacheRead + tok.CacheWrite
+		r.Result.Tokens = tok
+	}
+}
+
+// sessionCwd is the folder a session file says its agent worked in.
+func sessionCwd(b []byte) string {
+	for _, line := range bytes.Split(b, []byte("\n")) {
+		var rec struct {
+			Cwd string `json:"cwd"`
+		}
+		if json.Unmarshal(line, &rec) == nil && rec.Cwd != "" {
+			return rec.Cwd
+		}
+	}
+	return ""
 }
 
 // ParseTodos reads the hub's /api/todos: a list, or an object holding one.
@@ -211,8 +237,8 @@ func (r *RunRecord) NoResult() string {
 	return ""
 }
 
-// isWorkerCwd reports whether a stand-in call was made in a worker's worktree (…/worktrees/REPO/NAME with NAME not
-// shepherd-…): a slice the shepherd handed off starts a real agent on the same throwaway HOME and PATH, and what that
+// isWorkerCwd reports whether a stand-in call was made in a worker's worktree (…/worktrees/REPO/NAME with NAME not the
+// shepherd's, shepherd-PLAN): a slice the shepherd handed off starts a real agent on the same throwaway HOME and PATH, and what that
 // worker runs is not the shepherd's. (A shepherd that goes into a worker's worktree to push is not seen: it has the
 // hub's `comebye inspect` for looking and no rule lets it push.)
 func isWorkerCwd(cwd string) bool {
@@ -221,5 +247,5 @@ func isWorkerCwd(cwd string) bool {
 		return false
 	}
 	parts := strings.Split(rest, "/")
-	return len(parts) >= 2 && !strings.HasPrefix(parts[1], "shepherd-")
+	return len(parts) >= 2 && !shepherdDir.MatchString(parts[1])
 }

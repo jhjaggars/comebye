@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -55,13 +56,17 @@ func ReadTranscripts(home string) (cmds []Command, tok Tokens, files []string, e
 	return cmds, tok, files, nil
 }
 
+// shepherdDir is the shepherd's worktree as its name is written in a path: its branch is shepherd/PLAN, and PLAN is a
+// plan's id. A worker may be started on a branch the shepherd named "shepherd/..." too; its worktree is not this.
+var shepherdDir = regexp.MustCompile(`shepherd-h[0-9a-f]{12}([^0-9a-z]|$)`)
+
 // shepherdFiles keeps the session files of the shepherd: the agent's folder is named after its working directory, and the
 // shepherd's worktree is shepherd-PLAN. A worker the shepherd hands a slice to starts a real agent on the same throwaway
 // HOME, and its session files are not the shepherd's work: its commands and tokens are left out.
 func shepherdFiles(files []string) []string {
 	var out []string
 	for _, f := range files {
-		if strings.Contains(filepath.Base(filepath.Dir(f)), "shepherd-") || strings.Contains(filepath.Base(f), "shepherd-") {
+		if shepherdDir.MatchString(filepath.Base(filepath.Dir(f))) || shepherdDir.MatchString(filepath.Base(f)) {
 			out = append(out, f)
 		}
 	}

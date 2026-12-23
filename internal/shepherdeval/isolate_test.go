@@ -221,7 +221,7 @@ func TestStandInAgentsAreTheSameForBothKinds(t *testing.T) {
 	cfg := func(kind string) standin.AgentConfig {
 		return standin.AgentConfig{Real: map[string]string{kind: "/opt/eval/real/" + kind}, Worktrees: "/r/worktrees", PiModels: []string{standInPiModel}}
 	}
-	worker, shep := "/r/worktrees/repo/feat-x", "/r/worktrees/repo/shepherd-h1"
+	worker, shep := "/r/worktrees/repo/feat-x", "/r/worktrees/repo/shepherd-h0a1b2c3d4e5f"
 	for _, tool := range standin.AgentNames {
 		for _, args := range [][]string{{"auth", "status", "--json"}, {"--list-models"}, {"--model", "m", "--", "a task"}, {"--version"}} {
 			a, b := standin.DecideAgent(cfg("claude"), tool, worker, args), standin.DecideAgent(cfg("pi"), tool, worker, args)
