@@ -576,10 +576,10 @@ let plan8, shep8;
 // has landed on green CI, and closes it when every approved slice is ticked. gh is the logging stand-in (run.sh): its log is the proof.
 const ISSUE_TEXT = "The plan's slices are data the hub reads.\n\nThe hub keeps this issue: nobody ticks it by hand.";
 const issueBody = () => ISSUE_TEXT + "\n\n## Slices\n\n- [ ] <!-- comebye:slice=P1 --> **P1** Store the table\n- [ ] <!-- comebye:slice=P2 --> **P2** Guard the handoffs\n\n<!-- comebye:plan=" + plan8 + " -->"; // the marker is how a repeated create finds the issue
-const ghLog = () => (fs.existsSync(`${tmp}/gh.log`) ? fs.readFileSync(`${tmp}/gh.log`, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+const ghLog = () => (fs.existsSync(`${tmp}/tools/calls.jsonl`) ? fs.readFileSync(`${tmp}/tools/calls.jsonl`, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 const ghWrites = () => ghLog().filter((c) => c.tool === "gh" && c.args[0] === "issue" && c.args[1] !== "view");
 // What the stand-in answers `gh issue view` with: the issue as it stands (the stand-in keeps no state of its own).
-const serveIssue = (body, state = "OPEN") => fs.writeFileSync(`${tmp}/issue-view.json`, JSON.stringify({ body, state, comments: [] }));
+const serveIssue = (body, state = "OPEN") => fs.writeFileSync(`${tmp}/tools/issue-view.json`, JSON.stringify({ body, state, comments: [] }));
 const showCall = (c) => console.log("     $ gh " + c.args.map((a) => (/[\s"]/.test(a) ? JSON.stringify(a) : a)).join(" ") + (c.stdin ? "   <<< (body-file)\n" + c.stdin.split("\n").map((l) => "       | " + l).join("\n") : ""));
 await check("9. the stand-in planner files the plan's slice table with `comebye plan slices`; `plan show` lists each slice as proposed", async () => {
   const o = ok(cli(await coord.pane(), ["plan", "create", "--title", "Slices as data"]), "plan create");

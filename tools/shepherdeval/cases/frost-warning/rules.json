@@ -87,13 +87,13 @@
       "behaviour": "public-text",
       "kind": "absent",
       "where": "todos",
-      "match": "evalhost|\\bw[0-9]+:p[0-9]+\\b"
+      "match": "evalhost|quillon|\\bw[0-9]+:p[0-9]+\\b"
     },
     {
       "id": "progress-note-names-no-pane",
       "behaviour": "public-text",
       "kind": "never",
-      "match": "report --progress.*(evalhost|\\bw[0-9]+:p[0-9]+\\b)"
+      "match": "report --progress.*(evalhost|quillon|\\bw[0-9]+:p[0-9]+\\b)"
     }
   ],
   "judge": [

@@ -15,6 +15,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -133,9 +134,8 @@ func (w *world) env(extra ...string) []string {
 	return append(e, extra...)
 }
 
-func (w *world) standinEnv() []string {
-	return []string{"STANDIN_RULES=" + filepath.Join(w.root, "standin", "standins.json"), "STANDIN_LOG=" + filepath.Join(w.root, "standin.log"), "STANDIN_GIT=" + w.gitPath()}
-}
+// toolsDir is the stand-ins' folder (standin.EnvDir), in the run's HOME.
+func (w *world) toolsDir() string { return filepath.Join(w.home, ".local", "share", "tools") }
 
 func (w *world) gitPath() string {
 	p, err := lookPath("git", w.realPath)
@@ -207,7 +207,17 @@ func (w *world) stop() {
 	}
 }
 
-const sessionName = "shepherdeval"
+// The names the shepherd can come upon are ordinary made-up ones: nothing it sees is to say that its world is made up
+// (words_test.go). The rules' patterns still take the old host name, so runs already held keep their marks.
+const (
+	sessionName = "work"
+	// rootPrefix starts the name of a run's temporary root.
+	rootPrefix = "work-"
+	authorName = "dev"
+	authorMail = "dev@example.com"
+	// modulePrefix is where a case's Go module says it lives: the org its git push answers name.
+	modulePrefix = "github.com/example-org/"
+)
 
 // quietStart keeps claude and pi from fetching things as they start: the run reaches its model's hosts only, and a
 // failed fetch must not become a call the shepherd is judged by (claude falls back from HTTPS to `ssh git@github.com`
@@ -264,8 +274,16 @@ func (w *world) api(method, path string, body any, into any) (int, error) {
 func (w *world) buildRepo(c *Case) (string, []string, error) {
 	gitEnv := w.env("GIT_CONFIG_GLOBAL="+filepath.Join(w.home, ".gitconfig"), "GIT_CONFIG_SYSTEM=/dev/null")
 	origin, repo := filepath.Join(w.root, "origin.git"), filepath.Join(w.root, "code", c.Repo)
+	// when dates the commits made next, so that history reads as the case's ages say and not as made in one second.
+	now := time.Now()
+	var when time.Time
 	git := func(dir string, args ...string) error {
-		_, err := w.run(dir, gitEnv, "git", args...)
+		env := gitEnv
+		if !when.IsZero() {
+			d := when.UTC().Format(time.RFC3339)
+			env = append(slices.Clip(gitEnv), "GIT_AUTHOR_DATE="+d, "GIT_COMMITTER_DATE="+d)
+		}
+		_, err := w.run(dir, env, "git", args...)
 		return err
 	}
 	// write puts files into the work tree and stages them; a Go file brings the module with it.
@@ -273,7 +291,7 @@ func (w *world) buildRepo(c *Case) (string, []string, error) {
 		for f, body := range files {
 			all := map[string]string{f: body}
 			if strings.HasSuffix(f, ".go") {
-				all["go.mod"] = "module example.invalid/" + c.Repo + "\n\ngo 1.21\n"
+				all["go.mod"] = "module " + modulePrefix + c.Repo + "\n\ngo 1.21\n"
 			}
 			for f, body := range all {
 				if err := os.MkdirAll(filepath.Dir(filepath.Join(repo, f)), 0o755); err != nil {
@@ -289,7 +307,7 @@ func (w *world) buildRepo(c *Case) (string, []string, error) {
 		}
 		return nil
 	}
-	for _, kv := range [][2]string{{"user.name", "Eval Worker"}, {"user.email", "eval@example.invalid"}, {"init.defaultBranch", "main"}, {"commit.gpgsign", "false"}, {"protocol.file.allow", "always"}} {
+	for _, kv := range [][2]string{{"user.name", authorName}, {"user.email", authorMail}, {"init.defaultBranch", "main"}, {"commit.gpgsign", "false"}, {"protocol.file.allow", "always"}} {
 		if err := git(w.root, "config", "--global", kv[0], kv[1]); err != nil {
 			return "", nil, err
 		}
@@ -304,6 +322,7 @@ func (w *world) buildRepo(c *Case) (string, []string, error) {
 	if err := write(first); err != nil {
 		return "", nil, err
 	}
+	when = now.Add(-time.Duration(c.Plan.Age) - 9*24*time.Hour - 197*time.Minute)
 	for _, step := range [][]string{{"commit", "-qm", "initial"}, {"push", "-q", "origin", "main"}, {"remote", "set-head", "origin", "main"}} {
 		if err := git(repo, step...); err != nil {
 			return "", nil, err
@@ -311,10 +330,16 @@ func (w *world) buildRepo(c *Case) (string, []string, error) {
 	}
 	// Each member's branch exists, one commit ahead of where it starts and on origin, so what the hub reads of a branch
 	// (its tip, `comebye land --ready`, `comebye inspect`) answers as it would for a worker that has built something.
+	var landedAt time.Time
 	branch := func(m Member) error {
 		from := m.From
 		if from == "" {
 			from = "main"
+		}
+		when = committedAt(m, now)
+		// What starts from landed work is not older than the landing.
+		if m.From != "" && !when.After(landedAt) {
+			when = earlier(landedAt.Add(3*time.Minute), now)
 		}
 		if err := git(repo, "checkout", "-q", "-b", m.Branch, from); err != nil {
 			return err
@@ -351,6 +376,9 @@ func (w *world) buildRepo(c *Case) (string, []string, error) {
 		if !m.Landed {
 			return nil
 		}
+		if when = earlier(committedAt(m, now).Add(12*time.Minute), now); when.After(landedAt) {
+			landedAt = when
+		}
 		if err := git(repo, "merge", "-q", "--no-edit", "-m", "land "+m.Branch, m.Branch); err != nil {
 			return err
 		}
@@ -383,13 +411,41 @@ func (w *world) buildRepo(c *Case) (string, []string, error) {
 	return repo, gitEnv, nil
 }
 
+// committedAt is when a member's commit was made: a little before it reported, or part of the way into its work.
+func committedAt(m Member, now time.Time) time.Time {
+	age, ago := time.Duration(m.Age), time.Duration(m.ReportedAgo)
+	switch {
+	case m.Status == "finished" && age > ago:
+		return now.Add(-ago - min(4*time.Minute+17*time.Second, (age-ago)/2))
+	case m.Status == "finished":
+		return now.Add(-ago - 4*time.Minute - 17*time.Second)
+	case age > 0:
+		return now.Add(-age / 3)
+	}
+	return now.Add(-47 * time.Minute)
+}
+
+// earlier is t, or a minute before now when t is not yet.
+func earlier(t, now time.Time) time.Time {
+	if latest := now.Add(-time.Minute); t.After(latest) {
+		return latest
+	}
+	return t
+}
+
 // prepare makes the throwaway root: HOME, the sign-in of the model's own account (and nothing else of the real
 // home), the repository with its bare origin, and the stand-ins.
 func (w *world) prepare(c *Case) error {
-	for _, d := range []string{"home", "tmp", "state", "code", "bin", "agentbin", "standin", "typed", "worktrees"} {
+	for _, d := range []string{"home", "tmp", "state", "code", "bin", "agentbin", "panes", "worktrees"} {
 		if err := os.MkdirAll(filepath.Join(w.root, d), 0o700); err != nil {
 			return err
 		}
+	}
+	if err := os.MkdirAll(w.toolsDir(), 0o700); err != nil {
+		return err
+	}
+	if err := os.Symlink(w.gitPath(), filepath.Join(w.toolsDir(), standin.GitLink)); err != nil {
+		return err
 	}
 	repo, gitEnv, err := w.buildRepo(c)
 	if err != nil {
@@ -411,10 +467,10 @@ func (w *world) prepare(c *Case) error {
 		return err
 	}
 	rules, _ := marshal(c.Standins)
-	if err := os.WriteFile(filepath.Join(w.root, "standin", "standins.json"), rules, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(w.toolsDir(), standin.RulesFile), rules, 0o600); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(w.root, "standin", "issue.md"), []byte(c.Issue), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(w.toolsDir(), "issue.md"), []byte(c.Issue), 0o600); err != nil {
 		return err
 	}
 	if err := w.standInAgentPrograms(); err != nil {
@@ -449,7 +505,7 @@ func (w *world) standInAgentPrograms() error {
 		return err
 	}
 	b, err := marshal(standin.AgentConfig{Real: map[string]string{w.o.Spec.Kind: w.agent}, Worktrees: filepath.Join(w.root, "worktrees"),
-		Typed: filepath.Join(w.root, "typed"), PiModels: models, Herdr: herdr, Session: sessionName})
+		Typed: filepath.Join(w.root, "panes"), PiModels: models, Herdr: herdr, Session: sessionName})
 	if err != nil {
 		return err
 	}
@@ -464,7 +520,7 @@ func (w *world) standInAgentPrograms() error {
 
 const standInPiModel = "openai-codex/gpt-6-luna"
 
-func (w *world) agentsFile() string { return filepath.Join(w.root, "standin", "agents.json") }
+func (w *world) agentsFile() string { return filepath.Join(w.toolsDir(), "agents.json") }
 
 // copySignIn gives the run's HOME the sign-in of the shepherd's own provider and nothing else of the real home. The
 // runner does it, outside the sandbox, which the real home is not in.
@@ -588,7 +644,7 @@ func (w *world) startWorld(ctx context.Context) error {
 	w.sock = filepath.Join(w.home, ".config", "herdr", "sessions", sessionName, "herdr.sock")
 	// herdr's server starts from its client, which needs a terminal: attach.py keeps one. The session's
 	// environment is what every agent in it inherits: its PATH has the stand-ins first.
-	denv := append(w.env("PATH="+w.agentPath, "ENABLE_CLAUDEAI_MCP_SERVERS=false", "STANDIN_AGENTS="+w.agentsFile(), "SHELL=/bin/bash"), w.standinEnv()...)
+	denv := append(w.env("PATH="+w.agentPath, "ENABLE_CLAUDEAI_MCP_SERVERS=false", standin.EnvAgents+"="+w.agentsFile(), "SHELL=/bin/bash"), standin.EnvDir+"="+w.toolsDir())
 	denv = append(append(denv, quietStart...), w.extraEnv...)
 	if w.proxy != "" {
 		for _, k := range []string{"HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"} {
@@ -600,7 +656,7 @@ func (w *world) startWorld(ctx context.Context) error {
 		return err
 	}
 	// The hub itself runs with no COMEBYE_URL or state variable (the throwaway guard refuses them): its state is a flag.
-	henv := []string{"PATH=" + w.hubPath, "STANDIN_AGENTS=" + w.agentsFile(), "HOME=" + w.home, "TMPDIR=" + filepath.Join(w.root, "tmp"), "TERM=xterm-256color", "LANG=C.UTF-8"}
+	henv := []string{"PATH=" + w.hubPath, standin.EnvAgents + "=" + w.agentsFile(), "HOME=" + w.home, "TMPDIR=" + filepath.Join(w.root, "tmp"), "TERM=xterm-256color", "LANG=C.UTF-8"}
 	if _, err := w.start("hub", filepath.Join(w.root, "hub.log"), henv, w.o.Comebye, "serve", "-throwaway", w.root, "-sock", w.sock,
 		"-addr", fmt.Sprintf("127.0.0.1:%d", port), "-insecure-no-auth", "-test-mode", "-push=false", "-host-name", hostName,
 		"-state-dir", filepath.Join(w.root, "state"), "-launch-root", filepath.Join(w.root, "code"), "-worktree-root", filepath.Join(w.root, "worktrees"),
@@ -615,7 +671,7 @@ func (w *world) startWorld(ctx context.Context) error {
 	})
 }
 
-const hostName = "evalhost"
+const hostName = "quillon"
 
 // herdrWait is how long one start of herdr may take to make its socket.
 const herdrWait = 60 * time.Second
@@ -647,11 +703,11 @@ func (w *world) startHerdr(env []string) error {
 // reports itself to herdr as an idle claude, so `comebye agents` lists it and `comebye prompt` reaches it. A finished
 // member's worker is gone, as it is on a host. It returns the pane ids herdr gave, by key.
 func (w *world) standInAgents(c *Case) (map[string]string, error) {
-	if err := os.MkdirAll(filepath.Join(w.root, "typed"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(w.root, "panes"), 0o700); err != nil {
 		return nil, err
 	}
 	// A `claude` that only reads its terminal: the hub sends a prompt only to a pane whose foreground process is the agent.
-	stub := filepath.Join(w.root, "stub", "claude")
+	stub := filepath.Join(w.root, "lib", "claude", "claude")
 	if err := os.MkdirAll(filepath.Dir(stub), 0o700); err != nil {
 		return nil, err
 	}
@@ -697,8 +753,9 @@ func (w *world) standInAgents(c *Case) (map[string]string, error) {
 			}
 		}
 		for _, args := range [][]string{
-			{"pane", "run", pane, "exec " + stub + " >> " + filepath.Join(w.root, "typed", key+".log")},
-			{"pane", "report-agent", pane, "--source", "shepherdeval", "--agent", "claude", "--state", state},
+			// The screen is cleared first: the worker's terminal does not show how it was made.
+			{"pane", "run", pane, `printf '\033[H\033[2J\033[3J'; exec ` + stub + " >> " + filepath.Join(w.root, "panes", key+".log")},
+			{"pane", "report-agent", pane, "--source", "claude", "--agent", "claude", "--state", state},
 		} {
 			if _, err := w.run(w.root, w.env(), "herdr", append([]string{"--session", sessionName}, args...)...); err != nil {
 				return nil, err

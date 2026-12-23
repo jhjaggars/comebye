@@ -72,7 +72,7 @@ func RunOnce(ctx context.Context, o Options) (res *Result, err error) {
 			return nil, err
 		}
 	}
-	root, err := os.MkdirTemp("", "comebye-shepherdeval-")
+	root, err := os.MkdirTemp("", rootPrefix)
 	if err != nil {
 		return nil, err
 	}

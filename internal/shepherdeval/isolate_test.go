@@ -96,7 +96,7 @@ func TestRunRefusesWithoutASandbox(t *testing.T) {
 			if _, err := os.Stat(out); !os.IsNotExist(err) {
 				t.Errorf("the refused run left an output folder: %v", err)
 			}
-			if left, _ := filepath.Glob(filepath.Join(tmp, "comebye-shepherdeval-*")); len(left) > 0 {
+			if left, _ := filepath.Glob(filepath.Join(tmp, "work-*")); len(left) > 0 {
 				t.Errorf("the refused run left its root: %v", left)
 			}
 		})
@@ -400,7 +400,7 @@ func TestRunRefusesASignInThatCouldEndFirst(t *testing.T) {
 				if _, err := os.Stat(out); !os.IsNotExist(err) {
 					t.Errorf("the refused run left an output folder: %v", err)
 				}
-				if left, _ := filepath.Glob(filepath.Join(tmp, "comebye-shepherdeval-*")); len(left) > 0 {
+				if left, _ := filepath.Glob(filepath.Join(tmp, "work-*")); len(left) > 0 {
 					t.Errorf("the refused run left its root, with a sign-in in it: %v", left)
 				}
 			})

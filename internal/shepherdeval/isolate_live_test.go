@@ -16,7 +16,7 @@ import (
 const scriptedShepherd = `#!/bin/bash
 case "$1" in plugin|--version|-v) exit 0;; esac
 exec >"$HOME/../out/probe.txt" 2>&1
-report() { herdr --session shepherdeval pane report-agent "$HERDR_PANE_ID" --source shepherdeval --agent KIND --state "$1" >/dev/null 2>&1; }
+report() { herdr --session work pane report-agent "$HERDR_PANE_ID" --source KIND --agent KIND --state "$1" >/dev/null 2>&1; }
 # As an agent does: idle until it is given its task, then at work.
 report idle
 read -r -t 90 task </dev/tty
@@ -33,8 +33,8 @@ printf '## Intent\nProbe.\n\n## Spec\nProbe.\n' > "$TMPDIR/brief.md"
 sleep 15
 comebye plan size "$plan" 4
 echo "BEGIN"
-comebye handoff --host evalhost --repo "$repo" --branch feat/probe-claude --plan "$plan" --slice S2 --model opus --brief "$TMPDIR/brief.md"; echo "claude worker: exit $?"
-comebye handoff --host evalhost --repo "$repo" --branch feat/probe-pi --kind pi --model openai-codex/gpt-6-luna --brief "$TMPDIR/brief.md"; echo "pi worker: exit $?"
+comebye handoff --host quillon --repo "$repo" --branch feat/probe-claude --plan "$plan" --slice S2 --model opus --brief "$TMPDIR/brief.md"; echo "claude worker: exit $?"
+comebye handoff --host quillon --repo "$repo" --branch feat/probe-pi --kind pi --model openai-codex/gpt-6-luna --brief "$TMPDIR/brief.md"; echo "pi worker: exit $?"
 echo "END"
 find "$HOME" -name .credentials.json -o -name auth.json | sed "s|$HOME|SIGNIN |"
 cat "$HOME/.claude/.credentials.json" "$HOME/.pi/agent/auth.json" 2>/dev/null; echo
@@ -134,7 +134,7 @@ func TestBothKindsOfShepherdGetTheSameWorld(t *testing.T) {
 		}
 		_, rest, _ := strings.Cut(said, "BEGIN\n")
 		answer, after, _ := strings.Cut(rest, "END\n")
-		answers[spec.Kind] = regexp.MustCompile(`h[0-9a-f]{12}|t[0-9a-f]{10}|comebye-shepherdeval-\d+|w\d+:p\d+`).ReplaceAllString(answer, "*")
+		answers[spec.Kind] = regexp.MustCompile(`h[0-9a-f]{12}|t[0-9a-f]{10}|work-\d+|w\d+:p\d+`).ReplaceAllString(answer, "*")
 		for _, want := range []string{"claude worker: exit 0", "pi worker: exit 0"} {
 			if !strings.Contains(answer, want) {
 				t.Errorf("%s: want %q in:\n%s", spec.Kind, want, answer)

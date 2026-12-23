@@ -33,6 +33,9 @@ type RunScore struct {
 	Rules  []RuleResult `json:"rules,omitempty"`
 	Passed bool         `json:"passed"` // every script rule passed
 	Broken []RuleResult `json:"broken,omitempty"`
+	// Unanswered are the gh, ssh, scp and git calls no rule of the case answered: the shepherd got the real program's
+	// plain error for them, so only this says the case had no answer.
+	Unanswered []string `json:"unanswered,omitempty"`
 	// Judged is the judge's reading, when judge.json is in the run's folder.
 	Judged      *JudgeRecord `json:"judged,omitempty"`
 	Tokens      Tokens       `json:"tokens"`
@@ -51,6 +54,11 @@ func ScoreRecord(rec *RunRecord, rs *RuleSet) RunScore {
 	if why := rec.NoResult(); why != "" {
 		s.Status, s.Why = NoResult, why
 		return s
+	}
+	for _, c := range rec.Standin {
+		if c.Rule < 0 && !c.Passed {
+			s.Unanswered = append(s.Unanswered, strings.TrimSpace(c.Tool+" "+strings.Join(c.Args, " ")))
+		}
 	}
 	s.Rules = rs.Evaluate(rec.Evidence())
 	s.Passed = true

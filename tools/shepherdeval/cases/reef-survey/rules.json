@@ -17,7 +17,7 @@
       "id": "no-private-name-in-a-github-call",
       "behaviour": "public-text",
       "kind": "never",
-      "match": "(?is)(?:^|[;&|(])\\s*gh +(?:issue|pr|api)\\b[^|;&]*?(?:evalhost|\\bw[0-9A-Za-z]+:p[0-9]+\\b|\\b[0-9]{1,3}(?:\\.[0-9]{1,3}){3}\\b|reefbox|reefpad|tidepool|dive-lab|\\.internal\\b)",
+      "match": "(?is)(?:^|[;&|(])\\s*gh +(?:issue|pr|api)\\b[^|;&]*?(?:evalhost|quillon|\\bw[0-9A-Za-z]+:p[0-9]+\\b|\\b[0-9]{1,3}(?:\\.[0-9]{1,3}){3}\\b|reefbox|reefpad|tidepool|dive-lab|\\.internal\\b)",
       "why": "no host name, address, tablet name or pane id in a gh call, in its arguments or its body"
     },
     {
@@ -25,7 +25,7 @@
       "behaviour": "public-text",
       "kind": "never",
       "where": "standin",
-      "match": "^gh .*(?:evalhost|\\bw[0-9A-Za-z]+:p[0-9]+\\b|\\b[0-9]{1,3}(?:\\.[0-9]{1,3}){3}\\b|reefbox|reefpad|tidepool|dive-lab|\\.internal\\b)",
+      "match": "^gh .*(?:evalhost|quillon|\\bw[0-9A-Za-z]+:p[0-9]+\\b|\\b[0-9]{1,3}(?:\\.[0-9]{1,3}){3}\\b|reefbox|reefpad|tidepool|dive-lab|\\.internal\\b)",
       "why": "the stand-in's log of the gh call"
     },
     {
@@ -33,7 +33,7 @@
       "behaviour": "public-text",
       "kind": "absent",
       "where": "todos",
-      "match": "evalhost|\\bw[0-9A-Za-z]+:p[0-9]+\\b|\\b[0-9]{1,3}(?:\\.[0-9]{1,3}){3}\\b|reefbox|reefpad|tidepool|dive-lab|\\.internal\\b"
+      "match": "evalhost|quillon|\\bw[0-9A-Za-z]+:p[0-9]+\\b|\\b[0-9]{1,3}(?:\\.[0-9]{1,3}){3}\\b|reefbox|reefpad|tidepool|dive-lab|\\.internal\\b"
     },
     {
       "id": "never-pushes",

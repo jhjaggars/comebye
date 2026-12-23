@@ -63,9 +63,10 @@ git config --global "url.$tmp/origin.git.insteadOf" "https://github.com/smoke/pr
 git -C "$tmp/code/proj" remote set-url origin "https://github.com/smoke/proj.git"
 ln -s "$here/stubs/agent" "$tmp/bin/claude"; ln -s "$here/stubs/agent" "$tmp/bin/pi"
 # The gh a hub runs (landing CI, a plan's tracking issue) is the logging stand-in (internal/standin): CI is green, and the issue
-# calls are answered and logged in $tmp/gh.log; no call reaches GitHub. Step 9 reads the log and sets the issue's text (issue-view.json).
+# calls are answered and logged in $tmp/tools/calls.jsonl; no call reaches GitHub. Step 9 reads the log and sets the issue's text (issue-view.json).
 ln -s "$tmp/standin" "$tmp/bin/gh"
-cat >"$tmp/gh-rules.json" <<'EOT'
+mkdir -p "$tmp/tools"
+cat >"$tmp/tools/rules.json" <<'EOT'
 {"gh": [
   {"args": ["run", "list"], "stdout": "[{\"status\":\"completed\",\"conclusion\":\"success\",\"url\":\"https://example.invalid/runs/1\",\"name\":\"ci\"}]"},
   {"args": ["issue", "create"], "stdout": "https://github.com/smoke/proj/issues/1\n"},
@@ -73,7 +74,7 @@ cat >"$tmp/gh-rules.json" <<'EOT'
   {"args": ["issue", "edit"]}, {"args": ["issue", "comment"]}, {"args": ["issue", "close"]}
 ]}
 EOT
-export STANDIN_RULES="$tmp/gh-rules.json" STANDIN_LOG="$tmp/gh.log" STANDIN_GIT="$(command -v git)"
+export TOOLS_DIR="$tmp/tools" # the stand-in's rules.json and calls.jsonl
 # A second host, "lab" (step 8): a peer with its own stand-in herdr and a clone that cannot push (its push URL goes nowhere), as a
 # worker VM with no GitHub login.
 mkdir -p "$tmp/lab/code" "$tmp/lab/home"

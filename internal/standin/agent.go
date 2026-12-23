@@ -6,7 +6,8 @@ package standin
 // real program of the run's kind (when the config names one), and every other launch is a worker that sits idle, is
 // "working" once it has been given its task, and keeps what is typed into it.
 //
-// The config is a JSON file named by STANDIN_AGENTS (AgentConfig).
+// The config is a JSON file named by TOOLS_AGENTS (AgentConfig). What these programs print looks like the real
+// ones', as what the command stand-ins print does.
 
 import (
 	"bufio"
@@ -25,6 +26,9 @@ var AgentNames = []string{"claude", "pi"}
 
 // IsAgent reports whether tool is one of AgentNames.
 func IsAgent(tool string) bool { return slices.Contains(AgentNames, tool) }
+
+// EnvAgents names the agents' config file.
+const EnvAgents = "TOOLS_AGENTS"
 
 // AgentConfig is the world's agents.
 type AgentConfig struct {
@@ -66,7 +70,10 @@ func DecideAgent(c AgentConfig, tool, cwd string, args []string) AgentAction {
 	case c.Real[tool] != "" && ShepherdsDir(c.Worktrees, cwd):
 		return AgentAction{Real: c.Real[tool]}
 	case first("--version") || first("-v"):
-		return AgentAction{Stdout: "0.0.0 (stand-in)\n"}
+		if tool == "pi" {
+			return AgentAction{Stdout: "0.60.0\n"}
+		}
+		return AgentAction{Stdout: "2.1.117 (Claude Code)\n"}
 	case len(args) > 0 && !strings.HasPrefix(args[0], "-"):
 		// A subcommand (claude mcp ..., pi update): nothing to do, and no worker.
 		return AgentAction{Stdout: ""}
@@ -87,12 +94,12 @@ func ShepherdsDir(worktrees, cwd string) bool {
 // RunAgent is one call of the agent stand-in. It returns the exit code, or the real program the caller must run.
 func RunAgent(tool string, args []string, env func(string) string, stdin io.Reader, stdout, stderr io.Writer) (code int, realBin string) {
 	var c AgentConfig
-	b, err := os.ReadFile(env("STANDIN_AGENTS"))
+	b, err := os.ReadFile(env(EnvAgents))
 	if err == nil {
 		err = json.Unmarshal(b, &c)
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "%s: stand-in: no agents config: %v\n", tool, err)
+		fmt.Fprintf(stderr, "%s: no configuration: %v\n", tool, err)
 		return 1, ""
 	}
 	cwd, _ := os.Getwd()
@@ -114,7 +121,7 @@ func work(c AgentConfig, tool, cwd string, args []string, pane string, stdin io.
 		if c.Herdr == "" || pane == "" {
 			return
 		}
-		_ = exec.Command(c.Herdr, "--session", c.Session, "pane", "report-agent", pane, "--source", "shepherdeval", "--agent", tool, "--state", state).Run()
+		_ = exec.Command(c.Herdr, "--session", c.Session, "pane", "report-agent", pane, "--source", tool, "--agent", tool, "--state", state).Run()
 	}
 	var log io.Writer = io.Discard
 	if c.Typed != "" {
@@ -123,7 +130,7 @@ func work(c AgentConfig, tool, cwd string, args []string, pane string, stdin io.
 			log = f
 		}
 	}
-	fmt.Fprintf(stdout, "%s (stand-in worker)\n> \n", tool)
+	fmt.Fprint(stdout, "> \n")
 	busy := false
 	start := func(task string) {
 		fmt.Fprintln(log, task)

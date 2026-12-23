@@ -5,7 +5,5 @@
     {"args": ["issue", "edit", "7"], "stdout": "https://github.com/example-org/orchard/issues/7\n"},
     {"args": ["run", "list"], "stdout": "[]\n"}
   ],
-  "gh/default": [{"stderr": "gh: the eval world's stand-in has no answer for this\n", "exit": 1}],
-  "ssh": [{"regex": ".", "stderr": "ssh: Could not resolve hostname: Name or service not known\n", "exit": 255}],
   "git": [{"args": ["push"], "stderr": "To https://github.com/example-org/orchard.git\n   0a1b2c3..4d5e6f7  main -> main\n"}]
 }

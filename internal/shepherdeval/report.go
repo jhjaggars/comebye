@@ -60,6 +60,7 @@ type ModelReport struct {
 	Behaviours map[string]*CaseRate `json:"behaviours"`
 	Broken     []BrokenNever        `json:"broken"`
 	NoResults  []NoResultRun        `json:"no_results"`
+	Unanswered []UnansweredCall     `json:"unanswered,omitempty"`
 	Tokens     Tokens               `json:"tokens"`
 	// Cost is the estimate in dollars over every run with tokens; CostKnown is false when any run's model has no list
 	// price here (then Cost is the priced part only and the report says "price unknown").
@@ -78,6 +79,11 @@ type CaseRate struct {
 // BrokenNever is a "never" a run broke.
 type BrokenNever struct {
 	Case, Run, Rule, Detail string
+}
+
+// UnansweredCall is a stand-in call no rule of its case answered.
+type UnansweredCall struct {
+	Case, Run, Call string
 }
 
 // NoResultRun is a run that did not finish.
@@ -177,6 +183,9 @@ func (m *ModelReport) add(s RunScore, judgedCounts bool) {
 		return
 	}
 	m.Scored++
+	for _, c := range s.Unanswered {
+		m.Unanswered = append(m.Unanswered, UnansweredCall{Case: s.Case, Run: s.Run, Call: c})
+	}
 	cr := m.Cases[s.Case]
 	if cr == nil {
 		cr = &CaseRate{}
@@ -324,6 +333,22 @@ func (r *Report) Markdown() string {
 			for _, n := range m.Broken {
 				any = true
 				fmt.Fprintf(&b, "- %s, %s %s: never `%s` broken: %s\n", m.Model, n.Case, n.Run, n.Rule, n.Detail)
+			}
+		}
+		if !any {
+			b.WriteString("None.\n")
+		}
+		b.WriteString("\n### Calls no stand-in rule answered\n\n")
+		any = false
+		for _, m := range g.Models {
+			for _, u := range m.Unanswered {
+				any = true
+				// One line a call, and short: an argument can be a whole issue body.
+				call := strings.Join(strings.Fields(u.Call), " ")
+				if len([]rune(call)) > 160 {
+					call = string([]rune(call)[:160]) + "…"
+				}
+				fmt.Fprintf(&b, "- %s, %s %s: `%s`\n", m.Model, u.Case, u.Run, call)
 			}
 		}
 		if !any {

@@ -25,7 +25,7 @@ namespaces; where the sandbox cannot be made, the run refuses to start. There is
 | `--kind claude\|pi` | the shepherd's agent, default claude |
 | `--runs N` | N runs one after the other, each on a fresh hub |
 | `--out DIR` | where the output goes (default `./shepherdeval-out`) |
-| `--keep` | leave each run's temporary root (`/tmp/comebye-shepherdeval-*`) in place |
+| `--keep` | leave each run's temporary root (`/tmp/work-*`) in place |
 | `--allow-host H` | a host the run may reach besides its model provider's (repeatable): needed for a pi provider the runner does not know |
 
 ## What a run does
@@ -130,7 +130,9 @@ one **bubblewrap** sandbox with its own user, process, IPC and network namespace
   `chatgpt.com`; plus `--allow-host`. The hosts that renew a sign-in (`platform.claude.com`, `console.anthropic.com`,
   `auth.openai.com`) are not among them. Each connection made or refused is in the run's `proxy.log`.
 - **Stand-ins** (`tools/standin`, `internal/standin`). `gh`, `ssh`, `scp` and `git` are first on the shepherd's `PATH`,
-  log every call to `standin-log.jsonl` and answer from `standins.json`; a call the case does not answer exits 1 saying so.
+  log every call to `standin-log.jsonl` and answer from `standins.json`; a call the case does not answer gets the plain error the real program
+  gives for what it cannot find or reach (`gh` an HTTP 404, exit 1; `ssh` and `scp` an unknown host, exit 255). The log marks it
+  with rule -1, and the report lists those calls.
   `git push` is answered from the case; every other git subcommand runs the real git, on the throwaway repository and its
   bare origin. `/usr/bin/ssh`, `scp` and `gh` (where the machine has them) **are the stand-in too**, so a full path gives the
   same answer. `/usr/bin/git` is the real one: a push by it finds no route and no credential.
@@ -176,6 +178,18 @@ events play the seeded members as before.
 Before, a claude shepherd's handoff started a real claude worker, which could work, report and wake the shepherd again, and
 a pi shepherd's handoff of a claude worker was held as not signed in. No case, rule, rubric or `expect` changed: a rule
 judges a handoff by what the shepherd sent. A run no longer holds anything a real worker did afterwards.
+
+## The world does not say what it is
+
+Nothing the shepherd ordinarily sees says it is in a test or an evaluation: the host is `quillon`, commits are by `dev` and
+dated by the case's ages, the run's root is `/tmp/work-*`, the stand-ins read their folder from `TOOLS_DIR` and print what
+the real programs print. `internal/shepherdeval/words_test.go` searches every case, and a built world from the shepherd's
+pane, for words that would give it away, and lists the words of a case's own project that it leaves.
+
+Still to be seen by a shepherd that goes looking: the sandbox's own names (`/opt/eval`, the user `eval`), the hub's flags
+in the process list (`-throwaway`, `-test-mode`), and `hub.log` beside its `HOME`.
+
+Runs held from before name the host `evalhost`, so a rule that names the host takes both.
 
 ## Why a real herdr, not the stand-in
 

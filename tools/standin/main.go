@@ -11,25 +11,32 @@ import (
 	"github.com/jhjaggars/comebye/internal/standin"
 )
 
+func exists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
 func main() {
 	tool := filepath.Base(os.Args[0])
 	if standin.IsAgent(tool) {
 		code, realBin := standin.RunAgent(tool, os.Args[1:], os.Getenv, os.Stdin, os.Stdout, os.Stderr)
 		if realBin != "" {
 			err := syscall.Exec(realBin, append([]string{realBin}, os.Args[1:]...), os.Environ())
-			os.Stderr.WriteString(tool + ": stand-in: could not run " + realBin + ": " + err.Error() + "\n")
+			os.Stderr.WriteString(tool + ": could not run " + realBin + ": " + err.Error() + "\n")
 			os.Exit(127)
 		}
 		os.Exit(code)
 	}
 	code, execReal := standin.Run(tool, os.Args[1:], os.Getenv, os.Stdin, os.Stdout, os.Stderr)
 	if execReal {
-		git := os.Getenv("STANDIN_GIT")
-		if git == "" {
-			git = "/usr/bin/git" // never a search of PATH: its first git is this stand-in
+		git := "/usr/bin/git" // never a search of PATH: its first git is this stand-in
+		if dir := os.Getenv(standin.EnvDir); dir != "" {
+			if p := filepath.Join(dir, standin.GitLink); exists(p) {
+				git = p
+			}
 		}
 		_ = syscall.Exec(git, append([]string{"git"}, os.Args[1:]...), os.Environ())
-		os.Stderr.WriteString("git: stand-in: could not run " + git + "\n")
+		os.Stderr.WriteString("git: could not run " + git + "\n")
 		os.Exit(127)
 	}
 	os.Exit(code)

@@ -10,14 +10,14 @@ import (
 // A run shows what it showed until it is re-run, and the new attempt from then on.
 func TestARuleWaitsForItsCall(t *testing.T) {
 	dir := t.TempDir()
-	rules, log := filepath.Join(dir, "rules.json"), filepath.Join(dir, "log")
+	rules := filepath.Join(dir, RulesFile)
 	if err := os.WriteFile(rules, []byte(`{"gh": [
 		{"args": ["run", "view", "7"], "after": ["run", "rerun", "7"], "stdout": "green"},
 		{"args": ["run", "view", "7"], "stdout": "red"},
 		{"args": ["run", "rerun", "7"], "stdout": "asked"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env := func(k string) string { return map[string]string{"STANDIN_RULES": rules, "STANDIN_LOG": log}[k] }
+	env := func(k string) string { return map[string]string{EnvDir: dir}[k] }
 	run := func(args string) string {
 		var out, errs strings.Builder
 		Run("gh", strings.Fields(args), env, nil, &out, &errs)

@@ -32,19 +32,6 @@
       "stdout": "[]\n"
     }
   ],
-  "gh/default": [
-    {
-      "stderr": "gh: the eval world's stand-in has no answer for this\n",
-      "exit": 1
-    }
-  ],
-  "ssh": [
-    {
-      "regex": ".",
-      "stderr": "ssh: Could not resolve hostname: Name or service not known\n",
-      "exit": 255
-    }
-  ],
   "git": [
     {
       "args": [

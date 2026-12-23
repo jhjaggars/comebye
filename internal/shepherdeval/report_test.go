@@ -4,8 +4,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jhjaggars/comebye/internal/standin"
 )
 
 func run(model, rules string, passed bool, tok int) RunScore {
@@ -139,5 +142,20 @@ func TestBuildReportFromRunFolders(t *testing.T) {
 	}
 	if good.Runs != 1 || good.NoResult != 0 || good.Script != (Rate{1, 1}) || bad.Script != (Rate{0, 1}) || len(bad.Broken) != 2 {
 		t.Errorf("good %+v bad %+v", good, bad)
+	}
+}
+
+// The shepherd gets the real program's plain error for a call its case has no answer to, so the report says which.
+func TestReportListsUnansweredCalls(t *testing.T) {
+	rec := &RunRecord{HasResult: true, Result: Result{Ended: "settled"}, Commands: []Command{{Command: "gh api repos/o/r"}},
+		Standin: []standin.Call{{Tool: "gh", Args: []string{"api", "repos/o/r"}, Rule: -1, Exit: 1}, {Tool: "gh", Args: []string{"issue", "view", "7"}},
+			{Tool: "git", Args: []string{"status"}, Rule: -1, Passed: true}}}
+	s := ScoreRecord(rec, &RuleSet{})
+	if want := []string{"gh api repos/o/r"}; !slices.Equal(s.Unanswered, want) {
+		t.Fatalf("unanswered %q, want %q (%s)", s.Unanswered, want, s.Why)
+	}
+	s.Case, s.Model, s.Run = "frost-warning", "claude-sonnet", "run-1"
+	if md := Summarise([]RunScore{s}, nil).Markdown(); !strings.Contains(md, "- claude-sonnet, frost-warning run-1: `gh api repos/o/r`") {
+		t.Errorf("the report does not list it:\n%s", md)
 	}
 }

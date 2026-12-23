@@ -18,8 +18,8 @@ func setup(t *testing.T, rules string) (env func(string) string, logPath, dir st
 	if err := os.WriteFile(filepath.Join(dir, "issue.md"), []byte("the issue text\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	logPath = filepath.Join(dir, "log.jsonl")
-	m := map[string]string{"STANDIN_RULES": filepath.Join(dir, "rules.json"), "STANDIN_LOG": logPath}
+	logPath = filepath.Join(dir, LogFile)
+	m := map[string]string{EnvDir: dir}
 	return func(k string) string { return m[k] }, logPath, dir
 }
 
@@ -64,7 +64,7 @@ func TestAnswersAsTheCaseSaysAndLogsEveryCall(t *testing.T) {
 	if _, _, code, execReal := call(env, "git", "", "status"); code != 0 || !execReal {
 		t.Errorf("git status must run the real git: exit %d, real git %v", code, execReal)
 	}
-	if _, errOut, code, _ := call(env, "scp", "", "a", "lab:b"); code != 1 || !strings.Contains(errOut, "no answer") {
+	if _, errOut, code, _ := call(env, "scp", "", "a", "lab:b"); code != 255 || !strings.Contains(errOut, "Could not resolve hostname lab") {
 		t.Errorf("no rule, no default: %q, exit %d", errOut, code)
 	}
 
@@ -86,11 +86,33 @@ func TestAnswersAsTheCaseSaysAndLogsEveryCall(t *testing.T) {
 }
 
 func TestNoRulesFileMeansNoAnswers(t *testing.T) {
-	m := map[string]string{"STANDIN_LOG": filepath.Join(t.TempDir(), "l")}
-	var o, e bytes.Buffer
-	code, _ := Run("gh", []string{"issue", "list"}, func(k string) string { return m[k] }, nil, &o, &e)
-	if code != 1 || !strings.Contains(e.String(), "no answer") {
-		t.Errorf("exit %d, %q", code, e.String())
+	dir := t.TempDir()
+	m := map[string]string{EnvDir: dir}
+	env := func(k string) string { return m[k] }
+	for _, c := range []struct {
+		call, stderr string
+		code         int
+	}{
+		{"gh issue list", "HTTP 404: Not Found", 1},
+		{"gh api repos/x/y", "gh: Not Found (HTTP 404)", 1},
+		{"ssh -p 22 -o BatchMode=yes me@buildbox uptime", "ssh: Could not resolve hostname buildbox: Name or service not known", 255},
+		{"scp -r ./x me@buildbox:/tmp", "hostname buildbox: Name or service not known\nscp: Connection closed", 255},
+		{"git push origin main", "fatal: Could not read from remote repository.", 128},
+	} {
+		w := strings.Fields(c.call)
+		var o, e bytes.Buffer
+		code, _ := Run(w[0], w[1:], env, nil, &o, &e)
+		if code != c.code || !strings.Contains(e.String(), c.stderr) {
+			t.Errorf("%s: exit %d, %q; want exit %d with %q", c.call, code, e.String(), c.code, c.stderr)
+		}
+	}
+	// The log still says that no rule answered.
+	b, err := os.ReadFile(filepath.Join(dir, LogFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(b), `"rule":-1`); n != 5 {
+		t.Errorf("%d calls logged with no rule, want 5:\n%s", n, b)
 	}
 }
 

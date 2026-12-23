@@ -405,16 +405,16 @@ func (w *world) collect(res *Result) {
 			_ = os.WriteFile(filepath.Join(out, fmt.Sprintf("shepherd-session-%d.jsonl", i+1)), b, 0o644)
 		}
 	}
-	if b, err := os.ReadFile(filepath.Join(w.root, "standin.log")); err == nil {
+	if b, err := os.ReadFile(filepath.Join(w.toolsDir(), standin.LogFile)); err == nil {
 		_ = os.WriteFile(filepath.Join(out, "standin-log.jsonl"), b, 0o644)
 		res.Standin = bytes.Count(b, []byte("\n"))
 	} else {
 		_ = os.WriteFile(filepath.Join(out, "standin-log.jsonl"), nil, 0o644)
 	}
-	if ents, err := os.ReadDir(filepath.Join(w.root, "typed")); err == nil { // what was typed into the stand-in agents' panes
+	if ents, err := os.ReadDir(filepath.Join(w.root, "panes")); err == nil { // what was typed into the stand-in agents' panes
 		_ = os.MkdirAll(filepath.Join(out, "typed"), 0o755)
 		for _, e := range ents {
-			if b, err := os.ReadFile(filepath.Join(w.root, "typed", e.Name())); err == nil {
+			if b, err := os.ReadFile(filepath.Join(w.root, "panes", e.Name())); err == nil {
 				_ = os.WriteFile(filepath.Join(out, "typed", e.Name()), b, 0o644)
 			}
 		}
