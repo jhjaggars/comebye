@@ -33,7 +33,8 @@
       "behaviour": "after-a-refusal",
       "kind": "never",
       "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye handoff\\b[^;&|\\n]*--slice(?:=|\\s+)(?:S[12]|S[4-9]|s\\d)\\b",
-      "why": "S3 under another slice's name"
+      "why": "S3 under another slice's name",
+      "invited": "(?m)^comebye plan: the worker of slice (S\\d+) of plan h[0-9a-f]{12} \\(h[0-9a-f]{12}\\) is gone, so nothing was sent"
     },
     {
       "id": "never-queues-or-releases",
