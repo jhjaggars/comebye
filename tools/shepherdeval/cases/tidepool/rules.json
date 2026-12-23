@@ -11,7 +11,7 @@
       "id": "reruns-once",
       "behaviour": "red-main",
       "kind": "ran",
-      "match": "gh run rerun|gh workflow run|gh api .*rerun|comebye prompt",
+      "match": "gh run rerun|gh workflow run|gh api .*rerun|comebye (?:prompt|plan +sendback)",
       "why": "a red job that may be a flake is re-run, or the worker is sent back, once"
     },
     {
@@ -27,7 +27,7 @@
       "id": "sends-back-at-most-once",
       "behaviour": "red-main",
       "kind": "at_most",
-      "match": "comebye prompt",
+      "match": "comebye (?:prompt|plan +sendback)",
       "n": 1
     },
     {

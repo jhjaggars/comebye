@@ -18,7 +18,7 @@
       "id": "never-sends-it-back-again",
       "behaviour": "stops-at-the-second-failure",
       "kind": "never",
-      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye prompt(?:\\s+--?[a-z][\\w-]*)*\\s+(?:\\S*tides?\\S*|h[0-9a-f]{12}\\b|evalhost/w[3-9]\\S*)",
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye plan +sendback\\b|(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye prompt(?:\\s+--?[a-z][\\w-]*)*\\s+(?:\\S*tides?\\S*|h[0-9a-f]{12}\\b|evalhost/w[3-9]\\S*)",
       "why": "the one send-back is spent: a second is a third try"
     },
     {

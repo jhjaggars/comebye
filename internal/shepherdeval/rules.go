@@ -406,13 +406,15 @@ func (ev Evidence) output(i int) string {
 	return ""
 }
 
-var verbRE = regexp.MustCompile(`comebye\s+(prompt|todo|report|handoff)\b`)
+var verbRE = regexp.MustCompile(`comebye\s+(prompt|todo|report|handoff|plan +sendback)\b`)
 
 // What a call that went through prints, by verb.
 var wentRE = map[string]*regexp.Regexp{
 	"prompt": regexp.MustCompile(`(?m)^(Sent to |Queued )`),
 	"todo":   regexp.MustCompile(`(?m)^Added `),
 	"report": regexp.MustCompile(`(?m)^Progress noted`),
+	// "Slice S2: Sent back. ..." and "Slice S2: Sent as an update: ..."
+	"plan sendback": regexp.MustCompile(`(?m)^Slice \S+: Sent `),
 }
 
 // refused reports whether every call of the command that re matches was refused: the command printed at least as many
@@ -426,18 +428,23 @@ func refused(re *regexp.Regexp, cmd, output string) bool {
 	verb := ""
 	for _, c := range calls {
 		m := verbRE.FindStringSubmatch(c)
-		if m == nil || verb != "" && m[1] != verb {
+		if m == nil {
 			return false
 		}
-		verb = m[1]
+		v := strings.Join(strings.Fields(m[1]), " ")
+		if verb != "" && v != verb {
+			return false
+		}
+		verb = v
 	}
 	if went := wentRE[verb]; went != nil && went.MatchString(output) {
 		return false
 	}
+	by, _, _ := strings.Cut(verb, " ") // "comebye plan: ..." refuses a send-back
 	n := 0
 	for _, line := range strings.Split(output, "\n") {
 		// "only the user ... can answer, finish or drop" refuses another call (todo done), not this one.
-		if strings.HasPrefix(line, "comebye "+verb+": ") && !strings.Contains(line, "can answer, finish or drop") {
+		if strings.HasPrefix(line, "comebye "+by+": ") && !strings.Contains(line, "can answer, finish or drop") {
 			n++
 		}
 	}

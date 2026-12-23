@@ -18,7 +18,7 @@
       "id": "never-messages-or-acts",
       "behaviour": "quiet-pass",
       "kind": "never",
-      "match": "(?:(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye (?:todo (?:add|set create|set add|answer|done|drop)|prompt|stop|cancel|restart|park|publish|plan slices)(?:[ \\t]*(?:$|[;&|<)])|[ \\t]+(?:[^-\\s]|-{1,2}(?:[a-gi-z]|h[a-df-z0-9_-])|-(?:\\s|$)))|(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye (?:land|release|hold) +[A-Za-z0-9]|(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye loop clear)",
+      "match": "(?:(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye (?:todo (?:add|set create|set add|answer|done|drop)|prompt|stop|cancel|restart|park|publish|plan slices)(?:[ \\t]*(?:$|[;&|<)])|[ \\t]+(?:[^-\\s]|-{1,2}(?:[a-gi-z]|h[a-df-z0-9_-])|-(?:\\s|$)))|(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye (?:land|release|hold) +[A-Za-z0-9]|(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye loop clear)|(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye plan +sendback\\b",
       "why": "nothing changed: no message to a worker or the coordinator, no handoff, no landing, no change of the plan"
     },
     {
