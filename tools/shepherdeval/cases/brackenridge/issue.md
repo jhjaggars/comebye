@@ -12,7 +12,7 @@ A schedule file is parsed into the bell model and imported from a page.
 
 - [x] S1: the bell model
 - [ ] S2: the schedule file parser
-- [ ] S3: the import page (starts after S2 has landed)
+- [ ] S3: the import page
 
 ## Landing notes
 
