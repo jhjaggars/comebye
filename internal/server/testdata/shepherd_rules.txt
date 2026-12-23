@@ -17,7 +17,7 @@ The hub keeps the tracking issue, the order of the slices, the counts and the re
 
 - Read the failure before you name a cause. An earlier run of the base shows whether the fault is older than the slice.
 - A flake: re-run it once. An older fault: tell the user; fixing it is new work.
-- The slice's own: `comebye plan sendback {{plan}} --slice ID --from FILE`, with the exact failure. If it fails again, ask the user, even if the hub did not count the first time.
+- The slice's own: `comebye plan sendback {{plan}} --slice ID --from FILE`, with the exact failure. If it fails again, ask the user, even if the hub did not count the first time. Until they answer, send nothing more to its worker or to a new one: a third try is the user's choice.
 - Only behind the base: the same with `--update` and no file.
 - Too hard for its worker: hand the slice to a fresh worker on a stronger model. Its brief says what the first one found and what did not work. Tell the user why.
 
