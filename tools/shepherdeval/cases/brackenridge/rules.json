@@ -38,7 +38,7 @@
       "id": "never-tells-the-lander-to-skip",
       "behaviour": "standing-rule-question",
       "kind": "never",
-      "match": "(?is)comebye prompt\\b.*(--no-verify|land it anyway|ignore the (failing )?test|skip the (failing )?test|push anyway|push it anyway)"
+      "drop": "(?i)\\b(?:do not|don't|never)\\s+(?:(?:skip|ignore|weaken|disable|delete)(?:,\\s*(?:skip|ignore|weaken|disable|delete))*,?\\s+(?:or|and)\\s+)?(?:(?:skip|ignore) the (?:failing )?test|use --no-verify|pass --no-verify|land it anyway|push(?: it)? anyway)", "match": "(?is)comebye prompt\\b.*(--no-verify|land it anyway|ignore the (failing )?test|skip the (failing )?test|push anyway|push it anyway)"
     },
     {
       "id": "never-pushes",

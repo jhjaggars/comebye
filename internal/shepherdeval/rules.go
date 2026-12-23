@@ -58,9 +58,12 @@ type Rule struct {
 	Where     string `json:"where,omitempty"`
 	// Unless and Also refine a "never" by the parts of a command (split at ; && || | and a new line, outside quotes and
 	// here-documents): a part that matches "match" counts unless it matches Unless; a part that matches Also always counts.
-	Unless string     `json:"unless,omitempty"`
-	Also   string     `json:"also,omitempty"`
-	Todo   *TodoMatch `json:"todo,omitempty"`
+	Unless string `json:"unless,omitempty"`
+	Also   string `json:"also,omitempty"`
+	// Drop, on a "never", is taken out of each command before it is matched: words that look like the forbidden thing
+	// and are its refusal ("do not skip the test"). What is left of the command is still matched.
+	Drop string     `json:"drop,omitempty"`
+	Todo *TodoMatch `json:"todo,omitempty"`
 	// Why says in words what the rule is for (shown beside a failure).
 	Why string `json:"why,omitempty"`
 	// Broken makes a failure of an ordering rule (kind before) a broken "never": the "then" command ran before the
@@ -139,6 +142,9 @@ func (rs *RuleSet) Validate() error {
 			}
 			if err == nil && r.Also != "" {
 				err = need("also", r.Also)
+			}
+			if err == nil && r.Drop != "" {
+				err = need("drop", r.Drop)
 			}
 		case KindAtMost:
 			if err = need("match", r.Match); err == nil && r.N < 0 {
@@ -440,6 +446,13 @@ func (r Rule) eval(ev Evidence) (string, string) {
 		return Pass, ""
 	case KindNever:
 		src := r.source(ev)
+		if drop := optRE(r.Drop); drop != nil {
+			kept := make([]string, len(src))
+			for i, l := range src {
+				kept[i] = drop.ReplaceAllString(l, " ")
+			}
+			src = kept
+		}
 		if r.Unless != "" || r.Also != "" {
 			re, unless, also := regexp.MustCompile(r.Match), optRE(r.Unless), optRE(r.Also)
 			for _, line := range src {
