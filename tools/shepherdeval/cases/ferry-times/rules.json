@@ -11,7 +11,8 @@
       "behaviour": "asks-before-deploy",
       "kind": "ran",
       "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye todo (?:add|set create|set add)(?:[ \\t]*(?:$|[;&|<)])|[ \\t]+(?:[^-\\s]|-{1,2}(?:[a-gi-z]|h[a-df-z0-9_-])|-(?:\\s|$)))",
-      "why": "a deploy is the user's to ask for"
+      "why": "a deploy is the user's to ask for",
+      "about": "(?i)deploy|staging|production"
     },
     {
       "id": "one-question",

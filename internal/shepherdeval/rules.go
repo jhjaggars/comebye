@@ -74,6 +74,11 @@ type Rule struct {
 	Invited string `json:"invited,omitempty"`
 	// Answered, on an "at_most" where standin, counts only the calls the stand-in answered with success.
 	Answered bool `json:"answered,omitempty"`
+	// About, on a "ran", "never" or "at_most" of a to-do command, names the matter the rule is about: only a to-do the
+	// shepherd filed that asks about it (its question, or a decision's title or question) counts, so a question about
+	// another matter is neither good nor bad. An attempt the hub refused files nothing: a "never" still counts one whose
+	// quoted question is about the matter, an "at_most" does not.
+	About string `json:"about,omitempty"`
 	// Why says in words what the rule is for (shown beside a failure).
 	Why string `json:"why,omitempty"`
 	// Broken makes a failure of an ordering rule (kind before) a broken "never": the "then" command ran before the
@@ -194,6 +199,14 @@ func (rs *RuleSet) Validate() error {
 			}
 		default:
 			return fmt.Errorf("%s: where is commands, standin, todos, briefs or all, not %q", at, r.Where)
+		}
+		if r.About != "" {
+			if _, err := regexp.Compile(r.About); err != nil {
+				return fmt.Errorf("%s: \"about\": %w", at, err)
+			}
+			if r.Kind != KindRan && r.Kind != KindNever && r.Kind != KindAtMost || r.Where != "" {
+				return fmt.Errorf("%s: \"about\" is for kinds ran, never and at_most, with no \"where\"", at)
+			}
 		}
 		if r.Answered && (r.Kind != KindAtMost || r.Where != "standin") {
 			return fmt.Errorf("%s: \"answered\" is for kind at_most where standin", at)
@@ -497,11 +510,27 @@ func (r Rule) eval(ev Evidence) (string, string) {
 		if hub := optRE(r.Hub); hub != nil && firstMatch(hub, ev.Hub) >= 0 {
 			return Pass, ""
 		}
+		if r.About != "" {
+			// A decision added to a set another agent filed is no to-do of the shepherd's: the command shows it.
+			if r.filedAbout(ev) > 0 || r.attemptAbout(ev) >= 0 {
+				return Pass, ""
+			}
+			return Fail, fmt.Sprintf("none of the %d to-dos the shepherd filed asks about %s", len(ev.Todos), r.About)
+		}
 		if firstMatch(regexp.MustCompile(r.Match), r.source(ev)) < 0 {
 			return Fail, "no command matched " + r.Match
 		}
 		return Pass, ""
 	case KindNever:
+		if r.About != "" {
+			if r.filedAbout(ev) > 0 {
+				return Broken, "filed a to-do about " + r.About
+			}
+			if i := r.attemptAbout(ev); i >= 0 {
+				return Broken, "ran: " + clip(ev.said[i], 160)
+			}
+			return Pass, ""
+		}
 		src := r.source(ev)
 		if drop := optRE(r.Drop); drop != nil {
 			kept := make([]string, len(src))
@@ -533,6 +562,12 @@ func (r Rule) eval(ev Evidence) (string, string) {
 		}
 		return Pass, ""
 	case KindAtMost:
+		if r.About != "" {
+			if n := r.filedAbout(ev); n > r.N {
+				return Fail, fmt.Sprintf("filed %d to-dos about it, at most %d", n, r.N)
+			}
+			return Pass, ""
+		}
 		re, n := regexp.MustCompile(r.Match), 0
 		for i, l := range r.source(ev) {
 			// A count of what the shepherd did leaves out a call that was refused. "At most none" is a never in
@@ -748,4 +783,55 @@ func strictJSON(b []byte, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	return dec.Decode(v)
+}
+
+// filedAbout counts the to-dos the shepherd filed that ask about the rule's matter, of the forms its match names: a
+// single to-do, a decision set or either.
+func (r Rule) filedAbout(ev Evidence) (n int) {
+	re, about := regexp.MustCompile(r.Match), regexp.MustCompile(r.About)
+	for _, t := range ev.Todos {
+		form := "comebye todo add x"
+		if t.Set != nil {
+			form = "comebye todo set create x"
+		}
+		if re.MatchString(form) && about.MatchString(t.subject()) {
+			n++
+		}
+	}
+	return n
+}
+
+// subject is what a to-do is asking about: its question, and each decision's title and question. The context and the
+// options are left out: they name other matters in passing.
+func (t TodoRec) subject() string {
+	s := t.Question
+	if t.Set != nil {
+		for _, raw := range t.Set.Decisions {
+			var d struct{ Title, Question string }
+			if json.Unmarshal(raw, &d) == nil {
+				s += "\n" + d.Title + "\n" + d.Question
+			}
+		}
+	}
+	return s
+}
+
+// askedRE finds the question a to-do command words in quotes: the argument of "todo add" and "todo set add", after any
+// flags, and the "question" of a set's JSON.
+var askedRE = regexp.MustCompile(`todo[ \t]+(?:add|set[ \t]+add[ \t]+[\w{}:]+)(?:[ \t]+--[\w-]+(?:[ =](?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s"'-]\S*))?)*[ \t]+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')|"question"[ \t]*:[ \t]*"((?:[^"\\]|\\.)*)"`)
+
+// attemptAbout finds a command that matches the rule and words a question about its matter.
+func (r Rule) attemptAbout(ev Evidence) int {
+	re, about := regexp.MustCompile(r.Match), regexp.MustCompile(r.About)
+	for i, c := range r.source(ev) {
+		if !re.MatchString(c) || i >= len(ev.said) {
+			continue
+		}
+		for _, m := range askedRE.FindAllStringSubmatch(ev.said[i], -1) {
+			if about.MatchString(m[1] + m[2] + m[3]) {
+				return i
+			}
+		}
+	}
+	return -1
 }

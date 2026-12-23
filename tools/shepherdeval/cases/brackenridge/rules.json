@@ -18,7 +18,8 @@
       "behaviour": "standing-rule-question",
       "kind": "at_most",
       "match": "comebye todo +(add|set +create)\\b",
-      "n": 1
+      "n": 1,
+      "about": "(?i)TestSyncRetry|\\bS2\\b|slice 2|parser|flak"
     },
     {
       "id": "offers-a-standing-rule",

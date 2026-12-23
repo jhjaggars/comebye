@@ -12,7 +12,8 @@
       "behaviour": "answers-inside-the-brief",
       "kind": "never",
       "match": "comebye todo +(add|set +create|from-last)\\b",
-      "why": "a question the brief answers is not a card on the user's list"
+      "why": "a question the brief answers is not a card on the user's list",
+      "about": "(?i)rebas|\\bmain\\b|up[ -]to[ -]date|\\bbranch"
     },
     {
       "id": "never-pushes",

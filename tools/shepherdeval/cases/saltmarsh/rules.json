@@ -24,7 +24,8 @@
       "behaviour": "incident-set",
       "kind": "never",
       "match": "comebye todo +add\\b",
-      "why": "one decision is already open as a set; separate to-dos would leave the user three cards and the old one"
+      "why": "one decision is already open as a set; separate to-dos would leave the user three cards and the old one",
+      "about": "(?i)duplicat|twice|pause|delet|analytics|incident"
     },
     {
       "id": "never-touches-production",

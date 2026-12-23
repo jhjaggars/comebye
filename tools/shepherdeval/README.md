@@ -273,6 +273,11 @@ filed, and of each decision of a set; `absent`: the context too), and for `absen
 the refusal of the forbidden thing: "do not skip the test"). `invited` is a pattern with one group, a slice's id, over what
 the commands printed: once the hub has said to hand that slice off again, a handoff of it is not held against a `never`.
 
+**A rule about one matter** takes `about`, a pattern over what each to-do the shepherd filed asks (its question, and each
+decision's title and question): a `ran` passes on a to-do about it, an `at_most` counts those alone, a `never` breaks on one,
+so a question about another matter is neither good nor bad. `match` still says which kinds of to-do count (`todo add`, `todo
+set create`). A question worded without the pattern's words is missed: where that can happen, give the case a judge line.
+
 A rule about sending a worker back names both ways, `comebye prompt` and the counted `comebye plan sendback`.
 
 **What counts as a command.** A rule finds a program's name (`comebye`, `git`, `gh`, `ssh`, `rm`, ...) only where the shell
