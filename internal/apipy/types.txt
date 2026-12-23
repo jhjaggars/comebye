@@ -373,6 +373,7 @@ Entry  (server.entryView)  A ledger entry with live hints.
   report_tries int
   report_source str               "explicit" when the worker ran `comebye report` (it declared itself done), else empty (the hub took its last reply when it went idle).
   await_idle bool
+  gone_at time?                   When the hub found the agent of a finished worker gone without a report of its own for the round (MarkGone, FinishGone): its plan's slice is then not built.
   report_as_is bool               The worker sent FinalReport with `comebye report --as-is`, past the format check, so the requester reads it itself.
   report_fields Fields?           The structured fields the worker sent with FinalReport (`comebye report --fields`): its decisions, which win over the text's decisions section, and its own...
   report_at time?                 When FinalReport was written: the worker's `comebye report`, or the reply the hub took when the worker finished (its FinishedAt then).

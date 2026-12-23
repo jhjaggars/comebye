@@ -42,8 +42,8 @@ func TestPlanNotBuiltWhenAWaitedForWorkerIsClosed(t *testing.T) {
 	r.phaseIs(phaseBuilding)
 }
 
-// A worker whose last reply the hub took counts while its agent is there, and
-// no longer once the hub finds it gone.
+// A worker whose last reply the hub took counts while its agent is there, but
+// not after the hub finds it gone.
 func TestPlanNotBuiltWhenATakenReplyWorkerIsGone(t *testing.T) {
 	r := newGoneRig(t)
 	r.second()

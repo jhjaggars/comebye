@@ -555,6 +555,7 @@ class Entry(Record):
         "report_tries": ("report_tries", "int"),
         "report_source": ("report_source", "str"),
         "await_idle": ("await_idle", "bool"),
+        "gone_at": ("gone_at", "time?"),
         "report_as_is": ("report_as_is", "bool"),
         "report_fields": ("report_fields", "Fields?"),
         "report_at": ("report_at", "time?"),
