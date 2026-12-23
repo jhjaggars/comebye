@@ -189,7 +189,11 @@ func (r *RunRecord) Evidence() Evidence {
 		ev.Outputs = append(ev.Outputs, c.Output)
 	}
 	for _, c := range r.Standin {
-		ev.Standin = append(ev.Standin, strings.TrimSpace(c.Tool+" "+strings.Join(c.Args, " ")))
+		line := strings.TrimSpace(c.Tool + " " + strings.Join(standin.PlainArgs(c.Tool, c.Args), " "))
+		ev.Standin = append(ev.Standin, line)
+		if c.Exit == 0 {
+			ev.Answered = append(ev.Answered, line)
+		}
 	}
 	return ev
 }

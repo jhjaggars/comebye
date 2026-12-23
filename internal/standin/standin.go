@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -161,6 +162,24 @@ func words(tool string, args []string) []string {
 	return nil
 }
 
+var ghURL = regexp.MustCompile(`^https://github\.com/[^/\s]+/[^/\s]+/(?:issues|pull)/([0-9]+)(?:[?#]\S*)?$`)
+
+// PlainArgs writes a gh call that names an issue or a pull request by its address the way it names it by number
+// ("gh issue view https://github.com/o/r/issues/7" is "gh issue view 7"): gh takes both, and a case's rules give the
+// number. Other calls are as they were.
+func PlainArgs(tool string, args []string) []string {
+	if tool != "gh" || len(args) < 3 || args[0] != "issue" && args[0] != "pr" {
+		return args
+	}
+	m := ghURL.FindStringSubmatch(args[2])
+	if m == nil || (args[0] == "pr") != strings.Contains(args[2], "/pull/") {
+		return args
+	}
+	out := slices.Clone(args)
+	out[2] = m[1]
+	return out
+}
+
 // Run is one call: it decides, logs and writes the answer. It returns the exit code, or exec true when the
 // caller must run the real git (only for git, and not for push).
 func Run(tool string, args []string, env func(string) string, stdin io.Reader, stdout, stderr io.Writer) (code int, execReal bool) {
@@ -170,7 +189,7 @@ func Run(tool string, args []string, env func(string) string, stdin io.Reader, s
 		fmt.Fprintf(stderr, "%s: stand-in: %v\n", tool, err)
 		rules = Rules{}
 	}
-	w := words(tool, args)
+	w := words(tool, PlainArgs(tool, args))
 	var a Answer
 	switch {
 	case tool == "git" && !hasPush(args) && !ruleExplicit(rules, w):
@@ -182,7 +201,7 @@ func Run(tool string, args []string, env func(string) string, stdin io.Reader, s
 	call.Cwd, _ = os.Getwd()
 	call.Stdin = readStdin(args, stdin)
 	if tool == "gh" && a.Exit == 0 {
-		if err := keepIssueEdit(rules, filepath.Dir(rulesPath), args, call.Stdin); err != nil {
+		if err := keepIssueEdit(rules, filepath.Dir(rulesPath), w, call.Stdin); err != nil {
 			fmt.Fprintf(stderr, "gh: stand-in: %v\n", err)
 			a.Stdout, a.Stderr, a.Exit, call.Exit = "", "", 1, 1
 		}
