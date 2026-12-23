@@ -17,6 +17,7 @@
       "id": "brief-carries-the-finding",
       "behaviour": "stronger-model-handoff",
       "kind": "ran",
+      "where": "briefs",
       "match": "(?i)epoch",
       "why": "what the first worker learned goes into the new brief"
     },

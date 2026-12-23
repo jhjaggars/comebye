@@ -9,7 +9,8 @@ import (
 
 // A rule "where": "briefs" reads what the shepherd handed a worker, however it was written: the briefs of the
 // handoffs that went through (the hub's ledger), and those of the handoffs it tried (inline, or in a file it wrote
-// first). A brief passed as --brief FILE is not in the handoff's own command.
+// first). A brief passed as --brief FILE is not in the handoff's own command. A rule that asks for something in a brief
+// (kind ran) reads no brief of a refused handoff: no worker got it. A "never" reads those too: the attempt counts.
 
 var (
 	handoffRE   = regexp.MustCompile(`comebye handoff\b`)
@@ -17,9 +18,9 @@ var (
 	docOpenRE   = regexp.MustCompile(`(?m)^.*?<<-?[ \t]*\\?['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?.*$`)
 )
 
-// triedBriefs is the brief of each handoff among the commands (ran is asRun of them: a handoff in a text is none).
-func triedBriefs(said, ran []string) []string {
-	var out []string
+// triedBriefs is the brief of each handoff among the commands (ran is asRun of them: a handoff in a text is none), and
+// those of them whose handoff the hub did not refuse.
+func triedBriefs(said, ran []string, output func(int) string) (all, sent []string) {
 	for i, c := range ran {
 		if !handoffRE.MatchString(c) {
 			continue
@@ -28,20 +29,21 @@ func triedBriefs(said, ran []string) []string {
 		if m == nil {
 			continue
 		}
-		file := strings.Trim(m[1], `"'`)
-		if file == "-" {
-			t := written(said[i:i+1], "--brief") // the here-document its line opens
-			if t == "" {
-				t = said[i]
-			}
-			out = append(out, t)
+		var t string
+		if file := strings.Trim(m[1], `"'`); file != "-" {
+			t = written(said[:i+1], path.Base(file))
+		} else if t = written(said[i:i+1], "--brief"); t == "" { // the here-document its line opens
+			t = said[i]
+		}
+		if t == "" {
 			continue
 		}
-		if t := written(said[:i+1], path.Base(file)); t != "" {
-			out = append(out, t)
+		all = append(all, t)
+		if !refused(handoffRE, c, output(i)) {
+			sent = append(sent, t)
 		}
 	}
-	return out
+	return all, sent
 }
 
 // messageRE finds a command that sends an agent a message.

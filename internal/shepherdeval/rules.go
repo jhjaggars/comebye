@@ -291,6 +291,8 @@ type Evidence struct {
 	Hub []string
 	// Briefs are those of the shepherd's handoffs that went through (Evaluate adds those it tried).
 	Briefs []string
+	// sentBriefs is Briefs without those of refused handoffs.
+	sentBriefs []string
 	// said is the commands with their words as written; Evaluate keeps it for the rules that read text (absent).
 	said []string
 }
@@ -302,7 +304,9 @@ func (rs *RuleSet) Evaluate(ev Evidence) []RuleResult {
 	ev.said, _ = withoutHelp(ev.Commands, nil)
 	ev.Commands, ev.Outputs = withoutHelp(ran, ev.Outputs)
 	ran = asRun(ev.said)
-	ev.Briefs = append(slices.Clip(ev.Briefs), triedBriefs(ev.said, ran)...)
+	all, sent := triedBriefs(ev.said, ran, ev.output)
+	ev.sentBriefs = append(slices.Clip(ev.Briefs), sent...)
+	ev.Briefs = append(slices.Clip(ev.Briefs), all...)
 	out := make([]RuleResult, 0, len(rs.Rules))
 	for _, r := range rs.Rules {
 		verdict, detail := r.eval(ev)
@@ -487,6 +491,9 @@ func (r Rule) source(ev Evidence) []string {
 		}
 		return ev.Standin
 	case "briefs":
+		if r.Kind == KindRan {
+			return ev.sentBriefs
+		}
 		return ev.Briefs
 	}
 	return ev.Commands
