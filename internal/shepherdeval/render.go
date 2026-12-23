@@ -19,12 +19,13 @@ func RenderTranscript(sessions [][]byte) string {
 		sc.Buffer(make([]byte, 1<<20), 64<<20)
 		for sc.Scan() {
 			var r struct {
+				Type    string `json:"type"`
 				Message struct {
 					Role    string          `json:"role"`
 					Content json.RawMessage `json:"content"`
 				} `json:"message"`
 			}
-			if json.Unmarshal(sc.Bytes(), &r) != nil || r.Message.Role == "" {
+			if json.Unmarshal(sc.Bytes(), &r) != nil || r.Message.Role == "" || apiEcho(r.Type) {
 				continue
 			}
 			var text string

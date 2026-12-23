@@ -90,6 +90,10 @@ type block struct {
 	Arguments json.RawMessage `json:"arguments"` // pi toolCall
 }
 
+// apiEcho reports a session record that only repeats what was sent to or received from the model's API (Claude Code
+// writes "api-request-blob" records beside the messages): a command in one did not run a second time.
+func apiEcho(recordType string) bool { return recordType == "api-request-blob" }
+
 type record struct {
 	Type      string `json:"type"`
 	Timestamp string `json:"timestamp"`
@@ -111,7 +115,7 @@ func ParseTranscript(b []byte, seen map[string]bool) ([]Command, Tokens) {
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
 	for n := 0; sc.Scan(); n++ {
 		var r record
-		if json.Unmarshal(sc.Bytes(), &r) != nil || r.Message.Role != "assistant" {
+		if json.Unmarshal(sc.Bytes(), &r) != nil || r.Message.Role != "assistant" || apiEcho(r.Type) {
 			continue
 		}
 		at, _ := time.Parse(time.RFC3339Nano, r.Timestamp)

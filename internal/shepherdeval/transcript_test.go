@@ -59,3 +59,42 @@ func TestReadTranscriptsFindsBothAgentsFiles(t *testing.T) {
 		t.Errorf("an empty home: %d files, %+v", len(files), tok)
 	}
 }
+
+// Claude Code also records the API's messages themselves ("api-request-blob"): the same tool call is in the file twice,
+// and ran once. A quiet pass with two notes was read as three, over its limit of two.
+func TestAnAPIEchoIsNotASecondCommand(t *testing.T) {
+	note := func(typ, id, text string) string {
+		return `{"type":"` + typ + `","message":{"id":"m` + id + `","role":"assistant","content":[{"type":"tool_use","id":"` + id + `","name":"Bash","input":{"command":"comebye report --progress \"` + text + `\""}}]}}` + "\n"
+	}
+	session := note("assistant", "t1", "slice 1: handed off") + note("assistant", "t2", "daily pass: no change") +
+		`{"type":"api-request-blob","message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"comebye report --progress \"daily pass: no change\""}}]}}` + "\n"
+	rule := Rule{ID: "a", Kind: KindAtMost, Match: `comebye report --progress`, N: 2}
+	run := func(s string) string {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "shepherd-session-1.jsonl"), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// What an earlier build wrote beside it: the echo counted as a command.
+		var old []byte
+		for range strings.Count(s, "tool_use") {
+			old = append(old, []byte(`{"tool":"bash","command":"comebye report --progress x"}`+"\n")...)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "commands.jsonl"), old, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		rec, err := LoadRun(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return verdictOf(t, rule, rec.Evidence())
+	}
+	if got := run(session); got != Pass {
+		t.Errorf("two notes and an echo of one: %s, want pass", got)
+	}
+	if got := run(session + note("assistant", "t3", "daily pass: still no change")); got != Fail {
+		t.Errorf("three notes: %s, want fail", got)
+	}
+	if text := RenderTranscript([][]byte{[]byte(session)}); strings.Count(text, "daily pass") != 1 {
+		t.Errorf("the judge reads the echo too:\n%s", text)
+	}
+}

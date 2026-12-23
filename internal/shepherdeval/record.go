@@ -68,7 +68,23 @@ func LoadRun(dir string) (*RunRecord, error) {
 			rec.Sessions = append(rec.Sessions, b)
 		}
 	}
+	rec.reread()
 	return rec, nil
+}
+
+// reread takes the shepherd's commands from its session files, which are what commands.jsonl was made from when the run
+// ended: a run made before a fault in that reading was fixed is marked with the fix. A folder with no session files
+// keeps commands.jsonl.
+func (r *RunRecord) reread() {
+	var cmds []Command
+	seen := map[string]bool{}
+	for _, s := range r.Sessions {
+		c, _ := ParseTranscript(s, seen)
+		cmds = append(cmds, c...)
+	}
+	if len(cmds) > 0 {
+		r.Commands = cmds
+	}
 }
 
 // ParseTodos reads the hub's /api/todos: a list, or an object holding one.
