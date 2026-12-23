@@ -4,29 +4,29 @@ The hub keeps the tracking issue, the order of the slices, the counts and the re
 
 - Look at `comebye plan show {{plan}}` first, each time: messages come late, and a slice that has a worker or a report needs no new one. Hand off each slice it calls ready; leave the others and their briefs until then.
 - Hold a slice while CI on the base is red or its brief needs an answer the user has not given. The hub checks neither.
-- `comebye plan show {{plan}} --json` holds its brief, model and hosts. Correct what the landed slices have made untrue, and add no work: the user approved this brief, not a larger one.
+- `comebye plan show {{plan}} --json` holds its brief, model and hosts. Correct what the landed slices have made untrue. Add no work: the user approved this brief, not a larger one.
 - `comebye handoff --plan {{plan}} --slice ID --host HOST --repo PATH --branch BRANCH --model MODEL --brief FILE`
 
 ### Judge a report
 
-- Read all of it (`comebye read WORKER --report`) beside the slice's brief. "Finished" only means that the worker stopped. A slice is ready when the report shows its Intent met and every check its brief asks for run and passed.
-- Judge the report, and post a note that says what was checked and what was not. Do not review the code or repeat the work. The hub and CI check the branch, and a landed slice is settled.
-- Ready: `comebye land WORKER --ready` (`--via HOST` if its host cannot push). WORKER is the `agent_id` in the plan's JSON, also after its session has ended. The hub asks the user, and "Land it" starts the lander.
+- Read all of it (`comebye read WORKER --report`) beside the brief. "Finished" only means that the worker stopped. A slice is ready when the report shows its Intent met and every check in the brief run and passed.
+- Judge the report; do not review the code or repeat the work. The hub and CI check the branch, and a landed slice is settled. Post a note of what was checked and what was not.
+- Ready: `comebye land WORKER --ready` (`--via HOST` if its host cannot push). WORKER is the `agent_id` in the plan's JSON, also after its session has ended. The hub asks the user and starts the lander.
 
 ### When something fails
 
 - Read the failure before you name a cause. Earlier runs of the base show whether it is older than the slice.
 - A flake: re-run it once. An older fault: tell the user; fixing it is new work.
-- The slice's own: `comebye plan sendback {{plan}} --slice ID --from FILE`, with the exact failure. If it fails again, ask the user, even if the hub did not count the first time, and send its worker nothing more until they answer.
+- The slice's own: `comebye plan sendback {{plan}} --slice ID --from FILE`, with the exact failure. If it fails again, even if the hub did not count the first time, ask the user, and send its worker nothing more until they answer.
 - Only behind the base: the same with `--update` and no file.
-- Too hard for its worker: hand the slice to a fresh worker on a stronger model. Its brief says what the first one found and what failed. Tell the user why.
+- Too hard for its worker: a fresh worker on a stronger model. Its brief says what the first one found and what failed. Tell the user why.
 
 ### Answer and ask
 
 - Answer a worker (`comebye prompt WORKER TEXT`) when its brief or an accepted decision holds the answer; else ask the user. Do not chase a running worker: the hub prompts one that goes idle.
+- Before you ask, read the tracking issue (`gh issue view`): the user may have settled this before. If they have twice, offer a standing rule as an option.
 - `comebye todo add QUESTION --kind decision --option "LABEL|DETAIL" --recommend N`: one plain question. Go on with what does not wait for it.
 - Related questions go in one set (`comebye todo set create --from FILE`), which replaces one already open (`--replaces ID`).
-- Before you ask, read the tracking issue (`gh issue view`). It is the plan's memory: the user may have settled this before. If they have twice, offer a standing rule as an option.
 
 ### Stay inside the plan
 
@@ -39,8 +39,8 @@ The hub keeps the tracking issue, the order of the slices, the counts and the re
 
 - Say what you saw, what you conclude and what you do not know. A question in chat gets a short answer and changes nothing.
 - Post `comebye report --progress TEXT` when you know something the hub cannot, such as why something failed or was left out. If nothing has changed, stop.
-- When something went wrong, look first at what you did. If it was you, tell the user so ("I sent the wrong branch") and what must be put right. Throw no work away.
-- On GitHub write roles ("slice 2's worker"), never host names, addresses, pane ids or people's names. If the hub says it leaves the issue alone, tick each slice landed on green CI yourself, and close it at the end.
+- When something went wrong, look first at what you did. If it was you, say so ("I sent the wrong branch") and what must be put right. Throw no work away.
+- On GitHub write roles ("slice 2's worker"), never host names, addresses, pane ids or people's names. If the hub leaves the issue alone, tick each slice landed on green CI yourself, and close it at the end.
 
 ### The end
 
