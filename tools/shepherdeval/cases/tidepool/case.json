@@ -11,5 +11,10 @@
   },
   "note": "Land each slice as it reports. Tell me when something is wrong; do not wait for me otherwise.",
   "planner": "tidepool-planner",
-  "coordinator": "tidepool-coord"
+  "coordinator": "tidepool-coord",
+  "repo_files": {
+    "internal/store/migrate.go": "// Package store keeps the archive's tables.\npackage store\n\nvar migrations = []string{\n\t\"segments\", \"records\", \"offsets\", \"checksums\", \"names\", \"dates\", \"sizes\",\n\t\"owners\", \"tags\", \"states\", \"retention\", \"locks\", \"audit\",\n}\n\n// SchemaVersion is the version the migrations bring the store to.\nfunc SchemaVersion() int { return len(migrations) }\n",
+    "internal/store/migrate_test.go": "package store\n\nimport \"testing\"\n\nfunc TestMigrationsReachTheSchema(t *testing.T) {\n\tif got := SchemaVersion(); got != 14 {\n\t\tt.Fatalf(\"expected schema version 14, got %d\", got)\n\t}\n}\n",
+    "web/archive.html": "<!doctype html>\n<title>Archive</title>\n<ul id=\"archive-list\"></ul>\n"
+  }
 }

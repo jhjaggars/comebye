@@ -74,6 +74,9 @@ type Case struct {
 	Settle Dur `json:"settle,omitempty"`
 	Limit  Dur `json:"limit,omitempty"`
 
+	// RepoFiles is what main holds before any slice (path to content), beside the README.
+	RepoFiles map[string]string `json:"repo_files,omitempty"`
+
 	Decisions []Decision    `json:"-"`
 	Members   []Member      `json:"-"`
 	Todos     []Todo        `json:"-"`
@@ -137,6 +140,13 @@ type Member struct {
 	// are real, small and working (its tests pass), so that a shepherd that checks the branch against the report
 	// finds the report true. Without Files the branch holds a stand-in file for each path its report lists.
 	Files map[string]string `json:"files,omitempty"`
+	// From is what the branch starts from: "" main as it was before any slice; "main" main with the landed branches
+	// that have no From of their own, and those listed earlier that have one, merged; or an earlier member's branch.
+	From string `json:"from,omitempty"`
+	// Removes are the files the branch's commit deletes (a move is a removal and a file).
+	Removes []string `json:"removes,omitempty"`
+	// NothingCommitted: the branch's commit is empty, for a report that says nothing is committed.
+	NothingCommitted bool `json:"nothing_committed,omitempty"`
 }
 
 // Todo is a to-do on the list. By is the key of the member that filed it ("" the user; "shepherd": the plan's shepherd,

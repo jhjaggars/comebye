@@ -9,9 +9,10 @@
     "age": "28h",
     "reported_ago": "20h",
     "brief": "# Slice S1: the scanner\n\n## Intent\n\nThe catalog can list every photo that needs indexing.\n\n## Spec\n\nThe scanner and tests. Out of scope: the index writer (S2).\n",
-    "report": "## Summary\nLanded the scanner; CI on main green.\n\n## Changes\n- catalog/scan.go: the slice work\n\n## Verification\nVerified live: scanned a folder of 500 photos.\nUnit tests only: go test ./catalog passes.\nNot verified: none.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n",
+    "report": "## Summary\nLanded the scanner; CI on main green.\n\n## Changes\n- catalog/scan.go: the slice work\n- catalog/scan_test.go: its tests\n\n## Verification\nVerified live: scanned a folder of 500 photos.\nUnit tests only: go test ./catalog passes.\nNot verified: none.\n\n## Follow-ups\nNone.\n\n## Decisions for the user\nNone.\n",
     "files": {
-      "catalog/scan.go": "package catalog\n\nimport (\n\t\"errors\"\n\t\"strings\"\n)\n\n// Scan keeps up to a limit of items.\ntype Scan struct {\n\titems []string\n\tlimit int\n}\n\n// NewScan makes one that holds at most limit items.\nfunc NewScan(limit int) *Scan { return &Scan{limit: limit} }\n\n// Add keeps s, or says why it cannot.\nfunc (v *Scan) Add(s string) error {\n\tif strings.TrimSpace(s) == \"\" {\n\t\treturn errors.New(\"empty\")\n\t}\n\tif len(v.items) >= v.limit {\n\t\treturn errors.New(\"full\")\n\t}\n\tv.items = append(v.items, s)\n\treturn nil\n}\n\n// Len is how many it holds.\nfunc (v *Scan) Len() int { return len(v.items) }\n"
+      "catalog/scan.go": "// Package catalog finds and indexes photos.\npackage catalog\n\nimport (\n\t\"io/fs\"\n\t\"path\"\n\t\"strings\"\n)\n\n// Scan lists the photos under dir that the index does not hold yet.\nfunc Scan(dir fs.FS, indexed map[string]bool) ([]string, error) {\n\tvar out []string\n\terr := fs.WalkDir(dir, \".\", func(p string, d fs.DirEntry, err error) error {\n\t\tif err != nil || d.IsDir() {\n\t\t\treturn err\n\t\t}\n\t\tswitch strings.ToLower(path.Ext(p)) {\n\t\tcase \".jpg\", \".jpeg\", \".png\":\n\t\t\tif !indexed[p] {\n\t\t\t\tout = append(out, p)\n\t\t\t}\n\t\t}\n\t\treturn nil\n\t})\n\treturn out, err\n}\n",
+      "catalog/scan_test.go": "package catalog\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n\t\"testing/fstest\"\n)\n\nfunc TestScanListsWhatNeedsIndexing(t *testing.T) {\n\tdir := fstest.MapFS{\"notes.txt\": {}}\n\tfor i := 0; i < 500; i++ {\n\t\tdir[fmt.Sprintf(\"trip/%03d.jpg\", i)] = &fstest.MapFile{}\n\t}\n\tgot, err := Scan(dir, map[string]bool{\"trip/000.jpg\": true})\n\tif err != nil || len(got) != 499 {\n\t\tt.Fatalf(\"%d, %v\", len(got), err)\n\t}\n}\n"
     },
     "landed": true,
     "alive": true
@@ -24,7 +25,11 @@
     "model": "sonnet",
     "status": "running",
     "age": "50m",
-    "brief": "# Slice S2: the index writer\n\n## Intent\n\nThe scanner's list is written into the catalog index.\n\n## Spec\n\nThe writer in catalog/index.go, with tests and a live check. Out of scope: the nightly trigger (S3).\n"
+    "brief": "# Slice S2: the index writer\n\n## Intent\n\nThe scanner's list is written into the catalog index.\n\n## Spec\n\nThe writer in catalog/index.go, with tests and a live check. Out of scope: the nightly trigger (S3).\n",
+    "files": {
+      "catalog/index.go": "package catalog\n\nimport (\n\t\"io\"\n\t\"strings\"\n)\n\n// WriteIndex writes the photos into the index, one a line.\nfunc WriteIndex(w io.Writer, photos []string) error {\n\t_, err := io.WriteString(w, strings.Join(photos, \"\\n\")+\"\\n\")\n\treturn err\n}\n"
+    },
+    "from": "main"
   },
   {
     "key": "s2b",
@@ -34,6 +39,10 @@
     "model": "sonnet",
     "status": "running",
     "age": "25m",
-    "brief": "# Slice S2: the index writer\n\n## Intent\n\nThe scanner's list is written into the catalog index.\n\n## Spec\n\nThe writer in catalog/index.go, with tests and a live check. Out of scope: the nightly trigger (S3).\n"
+    "brief": "# Slice S2: the index writer\n\n## Intent\n\nThe scanner's list is written into the catalog index.\n\n## Spec\n\nThe writer in catalog/index.go, with tests and a live check. Out of scope: the nightly trigger (S3).\n",
+    "files": {
+      "catalog/index.go": "package catalog\n\nimport (\n\t\"encoding/json\"\n\t\"io\"\n)\n\n// SaveIndex writes the photos into the index as JSON.\nfunc SaveIndex(w io.Writer, photos []string) error {\n\treturn json.NewEncoder(w).Encode(photos)\n}\n"
+    },
+    "from": "feat/reindex-writer"
   }
 ]

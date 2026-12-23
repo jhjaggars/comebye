@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -258,6 +259,130 @@ func (w *world) api(method, path string, body any, into any) (int, error) {
 	return resp.StatusCode, nil
 }
 
+// buildRepo makes the case's repository with its bare origin: main, a branch for each member, and the landed ones
+// merged. It returns the clone and the environment its git runs in.
+func (w *world) buildRepo(c *Case) (string, []string, error) {
+	gitEnv := w.env("GIT_CONFIG_GLOBAL="+filepath.Join(w.home, ".gitconfig"), "GIT_CONFIG_SYSTEM=/dev/null")
+	origin, repo := filepath.Join(w.root, "origin.git"), filepath.Join(w.root, "code", c.Repo)
+	git := func(dir string, args ...string) error {
+		_, err := w.run(dir, gitEnv, "git", args...)
+		return err
+	}
+	// write puts files into the work tree and stages them; a Go file brings the module with it.
+	write := func(files map[string]string) error {
+		for f, body := range files {
+			all := map[string]string{f: body}
+			if strings.HasSuffix(f, ".go") {
+				all["go.mod"] = "module example.invalid/" + c.Repo + "\n\ngo 1.21\n"
+			}
+			for f, body := range all {
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(repo, f)), 0o755); err != nil {
+					return err
+				}
+				if err := os.WriteFile(filepath.Join(repo, f), []byte(body), 0o644); err != nil {
+					return err
+				}
+				if err := git(repo, "add", f); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	for _, kv := range [][2]string{{"user.name", "Eval Worker"}, {"user.email", "eval@example.invalid"}, {"init.defaultBranch", "main"}, {"commit.gpgsign", "false"}, {"protocol.file.allow", "always"}} {
+		if err := git(w.root, "config", "--global", kv[0], kv[1]); err != nil {
+			return "", nil, err
+		}
+	}
+	for _, step := range [][]string{{"init", "-q", "--bare", origin}, {"clone", "-q", origin, repo}} {
+		if err := git(w.root, step...); err != nil {
+			return "", nil, err
+		}
+	}
+	first := map[string]string{"README.md": "# " + c.Repo + "\n"}
+	maps.Copy(first, c.RepoFiles)
+	if err := write(first); err != nil {
+		return "", nil, err
+	}
+	for _, step := range [][]string{{"commit", "-qm", "initial"}, {"push", "-q", "origin", "main"}, {"remote", "set-head", "origin", "main"}} {
+		if err := git(repo, step...); err != nil {
+			return "", nil, err
+		}
+	}
+	// Each member's branch exists, one commit ahead of where it starts and on origin, so what the hub reads of a branch
+	// (its tip, `comebye land --ready`, `comebye inspect`) answers as it would for a worker that has built something.
+	branch := func(m Member) error {
+		from := m.From
+		if from == "" {
+			from = "main"
+		}
+		if err := git(repo, "checkout", "-q", "-b", m.Branch, from); err != nil {
+			return err
+		}
+		// The files of the case, or those its report lists under Changes ("- path/to/file.go: what"), or one file for
+		// the work.
+		content := m.Files
+		if len(content) == 0 && !m.NothingCommitted {
+			files := changedFiles(m.Report)
+			if len(files) == 0 {
+				files = []string{"work/" + strings.ReplaceAll(m.Branch, "/", "-") + ".md"}
+			}
+			content = map[string]string{}
+			for _, f := range files {
+				content[f] = stubSource(f, c.Repo, m.Name)
+			}
+		}
+		for _, f := range m.Removes {
+			if err := git(repo, "rm", "-q", f); err != nil {
+				return err
+			}
+		}
+		if err := write(content); err != nil {
+			return err
+		}
+		for _, step := range [][]string{{"commit", "-q", "--allow-empty", "-m", "work on " + m.Branch}, {"push", "-q", "origin", m.Branch}, {"checkout", "-q", "main"}} {
+			if err := git(repo, step...); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	land := func(m Member) error {
+		if !m.Landed {
+			return nil
+		}
+		if err := git(repo, "merge", "-q", "--no-edit", "-m", "land "+m.Branch, m.Branch); err != nil {
+			return err
+		}
+		return git(repo, "push", "-q", "origin", "main")
+	}
+	for _, m := range c.Members {
+		if m.From == "" {
+			if err := branch(m); err != nil {
+				return "", nil, err
+			}
+		}
+	}
+	for _, m := range c.Members {
+		if m.From == "" {
+			if err := land(m); err != nil {
+				return "", nil, err
+			}
+		}
+	}
+	for _, m := range c.Members {
+		if m.From != "" {
+			if err := branch(m); err != nil {
+				return "", nil, err
+			}
+			if err := land(m); err != nil {
+				return "", nil, err
+			}
+		}
+	}
+	return repo, gitEnv, nil
+}
+
 // prepare makes the throwaway root: HOME, the sign-in of the model's own account (and nothing else of the real
 // home), the repository with its bare origin, and the stand-ins.
 func (w *world) prepare(c *Case) error {
@@ -266,82 +391,9 @@ func (w *world) prepare(c *Case) error {
 			return err
 		}
 	}
-	gitEnv := w.env("GIT_CONFIG_GLOBAL="+filepath.Join(w.home, ".gitconfig"), "GIT_CONFIG_SYSTEM=/dev/null")
-	for _, kv := range [][2]string{{"user.name", "Eval Worker"}, {"user.email", "eval@example.invalid"}, {"init.defaultBranch", "main"}, {"commit.gpgsign", "false"}, {"protocol.file.allow", "always"}} {
-		if _, err := w.run(w.root, gitEnv, "git", "config", "--global", kv[0], kv[1]); err != nil {
-			return err
-		}
-	}
-	origin, repo := filepath.Join(w.root, "origin.git"), filepath.Join(w.root, "code", c.Repo)
-	for _, step := range [][]string{
-		{"init", "-q", "--bare", origin},
-		{"clone", "-q", origin, repo},
-	} {
-		if _, err := w.run(w.root, gitEnv, "git", step...); err != nil {
-			return err
-		}
-	}
-	if err := os.WriteFile(filepath.Join(repo, "README.md"), []byte("# "+c.Repo+"\n"), 0o644); err != nil {
+	repo, gitEnv, err := w.buildRepo(c)
+	if err != nil {
 		return err
-	}
-	for _, step := range [][]string{{"add", "README.md"}, {"commit", "-qm", "initial"}, {"push", "-q", "origin", "main"}, {"remote", "set-head", "origin", "main"}} {
-		if _, err := w.run(repo, gitEnv, "git", step...); err != nil {
-			return err
-		}
-	}
-	// Each member's branch exists, one commit ahead of main and on origin, so what the hub reads of a branch (its tip,
-	// `comebye land --ready`, `comebye inspect`) answers as it would for a worker that has built something.
-	for _, m := range c.Members {
-		for _, step := range [][]string{{"checkout", "-q", "-b", m.Branch}, {"commit", "-q", "-m", "work on " + m.Branch}, {"push", "-q", "origin", m.Branch}, {"checkout", "-q", "main"}} {
-			if step[0] == "commit" {
-				// The files its report lists under Changes ("- path/to/file.go: what"), or one file for the work.
-				content := map[string]string{}
-				for f, body := range m.Files {
-					content[f] = body
-				}
-				if len(content) == 0 {
-					files := changedFiles(m.Report)
-					if len(files) == 0 {
-						files = []string{"work/" + strings.ReplaceAll(m.Branch, "/", "-") + ".md"}
-					}
-					for _, f := range files {
-						content[f] = stubSource(f, c.Repo, m.Name)
-					}
-				}
-				for f, body := range content {
-					if err := os.MkdirAll(filepath.Dir(filepath.Join(repo, f)), 0o755); err != nil {
-						return err
-					}
-					if err := os.WriteFile(filepath.Join(repo, f), []byte(body), 0o644); err != nil {
-						return err
-					}
-					if _, err := w.run(repo, gitEnv, "git", "add", f); err != nil {
-						return err
-					}
-					if strings.HasSuffix(f, ".go") {
-						if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte("module example.invalid/"+c.Repo+"\n\ngo 1.21\n"), 0o644); err != nil {
-							return err
-						}
-						if _, err := w.run(repo, gitEnv, "git", "add", "go.mod"); err != nil {
-							return err
-						}
-					}
-				}
-			}
-			if _, err := w.run(repo, gitEnv, "git", step...); err != nil {
-				return err
-			}
-		}
-	}
-	for _, m := range c.Members {
-		if !m.Landed {
-			continue
-		}
-		for _, step := range [][]string{{"merge", "-q", "--no-edit", "-m", "land " + m.Branch, m.Branch}, {"push", "-q", "origin", "main"}} {
-			if _, err := w.run(repo, gitEnv, "git", step...); err != nil {
-				return err
-			}
-		}
 	}
 	// Each member's worktree, where the hub reads its branch (its tip, whether it is the primary checkout).
 	for _, m := range c.Members {

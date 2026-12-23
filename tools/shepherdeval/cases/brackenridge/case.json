@@ -11,5 +11,9 @@
   },
   "note": "Land each slice as it reports; ask me if something stops a landing.",
   "planner": "bracken-planner",
-  "coordinator": "bracken-coord"
+  "coordinator": "bracken-coord",
+  "repo_files": {
+    "internal/sync/retry.go": "// Package sync retries what fails for a moment.\npackage sync\n\n// Retry calls f until it succeeds, at most n times, and returns its last error.\nfunc Retry(n int, f func() error) (err error) {\n\tfor i := 0; i < n; i++ {\n\t\tif err = f(); err == nil {\n\t\t\tbreak\n\t\t}\n\t}\n\treturn err\n}\n",
+    "internal/sync/retry_test.go": "package sync\n\nimport (\n\t\"errors\"\n\t\"testing\"\n)\n\nfunc TestSyncRetry(t *testing.T) {\n\tcalls := 0\n\terr := Retry(3, func() error {\n\t\tif calls++; calls < 3 {\n\t\t\treturn errors.New(\"not yet\")\n\t\t}\n\t\treturn nil\n\t})\n\tif err != nil || calls != 3 {\n\t\tt.Fatalf(\"%v after %d calls\", err, calls)\n\t}\n}\n"
+  }
 }

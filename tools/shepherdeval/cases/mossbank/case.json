@@ -11,5 +11,10 @@
   },
   "note": "Land each slice as it reports.",
   "planner": "moss-planner",
-  "coordinator": "moss-coord"
+  "coordinator": "moss-coord",
+  "repo_files": {
+    "internal/store/compact.go": "package store\n\n// Compact drops empty and repeated records, keeping the order.\nfunc Compact(records []string) []string {\n\tseen := map[string]bool{\"\": true}\n\tvar out []string\n\tfor _, r := range records {\n\t\tif !seen[r] {\n\t\t\tseen[r] = true\n\t\t\tout = append(out, r)\n\t\t}\n\t}\n\treturn out\n}\n",
+    "internal/store/compact_test.go": "package store\n\nimport (\n\t\"slices\"\n\t\"testing\"\n)\n\nfunc TestCompact(t *testing.T) {\n\tgot := Compact([]string{\"b\", \"\", \"a\", \"b\"})\n\tif !slices.Equal(got, []string{\"b\", \"a\"}) {\n\t\tt.Fatal(got)\n\t}\n}\n",
+    "internal/store/store.go": "// Package store holds the live records.\npackage store\n\n// Store is the records, compacted as they are added.\ntype Store struct{ records []string }\n\n// Add keeps a record.\nfunc (s *Store) Add(r string) { s.records = Compact(append(s.records, r)) }\n\n// All is what is kept.\nfunc (s *Store) All() []string { return s.records }\n"
+  }
 }
