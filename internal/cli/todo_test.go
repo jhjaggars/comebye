@@ -42,9 +42,9 @@ func TestTodoAdd(t *testing.T) {
 
 func TestTodoListShowAnswerCloseSubcommands(t *testing.T) {
 	f, e, out, errb := newFake(t)
-	f.answers["GET /api/todos"] = answer{body: `{"todos":[` + todoJSON + `,{"id":"t2","question":"run aws login","kind":"action","state":"answered","created_at":"2026-10-22T08:30:00Z"}],"open":1,"answered":1}`}
+	f.answers["GET /api/todos"] = answer{body: `{"todos":[` + todoJSON + `,{"id":"t2","question":"run aws login","kind":"action","state":"answered","created_at":"2026-10-22T08:30:00Z"}],"open":1,"answered":1,"may_close":true}`}
 	if code := run(e, "todo", "list"); code != 0 || !strings.Contains(out.String(), "t1") || !strings.Contains(out.String(), "answered*") ||
-		!strings.Contains(out.String(), "fix-a (lab/w3:p1)") || !strings.Contains(out.String(), "relay the answer") {
+		!strings.Contains(out.String(), "fix-a (lab/w3:p1)") || !strings.Contains(out.String(), "then `comebye todo done ID`") {
 		t.Fatalf("list: %d %s %s", code, out, errb)
 	}
 	if code := run(e, "todo", "list", "--all"); code != 0 || f.find("GET", "/api/todos").query != "state=all" {
@@ -507,6 +507,25 @@ func TestTodoAddOptionMarks(t *testing.T) {
 		n := len(f.reqs)
 		if code := run(e, append([]string{"todo", "add", "q"}, args...)...); code != 2 || len(f.reqs) != n {
 			t.Errorf("%s: code %d, calls %d->%d", name, code, n, len(f.reqs))
+		}
+	}
+}
+
+// The list's footer invites `todo done` only when the hub says this caller may
+// close items; a hub that says nothing gets no invitation either.
+func TestTodoListFooterInvitesOnlyWhoMayClose(t *testing.T) {
+	for _, mayClose := range []string{`,"may_close":true`, `,"may_close":false`, ""} {
+		f, e, out, errb := newFake(t)
+		f.answers["GET /api/todos"] = answer{body: `{"todos":[{"id":"t2","question":"q","kind":"action","state":"answered","created_at":"2026-10-22T08:30:00Z"}],"open":0,"answered":1` + mayClose + `}`}
+		if code := run(e, "todo", "list"); code != 0 {
+			t.Fatalf("list: %d %s", code, errb)
+		}
+		invited := strings.Contains(out.String(), "todo done")
+		if want := strings.Contains(mayClose, "true"); invited != want {
+			t.Errorf("%q: invited = %v: %s", mayClose, invited, out)
+		}
+		if !invited && !strings.Contains(out.String(), "the coordinator relays the answer") {
+			t.Errorf("%q: %s", mayClose, out)
 		}
 	}
 }

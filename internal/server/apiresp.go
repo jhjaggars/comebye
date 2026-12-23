@@ -41,6 +41,9 @@ type todoListView struct {
 	Open     int            `json:"open"`
 	Answered int            `json:"answered"`
 	Auto     map[string]int `json:"auto"`
+	// MayClose: the caller may finish and drop items (the user or a
+	// coordinator), so a client invites nobody else to.
+	MayClose bool `json:"may_close"`
 }
 
 // todoView answers GET /api/todos/{id}.

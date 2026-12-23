@@ -360,7 +360,8 @@ func (s *Server) handleTodoList(w http.ResponseWriter, r *http.Request) {
 			answered++
 		}
 	}
-	writeJSON(w, todoListView{Todos: s.todosForReader(r, s.todosGone(items)), Open: open, Answered: answered, Auto: s.todos.AutoStats()})
+	writeJSON(w, todoListView{Todos: s.todosForReader(r, s.todosGone(items)), Open: open, Answered: answered, Auto: s.todos.AutoStats(),
+		MayClose: s.ownerOrCoord(callerOf(r))})
 }
 
 func (s *Server) handleTodoGet(w http.ResponseWriter, r *http.Request) {

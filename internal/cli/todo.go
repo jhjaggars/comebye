@@ -754,6 +754,7 @@ func cmdTodo(e *Env, args []string) error {
 			Todos    []apiTodo `json:"todos"`
 			Open     int       `json:"open"`
 			Answered int       `json:"answered"`
+			MayClose bool      `json:"may_close"`
 		}
 		var raw struct {
 			Todos []json.RawMessage `json:"todos"`
@@ -801,8 +802,12 @@ func cmdTodo(e *Env, args []string) error {
 				return err
 			}
 			fmt.Fprintln(e.Stdout, total)
-			if r.Answered > 0 {
+			switch {
+			case r.Answered == 0:
+			case r.MayClose:
 				fmt.Fprintf(e.Stdout, "\n* answered: relay the answer to whoever waits, then `comebye todo done ID`.\n")
+			default: // the hub refuses this caller `todo done`
+				fmt.Fprintf(e.Stdout, "\n* answered: the coordinator relays the answer to whoever waits and closes the item.\n")
 			}
 			return nil
 		})
