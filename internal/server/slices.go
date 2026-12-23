@@ -115,7 +115,7 @@ func (s *Server) sliceEvents(p ledger.Plan, members []ledger.Entry, views []slic
 			if e.Slice != id {
 				continue
 			}
-			if _, gone := p.GoneTold[e.ID]; gone && !replacedWorker(members, e) && v.State == ledger.SliceHandedOff {
+			if _, told := p.GoneTold[e.ID]; (told || e.GoneAt != nil) && !replacedWorker(members, e) && v.State == ledger.SliceHandedOff {
 				v.WorkerGone = true
 			}
 			switch {

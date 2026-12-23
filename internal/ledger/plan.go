@@ -482,8 +482,9 @@ func (s *Store) takenUpLocked(e *Entry) *Entry {
 	return e
 }
 
-// SlicesReported: every approved slice of plan id has a report (or has
-// landed), following moves. It is what makes a plan "built".
+// SlicesReported: every approved slice of plan id has landed, or the newest
+// worker that has it really reported (see reportedBy), following moves. It is
+// what makes a plan "built".
 func (s *Store) SlicesReported(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -492,23 +493,71 @@ func (s *Store) SlicesReported(id string) bool {
 			continue
 		}
 		for _, sl := range p.Approved {
-			reported := false
+			landed := false
+			var newest *Entry
 			for _, e := range s.data.Entries {
 				if e.PlanID != p.ID || e.Slice != sl {
 					continue
 				}
 				at := s.takenUpLocked(e)
-				if MemberOutcome(*at) != MemberFailed && at.Status != Waiting && (at.FinishedAt != nil || at.Status == Landing || at.Status == Landed) {
-					reported = true
+				if at.Status == Landed || SliceLandedBy(*at, at.Slice) {
+					landed = true
+				}
+				if hasWorker(*at) && (newest == nil || !at.CreatedAt.Before(newest.CreatedAt)) {
+					newest = at
 				}
 			}
-			if !reported {
+			if !landed && (newest == nil || !reportedBy(s.planLocked(newest.PlanID), *newest)) {
 				return false
 			}
 		}
 		return len(p.Approved) > 0
 	}
 	return false
+}
+
+func (s *Store) planLocked(id string) *Plan {
+	for _, p := range s.data.Plans {
+		if p.ID == id {
+			return p
+		}
+	}
+	return nil
+}
+
+// hasWorker: a handoff that got a worker. A queued one has none yet and a
+// failed one never had one, so neither takes a slice over.
+func hasWorker(e Entry) bool { return e.Status != Waiting && e.Status != Failed }
+
+// OwnReport: the worker ran `comebye report` for the round it finished last.
+// One that was sent back and stopped again without it has only the earlier
+// round's report.
+func (e Entry) OwnReport() bool {
+	return e.ReportSource == "explicit" && !(e.ReportAt != nil && e.FinishedAt != nil && e.FinishedAt.After(*e.ReportAt))
+}
+
+// reportedBy says whether the worker e of plan p (nil: not known) really
+// reported: its round ended, and it ran `comebye report` or it is still there
+// with its last reply taken as the report. One that is gone without its own
+// report did not.
+func reportedBy(p *Plan, e Entry) bool {
+	switch {
+	case e.Status == Landing, e.Status == Landed:
+		return true // it reported before it was approved to land
+	case MemberOutcome(e) == MemberFailed, e.FinishedAt == nil, e.GoneAt != nil:
+		return false
+	case e.OwnReport():
+		return true
+	case e.Status == Removed:
+		return false
+	}
+	// A plan stored before GoneAt: its owner was told the worker is gone.
+	if p != nil {
+		if told, ok := p.GoneTold[e.ID]; ok && !told.Before(*e.FinishedAt) {
+			return false
+		}
+	}
+	return true
 }
 
 // CancelPlan settles an open or partial plan as partial for good: by is

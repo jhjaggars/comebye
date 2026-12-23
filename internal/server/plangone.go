@@ -584,13 +584,19 @@ func (s *Server) rebindShepherdTodos(old, n ledger.Entry) {
 func (s *Server) watchWorkers(ctx context.Context, p ledger.Plan, agents []herdr.AgentInfo, now time.Time) {
 	members := s.ledger.Members(p.ID)
 	for _, m := range members {
-		if _, told := p.GoneTold[m.ID]; told || !goneWatched(p, members, m) {
+		if !goneWatched(p, members, m) {
+			continue
+		}
+		_, told := p.GoneTold[m.ID]
+		// Finished without its own report: gone, its slice is not built (GoneAt).
+		unmarked := m.Status == ledger.Finished && m.GoneAt == nil && !m.OwnReport()
+		if told && !unmarked {
 			continue
 		}
 		switch m.Status {
 		case ledger.Running, ledger.Lost:
 		case ledger.Finished:
-			if m.ReportSource == "explicit" {
+			if m.ReportSource == "explicit" && !unmarked {
 				continue
 			}
 		case ledger.Removed:
@@ -601,6 +607,15 @@ func (s *Server) watchWorkers(ctx context.Context, p ledger.Plan, agents []herdr
 			continue
 		}
 		if !s.agentGone(ctx, m, agents, now) {
+			continue
+		}
+		if unmarked {
+			if err := s.ledger.MarkGone(m.ID, now); err != nil {
+				log.Printf("ledger: %v", err)
+			}
+		}
+		// An earlier round's report: not built, but no notice, as before.
+		if told || m.Status == ledger.Finished && m.ReportSource == "explicit" {
 			continue
 		}
 		text := "Comebye (hub notice): the worker of slice " + safeText(m.Slice) + " of plan " + safeText(p.ID) + " (handoff " + safeText(m.ID) + ") is gone without a report. " +

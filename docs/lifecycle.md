@@ -587,16 +587,35 @@ drafting → deciding → building → built → done | partial
 - **building**: a set was submitted, or the plan was made with a size and
   handed off without a set. On submit a plan without a size takes the
   number of handoffs queued on it; `plan size` corrects it.
-- **built**: every approved slice has a report and some are still to land
-  (only for a plan with `lifecycle`; see below).
+- **built**: every approved slice has really reported and some are still to
+  land (only for a plan with `lifecycle`; see below).
 - **done** or **partial**: it settled.
 
 **Built and done** (#172, slice M9). For a plan whose slice table was
 approved from this version on (`lifecycle`), reporting is not the end:
 
-- The plan reads **built** once every approved slice has a report. It stays
-  open: the shepherd still owns it, the counts, waits and landings work, and
-  send-backs are allowed.
+- The plan reads **built** once every approved slice has landed or has
+  really reported. It stays open: the shepherd still owns it, the counts,
+  waits and landings work, and send-backs are allowed.
+- A slice has **really reported** when the newest worker that has it has:
+  - "Newest" is the latest handoff of the slice that got a worker, following
+    a moved slice to the handoff that took it up. A queued or failed one got
+    none, so the worker before it stands. A fresh worker takes the slice over
+    from the moment it runs, also when it is later removed without a report.
+  - It reported when its round is over and either it ran `comebye report`, or
+    it stopped by itself, its agent is still there and the hub took its last
+    reply as the report. A worker that works again (sent back, or a
+    follow-up) has not reported this round.
+  - A worker that is **gone without its own report** for the round has not:
+    one the hub finds gone (see below), during its quiet time or after its
+    last reply was taken, and one removed without having run `comebye
+    report`. The hub records this on the entry (`gone_at`), before the owner
+    can be told and also when the gone check is off for a worker closed in
+    its quiet time. The worker's next report or finish clears it. With the
+    check off, a taken reply stays counted when its agent is closed later.
+  - The slice's own state reads the same way: **reported** only then, else
+    **handed off** (with "with no worker" on the plan card once the hub knows
+    it is gone). A landed slice stays landed whatever a newer worker does.
 - It is **done** only when every approved slice has landed, by the hub's own
   landing check, with the landed commit's CI green. Dropped slices do not
   count. Red or running CI is not landed; the hub looks at it again every 10

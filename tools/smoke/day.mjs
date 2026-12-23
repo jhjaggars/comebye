@@ -990,8 +990,8 @@ const cardShots = async (tag, expect) => {
   }
   await page.emulateMedia({ colorScheme: process.env.SCHEME === "light" ? "light" : "dark" });
 };
-const startWorker = async (slice, name, branch) => {
-  ok(cli(await coord.pane(), ["handoff", "--plan", planC, "--slice", slice, "--host", "smoke", "--repo", repo, "--branch", branch, "--name", name, "--kind", "claude", "--model", "sonnet", "--brief", "-"], `Build ${slice}.\n`), "handoff " + name);
+const startWorker = async (slice, name, branch, by = coord) => {
+  ok(cli(await by.pane(), ["handoff", "--plan", planC, "--slice", slice, "--host", "smoke", "--repo", repo, "--branch", branch, "--name", name, "--kind", "claude", "--model", "sonnet", "--brief", "-"], `Build ${slice}.\n`), "handoff " + name);
   const w = new Agent(name);
   await until(() => agentNamed(name), "the hub to list " + name);
   await w.gotPrompt(/handed this task by/, "its brief");
@@ -1084,9 +1084,30 @@ await check("12. the user taps \"Start a new shepherd\": one starts on its own b
   await until(async () => !(await planJSON()).shepherd_gone, "the plan to forget the dead shepherd", 40000);
   await shepC2.idle();
 });
-await check("12. both workers report: the plan reads built; after one landing still built; done only after the last", async () => {
+await check("12. a worker stops without a report and its pane is closed: the plan reads building until a fresh worker reports", async () => {
+  const phaseIs = async (want, what) => {
+    const j = await until(async () => { const j = await planJSON(); return j.phase === want && j; }, `the plan to read ${want} ${what}`, 150000);
+    const y = j.slices.find((s) => s.id === "Y2");
+    console.log(`     plan show ${what}: phase ${j.phase}, Y2 ${y.state}${y.worker_gone ? ", no worker" : ""}`);
+    return y;
+  };
   await reportWork(y1, "feat/y1", "y1.txt");
-  await reportWork(y2, "feat/y2b", "y2.txt");
+  await y2.working();
+  await y2.idle();
+  await until(async () => (await entryOf("y2w"))?.status === "finished", "y2w, stopped, to be finished");
+  must((await phaseIs("built", "while y2w is still there, its last reply taken")).state === "reported", "Y2 is not reported");
+  await shepC2.idle();
+  await rpc("pane.close", { pane_id: await y2.pane() });
+  const gone = await phaseIs("building", "after y2w's pane is closed");
+  must(gone.state === "handed_off" && gone.worker_gone, "Y2: " + JSON.stringify(gone));
+  await cardShots("no-report", /Building · 0 of 2 landed[\s\S]*1 with no worker/);
+  await shepC2.idle();
+  y2 = await startWorker("Y2", "y2c", "feat/y2c", shepC2);
+  must((await phaseIs("building", "while the fresh y2c works")).state === "handed_off", "Y2 is not handed off");
+  await reportWork(y2, "feat/y2c", "y2.txt");
+  await phaseIs("built", "after y2c reports");
+});
+await check("12. both slices are reported: the plan reads built; after one landing still built; done only after the last", async () => {
   const built = await until(async () => { const j = await planJSON(); return j.phase === "built" && j; }, "the plan to read built", 30000);
   must(built.state === "open", "state: " + built.state);
   await cardShots("built", /Built · 0 of 2 landed/);
@@ -1094,7 +1115,7 @@ await check("12. both workers report: the plan reads built; after one landing st
   const half = await planJSON();
   must(half.phase === "built" && half.state === "open", "after one landing: " + half.phase + " " + half.state);
   await cardShots("built-half", /Built · 1 of 2 landed/);
-  await landWork(y2, "feat/y2b");
+  await landWork(y2, "feat/y2c");
   await until(async () => (await planJSON()).phase === "done", "the plan to be done", 30000);
   await until(async () => !(await todoList("open")).some((t) => t.source === "hub-shepherd-gone"), "no to-do about the shepherd left open", 30000);
   await cardShots("done", /Done · 2 of 2 landed/);

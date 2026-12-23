@@ -359,6 +359,12 @@ func (p Plan) SliceStateIn(env *WaitEnv, id string, members []Entry) string {
 	}
 	state := ""
 	rank := map[string]int{SliceHandedOff: 1, SliceReported: 2, SliceLanded: 3}
+	var newest *Entry // the newest worker that has the slice
+	for i, e := range members {
+		if e.Slice == id && hasWorker(e) && (newest == nil || !e.CreatedAt.Before(newest.CreatedAt)) {
+			newest = &members[i]
+		}
+	}
 	for _, e := range members {
 		if e.Slice != id || MemberOutcome(e) == MemberFailed || e.Status == Waiting {
 			continue // a queued handoff has no worker yet: the slice waits (or is ready) still
@@ -367,7 +373,9 @@ func (p Plan) SliceStateIn(env *WaitEnv, id string, members []Entry) string {
 		switch {
 		case SliceLandedBy(e, id):
 			st = SliceLanded
-		case e.FinishedAt != nil || e.Status == Landing:
+		case !p.Lifecycle && (e.FinishedAt != nil || e.Status == Landing):
+			st = SliceReported // a plan from before the hub followed it: as it was
+		case p.Lifecycle && reportedBy(&p, *newest):
 			st = SliceReported
 		}
 		if rank[st] > rank[state] {

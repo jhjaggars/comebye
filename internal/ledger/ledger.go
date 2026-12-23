@@ -178,6 +178,10 @@ type Entry struct {
 	// still working is the turn that ends with the report, not new work.
 	ReportSource string `json:"report_source,omitempty"`
 	AwaitIdle    bool   `json:"await_idle,omitempty"`
+	// GoneAt is when the hub found the agent of a finished worker gone
+	// without a report of its own for the round (MarkGone, FinishGone): its
+	// plan's slice is then not built. Its next report or finish clears it.
+	GoneAt *time.Time `json:"gone_at,omitempty"`
 	// ReportAsIs: the worker sent FinalReport with `comebye report
 	// --as-is`, past the format check, so the requester reads it itself.
 	ReportAsIs bool `json:"report_as_is,omitempty"`
@@ -2141,6 +2145,7 @@ func freshReport(e *Entry, t time.Time) {
 	e.ReportAsIs = false
 	e.ReportFields = nil
 	e.ReportAt = &at
+	e.GoneAt = nil
 	e.LastPassReport, e.LastPassReportAt = "", nil
 	e.PassCaptureAt, e.PassTries = nil, 0
 }

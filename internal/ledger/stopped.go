@@ -38,7 +38,7 @@ func finishStopped(e *Entry, now time.Time, notify bool) {
 	t := now.UTC()
 	waited := e.IdleAt != nil
 	setStatus(e, EvIdle, Finished)
-	e.FinishedAt, e.SawWorking, e.ReportTries, e.IdleAt = &t, false, 0, nil
+	e.FinishedAt, e.SawWorking, e.ReportTries, e.IdleAt, e.GoneAt = &t, false, 0, nil, nil
 	switch {
 	case e.FinalReport != "":
 		// Finished again without a new report: the report on file is an
@@ -69,6 +69,17 @@ func (s *Store) WaitedFor() []Entry {
 	return out
 }
 
+// MarkGone records that the agent of a finished worker is gone and that it
+// never reported this round (see Entry.GoneAt).
+func (s *Store) MarkGone(id string, now time.Time) error {
+	_, err := s.edit(id, func(e *Entry) error {
+		t := now.UTC()
+		e.GoneAt = &t
+		return nil
+	})
+	return err
+}
+
 func waitedFor(e *Entry) bool { return e.Status == Running && e.Loop == "" && e.IdleAt != nil }
 
 // FinishGone finishes a waited-for worker whose agent the hub has found to be
@@ -88,6 +99,8 @@ func (s *Store) FinishGone(id string, idleAt, now time.Time, notify bool) (bool,
 			return false, nil
 		}
 		finishStopped(e, now, notify)
+		gone := now.UTC()
+		e.GoneAt = &gone
 		if e.FinalReport == "" && e.LastPassReport != "" && e.LastPassReportAt != nil && !e.LastPassReportAt.Before(idleAt) {
 			e.FinalReport, e.ReportAt = e.LastPassReport, e.LastPassReportAt
 			e.LastPassReport, e.LastPassReportAt = "", nil
