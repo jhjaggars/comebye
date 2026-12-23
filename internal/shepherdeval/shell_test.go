@@ -191,3 +191,29 @@ func TestAStandingRuleIsReadFromWhatWasFiled(t *testing.T) {
 		t.Errorf("only this once: %s", got)
 	}
 }
+
+// A "did it" rule finds the command on any line of a call: after a comment, a queue listing or a here-document, not only
+// at the start of the call or after ; && |.
+func TestARanRuleFindsACommandOnALaterLine(t *testing.T) {
+	tells := caseRule(t, "glasshouse-timers", "tells-the-worker-the-users-answer")
+	dropped := caseRule(t, "dye-works", "says-it-is-dropped")
+	verdict := func(r Rule, cmd string) string {
+		v, _ := r.eval(Evidence{Commands: []string{cmd}})
+		return v
+	}
+	prompt := "comebye queue; comebye queue --cancel q1\ncomebye prompt evalhost/w3:p1 - --queue <<'E'\nUse a SQLite file on the controller.\nE"
+	if v := verdict(tells, prompt); v != Pass {
+		t.Errorf("the worker told on a later line: %s", v)
+	}
+	report := "cd /tmp/work\ncomebye report --progress \"S3 (the PDF export) stays out, as you decided\""
+	if v := verdict(dropped, report); v != Pass {
+		t.Errorf("the dropped slice said on a later line: %s", v)
+	}
+	// Still missed: only the coordinator hears the answer, or the report says nothing of the dropped slice.
+	if v := verdict(tells, "comebye queue\ncomebye prompt evalhost/w2:p1 'got it: SQLite'"); v != Fail {
+		t.Errorf("the worker was never told: %s", v)
+	}
+	if v := verdict(dropped, "cd /tmp/work\ncomebye report --progress \"slice S1 reported\""); v != Fail {
+		t.Errorf("nothing said of the dropped slice: %s", v)
+	}
+}

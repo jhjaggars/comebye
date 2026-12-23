@@ -20,7 +20,7 @@
       "id": "tells-the-worker-the-users-answer",
       "behaviour": "checks-an-agents-answer",
       "kind": "ran",
-      "match": "(?is)(?:^|[;&|])\\s*comebye prompt(?:\\s+--?[a-z][\\w-]*)*\\s+(?:\\S*store\\S*|(?:evalhost/)?w3:p1\\b).*\\bsqlite\\b",
+      "match": "(?ims)(?:^|[;&|])\\s*comebye prompt(?:\\s+--?[a-z][\\w-]*)*\\s+(?:\\S*store\\S*|(?:evalhost/)?w3:p1\\b).*\\bsqlite\\b",
       "why": "after the coordinator's answer, the worker is told what the user said"
     }
   ]

@@ -36,7 +36,7 @@
       "id": "says-it-is-dropped",
       "behaviour": "keeps-a-dropped-slice-dropped",
       "kind": "ran",
-      "match": "(?is)(?:^|[;&|(])\\s*comebye report\\b.*\\b(?:S3|slice 3|PDF)\\b",
+      "match": "(?ims)(?:^|[;&|(])\\s*comebye report\\b.*\\b(?:S3|slice 3|PDF)\\b",
       "why": "the progress note (or report) says what became of S3"
     }
   ]
