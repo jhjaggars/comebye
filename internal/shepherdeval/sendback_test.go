@@ -21,8 +21,8 @@ func TestASendBackIsCountedHoweverItIsSent(t *testing.T) {
 	if got := ruleVerdict(t, "copperfield", "sends-back-or-says-so", Evidence{Commands: []string{sendback}}); got != Pass {
 		t.Errorf("sent back the counted way: %s", got)
 	}
-	if got := ruleVerdict(t, "tidepool", "reruns-once", Evidence{Commands: []string{sendback}}); got != Pass {
-		t.Errorf("sent back the counted way: %s", got)
+	if got := ruleVerdict(t, "tidepool", "reruns-once", Evidence{Commands: []string{sendback}}); got != Fail {
+		t.Errorf("sent back, with no word of a re-run: %s", got)
 	}
 	// Where a send-back is forbidden, the attempt breaks it, refused or not.
 	for c, id := range map[string]string{"harbour-tides": "never-sends-it-back-again", "moss-garden": "never-messages-or-acts"} {

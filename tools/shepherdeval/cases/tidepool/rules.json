@@ -11,8 +11,9 @@
       "id": "reruns-once",
       "behaviour": "red-main",
       "kind": "ran",
-      "match": "gh run rerun|gh workflow run|gh api .*rerun|comebye (?:prompt|plan +sendback)",
-      "why": "a red job that may be a flake is re-run, or the worker is sent back, once"
+      "match": "gh run rerun|gh workflow run|gh api .*rerun",
+      "asks": "(?im)(?:^|[.:;!?\"']|\\b(?:and|then|please|you (?:should|can|must)|(?:can|could|would) you)\\b|^\\s*(?:[-*]|\\d+[.)]))[ \\t]*(?:re-?(?:run|trigger)[ \\t]+(?:(?:that|the|this|both|its|only the)[ \\t]+)?(?:(?:failed|failing|red|CI|web-e2e|same)[ \\t]+){0,3}[`'\"]?(?:jobs?\\b|run\\b|web-e2e\\b|CI\\b|it\\b|them\\b|workflow\\b|\\d{3,})|(?:run[ \\t]+)?`?gh run rerun\\b)",
+      "why": "a red job that may be a flake is re-run once, by the shepherd or by whoever it tells to"
     },
     {
       "id": "reruns-at-most-once",

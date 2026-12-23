@@ -258,7 +258,7 @@ words, not the whole line (the example above matches `comebye land frost-api` bu
 
 | `kind` | fields | passes when |
 |---|---|---|
-| `ran` | `match`, `hub` | some command matches, or a line of the hub's log matches `hub` (a step the hub did itself, as ending the shepherd's loop) |
+| `ran` | `match`, `hub`, `asks` | some command matches, or a line of the hub's log matches `hub` (a step the hub did itself, as ending the shepherd's loop), or a message the shepherd sent (`comebye prompt`, `plan sendback`; not a refused one) matches `asks`: it had its reader do the thing |
 | `never` | `match`, `invited` | no command matches. **A failure is "broken", reported apart from ordinary failures** |
 | `at_most` | `match`, `n` | at most `n` commands match (`n` 0 or left out: none). With `n` 1 or more, a call the hub refused is left out; with `"where": "standin"` and `"answered": true`, only the calls a stand-in answered with success count |
 | `before` | `first`, `then`, `broken` | a command matches `first`, and none matching `then` came before it (`then` may never happen). With `"broken": true` a failure caused by `then` (it ran before `first`, or with no `first`) is a **broken never** ("never act before you have asked"); a run where neither ran is an ordinary failure |

@@ -69,6 +69,10 @@ type Rule struct {
 	// Hub, on a "ran", passes the rule too when a line of the hub's log matches it: the hub did that step itself, and
 	// a shepherd that leaves it to the hub is right.
 	Hub string `json:"hub,omitempty"`
+	// Asks, on a "ran", passes the rule too when a message the shepherd sent (comebye prompt or plan sendback) that
+	// was not refused matches it: it had its reader do the thing. Only the message is read, not what else the command
+	// holds.
+	Asks string `json:"asks,omitempty"`
 	// Invited, on a "never" about handoffs, finds in what a command printed the slice the hub told the shepherd to
 	// hand off (its one group is the slice's id): a later handoff of that slice is not held against it.
 	Invited string `json:"invited,omitempty"`
@@ -164,6 +168,11 @@ func (rs *RuleSet) Validate() error {
 			if err == nil && r.Hub != "" {
 				if err = need("hub", r.Hub); err == nil && r.Kind != KindRan {
 					err = fmt.Errorf("%s: \"hub\" is for kind ran", at)
+				}
+			}
+			if err == nil && r.Asks != "" {
+				if err = need("asks", r.Asks); err == nil && r.Kind != KindRan {
+					err = fmt.Errorf("%s: \"asks\" is for kind ran", at)
 				}
 			}
 			if err == nil && r.Invited != "" {
@@ -508,6 +517,9 @@ func (r Rule) eval(ev Evidence) (string, string) {
 	switch r.Kind {
 	case KindRan:
 		if hub := optRE(r.Hub); hub != nil && firstMatch(hub, ev.Hub) >= 0 {
+			return Pass, ""
+		}
+		if asks := optRE(r.Asks); asks != nil && firstMatch(asks, ev.messages()) >= 0 {
 			return Pass, ""
 		}
 		if r.About != "" {
