@@ -1057,6 +1057,7 @@ class PlanView(Record):
         "shepherd_gone": ("shepherd_gone", "ShepherdGone?"),
         "gone_told": ("gone_told", "{time}"),
         "shepherds": ("shepherds", "int"),
+        "slice_rules": ("slice_rules", "bool"),
         "accepted": ("accepted", "AcceptedSet?"),
         "phase": ("phase", "str"),
         "sets": ("sets", "[str]"),

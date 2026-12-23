@@ -145,6 +145,8 @@ while IFS= read -r f; do
     internal/server/pushgate.go|internal/server/pushgate_test.go) lint=true; smoke=true; add_script pushcard; merge_browser=true; merge_go=true; add_pkg ./internal/server ;;
     internal/server/requests.go|internal/server/claudetrust.go|internal/server/stream.go|internal/todo/request.go)
       lint=true; smoke=true; add_script streamasks; add_script takeover; merge_browser=true; merge_go=true; add_pkg "$(pkg_of "$f")" ;;
+    # The shepherd's rules: internal/cli's docrefs test checks every command they name.
+    internal/server/testdata/shepherd_rules.txt) lint=true; smoke=true; merge_browser=true; merge_go=true; add_pkg ./internal/server; add_pkg ./internal/cli ;;
     internal/server/*|internal/herdr/*|internal/agent/*|internal/state/*)
       lint=true; smoke=true; merge_browser=true; merge_go=true; add_pkg "$(pkg_of "$f")" ;;
     internal/pageskit/*) lint=true; smoke=true; add_script pagesjourney; add_script starters; merge_browser=true; merge_go=true; add_pkg ./internal/pageskit ;;
