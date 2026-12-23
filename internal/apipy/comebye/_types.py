@@ -53,6 +53,7 @@ class TodoList(Record):
         "open": ("open", "int"),
         "answered": ("answered", "int"),
         "auto": ("auto", "{int}"),
+        "may_close": ("may_close", "bool"),
     }
 
 

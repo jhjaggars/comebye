@@ -31,6 +31,7 @@ TodoList  (server.todoListView)  Answers GET /api/todos.
   open int
   answered int
   auto {int}
+  may_close bool  The caller may finish and drop items (the user or a coordinator), so a client invites nobody else to.
 
 TodoView  (server.todoView)  Answers GET /api/todos/{id}.
   todo Todo
