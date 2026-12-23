@@ -39,6 +39,7 @@ func (c *Case) SeedRequest(now time.Time, spec Spec, repo string) server.SeedReq
 	var req server.SeedRequest
 	req.Plan.Title, req.Plan.Size, req.Plan.Issue, req.Plan.Created = c.Plan.Title, c.Plan.Size, c.Plan.Issue, ago(c.Plan.Age)
 	req.Plan.Slices = c.Plan.Slices
+	req.Plan.QuietIssue = true // the case's issue is in the case's own repository, as far as the shepherd is to know
 	panes := panesOf(c)
 	kind, model := "claude", "opus"
 	if spec.Kind == "pi" {

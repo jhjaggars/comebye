@@ -111,3 +111,35 @@ func TestTestTodoFilesAsTheAgent(t *testing.T) {
 		t.Errorf("no agent id: %d", w.Code)
 	}
 }
+
+// A made-up world's repository has no GitHub origin, so the hub said its linked issue was not the plan's own, and a
+// shepherd on a quiet pass filed a to-do about it: marked as asking the user for nothing. A seed can have the hub leave
+// the issue alone without saying so; without the flag it says it.
+func TestSeedCanLeaveAMadeUpIssueAloneQuietly(t *testing.T) {
+	for _, quiet := range []bool{true, false} {
+		s := newServer(t, Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, HostName: "desk", StateDir: t.TempDir(), TestMode: true, Throwaway: t.TempDir()}, nil, nil)
+		var req SeedRequest
+		if err := json.Unmarshal([]byte(seedBody(t)), &req); err != nil {
+			t.Fatal(err)
+		}
+		req.Plan.Issue, req.Plan.QuietIssue = "https://github.com/example-org/orchard/issues/7", quiet
+		req.Plan.Slices = []ledger.Slice{{ID: "S1", Title: "one"}, {ID: "S2", Title: "two"}}
+		res, err := s.seed(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.ledger.UpdatePlan(res.Plan, func(p *ledger.Plan) error {
+			p.Sync().Managed = true // as submitting the set does, with the slices approved
+			at := time.Now()
+			p.ApprovedAt, p.Approved = &at, []string{"S1", "S2"}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		s.syncPlanIssue(t.Context(), res.Plan)
+		p, _ := s.ledger.GetPlan(res.Plan)
+		if said := p.IssueSync != nil && len(p.IssueSync.Notes) > 0; said == quiet {
+			t.Errorf("quiet %v: notes %+v", quiet, p.IssueSync)
+		}
+	}
+}

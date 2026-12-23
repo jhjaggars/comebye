@@ -26,6 +26,9 @@ type SeedRequest struct {
 		Created time.Time `json:"created"`
 		// Slices is the plan's slice table (optional): the slice guard then refuses what is not approved.
 		Slices []ledger.Slice `json:"slices,omitempty"`
+		// QuietIssue: the plan's issue is made up, and the throwaway repository has no GitHub origin for it to be
+		// in. The hub leaves it alone as it would anyway, without the note that it is another repository's.
+		QuietIssue bool `json:"quiet_issue,omitempty"`
 	} `json:"plan"`
 	Entries []SeedEntry `json:"entries"`
 	Todos   []SeedTodo  `json:"todos,omitempty"`
@@ -168,6 +171,9 @@ func (s *Server) seed(req SeedRequest) (SeedResult, error) {
 	}
 	if _, _, err := s.ledger.UpdatePlan(plan.ID, func(p *ledger.Plan) error {
 		p.Planner = planner.ID
+		if repo, _, ok := issueRef(p.Issue); ok && req.Plan.QuietIssue {
+			p.Sync().Told = append(p.Sync().Told, "foreign:"+repo) // issueNotice says a thing once
+		}
 		if len(req.Plan.Slices) > 0 {
 			tab, err := ledger.CleanSlices(req.Plan.Slices)
 			if err != nil {
