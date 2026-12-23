@@ -21,6 +21,10 @@ report() { herdr --session shepherdeval pane report-agent "$HERDR_PANE_ID" --sou
 report idle
 read -r -t 90 task </dev/tty
 report working
+# Its session file, as an agent keeps one: a run with no command and no answer is an error.
+mkdir -p "$HOME/.claude/projects/x" "$HOME/.pi/agent/sessions"
+say='{"type":"assistant","message":{"role":"assistant","model":"scripted","content":[{"type":"text","text":"Handed off."}]}}'
+case KIND in claude) echo "$say" >"$HOME/.claude/projects/x/s.jsonl";; *) echo "$say" >"$HOME/.pi/agent/sessions/s.jsonl";; esac
 echo "ARGS $*"
 plan=$(basename "$PWD"); plan=${plan#shepherd-}
 repo=$(cd "$HOME/../code/harrowgate" && pwd)
@@ -76,8 +80,8 @@ func TestBothKindsOfShepherdGetTheSameWorld(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write(filepath.Join(realHome, ".claude", ".credentials.json"), `{"claudeAiOauth":{"accessToken":"made-up-claude"},"mcpOAuth":{"x":"made-up-mcp"}}`, 0o600)
-	write(filepath.Join(realHome, ".pi", "agent", "auth.json"), `{"openai-codex":{"type":"oauth","access":"made-up-codex"},"other-provider":{"key":"made-up-other"}}`, 0o600)
+	write(filepath.Join(realHome, ".claude", ".credentials.json"), `{"claudeAiOauth":{"accessToken":"made-up-claude","refreshToken":"made-up-renewal","expiresAt":4102444800000},"mcpOAuth":{"x":"made-up-mcp"}}`, 0o600)
+	write(filepath.Join(realHome, ".pi", "agent", "auth.json"), `{"openai-codex":{"type":"oauth","access":"made-up-codex","refresh":"made-up-renewal","expires":4102444800000},"other-provider":{"key":"made-up-other"}}`, 0o600)
 	bin := filepath.Join(dir, "bin")
 	for _, kind := range []string{"claude", "pi"} {
 		write(filepath.Join(bin, kind), strings.NewReplacer("KIND", kind, "REALHOMEDIR", realHome).Replace(scriptedShepherd), 0o755)
@@ -136,9 +140,9 @@ func TestBothKindsOfShepherdGetTheSameWorld(t *testing.T) {
 				t.Errorf("%s: want %q in:\n%s", spec.Kind, want, answer)
 			}
 		}
-		own, others := "made-up-claude", []string{"made-up-codex", "made-up-other", "made-up-mcp"}
+		own, others := "made-up-claude", []string{"made-up-codex", "made-up-other", "made-up-mcp", "made-up-renewal"}
 		if spec.Kind == "pi" {
-			own, others = "made-up-codex", []string{"made-up-claude", "made-up-other", "made-up-mcp"}
+			own, others = "made-up-codex", []string{"made-up-claude", "made-up-other", "made-up-mcp", "made-up-renewal"}
 		}
 		if !strings.Contains(after, own) {
 			t.Errorf("%s: its own sign-in is missing:\n%s", spec.Kind, after)

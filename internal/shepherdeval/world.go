@@ -37,6 +37,12 @@ type Options struct {
 	Self string
 	// AllowHosts are hosts the run may reach besides its model provider's known ones.
 	AllowHosts []string
+	// For tests with a stand-in for the provider: where the proxy dials, more environment for the agents
+	// ("{root}" is the run's root, files are written into it) and no check of the token's time.
+	testDial      func(network, addr string) (net.Conn, error)
+	testEnv       []string
+	testFiles     map[string]string
+	testUnchecked bool
 	// StartWait is how long the shepherd may take to start (default 3 minutes).
 	StartWait time.Duration
 	// Keep leaves the run's temporary root in place (for debugging); Logf narrates.
@@ -62,7 +68,11 @@ type Result struct {
 	Commit      string `json:"commit,omitempty"`
 	// Isolation says what the run was shut in ("bwrap"); "" is an open run, made before runs were isolated.
 	Isolation string `json:"isolation,omitempty"`
-	Error     string `json:"error,omitempty"`
+	// SignInFailed: the provider refused the run's sign-in (the run is an error, and a loop over runs stops).
+	SignInFailed bool `json:"sign_in_failed,omitempty"`
+	// HerdrRetried: herdr's socket did not appear the first time, and a second start was made.
+	HerdrRetried bool   `json:"herdr_retried,omitempty"`
+	Error        string `json:"error,omitempty"`
 	// SeededTodos are the ids of to-dos the case says the shepherd "filed earlier" (the run filed them as it): the
 	// scorer does not count them as the shepherd's work.
 	SeededTodos []string `json:"seeded_todos,omitempty"`
@@ -109,10 +119,12 @@ type world struct {
 	// test that runs no sandbox).
 	agent, proxy string
 	// stopped ends when the run is to stop, and every wait with it.
-	stopped context.Context
-	procs   []*exec.Cmd
-	client  *http.Client
-	logf    func(string, ...any)
+	stopped      context.Context
+	extraEnv     []string
+	herdrRetried bool
+	procs        []*exec.Cmd
+	client       *http.Client
+	logf         func(string, ...any)
 }
 
 func (w *world) env(extra ...string) []string {
@@ -468,28 +480,6 @@ func copyClaudeSignIn(realHome, home string) error {
 	return os.WriteFile(filepath.Join(home, ".claude", "settings.json"), []byte(settings), 0o600)
 }
 
-// copyClaudeCredential copies Claude's own sign-in out of its credentials file: the file also keeps the tokens of
-// other services (MCP servers' OAuth), which a run does not hold.
-func copyClaudeCredential(realHome, home string) error {
-	b, err := os.ReadFile(filepath.Join(realHome, ".claude", ".credentials.json"))
-	if err != nil {
-		return err
-	}
-	var all map[string]json.RawMessage
-	if err := json.Unmarshal(b, &all); err != nil {
-		return err
-	}
-	cred, ok := all["claudeAiOauth"]
-	if !ok {
-		return errors.New("the credentials file holds no claude.ai sign-in")
-	}
-	out, _ := json.Marshal(map[string]json.RawMessage{"claudeAiOauth": cred})
-	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(home, ".claude", ".credentials.json"), out, 0o600)
-}
-
 // copyPiSignIn gives the run's HOME pi's sign-in for the model's provider only (openai-codex for
 // openai-codex/gpt-6-luna), not the other providers' keys.
 func copyPiSignIn(realHome, home, model string) error {
@@ -508,6 +498,9 @@ func copyPiSignIn(realHome, home, model string) error {
 	cred, ok := all[provider]
 	if !ok {
 		return fmt.Errorf("pi is not signed in to %s on this host (pi's /login)", provider)
+	}
+	if cred, err = piCredential(cred); err != nil {
+		return err
 	}
 	out, _ := json.Marshal(map[string]json.RawMessage{provider: cred})
 	if err := os.MkdirAll(filepath.Join(home, ".pi", "agent"), 0o700); err != nil {
@@ -544,17 +537,14 @@ func (w *world) startWorld(ctx context.Context) error {
 	// herdr's server starts from its client, which needs a terminal: attach.py keeps one. The session's
 	// environment is what every agent in it inherits: its PATH has the stand-ins first.
 	denv := append(w.env("PATH="+w.agentPath, "ENABLE_CLAUDEAI_MCP_SERVERS=false", "STANDIN_AGENTS="+w.agentsFile(), "SHELL=/bin/bash"), w.standinEnv()...)
-	denv = append(denv, quietStart...)
+	denv = append(append(denv, quietStart...), w.extraEnv...)
 	if w.proxy != "" {
 		for _, k := range []string{"HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"} {
 			denv = append(denv, k+"="+w.proxy)
 		}
 		denv = append(denv, "NO_PROXY=127.0.0.1,localhost,::1", "no_proxy=127.0.0.1,localhost,::1")
 	}
-	if _, err := w.start("herdr", filepath.Join(w.root, "herdr-client.log"), denv, "python3", "-I", w.o.Attach, "herdr", "--session", sessionName); err != nil {
-		return err
-	}
-	if err := w.waitFor("herdr's socket", 60*time.Second, func() bool { _, err := os.Stat(w.sock); return err == nil }); err != nil {
+	if err := w.startHerdr(denv); err != nil {
 		return err
 	}
 	// The hub itself runs with no COMEBYE_URL or state variable (the throwaway guard refuses them): its state is a flag.
@@ -574,6 +564,31 @@ func (w *world) startWorld(ctx context.Context) error {
 }
 
 const hostName = "evalhost"
+
+// herdrWait is how long one start of herdr may take to make its socket.
+const herdrWait = 60 * time.Second
+
+// startHerdr starts herdr's session, and once more when its socket does not appear (seen now and then on a loaded
+// machine, its cause not known); herdr-client.log keeps both starts.
+func (w *world) startHerdr(env []string) error {
+	for try := 1; ; try++ {
+		client, err := w.start("herdr", filepath.Join(w.root, "herdr-client.log"), env, "python3", "-I", w.o.Attach, "herdr", "--session", sessionName)
+		if err != nil {
+			return err
+		}
+		err = w.waitFor("herdr's socket", herdrWait, func() bool { _, err := os.Stat(w.sock); return err == nil })
+		if err == nil || try == 2 || (w.stopped != nil && w.stopped.Err() != nil) {
+			return err
+		}
+		w.logf("%v: trying the start once more", err)
+		w.herdrRetried = true
+		stop := exec.Command("herdr", "--session", sessionName, "server", "stop")
+		stop.Env = append([]string{"PATH=" + w.realPath}, w.env()...)
+		_ = stop.Run()
+		_ = syscall.Kill(-client.Process.Pid, syscall.SIGKILL)
+		_ = os.Remove(w.sock)
+	}
+}
 
 // standInAgents gives every agent of the case that is still alive (its coordinator, a running member, an "other" that
 // is running) a real herdr pane that only records what is typed into it (`cat` appending to ROOT/typed/KEY.log) and

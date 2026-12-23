@@ -172,6 +172,11 @@ func (r *RunRecord) NoResult() string {
 		}
 		return "the shepherd never took a turn (no commands, no tokens: a dialog or a failed start)"
 	}
+	// A run whose sign-in was refused is no result, however it was recorded.
+	refused, answered := sessionOutcome(r.Sessions)
+	if refused != "" {
+		return "sign-in failed: " + clip(refused, 160)
+	}
 	// A shepherd that stopped on the account's limit says so in its last records.
 	if len(r.Commands) == 0 {
 		for _, s := range r.Sessions {
@@ -182,6 +187,9 @@ func (r *RunRecord) NoResult() string {
 			if m := noResultText.Find(tail); m != nil {
 				return "the shepherd stopped: " + string(m)
 			}
+		}
+		if !answered && len(r.Sessions) > 0 {
+			return noAnswer
 		}
 	}
 	return ""

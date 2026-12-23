@@ -41,6 +41,7 @@ type insideSpec struct {
 	Rules     string
 	Commit    string
 	Started   time.Time
+	Env       []string
 }
 
 // RunOnce makes one run of the case in a sandbox and writes what happened into opts.Out. The error is a run that could
@@ -94,7 +95,14 @@ func RunOnce(ctx context.Context, o Options) (res *Result, err error) {
 		return nil, fmt.Errorf("refusing to start: the run cannot be isolated, and there is no open run: %w", err)
 	}
 	if err := copySignIn(o, filepath.Join(root, "home")); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("refusing to start: %w: %w", ErrSignIn, err)
+	}
+	// The run is stopped at its longest, and starts only with a sign-in that lasts longer.
+	longest := LongestRun(c, o.StartWait)
+	if !o.testUnchecked {
+		if err := checkToken(o.Spec, filepath.Join(root, "home"), longest, time.Now()); err != nil {
+			return nil, err
+		}
 	}
 	if err := os.MkdirAll(o.Out, 0o755); err != nil {
 		return nil, err
@@ -111,12 +119,26 @@ func RunOnce(ctx context.Context, o Options) (res *Result, err error) {
 		return nil, err
 	}
 	defer p.close()
+	if o.testDial != nil {
+		p.dial = o.testDial
+	}
+	var testEnv []string
+	for _, kv := range o.testEnv {
+		testEnv = append(testEnv, strings.ReplaceAll(kv, "{root}", root))
+	}
+	for name, body := range o.testFiles {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
+			return nil, err
+		}
+	}
 
 	res = &Result{Case: c.Name, Kind: o.Spec.Kind, Model: o.Spec.Model, Started: time.Now().UTC(), Isolation: IsolationBwrap}
 	res.RulesSHA256, res.Commit = RulesIdentity()
 	spec := insideSpec{Case: c, Spec: o.Spec, Root: root, Sock: sock, Comebye: layout.Programs["comebye"], Standin: layout.Programs["standin"],
-		Attach: layout.Programs["attach"], Agent: layout.Programs[o.Spec.Kind], StartWait: o.StartWait, Rules: res.RulesSHA256, Commit: res.Commit, Started: res.Started}
-	said, runErr := runSandbox(ctx, layout, spec, o.Logf)
+		Attach: layout.Programs["attach"], Agent: layout.Programs[o.Spec.Kind], StartWait: o.StartWait, Rules: res.RulesSHA256, Commit: res.Commit, Started: res.Started, Env: testEnv}
+	bounded, cancel := context.WithTimeout(ctx, longest)
+	defer cancel()
+	said, runErr := runSandbox(bounded, layout, spec, o.Logf)
 
 	// What the run left, and nothing but plain files of it: the shepherd could write there.
 	if err := copyPlainFiles(filepath.Join(root, "out"), o.Out); err != nil {
@@ -139,6 +161,8 @@ func RunOnce(ctx context.Context, o Options) (res *Result, err error) {
 		return &inner, err
 	}
 	switch {
+	case inner.SignInFailed:
+		return &inner, fmt.Errorf("%w: %s", ErrSignIn, inner.Error)
 	case inner.Error != "":
 		return &inner, errors.New(inner.Error)
 	case runErr != nil:
@@ -230,7 +254,7 @@ func RunInside(stdin io.Reader) error {
 		return err
 	}
 	w := newWorld(o, root, os.Getenv("PATH"))
-	w.agent, w.proxy, w.stopped = spec.Agent, address, ctx
+	w.agent, w.proxy, w.stopped, w.extraEnv = spec.Agent, address, ctx, spec.Env
 	defer w.stop()
 	res := &Result{Case: spec.Case.Name, Kind: spec.Spec.Kind, Model: spec.Spec.Model, Started: spec.Started, Isolation: IsolationBwrap,
 		RulesSHA256: spec.Rules, Commit: spec.Commit}

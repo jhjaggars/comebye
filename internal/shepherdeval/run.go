@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/server"
 	"github.com/jhjaggars/comebye/internal/todo"
 )
@@ -104,6 +106,9 @@ func (w *world) runCase(ctx context.Context, c *Case, res *Result) (err error) {
 	}
 	if res.Ended == "" {
 		res.Ended = w.settle(ctx, c, shep)
+	}
+	if ctx.Err() != nil {
+		return errors.New("the run was stopped before the shepherd was done (interrupted, or at its longest time)")
 	}
 	return nil
 }
@@ -332,6 +337,22 @@ func (w *world) collect(res *Result) {
 		w.logf("transcripts: %v", err)
 	}
 	res.Commands, res.Tokens = len(cmds), tok
+	res.HerdrRetried = w.herdrRetried
+	var sessions [][]byte
+	for _, f := range files {
+		if b, err := os.ReadFile(f); err == nil {
+			sessions = append(sessions, b)
+		}
+	}
+	// A shepherd that was refused, or did nothing at all, was not tested: whatever the run looked like, it is an error.
+	refused, answered := sessionOutcome(sessions)
+	switch {
+	case refused != "" || w.signInScreen():
+		res.SignInFailed, res.Ended = true, "error"
+		res.Error = "sign-in failed: the provider refused the run's sign-in, or the agent asked for one: " + refused
+	case len(cmds) == 0 && !answered && res.Error == "":
+		res.Ended, res.Error = "error", noAnswer
+	}
 	var cb bytes.Buffer
 	for _, c := range cmds {
 		b, _ := json.Marshal(c)
@@ -357,9 +378,35 @@ func (w *world) collect(res *Result) {
 			}
 		}
 	}
+	if b, err := os.ReadFile(filepath.Join(w.root, "herdr-client.log")); err == nil {
+		_ = os.WriteFile(filepath.Join(out, "herdr-client.log"), b, 0o644)
+	}
 	if b, err := os.ReadFile(filepath.Join(w.root, "hub.log")); err == nil {
 		_ = os.WriteFile(filepath.Join(out, "hub.log"), b, 0o644)
 	}
 	rb, _ := marshal(res)
 	_ = os.WriteFile(filepath.Join(out, "result.json"), rb, 0o644)
+}
+
+// signInScreen reports an agent the hub sees standing at a sign-in screen.
+func (w *world) signInScreen() bool {
+	if w.url == "" {
+		return false
+	}
+	var a struct {
+		Agents []struct {
+			Setup *struct {
+				Kind string `json:"kind"`
+			} `json:"setup"`
+		} `json:"agents"`
+	}
+	if _, err := w.api("GET", "/api/agents", nil, &a); err != nil {
+		return false
+	}
+	for _, x := range a.Agents {
+		if x.Setup != nil && x.Setup.Kind == dialog.SetupSignIn {
+			return true
+		}
+	}
+	return false
 }

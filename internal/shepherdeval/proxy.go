@@ -18,11 +18,12 @@ import (
 	"time"
 )
 
-// modelHosts are the hosts a shepherd's own model needs, by claude or by pi's provider.
+// modelHosts are the hosts a shepherd's own model needs, by claude or by pi's provider. The hosts that renew a sign-in
+// (platform.claude.com, console.anthropic.com, auth.openai.com) are not among them: no run holds what renews one.
 var modelHosts = map[string][]string{
-	"claude":       {"api.anthropic.com", "console.anthropic.com", "platform.claude.com"},
-	"openai-codex": {"chatgpt.com", "auth.openai.com"},
-	"anthropic":    {"api.anthropic.com", "console.anthropic.com", "platform.claude.com"},
+	"claude":       {"api.anthropic.com"},
+	"openai-codex": {"chatgpt.com"},
+	"anthropic":    {"api.anthropic.com"},
 	"openai":       {"api.openai.com"},
 }
 

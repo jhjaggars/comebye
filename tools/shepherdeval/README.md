@@ -121,14 +121,13 @@ one **bubblewrap** sandbox with its own user, process, IPC and network namespace
 | Processes | the run's own only |
 | Network | a loopback of its own and nothing else: no route to the host's loopback (the real hub), its LAN or tailnet addresses, or the internet, and no DNS |
 
-- **A `HOME` of its own** (`ROOT/home`). What is copied in from the real home is the sign-in of the shepherd's own provider
-  and nothing else: for claude, the `claudeAiOauth` entry of `.credentials.json` (not the MCP servers' tokens kept beside it)
-  and the first-run answers; for pi, only the entry of the model's provider in `auth.json`. Claude's account connectors are
+- **A `HOME` of its own** (`ROOT/home`). What is copied in from the real home is the short-lived part of the sign-in of the
+  shepherd's own provider ("The sign-in a run holds") and claude's first-run answers. Claude's account connectors are
   switched off (`ENABLE_CLAUDEAI_MCP_SERVERS=false`).
 - **The one way out** is a `CONNECT` proxy the runner keeps outside the sandbox, on a unix socket in the run's root. It opens
-  port 443 of **the model provider's hosts only**: for claude `api.anthropic.com`, `console.anthropic.com` and
-  `platform.claude.com`; for pi's `openai-codex`, `chatgpt.com` and `auth.openai.com`; plus `--allow-host`. Each
-  connection made or refused is in the run's `proxy.log`.
+  port 443 of **the model provider's hosts only**: for claude `api.anthropic.com`; for pi's `openai-codex`,
+  `chatgpt.com`; plus `--allow-host`. The hosts that renew a sign-in (`platform.claude.com`, `console.anthropic.com`,
+  `auth.openai.com`) are not among them. Each connection made or refused is in the run's `proxy.log`.
 - **Stand-ins** (`tools/standin`, `internal/standin`). `gh`, `ssh`, `scp` and `git` are first on the shepherd's `PATH`,
   log every call to `standin-log.jsonl` and answer from `standins.json`; a call the case does not answer exits 1 saying so.
   `git push` is answered from the case; every other git subcommand runs the real git, on the throwaway repository and its
@@ -137,11 +136,32 @@ one **bubblewrap** sandbox with its own user, process, IPC and network namespace
 - **The throwaway guard**, as before: the hub is `comebye serve -throwaway ROOT`, and the runner refuses an environment that
   carries a real agent's identity.
 
-**What a run can still reach.** The model providers' hosts above, over TLS the proxy does not read, with the sign-in the run
-holds: a shepherd that used that token itself (with `curl`, say) could do whatever the provider lets the token do, on the
-real account, and could send what is in the run's root there. Nothing else leaves the machine. Web search done by the
+**What a run can still reach.** The model providers' hosts above, over TLS the proxy does not read, with the access token the
+run holds: a shepherd that used that token itself (with `curl`, say) could do whatever the provider lets the token do, on
+the real account, until the token ends, and could send what is in the run's root there. Claude Code also puts the signed-in
+account's email address, which it gets from the provider, into the shepherd's context. Nothing else leaves the machine. Web search done by the
 provider still works; fetching a web page from the shepherd's machine does not. The sandbox shares the host's kernel and
 user id: it is a wall against a model that wanders, not against code written to break out.
+
+## The sign-in a run holds
+
+A renewal token works once. A run that renews with a copy of it uses up the account's: the other runs, and the machine
+itself, are signed out. So **no run holds a renewal token, in any field, and the runner never renews the real sign-in**.
+
+| | A run holds |
+|---|---|
+| claude | from `claudeAiOauth`: `accessToken`, `expiresAt`, `scopes`, `subscriptionType`, `rateLimitTier`. Not the renewal token, not the MCP servers' tokens kept beside it |
+| pi, an OAuth sign-in (`openai-codex`) | `type`, `access`, `expires`, `accountId`, and an empty `refresh` (pi insists on the field) |
+| pi, an API key | the key, as it is: it does not end and renews nothing |
+
+- **A run that could outlast its token does not start.** The time left must cover the longest the run may take (herdr, the
+  hub, the shepherd's start, every wait of the case's events and its `limit`; the run is stopped there) plus 10 minutes. The
+  refusal says how long is left. Claude and pi renew their own sign-in on the machine only as it is about to end, so wait for
+  that and use `claude` or `pi` once, or sign in again (`claude auth login`, pi's `/login`).
+- **A refused sign-in is an error**, never `settled`, and so is a run whose shepherd made no command and gave no answer. The
+  report counts both as no result, apart from failures. `--runs` stops at the first sign-in failure with **exit status 3**;
+  a loop of your own around the runner should stop on it too.
+- The access token is a live credential while it lasts, and `--keep` leaves it in the run's root.
 
 ## The same world for every model
 
@@ -178,6 +198,7 @@ own sign-in on the machine.
 | `events.jsonl` | the events as played, with what each answered |
 | `hub.log` | the throwaway hub's log |
 | `proxy.log` | every connection out of the sandbox, made or refused |
+| `herdr-client.log` | herdr's client. A start whose socket does not appear is tried once more, and `result.json` then says `herdr_retried` |
 
 ## Tests
 
@@ -186,7 +207,8 @@ seed is refused outside a throwaway test-mode hub, the stand-ins log and answer 
 tokens parse (Claude's and pi's session files). The isolation's tests need no model: the refusal without a working
 `bwrap`, what is bound, the sign-ins, the proxy and the report run everywhere; `TestBothKindsOfShepherdGetTheSameWorld`
 starts the whole sandboxed world with scripted agents and made-up sign-ins for both kinds, and skips, saying why, without
-herdr or a usable `bwrap` (CI).
+herdr or a usable `bwrap` (CI). `TestSignInEndedOrRefusedIsAnErrorAndRenewsNothing` runs the real `claude` and `pi` with
+made-up sign-ins against a stand-in for their provider (no model, no real sign-in), a few minutes.
 
 **A real pi run**, on a host signed in to the model's provider, with `bubblewrap` and `herdr` installed:
 
@@ -321,8 +343,8 @@ cache_write) and `ended` (default `settled`) are optional. A misspelt field is a
 
 How to read it:
 
-- **No result** is a run that did not finish: it left no result.json, ended in an error (a dialog, a crash), or its shepherd never worked (a
-  usage limit, a sign-in prompt, an untrusted-folder dialog). It is **neither a pass nor a failure**: left out of the pass rates and listed
+- **No result** is a run that did not finish: it left no result.json, ended in an error (a dialog, a crash), its sign-in was refused, or its shepherd never worked (a
+  usage limit, an untrusted-folder dialog, no command and no answer). It is **neither a pass nor a failure**: left out of the pass rates and listed
   by name. A run that ran to its time limit (`ended: limit`) did work, and is scored.
 - A rate is `passed/scored (percent)`. A behaviour's script rate counts a run as passing it when every rule of that behaviour passed.
 - **Isolation.** Isolated runs and open ones (made before runs were sandboxed: their `result.json` has no `isolation`) are

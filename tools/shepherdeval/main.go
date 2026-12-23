@@ -4,8 +4,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -15,6 +17,9 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/shepherdeval"
 )
+
+// signInExit is the status of a run that the model's sign-in stopped.
+const signInExit = 3
 
 func main() {
 	// The half of a run that lives in the sandbox (the runner starts it, not a person).
@@ -69,8 +74,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	slug := regexp.MustCompile(`[^A-Za-z0-9._-]+`).ReplaceAllString(*kind+"-"+*model, "_")
-	failed := 0
-	for i := 1; i <= *runs && ctx.Err() == nil; i++ {
+	os.Exit(runAll(ctx, *runs, func(i int) error {
 		dir := filepath.Join(*out, c.Name, slug, fmt.Sprintf("run-%d", i))
 		fmt.Printf("== run %d/%d: case %s, %s %s -> %s\n", i, *runs, c.Name, *kind, *model, dir)
 		res, err := shepherdeval.RunOnce(ctx, shepherdeval.Options{
@@ -78,17 +82,34 @@ func main() {
 			Comebye: abs(*comebye), Standin: abs(*standin), Attach: abs(*attach), Keep: *keep, AllowHosts: hosts,
 			Logf: func(f string, a ...any) { fmt.Printf("   "+f+"\n", a...) },
 		})
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "run %d failed: %v\n", i, err)
-			failed++
+		if err == nil {
+			fmt.Printf("   ended: %s in %.0fs; %d commands, %d tokens (%d turns), %d stand-in calls\n", res.Ended, res.Seconds, res.Commands, res.Tokens.Total, res.Tokens.Turns, res.Standin)
+		}
+		return err
+	}, os.Stderr))
+}
+
+// runAll makes the runs one after the other and gives the exit status. It stops at the first sign-in failure: every
+// run after it would fail the same way.
+func runAll(ctx context.Context, runs int, run func(i int) error, errOut io.Writer) int {
+	failed := 0
+	for i := 1; i <= runs && ctx.Err() == nil; i++ {
+		err := run(i)
+		if err == nil {
 			continue
 		}
-		fmt.Printf("   ended: %s in %.0fs; %d commands, %d tokens (%d turns), %d stand-in calls\n", res.Ended, res.Seconds, res.Commands, res.Tokens.Total, res.Tokens.Turns, res.Standin)
+		fmt.Fprintf(errOut, "run %d failed: %v\n", i, err)
+		failed++
+		if errors.Is(err, shepherdeval.ErrSignIn) {
+			fmt.Fprintf(errOut, "shepherdeval: stopping at the first sign-in failure (%d of %d runs not made)\n", runs-i, runs)
+			return signInExit
+		}
 	}
 	if failed > 0 {
-		fmt.Fprintf(os.Stderr, "%s: %d of %d runs failed\n", strings.TrimSpace("shepherdeval"), failed, *runs)
-		os.Exit(1)
+		fmt.Fprintf(errOut, "shepherdeval: %d of %d runs failed\n", failed, runs)
+		return 1
 	}
+	return 0
 }
 
 func abs(p string) string {

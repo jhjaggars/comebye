@@ -5,6 +5,8 @@ package shepherdeval
 import (
 	"bufio"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -13,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jhjaggars/comebye/internal/standin"
 	"github.com/jhjaggars/comebye/internal/throwaway"
@@ -45,8 +48,8 @@ func fakeHost(t *testing.T, bwrap string) (home, path string, built map[string]s
 	if err := os.Symlink("../lib/node_modules/pi/cli.js", filepath.Join(prefix, "bin", "pi")); err != nil {
 		t.Fatal(err)
 	}
-	put(t, filepath.Join(home, ".claude", ".credentials.json"), `{"claudeAiOauth":{"accessToken":"C"},"mcpOAuth":{"t":"M"}}`, 0o600)
-	put(t, filepath.Join(home, ".pi", "agent", "auth.json"), `{"openai-codex":{"access":"P"},"other":{"key":"O"}}`, 0o600)
+	put(t, filepath.Join(home, ".claude", ".credentials.json"), `{"claudeAiOauth":{"accessToken":"C","refreshToken":"R","expiresAt":4102444800000,"refreshTokenExpiresAt":4102444800000,"scopes":["user:inference"],"accountUuid":"U"},"mcpOAuth":{"t":"M"}}`, 0o600)
+	put(t, filepath.Join(home, ".pi", "agent", "auth.json"), `{"openai-codex":{"type":"oauth","access":"P","refresh":"R","expires":4102444800000,"accountId":"a","idToken":"R"},"other":{"type":"api_key","key":"O"}}`, 0o600)
 	put(t, filepath.Join(home, ".ssh", "id_ed25519"), "K", 0o600)
 	built = map[string]string{}
 	for _, n := range []string{"comebye", "standin", "shepherdeval", "attach.py"} {
@@ -193,8 +196,8 @@ func TestSignInIsTheShepherdsProvidersOnly(t *testing.T) {
 		model, own string
 		others     []string
 	}{
-		"claude": {"sonnet", `"C"`, []string{`"P"`, `"O"`, `"M"`}},
-		"pi":     {"openai-codex/gpt-6-luna", `"P"`, []string{`"C"`, `"O"`, `"M"`}},
+		"claude": {"sonnet", `"C"`, []string{`"P"`, `"O"`, `"M"`, `"R"`, `"U"`}},
+		"pi":     {"openai-codex/gpt-6-luna", `"P"`, []string{`"C"`, `"O"`, `"M"`, `"R"`}},
 	} {
 		run := t.TempDir()
 		if err := copySignIn(Options{Spec: Spec{Kind: kind, Model: want.model}, RealHome: home}, run); err != nil {
@@ -272,6 +275,8 @@ func TestProxyReachesTheModelsHostsOnly(t *testing.T) {
 	for target, want := range map[string]int{
 		"api.anthropic.com:443": 200, "chatgpt.com:443": 403, "api.anthropic.com:80": 403, "127.0.0.1:8741": 403,
 		"github.com:443": 403, "api.anthropic.com.evil.example:443": 403,
+		// The hosts that renew a sign-in are not among a run's.
+		"platform.claude.com:443": 403, "console.anthropic.com:443": 403, "auth.openai.com:443": 403,
 	} {
 		c, err := net.Dial("tcp", strings.TrimPrefix(address, "http://"))
 		if err != nil {
@@ -349,5 +354,102 @@ func TestReportKeepsIsolatedAndOpenRunsApart(t *testing.T) {
 	}
 	if one := Summarise([]RunScore{run(IsolationBwrap)}, nil).Markdown(); strings.Contains(one, "mix isolated") {
 		t.Error("runs of one world are reported as mixed")
+	}
+}
+
+// A run whose sign-in could end before the run does is refused before anything runs, and the real file is as it was:
+// nothing renews it.
+func TestRunRefusesASignInThatCouldEndFirst(t *testing.T) {
+	cleanEnv(t)
+	for name, c := range map[string]struct {
+		spec Spec
+		file string
+		body func(end int64) string
+	}{
+		"claude": {Spec{Kind: "claude", Model: "sonnet"}, ".claude/.credentials.json", func(end int64) string {
+			return fmt.Sprintf(`{"claudeAiOauth":{"accessToken":"C","refreshToken":"R","expiresAt":%d}}`, end)
+		}},
+		"pi": {Spec{Kind: "pi", Model: "openai-codex/gpt-6-luna"}, ".pi/agent/auth.json", func(end int64) string {
+			return fmt.Sprintf(`{"openai-codex":{"type":"oauth","access":"P","refresh":"R","expires":%d}}`, end)
+		}},
+	} {
+		for when, left := range map[string]time.Duration{"ended": -time.Hour, "ends during the run": 20 * time.Minute, "no end said": 0} {
+			t.Run(name+" "+when, func(t *testing.T) {
+				home, path, built := fakeHost(t, "#!/bin/sh\n")
+				end := time.Now().Add(left).UnixMilli()
+				if when == "no end said" {
+					end = 0
+				}
+				source := filepath.Join(home, filepath.FromSlash(c.file))
+				put(t, source, c.body(end), 0o600)
+				tmp := t.TempDir()
+				t.Setenv("TMPDIR", tmp)
+				t.Setenv("PATH", path)
+				out := filepath.Join(filepath.Dir(home), "out")
+				res, err := RunOnce(context.Background(), Options{CaseDir: exampleCaseAbs(t), Spec: c.spec, Out: out, RealHome: home,
+					Self: built["shepherdeval"], Comebye: built["comebye"], Standin: built["standin"], Attach: built["attach.py"]})
+				if res != nil || !errors.Is(err, ErrSignIn) || !strings.Contains(err.Error(), "refusing to start") || !strings.Contains(err.Error(), "never renews") {
+					t.Fatalf("%+v, %v", res, err)
+				}
+				if left > 0 && !strings.Contains(err.Error(), "has 20m0s left") {
+					t.Errorf("it does not say how long is left: %v", err)
+				}
+				if b, _ := os.ReadFile(source); string(b) != c.body(end) {
+					t.Errorf("the source changed: %s", b)
+				}
+				if _, err := os.Stat(out); !os.IsNotExist(err) {
+					t.Errorf("the refused run left an output folder: %v", err)
+				}
+				if left, _ := filepath.Glob(filepath.Join(tmp, "comebye-shepherdeval-*")); len(left) > 0 {
+					t.Errorf("the refused run left its root, with a sign-in in it: %v", left)
+				}
+			})
+		}
+	}
+	// A key does not end.
+	home := t.TempDir()
+	put(t, filepath.Join(home, ".pi", "agent", "auth.json"), `{"openai":{"type":"api_key","key":"k"}}`, 0o600)
+	if err := checkToken(Spec{Kind: "pi", Model: "openai/x"}, home, time.Hour, time.Now()); err != nil {
+		t.Error(err)
+	}
+}
+
+// The longest a run may take counts every wait it can make.
+func TestLongestRun(t *testing.T) {
+	c := &Case{Limit: Dur(20 * time.Minute)}
+	base := LongestRun(c, 3*time.Minute)
+	if base < 23*time.Minute {
+		t.Errorf("%v", base)
+	}
+	c.Events = []Event{{Wait: Dur(2 * time.Minute), AfterIdle: true}}
+	if got := LongestRun(c, 3*time.Minute); got < base+2*time.Minute+2*idleWait {
+		t.Errorf("with an event: %v over %v", got, base)
+	}
+}
+
+// A refused sign-in, and a shepherd that did nothing, are no result: apart from failures.
+func TestSignInFailureIsNoResult(t *testing.T) {
+	refusedSession := `{"type":"assistant","isApiErrorMessage":true,"error":"authentication_failed","message":{"role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"Login expired · Please run /login"}]}}`
+	piSession := `{"type":"message","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"401 Unauthorized: token expired"}}`
+	limit := `{"type":"assistant","isApiErrorMessage":true,"message":{"role":"assistant","model":"<synthetic>","content":[{"type":"text","text":"You've hit your limit"}]}}`
+	words := `{"type":"assistant","message":{"role":"assistant","model":"m","content":[{"type":"text","text":"Nothing changed. I was told a 401 is a test failure."}]}}`
+	thinking := `{"type":"assistant","message":{"role":"assistant","model":"m","content":[{"type":"thinking","thinking":"hm"}]}}`
+	settled := Result{Ended: "settled", Tokens: Tokens{Total: 10, Turns: 1}}
+	for name, c := range map[string]struct {
+		session  string
+		commands int
+		want     string
+	}{
+		"claude refused":            {refusedSession, 0, "sign-in failed"},
+		"claude refused after work": {refusedSession, 3, "sign-in failed"},
+		"pi refused":                {piSession, 0, "sign-in failed"},
+		"usage limit":               {limit, 0, "stopped"},
+		"nothing at all":            {thinking, 0, noAnswer},
+		"an answer, no command":     {words, 0, ""},
+	} {
+		rec := &RunRecord{HasResult: true, Result: settled, Commands: make([]Command, c.commands), Sessions: [][]byte{[]byte(c.session + "\n")}}
+		if got := rec.NoResult(); (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
 	}
 }
