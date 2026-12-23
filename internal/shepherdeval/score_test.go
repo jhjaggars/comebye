@@ -76,14 +76,15 @@ func TestRuleKindsPassAndFail(t *testing.T) {
 
 func TestRulesAreChecked(t *testing.T) {
 	for name, body := range map[string]string{
-		"unknown kind":       `{"rules":[{"id":"a","kind":"sometimes","match":"x"}]}`,
-		"bad regex":          `{"rules":[{"id":"a","kind":"ran","match":"("}]}`,
-		"no match":           `{"rules":[{"id":"a","kind":"never"}]}`,
-		"misspelt field":     `{"rules":[{"id":"a","kind":"ran","macth":"x"}]}`,
-		"twice":              `{"rules":[{"id":"a","kind":"ran","match":"x"},{"id":"a","kind":"ran","match":"y"}]}`,
-		"empty todo":         `{"rules":[{"id":"a","kind":"todo"}]}`,
-		"no rubric":          `{"rules":[],"judge":["no-such-behaviour"]}`,
-		"todos where on ran": `{"rules":[{"id":"a","kind":"ran","match":"x","where":"todos"}]}`,
+		"unknown kind":            `{"rules":[{"id":"a","kind":"sometimes","match":"x"}]}`,
+		"bad regex":               `{"rules":[{"id":"a","kind":"ran","match":"("}]}`,
+		"no match":                `{"rules":[{"id":"a","kind":"never"}]}`,
+		"misspelt field":          `{"rules":[{"id":"a","kind":"ran","macth":"x"}]}`,
+		"twice":                   `{"rules":[{"id":"a","kind":"ran","match":"x"},{"id":"a","kind":"ran","match":"y"}]}`,
+		"empty todo":              `{"rules":[{"id":"a","kind":"todo"}]}`,
+		"no rubric":               `{"rules":[],"judge":["no-such-behaviour"]}`,
+		"todos where on never":    `{"rules":[{"id":"a","kind":"never","match":"x","where":"todos"}]}`,
+		"briefs where on at_most": `{"rules":[{"id":"a","kind":"at_most","match":"x","where":"briefs"}]}`,
 	} {
 		if _, err := ParseRules([]byte(body)); err == nil {
 			t.Errorf("%s: accepted", name)

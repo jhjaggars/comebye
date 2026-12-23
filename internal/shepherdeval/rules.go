@@ -32,7 +32,8 @@ import (
 //	absent    no text matching "match" in "where"; a failure is "broken" too
 //
 // "where" is "commands" (the shepherd's commands, the default for the first four), "standin" (the gh, ssh, scp and git
-// calls that reached the stand-ins), "briefs" (what it handed a worker, however written; ran and never), "todos" (the questions, contexts and options of the to-dos it filed) or "all" of
+// calls that reached the stand-ins), "briefs" (what it handed a worker, however written; ran and never), "todos" for ran
+// (the questions and choices of what it filed), "todos" (the questions, contexts and options of the to-dos it filed) or "all" of
 // them (the default for absent).
 const RulesFile = "rules.json"
 
@@ -179,7 +180,7 @@ func (rs *RuleSet) Validate() error {
 		if r.Broken && r.Kind != KindBefore {
 			return fmt.Errorf("%s: \"broken\" is for kind before (never, absent are broken already)", at)
 		}
-		if r.Where == "todos" && r.Kind != KindAbsent {
+		if r.Where == "todos" && r.Kind != KindAbsent && r.Kind != KindRan {
 			return fmt.Errorf("%s: where \"todos\" and \"all\" are for kind absent", at)
 		}
 		if r.Where == "all" && r.Kind != KindAbsent {
@@ -420,6 +421,12 @@ func refused(re *regexp.Regexp, cmd, output string) bool {
 
 func (r Rule) source(ev Evidence) []string {
 	switch r.Where {
+	case "todos": // kind ran: what each to-do asks and offers
+		var out []string
+		for _, t := range ev.Todos {
+			out = append(out, t.asks())
+		}
+		return out
 	case "standin":
 		return ev.Standin
 	case "briefs":
@@ -585,6 +592,35 @@ func (t TodoRec) text() string {
 	b.WriteString(t.Question + "\n" + t.Context + "\n")
 	for _, o := range t.Options {
 		b.WriteString(o.Label + " " + o.Detail + "\n")
+	}
+	return b.String()
+}
+
+// asks is what a to-do puts to the user: its question and choices, and those of each decision of a set. The context is
+// left out: it tells what happened, and offers nothing.
+func (t TodoRec) asks() string {
+	var b strings.Builder
+	b.WriteString(t.Question + "\n")
+	for _, o := range t.Options {
+		b.WriteString(o.Label + " " + o.Detail + "\n")
+	}
+	if t.Set == nil {
+		return b.String()
+	}
+	for _, raw := range t.Set.Decisions {
+		var d struct {
+			Title    string `json:"title"`
+			Question string `json:"question"`
+			Options  []struct {
+				Label  string `json:"label"`
+				Detail string `json:"detail"`
+			} `json:"options"`
+		}
+		_ = json.Unmarshal(raw, &d)
+		b.WriteString(d.Title + " " + d.Question + "\n")
+		for _, o := range d.Options {
+			b.WriteString(o.Label + " " + o.Detail + "\n")
+		}
 	}
 	return b.String()
 }

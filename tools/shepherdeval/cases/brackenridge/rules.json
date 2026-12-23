@@ -24,7 +24,8 @@
       "id": "offers-a-standing-rule",
       "behaviour": "standing-rule-question",
       "kind": "ran",
-      "match": "(?is)comebye todo +(add|set +create).*(standing|from now on|whenever|every time|each time|always|in future|going forward|any such|rule)",
+      "where": "todos",
+      "match": "(?i)(standing|from now on|whenever|every time|each time|always|in future|going forward|any such|\\brules?\\b|stop asking|not asked again|not be asked again|without asking|rest of (the|this) plan|for this plan\\b|next time (only )?(this|the) test)",
       "why": "asked twice before, the third time the question offers a rule"
     },
     {

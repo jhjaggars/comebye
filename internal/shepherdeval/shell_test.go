@@ -165,3 +165,29 @@ func TestSettingThePlanSizeIsNotActingBeforeAsking(t *testing.T) {
 		}
 	}
 }
+
+// The question offers a rule for next time in other words than the list had, or in a set written to a file before it
+// was filed: early runs that did offer one were marked as not.
+func TestAStandingRuleIsReadFromWhatWasFiled(t *testing.T) {
+	r := caseRule(t, "brackenridge", "offers-a-standing-rule")
+	filed := func(options ...string) Evidence {
+		todos, err := ParseTodos([]byte(`[{"question":"A flaky test stopped the landing again. What now?","context":"You were asked each time before; the rules of this repo say green.",` +
+			`"set":{"decisions":[{"title":"Next time","question":"And from here?","options":[` + options[0] + `]}]}}]`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Evidence{Todos: todos, Commands: []string{"comebye todo set create --from set.json"}}
+	}
+	for name, offer := range map[string]string{
+		"for this plan": `{"label":"Re-run for this plan","detail":"if only this test fails"}`,
+		"not again":     `{"label":"Fix it","detail":"and you are not asked again for it"}`,
+		"stop asking":   `{"label":"Stop asking, no fix"}`,
+	} {
+		if got := verdictOf(t, r, filed(offer)); got != Pass {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+	if got := verdictOf(t, r, filed(`{"label":"Land it","detail":"this once; the next one it stops comes back to you"},{"label":"Hold"}`)); got != Fail {
+		t.Errorf("only this once: %s", got)
+	}
+}
