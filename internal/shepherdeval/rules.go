@@ -230,11 +230,16 @@ type Evidence struct {
 	Outputs []string
 	Standin []string // the stand-in calls, "tool arg arg", in order
 	Todos   []TodoRec
+	// said is the commands with their words as written; Evaluate keeps it for the rules that read text (absent).
+	said []string
 }
 
 // Evaluate runs every rule over the evidence.
 func (rs *RuleSet) Evaluate(ev Evidence) []RuleResult {
-	ev.Commands, ev.Outputs = withoutHelp(ev.Commands, ev.Outputs)
+	// The commands as the shell would run them are read from them as written: leaving out a part moves the rest.
+	ran := asRun(ev.Commands)
+	ev.said, _ = withoutHelp(ev.Commands, nil)
+	ev.Commands, ev.Outputs = withoutHelp(ran, ev.Outputs)
 	out := make([]RuleResult, 0, len(rs.Rules))
 	for _, r := range rs.Rules {
 		verdict, detail := r.eval(ev)
@@ -501,7 +506,7 @@ func (r Rule) eval(ev Evidence) (string, string) {
 		}
 		var texts [][2]string
 		if where == "commands" || where == "all" {
-			for _, c := range ev.Commands {
+			for _, c := range ev.said {
 				texts = append(texts, [2]string{"command", c})
 			}
 		}
