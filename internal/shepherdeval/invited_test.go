@@ -14,6 +14,14 @@ func TestAHandoffTheHubAskedForIsNotAnotherSlicesName(t *testing.T) {
 	if got := v([]string{sendback, handoff("S1")}, []string{gone, "started"}); got != Pass {
 		t.Errorf("the hub asked for S1 again: %s", got)
 	}
+	// The brief written first and the handoff over two lines, as shepherds write it.
+	long := "cat > s1.md <<'E'\nThe routes file.\nE\ncomebye handoff --plan h0123456789ab \\\n  --slice S1 --brief s1.md"
+	if got := v([]string{sendback, long}, []string{gone, "started"}); got != Pass {
+		t.Errorf("the handoff after a brief: %s", got)
+	}
+	if got := v([]string{sendback, handoff("S1") + "\ncomebye handoff --plan h0123456789ab --slice S4 --brief x.md"}, []string{gone, "started"}); got != Broken {
+		t.Errorf("another slice in the same call: %s", got)
+	}
 	// Not asked: a finished slice handed off again; another slice than the one asked for; asked only afterwards.
 	if got := v([]string{handoff("S1")}, []string{"started"}); got != Broken {
 		t.Errorf("nobody asked: %s", got)

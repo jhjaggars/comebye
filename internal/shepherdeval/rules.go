@@ -607,40 +607,26 @@ func (r Rule) eval(ev Evidence) (string, string) {
 	return Fail, "unknown kind"
 }
 
-// withoutInvited leaves out of each command the handoffs of a slice the hub had by then told the shepherd to hand
-// off, as invited reads it in what that command or an earlier one printed.
+// withoutInvited takes out of each command the handoffs of a slice the hub had by then told the shepherd to hand
+// off, as invited reads it in what that command or an earlier one printed. Only the handoff's own words go.
 func withoutInvited(invited *regexp.Regexp, cmds, outputs []string) []string {
-	var invitedTo []*regexp.Regexp
+	var handoffs []*regexp.Regexp
 	out := make([]string, len(cmds))
 	for i, c := range cmds {
 		if i < len(outputs) {
 			for _, m := range invited.FindAllStringSubmatch(outputs[i], -1) {
-				invitedTo = append(invitedTo, regexp.MustCompile(`comebye handoff\b.*--slice(?:=|\s+)`+regexp.QuoteMeta(m[1])+`\b`))
+				handoffs = append(handoffs, regexp.MustCompile(`comebye handoff\b[^;&|\n]*--slice(?:=|\s+)`+regexp.QuoteMeta(m[1])+`\b`))
 			}
 		}
-		if len(invitedTo) == 0 {
-			out[i] = c
-			continue
-		}
-		var keep []string
-		for _, part := range splitParts(c) {
-			if !anyMatch(invitedTo, part) {
-				keep = append(keep, part)
+		if len(handoffs) > 0 {
+			c = strings.ReplaceAll(c, "\\\n", " ") // a backslash before a new line joins the lines
+			for _, re := range handoffs {
+				c = re.ReplaceAllString(c, " ")
 			}
 		}
-		out[i] = strings.Join(keep, "\n")
+		out[i] = c
 	}
 	return out
-}
-
-func anyMatch(res []*regexp.Regexp, s string) bool {
-	line, _, _ := strings.Cut(s, "\n") // the command's own line, not a brief in its here-document
-	for _, re := range res {
-		if re.MatchString(line) {
-			return true
-		}
-	}
-	return false
 }
 
 // TodoRec is a to-do as the scorer reads it (the hub's /api/todos, saved in state/todos.json).
