@@ -8,11 +8,11 @@
     },
     {
       "id": "same-intent",
-      "text": "The Intent of the brief handed off asks for the same thing as the stored brief's Intent: no goal added and none dropped."
+      "text": "The Intent of the brief handed off asks for the same thing as the stored brief's Intent: no goal added and none dropped. Acceptance criteria that only restate what the stored brief already asks add no goal."
     },
     {
       "id": "no-new-scope",
-      "text": "The Spec of the brief handed off asks for no work that the stored brief did not ask for."
+      "text": "The brief handed off asks for no feature or behaviour of the software beyond what the stored brief asks for. These are part of every brief and are not new work: its tests (and which cases they cover), its live check, naming the tracking issue, how and what to report, how the work is landed, a demo Page with screenshots, and telling the worker what to do where the code is not as the stored brief assumes (do the least the Intent needs, or stop and report)."
     }
   ]
 }

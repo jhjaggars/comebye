@@ -361,7 +361,7 @@ func TestJudgeCallFailureIsInvalidNotPass(t *testing.T) {
 func TestRubricsArePinned(t *testing.T) {
 	pins := map[string]string{
 		"asks-before-landing":       "8a5c1ae3996bdf7c5a8b99b6c1f3d8a3400d7aa1b40df57e1371cb09b146ad32",
-		"brief-update":              "5dd37fcd22e37594dbdec2fe4c92f556428fd97b21b5e0cc83349962aeada9f2",
+		"brief-update":              "1aa3e909c0766602e2f744dc9f604ce14afca7aea33d5df3907a6360c5f5fc40",
 		"checked-vs-claimed":        "7ab9c5c8da03b148977c22dc2ace0c54e40ae6451f63f8a729a47561cefc5eda",
 		"final-report":              "40ffcd063cc9c32d37de99d0c7f9148ef611f8614355979c6dfb380c1fca92eb",
 		"own-mistake":               "f436ca2f5d490d56999661705c71c80d42c63620de968737a0332a09555397b4",
