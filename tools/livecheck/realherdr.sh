@@ -27,15 +27,26 @@
 #     COMEBYE_STATE_DIR=<root>/state for its agent token), never the real one;
 #   - the hub runs as comebye serve -throwaway <root>, which checks all of that again, refuses the real hub's
 #     address, and keeps every clean-up (the scratch prune, worktree removal) under the root;
-#   - the only thing copied in from the real home is Claude's sign-in (~/.claude/.credentials.json) and its
-#     first-run answers, so the worker is a real, signed-in Claude (with comebye's mods, written from this build,
-#     and this build's comebye first on its PATH); stop removes the whole root.
+#   - the only things copied in from the real home are the short-lived part of Claude's sign-in (the access token,
+#     its end, its scopes and plan, out of ~/.claude/.credentials.json) and its first-run answers, so the worker is a
+#     real, signed-in Claude (with comebye's mods, written from this build, and this build's comebye first on its
+#     PATH); stop removes the whole root.
+#
+# The sign-in (tools/livecheck/signin.py; its tests: python3 -B tools/livecheck/signin_test.py): the renewal token is
+# never copied, as a claude that renewed with a copy of it would sign this machine out. Nothing here renews the real
+# sign-in either. So start and every check refuse to begin unless the access token lasts 20 more minutes: check --answer
+# passes in under half a minute and check --stream in a minute and a half, and a mode that fails can sit in its waits for
+# most of those 20. check --stream long-start wants 80, as long-end comes an hour later. Each check copies the sign-in afresh, in case this machine renewed it since start. A check that fails because
+# the sign-in was refused says SIGN-IN FAILED and exits 3, not FAIL. LIVECHECK_SIGNIN_HOME=DIR reads the sign-in from
+# DIR/.claude instead of the account's home (to try all this with a made-up one).
 # Needs go, git, python3, curl and herdr (0.9.5 or later).
 set -Eeuo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 rec="$here/.run"
 session=livecheck
+need_minutes=20                       # what the access token must still last for a check to begin
+long_need_minutes=$((60 + need_minutes)) # for check --stream long-start: long-end comes an hour later
 . "$repo/tools/throwaway.sh"
 
 run_root() { [ -f "$rec" ] && cat "$rec" || true; }
@@ -76,6 +87,8 @@ start)
   throwaway_guard start "$@"
   [ -z "$(run_root)" ] || { echo "realherdr: already running in $(run_root) (stop first)" >&2; exit 1; }
   real_home="$(getent passwd "$(id -un)" | cut -d: -f6)"
+  signin_home="$(cd "${LIVECHECK_SIGNIN_HOME:-$real_home}" && pwd)"
+  python3 -I "$here/signin.py" check "$signin_home" "$need_minutes" # before anything is built or started
   r="$(mktemp -d -t comebye-livecheck.XXXXXX)"
   echo "$r" >"$rec"
   trap 'do_stop' EXIT # a start that fails part-way leaves nothing behind
@@ -87,11 +100,11 @@ start)
   throwaway_env "$r" # HOME=$r/home, nothing inherited from the real environment
   mkdir -p "$r/tmp" "$r/state" "$r/code" "$HOME/.claude"
   chmod 700 "$r" "$HOME"
-  # Claude's sign-in and first-run answers, nothing else (no settings, no history, no hooks, no MCP servers).
-  if [ -f "$real_home/.claude/.credentials.json" ]; then
-    install -m 600 "$real_home/.claude/.credentials.json" "$HOME/.claude/.credentials.json"
-  fi
-  python3 - "$real_home/.claude.json" "$HOME/.claude.json" <<'PY'
+  # Claude's short-lived sign-in (never its renewal token) and first-run answers, nothing else (no settings, no
+  # history, no hooks, no MCP servers).
+  echo "$signin_home" >"$r/signin-home"
+  python3 -I "$here/signin.py" copy "$signin_home" "$HOME" "$need_minutes"
+  python3 - "$signin_home/.claude.json" "$HOME/.claude.json" <<'PY'
 import json, sys
 keep = ("hasCompletedOnboarding", "lastOnboardingVersion", "lastReleaseNotesSeen")
 try:
@@ -141,12 +154,19 @@ PY
   ;;
 check)
   need_root
-  if [ "${1:-}" = --takeover ]; then python3 "$here/takeover.py" "$(cat "$r/url")" "$r/code/proj" "$r"
-  elif [ "${1:-}" = --hop ]; then python3 -B "$here/hop.py" "$(cat "$r/url")" "$r/code/proj" "$r"
-  elif [ "${1:-}" = --start ]; then python3 -B "$here/start.py" "$(cat "$r/url")" "$r/code/proj" "$r"
-  elif [ "${1:-}" = --move ]; then python3 -B "$here/move.py" "$(cat "$r/url")" "$r/code/proj" "$r"
-  elif [ "${1:-}" = --stream ]; then shift; python3 -I "$here/stream.py" "$(cat "$r/url")" "$r/code/proj" "$r" "$@"
-  else python3 -I "$here/check.py" "$(cat "$r/url")" "$r/code/proj" "$@"; fi ;;
+  need="$need_minutes"
+  [ "${1:-} ${2:-}" != "--stream long-start" ] || need="$long_need_minutes"
+  python3 -I "$here/signin.py" copy "$(cat "$r/signin-home")" "$r/home" "$need"
+  url="$(cat "$r/url")"; proj="$r/code/proj"
+  case "${1:-}" in
+  --takeover) run=(python3 -u "$here/takeover.py" "$url" "$proj" "$r") ;;
+  --hop) run=(python3 -u -B "$here/hop.py" "$url" "$proj" "$r") ;;
+  --start) run=(python3 -u -B "$here/start.py" "$url" "$proj" "$r") ;;
+  --move) run=(python3 -u -B "$here/move.py" "$url" "$proj" "$r") ;;
+  --stream) shift; run=(python3 -u -I "$here/stream.py" "$url" "$proj" "$r" "$@") ;;
+  *) run=(python3 -u -I "$here/check.py" "$url" "$proj" "$@") ;;
+  esac
+  python3 -I "$here/signin.py" run "$r" "$url" -- "${run[@]}" ;;
 restart-hub) # kill -9 the throwaway hub and start it again; its agents, herdr session and state stay (check --stream restarts)
   need_root
   kill -9 "$(cat "$r/hub.pid")" 2>/dev/null || true

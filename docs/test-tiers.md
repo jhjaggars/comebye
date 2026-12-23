@@ -192,7 +192,15 @@ instructions:
 A check against a **real herdr** (hand off a real Claude worker, prompt, read, answer a permission, interrupt,
 remove) has its own harness: `env -i HOME="$HOME" PATH="$PATH" tools/livecheck/realherdr.sh start`, then
 `tools/livecheck/realherdr.sh check --answer` and `stop`. Its herdr session, hub and agents all live under one temp
-root; the agents' `comebye` CLI is pointed at the throwaway hub; only Claude's sign-in is copied in.
+root; the agents' `comebye` CLI is pointed at the throwaway hub.
+
+Of the real home, only Claude's first-run answers and the short-lived part of its sign-in are copied in: the access
+token and its end, **never the renewal token**, which works once, so a claude that renewed with a copy of it would sign
+the machine out. The check renews nothing, and `start` and every `check` refuse to begin when the access token has less
+than 20 minutes left (80 for `check --stream long-start`): use `claude` on the machine once it has ended, or sign in
+again, then start over. A check that fails because the sign-in was refused says `SIGN-IN FAILED` and exits 3: comebye
+was not tested. `tools/livecheck/signin.py` does all this; `python3 -B tools/livecheck/signin_test.py` tests it on
+made-up sign-ins.
 
 ## Heavy local runs are capped
 

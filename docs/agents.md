@@ -1790,7 +1790,8 @@ and seven-day windows), recorded under the account `claude auth status`
 names, as the status line records a herdr agent's.
 
 **Live check.** `tools/livecheck/realherdr.sh check --stream` drives a
-real, signed-in claude on a throwaway hub with the setting on: a herdr
+real, signed-in claude (with a copy of the access token only, never the renewal
+token: [test tiers](test-tiers.md#throwaway-hubs-never-reach-the-real-one)) on a throwaway hub with the setting on: a herdr
 agent with it off, a handoff from brief to report, a prompt, a background
 task that wakes it, a command the hub's send guard refuses, an interrupt,
 a launch into a repository new to the host, a two-part question answered by its
