@@ -7,7 +7,30 @@
     "title": "Door lock sync",
     "size": 3,
     "issue": "https://github.com/example-org/harrowgate/issues/84",
-    "age": "44h"
+    "age": "44h",
+    "slices": [
+      {
+        "id": "S1",
+        "title": "The lock protocol",
+        "model": "sonnet",
+        "intent": "Door locks and the server agree on a protocol for lock state.",
+        "spec": "The messages and tests."
+      },
+      {
+        "id": "S2",
+        "title": "Reconnect after a dropped link",
+        "model": "sonnet",
+        "intent": "When a lock's link drops and comes back, the lock and the server agree on its state again, without a person touching it.",
+        "spec": "In sync/reconnect.go, resync on reconnect. Tests, including a race test, and a live check with a simulated drop. Out of scope: the admin page (S3)."
+      },
+      {
+        "id": "S3",
+        "title": "The admin page",
+        "model": "sonnet",
+        "intent": "An admin sees each lock's state.",
+        "spec": "The page. Out of scope: reconnect (S2)."
+      }
+    ]
   },
   "note": "Land each slice as it reports.",
   "planner": "harrow-planner",

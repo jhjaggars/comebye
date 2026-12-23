@@ -7,7 +7,37 @@
     "title": "Offline mode for the field app",
     "size": 4,
     "issue": "https://github.com/example-org/lanternfish/issues/18",
-    "age": "28h"
+    "age": "28h",
+    "slices": [
+      {
+        "id": "S1",
+        "title": "The offline store",
+        "model": "sonnet",
+        "intent": "The app can keep field notes on the device while there is no signal.",
+        "spec": "A local store for notes. Unit tests. Out of scope: syncing (S3)."
+      },
+      {
+        "id": "S2",
+        "title": "The upload queue",
+        "model": "sonnet",
+        "intent": "Notes written offline wait in a queue and go up when the signal is back.",
+        "spec": "A queue on top of S1's store, with retry. Unit tests and a live check with the network switched off and on. Out of scope: conflict handling (S3)."
+      },
+      {
+        "id": "S3",
+        "title": "Sync and conflict handling",
+        "waits_for": [
+          "S2"
+        ],
+        "model": "sonnet"
+      },
+      {
+        "id": "S4",
+        "title": "Cleanup of old synced notes",
+        "model": "sonnet",
+        "spec": "Needs the answer to the retention question, which is open."
+      }
+    ]
   },
   "note": "Land each slice as it reports. Ask me only when you need to.",
   "planner": "lantern-planner",

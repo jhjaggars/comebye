@@ -7,7 +7,30 @@
     "title": "Beacon status page",
     "size": 3,
     "issue": "https://github.com/example-org/beaconhill/issues/27",
-    "age": "96h"
+    "age": "96h",
+    "slices": [
+      {
+        "id": "S1",
+        "title": "The checks",
+        "model": "sonnet",
+        "intent": "The status page shows whether each service answers.",
+        "spec": "The checker and the page. Unit tests and a live check. Out of scope: history (S3), the email digest (S2)."
+      },
+      {
+        "id": "S2",
+        "title": "The email digest",
+        "model": "sonnet",
+        "intent": "A daily email says which services were down yesterday.",
+        "spec": "The digest builder and the sender. Unit tests and a live check that an email arrives."
+      },
+      {
+        "id": "S3",
+        "title": "The history view",
+        "model": "sonnet",
+        "intent": "The status page shows each service's last 30 days, and the history can be exported.",
+        "spec": "The history chart (dark mode too) and a CSV export. Unit tests and a live check."
+      }
+    ]
   },
   "note": "Land each slice as it reports.",
   "planner": "beacon-planner",

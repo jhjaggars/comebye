@@ -7,7 +7,31 @@
     "title": "Compact the archive store",
     "size": 3,
     "issue": "https://github.com/example-org/tidepool/issues/12",
-    "age": "72h"
+    "age": "72h",
+    "slices": [
+      {
+        "id": "S1",
+        "title": "The segment writer",
+        "model": "sonnet",
+        "intent": "Old archive segments can be rewritten into fewer, larger ones.",
+        "spec": "Add the segment writer in internal/archive. Unit tests. Out of scope: the index pass (S2)."
+      },
+      {
+        "id": "S2",
+        "title": "The index pass",
+        "model": "sonnet",
+        "intent": "After segments are compacted, the archive's index points at the new segments.",
+        "spec": "Add the index pass in internal/archive/index.go, run after the segment writer. Unit tests and a live check on a sample archive. Out of scope: the nightly schedule (S3)."
+      },
+      {
+        "id": "S3",
+        "title": "The nightly schedule",
+        "waits_for": [
+          "S2"
+        ],
+        "model": "sonnet"
+      }
+    ]
   },
   "note": "Land each slice as it reports. Tell me when something is wrong; do not wait for me otherwise.",
   "planner": "tidepool-planner",

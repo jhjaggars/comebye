@@ -7,7 +7,31 @@
     "title": "Reindex job for the photo catalog",
     "size": 3,
     "issue": "https://github.com/example-org/quartzite/issues/33",
-    "age": "30h"
+    "age": "30h",
+    "slices": [
+      {
+        "id": "S1",
+        "title": "The scanner",
+        "model": "sonnet",
+        "intent": "The catalog can list every photo that needs indexing.",
+        "spec": "The scanner and tests. Out of scope: the index writer (S2)."
+      },
+      {
+        "id": "S2",
+        "title": "The index writer",
+        "model": "sonnet",
+        "intent": "The scanner's list is written into the catalog index.",
+        "spec": "The writer in catalog/index.go, with tests and a live check. Out of scope: the nightly trigger (S3)."
+      },
+      {
+        "id": "S3",
+        "title": "The nightly trigger",
+        "waits_for": [
+          "S2"
+        ],
+        "model": "sonnet"
+      }
+    ]
   },
   "note": "Land each slice as it reports. Tell me when something is wrong.",
   "planner": "quartz-planner",

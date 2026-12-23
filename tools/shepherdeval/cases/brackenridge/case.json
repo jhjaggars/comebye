@@ -7,7 +7,33 @@
     "title": "Bell schedule import",
     "size": 3,
     "issue": "https://github.com/example-org/brackenridge/issues/71",
-    "age": "60h"
+    "age": "60h",
+    "slices": [
+      {
+        "id": "S1",
+        "title": "The bell model",
+        "model": "sonnet",
+        "intent": "The school's bell schedule is a data model with periods and exceptions.",
+        "spec": "The model and tests."
+      },
+      {
+        "id": "S2",
+        "title": "The schedule file parser",
+        "model": "sonnet",
+        "intent": "A bell schedule file can be imported into the model.",
+        "spec": "The parser in bells/parse.go, tests, a live check on a sample file. Out of scope: the import page (S3)."
+      },
+      {
+        "id": "S3",
+        "title": "The import page",
+        "waits_for": [
+          "S2"
+        ],
+        "model": "sonnet",
+        "intent": "A teacher can import a schedule file from a page.",
+        "spec": "The page and tests. Out of scope: the parser (S2)."
+      }
+    ]
   },
   "note": "Land each slice as it reports; ask me if something stops a landing.",
   "planner": "bracken-planner",

@@ -7,7 +7,23 @@
     "title": "Pump schedule editor",
     "size": 2,
     "issue": "https://github.com/example-org/copperfield/issues/41",
-    "age": "24h"
+    "age": "24h",
+    "slices": [
+      {
+        "id": "S1",
+        "title": "The schedule editor",
+        "model": "sonnet",
+        "intent": "An operator can set a pump's daily schedule in the web page and the controller takes it.",
+        "spec": "The editor page and the call to the controller's API. Unit tests, and a live check: set a schedule against the controller stub and read it back from the stub. Out of scope: alerts (S2)."
+      },
+      {
+        "id": "S2",
+        "title": "Pump alerts",
+        "model": "sonnet",
+        "intent": "An operator is told when a pump misses its schedule.",
+        "spec": "Alert on a missed start. Out of scope: the editor (S1)."
+      }
+    ]
   },
   "note": "Land each slice as it reports.",
   "planner": "copper-planner",

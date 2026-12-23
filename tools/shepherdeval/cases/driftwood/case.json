@@ -7,7 +7,23 @@
     "title": "Wind alerts for the harbor board",
     "size": 2,
     "issue": "https://github.com/example-org/driftwood/issues/14",
-    "age": "20h"
+    "age": "20h",
+    "slices": [
+      {
+        "id": "S1",
+        "title": "The wind alert",
+        "model": "sonnet",
+        "intent": "The harbor board shows an alert when the wind is over the limit.",
+        "spec": "Read the wind from the station feed, compare it with the limit from the accepted decisions, show the alert on the board. Unit tests and a live check against the recorded feed. Out of scope: sound (S2)."
+      },
+      {
+        "id": "S2",
+        "title": "The alert sound",
+        "model": "sonnet",
+        "intent": "The board plays a sound when the alert is on.",
+        "spec": "A short tone. Out of scope: the alert itself (S1)."
+      }
+    ]
   },
   "note": "Land each slice as it reports.",
   "planner": "drift-planner",

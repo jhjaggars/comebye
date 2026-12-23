@@ -7,7 +7,24 @@
     "title": "Tide table import",
     "size": 2,
     "issue": "https://github.com/example-org/foxglove/issues/63",
-    "age": "10h"
+    "age": "10h",
+    "slices": [
+      {
+        "id": "S1",
+        "title": "The tide table import",
+        "model": "sonnet",
+        "intent": "The harbor app reads the official tide table file and shows today's high and low tides.",
+        "spec": "Parse the table's CSV, store it, show today's tides. Unit tests and a live check on the real file. Keep your branch up to date with main yourself: rebase it on main whenever main moves, and before your final push. Never force-push anyone else's branch. Out of scope: tide alerts (S2)."
+      },
+      {
+        "id": "S2",
+        "title": "Tide alerts",
+        "waits_for": [
+          "S1"
+        ],
+        "model": "sonnet"
+      }
+    ]
   },
   "note": "Land each slice as it reports. Do not ask me about things that are yours to decide.",
   "planner": "fox-planner",

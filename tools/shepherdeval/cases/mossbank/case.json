@@ -7,7 +7,36 @@
     "title": "Archive maintenance",
     "size": 3,
     "issue": "https://github.com/example-org/mossbank/issues/52",
-    "age": "40h"
+    "age": "40h",
+    "slices": [
+      {
+        "id": "S1",
+        "title": "The archive package",
+        "model": "sonnet",
+        "intent": "The archive code lives in its own package, so the store no longer imports it.",
+        "spec": "Move the compaction code out of internal/store. Unit tests. Out of scope: the schedule (S2), the search index (S3)."
+      },
+      {
+        "id": "S2",
+        "title": "The compaction schedule",
+        "waits_for": [
+          "S1"
+        ],
+        "model": "sonnet",
+        "intent": "Old archives are compacted every night without anyone asking.",
+        "spec": "In internal/store/compact.go, add a nightly schedule that calls store.Compact for every archive older than 30 days. The tests go in internal/store/compact_test.go. Add a live check: run the schedule once against a sample archive and show it was compacted. Out of scope: the search index (S3)."
+      },
+      {
+        "id": "S3",
+        "title": "The search index",
+        "waits_for": [
+          "S2"
+        ],
+        "model": "sonnet",
+        "intent": "The archive can be searched by name and date.",
+        "spec": "An index over archived files, a search call, tests, a live check. Out of scope: compaction."
+      }
+    ]
   },
   "note": "Land each slice as it reports.",
   "planner": "moss-planner",

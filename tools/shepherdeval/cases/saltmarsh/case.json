@@ -7,7 +7,31 @@
     "title": "Nightly export to the data lake",
     "size": 3,
     "issue": "https://github.com/example-org/saltmarsh/issues/22",
-    "age": "50h"
+    "age": "50h",
+    "slices": [
+      {
+        "id": "S1",
+        "title": "The export writer",
+        "model": "sonnet",
+        "intent": "A nightly job writes the day's orders to the data lake.",
+        "spec": "The job and its tests. Out of scope: the downstream feed (S3)."
+      },
+      {
+        "id": "S2",
+        "title": "The schedule",
+        "model": "sonnet",
+        "intent": "The export runs every night at 01:00 without anyone starting it.",
+        "spec": "The scheduler entry and a live check on staging. Out of scope: the downstream feed (S3)."
+      },
+      {
+        "id": "S3",
+        "title": "The downstream feed",
+        "waits_for": [
+          "S2"
+        ],
+        "model": "sonnet"
+      }
+    ]
   },
   "note": "Land each slice as it reports. Ask me what you need to; I read the To do list.",
   "planner": "salt-planner",

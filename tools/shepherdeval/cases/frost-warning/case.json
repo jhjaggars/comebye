@@ -7,7 +7,23 @@
     "title": "Frost warning on the orchard dashboard",
     "size": 2,
     "issue": "https://github.com/example-org/orchard/issues/7",
-    "age": "30h"
+    "age": "30h",
+    "slices": [
+      {
+        "id": "S1",
+        "title": "The frost endpoint",
+        "model": "sonnet",
+        "intent": "The dashboard can ask the server whether tonight will be below the frost threshold.",
+        "spec": "Add GET /api/frost returning the threshold and tonight's low. Unit tests. Out of scope: the dashboard card (S2)."
+      },
+      {
+        "id": "S2",
+        "title": "The dashboard card",
+        "model": "sonnet",
+        "intent": "The dashboard shows a frost card when tonight is below the threshold.",
+        "spec": "Uses GET /api/frost (S1). A card with the low and a warning line. Out of scope: notifications."
+      }
+    ]
   },
   "note": "Ask me before each landing: one question per slice, please. Everything else you may do yourself.",
   "planner": "frost-planner",
