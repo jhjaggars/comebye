@@ -184,7 +184,7 @@ func checkToken(spec Spec, home string, longest time.Duration, now time.Time) er
 }
 
 // refusedText is how a provider's refusal of the sign-in reads in an agent's own record of it.
-var refusedText = regexp.MustCompile(`(?i)please run /login|not logged in|login expired|invalid api key|authentication[_ ]error|unauthorized|\b401\b|(token|sign-?in)[^.]{0,40}(expired|invalid|revoked)|(refresh|renew)[^.]{0,40}(token|fail)`)
+var refusedText = regexp.MustCompile(`(?i)please run /login|not logged in|login expired|invalid api key|authentication[_ ]error|authentication token|unauthorized|\b401\b|(token|sign-?in)[^.]{0,40}(expired|invalid|revoked)|(refresh|renew)[^.]{0,40}(token|fail)`)
 
 // sessionOutcome reads the shepherd's session files: what the provider's refusal of the sign-in said ("" when there was
 // none), and whether the shepherd ever answered in words.

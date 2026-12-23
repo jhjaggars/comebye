@@ -8,6 +8,7 @@ package shepherdeval
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -137,6 +138,7 @@ func NewLayout(o LayoutOptions) (*Layout, error) {
 		return nil, err
 	}
 	l.Mounts = append(l.Mounts, agent.mounts...)
+	maps.Copy(l.Links, agent.links)
 	l.Programs[o.Kind] = agent.run
 	pathDirs = append(pathDirs, dirs...)
 	for _, name := range masked {
@@ -180,10 +182,12 @@ func resolved(p string) string {
 
 type boundProgram struct {
 	mounts []Mount
+	links  map[string]string
 	run    string
 }
 
-// agentProgram is the real claude or pi: one file, or (a node program) its install prefix, with node beside it.
+// agentProgram is the real claude or pi: one file, or (a node program) its package's own folder and node's own file.
+// Nothing else of the prefix it is installed in is seen: that may be ~/.local, with the account's private things.
 func agentProgram(name, path, home string) (boundProgram, []string, error) {
 	var out boundProgram
 	p, err := lookPath(name, path)
@@ -205,38 +209,125 @@ func agentProgram(name, path, home string) (boundProgram, []string, error) {
 		out.mounts = []Mount{{Src: r, Dst: out.run}}
 		return out, nil, nil
 	}
-	bind := func(dir, dst string) error {
-		if err := mayBind(dir, home); err != nil {
-			return fmt.Errorf("%s: %w", name, err)
-		}
-		out.mounts = append(out.mounts, Mount{Src: dir, Dst: dst})
-		return nil
+	pkg, ok := packageDir(prefix, rel)
+	if !ok {
+		return out, nil, fmt.Errorf("%s: %s is in no package's folder under node_modules", name, r)
 	}
-	if err := bind(prefix, inEval+"/"+name); err != nil {
-		return out, nil, err
+	if err := mayBind(pkg, home); err != nil {
+		return out, nil, fmt.Errorf("%s: %w", name, err)
 	}
-	out.run = filepath.Join(inEval, name, rel)
-	if bin := filepath.Join(prefix, "bin", name); fileAt(bin) {
-		out.run = filepath.Join(inEval, name, "bin", name)
+	if err := dependenciesInside(pkg); err != nil {
+		return out, nil, fmt.Errorf("%s: %w", name, err)
 	}
-	dirs := []string{inEval + "/" + name + "/bin"}
-	if !fileAt(filepath.Join(prefix, "bin", "node")) {
-		node, err := lookPath("node", path)
-		if err != nil {
+	// The package keeps its place in the prefix, and a link with the program's name leads to its script, as npm lays
+	// it out: the agent is found on PATH, and known, by that name.
+	inside := inEval + "/" + name
+	out.mounts = []Mount{{Src: pkg, Dst: inside + strings.TrimPrefix(pkg, prefix)}}
+	out.run = inside + "/bin/" + name
+	out.links = map[string]string{out.run: "../" + rel}
+
+	node := filepath.Join(prefix, "bin", "node")
+	if !fileAt(node) {
+		if node, err = lookPath("node", path); err != nil {
 			return out, nil, fmt.Errorf("%s runs on node: %w", name, err)
 		}
-		node = resolved(node)
-		if isMiseShim(node) || filepath.Base(node) == "mise" {
-			if node, err = miseWhich("node", path); err != nil {
-				return out, nil, err
-			}
-		}
-		if err := bind(filepath.Dir(filepath.Dir(node)), inEval+"/node"); err != nil {
+	}
+	node = resolved(node)
+	if isMiseShim(node) || filepath.Base(node) == "mise" {
+		if node, err = miseWhich("node", path); err != nil {
 			return out, nil, err
 		}
-		dirs = append(dirs, inEval+"/node/bin")
 	}
-	return out, dirs, nil
+	if underSystemDir(node) {
+		out.links[inEval+"/node/bin/node"] = node // seen already
+	} else {
+		out.mounts = append(out.mounts, Mount{Src: node, Dst: inEval + "/node/bin/node"})
+	}
+	return out, []string{inside + "/bin", inEval + "/node/bin"}, nil
+}
+
+// packageDir is the folder of the package holding PREFIX/rel, where rel is lib/node_modules/[@SCOPE/]PKG/...
+func packageDir(prefix, rel string) (string, bool) {
+	parts := strings.Split(rel, "/")
+	n := 3 // lib, node_modules, PKG
+	if len(parts) > 2 && strings.HasPrefix(parts[2], "@") {
+		n = 4
+	}
+	if len(parts) <= n {
+		return "", false
+	}
+	return filepath.Join(prefix, filepath.Join(parts[:n]...)), true
+}
+
+// dependenciesInside refuses a package that needs one installed outside its own folder, which the sandbox would not
+// hold. It follows what node would load: each package's own node_modules, then those above it. An optional one is left
+// out, and one installed nowhere is missing on the host too.
+func dependenciesInside(pkg string) error {
+	seen := map[string]bool{}
+	for queue := []string{pkg}; len(queue) > 0; {
+		dir := queue[0]
+		queue = queue[1:]
+		if seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		b, err := os.ReadFile(filepath.Join(dir, "package.json"))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		var m struct {
+			Dependencies         map[string]string `json:"dependencies"`
+			PeerDependencies     map[string]string `json:"peerDependencies"`
+			PeerDependenciesMeta map[string]struct {
+				Optional bool `json:"optional"`
+			} `json:"peerDependenciesMeta"`
+		}
+		if err := json.Unmarshal(b, &m); err != nil {
+			return fmt.Errorf("%s/package.json: %w", dir, err)
+		}
+		needs := slices.Collect(maps.Keys(m.Dependencies))
+		for d := range m.PeerDependencies {
+			if !m.PeerDependenciesMeta[d].Optional {
+				needs = append(needs, d)
+			}
+		}
+		slices.Sort(needs)
+		for _, d := range needs {
+			found, ok := nodeResolve(dir, d)
+			if !ok {
+				continue
+			}
+			if !throwaway.Under(pkg, found) {
+				return fmt.Errorf("its package in %s needs %s, installed outside it at %s: that is not bound into the sandbox (install the program with its own dependencies: npm install -g)", pkg, d, found)
+			}
+			queue = append(queue, found)
+		}
+	}
+	return nil
+}
+
+// nodeResolve is the folder node would load the package name from, for a module in dir.
+func nodeResolve(dir, name string) (string, bool) {
+	for {
+		if filepath.Base(dir) != "node_modules" {
+			p := filepath.Join(dir, "node_modules", name)
+			if fi, err := os.Stat(p); err == nil && fi.IsDir() {
+				return resolved(p), true
+			}
+		}
+		up := filepath.Dir(dir)
+		if up == dir {
+			return "", false
+		}
+		dir = up
+	}
+}
+
+func underSystemDir(p string) bool {
+	return slices.ContainsFunc(systemDirs, func(d string) bool { return throwaway.Under(d, p) })
 }
 
 func fileAt(p string) bool {

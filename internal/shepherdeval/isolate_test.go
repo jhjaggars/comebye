@@ -143,7 +143,7 @@ func TestSandboxBindsNoRealHome(t *testing.T) {
 		slices.Sort(fromHome)
 		want := []string{".local/bin/herdr", ".local/share/claude/versions/1"}
 		if kind == "pi" {
-			want = []string{".local/bin/herdr", ".local/share/mise/installs/node/1"}
+			want = []string{".local/bin/herdr", ".local/share/mise/installs/node/1/bin/node", ".local/share/mise/installs/node/1/lib/node_modules/pi"}
 		}
 		if !slices.Equal(fromHome, want) {
 			t.Errorf("%s binds from the home %v, want %v", kind, fromHome, want)

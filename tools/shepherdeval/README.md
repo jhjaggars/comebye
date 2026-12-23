@@ -116,7 +116,7 @@ one **bubblewrap** sandbox with its own user, process, IPC and network namespace
 | | Inside |
 |---|---|
 | Files | the system's `/usr` (with its `/bin`, `/lib`) and a few entries of `/etc`, read-only; a made `passwd`, `group` and `hosts`; the run's own root (the one writable bind: `HOME`, hub state, repository); a private, empty `/tmp`, `/var/tmp` and `/run` |
-| Programs from the real home | `herdr` and the shepherd's own `claude` (one file) or `pi` (its node install folder), seen under `/opt/eval`, read-only; a folder that holds the home or a sign-in is never bound |
+| Programs from the real home | `herdr` and the shepherd's own `claude` (one file) or `pi` (one file; a node program is its package's own folder under `lib/node_modules` and node's own file, never the prefix around them), seen under `/opt/eval`, read-only; a folder that holds the home or a sign-in is never bound. A package that needs a dependency installed outside its own folder refuses to start |
 | Not there, under any name | the real home, the real `/tmp`, other runs' folders, this repository, `/run/user` (the ssh and gpg agents, the session bus), the host's herdr socket, the case folder |
 | Processes | the run's own only |
 | Network | a loopback of its own and nothing else: no route to the host's loopback (the real hub), its LAN or tailnet addresses, or the internet, and no DNS |
