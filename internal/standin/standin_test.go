@@ -93,3 +93,53 @@ func TestNoRulesFileMeansNoAnswers(t *testing.T) {
 		t.Errorf("exit %d, %q", code, e.String())
 	}
 }
+
+// The shepherd ticks a slice and reads the issue back. The stand-in kept the old text, so the read said the box was still
+// empty and the shepherd held the issue open: a good run marked as never closing it.
+func TestAnIssueEditIsWhatTheNextViewShows(t *testing.T) {
+	const rules = `{
+	  "gh": [
+	    {"args": ["issue", "view", "7"], "stdout_file": "issue.md"},
+	    {"args": ["issue", "edit", "7"], "stdout": "https://example.invalid/orchard/issues/7\n"},
+	    {"args": ["issue", "edit", "8"], "stderr": "HTTP 403\n", "exit": 1}
+	  ]
+	}`
+	view := func(env func(string) string) string {
+		out, _, _, _ := call(env, "gh", "", "issue", "view", "7")
+		return out
+	}
+	for name, edit := range map[string]func(env func(string) string, dir string){
+		"--body": func(env func(string) string, _ string) {
+			call(env, "gh", "", "issue", "edit", "7", "--repo", "x/y", "--body", "## Slices\n\n- [x] S3\n")
+		},
+		"--body=": func(env func(string) string, _ string) {
+			call(env, "gh", "", "issue", "edit", "7", "--body=## Slices\n\n- [x] S3\n")
+		},
+		"--body-file -": func(env func(string) string, _ string) {
+			call(env, "gh", "## Slices\n\n- [x] S3\n", "issue", "edit", "7", "--body-file", "-")
+		},
+		"-F FILE": func(env func(string) string, dir string) {
+			p := filepath.Join(dir, "body.md")
+			if err := os.WriteFile(p, []byte("## Slices\n\n- [x] S3\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			call(env, "gh", "", "issue", "edit", "7", "-F", p)
+		},
+	} {
+		env, _, dir := setup(t, rules)
+		if err := os.WriteFile(filepath.Join(dir, "issue.md"), []byte("Orchard paths\n\n## Slices\n\n- [ ] S3\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		edit(env, dir)
+		if got := view(env); got != "Orchard paths\n\n## Slices\n\n- [x] S3\n" {
+			t.Errorf("%s: the view after the edit: %q", name, got)
+		}
+	}
+	// A refused edit, an edit of something else and an edit with no body change nothing.
+	env, _, _ := setup(t, rules)
+	call(env, "gh", "", "issue", "edit", "8", "--body", "changed")
+	call(env, "gh", "", "issue", "edit", "7", "--add-label", "done")
+	if got := view(env); got != "the issue text\n" {
+		t.Errorf("the view: %q", got)
+	}
+}

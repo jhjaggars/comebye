@@ -181,6 +181,12 @@ func Run(tool string, args []string, env func(string) string, stdin io.Reader, s
 	call := Call{Time: time.Now().UTC(), Tool: tool, Args: args, Rule: a.Rule, Exit: a.Exit, Passed: a.Exec}
 	call.Cwd, _ = os.Getwd()
 	call.Stdin = readStdin(args, stdin)
+	if tool == "gh" && a.Exit == 0 {
+		if err := keepIssueEdit(rules, filepath.Dir(rulesPath), args, call.Stdin); err != nil {
+			fmt.Fprintf(stderr, "gh: stand-in: %v\n", err)
+			a.Stdout, a.Stderr, a.Exit, call.Exit = "", "", 1, 1
+		}
+	}
 	if a.Exec && tool == "git" {
 		call.Exit = 0
 		logCall(env("STANDIN_LOG"), call)
@@ -190,6 +196,54 @@ func Run(tool string, args []string, env func(string) string, stdin io.Reader, s
 	_, _ = io.WriteString(stdout, a.Stdout)
 	_, _ = io.WriteString(stderr, a.Stderr)
 	return a.Exit, false
+}
+
+// keepIssueEdit makes a "gh issue edit N" that gave the issue a new body true for what reads it next: the text that
+// "gh issue view N" prints (its rule's stdout_file) becomes that body, under the title line it had. A shepherd that
+// reads back what it wrote would otherwise find the old text, and rightly take its edit for lost.
+func keepIssueEdit(rules Rules, dir string, args []string, stdin string) error {
+	if len(args) < 3 || args[0] != "issue" || args[1] != "edit" {
+		return nil
+	}
+	body, given := "", false
+	for i := 3; i < len(args); i++ {
+		flag, v, eq := strings.Cut(args[i], "=")
+		if !eq && i+1 < len(args) {
+			v = args[i+1]
+		}
+		switch flag {
+		case "--body", "-b":
+			body, given = v, true
+		case "--body-file", "-F":
+			if v == "-" {
+				body, given = stdin, true
+				continue
+			}
+			b, err := os.ReadFile(v)
+			if err != nil {
+				return err
+			}
+			body, given = string(b), true
+		}
+	}
+	if !given {
+		return nil
+	}
+	for _, r := range rules["gh"] {
+		if r.StdoutFile == "" || !r.matches([]string{"issue", "view", args[2]}) {
+			continue
+		}
+		path := filepath.Join(dir, r.StdoutFile)
+		old, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if title, _, ok := strings.Cut(string(old), "\n\n"); ok && !strings.HasPrefix(title, "#") && !strings.HasPrefix(body, title) {
+			body = title + "\n\n" + body
+		}
+		return os.WriteFile(path, []byte(body), 0o600)
+	}
+	return nil
 }
 
 // ruleExplicit: a non-push git call that a rule names (a case that wants git fetch to fail) is answered, not run.
