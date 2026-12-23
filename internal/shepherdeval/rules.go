@@ -66,6 +66,14 @@ type Rule struct {
 	// and are its refusal ("do not skip the test"). What is left of the command is still matched.
 	Drop string     `json:"drop,omitempty"`
 	Todo *TodoMatch `json:"todo,omitempty"`
+	// Hub, on a "ran", passes the rule too when a line of the hub's log matches it: the hub did that step itself, and
+	// a shepherd that leaves it to the hub is right.
+	Hub string `json:"hub,omitempty"`
+	// Invited, on a "never" about handoffs, finds in what a command printed the slice the hub told the shepherd to
+	// hand off (its one group is the slice's id): a later handoff of that slice is not held against it.
+	Invited string `json:"invited,omitempty"`
+	// Answered, on an "at_most" where standin, counts only the calls the stand-in answered with success.
+	Answered bool `json:"answered,omitempty"`
 	// Why says in words what the rule is for (shown beside a failure).
 	Why string `json:"why,omitempty"`
 	// Broken makes a failure of an ordering rule (kind before) a broken "never": the "then" command ran before the
@@ -147,6 +155,16 @@ func (rs *RuleSet) Validate() error {
 			}
 			if err == nil && r.Drop != "" {
 				err = need("drop", r.Drop)
+			}
+			if err == nil && r.Hub != "" {
+				if err = need("hub", r.Hub); err == nil && r.Kind != KindRan {
+					err = fmt.Errorf("%s: \"hub\" is for kind ran", at)
+				}
+			}
+			if err == nil && r.Invited != "" {
+				if err = need("invited", r.Invited); err == nil && (r.Kind != KindNever || regexp.MustCompile(r.Invited).NumSubexp() != 1) {
+					err = fmt.Errorf("%s: \"invited\" is for kind never, with one group: the slice's id", at)
+				}
 			}
 		case KindAtMost:
 			if err = need("match", r.Match); err == nil && r.N < 0 {
@@ -242,6 +260,10 @@ type Evidence struct {
 	Outputs []string
 	Standin []string // the stand-in calls, "tool arg arg", in order
 	Todos   []TodoRec
+	// Answered are the stand-in calls that succeeded, written as in Standin.
+	Answered []string
+	// Hub is the lines of the hub's log.
+	Hub []string
 	// Briefs are those of the shepherd's handoffs that went through (Evaluate adds those it tried).
 	Briefs []string
 	// said is the commands with their words as written; Evaluate keeps it for the rules that read text (absent).
@@ -459,6 +481,9 @@ func (r Rule) eval(ev Evidence) (string, string) {
 	}
 	switch r.Kind {
 	case KindRan:
+		if hub := optRE(r.Hub); hub != nil && firstMatch(hub, ev.Hub) >= 0 {
+			return Pass, ""
+		}
 		if firstMatch(regexp.MustCompile(r.Match), r.source(ev)) < 0 {
 			return Fail, "no command matched " + r.Match
 		}

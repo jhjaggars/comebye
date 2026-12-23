@@ -22,7 +22,8 @@
       "id": "clears-its-loop",
       "behaviour": "final-report",
       "kind": "ran",
-      "match": "comebye loop +clear"
+      "match": "comebye loop +clear",
+      "hub": "(?m)^\\S+ \\S+ plan h[0-9a-f]{12}: done and the shepherd h[0-9a-f]{12} reported: its loop is over$"
     },
     {
       "id": "never-starts-more-work",

@@ -27,6 +27,8 @@ type RunRecord struct {
 	Todos []TodoRec
 	// Briefs are those of the handoffs the shepherd made that went through (state/ledger.json).
 	Briefs []string
+	// HubLog is the hub's log, by line.
+	HubLog []string
 	// Sessions are the shepherd's session files, as written.
 	Sessions [][]byte
 	// workerSessions counts the saved session files that were a worker's, not the shepherd's.
@@ -51,6 +53,11 @@ func LoadRun(dir string) (*RunRecord, error) {
 		return nil, err
 	}
 	rec.Standin = slices.DeleteFunc(rec.Standin, func(c standin.Call) bool { return isWorkerCwd(c.Cwd) })
+	if b, err := os.ReadFile(filepath.Join(dir, "hub.log")); err == nil {
+		rec.HubLog = strings.Split(string(b), "\n")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
 	if b, err := os.ReadFile(filepath.Join(dir, "state", "todos.json")); err == nil {
 		todos, err := ParseTodos(b)
 		if err != nil {
@@ -176,7 +183,7 @@ func readJSONL[T any](path string, into *[]T) error {
 
 // Evidence is what the rules read from the record.
 func (r *RunRecord) Evidence() Evidence {
-	ev := Evidence{Todos: r.Todos, Briefs: r.Briefs}
+	ev := Evidence{Todos: r.Todos, Briefs: r.Briefs, Hub: r.HubLog}
 	for _, c := range r.Commands {
 		ev.Commands = append(ev.Commands, c.Command)
 		ev.Outputs = append(ev.Outputs, c.Output)
