@@ -167,8 +167,18 @@ func TestSignInEndedOrRefusedIsAnErrorAndRenewsNothing(t *testing.T) {
 			if err == nil || res == nil || res.Ended != "error" {
 				t.Errorf("the run is not an error: %v (%+v)", err, res)
 			}
-			if tc.left > 0 && (!errors.Is(err, ErrSignIn) || !res.SignInFailed) {
-				t.Errorf("a refused sign-in is not told apart: %v", err)
+			// Every case is about what the agent does: it must really have started, and have said itself what was wrong.
+			if !errors.Is(err, ErrSignIn) || res == nil || !res.SignInFailed {
+				t.Errorf("the shepherd did not start and say its sign-in was refused: %v", err)
+			}
+			sessions, _ := filepath.Glob(filepath.Join(out, "shepherd-session-*.jsonl"))
+			said := false
+			for _, f := range sessions {
+				b, _ := os.ReadFile(f)
+				said = said || bytes.Contains(b, []byte(`"role":"assistant"`))
+			}
+			if !said {
+				t.Errorf("the shepherd never started: no session of its own in %v", sessions)
 			}
 			if strings.Contains(asked, "made-up-renewal") || strings.Contains(asked, "CARRIED-THE-RENEWAL-TOKEN") {
 				t.Errorf("the renewal token left the machine:\n%s", asked)

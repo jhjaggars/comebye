@@ -202,3 +202,30 @@ func TestTokenOfAnotherIssuerIsASignInRefusal(t *testing.T) {
 		t.Error("not told as a refused sign-in")
 	}
 }
+
+// A program that cannot start in the sandbox is refused before the run, in its own words.
+func TestCheckSaysWhyTheProgramDoesNotStart(t *testing.T) {
+	bwrap, err := exec.LookPath("bwrap")
+	if err != nil {
+		t.Skip("bwrap is not installed")
+	}
+	h := npmGlobal(t, "", "pi-agent", false)
+	put(t, filepath.Join(h.pkg, "dist", "cli.js"), "#!/usr/bin/env node\necho 'made-up configuration error' >&2; exit 2\n", 0o755)
+	h.path += string(os.PathListSeparator) + filepath.Dir(bwrap)
+	root := t.TempDir()
+	l, err := h.layout(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.WriteEtc(); err != nil {
+		t.Fatal(err)
+	}
+	probe := exec.Command(l.Bwrap, l.Args("/usr/bin/true")...)
+	if out, err := probe.CombinedOutput(); err != nil {
+		t.Skipf("bwrap cannot make a sandbox here: %v: %s", err, out)
+	}
+	err = l.Check(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "made-up configuration error") || !strings.Contains(err.Error(), "pi cannot start") {
+		t.Errorf("want the program's own error, got %v", err)
+	}
+}

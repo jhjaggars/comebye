@@ -63,7 +63,7 @@ func DecideAgent(c AgentConfig, tool, cwd string, args []string) AgentAction {
 			}
 		}
 		return AgentAction{Stdout: b.String()}
-	case c.Real[tool] != "" && shepherdsDir(c.Worktrees, cwd):
+	case c.Real[tool] != "" && ShepherdsDir(c.Worktrees, cwd):
 		return AgentAction{Real: c.Real[tool]}
 	case first("--version") || first("-v"):
 		return AgentAction{Stdout: "0.0.0 (stand-in)\n"}
@@ -74,8 +74,8 @@ func DecideAgent(c AgentConfig, tool, cwd string, args []string) AgentAction {
 	return AgentAction{Worker: true}
 }
 
-// shepherdsDir reports whether cwd is in the shepherd's worktree.
-func shepherdsDir(worktrees, cwd string) bool {
+// ShepherdsDir reports whether cwd is in the shepherd's worktree.
+func ShepherdsDir(worktrees, cwd string) bool {
 	rel, err := filepath.Rel(worktrees, cwd)
 	if worktrees == "" || err != nil || !filepath.IsLocal(rel) {
 		return false

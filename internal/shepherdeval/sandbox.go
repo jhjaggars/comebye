@@ -46,6 +46,8 @@ type Layout struct {
 	Env []string
 	// Programs, by name, are their paths inside: comebye, standin, shepherdeval, attach, herdr and the run's agent.
 	Programs map[string]string
+	// Agent is the name in Programs of the shepherd's own program.
+	Agent string
 }
 
 // LayoutOptions say what a layout is made from.
@@ -62,7 +64,9 @@ type LayoutOptions struct {
 var (
 	systemDirs = []string{"/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64"}
 	etcFiles   = []string{"nsswitch.conf", "ssl", "ca-certificates", "ca-certificates.conf", "pki", "alternatives", "ld.so.cache",
-		"ld.so.conf", "ld.so.conf.d", "localtime", "bash.bashrc", "inputrc", "terminfo", "os-release", "debian_version", "mime.types"}
+		"ld.so.conf", "ld.so.conf.d", "localtime", "bash.bashrc", "inputrc", "terminfo", "os-release", "debian_version", "mime.types",
+		// Fedora's OpenSSL config includes a file of it, and node does not start without: public system policy.
+		"crypto-policies"}
 	// masked are programs of the system that reach other hosts: the stand-in is seen in their place, so a full path
 	// answers from the case as the name on PATH does.
 	masked = []string{"gh", "ssh", "scp"}
@@ -140,6 +144,7 @@ func NewLayout(o LayoutOptions) (*Layout, error) {
 	l.Mounts = append(l.Mounts, agent.mounts...)
 	maps.Copy(l.Links, agent.links)
 	l.Programs[o.Kind] = agent.run
+	l.Agent = o.Kind
 	pathDirs = append(pathDirs, dirs...)
 	for _, name := range masked {
 		for _, dir := range []string{"/usr/bin", "/usr/local/bin"} {
@@ -431,9 +436,10 @@ func (l *Layout) Args(cmd ...string) []string {
 	return append(a, cmd...)
 }
 
-// Check proves the sandbox can be made on this machine, with this layout, by running nothing in it.
+// Check proves the sandbox can be made on this machine, with this layout, and that the shepherd's program starts in
+// it: it is asked for its version, with no sign-in and no network. A program that cannot start says why here.
 func (l *Layout) Check(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, l.Bwrap, l.Args("/usr/bin/true")...)
 	cmd.Env = []string{}
@@ -441,5 +447,22 @@ func (l *Layout) Check(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("bwrap cannot make the sandbox (user namespaces off or restricted?): %w: %s", err, strings.TrimSpace(string(out)))
 	}
+	// A home of the check's own, gone with it: the run's home is not touched.
+	probe := *l
+	probe.Env = append(slices.Clone(l.Env), "HOME=/tmp", "TMPDIR=/tmp")
+	cmd = exec.CommandContext(ctx, l.Bwrap, probe.Args(l.Programs[l.Agent], "--version")...)
+	cmd.Env = []string{}
+	cmd.WaitDelay = 5 * time.Second
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("%s cannot start in the sandbox: %s --version: %w: %s", l.Agent, l.Agent, err, firstOf(strings.TrimSpace(string(out)), 2000))
+	}
 	return nil
+}
+
+// firstOf keeps the start of a program's output, where it says what is wrong.
+func firstOf(s string, n int) string {
+	if len(s) > n {
+		return strings.ToValidUTF8(s[:n], "") + "…"
+	}
+	return s
 }

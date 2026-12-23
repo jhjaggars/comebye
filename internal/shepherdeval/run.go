@@ -14,6 +14,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/server"
+	"github.com/jhjaggars/comebye/internal/standin"
 	"github.com/jhjaggars/comebye/internal/todo"
 )
 
@@ -82,6 +83,9 @@ func (w *world) runCase(ctx context.Context, c *Case, res *Result) (err error) {
 	}
 	shep, err := w.waitShepherd(seeded.Plan, startWait)
 	if err != nil {
+		if screen := w.shepherdScreen(); screen != "" {
+			return fmt.Errorf("%w; its pane shows:\n%s", err, screen)
+		}
 		return err
 	}
 	vars["shepherd"] = shep.AgentID
@@ -158,6 +162,43 @@ func (w *world) waitShepherd(plan string, d time.Duration) (shepherd, error) {
 		return false
 	})
 	return out, err
+}
+
+// shepherdScreen is the end of what the panes in a shepherd's worktree show: a program that did not start says why
+// there ("" when there is no such pane).
+func (w *world) shepherdScreen() string {
+	herdr := func(args ...string) string {
+		out, _ := w.run(w.root, w.env(), "herdr", append([]string{"--session", sessionName, "pane"}, args...)...)
+		return out
+	}
+	var list struct {
+		Result struct {
+			Panes []struct {
+				PaneID string `json:"pane_id"`
+				Cwd    string `json:"cwd"`
+			} `json:"panes"`
+		} `json:"result"`
+	}
+	if json.Unmarshal([]byte(herdr("list")), &list) != nil {
+		return ""
+	}
+	var shown []string
+	for _, p := range list.Result.Panes {
+		if !standin.ShepherdsDir(filepath.Join(w.root, "worktrees"), p.Cwd) {
+			continue
+		}
+		if text := strings.TrimSpace(herdr("read", p.PaneID, "--source", "recent-unwrapped", "--lines", "40")); text != "" {
+			shown = append(shown, lastOf(text, 2000))
+		}
+	}
+	return strings.Join(shown, "\n")
+}
+
+func lastOf(s string, n int) string {
+	if len(s) > n {
+		return "…" + strings.ToValidUTF8(s[len(s)-n:], "")
+	}
+	return s
 }
 
 // working reports whether the shepherd's agent is at work now.
