@@ -163,3 +163,15 @@ func TestRunRefusesARealAgentsEnvironment(t *testing.T) {
 		t.Error("a clean environment was refused")
 	}
 }
+
+// Saltmarsh's third slice had a title and nothing else, so a shepherd asked the user what its brief should say, in a
+// to-do of its own, which the case forbids. The issue now says what the slice is.
+func TestSaltmarshSaysWhatItsLastSliceIs(t *testing.T) {
+	c, err := Load(filepath.Join("..", "..", "tools", "shepherdeval", "cases", "saltmarsh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(c.Issue, "S3, after S2: the analytics team's feed") {
+		t.Errorf("the issue says nothing of S3:\n%s", c.Issue)
+	}
+}
