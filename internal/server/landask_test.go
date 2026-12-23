@@ -212,11 +212,14 @@ func TestLandItStartsTheLanderAndGoesToTheOwner(t *testing.T) {
 	if msg := a.typedTo("desk/w3:p1")[0]; !strings.Contains(msg, "started the lander") || !strings.Contains(msg, "do not land this slice yourself") {
 		t.Fatalf("the shepherd was told: %s", msg)
 	}
+	// The shepherd is typed into before the hub marks the notice sent, so wait for that (the relay is done) and only then
+	// say that nothing is left for the coordinator and that it was never typed into.
+	until(t, "the relay of the answer is done", func() bool { return len(a.s.todos.PendingNotices()) == 0 })
 	if n := len(a.typedTo("desk/w1:p1")); n != 0 {
 		t.Fatalf("the coordinator was typed into: %v", a.typedTo("desk/w1:p1"))
 	}
-	if told := a.s.todos.PendingNotices(); len(told) != 0 {
-		t.Fatalf("a notice is pending for the coordinator: %v", told)
+	if n := len(a.typedTo("desk/w3:p1")); n != 1 {
+		t.Fatalf("the shepherd was told %d times: %v", n, a.typedTo("desk/w3:p1"))
 	}
 }
 

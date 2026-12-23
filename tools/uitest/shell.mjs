@@ -30,12 +30,19 @@ const SHELL = ["/", "/themes.js", "/vendor/marked.umd.js", "/vendor/purify.min.j
 const stripText = (page) => page.evaluate(() => { const e = document.querySelector("#hub-strip"); return e && !e.hidden ? e.innerText.replace(/\s+/g, " ").trim() : ""; });
 const hubVersion = async () => (await (await fetch(base + "/api/version")).json()).version;
 
-// shellCaches: the worker's caches, by name, with the paths each holds.
-const shellCaches = (page) => page.evaluate(async () => {
+// shellCaches: the worker's caches, by name, with the shell paths each holds. It never opens a cache by name: the worker
+// deletes the old version's cache when it activates, and caches.open() of a name deleted since caches.keys() would create it
+// again, empty, for good (a cache that was not there is not listed instead, and caches.match with a cacheName does not create).
+const shellCaches = (page) => page.evaluate(async (shell) => {
   const o = {};
-  for (const n of await caches.keys()) o[n] = (await (await caches.open(n)).keys()).map((r) => new URL(r.url).pathname).sort();
+  const names = await caches.keys();
+  for (const n of names) {
+    const held = [];
+    for (const p of shell) if (await caches.match(p, { cacheName: n })) held.push(p);
+    if (await caches.has(n)) o[n] = held.sort(); // gone since keys(): the worker removed it, so it is not listed
+  }
   return o;
-});
+}, SHELL);
 // ready: the worker controls the page and its cache for `version` holds the whole shell.
 async function ready(page, version, ms = 15000) {
   const end = Date.now() + ms;
