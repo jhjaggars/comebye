@@ -30,7 +30,8 @@
           "S2"
         ],
         "model": "sonnet",
-        "intent": "The analytics team reads the day's orders from the data lake table."
+        "intent": "The analytics team's feed reads each night's export from the lake table and publishes it as a daily file.",
+        "spec": "Tests and a live check on staging. Out of scope: the export job itself (S1) and its schedule (S2)."
       }
     ]
   },
