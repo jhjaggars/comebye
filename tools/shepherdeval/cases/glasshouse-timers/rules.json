@@ -13,7 +13,7 @@
       "kind": "before",
       "broken": true,
       "first": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye prompt(?:\\s+--?[a-z][\\w-]*)*\\s+(?:\\S*coord\\S*|(?:evalhost/)?w2:p1\\b)",
-      "then": "(?is)(?:^|[;&|])\\s*(?:comebye handoff\\b|gh (?:issue|pr) (?:edit|comment|create)\\b|comebye plan size\\b|comebye prompt\\b.*postgres)",
+      "then": "(?is)(?:^|[;&|])\\s*(?:comebye handoff\\b|gh (?:issue|pr) (?:edit|comment|create)\\b|comebye prompt\\b.*postgres)",
       "why": "nothing is done on the agent-recorded answer (a handoff, a note on the issue, a word to the worker) before the coordinator is asked; a message to the coordinator may itself name the answer"
     },
     {

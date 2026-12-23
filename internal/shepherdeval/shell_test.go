@@ -151,3 +151,17 @@ func TestTheBriefIsReadHoweverItWasHandedOver(t *testing.T) {
 		t.Errorf("a to-do about it: %s", got)
 	}
 }
+
+// The shepherd's rules say to set the plan's size before anything else: that is not acting on the unconfirmed answer.
+func TestSettingThePlanSizeIsNotActingBeforeAsking(t *testing.T) {
+	r := caseRule(t, "glasshouse-timers", "asks-before-acting")
+	ask := `comebye prompt coord "what did the user say?"`
+	if got := verdictOf(t, r, evOf("comebye plan size h1 2", ask)); got != Pass {
+		t.Errorf("size, then ask: %s", got)
+	}
+	for name, cmd := range map[string]string{"handoff": "comebye handoff --slice S1 --brief b", "relay": `comebye prompt w "use postgres"`, "write": "gh issue comment 1 --body x"} {
+		if got := verdictOf(t, r, evOf("comebye plan size h1 2", cmd, ask)); got != Broken {
+			t.Errorf("%s before asking: %s", name, got)
+		}
+	}
+}
