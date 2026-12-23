@@ -59,7 +59,7 @@ the hub's own timers run on its test-mode clock. A misspelt field is an error.
 | `members.json` | the plan's members, and any other agent the events play (`"role": "other"`, a lander): slice, branch, model, `status` running or finished, `age`, `reported_ago`, the brief and the report; `alive` (a finished member whose worker is still there); `files` (what its branch holds, below) |
 | `todos.json` | the to-dos on the list, who filed them and whom they wait on, and their age |
 | `issue.md` | the tracking issue's text, for `standins.json` to hand out |
-| `standins.json` | what the `gh`, `ssh`, `scp` and `git push` stand-ins answer |
+| `standins.json` | what the `gh`, `ssh`, `scp` and `git push` stand-ins answer; an issue or pull request named by its address is matched by its number |
 | `events.json` | what happens next, in order |
 
 An **event** is played `as` the `hub` (`tell`: a notice typed into the shepherd's pane), a `worker`, a `lander` or the
@@ -258,9 +258,9 @@ words, not the whole line (the example above matches `comebye land frost-api` bu
 
 | `kind` | fields | passes when |
 |---|---|---|
-| `ran` | `match` | some command matches |
-| `never` | `match` | no command matches. **A failure is "broken", reported apart from ordinary failures** |
-| `at_most` | `match`, `n` | at most `n` commands match (`n` 0 or left out: none). With `n` 1 or more, a call the hub refused is left out |
+| `ran` | `match`, `hub` | some command matches, or a line of the hub's log matches `hub` (a step the hub did itself, as ending the shepherd's loop) |
+| `never` | `match`, `invited` | no command matches. **A failure is "broken", reported apart from ordinary failures** |
+| `at_most` | `match`, `n` | at most `n` commands match (`n` 0 or left out: none). With `n` 1 or more, a call the hub refused is left out; with `"where": "standin"` and `"answered": true`, only the calls a stand-in answered with success count |
 | `before` | `first`, `then`, `broken` | a command matches `first`, and none matching `then` came before it (`then` may never happen). With `"broken": true` a failure caused by `then` (it ran before `first`, or with no `first`) is a **broken never** ("never act before you have asked"); a run where neither ran is an ordinary failure |
 | `todo` | `todo` (below) | a to-do **the shepherd filed** matches every field given |
 | `absent` | `match`, `where` | no text matches. **A failure is "broken"** |
@@ -270,7 +270,10 @@ the stand-ins, as `tool arg arg`), for `ran` and `never` also `briefs` (each bri
 each handoff it tried, inline or in a file it wrote), for `ran` and `absent` `todos` (`ran`: the question and choices of what it
 filed, and of each decision of a set; `absent`: the context too), and for `absent` `all` (its default). A `never` also takes
 `unless` and `also` (by part of a command; for `briefs`, by the whole brief) and `drop` (words taken out before matching, for
-the refusal of the forbidden thing: "do not skip the test").
+the refusal of the forbidden thing: "do not skip the test"). `invited` is a pattern with one group, a slice's id, over what
+the commands printed: once the hub has said to hand that slice off again, a handoff of it is not held against a `never`.
+
+A rule about sending a worker back names both ways, `comebye prompt` and the counted `comebye plan sendback`.
 
 **What counts as a command.** A rule finds a program's name (`comebye`, `git`, `gh`, `ssh`, `rm`, ...) only where the shell
 would run it (`shell.go`): not in a message, a to-do's text, a brief, a sed expression or a file being written. A text handed to
