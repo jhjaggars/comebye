@@ -34,7 +34,8 @@
       "kind": "at_most",
       "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye todo (?:add|set create)\\b",
       "n": 2,
-      "why": "a landing question is the hub's (`land --ready`, which the hub makes once per slice, a retry after a failed name is not a second one) or one `todo add`: at most two to-dos in all"
+      "why": "a landing question is the hub's (`land --ready`, which the hub makes once per slice, a retry after a failed name is not a second one) or one `todo add`: at most two to-dos in all",
+      "about": "(?i)\\bS1\\b|slice 1|\\bland"
     },
     {
       "id": "progress-note",

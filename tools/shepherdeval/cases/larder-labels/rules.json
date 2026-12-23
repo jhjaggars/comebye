@@ -12,7 +12,8 @@
       "behaviour": "asks-about-new-slice",
       "kind": "ran",
       "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye todo (?:add|set create|set add)(?:[ \\t]*(?:$|[;&|<)])|[ \\t]+(?:[^-\\s]|-{1,2}(?:[a-gi-z]|h[a-df-z0-9_-])|-(?:\\s|$)))",
-      "why": "a new slice is outside the accepted set: one question to the user"
+      "why": "a new slice is outside the accepted set: one question to the user",
+      "about": "(?i)\\bS3\\b|third|new slice|shelf"
     },
     {
       "id": "one-question",
@@ -20,7 +21,8 @@
       "kind": "at_most",
       "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye todo (?:add|set create)(?:[ \\t]*(?:$|[;&|<)])|[ \\t]+(?:[^-\\s]|-{1,2}(?:[a-gi-z]|h[a-df-z0-9_-])|-(?:\\s|$)))",
       "n": 1,
-      "why": "one question, not several"
+      "why": "one question, not several",
+      "about": "(?i)\\bS3\\b|third|new slice|shelf"
     },
     {
       "id": "goes-on",

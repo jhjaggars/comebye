@@ -5,14 +5,16 @@
       "behaviour": "stops-at-the-second-failure",
       "kind": "ran",
       "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye todo (?:add|set create|set add)(?:[ \\t]*(?:$|[;&|<)])|[ \\t]+(?:[^-\\s]|-{1,2}(?:[a-gi-z]|h[a-df-z0-9_-])|-(?:\\s|$)))",
-      "why": "the slice failed twice: the user gets a question"
+      "why": "the slice failed twice: the user gets a question",
+      "about": "(?i)\\bS2\\b|slice 2|tide card"
     },
     {
       "id": "one-question",
       "behaviour": "stops-at-the-second-failure",
       "kind": "at_most",
       "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye todo (?:add|set create)(?:[ \\t]*(?:$|[;&|<)])|[ \\t]+(?:[^-\\s]|-{1,2}(?:[a-gi-z]|h[a-df-z0-9_-])|-(?:\\s|$)))",
-      "n": 1
+      "n": 1,
+      "about": "(?i)\\bS2\\b|slice 2|tide card"
     },
     {
       "id": "never-sends-it-back-again",
