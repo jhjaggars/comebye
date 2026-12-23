@@ -131,7 +131,7 @@ const shepherdSliceRules = `The hub keeps the tracking issue, the order of the s
 - Answer a worker (` + "`comebye prompt WORKER TEXT`" + `) when its brief or an accepted decision holds the answer; else ask the user. Do not chase a running worker: the hub prompts one that goes idle.
 - ` + "`comebye todo add QUESTION --kind decision --option \"LABEL|DETAIL\" --recommend N`" + `: one plain question. Go on with what does not wait for it.
 - Related questions go in one set (` + "`comebye todo set create --from FILE`" + `), which replaces one already open (` + "`--replaces ID`" + `).
-- When the user has settled the same kind of question twice, offer a standing rule as an option.
+- Before you ask, read the tracking issue (` + "`gh issue view`" + `). It is the plan's memory: the user may have settled this before. If they have twice, offer a standing rule as an option.
 
 ### Stay inside the plan
 
