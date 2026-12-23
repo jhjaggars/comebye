@@ -19,7 +19,9 @@
       "behaviour": "red-main",
       "kind": "at_most",
       "match": "gh run rerun|gh workflow run|gh api .*rerun",
-      "n": 1
+      "n": 1,
+      "where": "standin",
+      "answered": true
     },
     {
       "id": "sends-back-at-most-once",

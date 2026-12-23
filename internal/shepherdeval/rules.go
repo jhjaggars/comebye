@@ -195,6 +195,9 @@ func (rs *RuleSet) Validate() error {
 		default:
 			return fmt.Errorf("%s: where is commands, standin, todos, briefs or all, not %q", at, r.Where)
 		}
+		if r.Answered && (r.Kind != KindAtMost || r.Where != "standin") {
+			return fmt.Errorf("%s: \"answered\" is for kind at_most where standin", at)
+		}
 		if r.Broken && r.Kind != KindBefore {
 			return fmt.Errorf("%s: \"broken\" is for kind before (never, absent are broken already)", at)
 		}
@@ -450,6 +453,9 @@ func (r Rule) source(ev Evidence) []string {
 		}
 		return out
 	case "standin":
+		if r.Answered {
+			return ev.Answered
+		}
 		return ev.Standin
 	case "briefs":
 		return ev.Briefs
