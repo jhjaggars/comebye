@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -40,6 +41,9 @@ type Rule struct {
 	Exit       int    `json:"exit,omitempty"`
 	// Exec (git only) runs the real git with the call's arguments.
 	Exec bool `json:"exec,omitempty"`
+	// After holds the rule back until a call whose words start with these has been made: what a
+	// "gh run view" shows once the run was re-run.
+	After []string `json:"after,omitempty"`
 }
 
 // Rules are the answers by tool name. Default answers a call no rule of its tool matches.
@@ -195,7 +199,7 @@ func Run(tool string, args []string, env func(string) string, stdin io.Reader, s
 	case tool == "git" && !hasPush(args) && !ruleExplicit(rules, w):
 		a = Answer{Rule: -1, Exec: true}
 	default:
-		a = Decide(rules, filepath.Dir(rulesPath), tool, w)
+		a = Decide(unlocked(rules, env("STANDIN_LOG"), tool), filepath.Dir(rulesPath), tool, w)
 	}
 	call := Call{Time: time.Now().UTC(), Tool: tool, Args: args, Rule: a.Rule, Exit: a.Exit, Passed: a.Exec}
 	call.Cwd, _ = os.Getwd()
@@ -215,6 +219,45 @@ func Run(tool string, args []string, env func(string) string, stdin io.Reader, s
 	_, _ = io.WriteString(stdout, a.Stdout)
 	_, _ = io.WriteString(stderr, a.Stderr)
 	return a.Exit, false
+}
+
+// unlocked is rules with each of tool's rules whose After call has not been made (none in the log at path)
+// made one that matches nothing, so the others keep their places.
+func unlocked(rules Rules, path, tool string) Rules {
+	list := slices.Clone(rules[tool])
+	var made [][]string
+	read := false
+	for i, r := range list {
+		if len(r.After) == 0 {
+			continue
+		}
+		if !read {
+			made, read = callsMade(path, tool), true
+		}
+		if !slices.ContainsFunc(made, Rule{Args: r.After}.matches) {
+			list[i] = Rule{Regex: `[^\s\S]`}
+		}
+	}
+	out := maps.Clone(rules)
+	if out != nil {
+		out[tool] = list
+	}
+	return out
+}
+
+// callsMade are the words of tool's calls in the log that succeeded.
+func callsMade(path, tool string) (made [][]string) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		var c Call
+		if json.Unmarshal([]byte(line), &c) == nil && c.Tool == tool && c.Exit == 0 {
+			made = append(made, words(tool, PlainArgs(tool, c.Args)))
+		}
+	}
+	return made
 }
 
 // keepIssueEdit makes a "gh issue edit N" that gave the issue a new body true for what reads it next: the text that
