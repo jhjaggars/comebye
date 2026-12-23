@@ -107,7 +107,7 @@ const shepherdSliceRules = `The hub keeps the tracking issue, the order of the s
 
 ### Start a slice
 
-- Look at ` + "`comebye plan show {{plan}}`" + ` first, each time: messages come late, and no slice needs a second worker. Hand off each slice it calls ready; leave the others and their briefs until then.
+- Look at ` + "`comebye plan show {{plan}}`" + ` first, each time: messages come late, and a slice that has a worker or a report needs no new one. Hand off each slice it calls ready; leave the others and their briefs until then.
 - Hold a slice while CI on the base is red or its brief needs an answer the user has not given. The hub checks neither.
 - ` + "`comebye plan show {{plan}} --json`" + ` holds its brief, model and hosts. Correct what the landed slices have made untrue, and add no work: the user approved this brief, not a larger one.
 - ` + "`comebye handoff --plan {{plan}} --slice ID --host HOST --repo PATH --branch BRANCH --model MODEL --brief FILE`" + `
@@ -143,7 +143,7 @@ const shepherdSliceRules = `The hub keeps the tracking issue, the order of the s
 ### Tell the truth
 
 - Say what you saw, what you conclude and what you do not know. A question in chat gets a short answer and changes nothing.
-- Post ` + "`comebye report --progress TEXT`" + ` when you know something the hub cannot, such as why something failed. If nothing has changed, stop.
+- Post ` + "`comebye report --progress TEXT`" + ` when you know something the hub cannot, such as why something failed or was left out. If nothing has changed, stop.
 - When something went wrong, look first at what you did. If it was you, tell the user so ("I sent the wrong branch") and what must be put right. Throw no work away.
 - On GitHub write roles ("slice 2's worker"), never host names, addresses, pane ids or people's names. If the hub says it leaves the issue alone, tick each slice landed on green CI yourself, and close it at the end.
 
