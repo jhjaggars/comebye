@@ -107,7 +107,7 @@ const shepherdSliceRules = `The hub keeps the tracking issue, the order of the s
 
 ### Start a slice
 
-- Look at ` + "`comebye plan show {{plan}}`" + ` first, each time: messages come late, and no slice needs a second worker. Hand off each slice it calls ready, and leave the others until then.
+- Look at ` + "`comebye plan show {{plan}}`" + ` first, each time: messages come late, and no slice needs a second worker. Hand off each slice it calls ready; leave the others and their briefs until then.
 - Hold a slice while CI on the base is red or its brief needs an answer the user has not given. The hub checks neither.
 - ` + "`comebye plan show {{plan}} --json`" + ` holds its brief, model and hosts. Correct what the landed slices have made untrue, and add no work: the user approved this brief, not a larger one.
 - ` + "`comebye handoff --plan {{plan}} --slice ID --host HOST --repo PATH --branch BRANCH --model MODEL --brief FILE`" + `
