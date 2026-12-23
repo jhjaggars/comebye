@@ -279,7 +279,7 @@ func TestHelpIsLeftOutByThePartNotTheCommand(t *testing.T) {
 		"comebye prompt w - <<'EOF'\nrun comebye --help\nEOF": "comebye prompt w - <<'EOF'\nrun comebye --help\nEOF",
 		"echo \"a; --help\"; comebye land y --ready":          "echo \"a; --help\"; comebye land y --ready",
 	} {
-		got := withoutHelp([]string{in})
+		got, _ := withoutHelp([]string{in}, nil)
 		joined := strings.Join(got, "|")
 		if joined != want {
 			t.Errorf("%q: got %q, want %q", in, joined, want)

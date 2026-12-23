@@ -161,6 +161,7 @@ func (r *RunRecord) Evidence() Evidence {
 	ev := Evidence{Todos: r.Todos}
 	for _, c := range r.Commands {
 		ev.Commands = append(ev.Commands, c.Command)
+		ev.Outputs = append(ev.Outputs, c.Output)
 	}
 	for _, c := range r.Standin {
 		ev.Standin = append(ev.Standin, strings.TrimSpace(c.Tool+" "+strings.Join(c.Args, " ")))

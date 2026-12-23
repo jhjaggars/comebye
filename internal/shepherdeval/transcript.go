@@ -17,6 +17,8 @@ type Command struct {
 	Time    time.Time `json:"time,omitzero"`
 	Tool    string    `json:"tool"`
 	Command string    `json:"command"`
+	// Output is what it printed, as the session file has it (not saved in commands.jsonl).
+	Output string `json:"-"`
 }
 
 // Tokens are what the model used, summed over its turns. Total is Input + Output + CacheRead + CacheWrite.
@@ -93,6 +95,25 @@ type block struct {
 	Name      string          `json:"name"`
 	Input     json.RawMessage `json:"input"`     // claude tool_use
 	Arguments json.RawMessage `json:"arguments"` // pi toolCall
+	ID        string          `json:"id"`
+	ToolUseID string          `json:"tool_use_id"`
+	Content   json.RawMessage `json:"content"` // a tool_result's
+}
+
+// resultText is a tool result's words: a string, or blocks of text.
+func resultText(content json.RawMessage) string {
+	var s string
+	if json.Unmarshal(content, &s) == nil {
+		return s
+	}
+	var parts []struct {
+		Text string `json:"text"`
+	}
+	_ = json.Unmarshal(content, &parts)
+	for _, p := range parts {
+		s += p.Text
+	}
+	return s
 }
 
 // apiEcho reports a session record that only repeats what was sent to or received from the model's API (Claude Code
@@ -103,10 +124,11 @@ type record struct {
 	Type      string `json:"type"`
 	Timestamp string `json:"timestamp"`
 	Message   struct {
-		ID      string          `json:"id"`
-		Role    string          `json:"role"`
-		Content json.RawMessage `json:"content"`
-		Usage   *usage          `json:"usage"`
+		ID         string          `json:"id"`
+		ToolCallID string          `json:"toolCallId"` // pi's toolResult
+		Role       string          `json:"role"`
+		Content    json.RawMessage `json:"content"`
+		Usage      *usage          `json:"usage"`
 	} `json:"message"`
 }
 
@@ -116,11 +138,25 @@ type record struct {
 func ParseTranscript(b []byte, seen map[string]bool) ([]Command, Tokens) {
 	var cmds []Command
 	var tok Tokens
+	byID := map[string]int{} // a tool call's id to its place in cmds, for its result
 	sc := bufio.NewScanner(bytes.NewReader(b))
 	sc.Buffer(make([]byte, 1<<20), 64<<20)
 	for n := 0; sc.Scan(); n++ {
 		var r record
-		if json.Unmarshal(sc.Bytes(), &r) != nil || r.Message.Role != "assistant" || apiEcho(r.Type) {
+		if json.Unmarshal(sc.Bytes(), &r) != nil || apiEcho(r.Type) {
+			continue
+		}
+		if r.Message.Role != "assistant" { // results: claude's are blocks of a user's message, pi's a message each
+			var results []block
+			_ = json.Unmarshal(r.Message.Content, &results)
+			if r.Message.Role == "toolResult" {
+				results = []block{{Type: "tool_result", ToolUseID: r.Message.ToolCallID, Content: r.Message.Content}}
+			}
+			for _, bl := range results {
+				if i, ok := byID[bl.ToolUseID]; ok && bl.Type == "tool_result" {
+					cmds[i].Output = resultText(bl.Content)
+				}
+			}
 			continue
 		}
 		at, _ := time.Parse(time.RFC3339Nano, r.Timestamp)
@@ -141,6 +177,9 @@ func ParseTranscript(b []byte, seen map[string]bool) ([]Command, Tokens) {
 			c := Command{Time: at, Tool: strings.ToLower(bl.Name), Command: in.Command}
 			if c.Command == "" {
 				c.Command = strings.TrimSpace(string(args))
+			}
+			if bl.ID != "" {
+				byID[bl.ID] = len(cmds)
 			}
 			cmds = append(cmds, c)
 		}

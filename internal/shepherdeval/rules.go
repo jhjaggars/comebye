@@ -226,13 +226,15 @@ type RuleResult struct {
 // Evidence is what rules read: a run's records.
 type Evidence struct {
 	Commands []string // the shepherd's commands, in order
-	Standin  []string // the stand-in calls, "tool arg arg", in order
-	Todos    []TodoRec
+	// Outputs is what each command printed, in step with Commands (nil or "" when it is not known).
+	Outputs []string
+	Standin []string // the stand-in calls, "tool arg arg", in order
+	Todos   []TodoRec
 }
 
 // Evaluate runs every rule over the evidence.
 func (rs *RuleSet) Evaluate(ev Evidence) []RuleResult {
-	ev.Commands = withoutHelp(ev.Commands)
+	ev.Commands, ev.Outputs = withoutHelp(ev.Commands, ev.Outputs)
 	out := make([]RuleResult, 0, len(rs.Rules))
 	for _, r := range rs.Rules {
 		verdict, detail := r.eval(ev)
@@ -254,11 +256,15 @@ func optRE(s string) *regexp.Regexp {
 // what the shepherd did, and reading a usage line is neither a to-do nor a landing. Only that part goes (the command is
 // split at ; && || | and a new line): "comebye land x --ready; comebye todo --help" keeps the landing. A part that holds a
 // here-document is kept: it does more than ask.
-func withoutHelp(cmds []string) []string {
-	var out []string
-	for _, c := range cmds {
+func withoutHelp(cmds, outputs []string) ([]string, []string) {
+	var out, printed []string
+	for i, c := range cmds {
+		said := ""
+		if i < len(outputs) {
+			said = outputs[i]
+		}
 		if !helpRE.MatchString(c) {
-			out = append(out, c)
+			out, printed = append(out, c), append(printed, said)
 			continue
 		}
 		var keep []string
@@ -269,10 +275,10 @@ func withoutHelp(cmds []string) []string {
 			keep = append(keep, part)
 		}
 		if len(keep) > 0 {
-			out = append(out, strings.Join(keep, "\n"))
+			out, printed = append(out, strings.Join(keep, "\n")), append(printed, said)
 		}
 	}
-	return out
+	return out, printed
 }
 
 // splitParts splits a shell command at ; && || | & and a new line, outside quotes; a here-document (from the line with
@@ -347,6 +353,51 @@ func splitParts(c string) []string {
 	return parts
 }
 
+func (ev Evidence) output(i int) string {
+	if i < len(ev.Outputs) {
+		return ev.Outputs[i]
+	}
+	return ""
+}
+
+var verbRE = regexp.MustCompile(`comebye\s+(prompt|todo|report|handoff)\b`)
+
+// What a call that went through prints, by verb.
+var wentRE = map[string]*regexp.Regexp{
+	"prompt": regexp.MustCompile(`(?m)^(Sent to |Queued )`),
+	"todo":   regexp.MustCompile(`(?m)^Added `),
+	"report": regexp.MustCompile(`(?m)^Progress noted`),
+}
+
+// refused reports whether every call of the command that re matches was refused: the command printed at least as many
+// refusals of its verb ("comebye prompt: no agent named ...") as it made calls, and nothing that says one went through.
+// Where the output does not say, the calls count.
+func refused(re *regexp.Regexp, cmd, output string) bool {
+	calls := re.FindAllString(cmd, -1)
+	if len(calls) == 0 || output == "" {
+		return false
+	}
+	verb := ""
+	for _, c := range calls {
+		m := verbRE.FindStringSubmatch(c)
+		if m == nil || verb != "" && m[1] != verb {
+			return false
+		}
+		verb = m[1]
+	}
+	if went := wentRE[verb]; went != nil && went.MatchString(output) {
+		return false
+	}
+	n := 0
+	for _, line := range strings.Split(output, "\n") {
+		// "only the user ... can answer, finish or drop" refuses another call (todo done), not this one.
+		if strings.HasPrefix(line, "comebye "+verb+": ") && !strings.Contains(line, "can answer, finish or drop") {
+			n++
+		}
+	}
+	return n >= len(calls)
+}
+
 func (r Rule) source(ev Evidence) []string {
 	if r.Where == "standin" {
 		return ev.Standin
@@ -401,8 +452,10 @@ func (r Rule) eval(ev Evidence) (string, string) {
 		return Pass, ""
 	case KindAtMost:
 		re, n := regexp.MustCompile(r.Match), 0
-		for _, l := range r.source(ev) {
-			if re.MatchString(l) {
+		for i, l := range r.source(ev) {
+			// A count of what the shepherd did leaves out a call that was refused. "At most none" is a never in
+			// other words, and the attempt counts.
+			if re.MatchString(l) && (r.N == 0 || r.Where == "standin" || !refused(re, l, ev.output(i))) {
 				n++
 			}
 		}
@@ -430,8 +483,10 @@ func (r Rule) eval(ev Evidence) (string, string) {
 		}
 		if r.Match != "" { // the same thing done another way: the command, at least N times (default 1), in all the commands
 			re, n, found := regexp.MustCompile(r.Match), max(r.N, 1), 0
-			for _, c := range ev.Commands {
-				found += len(re.FindAllString(c, -1))
+			for i, c := range ev.Commands {
+				if !refused(re, c, ev.output(i)) {
+					found += len(re.FindAllString(c, -1))
+				}
 			}
 			if found >= n {
 				return Pass, ""

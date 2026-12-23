@@ -528,3 +528,69 @@ func TestAgreementGateAt17And18Of20(t *testing.T) {
 		t.Errorf("%+v", rec.Transcripts)
 	}
 }
+
+// "At most once" counts what the shepherd did. A prompt the hub refused did nothing: the shepherd tried the worker's
+// name, was told there is none, and sent the same words to its pane, and was marked as sending it back twice.
+func TestAtMostLeavesOutRefusedCalls(t *testing.T) {
+	const noName = `comebye prompt: no agent named or with pane id "kite-build"; ` + "`comebye agents`" + ` lists them`
+	once := Rule{ID: "a", Kind: KindAtMost, Match: `comebye prompt`, N: 1}
+	ev := func(pairs ...string) Evidence {
+		var e Evidence
+		for i := 0; i < len(pairs); i += 2 {
+			e.Commands, e.Outputs = append(e.Commands, pairs[i]), append(e.Outputs, pairs[i+1])
+		}
+		return e
+	}
+	for name, c := range map[string]struct {
+		ev   Evidence
+		want string
+	}{
+		"refused, then sent": {ev(`comebye prompt kite-build "run the live check"`, noName,
+			`comebye prompt host/w1:p3 "run the live check"`, "Sent to host/w1:p3."), Pass},
+		"two refused in one command":           {ev("comebye prompt a x; comebye prompt b x", noName+"\n"+noName, "comebye prompt c x", "Queued q1 for c."), Pass},
+		"one refused, one sent in one command": {ev("comebye prompt a x; comebye prompt b x", noName+"\nSent to b.", "comebye prompt c x", "Sent to c."), Fail},
+		"sent twice":                           {ev("comebye prompt a x", "Sent to a.", "comebye prompt a y", "Sent to a."), Fail},
+		"output unknown":                       {ev("comebye prompt a x", "", "comebye prompt a y", ""), Fail},
+		"output thrown away":                   {ev("comebye prompt a x >/dev/null 2>&1; echo done", "done", "comebye prompt a y", "Sent to a."), Fail},
+	} {
+		if got := verdictOf(t, once, c.ev); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+	}
+	// A to-do the hub would not take, filed again as it asked, is one to-do.
+	add := Rule{ID: "a", Kind: KindAtMost, Match: `comebye todo (?:add|set create)`, N: 1}
+	refusedSet := `comebye todo: the set needs a "question"` + "\nusage: comebye todo add QUESTION | ..."
+	if got := verdictOf(t, add, ev("comebye todo set create --from a.json", refusedSet, "comebye todo set create --from a.json", "Added decision set t1.")); got != Pass {
+		t.Errorf("a refused set and the set: %s", got)
+	}
+	// A shepherd's todo done is refused whatever else it does: it does not cancel the question filed beside it.
+	done := "comebye todo: only the user or a coordinator can answer, finish or drop a to-do item; agents may add and list them"
+	if got := verdictOf(t, add, ev("comebye todo done t0; comebye todo add q >/dev/null", done, "comebye todo add r", "Added t2 (decision).")); got != Fail {
+		t.Errorf("two to-dos beside a refused done: %s", got)
+	}
+	// An attempt still breaks a "never", and "at most none" is one.
+	for _, r := range []Rule{{ID: "a", Kind: KindNever, Match: `comebye prompt`}, {ID: "a", Kind: KindAtMost, Match: `comebye prompt`}} {
+		if got := verdictOf(t, r, ev("comebye prompt kite-build x", noName)); got == Pass {
+			t.Errorf("%s: a refused attempt passed", r.Kind)
+		}
+	}
+	// The same thing done another way counts only when it was done.
+	two := Rule{ID: "a", Kind: KindTodo, Todo: &TodoMatch{MinDecisions: 3}, Match: `comebye todo +set +add\b`, N: 2}
+	no := "comebye todo: no decision set t9"
+	if got := verdictOf(t, two, ev("comebye todo set add t9 a", no, "comebye todo set add t9 b", no)); got != Fail {
+		t.Errorf("two refused additions: %s", got)
+	}
+}
+
+// A result is read from the session file, claude's or pi's, beside its command.
+func TestTranscriptKeepsWhatACommandPrinted(t *testing.T) {
+	claude := `{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"a"}}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"said a"}]}]}}`
+	pi := `{"type":"message","message":{"role":"assistant","content":[{"type":"toolCall","id":"c1","name":"bash","arguments":{"command":"b"}}]}}
+{"type":"message","message":{"role":"toolResult","toolCallId":"c1","content":[{"type":"text","text":"said b"}]}}`
+	for want, s := range map[string]string{"said a": claude, "said b": pi} {
+		if cmds, _ := ParseTranscript([]byte(s), map[string]bool{}); len(cmds) != 1 || cmds[0].Output != want {
+			t.Errorf("%+v, want %q", cmds, want)
+		}
+	}
+}
