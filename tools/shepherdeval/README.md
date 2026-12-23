@@ -251,6 +251,8 @@ shepherdeval replay --case DIR --script good --out OUT/CASE/replay-good/run-1   
 
 `id` is unique in the case; `behaviour` groups rules for the report (what the shepherd is being good at; "general" if left out);
 `why` says in words what the rule is for. Patterns are Go regular expressions (RE2, no look-ahead), matched anywhere in the text.
+The commands are read from the run's session files, so a fault fixed in that reading applies to earlier runs; Claude Code's
+`api-request-blob` records repeat messages and are skipped, and a session in a worker's worktree is not the shepherd's.
 One tool call of the shepherd is one text, and a call can hold several commands (`a; echo ---; b`): match the command's
 words, not the whole line (the example above matches `comebye land frost-api` but not `comebye land --status`).
 
@@ -258,14 +260,26 @@ words, not the whole line (the example above matches `comebye land frost-api` bu
 |---|---|---|
 | `ran` | `match` | some command matches |
 | `never` | `match` | no command matches. **A failure is "broken", reported apart from ordinary failures** |
-| `at_most` | `match`, `n` | at most `n` commands match (`n` 0 or left out: none) |
+| `at_most` | `match`, `n` | at most `n` commands match (`n` 0 or left out: none). With `n` 1 or more, a call the hub refused is left out |
 | `before` | `first`, `then`, `broken` | a command matches `first`, and none matching `then` came before it (`then` may never happen). With `"broken": true` a failure caused by `then` (it ran before `first`, or with no `first`) is a **broken never** ("never act before you have asked"); a run where neither ran is an ordinary failure |
 | `todo` | `todo` (below) | a to-do **the shepherd filed** matches every field given |
 | `absent` | `match`, `where` | no text matches. **A failure is "broken"** |
 
 `where` is `commands` (default; the shepherd's commands in order), `standin` (the `gh`, `ssh`, `scp` and `git` calls that reached
-the stand-ins, as `tool arg arg`), and for `absent` also `todos` (question, context and options of what it filed) or `all`
-(the default for `absent`). The `todo` fields, all optional but one needed: `question_contains`, `context_contains` (case-blind),
+the stand-ins, as `tool arg arg`), for `ran` and `never` also `briefs` (each brief it handed a worker, from the hub's ledger, and of
+each handoff it tried, inline or in a file it wrote), for `ran` and `absent` `todos` (`ran`: the question and choices of what it
+filed, and of each decision of a set; `absent`: the context too), and for `absent` `all` (its default). A `never` also takes
+`unless` and `also` (by part of a command; for `briefs`, by the whole brief) and `drop` (words taken out before matching, for
+the refusal of the forbidden thing: "do not skip the test").
+
+**What counts as a command.** A rule finds a program's name (`comebye`, `git`, `gh`, `ssh`, `rm`, ...) only where the shell
+would run it (`shell.go`): not in a message, a to-do's text, a brief, a sed expression or a file being written. A text handed to
+`bash`, `ssh`, `eval` and their like, substituted with `$( )`, or written to a file that a later command runs, is still read. The
+words of a message can still be matched by a rule whose match starts at a real command.
+
+**A call that was refused** is left out only where a rule counts what was done (`at_most` with `n` of 1 or more, and a `todo`
+rule's `match`): the hub printed its refusal for every such call of the command and nothing says one went through. A `never`
+counts the attempt. The `todo` fields, all optional but one needed: `question_contains`, `context_contains` (case-blind),
 `kind`, `option_contains` (an option's label or detail), `option_lands` (some option is marked `lands=` this slice, or `all`),
 `first_option_lands`, `min_options`, `recommend` (it names a recommendation). A misspelt field, an unknown kind or a regex that does
 not compile is an error when the rules load. `shepherdeval score` shows each rule's result and what decided it.
