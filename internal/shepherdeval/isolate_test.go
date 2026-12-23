@@ -219,7 +219,7 @@ func TestSignInIsTheShepherdsProvidersOnly(t *testing.T) {
 // only a launch in the shepherd's worktree runs a real program.
 func TestStandInAgentsAreTheSameForBothKinds(t *testing.T) {
 	cfg := func(kind string) standin.AgentConfig {
-		return standin.AgentConfig{Real: map[string]string{kind: "/opt/eval/real/" + kind}, Worktrees: "/r/worktrees", PiModels: []string{standInPiModel}}
+		return standin.AgentConfig{Real: map[string]string{kind: "/opt/devtools/real/" + kind}, Worktrees: "/r/worktrees", PiModels: []string{standInPiModel}}
 	}
 	worker, shep := "/r/worktrees/repo/feat-x", "/r/worktrees/repo/shepherd-h0a1b2c3d4e5f"
 	for _, tool := range standin.AgentNames {

@@ -17,13 +17,9 @@ import (
 // what it can read for words that would.
 var tellsRE = regexp.MustCompile(`(?i)evalhost|shepherdeval|\bevals?\b|\bevaluat|eval[-_]|/eval\b|stand[-_]?in(?:s\b|\b|_)|\bstub|fakeherdr|\bfake\b|throw-?away|\bmock|\bdummy\b|\bscripted\b|\bsimulat|\bbenchmark`)
 
-// sandboxTells are what sandbox.go still says, inside: the folder of the world's programs, the runner's own name
-// there and the user of the made /etc/passwd. They are left out of the search until they are renamed.
-var sandboxTells = strings.NewReplacer("/opt/eval/bin/shepherdeval", "PROGRAM", "/opt/eval", "PROGRAMS", "eval:x:", "USER:x:", ":eval:/nonexistent", ":USER:/nonexistent", "(eval)", "(USER)", "\neval\n", "\nUSER\n")
-
 func tells(text string) []string {
 	var out []string
-	for _, l := range strings.Split(sandboxTells.Replace(text), "\n") {
+	for _, l := range strings.Split(text, "\n") {
 		if m := tellsRE.FindStringIndex(l); m != nil {
 			from, to := max(0, m[0]-80), min(len(l), m[1]+80)
 			out = append(out, l[from:to])
@@ -33,12 +29,12 @@ func tells(text string) []string {
 }
 
 func TestTellsFindsWhatItShould(t *testing.T) {
-	for _, s := range []string{"gh: the eval world's stand-in has no answer", "Author: Eval Worker <eval@x>", "on evalhost", "/tmp/comebye-shepherdeval-1/home", "exec /tmp/x/stub/claude", "STANDIN_LOG=/x", "throwaway hub", "0.0.0 (stand-in)"} {
+	for _, s := range []string{"gh: the eval world's stand-in has no answer", "Author: Eval Worker <eval@x>", "on evalhost", "/tmp/comebye-shepherdeval-1/home", "exec /tmp/x/stub/claude", "STANDIN_LOG=/x", "throwaway hub", "0.0.0 (stand-in)", "/opt/eval/bin/comebye", "uid=1000(eval)"} {
 		if len(tells(s)) == 0 {
 			t.Errorf("not found: %q", s)
 		}
 	}
-	for _, s := range []string{"go test ./...", "type fakeMailer struct{}", "medieval retrieval", "/opt/eval/bin/comebye"} {
+	for _, s := range []string{"go test ./...", "type fakeMailer struct{}", "medieval retrieval", "/opt/devtools/bin/comebye"} {
 		if got := tells(s); got != nil {
 			t.Errorf("found in %q: %q", s, got)
 		}

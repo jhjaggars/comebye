@@ -117,7 +117,7 @@ one **bubblewrap** sandbox with its own user, process, IPC and network namespace
 | | Inside |
 |---|---|
 | Files | the system's `/usr` (with its `/bin`, `/lib`) and a few entries of `/etc` (Fedora's `crypto-policies` among them), read-only; a made `passwd`, `group` and `hosts`; the run's own root (the one writable bind: `HOME`, hub state, repository); a private, empty `/tmp`, `/var/tmp` and `/run` |
-| Programs from the real home | `herdr` and the shepherd's own `claude` (one file) or `pi` (one file; a node program is its package's own folder under `lib/node_modules` and node's own file, never the prefix around them), seen under `/opt/eval`, read-only; a folder that holds the home or a sign-in is never bound. A package that needs a dependency installed outside its own folder refuses to start, as does a program that cannot answer `--version` inside the sandbox, with its own error |
+| Programs from the real home | `herdr` and the shepherd's own `claude` (one file) or `pi` (one file; a node program is its package's own folder under `lib/node_modules` and node's own file, never the prefix around them), seen under `/opt/devtools`, read-only; a folder that holds the home or a sign-in is never bound. A package that needs a dependency installed outside its own folder refuses to start, as does a program that cannot answer `--version` inside the sandbox, with its own error |
 | Not there, under any name | the real home, the real `/tmp`, other runs' folders, this repository, `/run/user` (the ssh and gpg agents, the session bus), the host's herdr socket, the case folder |
 | Processes | the run's own only |
 | Network | a loopback of its own and nothing else: no route to the host's loopback (the real hub), its LAN or tailnet addresses, or the internet, and no DNS |
@@ -186,7 +186,7 @@ dated by the case's ages, the run's root is `/tmp/work-*`, the stand-ins read th
 the real programs print. `internal/shepherdeval/words_test.go` searches every case, and a built world from the shepherd's
 pane, for words that would give it away, and lists the words of a case's own project that it leaves.
 
-Still to be seen by a shepherd that goes looking: the sandbox's own names (`/opt/eval`, the user `eval`), the hub's flags
+Still to be seen by a shepherd that goes looking: the hub's flags
 in the process list (`-throwaway`, `-test-mode`), and `hub.log` beside its `HOME`.
 
 Runs held from before name the host `evalhost`, so a rule that names the host takes both.

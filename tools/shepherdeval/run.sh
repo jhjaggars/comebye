@@ -16,5 +16,5 @@ throwaway_guard "$@"
 
 bin="$(mktemp -d)"
 trap 'rm -rf "$bin"' EXIT
-(cd "$root" && go build -o "$bin/comebye" . && go build -o "$bin/standin" ./tools/standin && go build -o "$bin/shepherdeval" ./tools/shepherdeval)
-"$bin/shepherdeval" --comebye "$bin/comebye" --standin "$bin/standin" --attach "$root/tools/livecheck/attach.py" "$@"
+(cd "$root" && go build -o "$bin/comebye" . && go build -o "$bin/tool-proxy" ./tools/standin && go build -o "$bin/session-runner" ./tools/shepherdeval)
+"$bin/session-runner" --comebye "$bin/comebye" --standin "$bin/tool-proxy" --attach "$root/tools/livecheck/attach.py" "$@"

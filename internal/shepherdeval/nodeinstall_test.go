@@ -43,7 +43,7 @@ func npmGlobal(t *testing.T, bwrap, pkgName string, ownNode bool) npmHost {
 	}
 	script := "#!/usr/bin/env node\n. \"$(dirname \"$(readlink -f \"$0\")\")/../dep-check\"\n" +
 		"for f in " + strings.Join(append(h.private, filepath.Join(bin, "herdr")), " ") + "; do [ -e \"$f\" ] && echo \"SEEN $f\"; cat \"$f\"; done 2>/dev/null\n" +
-		"find /opt/eval/pi /opt/eval/node; exit 0\n"
+		"find /opt/devtools/pi /opt/devtools/node; exit 0\n"
 	put(t, filepath.Join(h.pkg, "dist", "cli.js"), script, 0o755)
 	put(t, filepath.Join(h.pkg, "dep-check"), "echo started\n", 0o644)
 	put(t, filepath.Join(h.pkg, "package.json"), `{"dependencies":{"dep":"1"},"peerDependencies":{"sibling":"1"},"peerDependenciesMeta":{"sibling":{"optional":true}}}`, 0o644)
@@ -109,12 +109,12 @@ func TestNpmGlobalBindsOnlyItsPackage(t *testing.T) {
 			}
 			// A node of the system is seen already: its folder (/usr) is not bound a second time.
 			for _, m := range l.Mounts {
-				if strings.HasPrefix(m.Dst, inEval+"/node") && (!c.ownNode || m.Src != filepath.Join(h.home, ".local", "bin", "node")) {
+				if strings.HasPrefix(m.Dst, inTools+"/node") && (!c.ownNode || m.Src != filepath.Join(h.home, ".local", "bin", "node")) {
 					t.Errorf("node brings %s along at %s", m.Src, m.Dst)
 				}
 			}
-			if !c.ownNode && l.Links[inEval+"/node/bin/node"] != resolved("/bin/sh") {
-				t.Errorf("node of the system: %q", l.Links[inEval+"/node/bin/node"])
+			if !c.ownNode && l.Links[inTools+"/node/bin/node"] != resolved("/bin/sh") {
+				t.Errorf("node of the system: %q", l.Links[inTools+"/node/bin/node"])
 			}
 			if !bound {
 				t.Errorf("the package %s is not bound: %v", h.pkg, l.Mounts)

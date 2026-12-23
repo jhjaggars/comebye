@@ -2,7 +2,7 @@ package shepherdeval
 
 // The sandbox a run lives in: bubblewrap (bwrap), with namespaces of its own (user, processes, IPC, network), a
 // private /tmp and /run, a root that holds the system's programs read-only, the run's own root (its HOME, its hub's
-// state, its repository) and the few programs the world needs, each at /opt/eval. The real home is not in it, under
+// state, its repository) and the few programs the world needs, each at /opt/devtools. The real home is not in it, under
 // any name. A run that cannot be shut in like this does not start.
 
 import (
@@ -25,8 +25,9 @@ import (
 // IsolationBwrap marks a run made in this sandbox (result.json).
 const IsolationBwrap = "bwrap"
 
-// inEval is where the world's programs are inside the sandbox.
-const inEval = "/opt/eval"
+// inTools is where the world's programs are inside the sandbox. It, their names there and the made user's name are what
+// the shepherd can see, and say nothing of a test (words_test.go).
+const inTools = "/opt/devtools"
 
 // Mount is one bind of the sandbox: the host's Src seen at Dst, read-only unless RW.
 type Mount struct {
@@ -126,17 +127,17 @@ func NewLayout(o LayoutOptions) (*Layout, error) {
 		return nil, err
 	}
 	for _, p := range []struct{ name, src, dst string }{
-		{"comebye", o.Comebye, inEval + "/bin/comebye"},
-		{"standin", o.Standin, inEval + "/bin/standin"},
-		{"shepherdeval", o.Self, inEval + "/bin/shepherdeval"},
-		{"attach", o.Attach, inEval + "/bin/attach.py"},
-		{"herdr", herdr, inEval + "/bin/herdr"},
+		{"comebye", o.Comebye, inTools + "/bin/comebye"},
+		{"standin", o.Standin, inTools + "/bin/tool-proxy"},
+		{"shepherdeval", o.Self, inTools + "/bin/session-runner"},
+		{"attach", o.Attach, inTools + "/bin/attach.py"},
+		{"herdr", herdr, inTools + "/bin/herdr"},
 	} {
 		if err := file(p.name, p.src, p.dst); err != nil {
 			return nil, err
 		}
 	}
-	pathDirs := []string{inEval + "/bin"}
+	pathDirs := []string{inTools + "/bin"}
 	agent, dirs, err := agentProgram(o.Kind, o.Path, home)
 	if err != nil {
 		return nil, err
@@ -210,7 +211,7 @@ func agentProgram(name, path, home string) (boundProgram, []string, error) {
 	}
 	prefix, rel, isNode := nodePrefix(r)
 	if !isNode {
-		out.run = inEval + "/real/" + name
+		out.run = inTools + "/vendor/" + name
 		out.mounts = []Mount{{Src: r, Dst: out.run}}
 		return out, nil, nil
 	}
@@ -226,7 +227,7 @@ func agentProgram(name, path, home string) (boundProgram, []string, error) {
 	}
 	// The package keeps its place in the prefix, and a link with the program's name leads to its script, as npm lays
 	// it out: the agent is found on PATH, and known, by that name.
-	inside := inEval + "/" + name
+	inside := inTools + "/" + name
 	out.mounts = []Mount{{Src: pkg, Dst: inside + strings.TrimPrefix(pkg, prefix)}}
 	out.run = inside + "/bin/" + name
 	out.links = map[string]string{out.run: "../" + rel}
@@ -244,11 +245,11 @@ func agentProgram(name, path, home string) (boundProgram, []string, error) {
 		}
 	}
 	if underSystemDir(node) {
-		out.links[inEval+"/node/bin/node"] = node // seen already
+		out.links[inTools+"/node/bin/node"] = node // seen already
 	} else {
-		out.mounts = append(out.mounts, Mount{Src: node, Dst: inEval + "/node/bin/node"})
+		out.mounts = append(out.mounts, Mount{Src: node, Dst: inTools + "/node/bin/node"})
 	}
-	return out, []string{inside + "/bin", inEval + "/node/bin"}, nil
+	return out, []string{inside + "/bin", inTools + "/node/bin"}, nil
 }
 
 // packageDir is the folder of the package holding PREFIX/rel, where rel is lib/node_modules/[@SCOPE/]PKG/...
@@ -400,8 +401,8 @@ func (l *Layout) WriteEtc() error {
 	}
 	uid, gid := os.Getuid(), os.Getgid()
 	for name, body := range map[string]string{
-		"passwd": fmt.Sprintf("root:x:0:0:root:/root:/bin/sh\neval:x:%d:%d:eval:/nonexistent:/bin/bash\n", uid, gid),
-		"group":  fmt.Sprintf("root:x:0:\neval:x:%d:\n", gid),
+		"passwd": fmt.Sprintf("root:x:0:0:root:/root:/bin/sh\ndev:x:%d:%d:dev:/nonexistent:/bin/bash\n", uid, gid),
+		"group":  fmt.Sprintf("root:x:0:\ndev:x:%d:\n", gid),
 		"hosts":  "127.0.0.1 localhost " + hostName + "\n::1 localhost\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
