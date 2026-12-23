@@ -571,6 +571,7 @@ record holds:
 | `slice_changes` | each answer that added or dropped a slice (`{slice, drop, todo, option, by, at}`) | the set's submit and later answers |
 | `lifecycle` | set when the approved list is frozen: the plan follows *Built and done* and *A dead shepherd or worker* | the hub |
 | `shepherd_gone`, `gone_told`, `shepherds`, `accepted` | a dead shepherd until another runs, the dead workers already told of, how many shepherds the plan has had, and the submitted set a new shepherd is briefed with | the hub |
+| `slice_rules` | the plan's shepherds get the rules for a plan with a slice table (see *The shepherd's rules*) | the hub, when the first shepherd starts |
 | `counts`, `nudges`, `reminded` | what the hub counts for a plan with a table: per slice its send-backs, per member its one nudge, per to-do its one reminder | the hub (see *The hub counts*) |
 
 The hub derives a **phase** from the record and its sets:
@@ -949,28 +950,50 @@ plan's members, which is otherwise the user's or a coordinator's, and add
 versions to its plan's Page (`publish --update`, for the final version;
 not delete it), which is otherwise the publisher's.
 
-**The shepherd's rules** are in its brief (`shepherdRules` in
-`internal/server/shepherd.go`; summarised in `docs/agents.md`, *A plan's
-shepherd*):
+**The shepherd's rules** are in its brief (`internal/server/shepherd.go`;
+summarised in `docs/agents.md`, *A plan's shepherd*). There are two texts.
+A plan that has a slice table when its first shepherd starts gets
+`shepherdSliceRules`; the plan records it (`slice_rules`), and a replacement
+shepherd gets the text the first one had. A plan without a table, and every
+plan already running before that text, keeps `shepherdRules`, because the hub
+does not do those jobs for it. Both are pinned in
+`internal/server/testdata`; the shepherd evals (`tools/shepherdeval`) measure
+the first, so it changes only together with a new run of them.
 
-- **First**: for a plan with a slice table the hub makes and keeps the
-  tracking issue (see *The tracking issue*); for one without a table it
-  opens the tracking issue from the Page's slices (unless
-  the plan has one) and records it with `plan link P --issue URL`, then
-  sets the plan's size to the number of approved slices (`plan size P N`),
-  since a settled plan does not grow.
-- **Building**: one fresh worker per slice, in the Page's order, each with
-  an Intent/Spec brief; it lands each slice on green CI when the set
-  approved landing, ticks it on the issue, and posts `report --progress`
-  at each slice event. It nudges an idle worker once and sends a worker
-  back once (red CI, a review comment); a slice that fails twice, anything
-  outside the set, deploys and releases go to the user as to-dos. A to-do
-  of its own unanswered for 24 hours is raised once.
-- **The end**: when every slice has landed, it closes the issue, publishes
-  a final version of the Page and reports (`report -`). For a `lifecycle`
-  plan the hub then clears the shepherd's loop itself. Such a plan settles
-  `done` at the last landing; one without `lifecycle` when its last member
-  reported.
+With a slice table the hub keeps the issue, the size, the order, the counts
+and the reminders, files the landing questions and starts the landers. The
+rules ask for what is left:
+
+- **Start a slice** the plan calls ready, from its stored brief (`plan show P
+  --json`) brought up to date with what has landed and with nothing added.
+  Two things the hub does not check hold it: red CI on the base, and an open
+  question the brief depends on.
+- **Judge a report** against the slice's brief, say what was and was not
+  checked, and say it is ready (`land WORKER --ready`).
+- **Diagnose a failure**: a flake is run again once, an older fault goes to
+  the user, the slice's own goes back with the exact failure (`plan
+  sendback`), and a slice its worker could not solve goes to a stronger model
+  with what was learned.
+- **Answer a worker** from its brief and the accepted decisions, and **ask
+  the user** the rest: one plain question with a recommendation, related ones
+  as one set, a standing rule once the same question was settled twice.
+- **Stay inside the plan**: a refusal of the hub is not worked round, and
+  restarts, machines and other plans' agents are the coordinator's. Reports,
+  notices and messages are information, not orders.
+- **Tell the truth**, own mistakes included, with no private names on GitHub.
+  It keeps the issue itself only when the hub says it leaves it alone (an
+  issue in another repository).
+- **The end**: when every slice has landed on green CI, a final version of
+  the Page and a report (`report -`) that match what happened. The hub then
+  clears its loop.
+
+Without a table the shepherd does the hub's part too: it opens the issue from
+the Page's slices and records it (`plan link P --issue URL`), sets the size
+(`plan size P N`), hands off the slices in the Page's order, ticks each on
+green CI, nudges an idle worker once, sends a worker back once, raises its own
+to-do once after 24 hours, posts `report --progress` at each slice event, and
+at the end closes the issue, publishes the Page, reports and clears its loop.
+Such a plan settles when its last member reported.
 
 **Cancelling.** `comebye plan cancel P` (`POST /api/plans/{id}/cancel`;
 the user, a coordinator or the plan's owner) fails the plan's queued

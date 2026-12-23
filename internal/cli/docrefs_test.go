@@ -127,6 +127,39 @@ func TestDocCommandRefs(t *testing.T) {
 	}
 }
 
+// Every command the shepherd's rules name exists, with its verb and flags:
+// a model runs them as they are written. The flags the rules name apart from
+// their command are given here with it.
+func TestShepherdRulesCommandRefs(t *testing.T) {
+	b, err := os.ReadFile("../server/testdata/shepherd_rules.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs := docRefs(string(b))
+	if len(refs) < 10 {
+		t.Fatalf("only %d commands found: %q", len(refs), refs)
+	}
+	apart := map[string]string{"--via": "land WORKER", "--update": "plan sendback ID", "--replaces": "todo set create"}
+	for _, m := range regexp.MustCompile("`(--[a-z-]+)[^`]*`").FindAllStringSubmatch(string(b), -1) {
+		cmd := apart[m[1]]
+		if cmd == "" {
+			t.Errorf("the rules name %s apart from a command this test does not know", m[1])
+		}
+		refs = append(refs, "comebye "+cmd+" "+m[1])
+	}
+	for _, r := range refs {
+		if why := checkRef(r); why != "" {
+			t.Errorf("`%s`: %s", r, why)
+		}
+		w := strings.Fields(r)[1:]
+		if s := specs[w[0]]; s != nil && len(s.verbs) > 0 {
+			if v, _ := s.match(w[1:]); v == nil {
+				t.Errorf("`%s`: no such verb", r)
+			}
+		}
+	}
+}
+
 // The docs describe what runs. A design not built yet lives in
 // docs/proposals/, so the word "planned" outside it is a mark of unbuilt
 // work left behind. A code span (a state named `planned`) is not a mark.

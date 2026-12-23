@@ -218,7 +218,7 @@ func cmdReplay(args []string) int {
 	if err != nil {
 		return fail(err)
 	}
-	if err := shepherdeval.PlayReplay(r, c.Name, *out); err != nil {
+	if err := shepherdeval.PlayReplay(r, c, *out); err != nil {
 		return fail(err)
 	}
 	fmt.Println("replayed", r.Name, "into", *out)

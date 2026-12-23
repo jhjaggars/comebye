@@ -621,22 +621,26 @@ Its ownership:
 - only it hands off into the plan (`handoff --plan` from anyone else is
   refused with `not_plan_owner`); it may `land` the plan's members and
   add versions to the plan's Page (not delete it);
-- its brief (`internal/server/shepherd.go`) holds its rules. It **owns**
-  the tracking issue (it opens it first, from the Page's slices, and
-  records it with `plan link --issue`), one fresh worker per slice with an
-  Intent and Spec brief (and a demo Page for a slice the user will see),
-  and landing on green CI when the set approved it. It **may, without
-  asking**, hand off the next approved slice, nudge an idle worker once,
-  send a worker back once for red CI or a review comment, tick the issue
-  and update the plan's size. It **asks** about anything outside the set,
-  a slice that failed twice, deploys and releases, and closing the issue
-  with slices unticked. It posts `report --progress` at each slice event,
-  raises a to-do of its own that has waited 24 hours unanswered once, and
-  keeps GitHub text free of hostnames, IPs and private names;
-- **the end**: when every slice has landed, it closes the issue, publishes
-  a final version of the Page and reports; for a plan with a slice table the
-  hub then clears its loop. The coordinator gets "shepherd started" at the start and
-  its report at the end.
+- its brief (`internal/server/shepherd.go`) holds its rules, in one of two
+  texts, chosen by whether the plan has a slice table when its first shepherd
+  starts (`docs/lifecycle.md`, *Plans*, *The shepherd's rules*). **With a
+  table** the hub does the bookkeeping and the rules ask only for judgement:
+  start each ready slice from its stored brief, brought up to date and not
+  enlarged; judge each report and say what was not checked; find out why
+  something failed; answer the workers' questions the brief answers and ask
+  the user the others; stay inside the plan; say what is true; and close out.
+  **Without a table**, and for every plan that was already running, it also
+  opens, ticks and closes the tracking issue, sets the plan's size, keeps the
+  order of the slices, chooses each worker's model, counts its one nudge and
+  one send-back, raises its own to-do once after 24 hours, and posts
+  `report --progress` at each slice event;
+- either way it **asks** about anything outside the set, a slice that failed
+  twice, deploys and releases, and keeps GitHub text free of hostnames, IPs
+  and private names;
+- **the end**: when every slice has landed, it publishes a final version of
+  the Page and reports (without a table it closes the issue and clears its
+  loop too; with one the hub does). The coordinator gets "shepherd started"
+  at the start and its report at the end.
 
 For a plan with a slice table the hub also notices a **dead shepherd or
 worker** and counts the plan done only when every approved slice has landed

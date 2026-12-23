@@ -386,7 +386,8 @@ How to read it:
 - A rate is `passed/scored (percent)`. A behaviour's script rate counts a run as passing it when every rule of that behaviour passed.
 - **Isolation.** Isolated runs and open ones (made before runs were sandboxed: their `result.json` has no `isolation`) are
   never summed or compared, as runs on different rules are not: each has its own section.
-- **Rules text.** Each run records `rules_sha256` (the hash of the shepherd's rules text in the build that ran it, `server.ShepherdRulesText`)
+- **Rules text.** Each run records `rules_sha256` (the hash of the rules text that run's shepherd was given:
+  `server.ShepherdRulesText`, which has one text for a plan with a slice table and one for a plan without)
   and the `commit`. Runs are grouped by that hash, each group its own section; runs on different rules are never summed or compared. Runs
   with no hash (older ones, or a crash before result.json) form their own group.
 - **Tokens and cost.** Tokens are summed over all the run's turns for both agents' session files (Claude's and pi's), counting a run

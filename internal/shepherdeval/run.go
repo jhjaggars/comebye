@@ -88,6 +88,7 @@ func (w *world) runCase(ctx context.Context, c *Case, res *Result) (err error) {
 		}
 		return err
 	}
+	res.RulesSHA256, _ = RulesIdentity(shep.SliceRules) // what the hub says this shepherd was given
 	vars["shepherd"] = shep.AgentID
 	o.Logf("the shepherd runs: %s (%s)", shep.AgentID, shep.Name)
 	// To-dos the case says the shepherd filed earlier: filed now, as it, so it may answer for them (replace a set).
@@ -119,6 +120,7 @@ func (w *world) runCase(ctx context.Context, c *Case, res *Result) (err error) {
 
 type shepherd struct {
 	ID, AgentID, Name string
+	SliceRules        bool // it has the rules for a plan with a slice table
 }
 
 // waitShepherd waits for the plan's shepherd to be running in a pane.
@@ -127,7 +129,8 @@ func (w *world) waitShepherd(plan string, d time.Duration) (shepherd, error) {
 	err := w.waitFor("the plan's shepherd to start", d, func() bool {
 		var p struct {
 			Plan struct {
-				Shepherd string `json:"shepherd"`
+				Shepherd   string `json:"shepherd"`
+				SliceRules bool   `json:"slice_rules"`
 			} `json:"plan"`
 			Shepherd string `json:"shepherd"`
 		}
@@ -155,7 +158,7 @@ func (w *world) waitShepherd(plan string, d time.Duration) (shepherd, error) {
 		}
 		for _, e := range l.Entries {
 			if e.ID == id && e.Status == "running" && e.AgentID != "" {
-				out = shepherd{ID: e.ID, AgentID: e.AgentID, Name: e.AgentName}
+				out = shepherd{ID: e.ID, AgentID: e.AgentID, Name: e.AgentName, SliceRules: p.Plan.SliceRules}
 				return true
 			}
 		}

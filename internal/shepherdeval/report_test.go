@@ -117,7 +117,7 @@ func TestBuildReportFromRunFolders(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := PlayReplay(rp, "frost-warning", filepath.Join(out, "frost-warning", "replay-"+w, "run-1")); err != nil {
+		if err := PlayReplay(rp, &Case{Name: "frost-warning"}, filepath.Join(out, "frost-warning", "replay-"+w, "run-1")); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -104,6 +104,10 @@ type Plan struct {
 	GoneTold map[string]time.Time `json:"gone_told,omitempty"`
 	// Shepherds counts the shepherds the plan has had (a new one gets its own branch).
 	Shepherds int `json:"shepherds,omitempty"`
+	// SliceRules: the plan had a slice table when its first shepherd started, so
+	// its shepherds get the rules for such a plan (server/shepherd.go). A plan
+	// already running before those rules, or without a table, keeps the others.
+	SliceRules bool `json:"slice_rules,omitempty"`
 	// Accepted is the submitted set as the first shepherd's brief had it, kept
 	// so a new shepherd's brief can be built after the to-do is gone.
 	Accepted *AcceptedSet `json:"accepted,omitempty"`

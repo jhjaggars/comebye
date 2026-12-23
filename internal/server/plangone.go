@@ -515,7 +515,7 @@ func (s *Server) replaceShepherd(planID string) {
 		Host: old.Host, Repo: old.Repo, Branch: fmt.Sprintf("%s-%d", shepherdBranch(p.ID), n), Base: old.Base, Kind: old.Kind,
 		Model: model, Thinking: thinking,
 		Name: fmt.Sprintf("shepherd-%s-%d", p.ID, n), Brief: brief,
-		Loop:      "shepherd pass for plan " + p.ID + ": run comebye plan show " + p.ID + ", act on what changed, post a progress note",
+		Loop:      shepherdLoop(p),
 		LoopEvery: shepherdBackstopMinutes,
 	}
 	status, payload := s.queueHandoff(b, from, p.ReplyTo, nil)

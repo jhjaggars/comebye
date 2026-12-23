@@ -107,8 +107,8 @@ func replayOption(spec string) (label, detail string, lands []string) {
 	return
 }
 
-// PlayReplay writes the run folder of a replay into out, as the run of the model named kind-model.
-func PlayReplay(r *Replay, caseName, out string) error {
+// PlayReplay writes the run folder of a replay of the case into out, as the run of the model named kind-model.
+func PlayReplay(r *Replay, c *Case, out string) error {
 	if err := os.MkdirAll(filepath.Join(out, "state"), 0o755); err != nil {
 		return err
 	}
@@ -185,8 +185,8 @@ func PlayReplay(r *Replay, caseName, out string) error {
 	if ended == "" {
 		ended = "settled"
 	}
-	rules, commit := RulesIdentity()
-	res := Result{Case: caseName, Kind: "claude", Model: "replay-" + r.Name, Started: start, Seconds: float64(len(r.Steps)), Ended: ended,
+	rules, commit := RulesIdentity(len(c.Plan.Slices) > 0)
+	res := Result{Case: c.Name, Kind: "claude", Model: "replay-" + r.Name, Started: start, Seconds: float64(len(r.Steps)), Ended: ended,
 		Commands: nCmd, Tokens: tok, Standin: strings.Count(string(calls), "\n"), RulesSHA256: rules, Commit: commit}
 	rb, _ := marshal(res)
 	tb, _ := json.MarshalIndent(map[string]any{"todos": append([]map[string]any{}, todos...)}, "", "  ")

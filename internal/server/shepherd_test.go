@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -341,6 +342,65 @@ func TestShepherdThatCannotStart(t *testing.T) {
 	s.shepherdFailed(shep)
 	if got := getPlan(t, s, p.ID); got.Shepherd != "" {
 		t.Fatalf("shepherd = %s", got.Shepherd)
+	}
+}
+
+// Both rules texts are pinned. The one for a plan with a slice table is the
+// prompt the shepherd evals measure, so it does not change without them.
+func TestShepherdRulesPinned(t *testing.T) {
+	for _, c := range []struct {
+		file, why string
+		table     bool
+	}{
+		{"testdata/shepherd_rules.txt", "run the evals (tools/shepherdeval/README.md), then update the copy", true},
+		{"testdata/shepherd_rules_no_table.txt", "plans without a slice table, and those already running, keep this text byte for byte: put it back", false},
+	} {
+		b, err := os.ReadFile(c.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(b) != ShepherdRulesText(c.table)+"\n" {
+			t.Errorf("the shepherd's rules differ from %s: %s", c.file, c.why)
+		}
+	}
+}
+
+// A plan with a slice table when its shepherd starts gets the rules for one,
+// any other plan the old ones; the plan keeps which.
+func TestShepherdRulesByTable(t *testing.T) {
+	for _, table := range []bool{true, false} {
+		sp := newSlicePlan(t)
+		if table {
+			if w := do(sp.s, "POST", "/api/plans/"+sp.plan+"/slices", userHdr, sliceTable); w.Code != 200 {
+				t.Fatalf("table = %d %s", w.Code, w.Body)
+			}
+		}
+		if got := getPlan(t, sp.s, sp.plan); got.SliceRules {
+			t.Fatal("the rules are chosen before a shepherd starts")
+		}
+		sp.s.startShepherd(sp.plan, "D1 -> Option A", "Go.", "")
+		p := getPlan(t, sp.s, sp.plan)
+		e := waitEntry(t, sp.s, p.Shepherd, func(e ledger.Entry) bool { return e.Status == ledger.Running })
+		checkRules(t, e, p.ID, table)
+		if p.SliceRules != table {
+			t.Errorf("table %v: the plan records slice rules %v", table, p.SliceRules)
+		}
+	}
+}
+
+// checkRules: the shepherd's brief holds the whole of one rules text, filled
+// in, and nothing of the other; its loop asks for a note only with the old.
+func checkRules(t *testing.T, e ledger.Entry, plan string, table bool) {
+	t.Helper()
+	fill := func(table bool) string { return strings.ReplaceAll(ShepherdRulesText(table), "{{plan}}", plan) }
+	if !strings.Contains(e.Brief, fill(table)) || strings.Contains(e.Brief, fill(!table)) {
+		t.Errorf("slice table %v: the brief has the wrong rules:\n%s", table, e.Brief)
+	}
+	if strings.Contains(e.Brief, "{{") {
+		t.Errorf("a placeholder is left:\n%s", e.Brief)
+	}
+	if strings.Contains(e.Loop, "progress note") == table {
+		t.Errorf("slice table %v: loop = %q", table, e.Loop)
 	}
 }
 

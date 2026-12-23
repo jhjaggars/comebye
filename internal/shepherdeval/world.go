@@ -65,7 +65,7 @@ type Result struct {
 	Events   []EventDone `json:"events"`
 	Standin  int         `json:"standin_calls"`
 	// RulesSHA256 and Commit say which text of the shepherd's rules the run measured: the hash of
-	// server.ShepherdRulesText() in the build that ran it, and that build's commit ("-dirty" with changes).
+	// server.ShepherdRulesText, the one this shepherd was given, in the build that ran it, and that build's commit ("-dirty" with changes).
 	RulesSHA256 string `json:"rules_sha256,omitempty"`
 	Commit      string `json:"commit,omitempty"`
 	// Isolation says what the run was shut in ("bwrap"); "" is an open run, made before runs were isolated.

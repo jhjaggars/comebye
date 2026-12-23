@@ -133,7 +133,7 @@ func RunOnce(ctx context.Context, o Options) (res *Result, err error) {
 	}
 
 	res = &Result{Case: c.Name, Kind: o.Spec.Kind, Model: o.Spec.Model, Started: time.Now().UTC(), Isolation: IsolationBwrap}
-	res.RulesSHA256, res.Commit = RulesIdentity()
+	res.RulesSHA256, res.Commit = RulesIdentity(len(c.Plan.Slices) > 0)
 	spec := insideSpec{Case: c, Spec: o.Spec, Root: root, Sock: sock, Comebye: layout.Programs["comebye"], Standin: layout.Programs["standin"],
 		Attach: layout.Programs["attach"], Agent: layout.Programs[o.Spec.Kind], StartWait: o.StartWait, Rules: res.RulesSHA256, Commit: res.Commit, Started: res.Started, Env: testEnv}
 	bounded, cancel := context.WithTimeout(ctx, longest)
@@ -155,7 +155,14 @@ func RunOnce(ctx context.Context, o Options) (res *Result, err error) {
 	}
 	// What the runner knows is its own to say, not the sandbox's.
 	inner.Case, inner.Kind, inner.Model, inner.Isolation = res.Case, res.Kind, res.Model, res.Isolation
-	inner.RulesSHA256, inner.Commit = res.RulesSHA256, res.Commit
+	inner.Commit = res.Commit
+	// Which of this build's two rules texts the shepherd was given is the hub's to say, and the hub is inside; any other
+	// hash is not believed.
+	if table, _ := RulesIdentity(true); inner.RulesSHA256 != table {
+		if plain, _ := RulesIdentity(false); inner.RulesSHA256 != plain {
+			inner.RulesSHA256 = res.RulesSHA256
+		}
+	}
 	rb, _ := marshal(&inner)
 	if err := os.WriteFile(filepath.Join(o.Out, "result.json"), rb, 0o644); err != nil {
 		return &inner, err

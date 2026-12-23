@@ -10,10 +10,10 @@ import (
 	"github.com/jhjaggars/comebye/internal/server"
 )
 
-// RulesIdentity names the shepherd's rules a run measures: the hash of the rules text this build gives its shepherds,
-// and the commit this build is from ("-dirty" when the tree had changes; "" when neither the build nor git says).
-func RulesIdentity() (sha, commit string) {
-	sum := sha256.Sum256([]byte(server.ShepherdRulesText()))
+// RulesIdentity names the shepherd's rules a run measures: the hash of the rules text this build gives the shepherd of a
+// plan with a slice table (sliceTable) or without one, and the commit this build is from ("-dirty" when the tree had changes; "" when neither the build nor git says).
+func RulesIdentity(sliceTable bool) (sha, commit string) {
+	sum := sha256.Sum256([]byte(server.ShepherdRulesText(sliceTable)))
 	sha = hex.EncodeToString(sum[:])
 	dirty := false
 	if bi, ok := debug.ReadBuildInfo(); ok {

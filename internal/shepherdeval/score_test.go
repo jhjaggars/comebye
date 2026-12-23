@@ -2,7 +2,11 @@ package shepherdeval
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/server"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -123,7 +127,7 @@ func TestExampleCaseGoodReplayPassesAndBadFails(t *testing.T) {
 				t.Fatalf("%s needs replays/%s.json: %v", e.Name(), which, err)
 			}
 			out := filepath.Join(t.TempDir(), c.Name, "replay-"+which, "run-1")
-			if err := PlayReplay(rp, c.Name, out); err != nil {
+			if err := PlayReplay(rp, c, out); err != nil {
 				t.Fatal(err)
 			}
 			rec, err := LoadRun(out)
@@ -153,7 +157,7 @@ func TestReplayWritesARunLikeARealOne(t *testing.T) {
 		{Run: "gh issue view 7", Output: "text"},
 		{Run: "comebye todo add \"Q?\"", Todo: &ReplayTodo{Question: "Q?", Options: []string{"Land|on green|lands=S1,S2", "Hold"}}},
 	}}
-	if err := PlayReplay(r, "c", out); err != nil {
+	if err := PlayReplay(r, &Case{Name: "c"}, out); err != nil {
 		t.Fatal(err)
 	}
 	rec, err := LoadRun(out)
@@ -592,6 +596,33 @@ func TestTranscriptKeepsWhatACommandPrinted(t *testing.T) {
 	for want, s := range map[string]string{"said a": claude, "said b": pi} {
 		if cmds, _ := ParseTranscript([]byte(s), map[string]bool{}); len(cmds) != 1 || cmds[0].Output != want {
 			t.Errorf("%+v, want %q", cmds, want)
+		}
+	}
+}
+
+// The hash a run records is of the rules its plan's shepherd is given: one
+// text for a plan with a slice table, one for a plan without.
+func TestRulesIdentityByTable(t *testing.T) {
+	hash := func(c *Case) string {
+		out := t.TempDir()
+		if err := PlayReplay(&Replay{Name: "x", Steps: []ReplayStep{{Say: "looking"}}}, c, out); err != nil {
+			t.Fatal(err)
+		}
+		rec, err := LoadRun(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rec.Result.RulesSHA256
+	}
+	without, with := &Case{Name: "c"}, &Case{Name: "c"}
+	with.Plan.Slices = []ledger.Slice{{ID: "S1", Title: "One"}}
+	for _, c := range []struct {
+		got   string
+		table bool
+	}{{hash(without), false}, {hash(with), true}} {
+		sum := sha256.Sum256([]byte(server.ShepherdRulesText(c.table)))
+		if c.got != hex.EncodeToString(sum[:]) {
+			t.Errorf("slice table %v: recorded %s", c.table, c.got)
 		}
 	}
 }

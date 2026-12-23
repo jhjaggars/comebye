@@ -360,6 +360,36 @@ func TestPlanWithoutTheLifecycleIsDoneWhenReported(t *testing.T) {
 	}
 }
 
+// A replacement shepherd gets the rules its plan's first one had: a plan that
+// was running before the rules for slice tables keeps the old ones, though it
+// has a table.
+func TestReplacementKeepsThePlansRules(t *testing.T) {
+	for _, rules := range []bool{true, false} {
+		sp := newSlicePlan(t)
+		s := sp.s
+		if w := do(s, "POST", "/api/plans/"+sp.plan+"/slices", userHdr, sliceTable); w.Code != 200 {
+			t.Fatalf("table = %d %s", w.Code, w.Body)
+		}
+		s.startShepherd(sp.plan, "D1 -> Option A", "Go.", "")
+		first := waitEntry(t, s, getPlan(t, s, sp.plan).Shepherd, func(e ledger.Entry) bool { return e.Status == ledger.Running })
+		s.ledger.UpdatePlan(sp.plan, func(q *ledger.Plan) error {
+			q.FreezeSlices(nil, autoT0)
+			q.SliceRules = rules // false: what a hub before these rules recorded
+			q.Shepherd, q.Gone = "", &ledger.ShepherdGone{Entry: first.ID, At: autoT0}
+			return nil
+		})
+		s.replaceShepherd(sp.plan)
+		p := getPlan(t, s, sp.plan)
+		if p.Shepherd == "" || p.Shepherd == first.ID {
+			t.Fatalf("no new shepherd: %+v", p)
+		}
+		checkRules(t, waitEntry(t, s, p.Shepherd, func(e ledger.Entry) bool { return e.Status == ledger.Running }), p.ID, rules)
+		if p.SliceRules != rules {
+			t.Errorf("the plan's rules changed to %v", p.SliceRules)
+		}
+	}
+}
+
 // Two answers at once start one new shepherd, told where the plan stands,
 // with the agents' words fenced.
 func TestReplaceShepherdStartsOne(t *testing.T) {
