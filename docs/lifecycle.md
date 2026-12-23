@@ -155,8 +155,11 @@ old (and newer than its report) gets a quiet time first (`internal/ledger/stoppe
 - it stays `running` until it has been idle for 30 minutes without a break; working again (a queued prompt, a wakeup, a
   background task ending) or a dialog starts over, and `comebye report` finishes it at once;
 - meanwhile `comebye read ID --report` shows its last reply, marked as not a report;
-- if its agent leaves the list (pane closed, crashed) it is finished after the same 30 minutes, with the reply read when
-  it stopped. A removed or lost entry stays removed or lost.
+- if its agent is gone (pane closed, crashed) it is finished after the same 30 minutes, with the reply read when it
+  stopped. Gone means what it means for a plan's workers (see *A dead shepherd or worker* under [Plans](#plans) and
+  `-agent-gone-after`): missing from several reads of a reachable host's list, never because the host is away, its list
+  is old or the hub just restarted. A negative `-agent-gone-after` uses the default time here. A slice's worker whose
+  loss the plan's owner is told of gets no second notice. A removed or lost entry stays removed or lost.
 
 So a worker that really ended without a report, having posted a note in its last hour, is reported 30 minutes late (its
 status, the notice, a plan's settling and the shepherd's news of it). Without such a note nothing is delayed.

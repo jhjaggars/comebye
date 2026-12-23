@@ -1403,11 +1403,7 @@ func (s *Store) Observe(agents []herdr.AgentInfo, now time.Time) []Entry {
 		}
 		a := byID[e.AgentID]
 		if a == nil {
-			if e.Status == Running && e.Loop == "" && e.IdleAt != nil && !notStoppedYet(e, now) {
-				finishGone(e, now)
-				changed = true
-			}
-			continue
+			continue // not seen is not gone: the hub decides that (FinishGone)
 		}
 		if e.Origin == "" && a.Origin != "" && (e.AgentName == "" || a.Name == e.AgentName) &&
 			(e.HostInstance == "" || a.Instance == "" || a.Instance == e.HostInstance) {
@@ -1527,7 +1523,7 @@ func (s *Store) Observe(agents []herdr.AgentInfo, now time.Time) []Entry {
 					capture = append(capture, copyEntry(e))
 				}
 			} else if e.Status == Running && e.SawWorking {
-				finishStopped(e, now)
+				finishStopped(e, now, true)
 				changed = true
 				capture = append(capture, copyEntry(e))
 			} else if e.Reported() && e.FinalReport == "" && e.ReportTries < maxReportTries {

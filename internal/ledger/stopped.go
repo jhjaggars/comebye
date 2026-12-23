@@ -33,8 +33,8 @@ func notStoppedYet(e *Entry, now time.Time) bool {
 }
 
 // finishStopped moves a running entry whose worker stopped without a report
-// to finished, and queues the requester's notice.
-func finishStopped(e *Entry, now time.Time) {
+// to finished, and queues the requester's notice when notify is set.
+func finishStopped(e *Entry, now time.Time, notify bool) {
 	t := now.UTC()
 	waited := e.IdleAt != nil
 	setStatus(e, EvIdle, Finished)
@@ -50,19 +50,52 @@ func finishStopped(e *Entry, now time.Time) {
 		// from the start of the quiet time would put it beside instead.
 		e.PassCaptureAt, e.PassTries = nil, 0
 	}
-	queueNotice(e, t)
+	if notify {
+		queueNotice(e, t)
+	}
 }
 
-// finishGone finishes a waited-for worker whose agent is no longer in the
-// list (its pane closed, or it crashed) with the reply read when it stopped.
-func finishGone(e *Entry, now time.Time) {
-	since := *e.IdleAt
-	finishStopped(e, now)
-	if e.FinalReport == "" && e.LastPassReport != "" && e.LastPassReportAt != nil && !e.LastPassReportAt.Before(since) {
-		e.FinalReport, e.ReportAt = e.LastPassReport, e.LastPassReportAt
-		e.LastPassReport, e.LastPassReportAt = "", nil
+// WaitedFor lists the running entries whose worker stopped and is being
+// given its quiet time.
+func (s *Store) WaitedFor() []Entry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Entry
+	for _, e := range s.data.Entries {
+		if waitedFor(e) {
+			out = append(out, copyEntry(e))
+		}
 	}
-	if e.FinalReport == "" {
-		e.ReportTries = maxReportTries // nothing left to read: the notice need not wait
+	return out
+}
+
+func waitedFor(e *Entry) bool { return e.Status == Running && e.Loop == "" && e.IdleAt != nil }
+
+// FinishGone finishes a waited-for worker whose agent the hub has found to be
+// gone (its pane closed, or it crashed), with the reply read when it stopped.
+// Observe does not: an agent missing from a list may only be out of sight.
+// idleAt is the entry's IdleAt when the hub looked. Nothing changes (false)
+// before the quiet time is over, or when the worker worked since. notify is
+// false when the requester is told of the loss some other way.
+func (s *Store) FinishGone(id string, idleAt, now time.Time, notify bool) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.data.Entries {
+		if e.ID != id {
+			continue
+		}
+		if !waitedFor(e) || !e.IdleAt.Equal(idleAt) || notStoppedYet(e, now) {
+			return false, nil
+		}
+		finishStopped(e, now, notify)
+		if e.FinalReport == "" && e.LastPassReport != "" && e.LastPassReportAt != nil && !e.LastPassReportAt.Before(idleAt) {
+			e.FinalReport, e.ReportAt = e.LastPassReport, e.LastPassReportAt
+			e.LastPassReport, e.LastPassReportAt = "", nil
+		}
+		if e.FinalReport == "" {
+			e.ReportTries = maxReportTries // nothing left to read: nothing need wait for it
+		}
+		return true, s.save()
 	}
+	return false, nil
 }

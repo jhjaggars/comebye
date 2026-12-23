@@ -74,7 +74,7 @@ func (g *goneWatch) reset(id string) {
 
 // miss counts a read of the list, taken at list, that did not hold the agent,
 // and says whether that makes it gone.
-func (g *goneWatch) miss(id string, list, now time.Time) bool {
+func (g *goneWatch) miss(id string, list, now time.Time, after time.Duration) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.m == nil {
@@ -89,7 +89,7 @@ func (g *goneWatch) miss(id string, list, now time.Time) bool {
 		st.list = list
 		st.looks++
 	}
-	return st.looks >= goneLooks && now.Sub(st.since) >= g.after
+	return st.looks >= goneLooks && now.Sub(st.since) >= after
 }
 
 func (s *Server) listedAt(host string) (time.Time, bool) {
@@ -151,9 +151,14 @@ func (s *Server) parkedOnPeer(ctx context.Context, e ledger.Entry) (parked, know
 // agentGone says whether the entry's agent is gone (see the top of the file).
 // It is asked once per pass: each call counts a look.
 func (s *Server) agentGone(ctx context.Context, e ledger.Entry, agents []herdr.AgentInfo, now time.Time) bool {
+	return s.gone.after > 0 && s.missingFor(ctx, e, agents, now, s.gone.after)
+}
+
+// missingFor is that check with the time the agent must be missing.
+func (s *Server) missingFor(ctx context.Context, e ledger.Entry, agents []herdr.AgentInfo, now time.Time, after time.Duration) bool {
 	g := &s.gone
 	switch {
-	case g.after <= 0, e.AgentID == "":
+	case e.AgentID == "":
 		return false
 	case e.Status == ledger.Waiting, e.Status == ledger.Failed, e.Status == ledger.Archived:
 		g.reset(e.ID)
@@ -172,7 +177,7 @@ func (s *Server) agentGone(ctx context.Context, e ledger.Entry, agents []herdr.A
 		}
 		list = at
 	}
-	if !g.miss(e.ID, list, now) {
+	if !g.miss(e.ID, list, now, after) {
 		return false
 	}
 	if e.Status != ledger.Lost {
@@ -205,6 +210,7 @@ func (s *Server) planGoneStep(ctx context.Context, agents []herdr.AgentInfo, now
 	if s.ledger == nil {
 		return
 	}
+	s.finishGoneWaiting(ctx, agents, now)
 	s.evalPlans() // a commit whose CI the hub cannot read counts after a while
 	for _, p := range s.ledger.Plans() {
 		if ctx.Err() != nil {
@@ -578,7 +584,7 @@ func (s *Server) rebindShepherdTodos(old, n ledger.Entry) {
 func (s *Server) watchWorkers(ctx context.Context, p ledger.Plan, agents []herdr.AgentInfo, now time.Time) {
 	members := s.ledger.Members(p.ID)
 	for _, m := range members {
-		if _, told := p.GoneTold[m.ID]; told || m.Slice == "" || m.Lands != "" || !p.SliceApproved(m.Slice) {
+		if _, told := p.GoneTold[m.ID]; told || !goneWatched(p, members, m) {
 			continue
 		}
 		switch m.Status {
@@ -592,9 +598,6 @@ func (s *Server) watchWorkers(ctx context.Context, p ledger.Plan, agents []herdr
 				continue
 			}
 		default:
-			continue
-		}
-		if p.SliceState(m.Slice, members) == ledger.SliceLanded || replacedWorker(members, m) {
 			continue
 		}
 		if !s.agentGone(ctx, m, agents, now) {
@@ -614,6 +617,47 @@ func (s *Server) watchWorkers(ctx context.Context, p ledger.Plan, agents []herdr
 			return nil
 		})
 	}
+}
+
+// goneWatched: m is a slice's worker whose death the plan's owner is told of.
+func goneWatched(p ledger.Plan, members []ledger.Entry, m ledger.Entry) bool {
+	return m.Slice != "" && m.Lands == "" && p.SliceApproved(m.Slice) &&
+		p.SliceState(m.Slice, members) != ledger.SliceLanded && !replacedWorker(members, m)
+}
+
+// finishGoneWaiting finishes the workers that stopped without a report and
+// whose agent went during their quiet time (ledger/stopped.go), by the same
+// rule for gone as a plan's: an unreachable host, a stale list or a hub that
+// just restarted finishes nobody. With -agent-gone-after negative the default
+// time is used here, so that a closed worker is still not waited for forever.
+func (s *Server) finishGoneWaiting(ctx context.Context, agents []herdr.AgentInfo, now time.Time) {
+	after := s.gone.after
+	if after <= 0 {
+		after = DefaultAgentGoneAfter
+	}
+	for _, e := range s.ledger.WaitedFor() {
+		if !s.missingFor(ctx, e, agents, now, after) {
+			continue
+		}
+		if _, err := s.ledger.FinishGone(e.ID, *e.IdleAt, now, !s.planTellsOfLoss(e)); err != nil {
+			log.Printf("ledger: %v", err)
+		}
+	}
+}
+
+// planTellsOfLoss: the plan's owner was told that e's worker is gone, or is
+// about to be (watchWorkers, which tries until the owner can take it), so a
+// "stopped without a report" notice would be the second message.
+func (s *Server) planTellsOfLoss(e ledger.Entry) bool {
+	p, ok := s.ledger.GetPlan(e.PlanID)
+	if !ok {
+		return false
+	}
+	if _, told := p.GoneTold[e.ID]; told {
+		return true
+	}
+	return s.gone.after > 0 && p.Lifecycle && p.Cancelled == "" && p.Outcome != ledger.PlanDone &&
+		goneWatched(p, s.ledger.Members(p.ID), e)
 }
 
 // replacedWorker: the slice was handed off again since m.

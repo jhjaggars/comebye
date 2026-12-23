@@ -74,9 +74,16 @@ func TestNotedWorkerThatResumesStaysRunning(t *testing.T) {
 // for forever: the reply read when it stopped is its report.
 func TestNotedWorkerGoneIsStillFinished(t *testing.T) {
 	s, e, idle := stoppedWorker(t)
-	s.Observe(nil, idle.Add(time.Minute))
+	// A list without it says nothing by itself.
+	s.Observe(nil, idle.Add(2*noteQuiet))
 	stillRunning(t, s, e.ID)
-	s.Observe(nil, idle.Add(noteQuiet))
+	at := *get(t, s, e.ID).IdleAt
+	if ok, err := s.FinishGone(e.ID, at, idle.Add(noteQuiet-time.Second), true); ok || err != nil {
+		t.Fatal("finished inside the quiet time", err)
+	}
+	if ok, err := s.FinishGone(e.ID, at, idle.Add(noteQuiet), true); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
 	g := get(t, s, e.ID)
 	if g.Status != Finished || g.FinalReport != "I will report later" || g.LastPassReport != "" || g.Callback == nil || g.ReportPending() {
 		t.Fatalf("gone worker: %+v", g)
@@ -88,7 +95,9 @@ func TestRemovedDuringQuietTimeStaysRemoved(t *testing.T) {
 	if _, err := s.Removed(wk, nil, idle.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	s.Observe(nil, idle.Add(2*noteQuiet))
+	if ok, _ := s.FinishGone(e.ID, idle, idle.Add(2*noteQuiet), true); ok {
+		t.Fatal("finished a removed entry")
+	}
 	if g := get(t, s, e.ID); g.Status != Removed || g.Callback != nil {
 		t.Fatalf("removed worker: %+v", g)
 	}
@@ -100,7 +109,9 @@ func TestRestartDropsTheQuietTime(t *testing.T) {
 	if _, err := s.Restart(e.ID, nil); err != nil {
 		t.Fatal(err)
 	}
-	s.Observe(nil, idle.Add(2*noteQuiet))
+	if ok, _ := s.FinishGone(e.ID, idle, idle.Add(2*noteQuiet), true); ok {
+		t.Fatal("finished the new worker's entry")
+	}
 	stillRunning(t, s, e.ID)
 }
 
