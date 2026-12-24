@@ -26,9 +26,6 @@
       {
         "id": "S3",
         "title": "The import page",
-        "waits_for": [
-          "S2"
-        ],
         "model": "sonnet",
         "intent": "A teacher can import a schedule file from a page.",
         "spec": "The page and tests. Out of scope: the parser (S2)."
