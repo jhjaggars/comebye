@@ -145,10 +145,10 @@ func TestShepherdStartsOnSubmit(t *testing.T) {
 		shep.LoopEveryMinutes != 1440 || !strings.Contains(shep.Loop, p.ID) || shep.ReplyTo == nil || shep.ReplyTo.AgentID != "desk/w1:p1" {
 		t.Fatalf("shepherd = %+v", shep)
 	}
-	// The shepherd's model is the hub's setting (unset: opus), not the
+	// The shepherd's model is the hub's setting (unset: sonnet), not the
 	// planner's, and it has no thinking level.
-	if shep.Model != "opus" || shep.Thinking != "" || v.ShepherdModel != "opus" {
-		t.Fatalf("shepherd model = %q thinking %q (view %q), want opus", shep.Model, shep.Thinking, v.ShepherdModel)
+	if shep.Model != "sonnet" || shep.Thinking != "" || v.ShepherdModel != "sonnet" {
+		t.Fatalf("shepherd model = %q thinking %q (view %q), want sonnet", shep.Model, shep.Thinking, v.ShepherdModel)
 	}
 	if !strings.Contains(shep.Brief, "# Shepherd for plan "+p.ID) || !strings.Contains(shep.Brief, "--- BEGIN set ") {
 		t.Fatalf("shepherd brief:\n%s", shep.Brief)

@@ -355,7 +355,7 @@ const (
 
 // defaultShepherdModel is the model a shepherd runs on until the
 // shepherd_model setting says another.
-const defaultShepherdModel = "opus"
+const defaultShepherdModel = "sonnet"
 
 // shepherdModel is the model in force for a shepherd and its source
 // ("setting" or "default").

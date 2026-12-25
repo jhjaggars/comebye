@@ -558,7 +558,7 @@ func TestHandoffFollowsHostSettings(t *testing.T) {
 	}
 }
 
-// shepherd_model: unset keeps the start value (opus), a name is kept and
+// shepherd_model: unset keeps the start value (sonnet), a name is kept and
 // shown, "" puts the start value back, a bad name is refused and changes
 // nothing, and a body without it keeps what is set.
 func TestShepherdModelSetting(t *testing.T) {
@@ -568,34 +568,34 @@ func TestShepherdModelSetting(t *testing.T) {
 		decode(t, do(r.s, "GET", "/api/settings", setUser, ""), &v)
 		return v.Effective.ShepherdModel, v.Effective.ShepherdModelSource
 	}
-	if m, src := view(); m != "opus" || src != "default" {
-		t.Fatalf("unset = %q (%s), want opus (default)", m, src)
+	if m, src := view(); m != "sonnet" || src != "default" {
+		t.Fatalf("unset = %q (%s), want sonnet (default)", m, src)
 	}
-	if code, body := r.put(t, `{"shepherd_model":"sonnet"}`); code != 200 {
+	if code, body := r.put(t, `{"shepherd_model":"opus"}`); code != 200 {
 		t.Fatalf("set = %d %s", code, body)
 	}
-	if m, src := view(); m != "sonnet" || src != "setting" {
+	if m, src := view(); m != "opus" || src != "setting" {
 		t.Fatalf("set = %q (%s)", m, src)
 	}
-	if m, _ := r.s.shepherdModel(); m != "sonnet" {
+	if m, _ := r.s.shepherdModel(); m != "opus" {
 		t.Fatalf("shepherdModel = %q", m)
 	}
 	if code, body := r.put(t, `{"shepherd_model":"not a model!"}`); code != 400 || !strings.Contains(body, "shepherd_model") {
 		t.Fatalf("bad name = %d %s", code, body)
 	}
-	if m, _ := view(); m != "sonnet" {
+	if m, _ := view(); m != "opus" {
 		t.Fatalf("a refused name changed the setting to %q", m)
 	}
 	if code, _ := r.put(t, `{"max_workers_per_repo":2}`); code != 200 {
 		t.Fatal("put without it")
 	}
-	if m, _ := view(); m != "sonnet" {
+	if m, _ := view(); m != "opus" {
 		t.Fatalf("a body without it lost the setting: %q", m)
 	}
 	if code, _ := r.put(t, `{"shepherd_model":""}`); code != 200 {
 		t.Fatal("clear")
 	}
-	if m, src := view(); m != "opus" || src != "default" {
+	if m, src := view(); m != "sonnet" || src != "default" {
 		t.Fatalf("cleared = %q (%s)", m, src)
 	}
 }

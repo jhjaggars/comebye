@@ -366,7 +366,7 @@ func (o *settingsOpts) bind(fs *flag.FlagSet) {
 	fs.Var(&o.purposeThinkings, "purpose-thinking", "set: pi:PURPOSE=LEVEL, pi's thinking level for that purpose (repeatable)")
 	fs.Var(&o.pins, "pin", "set: KIND=MODEL, the model every handoff on that kind starts with when it names none, whatever its purpose (KIND= clears it)")
 	fs.StringVar(&o.pinEnd, "pin-until", "", "set: when the --pin ends: a date (2026-12-31), an RFC 3339 time or a duration (72h); none: no end")
-	fs.StringVar(&o.shepherdModel, "shepherd-model", "", "set: the model a plan's shepherd runs on (hub only; opus is the start value; a model of comebye models --kind claude; \"default\" puts the start value back)")
+	fs.StringVar(&o.shepherdModel, "shepherd-model", "", "set: the model a plan's shepherd runs on (hub only; sonnet is the start value; a model of comebye models --kind claude; \"default\" puts the start value back)")
 	fs.IntVar(&o.maxWorkers, "max-workers", -1, "set: the most workers running at once per repository on the host; more wait (0 = no cap)")
 	fs.StringVar(&o.plFetch, "pushless-fetch", "", "set: the hub fetches a push-less host's branch through its provisioner and pushes it (hub only)")
 	fs.StringVar(&o.plHosts, "pushless-hosts", "", "set: the push-less hosts (comma-separated; 'none' empties the list)")

@@ -920,9 +920,10 @@ and version, the submitted set quoted as data, the user's note). It is a
 standing loop that sleeps while its plan is quiet, so the sweep leaves
 it alone between passes; it is not a member. When it starts, the planner
 gets one note naming it and the coordinator gets "shepherd started".
-It runs on the model of the hub's `shepherd_model` setting (`opus` until
+It runs on the model of the hub's `shepherd_model` setting (`sonnet` until
 set; `comebye settings set --shepherd-model MODEL`, the user's alone), not
-on the planner's; a claude shepherd has no thinking level, so none is
+on the planner's. The default has been Sonnet since a comparison with Opus;
+`comebye settings set --shepherd-model opus` goes back. A claude shepherd has no thinking level, so none is
 passed. `comebye plan show` names the model. A shepherd already running
 keeps the one it started with.
 

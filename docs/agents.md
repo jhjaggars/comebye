@@ -608,10 +608,10 @@ standing loop, and it owns the plan from then on. It sleeps while the plan is qu
 pass when something changed on its plan (a hold's date passed, an answer to its own to-do that the hub does not
 type into its pane), and one a day otherwise; the members' notices and messages wake it themselves
 (*Plans* in `docs/lifecycle.md` has the rule).
-It runs on the hub's `shepherd_model` setting (`opus` until the user sets
-another with `comebye settings set --shepherd-model MODEL`; a bad name is
-refused), whatever model the planner used, and with no thinking level;
-`comebye plan show` names it. A planner that is not a claude agent gets a
+It runs on the hub's `shepherd_model` setting, whatever model the planner used, and with no thinking level;
+`comebye plan show` names it. The default has been `sonnet` since a comparison in which it met the limits
+set for it and scored level with Opus at about half the cost; `comebye settings set --shepherd-model opus` goes back
+(`default` returns to `sonnet`, and a bad name is refused). A planner that is not a claude agent gets a
 shepherd on its planner's model and thinking level. Running shepherds keep theirs.
 
 Its ownership:
