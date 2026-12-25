@@ -220,7 +220,7 @@ func (s *Server) planGoneStep(ctx context.Context, agents []herdr.AgentInfo, now
 			continue
 		}
 		if p.Cancelled != "" || p.Outcome == ledger.PlanDone {
-			s.endShepherdLoop(p)
+			s.endShepherdLoop(p, now)
 			s.dropGone(p, "the plan is over")
 			continue
 		}
@@ -232,16 +232,18 @@ func (s *Server) planGoneStep(ctx context.Context, agents []herdr.AgentInfo, now
 }
 
 // endShepherdLoop: the shepherd reported and its plan is done, so the hub
-// clears its loop; the shepherd need not.
-func (s *Server) endShepherdLoop(p ledger.Plan) {
+// clears its loop; the shepherd need not. The entry may be running again by
+// this look (something was typed into it after the report), so what counts is
+// the report on file, not the status.
+func (s *Server) endShepherdLoop(p ledger.Plan, now time.Time) {
 	if p.Outcome != ledger.PlanDone || p.Shepherd == "" {
 		return
 	}
 	e, ok := s.ledger.Get(p.Shepherd)
-	if !ok || e.Loop == "" || !endedByReport(e) || !e.Active() {
+	if !ok || e.Loop == "" || e.ReportSource != "explicit" || e.FinalReport == "" || !e.Active() {
 		return
 	}
-	if _, err := s.ledger.SetLoop(e.ID, "", 0); err != nil {
+	if err := s.ledger.EndLoop(e.ID, now); err != nil {
 		log.Printf("plan %s: ending the shepherd's loop: %v", p.ID, err)
 		return
 	}

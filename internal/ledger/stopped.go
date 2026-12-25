@@ -55,6 +55,26 @@ func finishStopped(e *Entry, now time.Time, notify bool) {
 	}
 }
 
+// EndLoop takes the loop off a loop worker that has said it is done. Something
+// typed into it after its report puts it back to running (a new round, its
+// report kept). If that turn is over too, no other turn may ever end it, so it
+// is finished again here; one still in the turn finishes when the turn ends.
+func (s *Store) EndLoop(id string, now time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.data.Entries {
+		if e.ID != id {
+			continue
+		}
+		e.Loop, e.LoopEveryMinutes, e.Standing = "", 0, ""
+		if e.Status == Running && !e.SawWorking && e.ReportSource == "explicit" {
+			finishStopped(e, now, true)
+		}
+		return s.save()
+	}
+	return ErrNoEntry
+}
+
 // WaitedFor lists the running entries whose worker stopped and is being
 // given its quiet time.
 func (s *Store) WaitedFor() []Entry {

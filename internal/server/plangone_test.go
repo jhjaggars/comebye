@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -332,6 +333,53 @@ func TestPlanBuiltThenDoneWithOnePush(t *testing.T) {
 	r.step(2)
 	if e, _ := r.s.ledger.Get(r.shep.ID); e.Loop != "" {
 		t.Fatalf("loop = %q", e.Loop)
+	}
+}
+
+// The hub types a queued notice into the shepherd after its report and before
+// the next look: that reopens the entry (running, its report kept), and the loop
+// still ends. With the turn over by then, the entry is finished again.
+func TestShepherdLoopEndsAfterANoticeFollowsTheReport(t *testing.T) {
+	for _, over := range []bool{false, true} {
+		t.Run(fmt.Sprintf("turn over %v", over), func(t *testing.T) {
+			r := newGoneRig(t)
+			r.reported()
+			p2 := r.second()
+			r.landSlice(r.worker.ID, ledger.CISuccess)
+			r.landSlice(p2.ID, ledger.CISuccess)
+			r.s.evalPlans()
+			if p := r.get(); p.Outcome != ledger.PlanDone {
+				t.Fatalf("outcome = %q", p.Outcome)
+			}
+			now := autoT0
+			see := func(st herdr.AgentStatus) {
+				now = now.Add(time.Second)
+				r.s.ledger.Observe([]herdr.AgentInfo{rAgent("w5:p1", "shep", st, autoT0)}, now)
+			}
+			shep := func() ledger.Entry { e, _ := r.s.ledger.Get(r.shep.ID); return e }
+			see(herdr.StatusWorking)
+			if _, ok, err := r.s.ledger.Report(rigShep, "the plan is over", now); !ok || err != nil {
+				t.Fatal(ok, err)
+			}
+			see(herdr.StatusIdle)
+			see(herdr.StatusWorking) // the queued notice
+			if e := shep(); e.Status != ledger.Running || e.Loop == "" {
+				t.Fatalf("not reopened: %s, loop %q", e.Status, e.Loop)
+			}
+			if over {
+				see(herdr.StatusIdle)
+			}
+			r.step(1)
+			if e := shep(); e.Loop != "" || e.LoopEveryMinutes != 0 {
+				t.Fatalf("loop = %q every %d", e.Loop, e.LoopEveryMinutes)
+			}
+			if !over {
+				see(herdr.StatusIdle)
+			}
+			if e := shep(); e.Status != ledger.Finished || e.FinalReport != "the plan is over" {
+				t.Fatalf("status %s, report %q", e.Status, e.FinalReport)
+			}
+		})
 	}
 }
 

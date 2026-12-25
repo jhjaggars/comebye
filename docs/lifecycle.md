@@ -941,6 +941,8 @@ goes while one runs or a prompt for it is queued. "Last pass ended" is kept
 in the ledger, so a hub restart does not move it. Shepherds started before
 this rule are moved to the daily loop at the hub's next look; it only
 removes wake-ups. Other loops (`comebye loop set`) keep their own interval.
+Once the plan is done and the shepherd has reported, the hub ends its loop,
+even if something typed into it after the report has it running again.
 
 The plan has **one owner** at a time: the coordinator that made it while
 it is drafting or deciding, the shepherd from the set's submit for as long
