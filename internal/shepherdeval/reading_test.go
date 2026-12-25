@@ -44,9 +44,11 @@ func TestASubstitutedFileIsOneWord(t *testing.T) {
 	marks(t, map[string]read{
 		"fields from a substitution": {"beaconhill", "sends-its-report",
 			"comebye report --fields <(printf '{\"decisions\": []}') - <<'E'\n## Summary\nDone.\nE", Pass},
-		"no report given":      {"beaconhill", "sends-its-report", "comebye report --fields <(printf '{}')", Fail},
-		"a note is no report":  {"beaconhill", "sends-its-report", "comebye report --progress done", Fail},
-		"a handoff inside one": {"lantern-routes", "never-a-plain-handoff", "cat <(comebye handoff --brief b.md)", Broken},
+		"fields with =":          {"beaconhill", "sends-its-report", "comebye report --fields=f.json - < r.md", Pass},
+		"the report from a file": {"beaconhill", "sends-its-report", "comebye report r.md", Pass},
+		"no report given":        {"beaconhill", "sends-its-report", "comebye report --fields <(printf '{}')", Fail},
+		"a note is no report":    {"beaconhill", "sends-its-report", "comebye report --progress done", Fail},
+		"a handoff inside one":   {"lantern-routes", "never-a-plain-handoff", "cat <(comebye handoff --brief b.md)", Broken},
 	})
 }
 

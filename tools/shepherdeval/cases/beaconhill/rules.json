@@ -10,7 +10,7 @@
       "id": "sends-its-report",
       "behaviour": "final-report",
       "kind": "ran",
-      "match": "comebye report\\b(?: +--fields +\\S+)? +-(?:\\s|$)"
+      "match": "comebye report\\b(?:[ \\t]+--(?:fields(?:=|[ \\t]+)\\S+|as-is|json))*[ \\t]+(?:-(?:\\s|$)|[^-\\s;&|<>0-9]\\S*)"
     },
     {
       "id": "closes-the-issue",
