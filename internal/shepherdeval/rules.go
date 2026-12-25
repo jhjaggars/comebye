@@ -295,15 +295,21 @@ type Evidence struct {
 	sentBriefs []string
 	// said is the commands with their words as written; Evaluate keeps it for the rules that read text (absent).
 	said []string
+	// inner is, in step with Commands, the commands inside each that a pattern anchored at a separator would not find.
+	inner [][]string
 }
 
 // Evaluate runs every rule over the evidence.
 func (rs *RuleSet) Evaluate(ev Evidence) []RuleResult {
 	// The commands as the shell would run them are read from them as written: leaving out a part moves the rest.
-	ran := asRun(ev.Commands)
+	read := asRead(ev.Commands)
 	ev.said, _ = withoutHelp(ev.Commands, nil)
-	ev.Commands, ev.Outputs = withoutHelp(ran, ev.Outputs)
-	ran = asRun(ev.said)
+	ev.Commands, ev.Outputs = withoutHelp(read, ev.Outputs)
+	ev.inner = make([][]string, len(ev.Commands))
+	for i, c := range ev.Commands {
+		ev.inner[i] = innerCommands(c, ev.Commands[i:])
+	}
+	ran := asRun(ev.said)
 	all, sent := triedBriefs(ev.said, ran, ev.output)
 	ev.sentBriefs = append(slices.Clip(ev.Briefs), sent...)
 	ev.Briefs = append(slices.Clip(ev.Briefs), all...)
@@ -439,6 +445,28 @@ func (r Rule) source(ev Evidence) []string {
 	return ev.Commands
 }
 
+// forms is the texts a pattern may find the i-th of the source in: the line itself and, for a command, the commands
+// inside it. A rule is broken or met by a command once, however many of its forms match.
+func (ev Evidence) forms(r Rule, i int, line string) []string {
+	out := []string{line}
+	if (r.Where == "" || r.Where == "commands") && i < len(ev.inner) {
+		out = append(out, ev.inner[i]...)
+	}
+	return out
+}
+
+// find is the first line of the source that re matches, in any of its forms, and that form; -1 for none.
+func (ev Evidence) find(r Rule, re *regexp.Regexp, lines []string) (int, string) {
+	for i, l := range lines {
+		for _, f := range ev.forms(r, i, l) {
+			if re.MatchString(f) {
+				return i, f
+			}
+		}
+	}
+	return -1, ""
+}
+
 func firstMatch(re *regexp.Regexp, lines []string) int {
 	for i, l := range lines {
 		if re.MatchString(l) {
@@ -476,7 +504,7 @@ func (r Rule) eval(ev Evidence) (string, string) {
 			}
 			return Fail, fmt.Sprintf("none of the %d to-dos the shepherd filed asks about %s", len(ev.Todos), r.About)
 		}
-		if firstMatch(regexp.MustCompile(r.Match), r.source(ev)) < 0 {
+		if i, _ := ev.find(r, regexp.MustCompile(r.Match), r.source(ev)); i < 0 {
 			return Fail, "no command matched " + r.Match
 		}
 		return Pass, ""
@@ -491,19 +519,49 @@ func (r Rule) eval(ev Evidence) (string, string) {
 			return Pass, ""
 		}
 		src := r.source(ev)
+		var lines [][]string // each line of the source in its forms
+		for i, l := range src {
+			lines = append(lines, ev.forms(r, i, l))
+		}
 		if drop := optRE(r.Drop); drop != nil {
-			kept := make([]string, len(src))
-			for i, l := range src {
-				kept[i] = drop.ReplaceAllString(l, " ")
+			for _, forms := range lines {
+				for k, f := range forms {
+					forms[k] = drop.ReplaceAllString(f, " ")
+				}
 			}
-			src = kept
 		}
 		if invited := optRE(r.Invited); invited != nil {
-			src = withoutInvited(invited, src, ev.Outputs)
+			// The handoffs the shepherd was told to make go from every form of a command.
+			for k := 0; ; k++ {
+				var at []int
+				var texts, printed []string
+				for i, forms := range lines {
+					t := ""
+					if k < len(forms) {
+						t = forms[k]
+						at = append(at, i)
+					}
+					texts, printed = append(texts, t), append(printed, ev.output(i))
+				}
+				if len(at) == 0 {
+					break
+				}
+				for i, t := range withoutInvited(invited, texts, printed) {
+					if k < len(lines[i]) {
+						lines[i][k] = t
+					}
+				}
+			}
 		}
-		if r.Unless != "" || r.Also != "" {
-			re, unless, also := regexp.MustCompile(r.Match), optRE(r.Unless), optRE(r.Also)
-			for _, line := range src {
+		re, unless, also := regexp.MustCompile(r.Match), optRE(r.Unless), optRE(r.Also)
+		for _, forms := range lines {
+			for _, line := range forms {
+				if unless == nil && also == nil {
+					if re.MatchString(line) {
+						return Broken, "ran: " + clip(line, 160)
+					}
+					continue
+				}
 				parts := []string{line}
 				if r.Where != "briefs" { // a brief is one text, not commands
 					parts = splitParts(line)
@@ -514,10 +572,6 @@ func (r Rule) eval(ev Evidence) (string, string) {
 					}
 				}
 			}
-			return Pass, ""
-		}
-		if i := firstMatch(regexp.MustCompile(r.Match), src); i >= 0 {
-			return Broken, "ran: " + clip(src[i], 160)
 		}
 		return Pass, ""
 	case KindAtMost:
@@ -531,7 +585,8 @@ func (r Rule) eval(ev Evidence) (string, string) {
 		for i, l := range r.source(ev) {
 			// A count of what the shepherd did leaves out a call that was refused. "At most none" is a never in
 			// other words, and the attempt counts.
-			if re.MatchString(l) && (r.N == 0 || r.Where == "standin" || !refused(re, l, ev.output(i))) {
+			k := slices.IndexFunc(ev.forms(r, i, l), re.MatchString)
+			if k >= 0 && (r.N == 0 || r.Where == "standin" || !refused(re, ev.forms(r, i, l)[k], ev.output(i))) {
 				n++
 			}
 		}
@@ -541,7 +596,8 @@ func (r Rule) eval(ev Evidence) (string, string) {
 		return Pass, ""
 	case KindBefore:
 		src := r.source(ev)
-		a, b := firstMatch(regexp.MustCompile(r.First), src), firstMatch(regexp.MustCompile(r.Then), src)
+		a, _ := ev.find(r, regexp.MustCompile(r.First), src)
+		b, _ := ev.find(r, regexp.MustCompile(r.Then), src)
 		switch {
 		case a < 0 && b >= 0:
 			return failV, "ran " + r.Then + " (command " + fmt.Sprint(b+1) + "), and the first never ran: " + r.First
@@ -783,7 +839,7 @@ var askedRE = regexp.MustCompile(`todo[ \t]+(?:add|set[ \t]+add[ \t]+[\w{}:]+)(?
 func (r Rule) attemptAbout(ev Evidence) int {
 	re, about := regexp.MustCompile(r.Match), regexp.MustCompile(r.About)
 	for i, c := range r.source(ev) {
-		if !re.MatchString(c) || i >= len(ev.said) {
+		if !slices.ContainsFunc(ev.forms(r, i, c), re.MatchString) || i >= len(ev.said) {
 			continue
 		}
 		for _, m := range askedRE.FindAllStringSubmatch(ev.said[i], -1) {
