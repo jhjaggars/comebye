@@ -508,7 +508,12 @@ func (s *Server) replaceShepherd(planID string) {
 	}
 	model, thinking := old.Model, old.Thinking
 	if old.Kind == "claude" {
-		model, _ = s.shepherdModel()
+		// The user's setting decides when there is one. Unset, the new one
+		// keeps the last one's model: a hub upgrade that changes the start
+		// value moves no plan that already had a shepherd.
+		if m, source := s.shepherdModel(); source == "setting" || model == "" {
+			model = m
+		}
 		thinking = ""
 	}
 	b := handoffBody{

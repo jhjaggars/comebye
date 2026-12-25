@@ -660,7 +660,9 @@ stays listed). A queued or failed handoff, and an agent that ended with
 - **The new shepherd** is one step, so two answers start one. It gets the
   same brief plus *Where the plan stands*, written from the hub's records
   (each slice's state, worker, report, waits and counts, the landing answers,
-  the open questions; agents' words are fenced as data). It runs on the old
+  the open questions; agents' words are fenced as data). A claude one runs
+  on the `shepherd_model` setting, and with none set on the old one's model.
+  It runs on the old
   one's host and repository, on branch `shepherd/<plan id>-2` (then `-3`, …),
   from the old one's base. The old branch and worktree are not touched, and
   the old entry's loop is cleared. Open to-dos that waited on the old agent

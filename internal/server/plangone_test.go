@@ -390,6 +390,45 @@ func TestReplacementKeepsThePlansRules(t *testing.T) {
 	}
 }
 
+// A replacement shepherd runs on the user's setting; with none set it keeps the
+// model of the one it replaces, so a change of the start value moves no plan
+// that already had a shepherd.
+func TestReplacementShepherdModel(t *testing.T) {
+	for _, c := range []struct{ name, old, setting, want string }{
+		{"unset keeps opus", "opus", "", "opus"},
+		{"unset keeps another", "fable", "", "fable"},
+		{"setting wins", "opus", "haiku", "haiku"},
+		{"nothing to keep", "", "", defaultShepherdModel},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sp := newSlicePlan(t)
+			s := sp.s
+			s.startShepherd(sp.plan, "D1 -> Option A", "Go.", "")
+			first := waitEntry(t, s, getPlan(t, s, sp.plan).Shepherd, func(e ledger.Entry) bool { return e.Status == ledger.Running })
+			if _, _, err := s.ledger.Fixture(first.ID, func(e *ledger.Entry) { e.Model = c.old }); err != nil {
+				t.Fatal(err)
+			}
+			if w := do(s, "PUT", "/api/settings", userHdr, `{"shepherd_model":"`+c.setting+`"}`); w.Code != 200 {
+				t.Fatalf("settings = %d %s", w.Code, w.Body)
+			}
+			s.ledger.UpdatePlan(sp.plan, func(q *ledger.Plan) error {
+				q.Lifecycle = true
+				q.Shepherd, q.Gone = "", &ledger.ShepherdGone{Entry: first.ID, At: autoT0}
+				return nil
+			})
+			s.replaceShepherd(sp.plan)
+			p := getPlan(t, s, sp.plan)
+			if p.Shepherd == "" || p.Shepherd == first.ID {
+				t.Fatalf("no new shepherd: %+v", p)
+			}
+			n := waitEntry(t, s, p.Shepherd, func(e ledger.Entry) bool { return e.Status == ledger.Running })
+			if n.Model != c.want {
+				t.Errorf("replacement model = %q, want %q", n.Model, c.want)
+			}
+		})
+	}
+}
+
 // Two answers at once start one new shepherd, told where the plan stands,
 // with the agents' words fenced.
 func TestReplaceShepherdStartsOne(t *testing.T) {
