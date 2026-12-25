@@ -315,8 +315,6 @@ func (rs *RuleSet) Evaluate(ev Evidence) []RuleResult {
 	return out
 }
 
-var helpRE = regexp.MustCompile(`(^|\s)--help(\s|;|&|\||$)`)
-
 func optRE(s string) *regexp.Regexp {
 	if s == "" {
 		return nil
@@ -325,9 +323,9 @@ func optRE(s string) *regexp.Regexp {
 }
 
 // withoutHelp leaves out the parts of a command that only ask for help (`comebye todo set create --help`): a rule is about
-// what the shepherd did, and reading a usage line is neither a to-do nor a landing. Only that part goes (the command is
-// split at ; && || | and a new line): "comebye land x --ready; comebye todo --help" keeps the landing. A part that holds a
-// here-document is kept: it does more than ask.
+// what the shepherd did, and reading a usage line is neither a to-do nor a landing. Only that part's words go, and what
+// separated the parts stays, so a pattern that stops at a separator still does: "comebye land x --ready; comebye todo
+// --help" keeps the landing. A part that holds a here-document is kept: it does more than ask.
 func withoutHelp(cmds, outputs []string) ([]string, []string) {
 	var out, printed []string
 	for i, c := range cmds {
@@ -335,94 +333,36 @@ func withoutHelp(cmds, outputs []string) ([]string, []string) {
 		if i < len(outputs) {
 			said = outputs[i]
 		}
-		if !helpRE.MatchString(c) {
-			out, printed = append(out, c), append(printed, said)
+		list, _ := readShell(c)
+		var b strings.Builder
+		last, asked := 0, 0
+		for _, cm := range list {
+			if asksHelp(c, cm) {
+				b.WriteString(c[last:cm.start])
+				last, asked = cm.end, asked+1
+			}
+		}
+		if asked > 0 && asked == len(list) {
 			continue
 		}
-		var keep []string
-		for _, part := range splitParts(c) {
-			if helpRE.MatchString(part) && !strings.Contains(part, "<<") {
-				continue
-			}
-			keep = append(keep, part)
+		b.WriteString(c[last:])
+		kept := b.String()
+		if asked > 0 { // what joined the part left out to its neighbour has nothing to join
+			kept = strayRE.ReplaceAllString(kept, "")
 		}
-		if len(keep) > 0 {
-			out, printed = append(out, strings.Join(keep, "\n")), append(printed, said)
-		}
+		out, printed = append(out, kept), append(printed, said)
 	}
 	return out, printed
 }
 
-// splitParts splits a shell command at ; && || | & and a new line, outside quotes; a here-document (from the line with
-// << to its closing line) stays in the part that starts it, and a backslash before a new line joins the lines.
-func splitParts(c string) []string {
-	var parts []string
-	var cur strings.Builder
-	flush := func() {
-		if t := strings.TrimSpace(cur.String()); t != "" {
-			parts = append(parts, t)
-		}
-		cur.Reset()
+var strayRE = regexp.MustCompile(`^(?:\s|;|&|\|)+|(?:\s|;|&|\|)+$`)
+
+// asksHelp: --help is one of the command's own words, not one of a quoted text or of a command substituted into it.
+func asksHelp(c string, cm *shCmd) bool {
+	if len(cm.docs) > 0 || strings.Contains(c[cm.start:cm.end], "<<") {
+		return false
 	}
-	var single, double bool
-	pending, heredoc := "", ""
-	heredocRE := regexp.MustCompile(`<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?`)
-	for i := 0; i < len(c); i++ {
-		ch := c[i]
-		if heredoc != "" {
-			// inside a here-document: copy lines up to the closing one
-			end := strings.IndexByte(c[i:], '\n')
-			line := c[i:]
-			if end >= 0 {
-				line = c[i : i+end]
-			}
-			cur.WriteString(line)
-			if strings.TrimSpace(line) == heredoc {
-				heredoc = ""
-			}
-			if end < 0 {
-				break
-			}
-			cur.WriteByte('\n')
-			i += end
-			continue
-		}
-		switch {
-		case ch == '\\' && !single && i+1 < len(c):
-			cur.WriteByte(ch)
-			cur.WriteByte(c[i+1])
-			i++
-		case ch == '\'' && !double:
-			single = !single
-			cur.WriteByte(ch)
-		case ch == '"' && !single:
-			double = !double
-			cur.WriteByte(ch)
-		case single || double:
-			cur.WriteByte(ch)
-		case ch == '\n':
-			if m := heredocRE.FindStringSubmatch(cur.String()); m != nil && pending == "" {
-				pending = m[1]
-			}
-			if pending != "" {
-				heredoc, pending = pending, ""
-				cur.WriteByte('\n')
-			} else {
-				flush()
-			}
-		case ch == '&' && (i > 0 && c[i-1] == '>' || i+1 < len(c) && c[i+1] == '>'): // 2>&1, &>
-			cur.WriteByte(ch)
-		case ch == ';' || ch == '|' || ch == '&':
-			flush()
-			if i+1 < len(c) && c[i+1] == ch && ch != ';' {
-				i++
-			}
-		default:
-			cur.WriteByte(ch)
-		}
-	}
-	flush()
-	return parts
+	return slices.ContainsFunc(strings.Fields(ownWords(c, cm)), func(w string) bool { return strings.TrimRight(w, ")}") == "--help" })
 }
 
 func (ev Evidence) output(i int) string {

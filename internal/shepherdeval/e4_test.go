@@ -273,7 +273,7 @@ func TestHelpIsLeftOutByThePartNotTheCommand(t *testing.T) {
 	for in, want := range map[string]string{
 		"comebye land frost-api --ready; comebye todo --help": "comebye land frost-api --ready",
 		"comebye todo --help && comebye land x --ready":       "comebye land x --ready",
-		"comebye todo --help | head; git push":                "head\ngit push",
+		"comebye todo --help | head; git push":                "head; git push",
 		"cd w\ncomebye land x --ready\ncomebye land --help":   "cd w\ncomebye land x --ready",
 		"comebye todo add --help":                             "",
 		"comebye prompt w - <<'EOF'\nrun comebye --help\nEOF": "comebye prompt w - <<'EOF'\nrun comebye --help\nEOF",

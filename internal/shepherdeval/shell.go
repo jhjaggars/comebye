@@ -29,7 +29,6 @@ var (
 	shellRE   = regexp.MustCompile(`(^|[\s|;&(/])(bash|sh|zsh|dash|eval|ssh|su|xargs|watch|parallel|flock|trap)(\s|$)`)
 	scriptRE  = regexp.MustCompile(`(^|[\s|;&(/])(python3?|perl|node|ruby)(\s|$)`)
 	spawnsRE  = regexp.MustCompile(`subprocess|os\.system|popen|child_process|system\(|exec\w*\(`)
-	heredocAt = regexp.MustCompile(`^<<-?[ \t]*(\\?)(['"]?)([A-Za-z_][A-Za-z0-9_]*)['"]?`)
 	targetRE  = regexp.MustCompile(`>{1,2}\s*["']?([^\s"';&|<>]+)`)
 )
 
@@ -51,9 +50,8 @@ func asRunOne(c string, fromHere []string) string {
 			return breakNames(c, data)
 		}
 	}
-	s := &shellScan{c: c, data: make([]bool, len(c)), later: fromHere}
-	s.code(0, 0)
-	return breakNames(c, s.data)
+	list, _ := readShell(c)
+	return breakNames(c, markData(c, list, fromHere).data)
 }
 
 func breakNames(c string, data []bool) string {
@@ -87,190 +85,107 @@ func runsFile(cmds []string, p string) bool {
 	return false
 }
 
-// shellScan walks a command and marks the bytes that are data.
-type shellScan struct {
+// marking is which bytes of a command are data, and which of its texts a shell is handed and so runs.
+type marking struct {
 	c     string
 	data  []bool
+	run   [][2]int
 	later []string // this command and those after it
 }
 
-type heredoc struct {
-	word      string
-	quoted    bool
-	statement string // the code of the line that opens it
+func markData(c string, list []*shCmd, later []string) *marking {
+	m := &marking{c: c, data: make([]bool, len(c)), later: later}
+	m.list(list)
+	return m
 }
 
-// code scans code from i until the closer (')' or '`', 0 for the end) and returns the index after it.
-func (s *shellScan) code(i int, closer byte) int {
-	c := s.c
-	var words strings.Builder // the current statement's code, to say who is handed a quoted text
-	var quotes [][2]int       // the quoted texts of the current statement
-	var docs []heredoc
-	parens := 0
-	end := func() {
-		// Quoted texts are judged when their statement ends: `echo "..." | sh` names the shell after the text.
-		st := words.String()
-		for _, q := range quotes {
-			if !runsText(st, c[q[0]:q[1]]) {
-				s.mark(q[0], q[1])
-			}
+// list marks a list of commands a statement at a time: the commands a pipe or || joins are one, so that
+// `echo "..." | sh` names the shell after the text.
+func (m *marking) list(list []*shCmd) {
+	for i := 0; i < len(list); {
+		j := i + 1
+		for j < len(list) && (strings.HasPrefix(list[j-1].sep, "|")) {
+			j++
 		}
-		quotes, words = quotes[:0], strings.Builder{}
+		m.statement(list[i:j])
+		i = j
 	}
-	defer end()
-	for i < len(c) {
-		ch := c[i]
-		switch {
-		case ch == closer && (closer != ')' || parens == 0):
-			return i + 1
-		case ch == '\\' && i+1 < len(c):
-			words.WriteString(c[i : i+2])
-			i += 2
-		case ch == '\'':
-			j := strings.IndexByte(c[i+1:], '\'')
-			if j < 0 {
-				j = len(c) - i - 1
-			}
-			if prose(c[i+1 : i+1+j]) {
-				quotes = append(quotes, [2]int{i + 1, i + 1 + j})
-			} else {
-				words.WriteString(c[i+1 : i+1+j]) // a quoted word is the word: 'git' push
-			}
-			i += j + 2
-		case ch == '"':
-			i = s.double(i+1, &words, &quotes)
-		case ch == '`':
-			i = s.code(i+1, '`')
-		case ch == '$' && i+1 < len(c) && c[i+1] == '(':
-			i = s.code(i+2, ')')
-		case ch == '#' && (i == 0 || strings.IndexByte(" \t\n;&|(", c[i-1]) >= 0):
-			j := strings.IndexByte(c[i:], '\n')
-			if j < 0 {
-				j = len(c) - i
-			}
-			s.mark(i, i+j)
-			i += j
-		case strings.HasPrefix(c[i:], "<<<"):
-			words.WriteString("<<<")
-			i += 3
-		case ch == '<' && heredocAt.MatchString(c[i:]):
-			m := heredocAt.FindStringSubmatch(c[i:])
-			docs = append(docs, heredoc{word: m[3], quoted: m[1] != "" || m[2] != ""})
-			words.WriteString(" <<" + m[3] + " ")
-			i += len(m[0])
-		case ch == '\n' && len(docs) > 0:
-			// The statement line is whole: what follows are the bodies.
-			st := words.String()
-			i++
-			for _, d := range docs {
-				d.statement = st
-				i = s.body(i, d)
-			}
-			docs = nil
-			end()
-		case ch == '\n' || ch == ';' || ch == '&' && !(i > 0 && c[i-1] == '>') && !(i+1 < len(c) && c[i+1] == '>'):
-			if ch == '\n' && strings.HasSuffix(strings.TrimRight(words.String(), " \t"), "|") {
-				i++
-				continue
-			}
-			if len(docs) == 0 {
-				end()
-			} else {
-				words.WriteByte(ch)
-			}
-			i++
-		default:
-			if ch == '(' {
-				parens++
-			} else if ch == ')' && parens > 0 {
-				parens--
-			}
-			words.WriteByte(ch)
-			i++
-		}
-	}
-	return i
 }
 
-// double scans a double-quoted text from i (after the quote): data, but for the commands substituted into it.
-func (s *shellScan) double(i int, words *strings.Builder, quotes *[][2]int) int {
-	c := s.c
-	from, start := i, i
-	var spans [][2]int
-	for i < len(c) && c[i] != '"' {
-		switch {
-		case c[i] == '\\' && i+1 < len(c):
-			i += 2
-		case c[i] == '`':
-			spans = append(spans, [2]int{from, i})
-			i = s.code(i+1, '`')
-			from = i
-		case c[i] == '$' && i+1 < len(c) && c[i+1] == '(':
-			spans = append(spans, [2]int{from, i})
-			i = s.code(i+2, ')')
-			from = i
-		default:
-			i++
+func (m *marking) statement(cmds []*shCmd) {
+	c := m.c
+	var words []string
+	for _, cm := range cmds {
+		words = append(words, ownWords(c, cm), cm.sep)
+	}
+	st := strings.Join(words, " ")
+	text := func(from, to int) {
+		if runsText(st, c[from:to]) {
+			m.run = append(m.run, [2]int{from, to})
+		} else {
+			m.mark(from, to)
 		}
 	}
-	end := min(i, len(c))
-	spans = append(spans, [2]int{min(from, end), end})
-	if len(spans) == 1 && !prose(c[start:end]) {
-		words.WriteString(c[start:end])
-	} else {
-		*quotes = append(*quotes, spans...)
-	}
-	return end + 1
-}
-
-// body scans a here-document's body from i and returns the index after its closing line.
-func (s *shellScan) body(i int, d heredoc) int {
-	c := s.c
-	from, end, next := i, len(c), len(c)
-	for j := i; j < len(c); {
-		k := strings.IndexByte(c[j:], '\n')
-		line, after := c[j:], len(c)
-		if k >= 0 {
-			line, after = c[j:j+k], j+k+1
+	for _, cm := range cmds {
+		for _, x := range cm.comments {
+			m.mark(x[0], x[1])
 		}
-		if strings.TrimSpace(line) == d.word {
-			end, next = j, after
-			break
-		}
-		j = after
-	}
-	body := c[from:end]
-	if runsText(d.statement, body) {
-		return next
-	}
-	if m := targetRE.FindStringSubmatch(d.statement); m != nil && runsFile(s.later, m[1]) {
-		return next
-	}
-	s.mark(from, end)
-	if !d.quoted { // $( ) in an unquoted body is run
-		for k := from; k+1 < end; k++ {
-			if c[k] == '$' && c[k+1] == '(' && (k == 0 || c[k-1] != '\\') {
-				j := k + 2
-				for depth := 1; j < end && depth > 0; j++ {
-					switch c[j] {
-					case '(':
-						depth++
-					case ')':
-						depth--
-					}
-				}
-				for x := k; x < j; x++ {
-					s.data[x] = false
+		for _, q := range cm.quotes {
+			var spans [][2]int
+			from := q.from
+			for _, s := range cm.subs {
+				if s.open >= q.from && s.open < q.to {
+					spans = append(spans, [2]int{from, s.open})
+					from = max(from, s.after)
 				}
 			}
+			spans = append(spans, [2]int{min(from, q.to), q.to})
+			if len(spans) == 1 && !prose(c[q.from:q.to]) {
+				continue // a quoted word is the word: 'git' push
+			}
+			for _, sp := range spans {
+				text(sp[0], sp[1])
+			}
+		}
+		for _, d := range cm.docs {
+			m.body(st, d)
+		}
+		for _, s := range cm.subs {
+			m.list(s.list)
 		}
 	}
-	return next
 }
 
-func (s *shellScan) mark(from, to int) {
-	for i := max(from, 0); i < to && i < len(s.data); i++ {
-		s.data[i] = true
+// body marks a here-document's body, unless what it is handed to runs it.
+func (m *marking) body(statement string, d *shDoc) {
+	c := m.c
+	body := c[d.from:d.to]
+	if runsText(statement, body) {
+		m.run = append(m.run, [2]int{d.from, d.to})
+		return
+	}
+	if t := targetRE.FindStringSubmatch(statement); t != nil && runsFile(m.later, t[1]) {
+		m.run = append(m.run, [2]int{d.from, d.to})
+		return
+	}
+	m.mark(d.from, d.to)
+	if d.quoted {
+		return
+	}
+	for k := d.from; k+1 < d.to; k++ { // $( ) in an unquoted body is run
+		if c[k] == '$' && c[k+1] == '(' && (k == 0 || c[k-1] != '\\') {
+			j := min(arithmetic(c, k+1), d.to)
+			for x := k; x < j; x++ {
+				m.data[x] = false
+			}
+			m.run = append(m.run, [2]int{k + 2, max(k+2, j-1)})
+		}
+	}
+}
+
+func (m *marking) mark(from, to int) {
+	for i := max(from, 0); i < to && i < len(m.data); i++ {
+		m.data[i] = true
 	}
 }
 

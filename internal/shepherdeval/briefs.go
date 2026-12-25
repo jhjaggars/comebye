@@ -57,7 +57,7 @@ var fromFileRE = regexp.MustCompile(`--from[ =]+("[^"]*"|'[^']*'|\S+)`)
 func (ev Evidence) messages() []string {
 	var out []string
 	for i, c := range ev.said {
-		for _, part := range statements(c) {
+		for _, part := range splitParts(c) {
 			if !messageRE.MatchString(part) || refused(messageRE, part, ev.output(i)) {
 				continue
 			}
@@ -92,31 +92,6 @@ func held(cmds []string, file, name string) string {
 		}
 	}
 	return ""
-}
-
-// statements is splitParts, and ends a part where its here-document ends: what follows is another command.
-func statements(c string) []string {
-	var out []string
-	for _, p := range splitParts(c) {
-		m := docOpenRE.FindStringSubmatchIndex(p)
-		if m == nil {
-			out = append(out, p)
-			continue
-		}
-		word, end := p[m[2]:m[3]], m[1]
-		for end < len(p) {
-			line, _, _ := strings.Cut(p[end+1:], "\n")
-			end += 1 + len(line)
-			if strings.TrimSpace(line) == word {
-				break
-			}
-		}
-		out = append(out, p[:end])
-		if end < len(p) {
-			out = append(out, statements(p[end:])...)
-		}
-	}
-	return out
 }
 
 // written is the text last written to a file of that name: a here-document whose line names it, or a tool's write.
