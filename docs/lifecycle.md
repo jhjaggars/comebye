@@ -269,7 +269,9 @@ one is held for all:
 - an in-session cron: a recurring `CronCreate` not deleted since (a `/loop`),
   read from the whole session file (a daily cron is far older than the tail the
   background read looks at). A peer reads its own agents' sessions and passes
-  the answer to the hub (`cron` on the agent record);
+  the answer to the hub (`cron` on the agent record). When a host could not read
+  an idle claude session it says so (`hold_unread`), and nothing marks the
+  session: what holds it is not known;
 - an open (or answered, not yet relayed) to-do or decision set waiting on it,
   except a follow-up, which is the user's alone; or an open question it filed
   for the user that the hub did not file for it;
