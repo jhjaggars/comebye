@@ -299,10 +299,7 @@ func (s *Server) recordForRemoval(ctx context.Context, agent *herdr.AgentInfo, l
 		LaunchArgs: launch.Args, PaneID: agent.PaneID, Why: why, By: todo.AutoCreator, LastStatus: string(agent.Status),
 		ParkedAt: time.Now().UTC(),
 	}
-	if def := defaultBranch(ctx, c.Repo); def != "" {
-		rec.BaseRef = "origin/" + def
-		rec.Landed, _ = runGit(ctx, c.Repo, "rev-parse", "--verify", "--quiet", "--end-of-options", "refs/remotes/origin/"+def+"^{commit}")
-	}
+	rec.BaseRef, rec.Landed = landedRef(ctx, c.Repo)
 	if _, err := park.ResumeArgs(rec.Kind, sk, sv, rec.LaunchArgs); err != nil {
 		return no("not_resumable", err.Error())
 	}
@@ -311,6 +308,59 @@ func (s *Server) recordForRemoval(ctx context.Context, agent *herdr.AgentInfo, l
 		return nil, &launchError{status: http.StatusInternalServerError, code: "record_failed", message: "could not write the park record: " + err.Error() + "; nothing was closed"}
 	}
 	return &rec, nil
+}
+
+// landedRef is origin's default branch of repo and its commit, where the work
+// of a removed worktree is ("", "" when repo has no default branch).
+func landedRef(ctx context.Context, repo string) (ref, commit string) {
+	def := defaultBranch(ctx, repo)
+	if def == "" {
+		return "", ""
+	}
+	commit, _ = runGit(ctx, repo, "rev-parse", "--verify", "--quiet", "--end-of-options", "refs/remotes/origin/"+def+"^{commit}")
+	return "origin/" + def, commit
+}
+
+// keepRemovedRecord turns the park record of a session that was not running,
+// whose worktree an automatic removal just took, into the record that removal
+// leaves (as recordForRemoval writes for a running session), so it can be
+// resumed. The session is the one the removal names: by its agent's name, else
+// by the pane it had; of several records the newest park wins. It returns the
+// record's id, "" when there is none. It only chooses what stays of the
+// records: the removal is already done.
+func (s *Server) keepRemovedRecord(ctx context.Context, b removeBody, c worktreeChecks) string {
+	ps := s.parkStore()
+	if ps == nil {
+		return ""
+	}
+	mine := func(r park.Record) bool {
+		if b.Name != "" {
+			return r.Name == b.Name
+		}
+		return b.Agent != "" && r.PaneID == b.Agent
+	}
+	ref, landed := landedRef(ctx, c.Repo)
+	before, after, ok, err := ps.AdoptForRemoval(c.Path, mine, func(r *park.Record) {
+		r.Why, r.By = park.WhyAutoRemoved, todo.AutoCreator
+		// The time it is kept from (Prune) is the removal's, not the park's.
+		r.ParkedAt = time.Now().UTC()
+		r.Repo, r.BaseRef, r.Landed, r.WorktreeGone = c.Repo, ref, landed, true
+		if c.Branch != "" {
+			r.Branch = c.Branch
+		}
+		// The removal found the worktree clean and drops what the park held
+		// of it, the scratchpad included.
+		r.Dirty, r.DirtyFiles, r.WorktreeBytes, r.BuildFreed = false, 0, 0, 0
+		r.ScratchFrom, r.ScratchTo, r.ScratchBytes = "", "", 0
+	})
+	if !ok {
+		return ""
+	}
+	if err != nil {
+		log.Printf("park: record %s: %v", after.ID, err)
+	}
+	s.dropParkedScratch(before)
+	return after.ID
 }
 
 // recreateWorktree makes a removed worktree again for a resume: on its branch

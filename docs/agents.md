@@ -402,7 +402,14 @@ the worker's host, `why: auto_removed`) with the session and launch arguments, s
 you can resume the session later. Resume recreates the worktree: from the
 worker's branch if it is still there, else on a new branch at the commit the
 work landed in (`origin/<default>` at the removal). Undo is that resume; for an
-older removal with no record it starts a fresh worker on the branch. A worker
+older removal with no record it starts a fresh worker on the branch. A session
+that was not running when its worktree was removed (archived, or parked by you
+or by the hub) keeps its park record instead: the newest one of that session for
+that worktree becomes the `auto_removed` record, so Undo and Resume bring back
+its conversation too. It is kept as long as the others, counted from the
+removal, and its parked scratchpad goes. A removal you confirm, or a discard,
+drops the park record with the worktree, as does a host whose release is older
+than this one. A worker
 whose session cannot be recorded (no session file, not running, or a host too
 old to keep records) is never removed by itself. A worker whose worktree is
 already gone is removed when the review's own check of it shows every recorded

@@ -478,6 +478,29 @@ func TreeSize(p string, limit time.Duration) int64 {
 	return n
 }
 
+// AdoptForRemoval keeps one record of a worktree that an automatic removal
+// takes, for a session that was not running: the newest parked record of wt
+// that mine accepts is changed by fn, in one write with nothing else touched
+// (DeleteForWorktree, with its id to keep, drops the others). It returns the
+// record as it was before and as it is now; ok is false when there is none. A
+// record an earlier removal left is history and is never taken again.
+func (s *Store) AdoptForRemoval(wt string, mine func(Record) bool, fn func(*Record)) (before, after Record, ok bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	at := -1
+	for i, r := range s.f.Records {
+		if r.Parked() && !r.AutoRemoved() && r.Worktree == wt && mine(r) && (at < 0 || r.ParkedAt.After(s.f.Records[at].ParkedAt)) {
+			at = i
+		}
+	}
+	if at < 0 {
+		return Record{}, Record{}, false, nil
+	}
+	before = s.f.Records[at]
+	fn(&s.f.Records[at])
+	return before, s.f.Records[at], true, s.save()
+}
+
 // DeleteForWorktree drops the parked records whose worktree is wt (it was
 // removed), except the records with an id in keep (the removal's own).
 func (s *Store) DeleteForWorktree(wt string, keep ...string) []Record {

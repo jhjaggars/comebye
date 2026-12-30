@@ -716,6 +716,11 @@ type removeBody struct {
 	// session can be resumed from Recently closed. The removal is refused,
 	// and nothing closed, when no record can be made.
 	RecordPark string `json:"record_park,omitempty"`
+	// KeepRecord (an automatic removal of a session that is not running): when
+	// the worktree goes, the session's park record stays as an automatic
+	// removal's record (keepRemovedRecord). It changes nothing about what is
+	// removed; a host too old to know it drops the record, as it did.
+	KeepRecord bool `json:"keep_record,omitempty"`
 	// keepScratch (a park, not sent over the wire) leaves a chat's scratch
 	// directory in place: the agent comes back to it.
 	keepScratch bool
@@ -735,7 +740,7 @@ type removeResult struct {
 	// Archived says what the final transcript flush did, when an archive
 	// is configured (see archive.go); a failure here never stops the removal.
 	Archived string `json:"archived,omitempty"`
-	// ParkID is the park record a RecordPark removal left.
+	// ParkID is the park record a RecordPark or KeepRecord removal left.
 	ParkID string          `json:"park_id,omitempty"`
 	Checks *worktreeChecks `json:"checks,omitempty"`
 	// Scratch is what was cleaned up in the temporary directory once the
@@ -1060,6 +1065,11 @@ func (s *Server) removeSession(ctx context.Context, b removeBody) (*removeResult
 			keep := []string{}
 			if rec != nil {
 				keep = append(keep, rec.ID)
+			} else if b.KeepRecord && agent == nil && !b.Discard {
+				if id := s.keepRemovedRecord(ctx, b, checks); id != "" {
+					res.ParkID = id
+					keep = append(keep, id)
+				}
 			}
 			for _, r := range ps.DeleteForWorktree(wt, keep...) {
 				s.dropParkedScratch(r)

@@ -1251,6 +1251,9 @@ type removal struct {
 	// recordPark asks the host to leave a park record with the removal (see
 	// removeBody.RecordPark); set by the automatic removal only.
 	recordPark string
+	// keepRecord is removeBody.KeepRecord; set by the sweep loop's clean-up
+	// for a session that is not running.
+	keepRecord bool
 }
 
 // marked lists the marked sessions (without checks).
@@ -1647,7 +1650,7 @@ func (s *Server) confirmOne(ctx context.Context, it *removal, allowWorking bool,
 	body := removeBody{
 		Agent: it.PaneID, Name: it.Name, WorkspaceID: it.WorkspaceID, Worktree: it.Worktree,
 		Branch: it.Branch, Base: it.Base, RemoveWorktree: it.Worktree != "", AllowWorking: allowWorking,
-		Discard: discardTip != "", DiscardTip: discardTip, RecordPark: it.recordPark,
+		Discard: discardTip != "", DiscardTip: discardTip, RecordPark: it.recordPark, KeepRecord: it.keepRecord,
 	}
 	res, lerr := s.removeOn(ctx, it.Host, body)
 	if lerr != nil {

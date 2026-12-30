@@ -158,6 +158,7 @@ func (s *Server) sweepCleanOne(ctx context.Context, it *removal, now time.Time) 
 	if it.Live.Present && it.Checks.Origin != nil && it.Checks.Origin.Records {
 		it.recordPark = park.WhyAutoRemoved // a live session can be resumed from Recently closed
 	}
+	it.keepRecord = !it.Live.Present // a parked one keeps the record it has
 	o := s.confirmOne(ctx, it, false, "")
 	label := orDefault(it.Name, it.EntryID)
 	if !o.OK {
