@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -277,6 +278,13 @@ func (s *Server) countShadow(site, subject string, old lifecycle.Decision, outco
 
 // handleShadow answers GET /api/shadow: the counts, and how the decider runs.
 func (s *Server) handleShadow(w http.ResponseWriter, r *http.Request) {
+	// The counts are the hub's. A host that forwards to one says where it is.
+	if s.ledger == nil && s.cfg.Upstream != nil && !callerOf(r).agent() {
+		hub := s.cfg.Upstream.URL()
+		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"code": "ledger_disabled", "hub": hub,
+			"message": "this host is not the hub, and the counts are kept on the hub, " + hub + ": run `comebye shadow` there, or open " + strings.TrimRight(hub, "/") + "/api/shadow in your browser"})
+		return
+	}
 	if s.ledgerOff(w, r) {
 		return
 	}

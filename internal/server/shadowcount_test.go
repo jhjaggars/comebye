@@ -6,9 +6,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/lifecycle"
 )
 
@@ -177,5 +179,24 @@ func TestShadowCountsRoute(t *testing.T) {
 	}
 	if v.Decider != DeciderShadow || v.Since.IsZero() || v.Note == "" || len(v.Rows) != 17 {
 		t.Errorf("view: %+v", v)
+	}
+}
+
+// On a host that forwards to a hub, the answer names the hub's address; on one
+// with no hub it stays the plain "keeps no ledger".
+func TestShadowNamesTheHub(t *testing.T) {
+	up, err := fleet.NewUpstream("https://hub.example.ts.net", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		up   *fleet.Upstream
+		want string
+	}{{up, "https://hub.example.ts.net/api/shadow"}, {nil, "this instance keeps no handoff ledger"}} {
+		s := newServer(t, Config{AllowLogins: []string{"me@example.com"}, HostName: "kube", StateDir: t.TempDir(), Upstream: c.up, NoLedger: c.up == nil, AgentToken: testToken}, nil, nil)
+		w := do(s, "GET", "/api/shadow", userHdr, "")
+		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), c.want) || !strings.Contains(w.Body.String(), "ledger_disabled") {
+			t.Errorf("%d %s, want %q", w.Code, w.Body, c.want)
+		}
 	}
 }
