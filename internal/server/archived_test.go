@@ -239,6 +239,7 @@ func TestArchiveBoardLineSaysWhatItFreed(t *testing.T) {
 	if len(evs) == 0 || !strings.Contains(evs[0].Text, "archived 1 session") {
 		t.Fatalf("log = %+v", evs)
 	}
+	olderHostNote(t, evs[0].Text, "comebye shelved`", "comebye archived`")
 }
 
 // The host call refuses a worktree with a live agent and one outside the
@@ -402,6 +403,11 @@ func TestArchiveAPIRoles(t *testing.T) {
 	code, body := post("/api/archived", agentHdr("w5:p1"), `{"ref":"pushed","reason":"superseded by #90"}`)
 	if code != 200 || statusOf(s, f.ids["pushed"]) != ledger.Archived {
 		t.Fatalf("coordinator = %d %s", code, body)
+	}
+	if evs := s.events.query(time.Now().Add(-time.Hour), []string{evArchive}, 0); len(evs) != 1 {
+		t.Fatalf("log = %+v", evs)
+	} else {
+		olderHostNote(t, evs[0].Text, "comebye shelved restore pushed", "comebye archived restore")
 	}
 	if code, body := post("/api/archived", userHdr, `{"ref":"pushed"}`); code != 409 || !strings.Contains(body, "already_archived") {
 		t.Fatalf("twice = %d %s", code, body)

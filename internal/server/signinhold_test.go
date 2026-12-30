@@ -55,6 +55,7 @@ func TestHandoffsHeldUntilSignedIn(t *testing.T) {
 		!strings.Contains(todos[0].Context, "Peers → kube → Claude → Sign in") || !strings.Contains(todos[0].Context, "claude auth login") {
 		t.Fatalf("to-dos = %+v", todos)
 	}
+	olderHostNote(t, todos[0].Context, "comebye handoff start ID", "comebye release ID")
 
 	// Still not signed in: a pass asks the host again (one handoff), and
 	// nothing starts, fails or files a second to-do.

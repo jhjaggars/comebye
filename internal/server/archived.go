@@ -457,7 +457,7 @@ func (s *Server) archiveOneLeft(ctx context.Context, e ledger.Entry, live *herdr
 	if a.BuildPending {
 		what += "; its build output is cleared when " + e.Host + " is up"
 	}
-	s.logEvent(evArchive, e.ID, orDefault(e.AgentName, e.ID), "", what+". Restore it with `comebye shelved restore "+orDefault(e.AgentName, e.ID)+"` (on a host with an older comebye: `comebye shelved restore`).")
+	s.logEvent(evArchive, e.ID, orDefault(e.AgentName, e.ID), "", what+". Restore it with `comebye shelved restore "+orDefault(e.AgentName, e.ID)+"` (on a host with an older comebye: `comebye archived restore`).")
 	return got, nil
 }
 
