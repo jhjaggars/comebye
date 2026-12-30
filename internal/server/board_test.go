@@ -62,13 +62,13 @@ func TestBoardLanesFromRecords(t *testing.T) {
 	fin := now.Add(-time.Hour)
 	run := add(ledger.Entry{AgentName: "w-run", Status: ledger.Running, Brief: "build the thing", Model: "sonnet"})
 	wait := add(ledger.Entry{AgentName: "w-wait", Status: ledger.Waiting, After: []string{run}, Brief: "later"})
-	rtl := add(ledger.Entry{AgentName: "w-ready", Status: ledger.Finished, FinishedAt: &fin, Brief: "done, not landed"})
-	research := add(ledger.Entry{AgentName: "w-res", Status: ledger.Finished, Purpose: "research", FinishedAt: &fin})
-	lnd := add(ledger.Entry{AgentName: "w-landing", Status: ledger.Landing, Approval: &ledger.Approval{At: fin}})
-	ld := add(ledger.Entry{AgentName: "w-landed", Status: ledger.Landed, FinishedAt: &fin})
-	ldOld := add(ledger.Entry{AgentName: "w-landed-old", Status: ledger.Landed, FinishedAt: &old})
-	rm := add(ledger.Entry{AgentName: "w-rtr-landed", Status: ledger.ReadyToRemove, MarkedFrom: ledger.Landed, FinishedAt: &fin})
-	rm2 := add(ledger.Entry{AgentName: "w-rtr-never", Status: ledger.ReadyToRemove, MarkedFrom: ledger.Finished, FinishedAt: &fin})
+	rtl := add(ledger.Entry{AgentName: "w-ready", Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &fin}, Brief: "done, not landed"})
+	research := add(ledger.Entry{AgentName: "w-res", Status: ledger.Finished, Purpose: "research", RoundState: ledger.RoundState{FinishedAt: &fin}})
+	lnd := add(ledger.Entry{AgentName: "w-landing", Status: ledger.Landing, LandingState: ledger.LandingState{Approval: &ledger.Approval{At: fin}}})
+	ld := add(ledger.Entry{AgentName: "w-landed", Status: ledger.Landed, RoundState: ledger.RoundState{FinishedAt: &fin}})
+	ldOld := add(ledger.Entry{AgentName: "w-landed-old", Status: ledger.Landed, RoundState: ledger.RoundState{FinishedAt: &old}})
+	rm := add(ledger.Entry{AgentName: "w-rtr-landed", Status: ledger.ReadyToRemove, RemovalState: ledger.RemovalState{MarkedFrom: ledger.Landed}, RoundState: ledger.RoundState{FinishedAt: &fin}})
+	rm2 := add(ledger.Entry{AgentName: "w-rtr-never", Status: ledger.ReadyToRemove, RemovalState: ledger.RemovalState{MarkedFrom: ledger.Finished}, RoundState: ledger.RoundState{FinishedAt: &fin}})
 	_ = []string{ldOld, rm2}
 
 	q, _, err := s.todos.Add(todo.Todo{Question: "ship it?", Kind: "decision", CreatedBy: "agent", Waiting: &todo.TodoAgent{ID: "desk/w2:p1"}})
@@ -178,7 +178,7 @@ func TestBoardCapKeepsNewest(t *testing.T) {
 	var newest, oldest string
 	for i := 0; i < n; i++ { // added oldest first, so the newest come last in the ledger
 		fin := now.Add(-time.Duration(n-i) * time.Hour)
-		got, err := s.ledger.Add(ledger.Entry{Host: "desk", Repo: "/r/c", RepoName: "comebye", Branch: fmt.Sprintf("feat/b%d", i), AgentName: fmt.Sprintf("w%d", i), Status: ledger.Finished, FinishedAt: &fin})
+		got, err := s.ledger.Add(ledger.Entry{Host: "desk", Repo: "/r/c", RepoName: "comebye", Branch: fmt.Sprintf("feat/b%d", i), AgentName: fmt.Sprintf("w%d", i), Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &fin}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -201,7 +201,7 @@ func TestBoardCapKeepsNewest(t *testing.T) {
 func TestBoardReportsLane(t *testing.T) {
 	s, _, _ := todoServer(t)
 	fin := time.Now().Add(-time.Hour)
-	e, err := s.ledger.Add(ledger.Entry{Host: "desk", Repo: "/r/c", RepoName: "comebye", Branch: "r/etcd", AgentName: "etcd-op", Status: ledger.Finished, Purpose: "research", FinishedAt: &fin, FinalReport: "# findings"})
+	e, err := s.ledger.Add(ledger.Entry{Host: "desk", Repo: "/r/c", RepoName: "comebye", Branch: "r/etcd", AgentName: "etcd-op", Status: ledger.Finished, Purpose: "research", RoundState: ledger.RoundState{FinishedAt: &fin, FinalReport: "# findings"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +225,7 @@ func TestBoardLanesByBranchPurpose(t *testing.T) {
 	fin := time.Now().Add(-time.Hour)
 	add := func(branch, purpose string) string {
 		t.Helper()
-		e, err := s.ledger.Add(ledger.Entry{Host: "desk", Repo: "/r/c", RepoName: "comebye", Branch: branch, AgentName: branch, Status: ledger.Finished, Purpose: purpose, FinishedAt: &fin, FinalReport: "r"})
+		e, err := s.ledger.Add(ledger.Entry{Host: "desk", Repo: "/r/c", RepoName: "comebye", Branch: branch, AgentName: branch, Status: ledger.Finished, Purpose: purpose, RoundState: ledger.RoundState{FinishedAt: &fin, FinalReport: "r"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -256,7 +256,7 @@ func TestBoardLoopWorkerBetweenPasses(t *testing.T) {
 	s, _, _ := todoServer(t)
 	pass := time.Now().Add(-20 * time.Minute).UTC().Truncate(time.Second)
 	e, err := s.ledger.Add(ledger.Entry{Host: "desk", RepoName: "comebye", Branch: "steward/notes", AgentName: "steward", AgentID: "desk/w5:p1", PaneID: "w5:p1",
-		Status: ledger.Running, Brief: "b", Loop: "run a steward pass", LoopEveryMinutes: 60, LastPassAt: &pass})
+		Status: ledger.Running, Brief: "b", LoopState: ledger.LoopState{Loop: "run a steward pass", LoopEveryMinutes: 60, LastPassAt: &pass}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,13 +282,14 @@ func TestBoardRowsForStatus(t *testing.T) {
 		}
 		return got.ID
 	}
-	failed := add(ledger.Entry{AgentName: "w-failed", Status: ledger.Failed, Error: "the worker never started", FinishedAt: &hourAgo})
+	failed := add(ledger.Entry{AgentName: "w-failed", Status: ledger.Failed, Error: "the worker never started", RoundState: ledger.RoundState{FinishedAt: &hourAgo}})
 	failedNoTime := add(ledger.Entry{AgentName: "w-failed-new", Status: ledger.Failed, Error: "no pane"})
-	failedOld := add(ledger.Entry{AgentName: "w-failed-old", Status: ledger.Failed, FinishedAt: &fiveDays})
-	landedToday := add(ledger.Entry{AgentName: "w-landed-today", Status: ledger.Landed, FinishedAt: &fourDays,
-		LandCheck: &ledger.LandCheck{At: hourAgo, OK: true, State: ledger.LandLanded}})
-	finishedOld := add(ledger.Entry{AgentName: "w-finished-old", Status: ledger.Finished, FinishedAt: &fiveDays})
-	finishedRep := add(ledger.Entry{AgentName: "w-finished-rep", Status: ledger.Finished, FinishedAt: &hourAgo, FinalReport: "## Summary\nFixed."})
+	failedOld := add(ledger.Entry{AgentName: "w-failed-old", Status: ledger.Failed, RoundState: ledger.RoundState{FinishedAt: &fiveDays}})
+	landedToday := add(ledger.Entry{AgentName: "w-landed-today", Status: ledger.Landed, RoundState: ledger.RoundState{FinishedAt: &fourDays},
+		LandingState: ledger.LandingState{LandCheck: &ledger.LandCheck{At: hourAgo, OK: true, State: ledger.LandLanded}},
+	})
+	finishedOld := add(ledger.Entry{AgentName: "w-finished-old", Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &fiveDays}})
+	finishedRep := add(ledger.Entry{AgentName: "w-finished-rep", Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &hourAgo, FinalReport: "## Summary\nFixed."}})
 	held := add(ledger.Entry{AgentName: "w-held", Status: ledger.Waiting, WaitKind: waitNotReady, WaitNote: "held until its host's agent is signed in"})
 	// Reading the board runs a release pass, which would try the held handoff
 	// in the background: its directory is outside the launch roots, so it
@@ -357,7 +358,7 @@ func TestBoardLandingBlockedIsNeedsYou(t *testing.T) {
 	})
 	m := managerWith(t, client, "desk", 2)
 	s := newServer(t, Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, HostName: "desk", StateDir: t.TempDir(), AgentToken: testToken}, client, m)
-	e, err := s.ledger.Add(ledger.Entry{Host: "desk", RepoName: "comebye", Branch: "b", AgentName: "lander", AgentID: "desk/w2:p1", PaneID: "w2:p1", Status: ledger.Landing, Approval: &ledger.Approval{At: time.Now()}, Brief: "b"})
+	e, err := s.ledger.Add(ledger.Entry{Host: "desk", RepoName: "comebye", Branch: "b", AgentName: "lander", AgentID: "desk/w2:p1", PaneID: "w2:p1", Status: ledger.Landing, LandingState: ledger.LandingState{Approval: &ledger.Approval{At: time.Now()}}, Brief: "b"})
 	if err != nil {
 		t.Fatal(err)
 	}

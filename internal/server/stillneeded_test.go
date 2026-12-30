@@ -22,7 +22,7 @@ type neededRig struct {
 func newNeededRig(t *testing.T, standing string) *neededRig {
 	t.Helper()
 	s, _, _ := todoServer(t)
-	e, err := s.ledger.Add(ledger.Entry{Host: "desk", RepoName: "proj", Branch: "chore/shepherd", AgentID: "desk/w9:p1", PaneID: "w9:p1", AgentName: "shepherd", Status: ledger.Running, CreatedAt: autoT0, Standing: standing})
+	e, err := s.ledger.Add(ledger.Entry{Host: "desk", RepoName: "proj", Branch: "chore/shepherd", AgentID: "desk/w9:p1", PaneID: "w9:p1", AgentName: "shepherd", Status: ledger.Running, CreatedAt: autoT0, LoopState: ledger.LoopState{Standing: standing}})
 	if err != nil {
 		t.Fatal(err)
 	}

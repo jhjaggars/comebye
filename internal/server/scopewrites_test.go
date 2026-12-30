@@ -34,8 +34,8 @@ func newWriteRig(t *testing.T, scope string, labels bool) *writeRig {
 		}
 		return got
 	}
-	rg.home = add(ledger.Entry{Host: "desk", RepoName: "home-proj", Branch: "feat/home", AgentID: rg.homeAgent, PaneID: "w2:p1", Status: ledger.Finished, FinalReport: "## Summary\nDone."})
-	rg.work = add(ledger.Entry{Host: "desk", RepoName: "work-proj", Branch: "feat/work", AgentID: rg.workAgent, PaneID: "w9:p9", Status: ledger.Finished, FinalReport: "## Summary\nDone."})
+	rg.home = add(ledger.Entry{Host: "desk", RepoName: "home-proj", Branch: "feat/home", AgentID: rg.homeAgent, PaneID: "w2:p1", Status: ledger.Finished, RoundState: ledger.RoundState{FinalReport: "## Summary\nDone."}})
+	rg.work = add(ledger.Entry{Host: "desk", RepoName: "work-proj", Branch: "feat/work", AgentID: rg.workAgent, PaneID: "w9:p9", Status: ledger.Finished, RoundState: ledger.RoundState{FinalReport: "## Summary\nDone."}})
 	rg.homeArch = add(ledger.Entry{Host: "desk", RepoName: "home-proj", Branch: "feat/home-old", AgentID: "desk/w7:p7", Status: ledger.Archived})
 	rg.workArch = add(ledger.Entry{Host: "desk", RepoName: "work-proj", Branch: "feat/work-old", AgentID: "desk/w6:p6", Status: ledger.Archived})
 	todo := func(q, waiting string) string {

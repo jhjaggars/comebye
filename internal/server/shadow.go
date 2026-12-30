@@ -210,7 +210,7 @@ func removalFacts(st lifecycle.Stage, it *removal, f autoFacts, sw lifecycle.Swi
 	sw.AnswerTTL = f.AnswerTTL
 	return lifecycle.Facts{
 		Stage:     st,
-		Entry:     ledger.Entry{ID: it.EntryID, Status: ledger.ReadyToRemove, Mark: &m, Worktree: it.Worktree, AgentID: it.ID},
+		Entry:     ledger.Entry{ID: it.EntryID, Status: ledger.ReadyToRemove, RemovalState: ledger.RemovalState{Mark: &m}, Worktree: it.Worktree, AgentID: it.ID},
 		Agent:     lifecycle.Agent{Present: it.Live.Present, Status: it.Live.Status, Coordinator: it.Coordinator},
 		Hold:      f.Hold,
 		KnownHost: true,

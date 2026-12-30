@@ -44,7 +44,7 @@ func newLoopRig(t *testing.T, loop string) *loopRig {
 		r.told = append(r.told, text)
 		return "desk/w1:p1", nil
 	}
-	e, err := s.ledger.Add(ledger.Entry{Host: "desk", RepoName: "proj", Branch: "pr-watch", AgentID: "desk/w9:p1", PaneID: "w9:p1", AgentName: "pr-watch", Status: ledger.Running, Loop: loop})
+	e, err := s.ledger.Add(ledger.Entry{Host: "desk", RepoName: "proj", Branch: "pr-watch", AgentID: "desk/w9:p1", PaneID: "w9:p1", AgentName: "pr-watch", Status: ledger.Running, LoopState: ledger.LoopState{Loop: loop}})
 	if err != nil {
 		t.Fatal(err)
 	}

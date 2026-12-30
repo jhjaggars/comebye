@@ -185,8 +185,8 @@ func (s *Store) Fixture(id string, fn func(*Entry)) (Entry, bool, error) {
 
 // Restart gives an active entry to a new worker: a new handoff took it over
 // (the earlier agent is gone). The entry leaves the archive, goes back to
-// running and starts a new round (no report, no mark); apply then sets the
-// new worker's own fields. apply cannot change the status.
+// running and starts a new round (RoundState is zeroed whole; no mark); apply
+// then sets the new worker's own fields. apply cannot change the status.
 func (s *Store) Restart(id string, apply func(*Entry)) (Entry, error) {
 	return s.edit(id, func(e *Entry) error {
 		if !e.Active() {
@@ -201,11 +201,8 @@ func (s *Store) Restart(id string, apply func(*Entry)) (Entry, error) {
 		}
 		e.LostAt = nil
 		e.Callback = nil
-		e.SawWorking, e.FinishedAt, e.FinalReport, e.ReportTries = false, nil, "", 0
-		e.IdleAt = nil
 		e.Mark, e.MarkedFrom = nil, ""
-		e.ReportSource, e.AwaitIdle, e.ReportAt = "", false, nil
-		e.LastPassReport, e.LastPassReportAt, e.PassCaptureAt, e.PassTries = "", nil, nil, 0
+		e.RoundState = RoundState{}
 		if apply != nil {
 			apply(e)
 			if e.Status != Running {

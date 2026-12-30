@@ -119,7 +119,7 @@ func TestParkBlockStanding(t *testing.T) {
 	if why := s.parkBlock(context.Background(), a, 24*time.Hour, now, holdOpts{}); why != "" {
 		t.Fatalf("blocked before: %s", why)
 	}
-	e, err := s.ledger.Add(ledger.Entry{Host: "desk", Branch: "ops/shepherd", AgentID: a.ID, PaneID: a.PaneID, AgentName: a.Name, Status: ledger.Finished, Standing: "watches the PRs"})
+	e, err := s.ledger.Add(ledger.Entry{Host: "desk", Branch: "ops/shepherd", AgentID: a.ID, PaneID: a.PaneID, AgentName: a.Name, Status: ledger.Finished, LoopState: ledger.LoopState{Standing: "watches the PRs"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestParkBlockStanding(t *testing.T) {
 func TestBoardStanding(t *testing.T) {
 	s, _, _ := todoServer(t)
 	add := func(name, standing, loop string) string {
-		e, err := s.ledger.Add(ledger.Entry{Host: "desk", Repo: "/r/proj", RepoName: "proj", Branch: "ops/" + name, AgentName: name, Status: ledger.Running, Standing: standing, Loop: loop})
+		e, err := s.ledger.Add(ledger.Entry{Host: "desk", Repo: "/r/proj", RepoName: "proj", Branch: "ops/" + name, AgentName: name, Status: ledger.Running, LoopState: ledger.LoopState{Standing: standing, Loop: loop}})
 		if err != nil {
 			t.Fatal(err)
 		}

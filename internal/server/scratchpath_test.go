@@ -170,7 +170,7 @@ func TestSweepWithAScratchPathAfterTheReasks(t *testing.T) {
 		t.Helper()
 		r := newArchiveRig(t, "feat/scratch")
 		r.s.probeTTL = 0
-		e := r.add(t, ledger.Entry{AgentID: "desk/w9:p1", PaneID: "w9:p1", AgentName: "research", Status: ledger.Finished, FinishedAt: &fin, FinalReport: "done", Branch: "feat/scratch", CreatedAt: now.Add(-day)})
+		e := r.add(t, ledger.Entry{AgentID: "desk/w9:p1", PaneID: "w9:p1", AgentName: "research", Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &fin, FinalReport: "done"}, Branch: "feat/scratch", CreatedAt: now.Add(-day)})
 		m := ledger.Mark{AgentID: e.AgentID, Host: "desk", PaneID: e.PaneID, Name: e.AgentName, Worktree: r.wt, By: todo.AutoCreator, Reason: "finished", At: now.Add(-2 * time.Hour)}
 		if _, err := r.s.ledger.SetMark(m); err != nil {
 			t.Fatal(err)

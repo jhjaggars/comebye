@@ -25,7 +25,7 @@ func TestLanderTemplatePinned(t *testing.T) {
 	}
 	tip := strings.Repeat("ab", 20)
 	e := ledger.Entry{ID: "h1", Host: "lab", Branch: "feat/x", AgentName: "w1", PlanID: "pl_1", Slice: "P3",
-		Approval: &ledger.Approval{Tip: tip, Base: "main", LandCmd: "tools/ci/prelanding.sh"}}
+		LandingState: ledger.LandingState{Approval: &ledger.Approval{Tip: tip, Base: "main", LandCmd: "tools/ci/prelanding.sh"}}}
 	brief := landerBrief(e)
 	for _, want := range []string{"slice P3 of plan pl_1", "go run ./tools/worker fetch lab feat/x", "git reset --hard " + tip, "git range-diff", "`tools/ci/prelanding.sh`",
 		"git push origin HEAD:main", "gh run rerun ID --failed", "git revert", "comebye report -"} {
@@ -261,7 +261,7 @@ func TestLandViaSecondLandingOfASliceRefused(t *testing.T) {
 // reported the board lists it under the reports, not as ready to land.
 func TestLanderIsNotLanded(t *testing.T) {
 	s, _, e, _ := viaFix(t)
-	l, err := s.ledger.Add(ledger.Entry{Host: "desk", Repo: "/r/proj", RepoName: "proj", Branch: "land/w", Base: "main", AgentID: "desk/w5:p1", PaneID: "w5:p1", AgentName: "lander-x", Status: ledger.Running, Lands: e.ID, ReplyTo: &ledger.Ref{AgentID: "desk/w1:p1"}})
+	l, err := s.ledger.Add(ledger.Entry{Host: "desk", Repo: "/r/proj", RepoName: "proj", Branch: "land/w", Base: "main", AgentID: "desk/w5:p1", PaneID: "w5:p1", AgentName: "lander-x", Status: ledger.Running, LandingState: ledger.LandingState{Lands: e.ID}, ReplyTo: &ledger.Ref{AgentID: "desk/w1:p1"}})
 	if err != nil {
 		t.Fatal(err)
 	}

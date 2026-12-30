@@ -83,7 +83,8 @@ const landReportWait = 2 * time.Hour
 // maxReportTries bounds how often an empty final report is looked for.
 const maxReportTries = 3
 
-// Entry is one handoff.
+// Entry is one handoff. The fields of its groups (the embedded structs)
+// are stored and served flat, beside its own.
 type Entry struct {
 	ID       string `json:"id"`
 	Host     string `json:"host"`
@@ -111,27 +112,7 @@ type Entry struct {
 	// purpose passed and no prefix matched: work meant to land). Empty: an
 	// entry from before it was recorded.
 	PurposeSource string `json:"purpose_source,omitempty"`
-	// Loop says the worker is meant to keep looping (a PR watcher): a short
-	// description of what it keeps doing, from `comebye handoff --loop`. The
-	// hub nudges a worker with a loop that goes idle with nothing running
-	// (loopnudge.go). Empty: no nudge.
-	Loop string `json:"loop,omitempty"`
-	// LoopEveryMinutes is how often the hub sends a loop worker a pass (a
-	// standing loop that runs a pass on a schedule, such as an hourly
-	// steward), from `comebye loop set --every`. Zero: no schedule, the
-	// nudge's default clock (a loop that should never sit idle long).
-	LoopEveryMinutes int `json:"loop_every_minutes,omitempty"`
-	// Standing is a declared standing role: what the worker stands by to do
-	// (a PR shepherd, a planner waiting on decisions), from `comebye handoff
-	// --standing` or `comebye standing set`. A standing worker is held
-	// (issue #154): no clock marks, archives or removes it by itself. A
-	// loop implies standing (StandingRole); `comebye loop clear` clears
-	// both. Empty: not declared.
-	Standing string `json:"standing,omitempty"`
-	// LastPassAt is when a loop worker last went idle after working: the end
-	// of its last pass. A loop worker's pass end is not a finish: it stays
-	// running, between passes, until it files a report (see BetweenPasses).
-	LastPassAt *time.Time `json:"last_pass_at,omitempty"`
+	LoopState
 	// KindSource says where Kind came from: request, setting, flag or auto
 	// (empty on entries from before host settings).
 	KindSource string `json:"kind_source,omitempty"`
@@ -162,6 +143,87 @@ type Entry struct {
 	Status       Status    `json:"status"`
 	Error        string    `json:"error,omitempty"`
 	CreatedAt    time.Time `json:"created_at"`
+	RoundState
+	// After lists the entries (ids) a waiting handoff is queued behind:
+	// it starts when all of them have reported. Kept after it starts.
+	After []string `json:"after,omitempty"`
+	// WaitKind and WaitNote say why a waiting handoff has not started
+	// beyond its After steps: "cap" is the host's limit on running workers
+	// in the repository (WaitNote is the sentence the app and CLI show).
+	WaitKind string `json:"wait_kind,omitempty"`
+	WaitNote string `json:"wait_note,omitempty"`
+	// Hold is why a waiting handoff is held on purpose, and until when (see
+	// Hold). Only a waiting entry has one.
+	Hold *Hold `json:"hold,omitempty"`
+	// PlanID is the plan this handoff is a member of, if any. Slice is the
+	// id of the plan's slice it builds (the Page's "P3"), when the handoff
+	// named one: a shepherd's landing permission covers slices by this id.
+	PlanID string `json:"plan_id,omitempty"`
+	Slice  string `json:"slice,omitempty"`
+	// ReplyTo is who asked for the handoff, when it was an agent: the hub
+	// tells it when the worker finishes. Callback tracks that message.
+	ReplyTo  *Ref      `json:"reply_to,omitempty"`
+	Callback *Callback `json:"callback,omitempty"`
+	// ReportSeq counts the explicit reports (`comebye report`) the worker
+	// filed. Noticed says the requester has been told about the entry, and
+	// NoticeSeq is the ReportSeq that notice covered: a worker that goes
+	// idle again without filing a new report sends no new notice. Both
+	// survive the entry going back to running.
+	ReportSeq int  `json:"report_seq,omitempty"`
+	Noticed   bool `json:"noticed,omitempty"`
+	NoticeSeq int  `json:"notice_seq,omitempty"`
+	// ParkHistory is when the worker was parked (its pane closed, worktree and session
+	// kept) and resumed (a new pane, which the entry then follows).
+	ParkHistory []ParkEvent `json:"park_history,omitempty"`
+	RemovalState
+	LandingState
+	// Progress is the worker's latest progress note (`comebye report
+	// --progress`): it says what the worker is doing and is not a report,
+	// so it never finishes or lands anything.
+	Progress *Progress `json:"progress,omitempty"`
+	// NeededAsked is the last word from a standing worker (NeededSince) that
+	// the hub's "Is NAME still needed?" to-do asked about (stillneeded.go):
+	// it asks once per quiet spell, so a later note starts a new one.
+	NeededAsked *time.Time `json:"needed_asked,omitempty"`
+	// LostAt is when the entry became Lost (Error says why).
+	LostAt *time.Time `json:"lost_at,omitempty"`
+	// Archive is the archive record while the entry is archived (nil
+	// otherwise); ArchiveHistory lists every archive and unarchive.
+	Archive        *Archival      `json:"archive,omitempty"`
+	ArchiveHistory []ArchiveEvent `json:"archive_history,omitempty"`
+}
+
+// LoopState is the group of fields for a loop or standing worker. It
+// stays across rounds.
+type LoopState struct {
+	// Loop says the worker is meant to keep looping (a PR watcher): a short
+	// description of what it keeps doing, from `comebye handoff --loop`. The
+	// hub nudges a worker with a loop that goes idle with nothing running
+	// (loopnudge.go). Empty: no nudge.
+	Loop string `json:"loop,omitempty"`
+	// LoopEveryMinutes is how often the hub sends a loop worker a pass (a
+	// standing loop that runs a pass on a schedule, such as an hourly
+	// steward), from `comebye loop set --every`. Zero: no schedule, the
+	// nudge's default clock (a loop that should never sit idle long).
+	LoopEveryMinutes int `json:"loop_every_minutes,omitempty"`
+	// Standing is a declared standing role: what the worker stands by to do
+	// (a PR shepherd, a planner waiting on decisions), from `comebye handoff
+	// --standing` or `comebye standing set`. A standing worker is held
+	// (issue #154): no clock marks, archives or removes it by itself. A
+	// loop implies standing (StandingRole); `comebye loop clear` clears
+	// both. Empty: not declared.
+	Standing string `json:"standing,omitempty"`
+	// LastPassAt is when a loop worker last went idle after working: the end
+	// of its last pass. A loop worker's pass end is not a finish: it stays
+	// running, between passes, until it files a report (see BetweenPasses).
+	LastPassAt *time.Time `json:"last_pass_at,omitempty"`
+}
+
+// RoundState is the group of fields that belong to one round of work: how
+// the worker's turns went and the report it ended with. A new worker on an
+// entry (Restart) starts with all of it zero, so a field added here cannot
+// be carried into the next round by mistake.
+type RoundState struct {
 	// SawWorking: the agent was seen working since it started (or since
 	// it last finished), so going idle now means it finished.
 	SawWorking bool `json:"saw_working,omitempty"`
@@ -212,51 +274,38 @@ type Entry struct {
 	// captured into LastPassReport (PassTries attempts so far).
 	PassCaptureAt *time.Time `json:"pass_capture_at,omitempty"`
 	PassTries     int        `json:"pass_tries,omitempty"`
-	// After lists the entries (ids) a waiting handoff is queued behind:
-	// it starts when all of them have reported. Kept after it starts.
-	After []string `json:"after,omitempty"`
-	// WaitKind and WaitNote say why a waiting handoff has not started
-	// beyond its After steps: "cap" is the host's limit on running workers
-	// in the repository (WaitNote is the sentence the app and CLI show).
-	WaitKind string `json:"wait_kind,omitempty"`
-	WaitNote string `json:"wait_note,omitempty"`
-	// Hold is why a waiting handoff is held on purpose, and until when (see
-	// Hold). Only a waiting entry has one.
-	Hold *Hold `json:"hold,omitempty"`
-	// PlanID is the plan this handoff is a member of, if any. Slice is the
-	// id of the plan's slice it builds (the Page's "P3"), when the handoff
-	// named one: a shepherd's landing permission covers slices by this id.
-	PlanID string `json:"plan_id,omitempty"`
-	Slice  string `json:"slice,omitempty"`
-	// Lands is set on a lander (comebye land --via): the id of the entry
-	// whose work it lands. The hub starts the lander itself; it is not a
-	// member of that entry's plan.
-	Lands string `json:"lands,omitempty"`
-	// ReplyTo is who asked for the handoff, when it was an agent: the hub
-	// tells it when the worker finishes. Callback tracks that message.
-	ReplyTo  *Ref      `json:"reply_to,omitempty"`
-	Callback *Callback `json:"callback,omitempty"`
-	// ReportSeq counts the explicit reports (`comebye report`) the worker
-	// filed. Noticed says the requester has been told about the entry, and
-	// NoticeSeq is the ReportSeq that notice covered: a worker that goes
-	// idle again without filing a new report sends no new notice. Both
-	// survive the entry going back to running.
-	ReportSeq int   `json:"report_seq,omitempty"`
-	Noticed   bool  `json:"noticed,omitempty"`
-	NoticeSeq int   `json:"notice_seq,omitempty"`
-	Mark      *Mark `json:"mark,omitempty"`
+}
+
+// RemovalState is the group of fields about marking the session ready to
+// remove, keeping it, and removing it.
+type RemovalState struct {
+	Mark *Mark `json:"mark,omitempty"`
 	// Unmarked is why the hub took the entry's last mark off by itself
 	// (the user chatted with the agent); cleared when it is marked again.
 	Unmarked *Unmark `json:"unmarked,omitempty"`
 	// Kept is the user's unmark: no automatic path marks the entry again
 	// until its next round of work ends (kept.go).
 	Kept *Kept `json:"kept,omitempty"`
-	// ParkHistory is when the worker was parked (its pane closed, worktree and session
-	// kept) and resumed (a new pane, which the entry then follows).
-	ParkHistory []ParkEvent `json:"park_history,omitempty"`
 	// MarkedFrom is the status the entry had when it was marked, which
 	// unmarking restores.
-	MarkedFrom Status `json:"marked_from,omitempty"`
+	MarkedFrom Status     `json:"marked_from,omitempty"`
+	RemovedAt  *time.Time `json:"removed_at,omitempty"`
+	// Removal is the owning host's account of the removal (what was
+	// closed, whether the worktree went and why not).
+	Removal json.RawMessage `json:"removal,omitempty"`
+	// AutoRemoved is set when the hub removed the worker itself (see the
+	// server's autoremove.go): the removals review lists it for a day, with
+	// an Undo.
+	AutoRemoved *AutoRemoval `json:"auto_removed,omitempty"`
+}
+
+// LandingState is the group of fields about landing the entry's work (or,
+// on a lander, whose work it lands). It stays across rounds.
+type LandingState struct {
+	// Lands is set on a lander (comebye land --via): the id of the entry
+	// whose work it lands. The hub starts the lander itself; it is not a
+	// member of that entry's plan.
+	Lands string `json:"lands,omitempty"`
 	// Approval is the user's OK to land, as relayed by `comebye land`
 	// (kept after it landed, until the next landing replaces it).
 	Approval *Approval `json:"approval,omitempty"`
@@ -269,32 +318,10 @@ type Entry struct {
 	// LastPush is the last push the user approved with a passkey (`comebye
 	// push request`): what was pushed where, and how it ended.
 	LastPush *Push `json:"last_push,omitempty"`
-	// Progress is the worker's latest progress note (`comebye report
-	// --progress`): it says what the worker is doing and is not a report,
-	// so it never finishes or lands anything.
-	Progress *Progress `json:"progress,omitempty"`
-	// NeededAsked is the last word from a standing worker (NeededSince) that
-	// the hub's "Is NAME still needed?" to-do asked about (stillneeded.go):
-	// it asks once per quiet spell, so a later note starts a new one.
-	NeededAsked *time.Time `json:"needed_asked,omitempty"`
 	// AwaitLandReport: the hub found the work on the base before the worker
 	// filed its landing report (so the entry is landed already); that report,
 	// when it comes, is the landing turn's, not a new round's.
-	AwaitLandReport bool       `json:"await_land_report,omitempty"`
-	RemovedAt       *time.Time `json:"removed_at,omitempty"`
-	// LostAt is when the entry became Lost (Error says why).
-	LostAt *time.Time `json:"lost_at,omitempty"`
-	// Removal is the owning host's account of the removal (what was
-	// closed, whether the worktree went and why not).
-	Removal json.RawMessage `json:"removal,omitempty"`
-	// AutoRemoved is set when the hub removed the worker itself (see the
-	// server's autoremove.go): the removals review lists it for a day, with
-	// an Undo.
-	AutoRemoved *AutoRemoval `json:"auto_removed,omitempty"`
-	// Archive is the archive record while the entry is archived (nil
-	// otherwise); ArchiveHistory lists every archive and unarchive.
-	Archive        *Archival      `json:"archive,omitempty"`
-	ArchiveHistory []ArchiveEvent `json:"archive_history,omitempty"`
+	AwaitLandReport bool `json:"await_land_report,omitempty"`
 }
 
 // AutoRemoval records a removal the hub made without the user's tap.

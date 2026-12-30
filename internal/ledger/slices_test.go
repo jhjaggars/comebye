@@ -110,7 +110,7 @@ func TestSliceStates(t *testing.T) {
 	if st("P1", run) != SliceHandedOff {
 		t.Fatal(st("P1", run))
 	}
-	rep := Entry{ID: "h1", Slice: "P1", Status: Finished, FinishedAt: &at}
+	rep := Entry{ID: "h1", Slice: "P1", Status: Finished, RoundState: RoundState{FinishedAt: &at}}
 	if st("P1", rep) != SliceReported || st("P2", rep) != SliceWaiting {
 		t.Fatalf("a report is not a landing: %s %s", st("P1", rep), st("P2", rep))
 	}

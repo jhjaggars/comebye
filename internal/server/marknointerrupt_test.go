@@ -43,11 +43,11 @@ func TestSweepHold(t *testing.T) {
 	report := utc("2026-11-23T11:15:19Z") // stuck-scratch's PR report (before the landing prompt)
 	idleAt := utc("2026-11-23T11:26:02Z") // its landing turn ended, the CI re-run watched in the background
 	sweepAt := utc("2026-11-23T11:32:25Z")
-	stuck := ledger.Entry{Status: ledger.Finished, ReportSource: "explicit", FinalReport: "PR #96 is open", ReportAt: tp(report), FinishedAt: tp(utc("2026-11-23T11:26:08Z"))}
+	stuck := ledger.Entry{Status: ledger.Finished, RoundState: ledger.RoundState{ReportSource: "explicit", FinalReport: "PR #96 is open", ReportAt: tp(report), FinishedAt: tp(utc("2026-11-23T11:26:08Z"))}}
 	idle := &herdr.AgentInfo{Status: herdr.StatusDone, StatusSince: tp(idleAt)}
 	ciWatch := []transcript.BackgroundTask{{ID: "bfg0tygm6", Tool: "Bash", Cmd: true, Desc: "gh run rerun 45164015645 --failed && sleep 5 && gh run watch 45164015645", Since: "2026-11-23T11:25:55Z"}}
 	quietAt := utc("2026-11-23T11:15:21Z")
-	quiet := ledger.Entry{Status: ledger.Finished, ReportSource: "explicit", FinalReport: "PR #95 is on main", ReportAt: tp(quietAt), FinishedAt: tp(quietAt)}
+	quiet := ledger.Entry{Status: ledger.Finished, RoundState: ledger.RoundState{ReportSource: "explicit", FinalReport: "PR #95 is on main", ReportAt: tp(quietAt), FinishedAt: tp(quietAt)}}
 	quietIdle := &herdr.AgentInfo{Status: herdr.StatusIdle, StatusSince: tp(utc("2026-11-23T11:15:26Z"))}
 
 	for _, c := range []struct {
@@ -63,8 +63,8 @@ func TestSweepHold(t *testing.T) {
 		{"stuck-scratch with nothing in the background: the turn after its report ended moments ago", stuck, idle, nil, sweepAt, "last turn ended without a report"},
 		{"the same, idle long enough", stuck, idle, nil, idleAt.Add(defaultSweepIdle + time.Minute), ""},
 		{"quiet-thinking: it reported, then went idle", quiet, quietIdle, nil, sweepAt, ""},
-		{"landed, its landing report not filed yet", ledger.Entry{Status: ledger.Landed, AwaitLandReport: true, ReportSource: "explicit", ReportAt: tp(report), FinishedAt: tp(report)}, idle, nil, sweepAt, "landing report is not filed"},
-		{"never reported, finished by going idle", ledger.Entry{Status: ledger.Finished, FinishedAt: tp(idleAt)}, idle, nil, sweepAt, "without a report"},
+		{"landed, its landing report not filed yet", ledger.Entry{Status: ledger.Landed, LandingState: ledger.LandingState{AwaitLandReport: true}, RoundState: ledger.RoundState{ReportSource: "explicit", ReportAt: tp(report), FinishedAt: tp(report)}}, idle, nil, sweepAt, "landing report is not filed"},
+		{"never reported, finished by going idle", ledger.Entry{Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: tp(idleAt)}}, idle, nil, sweepAt, "without a report"},
 		{"its agent is gone: nothing to interrupt", stuck, nil, ciWatch, sweepAt, ""},
 	} {
 		got := sweepHold(c.e, c.live, holdFacts{Background: c.bg}, defaultSweepIdle, c.now)
@@ -204,7 +204,7 @@ func TestOwedReportGetsAGoAheadNotAReask(t *testing.T) {
 	s.askPoll = 10 * time.Millisecond
 	t.Cleanup(s.asking.Wait)
 	const id = "desk/w2:p1"
-	if _, err := s.ledger.Add(ledger.Entry{Host: "desk", AgentID: id, PaneID: "w2:p1", AgentName: "stuck-scratch", Status: ledger.Finished, FinalReport: "PR #96 is open", ReportSource: "explicit"}); err != nil {
+	if _, err := s.ledger.Add(ledger.Entry{Host: "desk", AgentID: id, PaneID: "w2:p1", AgentName: "stuck-scratch", Status: ledger.Finished, RoundState: ledger.RoundState{FinalReport: "PR #96 is open", ReportSource: "explicit"}}); err != nil {
 		t.Fatal(err)
 	}
 	var once sync.Once

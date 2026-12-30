@@ -151,7 +151,7 @@ func TestSameReportAgainAfterNewerReply(t *testing.T) {
 // the next pass replaces it, an empty reply keeps the one before, and the
 // report itself is never touched.
 func TestLoopPassReport(t *testing.T) {
-	s, e := newWorker(t, Entry{Loop: "steward pass"})
+	s, e := newWorker(t, Entry{LoopState: LoopState{Loop: "steward pass"}})
 	t0 := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
 	s.Report(wk, "## Summary\npass 27", t0)
 	pass := func(start time.Time, reply string) {
@@ -199,7 +199,7 @@ func TestLoopPassReport(t *testing.T) {
 // A loop worker that never reported has no report, but its pass reply is
 // kept (and is "newer" than the report it does not have).
 func TestLoopPassReportWithoutReport(t *testing.T) {
-	s, e := newWorker(t, Entry{Loop: "watch the PR"})
+	s, e := newWorker(t, Entry{LoopState: LoopState{Loop: "watch the PR"}})
 	t0 := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
 	s.Observe([]herdr.AgentInfo{agent(wk, herdr.StatusWorking)}, t0)
 	c := s.Observe([]herdr.AgentInfo{agent(wk, herdr.StatusIdle)}, t0.Add(time.Minute))
@@ -240,7 +240,7 @@ func TestReportAtOldEntry(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ledger.json")
 	s, _ := Open(path)
 	fin := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
-	e, _ := s.Add(Entry{AgentID: wk, Status: Finished, FinishedAt: &fin, FinalReport: "old", ReportSource: "explicit", ReportSeq: 3})
+	e, _ := s.Add(Entry{AgentID: wk, Status: Finished, RoundState: RoundState{FinishedAt: &fin, FinalReport: "old", ReportSource: "explicit"}, ReportSeq: 3})
 	s2, err := Open(path)
 	if err != nil {
 		t.Fatal(err)

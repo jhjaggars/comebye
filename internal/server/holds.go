@@ -221,7 +221,7 @@ func (s *Server) holdEntry(a herdr.AgentInfo) ledger.Entry {
 	if e, ok := s.ledger.ByAgent(a.ID); ok {
 		return e
 	}
-	return ledger.Entry{AgentID: a.ID, PaneID: a.PaneID, Host: a.Host, AgentName: a.Name, Kept: s.ledger.KeptOf(a.ID)}
+	return ledger.Entry{AgentID: a.ID, PaneID: a.PaneID, Host: a.Host, AgentName: a.Name, RemovalState: ledger.RemovalState{Kept: s.ledger.KeptOf(a.ID)}}
 }
 
 // ---- in-session cron ----

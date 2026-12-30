@@ -387,28 +387,28 @@ Entry  (server.entryView)  A ledger entry with live hints.
   wait_note str
   plan_id str                     The plan this handoff is a member of, if any.
   slice str
-  lands str                       Set on a lander (comebye land --via): the id of the entry whose work it lands.
   reply_to Ref?                   Who asked for the handoff, when it was an agent: the hub tells it when the worker finishes.
   callback Callback?
   report_seq int                  Counts the explicit reports (`comebye report`) the worker filed.
   noticed bool
   notice_seq int
+  park_history [ParkEvent]        When the worker was parked (its pane closed, worktree and session kept) and resumed (a new pane, which the entry then follows).
   mark Mark?
   unmarked Unmark?                Why the hub took the entry's last mark off by itself (the user chatted with the agent); cleared when it is marked again.
   kept Kept?                      The user's unmark: no automatic path marks the entry again until its next round of work ends (kept.go).
-  park_history [ParkEvent]        When the worker was parked (its pane closed, worktree and session kept) and resumed (a new pane, which the entry then follows).
   marked_from str                 The status the entry had when it was marked, which unmarking restores.
+  removed_at time?
+  removal any                     The owning host's account of the removal (what was closed, whether the worktree went and why not).
+  auto_removed AutoRemoval?       Set when the hub removed the worker itself (see the server's autoremove.go): the removals review lists it for a day, with an Undo.
+  lands str                       Set on a lander (comebye land --via): the id of the entry whose work it lands.
   approval Approval?              The user's OK to land, as relayed by `comebye land` (kept after it landed, until the next landing replaces it).
   land_check LandCheck?           The hub's latest check of the landing (see LandCheck).
   push_fetch PushFetch?           The hub bringing the branch back from a push-less host (one with no GitHub login): fetched over the provisioner's ssh and pushed to origin from there, for...
   last_push Push?                 The last push the user approved with a passkey (`comebye push request`): what was pushed where, and how it ended.
+  await_land_report bool          The hub found the work on the base before the worker filed its landing report (so the entry is landed already); that report, when it comes, is the landing...
   progress Progress?              The worker's latest progress note (`comebye report --progress`): it says what the worker is doing and is not a report, so it never finishes or lands anything.
   needed_asked time?              The last word from a standing worker (NeededSince) that the hub's "Is NAME still needed?" to-do asked about (stillneeded.go): it asks once per quiet spell,...
-  await_land_report bool          The hub found the work on the base before the worker filed its landing report (so the entry is landed already); that report, when it comes, is the landing...
-  removed_at time?
   lost_at time?                   When the entry became Lost (Error says why).
-  removal any                     The owning host's account of the removal (what was closed, whether the worktree went and why not).
-  auto_removed AutoRemoval?       Set when the hub removed the worker itself (see the server's autoremove.go): the removals review lists it for a day, with an Undo.
   archive Archival?               The archive record while the entry is archived (nil otherwise); ArchiveHistory lists every archive and unarchive.
   archive_history [ArchiveEvent]
   live Live

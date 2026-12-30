@@ -34,8 +34,14 @@ func TestReportAgeNoteAndKey(t *testing.T) {
 	rep := queued.Add(-3 * time.Hour)
 	pass := queued.Add(-10 * time.Minute)
 	e := ledger.Entry{ID: "h123", Branch: "feat/x", RepoName: "proj", Host: "desk", Status: ledger.Finished,
-		FinalReport: "## Summary\nx", ReportSource: "explicit", ReportSeq: 3, ReportAt: &rep,
-		LastPassReport: "later", LastPassReportAt: &pass, Callback: &ledger.Callback{State: ledger.CallbackPending, At: queued}}
+		RoundState: ledger.RoundState{
+			FinalReport:      "## Summary\nx",
+			ReportSource:     "explicit",
+			ReportAt:         &rep,
+			LastPassReport:   "later",
+			LastPassReportAt: &pass,
+		}, ReportSeq: 3,
+		Callback: &ledger.Callback{State: ledger.CallbackPending, At: queued}}
 	got := reportAgeNote(e, queued.Add(5*time.Minute))
 	want := " Report age: the one on file is report 3, written 2026-11-23 09:00 UTC, 3 h before this notice; the worker's last reply, written 2026-11-23 11:50 UTC, is newer and is not a report (`comebye read h123 --report` shows both)."
 	if got != want {
@@ -78,7 +84,7 @@ func TestPassReplyCapturedAndShown(t *testing.T) {
 		return &transcript.Latest{Text: "pass 28: nothing new"}
 	}
 	e, err := s.ledger.Add(ledger.Entry{Host: "desk", RepoName: "proj", Branch: "loop/steward", AgentID: "desk/w9:p1", PaneID: "w9:p1",
-		Status: ledger.Running, Loop: "steward pass"})
+		Status: ledger.Running, LoopState: ledger.LoopState{Loop: "steward pass"}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -23,7 +23,7 @@ func openTemp(t *testing.T) (*Store, string) {
 func TestArchiveRoundTrip(t *testing.T) {
 	s, path := openTemp(t)
 	fin := time.Now().UTC().Add(-8 * 24 * time.Hour)
-	e, _ := s.Add(Entry{Host: "desk", AgentID: "desk/w1:p1", AgentName: "w1", Branch: "feat/x", Status: Finished, FinishedAt: &fin, FinalReport: "done"})
+	e, _ := s.Add(Entry{Host: "desk", AgentID: "desk/w1:p1", AgentName: "w1", Branch: "feat/x", Status: Finished, RoundState: RoundState{FinishedAt: &fin, FinalReport: "done"}})
 	got, err := s.Archive(e.ID, Archival{By: "hub", Why: "7 days without progress", BuildFreed: 52 << 20, BuildDirs: []string{"target"}, Unpushed: 2})
 	if err != nil || got.Status != Archived || got.Archive == nil || got.Archive.From != Finished {
 		t.Fatalf("archive = %+v %v", got, err)
@@ -91,7 +91,7 @@ func TestArchiveMarked(t *testing.T) {
 func TestArchiveComesBack(t *testing.T) {
 	now := time.Now().UTC()
 	mk := func(s *Store, id string) Entry {
-		e, _ := s.Add(Entry{Host: "desk", AgentID: id, AgentName: "w", Branch: "feat/" + id, Status: Finished, FinishedAt: &now, FinalReport: "r", ReportSource: "explicit"})
+		e, _ := s.Add(Entry{Host: "desk", AgentID: id, AgentName: "w", Branch: "feat/" + id, Status: Finished, RoundState: RoundState{FinishedAt: &now, FinalReport: "r", ReportSource: "explicit"}})
 		if _, err := s.Archive(e.ID, Archival{By: "hub"}); err != nil {
 			t.Fatal(err)
 		}
@@ -138,7 +138,7 @@ func TestArchiveComesBack(t *testing.T) {
 func TestMarkArchived(t *testing.T) {
 	s, _ := openTemp(t)
 	now := time.Now().UTC()
-	e, _ := s.Add(Entry{Host: "desk", AgentID: "desk/w1:p1", Branch: "poc/x", Status: Landed, FinishedAt: &now})
+	e, _ := s.Add(Entry{Host: "desk", AgentID: "desk/w1:p1", Branch: "poc/x", Status: Landed, RoundState: RoundState{FinishedAt: &now}})
 	s.Archive(e.ID, Archival{By: "hub"})
 	got, err := s.SetMark(Mark{AgentID: "desk/w1:p1", Reason: "propose removal", By: "me"})
 	if err != nil || got == nil || got.Status != ReadyToRemove || got.Archive != nil || got.MarkedFrom != Landed {

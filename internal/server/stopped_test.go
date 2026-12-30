@@ -63,7 +63,7 @@ func TestStoppedAfterNoteStartsNextStepOnce(t *testing.T) {
 }
 
 func TestStoppedNoticeDoesNotSayFinished(t *testing.T) {
-	e := ledger.Entry{ID: "ab12", Host: "desk", RepoName: "proj", Branch: "feat/x", Status: ledger.Finished, FinalReport: "Ready to push."}
+	e := ledger.Entry{ID: "ab12", Host: "desk", RepoName: "proj", Branch: "feat/x", Status: ledger.Finished, RoundState: ledger.RoundState{FinalReport: "Ready to push."}}
 	got := callbackText(e, false)
 	if !strings.Contains(got, "stopped without a report; this is its last message") || strings.Contains(got, ") finished") {
 		t.Fatalf("notice = %s", got)

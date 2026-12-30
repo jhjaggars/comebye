@@ -154,7 +154,7 @@ func TestPlanDoesNotSettleWhileDraftingOrDeciding(t *testing.T) {
 	s, _ := afterServer(t)
 	p := newPlanOn(t, s, `{"title":"Early"}`)
 	now := time.Now().UTC()
-	s.ledger.Add(ledger.Entry{Host: "kube", RepoName: "proj", Branch: "feat/done", AgentID: "kube/wD:p1", Status: ledger.Finished, FinishedAt: &now, PlanID: p.ID})
+	s.ledger.Add(ledger.Entry{Host: "kube", RepoName: "proj", Branch: "feat/done", AgentID: "kube/wD:p1", Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &now}, PlanID: p.ID})
 
 	settled := func() string {
 		s.evalPlans()
@@ -204,7 +204,7 @@ func TestPlanWithSizeAndNoSetIsBuilding(t *testing.T) {
 		t.Fatalf("no members yet: %s", p.Phase)
 	}
 	now := time.Now().UTC()
-	s.ledger.Add(ledger.Entry{Host: "kube", RepoName: "proj", Branch: "feat/x", AgentID: "kube/wX:p1", Status: ledger.Finished, FinishedAt: &now, PlanID: p.ID})
+	s.ledger.Add(ledger.Entry{Host: "kube", RepoName: "proj", Branch: "feat/x", AgentID: "kube/wX:p1", Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &now}, PlanID: p.ID})
 	s.evalPlans()
 	if v := getPlanView(t, s, p.ID); v.Phase != ledger.PlanDone {
 		t.Fatalf("phase = %s", v.Phase)

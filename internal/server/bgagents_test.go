@@ -164,7 +164,7 @@ func TestPeerBackgroundHoldsFinishedNotice(t *testing.T) {
 		t.Error("the hub read a peer's session")
 		return nil
 	}
-	e := ledger.Entry{Host: "kube", AgentID: "kube/w9:p1", PaneID: "w9:p1", Status: ledger.Finished, FinalReport: "Waiting for the race run to finish."}
+	e := ledger.Entry{Host: "kube", AgentID: "kube/w9:p1", PaneID: "w9:p1", Status: ledger.Finished, RoundState: ledger.RoundState{FinalReport: "Waiting for the race run to finish."}}
 	now := time.Now()
 	e.FinishedAt = &now
 	mu.Lock()

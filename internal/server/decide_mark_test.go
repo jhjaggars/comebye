@@ -34,7 +34,7 @@ func markableSweep(now time.Time) *sweepCase {
 	own := 1
 	return &sweepCase{
 		e: ledger.Entry{ID: "h1", AgentID: "a1", AgentName: "w1", Host: "h", Status: ledger.Finished, Worktree: "/w", Branch: "fix/x",
-			ReportSource: "explicit", FinalReport: "done", FinishedAt: &fin, ReportAt: &fin},
+			RoundState: ledger.RoundState{ReportSource: "explicit", FinalReport: "done", FinishedAt: &fin, ReportAt: &fin}},
 		live: &herdr.AgentInfo{ID: "a1", Name: "w1", Agent: "claude", Status: herdr.StatusIdle, StatusSince: &long},
 		g:    sweepGuards{knownHost: true},
 		c:    &worktreeChecks{Exists: true, Branch: "fix/x", BaseUsed: "main", OwnCommits: &own, Detail: &worktreeDetail{}},
@@ -174,8 +174,9 @@ type cleanupCase struct {
 func markableLanded(now time.Time) *cleanupCase {
 	gone, own, long := true, 1, now.Add(-time.Hour)
 	return &cleanupCase{
-		e: ledger.Entry{ID: "h1", AgentID: "a1", Status: ledger.Landed, Worktree: "/w", ReportSource: "explicit",
-			LandCheck: &ledger.LandCheck{At: now.Add(-time.Hour), OK: true, CI: &ledger.CI{State: ledger.CISuccess}}},
+		e: ledger.Entry{ID: "h1", AgentID: "a1", Status: ledger.Landed, Worktree: "/w", RoundState: ledger.RoundState{ReportSource: "explicit"},
+			LandingState: ledger.LandingState{LandCheck: &ledger.LandCheck{At: now.Add(-time.Hour), OK: true, CI: &ledger.CI{State: ledger.CISuccess}}},
+		},
 		live:  &herdr.AgentInfo{ID: "a1", Agent: "claude", Status: herdr.StatusIdle, StatusSince: &long},
 		known: true,
 		c:     &worktreeChecks{Exists: true, RemoteGone: &gone, OwnCommits: &own},

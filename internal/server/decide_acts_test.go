@@ -157,7 +157,7 @@ func TestArchiveStepReasonIsDecides(t *testing.T) {
 			r := newArchiveRig(t, "poc/rust")
 			withDecider(t, r.s, d)
 			fin := time.Now().Add(-8 * day)
-			e := r.add(t, ledger.Entry{AgentID: "desk/w9:p1", PaneID: "w9:p1", AgentName: "kv", Branch: "feat/x", Status: ledger.Finished, FinishedAt: &fin, FinalReport: "done", ReportSource: "explicit"})
+			e := r.add(t, ledger.Entry{AgentID: "desk/w9:p1", PaneID: "w9:p1", AgentName: "kv", Branch: "feat/x", Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &fin, FinalReport: "done", ReportSource: "explicit"}})
 			done := r.s.archiveStep(context.Background(), time.Now())
 			if len(done) != 1 {
 				t.Fatalf("archived %d", len(done))

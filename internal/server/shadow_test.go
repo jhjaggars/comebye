@@ -99,8 +99,14 @@ func (g gen) entry() ledger.Entry {
 		Worktree:  g.pick("/w", "/w", ""),
 		Branch:    g.pick("fix/x", "research/x"),
 		Purpose:   g.pick("", "", "research"),
-		CreatedAt: g.ago(12 * 24 * time.Hour), FinishedAt: g.agoP(10 * 24 * time.Hour), ReportAt: g.agoP(10 * 24 * time.Hour),
-		ReportSource: g.pick("explicit", "explicit", "idle", ""), AwaitLandReport: g.one(5), FinalReport: g.pick("", "the report")}
+		CreatedAt: g.ago(12 * 24 * time.Hour), RoundState: ledger.RoundState{
+			FinishedAt:   g.agoP(10 * 24 * time.Hour),
+			ReportAt:     g.agoP(10 * 24 * time.Hour),
+			ReportSource: g.pick("explicit", "explicit", "idle", ""),
+			FinalReport:  g.pick("", "the report"),
+		},
+		LandingState: ledger.LandingState{AwaitLandReport: g.one(5)},
+	}
 	switch {
 	case g.one(12):
 		e.Loop = "every hour"

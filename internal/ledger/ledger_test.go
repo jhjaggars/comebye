@@ -370,11 +370,11 @@ func TestExplicitReportSurvivesLaterRounds(t *testing.T) {
 func TestReportAfterLandedOrMarked(t *testing.T) {
 	s, _ := Open(filepath.Join(t.TempDir(), "ledger.json"))
 	now := time.Now()
-	l, _ := s.Add(Entry{AgentID: "desk/w1:p1", Status: Landed, FinalReport: "old"})
+	l, _ := s.Add(Entry{AgentID: "desk/w1:p1", Status: Landed, RoundState: RoundState{FinalReport: "old"}})
 	if e, ok, err := s.Report(l.AgentID, "after landing", now); !ok || err != nil || e.Status != Finished || e.FinalReport != "after landing" {
 		t.Fatalf("landed: %+v %v %v", e, ok, err)
 	}
-	m, _ := s.Add(Entry{AgentID: "desk/w2:p1", Status: Finished, FinalReport: "old"})
+	m, _ := s.Add(Entry{AgentID: "desk/w2:p1", Status: Finished, RoundState: RoundState{FinalReport: "old"}})
 	if _, err := s.SetMark(Mark{AgentID: m.AgentID, Reason: "done"}); err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +420,7 @@ func TestReusedWorkerNameDoesNotFollowNewInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old, _ := s.Add(Entry{Host: "w1", HostInstance: "i-old", AgentID: "w1/w2:p1", Branch: "old", Brief: "first VM's job", Status: Running, SawWorking: true})
+	old, _ := s.Add(Entry{Host: "w1", HostInstance: "i-old", AgentID: "w1/w2:p1", Branch: "old", Brief: "first VM's job", Status: Running, RoundState: RoundState{SawWorking: true}})
 	// The first w1 is destroyed: its agent disappears. The entry stays as it was.
 	s.Observe(nil, time.Now())
 	if e, _ := s.Get(old.ID); e.Status != Running {
@@ -442,7 +442,7 @@ func TestReusedWorkerNameDoesNotFollowNewInstance(t *testing.T) {
 
 func TestReportedEntryDoesNotRestartOnNewInstance(t *testing.T) {
 	s, _ := Open(filepath.Join(t.TempDir(), "ledger.json"))
-	old, _ := s.Add(Entry{Host: "w1", HostInstance: "i-old", AgentID: "w1/w2:p1", Branch: "b", Status: Finished, FinalReport: "done"})
+	old, _ := s.Add(Entry{Host: "w1", HostInstance: "i-old", AgentID: "w1/w2:p1", Branch: "b", Status: Finished, RoundState: RoundState{FinalReport: "done"}})
 	s.Observe([]herdr.AgentInfo{inst("w1/w2:p1", "i-new", herdr.StatusWorking)}, time.Now())
 	e, _ := s.Get(old.ID)
 	if e.Status != Finished || e.FinalReport != "done" {
@@ -456,7 +456,7 @@ func TestReportedEntryDoesNotRestartOnNewInstance(t *testing.T) {
 
 func TestSameInstanceKeepsFollowing(t *testing.T) {
 	s, _ := Open(filepath.Join(t.TempDir(), "ledger.json"))
-	old, _ := s.Add(Entry{Host: "w1", HostInstance: "i-1", AgentID: "w1/w2:p1", Status: Running, SawWorking: true})
+	old, _ := s.Add(Entry{Host: "w1", HostInstance: "i-1", AgentID: "w1/w2:p1", Status: Running, RoundState: RoundState{SawWorking: true}})
 	s.Observe([]herdr.AgentInfo{inst("w1/w2:p1", "i-1", herdr.StatusIdle)}, time.Now()) // a stop/start keeps the id
 	if e, _ := s.Get(old.ID); e.Status != Finished {
 		t.Fatalf("status %v, want finished", e.Status)

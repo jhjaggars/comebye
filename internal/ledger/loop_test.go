@@ -13,7 +13,7 @@ import (
 // read as finished after every pass).
 func TestLoopPassEndIsNotAFinish(t *testing.T) {
 	s, _ := Open(filepath.Join(t.TempDir(), "ledger.json"))
-	e, _ := s.Add(Entry{AgentID: "desk/w9:p1", Status: Running, Loop: "run a steward pass", ReplyTo: &Ref{AgentID: "desk/w1:p1"}})
+	e, _ := s.Add(Entry{AgentID: "desk/w9:p1", Status: Running, LoopState: LoopState{Loop: "run a steward pass"}, ReplyTo: &Ref{AgentID: "desk/w1:p1"}})
 	now := time.Now()
 	s.Observe([]herdr.AgentInfo{agent("desk/w9:p1", herdr.StatusWorking)}, now)
 	c := s.Observe([]herdr.AgentInfo{agent("desk/w9:p1", herdr.StatusIdle)}, now.Add(time.Minute))
@@ -26,7 +26,7 @@ func TestLoopPassEndIsNotAFinish(t *testing.T) {
 
 func TestLoopBetweenPassesAndSetLoop(t *testing.T) {
 	s, _ := Open(filepath.Join(t.TempDir(), "ledger.json"))
-	e, _ := s.Add(Entry{AgentID: "desk/w9:p1", Status: Running, Loop: "pass", ReplyTo: &Ref{AgentID: "desk/w1:p1"}})
+	e, _ := s.Add(Entry{AgentID: "desk/w9:p1", Status: Running, LoopState: LoopState{Loop: "pass"}, ReplyTo: &Ref{AgentID: "desk/w1:p1"}})
 	now := time.Now()
 	if got, _ := s.Get(e.ID); got.BetweenPasses() {
 		t.Fatal("before its first pass it is starting, not between passes")

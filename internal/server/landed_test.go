@@ -272,8 +272,8 @@ func TestSweepClassifyGoneWorktree(t *testing.T) {
 
 func TestEntryHints(t *testing.T) {
 	e := ledger.Entry{
-		FinalReport: "Committed d061192 on the branch; see also 64c1774. Words like defaced and 2026110 are not SHAs.",
-		Mark:        &ledger.Mark{Reason: "its commit d061192 is landed as e4cc5f3256ac3c1d73b3755126ee1f42197748de"},
+		RoundState:   ledger.RoundState{FinalReport: "Committed d061192 on the branch; see also 64c1774. Words like defaced and 2026110 are not SHAs."},
+		RemovalState: ledger.RemovalState{Mark: &ledger.Mark{Reason: "its commit d061192 is landed as e4cc5f3256ac3c1d73b3755126ee1f42197748de"}},
 	}
 	got := entryHints(e)
 	want := []string{"d061192", "64c1774", "e4cc5f3256ac3c1d73b3755126ee1f42197748de"}
@@ -335,7 +335,7 @@ func TestGoneWorktreeOptionsReachThePeer(t *testing.T) {
 	e, err := s.ledger.Add(ledger.Entry{
 		Host: "kube", Repo: "/home/k/code/proj", RepoName: "proj", Branch: "feat/x", Base: "main", PreviousBranches: []string{"feat/old"},
 		AgentID: "kube/wS:p9", PaneID: "wS:p9", Worktree: "/home/k/.worktrees/proj/feat-x", Status: ledger.Finished,
-		FinalReport: "committed d061192 on the branch",
+		RoundState: ledger.RoundState{FinalReport: "committed d061192 on the branch"},
 	})
 	if err != nil {
 		t.Fatal(err)

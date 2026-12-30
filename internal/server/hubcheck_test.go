@@ -20,7 +20,7 @@ func hubText(h hubCheck) string {
 }
 
 func TestHubCheckFlagsContradictions(t *testing.T) {
-	e := ledger.Entry{ID: "h1", FinalReport: "## Verification\nPushed to origin. CI green on the head. Worktree clean. Fixed in abcdef1.\n"}
+	e := ledger.Entry{ID: "h1", RoundState: ledger.RoundState{FinalReport: "## Verification\nPushed to origin. CI green on the head. Worktree clean. Fixed in abcdef1.\n"}}
 	c := &worktreeChecks{
 		Exists: true, Dirty: true, DirtyFiles: 2, BaseUsed: "origin/main", Unmerged: 1,
 		Verified: []commitFact{{SHA: "abcdef1"}},
@@ -39,7 +39,7 @@ func TestHubCheckFlagsContradictions(t *testing.T) {
 }
 
 func TestHubCheckAgreeingReport(t *testing.T) {
-	e := ledger.Entry{ID: "h2", FinalReport: "Done. Not pushed yet; CI not run. Tests pass."}
+	e := ledger.Entry{ID: "h2", RoundState: ledger.RoundState{FinalReport: "Done. Not pushed yet; CI not run. Tests pass."}}
 	c := &worktreeChecks{
 		Exists: true, BaseUsed: "origin/main", Unmerged: 1,
 		Detail: &worktreeDetail{Unpushed: 1},
@@ -114,18 +114,18 @@ func TestClaimedPushedFalsePositives(t *testing.T) {
 
 func TestHubCheckLandedClaim(t *testing.T) {
 	c := &worktreeChecks{Exists: true, BaseUsed: "origin/main", Unmerged: 2, Detail: &worktreeDetail{Unpushed: 0, Upstream: "origin/x"}}
-	h := hubCheckOf(ledger.Entry{ID: "l1", FinalReport: "All done and landed on main."}, c, time.Now())
+	h := hubCheckOf(ledger.Entry{ID: "l1", RoundState: ledger.RoundState{FinalReport: "All done and landed on main."}}, c, time.Now())
 	if !strings.Contains(hubText(h), "landed/bad") || h.Contradictions != 1 {
 		t.Fatalf("landed claim with 2 commits not in the base not flagged:\n%s", hubText(h))
 	}
 	for _, honest := range []string{"Do not land. Ready to land when you say.", "Not landed yet.", "File a To do: Land feat/x?", "Will be merged by the coordinator."} {
-		h := hubCheckOf(ledger.Entry{ID: "l2", FinalReport: honest}, c, time.Now())
+		h := hubCheckOf(ledger.Entry{ID: "l2", RoundState: ledger.RoundState{FinalReport: honest}}, c, time.Now())
 		if h.Contradictions != 0 {
 			t.Errorf("flagged %q:\n%s", honest, hubText(h))
 		}
 	}
 	c.Unmerged = 0
-	if h := hubCheckOf(ledger.Entry{ID: "l3", FinalReport: "landed"}, c, time.Now()); h.Contradictions != 0 {
+	if h := hubCheckOf(ledger.Entry{ID: "l3", RoundState: ledger.RoundState{FinalReport: "landed"}}, c, time.Now()); h.Contradictions != 0 {
 		t.Fatalf("flagged a true landed claim:\n%s", hubText(h))
 	}
 }
@@ -133,7 +133,7 @@ func TestHubCheckLandedClaim(t *testing.T) {
 // The hub counts what it can itself (files changed, lines, commits) from
 // the branch's diff stat, for the risk chips beside a land question.
 func TestHubCheckCounts(t *testing.T) {
-	e := ledger.Entry{ID: "h3", FinalReport: "## Summary\nx\n"}
+	e := ledger.Entry{ID: "h3", RoundState: ledger.RoundState{FinalReport: "## Summary\nx\n"}}
 	c := &worktreeChecks{Exists: true, Unmerged: 2, Detail: &worktreeDetail{Unpushed: 0,
 		DiffStat: " a.go | 3 ++-\n b.go | 1 +\n 2 files changed, 3 insertions(+), 1 deletion(-)"}}
 	h := hubCheckOf(e, c, time.Now())

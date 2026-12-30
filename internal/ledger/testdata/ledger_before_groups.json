@@ -1,0 +1,293 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "h000000000001",
+      "host": "Host",
+      "repo": "Repo",
+      "repo_name": "RepoName",
+      "origin": "Origin",
+      "branch": "Branch",
+      "previous_branches": [
+        "PreviousBranches"
+      ],
+      "base": "Base",
+      "kind": "Kind",
+      "purpose": "Purpose",
+      "purpose_source": "PurposeSource",
+      "loop": "Loop",
+      "loop_every_minutes": 2,
+      "standing": "Standing",
+      "last_pass_at": "2026-12-01T10:00:00Z",
+      "kind_source": "KindSource",
+      "model": "Model",
+      "thinking": "Thinking",
+      "model_source": "ModelSource",
+      "model_why": "ModelWhy",
+      "agent_id": "AgentID",
+      "host_instance": "HostInstance",
+      "pane_id": "PaneID",
+      "agent_name": "AgentName",
+      "workspace_id": "WorkspaceID",
+      "worktree": "Worktree",
+      "reused": true,
+      "brief": "Brief",
+      "from": "From",
+      "status": "finished",
+      "error": "Error",
+      "created_at": "2026-12-01T10:00:00Z",
+      "saw_working": true,
+      "idle_at": "2026-12-01T10:00:00Z",
+      "finished_at": "2026-12-01T10:00:00Z",
+      "final_report": "FinalReport",
+      "report_tries": 2,
+      "report_source": "ReportSource",
+      "await_idle": true,
+      "gone_at": "2026-12-01T10:00:00Z",
+      "report_as_is": true,
+      "report_fields": {
+        "decisions": {
+          "note": "example"
+        },
+        "risk": {}
+      },
+      "report_at": "2026-12-01T10:00:00Z",
+      "last_pass_report": "LastPassReport",
+      "last_pass_report_at": "2026-12-01T10:00:00Z",
+      "pass_capture_at": "2026-12-01T10:00:00Z",
+      "pass_tries": 2,
+      "after": [
+        "After"
+      ],
+      "wait_kind": "WaitKind",
+      "wait_note": "WaitNote",
+      "hold": {
+        "reason": "Reason",
+        "until": "2026-12-01T10:00:00Z",
+        "by": "By",
+        "at": "2026-12-01T10:00:00Z"
+      },
+      "plan_id": "PlanID",
+      "slice": "Slice",
+      "lands": "Lands",
+      "reply_to": {
+        "agent_id": "AgentID",
+        "name": "Name"
+      },
+      "callback": {
+        "state": "State",
+        "at": "2026-12-01T10:00:00Z",
+        "tries": 2,
+        "seq": 2,
+        "to": "To",
+        "delivered_at": "2026-12-01T10:00:00Z"
+      },
+      "report_seq": 2,
+      "noticed": true,
+      "notice_seq": 2,
+      "mark": {
+        "agent_id": "AgentID",
+        "host": "Host",
+        "pane_id": "PaneID",
+        "name": "Name",
+        "workspace_id": "WorkspaceID",
+        "worktree": "Worktree",
+        "cwd": "CWD",
+        "by": "By",
+        "reason": "Reason",
+        "discard": true,
+        "at": "2026-12-01T10:00:00Z",
+        "ask": {
+          "state": "State",
+          "reason": "Reason",
+          "at": "2026-12-01T10:00:00Z",
+          "reasks": 2,
+          "reask_note": "ReaskNote"
+        }
+      },
+      "unmarked": {
+        "agent_id": "AgentID",
+        "name": "Name",
+        "by": "By",
+        "reason": "Reason",
+        "at": "2026-12-01T10:00:00Z",
+        "mark_by": "MarkBy",
+        "mark_reason": "MarkReason",
+        "mark_at": "2026-12-01T10:00:00Z"
+      },
+      "kept": {
+        "agent_id": "AgentID",
+        "name": "Name",
+        "by": "By",
+        "at": "2026-12-01T10:00:00Z",
+        "busy": true,
+        "worked": true
+      },
+      "park_history": [
+        {
+          "id": "ID",
+          "event": "Event",
+          "at": "2026-12-01T10:00:00Z",
+          "pane": "Pane",
+          "freed": 2
+        }
+      ],
+      "marked_from": "MarkedFrom",
+      "approval": {
+        "by": "By",
+        "note": "Note",
+        "at": "2026-12-01T10:00:00Z",
+        "base": "Base",
+        "tip": "Tip",
+        "branch": "Branch",
+        "land_cmd": "LandCmd",
+        "deploy": true,
+        "reported_at": "2026-12-01T10:00:00Z",
+        "queued": true,
+        "queue_seq": 2,
+        "turn_at": "2026-12-01T10:00:00Z",
+        "queue_end": "QueueEnd",
+        "via": "Via",
+        "via_repo": "ViaRepo",
+        "lander": "Lander"
+      },
+      "land_check": {
+        "at": "2026-12-01T10:00:00Z",
+        "ok": true,
+        "base": "Base",
+        "verdict": "Verdict",
+        "reason": "Reason",
+        "state": "State",
+        "landed": [
+          "Landed"
+        ],
+        "unmerged": 2,
+        "unpushed": 2,
+        "stopped": true,
+        "ci": {
+          "state": "State",
+          "sha": "SHA",
+          "url": "URL",
+          "runs": 2,
+          "at": "2026-12-01T10:00:00Z",
+          "told": true,
+          "revert": "Revert",
+          "revert_sha": "RevertSHA"
+        }
+      },
+      "push_fetch": {
+        "at": "2026-12-01T10:00:00Z",
+        "report_seq": 2,
+        "via": "Via",
+        "branch": "Branch",
+        "ok": true,
+        "tip": "Tip",
+        "pushed": "Pushed",
+        "note": "Note"
+      },
+      "last_push": {
+        "at": "2026-12-01T10:00:00Z",
+        "approval": "Approval",
+        "host": "Host",
+        "remote": "Remote",
+        "url": "URL",
+        "branch": "Branch",
+        "tip": "Tip",
+        "ok": true,
+        "outcome": "Outcome",
+        "lines": [
+          "Lines"
+        ]
+      },
+      "progress": {
+        "text": "Text",
+        "phase": "Phase",
+        "at": "2026-12-01T10:00:00Z"
+      },
+      "needed_asked": "2026-12-01T10:00:00Z",
+      "await_land_report": true,
+      "removed_at": "2026-12-01T10:00:00Z",
+      "lost_at": "2026-12-01T10:00:00Z",
+      "removal": {
+        "note": "example"
+      },
+      "auto_removed": {
+        "at": "2026-12-01T10:00:00Z",
+        "reason": "Reason",
+        "landed": "Landed",
+        "worktree_removed": true,
+        "kept": "Kept",
+        "park_id": "ParkID",
+        "followups": [
+          "Followups"
+        ],
+        "undone_at": "2026-12-01T10:00:00Z",
+        "undo_note": "UndoNote"
+      },
+      "archive": {
+        "at": "2026-12-01T10:00:00Z",
+        "by": "By",
+        "why": "Why",
+        "from": "From",
+        "mark": {
+          "agent_id": "AgentID",
+          "host": "Host",
+          "pane_id": "PaneID",
+          "name": "Name",
+          "workspace_id": "WorkspaceID",
+          "worktree": "Worktree",
+          "cwd": "CWD",
+          "by": "By",
+          "reason": "Reason",
+          "discard": true,
+          "at": "2026-12-01T10:00:00Z"
+        },
+        "left": [
+          {
+            "type": "Type",
+            "repo": "Repo",
+            "number": 2,
+            "id": "ID",
+            "branch": "Branch",
+            "remote": "Remote",
+            "kind": "Kind",
+            "name": "Name",
+            "host": "Host",
+            "text": "Text",
+            "was": "Was"
+          }
+        ],
+        "park_id": "ParkID",
+        "build_freed": 2,
+        "build_dirs": [
+          "BuildDirs"
+        ],
+        "build_pending": true,
+        "worktree_bytes": 2,
+        "tip": "Tip",
+        "unmerged": 2,
+        "unpushed": 2,
+        "checked_at": "2026-12-01T10:00:00Z"
+      },
+      "archive_history": [
+        {
+          "event": "Event",
+          "at": "2026-12-01T10:00:00Z",
+          "by": "By",
+          "why": "Why"
+        }
+      ]
+    },
+    {
+      "id": "h000000000002",
+      "host": "example",
+      "repo": "",
+      "repo_name": "",
+      "branch": "b",
+      "brief": "",
+      "status": "waiting",
+      "created_at": "2026-12-01T10:00:00Z"
+    }
+  ],
+  "marks": []
+}

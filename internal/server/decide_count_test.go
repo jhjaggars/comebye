@@ -101,7 +101,7 @@ func TestDecidedCountsArchiveStreamedAsExplained(t *testing.T) {
 	s.shadowN = openShadowCounts("")
 	now := time.Now()
 	fin := now.Add(-30 * 24 * time.Hour)
-	e := ledger.Entry{ID: "h1", AgentName: "w", Status: ledger.Finished, Worktree: "/w", CreatedAt: fin, FinishedAt: &fin}
+	e := ledger.Entry{ID: "h1", AgentName: "w", Status: ledger.Finished, Worktree: "/w", CreatedAt: fin, RoundState: ledger.RoundState{FinishedAt: &fin}}
 	f := archiveFacts{knownHost: true, live: &herdr.AgentInfo{ID: "a1", Status: herdr.StatusIdle, StateLabels: map[string]string{"runtime": claude.Runtime}}}
 	plain, delivered := 7*24*time.Hour, 3*24*time.Hour
 	block := archiveBlock(e, f, now, plain, delivered)

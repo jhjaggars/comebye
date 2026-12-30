@@ -79,8 +79,9 @@ func TestLeftOnlyOwed(t *testing.T) {
 func TestArchiveBlockReasksOut(t *testing.T) {
 	now := time.Now().UTC()
 	fin := now.Add(-2 * time.Hour)
-	e := ledger.Entry{Status: ledger.ReadyToRemove, Branch: "feat/x", Worktree: "/wt/x", CreatedAt: now.Add(-day), FinishedAt: &fin,
-		Mark: &ledger.Mark{At: now.Add(-time.Hour), Ask: &ledger.Ask{State: ledger.AskUnsafe, At: now.Add(-time.Minute), Reasks: 3}}}
+	e := ledger.Entry{Status: ledger.ReadyToRemove, Branch: "feat/x", Worktree: "/wt/x", CreatedAt: now.Add(-day), RoundState: ledger.RoundState{FinishedAt: &fin},
+		RemovalState: ledger.RemovalState{Mark: &ledger.Mark{At: now.Add(-time.Hour), Ask: &ledger.Ask{State: ledger.AskUnsafe, At: now.Add(-time.Minute), Reasks: 3}}},
+	}
 	if why := archiveBlock(e, archiveFacts{knownHost: true}, now, 7*day, 3*day); why == "" {
 		t.Fatal("a fresh LEFT answer is archived without reasksOut")
 	}
@@ -115,7 +116,7 @@ func TestArchiveStepWhenReasksRunOut(t *testing.T) {
 	}
 	fin := now.Add(-3 * time.Hour)
 	worker := func(r *archiveRig) ledger.Entry {
-		return r.add(t, ledger.Entry{AgentID: "desk/w9:p1", PaneID: "w9:p1", AgentName: "stopper", Status: ledger.Finished, FinishedAt: &fin, FinalReport: "done", Branch: "feat/stop", CreatedAt: now.Add(-day)})
+		return r.add(t, ledger.Entry{AgentID: "desk/w9:p1", PaneID: "w9:p1", AgentName: "stopper", Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &fin, FinalReport: "done"}, Branch: "feat/stop", CreatedAt: now.Add(-day)})
 	}
 	cleanup := ledger.AskItem{Type: ledger.ItemCleanup, Text: "stop the dev server I started"}
 	followup := ledger.AskItem{Type: ledger.ItemFollowup, Text: "the user has to run the apply"}

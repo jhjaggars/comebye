@@ -52,8 +52,8 @@ func newScopeReadRig(t *testing.T, scope string, labels bool) *scopeReadRig {
 	rg.homePlanE = add(ledger.Entry{Host: "desk", RepoName: "home-proj", Branch: "feat/home-plan", AgentID: "desk/w5:p5", Status: ledger.Running, PlanID: rg.homePlan, Brief: "home brief", ReplyTo: coord})
 	rg.workPlanE = add(ledger.Entry{Host: "desk", RepoName: "work-proj", Branch: "feat/work-plan", AgentID: "desk/w4:p4", Status: ledger.Running, PlanID: rg.workPlan, Brief: "work brief", ReplyTo: coord})
 	appr := &ledger.Approval{By: "me", At: time.Now(), Queued: true}
-	rg.homeLand = add(ledger.Entry{Host: "desk", Repo: "/x/home-proj", RepoName: "home-proj", Branch: "feat/home-land", AgentID: "desk/w3:p3", Status: ledger.Landing, Approval: appr})
-	rg.workLand = add(ledger.Entry{Host: "desk", Repo: "/x/work-proj", RepoName: "work-proj", Branch: "feat/work-land", AgentID: "desk/w8:p8", Status: ledger.Landing, Approval: appr})
+	rg.homeLand = add(ledger.Entry{Host: "desk", Repo: "/x/home-proj", RepoName: "home-proj", Branch: "feat/home-land", AgentID: "desk/w3:p3", Status: ledger.Landing, LandingState: ledger.LandingState{Approval: appr}})
+	rg.workLand = add(ledger.Entry{Host: "desk", Repo: "/x/work-proj", RepoName: "work-proj", Branch: "feat/work-land", AgentID: "desk/w8:p8", Status: ledger.Landing, LandingState: ledger.LandingState{Approval: appr}})
 	// Archived sessions the Archived screen lists (they need an Archival).
 	for _, e := range []ledger.Entry{rg.homeArch, rg.workArch} {
 		if _, _, err := s.ledger.Fixture(e.ID, func(x *ledger.Entry) { x.Archive = &ledger.Archival{At: time.Now(), By: "hub", Why: "old"} }); err != nil {

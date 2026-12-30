@@ -34,7 +34,7 @@ func TestHubSharedTable(t *testing.T) {
 				t.Errorf("%s: items %+v", c.Name, items)
 			}
 		}
-		if got := callbackText(ledger.Entry{ID: "h1", Branch: "b", Status: ledger.Finished, FinalReport: c.Text}, false); strings.Contains(got, "filed no to-do") != (c.Found && c.Unparsed) {
+		if got := callbackText(ledger.Entry{ID: "h1", Branch: "b", Status: ledger.Finished, RoundState: ledger.RoundState{FinalReport: c.Text}}, false); strings.Contains(got, "filed no to-do") != (c.Found && c.Unparsed) {
 			t.Errorf("%s: notice %q", c.Name, got)
 		}
 	}
@@ -207,7 +207,7 @@ func TestReportDecisionsCapAndFallback(t *testing.T) {
 func TestReportAfterLandedOrMarkedRoute(t *testing.T) {
 	for _, st := range []ledger.Status{ledger.Landed, ledger.ReadyToRemove} {
 		s, _, _ := coordServer(t)
-		e, _ := s.ledger.Add(ledger.Entry{Host: "desk", Branch: "feat/x", AgentID: "desk/w9:p1", PaneID: "w9:p1", AgentName: "feat-x", Status: st, FinalReport: "old", Mark: &ledger.Mark{AgentID: "desk/w9:p1"}})
+		e, _ := s.ledger.Add(ledger.Entry{Host: "desk", Branch: "feat/x", AgentID: "desk/w9:p1", PaneID: "w9:p1", AgentName: "feat-x", Status: st, RoundState: ledger.RoundState{FinalReport: "old"}, RemovalState: ledger.RemovalState{Mark: &ledger.Mark{AgentID: "desk/w9:p1"}}})
 		if c := report(t, s, "## Summary\nagain\n## Decisions for the user\n- One more?\n"); c != http.StatusOK {
 			t.Fatalf("%s: report = %d", st, c)
 		}

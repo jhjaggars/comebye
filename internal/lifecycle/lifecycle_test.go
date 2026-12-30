@@ -33,8 +33,14 @@ func randFacts(r *rand.Rand, now time.Time) Facts {
 	}
 	st := []ledger.Status{ledger.Running, ledger.Finished, ledger.Landed, ledger.ReadyToRemove, ledger.Removed}
 	e := ledger.Entry{ID: []string{"h1", ""}[r.Intn(2)], AgentID: "a1", Worktree: []string{"/w", ""}[r.Intn(2)], Status: st[r.Intn(len(st))],
-		CreatedAt: ago(10 * 24 * time.Hour), FinishedAt: agoP(10 * 24 * time.Hour), ReportAt: agoP(10 * 24 * time.Hour),
-		ReportSource: []string{"explicit", "idle"}[r.Intn(2)], AwaitLandReport: one(5), FinalReport: []string{"", "r"}[r.Intn(2)], Purpose: []string{"", "research"}[r.Intn(2)]}
+		CreatedAt: ago(10 * 24 * time.Hour), RoundState: ledger.RoundState{
+			FinishedAt:   agoP(10 * 24 * time.Hour),
+			ReportAt:     agoP(10 * 24 * time.Hour),
+			ReportSource: []string{"explicit", "idle"}[r.Intn(2)],
+			FinalReport:  []string{"", "r"}[r.Intn(2)],
+		},
+		LandingState: ledger.LandingState{AwaitLandReport: one(5)},
+		Purpose:      []string{"", "research"}[r.Intn(2)]}
 	e.LandCheck = &ledger.LandCheck{At: ago(8 * time.Hour), OK: !one(4), CI: &ledger.CI{State: ledger.CISuccess}}
 	if one(3) {
 		e.LandCheck.Landed = []string{"abc"}

@@ -128,7 +128,8 @@ func taggedEntries(views []entryView, host string) []entryView {
 		outline := ledger.Entry{
 			ID: e.ID, Host: e.Host, RepoName: e.RepoName, Branch: e.Branch, Base: e.Base, Kind: e.Kind,
 			AgentID: e.AgentID, PaneID: e.PaneID, AgentName: e.AgentName, Status: e.Status,
-			CreatedAt: e.CreatedAt, FinishedAt: e.FinishedAt, RemovedAt: e.RemovedAt, After: e.After,
+			CreatedAt: e.CreatedAt, RoundState: ledger.RoundState{FinishedAt: e.FinishedAt},
+			RemovalState: ledger.RemovalState{RemovedAt: e.RemovedAt}, After: e.After,
 		}
 		ov := entryView{Entry: outline, Live: v.Live}
 		if after[e.ID] {

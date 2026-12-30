@@ -187,7 +187,7 @@ func TestPushlessFetchSkipsWhatItMustNotFetch(t *testing.T) {
 		t.Error("due for a landing")
 	}
 	// The default branch is not a work branch.
-	e := ledger.Entry{Host: "demo1", Branch: "main", Status: ledger.Finished, FinalReport: "x"}
+	e := ledger.Entry{Host: "demo1", Branch: "main", Status: ledger.Finished, RoundState: ledger.RoundState{FinalReport: "x"}}
 	if w.s.pushFetchDue(e, time.Now()) {
 		t.Error("due for main")
 	}

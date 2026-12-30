@@ -26,7 +26,7 @@ func agentAt(id, name string, st herdr.AgentStatus) []herdr.AgentInfo {
 func TestKeepMarkWorker(t *testing.T) {
 	s := keptStore(t)
 	fin := time.Now().Add(-time.Hour)
-	e, err := s.Add(Entry{Host: "h", Branch: "b", AgentID: "h/w1:p1", AgentName: "one", Status: Finished, FinishedAt: &fin, FinalReport: "done"})
+	e, err := s.Add(Entry{Host: "h", Branch: "b", AgentID: "h/w1:p1", AgentName: "one", Status: Finished, RoundState: RoundState{FinishedAt: &fin, FinalReport: "done"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestKeepMarkWorker(t *testing.T) {
 func TestKeepEndsOnANewReport(t *testing.T) {
 	s := keptStore(t)
 	fin := time.Now().Add(-time.Hour)
-	if _, err := s.Add(Entry{Host: "h", Branch: "b", AgentID: "h/w1:p1", AgentName: "one", Status: Finished, FinishedAt: &fin, FinalReport: "done", ReportSource: "explicit", ReportAt: &fin}); err != nil {
+	if _, err := s.Add(Entry{Host: "h", Branch: "b", AgentID: "h/w1:p1", AgentName: "one", Status: Finished, RoundState: RoundState{FinishedAt: &fin, FinalReport: "done", ReportSource: "explicit", ReportAt: &fin}}); err != nil {
 		t.Fatal(err)
 	}
 	s.SetMark(Mark{AgentID: "h/w1:p1", By: "hub"})

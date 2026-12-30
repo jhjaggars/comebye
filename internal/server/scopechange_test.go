@@ -40,7 +40,7 @@ func newChangeRig(t *testing.T, scopeA, scopeB string) *changeRig {
 		return got
 	}
 	// The home agent (w2:p1) is B's worker on work-proj.
-	rg.work = add(ledger.Entry{Host: "desk", RepoName: "work-proj", Branch: "feat/w", AgentID: "desk/w2:p1", PaneID: "w2:p1", Status: ledger.Running, ReplyTo: refB, Loop: "watch the PR"})
+	rg.work = add(ledger.Entry{Host: "desk", RepoName: "work-proj", Branch: "feat/w", AgentID: "desk/w2:p1", PaneID: "w2:p1", Status: ledger.Running, ReplyTo: refB, LoopState: ledger.LoopState{Loop: "watch the PR"}})
 	rg.home = add(ledger.Entry{Host: "desk", RepoName: "home-proj", Branch: "feat/h", AgentID: "desk/w8:p8", Status: ledger.Finished, ReplyTo: refB})
 	it, _, err := r.s.todos.Add(todo.Todo{Question: "B's question?", Kind: "decision", CreatedBy: "coord-b", CreatedByID: refB.AgentID, Waiting: &todo.TodoAgent{ID: refB.AgentID, Name: refB.Name}})
 	if err != nil {

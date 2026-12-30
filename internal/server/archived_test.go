@@ -23,7 +23,7 @@ func TestArchiveBlock(t *testing.T) {
 	now := time.Now().UTC()
 	at := func(d time.Duration) *time.Time { x := now.Add(-d); return &x }
 	fin := func(branch string, idle time.Duration) ledger.Entry {
-		return ledger.Entry{Status: ledger.Finished, Branch: branch, Worktree: "/wt/x", CreatedAt: now.Add(-30 * day), FinishedAt: at(idle), FinalReport: "r"}
+		return ledger.Entry{Status: ledger.Finished, Branch: branch, Worktree: "/wt/x", CreatedAt: now.Add(-30 * day), RoundState: ledger.RoundState{FinishedAt: at(idle), FinalReport: "r"}}
 	}
 	ok := archiveFacts{knownHost: true}
 	idle := &herdr.AgentInfo{Status: herdr.StatusIdle}
@@ -157,7 +157,7 @@ func TestArchiveStepClearsBuildOutputOnly(t *testing.T) {
 	r := newArchiveRig(t, "poc/rust")
 	r.seedBuildOutput(t)
 	fin := time.Now().Add(-4 * day)
-	e := r.add(t, ledger.Entry{AgentID: "desk/w9:p1", PaneID: "w9:p1", AgentName: "kv", Status: ledger.Finished, FinishedAt: &fin, FinalReport: "the poc works", ReportSource: "explicit"})
+	e := r.add(t, ledger.Entry{AgentID: "desk/w9:p1", PaneID: "w9:p1", AgentName: "kv", Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &fin, FinalReport: "the poc works", ReportSource: "explicit"}})
 	done := r.s.archiveStep(context.Background(), time.Now())
 	if len(done) != 1 || done[0].Kind != doneArchived || done[0].Freed != 400_044 {
 		t.Fatalf("done = %+v", done)
@@ -275,14 +275,14 @@ func TestBuildoutClearHostCall(t *testing.T) {
 func TestArchivePendingBuildOutput(t *testing.T) {
 	r := newArchiveRig(t, "feat/far")
 	fin := time.Now().Add(-8 * day)
-	far, _ := r.s.ledger.Add(ledger.Entry{Host: "far", Branch: "feat/far", Worktree: "/wt/far", AgentName: "far", Status: ledger.Finished, FinishedAt: &fin})
+	far, _ := r.s.ledger.Add(ledger.Entry{Host: "far", Branch: "feat/far", Worktree: "/wt/far", AgentName: "far", Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &fin}})
 	got, err := r.s.archiveOne(context.Background(), far, nil, "me@example.com", "by hand", false)
 	if err != nil || got.Status != ledger.Archived || !got.Archive.BuildPending || got.Archive.Unpushed != -1 {
 		t.Fatalf("archive = %+v %v", got.Archive, err)
 	}
 	// Now on a host that answers.
 	r.seedBuildOutput(t)
-	e := r.add(t, ledger.Entry{AgentName: "near", Status: ledger.Finished, FinishedAt: &fin})
+	e := r.add(t, ledger.Entry{AgentName: "near", Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &fin}})
 	r.s.ledger.Archive(e.ID, ledger.Archival{By: "hub", BuildPending: true, Unmerged: -1, Unpushed: -1})
 	r.s.archiveRecheckAll(context.Background(), time.Now())
 	g, _ := r.s.ledger.Get(e.ID)
@@ -296,7 +296,7 @@ func TestArchivePendingBuildOutput(t *testing.T) {
 func TestArchiveRecheck(t *testing.T) {
 	r := newArchiveRig(t, "feat/landed")
 	fin := time.Now().Add(-8 * day)
-	e := r.add(t, ledger.Entry{Branch: "feat/landed", AgentID: "desk/w9:p1", AgentName: "landed", Status: ledger.Finished, FinishedAt: &fin, FinalReport: "r"})
+	e := r.add(t, ledger.Entry{Branch: "feat/landed", AgentID: "desk/w9:p1", AgentName: "landed", Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &fin, FinalReport: "r"}})
 	if _, err := r.s.archiveOne(context.Background(), e, nil, todo.AutoCreator, "idle", true); err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func TestArchiveRecheck(t *testing.T) {
 
 	// A new commit brings it back.
 	r2 := newArchiveRig(t, "feat/more")
-	e2 := r2.add(t, ledger.Entry{Branch: "feat/more", AgentName: "more", Status: ledger.Finished, FinishedAt: &fin})
+	e2 := r2.add(t, ledger.Entry{Branch: "feat/more", AgentName: "more", Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &fin}})
 	if _, err := r2.s.archiveOne(context.Background(), e2, nil, todo.AutoCreator, "idle", true); err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +339,7 @@ func TestArchiveParksTheLiveAgent(t *testing.T) {
 	s.ledger = l
 	os.WriteFile(wt+"/dirty.txt", []byte("uncommitted\n"), 0o644)
 	fin := time.Now().Add(-8 * day)
-	e, _ := l.Add(ledger.Entry{Host: "desk", RepoName: "proj", Branch: "w", Base: "main", Worktree: wt, AgentID: "desk/w9:p1", PaneID: "w9:p1", AgentName: "w", Status: ledger.Finished, FinishedAt: &fin})
+	e, _ := l.Add(ledger.Entry{Host: "desk", RepoName: "proj", Branch: "w", Base: "main", Worktree: wt, AgentID: "desk/w9:p1", PaneID: "w9:p1", AgentName: "w", Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &fin}})
 	var live herdr.AgentInfo
 	fh.set(func(f *fakeLaunchHerdr) { live = f.agents[0] })
 	got, err := s.archiveOne(context.Background(), e, &live, todo.AutoCreator, "idle", true)

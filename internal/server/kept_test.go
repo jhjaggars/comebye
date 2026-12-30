@@ -117,12 +117,12 @@ func TestAutoCleanupHonoursKeep(t *testing.T) {
 // archived work out to mark it.
 func TestArchiveHonoursKeep(t *testing.T) {
 	fin := time.Now().Add(-30 * day)
-	e := ledger.Entry{Status: ledger.Finished, FinishedAt: &fin, Worktree: "/wt", Kept: &ledger.Kept{By: "the user", At: time.Now()}}
+	e := ledger.Entry{Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &fin}, RemovalState: ledger.RemovalState{Kept: &ledger.Kept{By: "the user", At: time.Now()}}, Worktree: "/wt"}
 	if why := archiveBlock(e, archiveFacts{knownHost: true}, time.Now(), 7*day, 3*day); !strings.Contains(why, "kept by the user") {
 		t.Fatalf("archive block = %q", why)
 	}
 	r := newArchiveRig(t, "feat/landed")
-	e = r.add(t, ledger.Entry{Branch: "feat/landed", AgentID: "desk/w9:p1", AgentName: "landed", Status: ledger.Finished, FinishedAt: &fin, FinalReport: "r"})
+	e = r.add(t, ledger.Entry{Branch: "feat/landed", AgentID: "desk/w9:p1", AgentName: "landed", Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &fin, FinalReport: "r"}})
 	if _, err := r.s.archiveOne(context.Background(), e, nil, todo.AutoCreator, "idle", true); err != nil {
 		t.Fatal(err)
 	}

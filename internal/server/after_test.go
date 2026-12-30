@@ -160,7 +160,7 @@ func TestStepContextCapsAndFences(t *testing.T) {
 	long := strings.Repeat("x", 20000)
 	var ids []string
 	for _, br := range []string{"a", "b", "c", "d"} {
-		e, _ := s.ledger.Add(ledger.Entry{Host: "kube", RepoName: "proj", Branch: br, Status: ledger.Finished, FinalReport: long})
+		e, _ := s.ledger.Add(ledger.Entry{Host: "kube", RepoName: "proj", Branch: br, Status: ledger.Finished, RoundState: ledger.RoundState{FinalReport: long}})
 		ids = append(ids, e.ID)
 	}
 	out := s.stepContext(ledger.Entry{After: ids})

@@ -17,7 +17,7 @@ import (
 // One row per hold (issue #154): each alone holds, and its reason says which.
 func TestHoldReason(t *testing.T) {
 	agent := "desk/w1:p1"
-	loop := ledger.Entry{Loop: "watch the PRs", LoopEveryMinutes: 120}
+	loop := ledger.Entry{LoopState: ledger.LoopState{Loop: "watch the PRs", LoopEveryMinutes: 120}}
 	for _, c := range []struct {
 		name string
 		e    ledger.Entry
@@ -26,7 +26,7 @@ func TestHoldReason(t *testing.T) {
 	}{
 		{"nothing", ledger.Entry{}, holdFacts{}, ""},
 		{"a hub loop", loop, holdFacts{}, "held: a hub loop runs it (every 2h)"},
-		{"a standing role", ledger.Entry{Standing: "drives the open PRs"}, holdFacts{}, "held: standing (drives the open PRs)"},
+		{"a standing role", ledger.Entry{LoopState: ledger.LoopState{Standing: "drives the open PRs"}}, holdFacts{}, "held: standing (drives the open PRs)"},
 		{"a background task", ledger.Entry{}, holdFacts{Background: []transcript.BackgroundTask{{Tool: "Bash", Desc: "watch CI"}}}, "held: waiting on a background task (watch CI)"},
 		{"a wakeup", ledger.Entry{}, holdFacts{Background: []transcript.BackgroundTask{{Tool: "Wakeup", Desc: "check again"}}}, "held: waiting on a scheduled wakeup (check again)"},
 		{"an in-session cron", ledger.Entry{}, holdFacts{Cron: true}, "held: an in-session cron"},
@@ -34,7 +34,7 @@ func TestHoldReason(t *testing.T) {
 		{"a decision set waiting on it", ledger.Entry{}, holdFacts{Todo: &todo.Todo{ID: "t0123456789", Set: &todo.TodoSet{}, Waiting: &todo.TodoAgent{ID: agent}}}, "held: decision set t0123456789 is waiting on it"},
 		{"its own open question", ledger.Entry{}, holdFacts{Todo: &todo.Todo{ID: "t0123456789", CreatedByID: agent}}, "held: to-do t0123456789 is its open question"},
 		{"a queued prompt", ledger.Entry{}, holdFacts{Queued: 2}, "held: 2 prompts queued for it"},
-		{"kept by the user", ledger.Entry{Kept: &ledger.Kept{By: "the user", At: time.Now()}}, holdFacts{}, "held: kept by the user"},
+		{"kept by the user", ledger.Entry{RemovalState: ledger.RemovalState{Kept: &ledger.Kept{By: "the user", At: time.Now()}}}, holdFacts{}, "held: kept by the user"},
 	} {
 		got := holdReason(c.e, c.f)
 		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
@@ -199,7 +199,7 @@ func TestSweepHoldGoneAgent(t *testing.T) {
 func TestArchiveRecheckHeld(t *testing.T) {
 	r := newArchiveRig(t, "feat/landed")
 	fin := time.Now().Add(-8 * day)
-	e := r.add(t, ledger.Entry{Branch: "feat/landed", AgentID: "desk/w9:p1", AgentName: "landed", Status: ledger.Finished, FinishedAt: &fin, FinalReport: "r"})
+	e := r.add(t, ledger.Entry{Branch: "feat/landed", AgentID: "desk/w9:p1", AgentName: "landed", Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &fin, FinalReport: "r"}})
 	if _, err := r.s.archiveOne(context.Background(), e, nil, todo.AutoCreator, "idle", true); err != nil {
 		t.Fatal(err)
 	}
@@ -254,10 +254,10 @@ var parkHoldRows = []struct {
 		keepAgent(t, s, a.ID)
 	}, "held: kept by the user"},
 	{"a standing role", func(t *testing.T, s *Server, a *herdr.AgentInfo) {
-		parkHoldEntry(t, s, *a, ledger.Entry{Standing: "watches the PRs"})
+		parkHoldEntry(t, s, *a, ledger.Entry{LoopState: ledger.LoopState{Standing: "watches the PRs"}})
 	}, "held: standing (watches the PRs)"},
 	{"a hub loop", func(t *testing.T, s *Server, a *herdr.AgentInfo) {
-		parkHoldEntry(t, s, *a, ledger.Entry{Loop: "watch PR 7", LoopEveryMinutes: 60})
+		parkHoldEntry(t, s, *a, ledger.Entry{LoopState: ledger.LoopState{Loop: "watch PR 7", LoopEveryMinutes: 60}})
 	}, "held: a hub loop"},
 	{"a background task", func(t *testing.T, s *Server, a *herdr.AgentInfo) {
 		a.Background = []herdr.BackgroundTask{{Kind: "bash", Label: "tests"}}

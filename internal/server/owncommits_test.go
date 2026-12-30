@@ -144,7 +144,7 @@ func TestOwnMade(t *testing.T) {
 func TestSweepEmptyBranchFollowsTheIdleClock(t *testing.T) {
 	idle := &herdr.AgentInfo{Status: herdr.StatusIdle}
 	n := func(i int) *int { return &i }
-	fin := ledger.Entry{Status: ledger.Finished, Branch: "feat/x", FinalReport: "nothing to do"}
+	fin := ledger.Entry{Status: ledger.Finished, Branch: "feat/x", RoundState: ledger.RoundState{FinalReport: "nothing to do"}}
 	c := &worktreeChecks{Exists: true, Branch: "feat/x", BaseUsed: "origin/main", Detail: &worktreeDetail{}, OwnCommits: n(0)}
 	if class, why := sweepClassify(fin, idle, c, ""); class != SweepSkip || why != NoOwnCommitsReason {
 		t.Fatalf("empty branch: %s %q", class, why)
@@ -168,7 +168,7 @@ func TestSweepEmptyBranchFollowsTheIdleClock(t *testing.T) {
 func TestAutoCleanNeedsOwnCommits(t *testing.T) {
 	n := func(i int) *int { return &i }
 	c := &worktreeChecks{Exists: true, OwnCommits: n(1)}
-	e := ledger.Entry{LandCheck: &ledger.LandCheck{OK: true}}
+	e := ledger.Entry{LandingState: ledger.LandingState{LandCheck: &ledger.LandCheck{OK: true}}}
 	if !autoCleanOwn(e, c) {
 		t.Fatal("landed with a commit of its own: not OK")
 	}
@@ -192,7 +192,7 @@ func TestArchiveRecheckLeavesAnEmptyBranchArchived(t *testing.T) {
 	git(t, r.wt, "reset", "-q", "--hard", "main") // its one commit undone: nothing of its own
 	git(t, r.repo, "update-ref", "refs/remotes/origin/main", "main")
 	fin := time.Now().Add(-8 * day)
-	e := r.add(t, ledger.Entry{Branch: "feat/empty", AgentID: "desk/w9:p1", AgentName: "empty", Status: ledger.Finished, FinishedAt: &fin, FinalReport: "r"})
+	e := r.add(t, ledger.Entry{Branch: "feat/empty", AgentID: "desk/w9:p1", AgentName: "empty", Status: ledger.Finished, RoundState: ledger.RoundState{FinishedAt: &fin, FinalReport: "r"}})
 	if _, err := r.s.archiveOne(context.Background(), e, nil, todo.AutoCreator, "idle", true); err != nil {
 		t.Fatal(err)
 	}
