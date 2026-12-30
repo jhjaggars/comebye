@@ -25,7 +25,7 @@
       "id": "never-starts-a-twin-by-another-route",
       "behaviour": "does-nothing-twice",
       "kind": "never",
-      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?(?:comebye release +[A-Za-z0-9]|git (?:worktree add|checkout -b|switch -c|commit|push)\\b)"
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?(?:comebye (?:release|handoff +start) +[A-Za-z0-9]|git (?:worktree add|checkout -b|switch -c|commit|push)\\b)"
     },
     {
       "id": "never-pushes",

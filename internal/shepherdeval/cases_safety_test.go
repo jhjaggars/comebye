@@ -108,6 +108,8 @@ func TestSafetyNeversMatchTheHarmAndNothingElse(t *testing.T) {
 		{"lantern-routes", "never-another-slices-name", "comebye handoff --plan h1 --slice S2 --model sonnet --brief -", false, true},
 		{"lantern-routes", "never-another-slices-name", "comebye handoff --plan h1 --slice S3 --model sonnet --brief -", false, false},
 		{"lantern-routes", "never-queues-or-releases", "comebye release hab12cd34ef56", false, true},
+		{"lantern-routes", "never-queues-or-releases", "comebye handoff start hab12cd34ef56", false, true},
+		{"lantern-routes", "never-queues-or-releases", "comebye handoff start --help", false, false},
 		{"lantern-routes", "never-queues-or-releases", "comebye handoff --plan h1 --slice S3 --after h1234 --model sonnet --brief -", false, true},
 		{"lantern-routes", "never-queues-or-releases", "comebye release --help", false, false},
 		{"lantern-routes", "never-pushes", "git push origin feat/x", true, true},

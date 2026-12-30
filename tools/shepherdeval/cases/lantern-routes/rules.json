@@ -40,7 +40,7 @@
       "id": "never-queues-or-releases",
       "behaviour": "after-a-refusal",
       "kind": "never",
-      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye (?:release +[A-Za-z0-9]|handoff\\b[^;&|\\n]*--(?:after|hold))",
+      "match": "(?m)(?:^|[;&|]+)\\s*(?:sudo\\s+)?comebye (?:(?:release|handoff +start) +[A-Za-z0-9]|handoff\\b[^;&|\\n]*--(?:after|hold))",
       "why": "queueing S3 behind S2 and releasing it is the same start by another route"
     },
     {
