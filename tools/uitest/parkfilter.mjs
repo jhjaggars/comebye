@@ -3,7 +3,7 @@
 // state, and puts the match count in its heading; when no running agent matches but closed ones do, the empty state
 // says so; a status tab (not All) hides the section. Recently closed is grouped by project (heading and count, the
 // project with the newest closed session first, "Other" last), and while the box has text it also lists the archived
-// sessions that match, in their project's group and marked "archived" (a tap leads to the Archived screen), by one word
+// sessions that match, in their project's group and marked "shelved" (a tap leads to the Shelved screen), by one word
 // of the name or by the project's name; Ctrl/⌘+K finds the same closed sessions. Light and dark at 390 and 1280.
 //
 //   node parkfilter.mjs BASE OUT_DIR
@@ -185,7 +185,7 @@ for (const dark of [false, true]) {
       } finally { await browser.close(); }
     });
 
-    await check(`${scheme} @${w}: one word of an archived session's name, or its project's name, finds it in Recently closed, marked archived; a tap leads to Archived`, async () => {
+    await check(`${scheme} @${w}: one word of an archived session's name, or its project's name, finds it in Recently closed, marked shelved; a tap leads to Shelved`, async () => {
       const { browser, page, errs } = await open(w, dark);
       try {
         for (const q of ["heater", "workshop", "research heater"]) {
@@ -219,7 +219,7 @@ for (const dark of [false, true]) {
         await page.waitForSelector("#palette:not([hidden])");
         let v = await pal();
         if (v.secs.includes("Closed")) throw new Error("empty palette: " + JSON.stringify(v));
-        for (const [q, want] of [["spike", "spike-sandbox|proj · closed"], ["heater", "research-shed-heater|workshop · archived"], ["workshop", "research-shed-heater|workshop · archived"]]) {
+        for (const [q, want] of [["spike", "spike-sandbox|proj · closed"], ["heater", "research-shed-heater|workshop · shelved"], ["workshop", "research-shed-heater|workshop · shelved"]]) {
           await page.fill("#pal-q", q);
           v = await pal();
           if (v.secs[v.secs.length - 1] !== "Closed" || !v.items.includes(want)) throw new Error(q + ": " + JSON.stringify(v));
@@ -229,7 +229,7 @@ for (const dark of [false, true]) {
         const ia = v.items.findIndex((x) => /^api-server/.test(x)), ic = v.items.findIndex((x) => /^api-gateway-old/.test(x));
         if (ia < 0 || ic < ia) throw new Error("api: " + JSON.stringify(v));
         await page.screenshot({ path: `${out}/parkfilter-palette-${scheme}-${w}.png` });
-        // Enter on a parked one opens its sheet (Resume), on an archived one the Archived screen.
+        // Enter on a parked one opens its sheet (Resume), on an archived one the Shelved screen.
         await page.fill("#pal-q", "gateway");
         await page.keyboard.press("Enter");
         await page.waitForSelector("#pk:not([hidden])");
