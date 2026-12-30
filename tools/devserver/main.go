@@ -433,6 +433,7 @@ func (f *fake) answer(method string, p map[string]any) (any, *rpcErr) {
 			a.screen = strings.Split(strings.TrimRight(string(b), "\n"), "\n") // Claude was never signed in here
 		}
 		f.agents = append(f.agents, a)
+		log.Printf("agent.start %s %v", name, p["args"]) // tools/uitest/archived.sh reads it
 		return map[string]any{"type": "agent_started", "agent": a, "argv": []string{kind}}, nil
 	case "fake.set_screen":
 		// Not herdr's: a test replaces a pane's screen (the user answered

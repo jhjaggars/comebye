@@ -12,7 +12,9 @@
 # branches are still there; target/ is gone and `comebye archived --json` reports about 50 MB
 # freed; their fake panes are closed, with park records. A coordinator restores pi-a and is refused
 # `restore pi-b --resume` (resuming is the user's alone); the user resumes pi-a's parked pane and
-# runs `restore pi-b --resume`. The CLI talks to the throwaway hub alone (COMEBYE_URL and its state dir).
+# runs `restore pi-b --resume`. At the end the work of two archived
+# sessions lands: the clean-up removes them and the user brings both back, one with Undo and one from
+# Recently closed. The CLI talks to the throwaway hub alone (COMEBYE_URL and its state dir).
 #
 # The session decider acts for archiving (internal/server/decide.go): by default it decides, and
 # SESSION_DECIDER=old starts the hub with the old rules in charge. Either way, at the end the setting is
@@ -188,4 +190,38 @@ curl -sf -X PUT "http://127.0.0.1:$port/api/settings" -H 'Content-Type: applicat
   -d '{"sweep_loop":{"enabled":false,"every_minutes":15}}' >/dev/null || fail "PUT /api/settings"
 decision_diffs "http://127.0.0.1:$port" "$state" || fail "decision differences after the flip"
 echo "--- comebye shadow"; cb_user shadow || fail "comebye shadow"
-echo "OK: 4 archived, source and branches kept, target/ cleared ($freed bytes), panes parked, pi-a and pi-b restored, resumed by the user only"
+
+# The work of two archived sessions lands: the sweep marks them and its clean-up removes them, each
+# with its worktree. Their park records stay, as automatic removals' records: the user undoes one
+# removal and resumes the other from Recently closed, both on the old conversation. pi-c was restored
+# and archived again with its pane already closed; pi-d has not been touched since it was archived.
+parked() { curl -sf "http://127.0.0.1:$port/api/parked?all=1" | jq -c --arg n "$1" '[.. | objects | select(.name? == $n and has("session"))]'; }
+rec_c="$(parked pi-c | jq -r '.[0].id')"; rec_d="$(parked pi-d | jq -r '.[0].id')"
+session_c="$(parked pi-c | jq -r '.[0].session')"; session_d="$(parked pi-d | jq -r '.[0].session')"
+entry_d="$(cb ledger --json --limit 0 --fields id,agent_name | jq -r '.items[] | select(.agent_name=="pi-d") | .id')"
+git -C "$wt/c" add wip.txt; git -C "$wt/c" commit -q -m c; rm "$wt/d/notes.md"
+git -C "$d/proj" merge -q --no-edit feat/dirty; git -C "$d/proj" merge -q --no-edit feat/rust; git -C "$d/proj" push -q origin main
+curl -sf -X PUT "http://127.0.0.1:$port/api/settings" -H 'Content-Type: application/json' \
+  -d '{"sweep_loop":{"enabled":true,"every_minutes":15}}' >/dev/null || fail "PUT /api/settings"
+curl -sS --fail-with-body -X POST "http://127.0.0.1:$port/api/sweep" -H 'Content-Type: application/json' -d '{}' >"$d/swept" || { cat "$d/swept"; fail "POST /api/sweep"; }
+for _ in $(seq 60); do [ "$(status_of pi-c)/$(status_of pi-d)" = removed/removed ] && break; sleep 1; done
+[ "$(status_of pi-c)/$(status_of pi-d)" = removed/removed ] || { cb ledger; fail "the clean-up did not remove pi-c and pi-d: $(status_of pi-c)/$(status_of pi-d)"; }
+[ ! -e "$wt/c" ] && [ ! -e "$wt/d" ] || fail "a worktree is still there after the removal"
+for n in pi-c pi-d; do
+  parked "$n" | jq -e 'length == 1 and .[0].why == "auto_removed" and .[0].worktree_gone and .[0].landed != ""' >/dev/null || fail "$n has no automatic removal record: $(parked "$n")"
+done
+# Each comes back on its own session file, in a worktree made again.
+came_back() { # came_back NAME SESSION WORKTREE
+  wait_pane "$1" || fail "$1 has no pane"
+  [ -d "$3" ] || fail "$1's worktree was not recreated"
+  grep -F "agent.start $1 [--session $2" "$d/herdr.log" >/dev/null || { grep agent.start "$d/herdr.log"; fail "$1 was not started on its old session $2"; }
+}
+echo "--- user: undo pi-d's removal"
+curl -sS --fail-with-body -X POST "http://127.0.0.1:$port/api/removals/undo" -H 'Content-Type: application/json' -d "{\"entry_id\":\"$entry_d\"}" >"$d/undone" || { cat "$d/undone"; fail "pi-d's removal could not be undone"; }
+jq -r .note "$d/undone"; jq -e '.note | startswith("the session was resumed")' "$d/undone" >/dev/null || fail "undo did not resume the session"
+came_back pi-d "$session_d" "$wt/d"
+echo "--- user: resume pi-c from Recently closed ($rec_c)"
+curl -sS --fail-with-body -X POST "http://127.0.0.1:$port/api/resume" -H 'Content-Type: application/json' -d "{\"id\":\"$rec_c\"}" >"$d/resumed" || { cat "$d/resumed"; fail "pi-c could not be resumed"; }
+came_back pi-c "$session_c" "$wt/c"
+[ "$(parked pi-d | jq -r '.[0].id')" = "$rec_d" ] || fail "pi-d's record changed its id"
+echo "OK: 4 archived, source and branches kept, target/ cleared ($freed bytes), panes parked, pi-a and pi-b restored, resumed by the user only; pi-c and pi-d removed after their work landed and resumed on their old sessions"
