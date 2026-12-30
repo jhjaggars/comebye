@@ -9,11 +9,12 @@
 // blocked, then the holds, then unknown facts, then the idle clocks, then the
 // proof that the work landed, then the switches.
 //
-// Decide acts for StagePark and StageArchive (session_decider "shadow", the
-// default); the hub still asks its older functions beside it and logs any
-// difference, and session_decider "old" lets them act again. The other stages
-// are in shadow only: the older functions act, Decide is asked beside them
-// (internal/server, shadow.go and decide.go).
+// Decide acts for StagePark, StageArchive, StageMarkLanded and StageSweep
+// (session_decider "shadow", the default); the hub still asks its older
+// functions beside it and logs any difference, and session_decider "old" lets
+// them act again. The two removal stages are in shadow only: the older
+// functions act, Decide is asked beside them (internal/server, shadow.go and
+// decide.go).
 package lifecycle
 
 import (
@@ -183,7 +184,8 @@ type Switches struct {
 	AnswerTTL time.Duration
 	// CleanGrace: how long a mark waits before the sweep's clean-up looks.
 	CleanGrace time.Duration
-	// SweepIdle: how long a worker still on record as running must be idle.
+	// SweepIdle: how long a worker still on record as running must be idle
+	// (0: such a worker is never swept).
 	SweepIdle time.Duration
 	// ParkAfter: how long an agent is idle before it may be parked.
 	ParkAfter time.Duration
@@ -201,8 +203,11 @@ type Facts struct {
 	// Hold is the hold set's answer (holds.go): "" when nothing holds it.
 	Hold string
 	// HoldUnknown: the hold set could not be read for it (its session was not
-	// read), so "nothing holds it" is not known. Only the park stage asks.
+	// read), so "nothing holds it" is not known. The park stage and the two
+	// marking stages ask.
 	HoldUnknown bool
+	// Caller: it is the agent that asked for this sweep.
+	Caller bool
 	// KnownHost: its host is in the fleet.
 	KnownHost bool
 	// Pinned: its park record is pinned. PlanWaiting: its plan has steps
@@ -303,6 +308,22 @@ func never(f Facts) (Decision, bool) {
 		if !landedCandidate(e) {
 			return keep("landed.not", "not landed with CI green and its landing report in"), true
 		}
+		if !f.KnownHost {
+			return keep("host.unknown", "its host is not in the fleet"), true
+		}
+	case StageSweep:
+		switch {
+		case f.Caller:
+			return keep("sweep.caller", "it is the caller itself"), true
+		case e.Status == ledger.ReadyToRemove, e.ID == "" && e.Mark != nil:
+			return keep("sweep.marked", "already marked ready to remove"), true
+		case e.Status != ledger.Finished && e.Status != ledger.Landed && e.Status != ledger.Running:
+			return keep("sweep.state", "not finished, landed or running"), true
+		case e.AgentID == "":
+			return keep("agent.none", "no agent on record"), true
+		case e.Worktree == "":
+			return keep("tree.none", "no worktree of its own"), true
+		}
 	case StageRemove, StageRemoveSweep:
 		if e.ID == "" {
 			return keep("not.worker", "not a handoff worker"), true
@@ -344,9 +365,11 @@ func idleFor(a Agent, d time.Duration, now time.Time) bool {
 	return a.Since != nil && now.Sub(*a.Since) >= d
 }
 
+const holdUnknownWhy = "what holds it (a background task, a cron) could not be read"
+
 func decidePark(f Facts, now time.Time) Decision {
 	if f.HoldUnknown {
-		return keep("unknown.hold", "what holds it (a background task, a cron) could not be read")
+		return keep("unknown.hold", holdUnknownWhy)
 	}
 	if !f.Agent.ChatHelper && (!f.Tree.Checked || !f.Tree.Exists) {
 		return keep("unknown.tree", "its worktree could not be checked")
@@ -428,6 +451,9 @@ func decideMarkLanded(f Facts, now time.Time) Decision {
 	if now.Sub(e.LandCheck.At) >= LandedWindow {
 		return keep("landed.old", "landed too long ago for the hub to mark it")
 	}
+	if f.HoldUnknown {
+		return keep("unknown.hold", holdUnknownWhy)
+	}
 	switch {
 	case !t.Checked:
 		return keep("unknown.tree", "its worktree could not be checked")
@@ -449,6 +475,14 @@ func decideMarkLanded(f Facts, now time.Time) Decision {
 
 func decideSweep(f Facts, now time.Time) Decision {
 	e, t := f.Entry, f.Tree
+	if e.Status == ledger.Running && !idleFor(f.Agent, f.Switches.SweepIdle, now) {
+		return keep("idle.running", "still on record as running, and not idle for long enough")
+	}
+	if !f.KnownHost {
+		// The host was taken out of the fleet (one that only does not answer is
+		// still known, and is kept below): the mark clears a record.
+		return Decision{Do: Mark, By: Hub, Code: "host.gone", Why: "its host is not in the fleet any more: nothing can be checked there, and removing clears the record"}
+	}
 	if f.Agent.Present {
 		idle := f.Switches.SweepIdle
 		if idle <= 0 {
@@ -462,6 +496,9 @@ func decideSweep(f Facts, now time.Time) Decision {
 				return keep("idle.turn", "still on its task: its last turn ended without a report")
 			}
 		}
+	}
+	if f.HoldUnknown {
+		return look("unknown.hold", holdUnknownWhy)
 	}
 	switch {
 	case t.CheckErr != "":
@@ -499,6 +536,8 @@ func decideSweep(f Facts, now time.Time) Decision {
 		return look("work.unpushed", "commits on no remote")
 	case t.OwnCommits == 0:
 		return keep("work.empty", "no commits of its own: follows the idle clock")
+	case t.Unpushed < 0:
+		return look("unknown.unpushed", "could not tell whether anything is unpushed")
 	}
 	return Decision{Do: Mark, By: Hub, Code: "mark.merged", Why: "worktree clean; every commit is in the base; nothing unpushed"}
 }

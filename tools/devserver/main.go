@@ -97,7 +97,7 @@ func main() {
 	autoBlock := flag.Bool("autoblock", false, "add a Claude agent blocked on an auto-mode permission prompt with the \"will automatically block this request\" warning")
 	trust := flag.Bool("trust-prompt", false, "add a Pi agent that herdr reports as idle while its screen shows the \"Trust project folder?\" prompt (any Enter answers it)")
 	planAgents := flag.Bool("plan-agents", false, "add the panes of a building plan (#151): its shepherd (fx60:p1) and three members (fx61..fx63), and the held plan's waiting member (fx64:p1), for planfix.mjs's plans")
-	extraAgents := flag.String("extra-agents", "", "add agents that stay as given, a list of NAME:PANE:STATUS:DIR (status idle, working or blocked), for the shadow-count run (tools/uitest/autoclean.sh)")
+	extraAgents := flag.String("extra-agents", "", "add agents that stay as given, a list of NAME:PANE:STATUS:DIR (status idle, working or blocked, or unread: idle with no session file to read), for the marking runs (tools/uitest/autoclean.sh, sweepmark.sh)")
 	panelDir := flag.String("panel-dir", "", "add an agent \"panel\" (fx7:p1) working in this git worktree, for the side-panel checks")
 	piDirs := flag.String("pi-dir", "", "comma-separated git worktrees: add an idle pi agent (pi-a, pi-b, ...) working in each, with a session file, for park/resume checks (workspace.close, workspace.create and agent.start work)")
 	recallFixture := flag.String("recall-fixture", "", "write a synthetic transcript index to this file and exit")
@@ -189,8 +189,20 @@ func main() {
 			log.Fatalf("-extra-agents: %q is not NAME:fxN:pK:STATUS:DIR", spec)
 		}
 		ws := p[1]
-		f.agents = append(f.agents, &agent{Name: p[0], PaneID: ws + ":" + p[2], Workspace: ws, TabID: ws + ":t1", Agent: "claude", Display: "Claude",
-			Status: p[3], Title: p[0], CWD: p[4], Ready: true, repo: "proj", checkout: p[4], linked: true, screen: []string{p[0] + " ready"}})
+		a := &agent{Name: p[0], PaneID: ws + ":" + p[2], Workspace: ws, TabID: ws + ":t1", Agent: "claude", Display: "Claude",
+			Status: p[3], Title: p[0], CWD: p[4], Ready: true, repo: "proj", checkout: p[4], linked: true, screen: []string{p[0] + " ready"}}
+		if a.Status == "unread" {
+			a.Status = "idle"
+		} else {
+			a.transcript = filepath.Join(*dir, p[0]+".jsonl")
+			if err := os.WriteFile(a.transcript, nil, 0o644); err != nil {
+				log.Fatal(err)
+			}
+			a.Session = map[string]string{"source": "fake", "agent": "claude", "kind": "path", "value": a.transcript}
+			f.record(a, "user", "the task")
+			f.record(a, "assistant", "done")
+		}
+		f.agents = append(f.agents, a)
 	}
 	if *falseBlocked && !*fixtures {
 		f.addLongCommand()

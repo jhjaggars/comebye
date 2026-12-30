@@ -77,6 +77,11 @@ type sweepItem struct {
 	// AdHoc: the agent has no live handoff (started by hand, or after its
 	// handoffs failed).
 	AdHoc bool `json:"ad_hoc,omitempty"`
+
+	// The worker and the pre-filter's facts, for the decision about one whose
+	// host is not in the fleet (it is no candidate: nothing can be checked).
+	e ledger.Entry
+	g sweepGuards
 }
 
 // sweepResult is the sweep's answer.
@@ -100,6 +105,60 @@ type sweepCandidate struct {
 	e     ledger.Entry
 	agent *herdr.AgentInfo // nil: gone
 	adHoc bool             // no live handoff: the entry is made from the agent
+	g     sweepGuards
+}
+
+// sweepGuards are the hub's facts the pre-filter reads.
+type sweepGuards struct {
+	coordinator, caller, knownHost bool
+}
+
+func (s *Server) sweepGuardsOf(id, name, host, self string) sweepGuards {
+	return sweepGuards{coordinator: s.isCoordinator(id, name), caller: self != "" && id == self, knownHost: s.knownHost(host)}
+}
+
+// sweepPrefilter is the sweep's look at one worker before its hold set and its
+// worktree are read: a candidate (ok), else its class and reason; class "" is
+// one the sweep does not even list. It is pure. An agent with no handoff is an
+// entry with no ID (its Mark and Kept are the standalone ones). It is an old
+// rule, which also spares the hosts the checks: lifecycle.Decide has each of
+// its guards too (TestSweepGuardsOneByOne).
+func sweepPrefilter(e ledger.Entry, a *herdr.AgentInfo, g sweepGuards, idleAfter time.Duration, now time.Time) (class, reason string, ok bool) {
+	if e.BetweenPasses() {
+		// A loop worker between passes is waiting for its next one, not
+		// finished: the loop nudge watches it (loopnudge.go).
+		return SweepSkip, "a loop worker between passes (" + loopEveryText(e) + "): it is not finished; take its loop off with `comebye loop clear` to sweep it", false
+	}
+	switch e.Status {
+	case ledger.ReadyToRemove:
+		return SweepSkip, "already marked ready to remove", false
+	case ledger.Finished, ledger.Landed:
+	case ledger.Running:
+		// Still recorded as running: only an agent that has sat idle
+		// for a while counts.
+		if !idleLongEnough(a, idleAfter, now) {
+			return "", "", false
+		}
+	default:
+		return "", "", false // waiting, removed, failed, archived
+	}
+	switch {
+	case e.ID == "" && e.Mark != nil:
+		return SweepSkip, "already marked ready to remove", false
+	case e.Kept != nil:
+		return SweepSkip, keptText(*e.Kept), false
+	case e.AgentID == "":
+		return SweepSkip, "no agent", false
+	case g.coordinator:
+		return SweepSkip, "a coordinator is never swept", false
+	case g.caller:
+		return SweepSkip, "the caller itself", false
+	case e.Worktree == "":
+		return SweepSkip, "no worktree of its own", false
+	case !g.knownHost:
+		return SweepGone, "host " + e.Host + " is not in this hub's fleet any more: nothing can be checked there; removing clears the record", false
+	}
+	return "", "", true
 }
 
 // sweepDisposable says whether the worker's branch was never meant to
@@ -135,7 +194,11 @@ func dirtyFiles(c *worktreeChecks) string {
 }
 
 // sweepClassify decides one worker from its live state and checks. It is
-// pure: the single place the rules live.
+// pure. In the sweep these are the old rules: lifecycle.Decide acts
+// (StageSweep), and these act with session_decider: old, are asked beside it
+// otherwise, and give the words (sweepOutcome). The archive's daily proof
+// (archiveRecheck) still follows them whatever the setting: it is not the
+// sweep's stage, and Decide was never compared there.
 func sweepClassify(e ledger.Entry, live *herdr.AgentInfo, c *worktreeChecks, checkErr string) (class, reason string) {
 	if live != nil && (live.Status == herdr.StatusWorking || live.Status == herdr.StatusBlocked) {
 		return SweepNeedsLook, "the agent is " + string(live.Status)
@@ -277,59 +340,27 @@ func (s *Server) sweepCandidates(agents []herdr.AgentInfo, idleAfter time.Durati
 		live[agents[i].ID] = &agents[i]
 	}
 	for _, e := range s.ledger.Entries() {
-		item := sweepItem{ID: e.AgentID, EntryID: e.ID, Host: e.Host, Name: e.AgentName, Repo: e.RepoName, Branch: e.Branch, Class: SweepSkip}
 		a := live[e.AgentID]
 		name := e.AgentName
 		if a != nil {
 			name = a.Name
 		}
-		if e.BetweenPasses() {
-			// A loop worker between passes is waiting for its next one, not
-			// finished: the loop nudge watches it (loopnudge.go).
-			item.Reason = "a loop worker between passes (" + loopEveryText(e) + "): it is not finished; take its loop off with `comebye loop clear` to sweep it"
-			skipped = append(skipped, item)
-			continue
-		}
-		switch e.Status {
-		case ledger.ReadyToRemove:
-			item.Reason = "already marked ready to remove"
-			skipped = append(skipped, item)
-			continue
-		case ledger.Finished, ledger.Landed:
-		case ledger.Running:
-			// Still recorded as running: only an agent that has sat idle
-			// for a while counts.
-			if !idleLongEnough(a, idleAfter, now) {
-				continue
-			}
-		default:
-			continue // waiting, removed, failed
-		}
+		g := s.sweepGuardsOf(e.AgentID, name, e.Host, self)
+		class, reason, ok := sweepPrefilter(e, a, g, idleAfter, now)
 		switch {
-		case e.Kept != nil:
-			item.Reason = keptText(*e.Kept)
-		case e.AgentID == "":
-			item.Reason = "no agent"
-		case s.isCoordinator(e.AgentID, name):
-			item.Reason = "a coordinator is never swept"
-		case self != "" && e.AgentID == self:
-			item.Reason = "the caller itself"
-		case e.Worktree == "":
-			item.Reason = "no worktree of its own"
-		case !s.knownHost(e.Host):
-			item.Class, item.Reason = SweepGone, "host "+e.Host+" is not in this hub's fleet any more: nothing can be checked there; removing clears the record"
-		default:
-			cands = append(cands, sweepCandidate{e: e, agent: a})
-			continue
+		case ok:
+			cands = append(cands, sweepCandidate{e: e, agent: a, g: g})
+		case class != "":
+			skipped = append(skipped, sweepItem{ID: e.AgentID, EntryID: e.ID, Host: e.Host, Name: e.AgentName, Repo: e.RepoName, Branch: e.Branch, Class: class, Reason: reason, e: e, g: g})
 		}
-		skipped = append(skipped, item)
 	}
 	// Agents with no live handoff (started by hand, or after their
 	// handoffs failed) are not in the ledger as workers: an idle one in a
 	// worktree of its own is a candidate too.
-	marked := map[string]bool{}
+	marked := map[string]*ledger.Mark{}
 	for _, m := range s.ledger.Marks() {
-		marked[m.AgentID] = true
+		m := m
+		marked[m.AgentID] = &m
 	}
 	for i := range agents {
 		a := &agents[i]
@@ -345,24 +376,15 @@ func (s *Server) sweepCandidates(agents []herdr.AgentInfo, idleAfter time.Durati
 		}
 		e := ledger.Entry{Host: host, Repo: "", RepoName: a.Worktree.RepoName, Branch: a.Worktree.Branch, AgentID: a.ID, PaneID: a.PaneID,
 			AgentName: a.Name, WorkspaceID: a.WorkspaceID, Worktree: a.Worktree.CheckoutPath, Status: ledger.Running}
-		item := sweepItem{ID: a.ID, Host: host, Name: a.Name, Repo: e.RepoName, Branch: e.Branch, Class: SweepSkip, AdHoc: true}
-		e.Kept = s.ledger.KeptOf(a.ID)
+		e.Kept, e.Mark = s.ledger.KeptOf(a.ID), marked[a.ID]
+		g := s.sweepGuardsOf(a.ID, a.Name, host, self)
+		class, reason, ok := sweepPrefilter(e, a, g, idleAfter, now)
 		switch {
-		case marked[a.ID]:
-			item.Reason = "already marked ready to remove"
-		case e.Kept != nil:
-			item.Reason = keptText(*e.Kept)
-		case s.isCoordinator(a.ID, a.Name):
-			item.Reason = "a coordinator is never swept"
-		case self != "" && a.ID == self:
-			item.Reason = "the caller itself"
-		case !s.knownHost(host):
-			item.Class, item.Reason = SweepGone, "host "+host+" is not in this hub's fleet any more"
-		default:
-			cands = append(cands, sweepCandidate{e: e, agent: a, adHoc: true})
-			continue
+		case ok:
+			cands = append(cands, sweepCandidate{e: e, agent: a, adHoc: true, g: g})
+		case class != "":
+			skipped = append(skipped, sweepItem{ID: a.ID, Host: host, Name: a.Name, Repo: e.RepoName, Branch: e.Branch, Class: class, Reason: reason, AdHoc: true, e: e, g: g})
 		}
-		skipped = append(skipped, item)
 	}
 	return cands, skipped
 }
@@ -408,6 +430,43 @@ func sweepHoldOnly(e ledger.Entry, live *herdr.AgentInfo, h holdFacts) string {
 		h.Background, h.Cron = nil, false
 	}
 	return holdReason(e, h)
+}
+
+// sweepFacts are the sweep's facts about a worker for lifecycle.Decide, which
+// acts on them (decide.go); its worktree is filled in when known.
+func sweepFacts(e ledger.Entry, live *herdr.AgentInfo, g sweepGuards, h holdFacts, unread bool, idle time.Duration) lifecycle.Facts {
+	a := agentFacts(live)
+	a.Coordinator = g.coordinator
+	return lifecycle.Facts{Stage: lifecycle.StageSweep, Entry: e, Agent: a, Hold: sweepHoldOnly(e, live, h), HoldUnknown: unread,
+		KnownHost: g.knownHost, Caller: g.caller, Tree: treeFacts(nil, ""), Switches: lifecycle.Switches{SweepIdle: idle}}
+}
+
+// sweepOutcome is the class and reason of the decision d that acts, the old
+// rule having said class and reason. The two agree on the step nearly always,
+// and then the old words stand: they name the files, the commits and the base,
+// which Decide's sentence does not.
+func sweepOutcome(e ledger.Entry, d lifecycle.Decision, class, reason string) (string, string) {
+	if sameDecision(sweepDecision(class, reason), d) {
+		return class, reason
+	}
+	switch {
+	case d.Do == lifecycle.Mark && d.By == lifecycle.User:
+		return SweepDelivered, d.Why
+	case d.Do == lifecycle.Mark && (d.Code == "host.gone" || d.Code == "tree.gone.repo"):
+		return SweepGone, d.Why
+	case d.Do == lifecycle.Mark:
+		return SweepReady, "Sweep: " + sweepState(e) + "; " + d.Why
+	case d.By == lifecycle.User:
+		return SweepNeedsLook, d.Why
+	}
+	return SweepSkip, d.Why
+}
+
+// provenTree is a worktree with nothing to lose: what a decision is asked with
+// before the real one is read, so that only the other guards can keep it.
+// Nothing is marked on it.
+func provenTree() lifecycle.Tree {
+	return lifecycle.Tree{Checked: true, Exists: true, OwnCommits: 1}
 }
 
 // unreportedTurn: the entry was finished by its agent going idle, not by
@@ -478,6 +537,18 @@ func (s *Server) sweep(ctx context.Context, b sweepBody, self, by string) sweepR
 		return c.e.RepoName
 	})
 	res.Skipped = append(res.Skipped, skipped...)
+	todos := s.todoHoldMap()
+	// A worker whose host left the fleet: the pre-filter's own mark, decided
+	// here since there is no worktree to check.
+	for i := range res.Skipped {
+		it := &res.Skipped[i]
+		if it.Class != SweepGone {
+			continue
+		}
+		f := sweepFacts(it.e, nil, it.g, s.holdFactsOf(ctx, it.e, nil, holdOpts{todos: todos}), false, idle)
+		d := s.decided(siteSweep, orDefault(it.EntryID, it.ID), it.Name, sweepDecision(it.Class, it.Reason), f, time.Now())
+		it.Class, it.Reason = sweepOutcome(it.e, d, it.Class, it.Reason)
+	}
 	for i := len(res.Skipped) - 1; i >= 0; i-- {
 		switch res.Skipped[i].Class {
 		case SweepNeedsLook:
@@ -501,7 +572,6 @@ func (s *Server) sweep(ctx context.Context, b sweepBody, self, by string) sweepR
 			}
 		}
 	}
-	todos := s.todoHoldMap()
 	items := make([]sweepItem, len(cands))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
@@ -513,36 +583,50 @@ func (s *Server) sweep(ctx context.Context, b sweepBody, self, by string) sweepR
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			e := c.e
+			// Decide acts (decide.go); the old rules, which give class and
+			// reason, are asked beside it.
+			settle := func(f lifecycle.Facts, class, reason string) {
+				d := s.decided(siteSweep, orDefault(e.ID, e.AgentID), e.AgentName, sweepDecision(class, reason), f, time.Now())
+				class, reason = sweepOutcome(e, d, class, reason)
+				items[i] = sweepItem{ID: e.AgentID, EntryID: e.ID, Host: e.Host, Name: e.AgentName, Repo: e.RepoName, Branch: e.Branch, Class: class, Reason: reason, AdHoc: c.adHoc}
+			}
 			if why := gate.down(e.Host); why != "" {
-				items[i] = sweepItem{ID: e.AgentID, EntryID: e.ID, Host: e.Host, Name: e.AgentName, Repo: e.RepoName, Branch: e.Branch, Class: SweepNeedsLook, Reason: why, AdHoc: c.adHoc}
+				f := sweepFacts(e, c.agent, c.g, holdFacts{}, false, idle)
+				f.Tree = treeFacts(nil, why)
+				settle(f, SweepNeedsLook, why)
 				return
 			}
 			h := s.holdFactsOf(ctx, e, c.agent, holdOpts{wait: true, todos: todos})
-			// The session decision, in shadow (shadow.go).
-			f := lifecycle.Facts{Stage: lifecycle.StageSweep, Entry: e, Agent: agentFacts(c.agent), KnownHost: true,
-				Hold: sweepHoldOnly(e, c.agent, h), Tree: treeFacts(nil, ""), Switches: lifecycle.Switches{SweepIdle: idle}}
-			if why := sweepHold(e, c.agent, h, idle, time.Now()); why != "" {
-				items[i] = sweepItem{ID: e.AgentID, EntryID: e.ID, Host: e.Host, Name: e.AgentName, Repo: e.RepoName, Branch: e.Branch, Class: SweepSkip, Reason: why, AdHoc: c.adHoc}
-				s.shadow(siteSweep, orDefault(e.ID, e.AgentID), e.AgentName, sweepDecision(SweepSkip, why), f, time.Now())
-				return
+			f := sweepFacts(e, c.agent, c.g, h, s.holdUnread(ctx, e, c.agent), idle)
+			held := sweepHold(e, c.agent, h, idle, time.Now())
+			if held != "" {
+				// The checks are spared when Decide keeps it too, whatever its
+				// worktree says. Were it not to, it gets the real worktree.
+				f.Tree = provenTree()
+				if lifecycle.Decide(f, time.Now()).Do == lifecycle.Keep {
+					settle(f, SweepSkip, held)
+					return
+				}
 			}
 			// The host's checks fetch origin first, so a branch merged
 			// upstream since the last fetch is seen as merged.
 			hctx, cancel := gate.ctx(ctx, e.Host)
 			chk, lerr := s.checksOn(hctx, e.Host, e.Worktree, e.Branch, e.Base, checkOpts{Detail: true}.forEntry(e))
 			cancel()
-			msg := ""
+			msg := lerrText(lerr)
 			if lerr != nil {
-				msg = lerr.message
 				if why := gate.failed(e.Host, lerr); why != "" {
-					items[i] = sweepItem{ID: e.AgentID, EntryID: e.ID, Host: e.Host, Name: e.AgentName, Repo: e.RepoName, Branch: e.Branch, Class: SweepNeedsLook, Reason: why, AdHoc: c.adHoc}
+					f.Tree = treeFacts(nil, why)
+					settle(f, SweepNeedsLook, why)
 					return
 				}
 			}
-			class, reason := sweepClassify(e, c.agent, chk, msg)
 			f.Tree = treeFacts(chk, msg)
-			s.shadow(siteSweep, orDefault(e.ID, e.AgentID), e.AgentName, sweepDecision(class, reason), f, time.Now())
-			items[i] = sweepItem{ID: e.AgentID, EntryID: e.ID, Host: e.Host, Name: e.AgentName, Repo: e.RepoName, Branch: e.Branch, Class: class, Reason: reason, AdHoc: c.adHoc}
+			class, reason := SweepSkip, held
+			if held == "" {
+				class, reason = sweepClassify(e, c.agent, chk, msg)
+			}
+			settle(f, class, reason)
 		}()
 	}
 	wg.Wait()

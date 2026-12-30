@@ -92,7 +92,7 @@ type shadowView struct {
 	Note    string      `json:"note"`
 }
 
-const shadowNote = "For park, autopark and archive the new decision acts and the old rule is asked beside it; the other sites follow the old rule and the new decider is asked beside it. The step on each row is what the old rule said, whoever acts. Counts are comparisons, not events: a site that asks again on every tick counts every tick, so read `sessions` (different sessions compared, kept to " +
+const shadowNote = "For park, autopark, archive, autoclean and sweep the new decision acts and the old rule is asked beside it; the removal sites (autoremove, sweepclean, review) follow the old rule and the new decider is asked beside it. The step on each row is what the old rule said, whoever acts. Counts are comparisons, not events: a site that asks again on every tick counts every tick, so read `sessions` (different sessions compared, kept to " +
 	"500 a row) beside each count. A decision-diff event is logged once per key, so its number and `explained` plus `unexplained` differ on purpose. " +
 	"The counts start when this hub first ran with the shadow on; a crash can lose the last five minutes."
 

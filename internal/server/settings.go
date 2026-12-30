@@ -129,8 +129,8 @@ type hostSettings struct {
 	// "" is on, "off" records every report as it comes.
 	ReportCheck string `json:"report_check,omitempty"`
 	// SessionDecider is how the session decision runs (shadow.go, decide.go):
-	// "" or "shadow" lets internal/lifecycle decide parking and archiving, with the old rules asked
-	// beside it, and asks it beside the rules in force for the other stages;
+	// "" or "shadow" lets internal/lifecycle decide parking, archiving and marking, with the old
+	// rules asked beside it, and asks it beside the rules in force for removing;
 	// "old" lets the rules in force decide and asks nothing else.
 	SessionDecider string `json:"session_decider,omitempty"`
 	// Summaries is the hub's activity summaries (summaries.go): nil is off,

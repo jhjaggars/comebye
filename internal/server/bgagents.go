@@ -82,6 +82,8 @@ type bgAgentEntry struct {
 	briefs []bgBrief
 	at     time.Time
 	busy   bool
+	// known: the last read could say what runs in the background.
+	known bool
 }
 
 type bgAgents struct {
@@ -103,12 +105,30 @@ func (s *Server) withBackground(agents []herdr.AgentInfo) []herdr.AgentInfo {
 	for i := range out {
 		if s.isLocalHost(out[i].Host) {
 			out[i].Background = s.backgroundOfAgent(out[i])
+			out[i].HoldUnread = s.bgUnread(out[i])
 		}
 	}
 	s.stampCron(out)
 	s.stampQuiet(out)
 	s.stampPark(out)
 	return out
+}
+
+// bgUnread says that the last read of a's session (backgroundOfAgent, asked
+// first) does not say what it has in the background: not read yet for this
+// stretch of idleness, or not readable. Only an idle or done claude agent.
+func (s *Server) bgUnread(a herdr.AgentInfo) bool {
+	if a.Agent != "claude" || (a.Status != herdr.StatusIdle && a.Status != herdr.StatusDone) {
+		return false
+	}
+	stamp := ""
+	if a.StatusSince != nil {
+		stamp = a.StatusSince.UTC().Format(time.RFC3339Nano)
+	}
+	s.bgAgents.mu.Lock()
+	defer s.bgAgents.mu.Unlock()
+	e := s.bgAgents.m[state.AgentKey(&a)]
+	return e == nil || e.at.IsZero() || e.stamp != stamp || !e.known
 }
 
 // backgroundOfAgent returns what an idle or done agent has running in the
@@ -156,15 +176,18 @@ func (s *Server) readBackground(a herdr.AgentInfo, key, stamp string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	var briefs []bgBrief
+	known := false
 	if l := s.latestOf(ctx, a.Host, a.PaneID); l != nil && l.BackgroundKnown {
-		briefs = briefOf(l.Background)
+		briefs, known = briefOf(l.Background), true
 	}
 	s.bgAgents.mu.Lock()
 	e := s.bgAgents.m[key]
 	changed := false
 	if e != nil {
-		changed = !sameBriefs(e.briefs, briefs) || e.stamp != stamp && len(briefs) > 0
-		e.stamp, e.briefs, e.at, e.busy = stamp, briefs, time.Now(), false
+		// A read that can now say what runs is news for the hub (HoldUnread).
+		unread := e.at.IsZero() || e.stamp != stamp || !e.known
+		changed = !sameBriefs(e.briefs, briefs) || e.stamp != stamp && len(briefs) > 0 || a.Agent == "claude" && unread == known
+		e.stamp, e.briefs, e.at, e.busy, e.known = stamp, briefs, time.Now(), false, known
 	}
 	s.bgAgents.mu.Unlock()
 	if changed && s.fleet != nil {

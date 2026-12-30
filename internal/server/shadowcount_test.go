@@ -35,6 +35,7 @@ func shadowRowOf(t *testing.T, s *Server, site, step string) shadowRow {
 }
 
 func TestShadowCountsOutcomes(t *testing.T) {
+	defaultIsNew(t)
 	s, _, _ := coordServer(t)
 	s.events = openEvents("")
 	s.shadowN = openShadowCounts("")
@@ -70,6 +71,7 @@ func TestShadowCountsOutcomes(t *testing.T) {
 }
 
 func TestShadowCountsOldDeciderCountsNothing(t *testing.T) {
+	defaultIsNew(t)
 	s, _, _ := coordServer(t)
 	s.events = openEvents("")
 	s.shadowN = openShadowCounts("")
@@ -90,6 +92,7 @@ func TestShadowCountsOldDeciderCountsNothing(t *testing.T) {
 }
 
 func TestShadowCountsSurviveRestartAndBatchWrites(t *testing.T) {
+	defaultIsNew(t)
 	path := filepath.Join(t.TempDir(), shadowCountsFile)
 	clock := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	c := openShadowCounts(path)
@@ -126,6 +129,7 @@ func TestShadowCountsSurviveRestartAndBatchWrites(t *testing.T) {
 }
 
 func TestShadowCountsSessionsAreBounded(t *testing.T) {
+	defaultIsNew(t)
 	path := filepath.Join(t.TempDir(), shadowCountsFile)
 	c := openShadowCounts(path)
 	for i := range shadowSessionsMax + 50 {
@@ -157,6 +161,7 @@ func TestShadowCountsSessionsAreBounded(t *testing.T) {
 }
 
 func TestShadowCountsRoute(t *testing.T) {
+	defaultIsNew(t)
 	s, _, _ := coordServer(t)
 	s.events = openEvents("")
 	s.shadowN = openShadowCounts("")

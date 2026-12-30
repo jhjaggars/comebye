@@ -94,6 +94,10 @@ type AgentInfo struct {
 	// from its session by the host that owns it, like Background. It holds
 	// the agent: nothing marks, archives or removes it by itself.
 	Cron bool `json:"cron,omitempty"`
+	// HoldUnread is set on an idle or done claude agent whose session its host
+	// has not read, or could not: Background and Cron then do not say that
+	// nothing holds it, and the hub marks nothing on them. Stamped like Cron.
+	HoldUnread bool `json:"hold_unread,omitempty"`
 	// QuietSince is set when a working handoff worker has written nothing to
 	// its session file since then and runs no background task the hub knows
 	// of (quiet.go). The hub stamps it; herdr does not report it.

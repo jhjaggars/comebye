@@ -74,6 +74,12 @@ type sweepFix struct {
 
 func newSweepFix(t *testing.T) *sweepFix {
 	t.Helper()
+	return newSweepFixOf(t, "pi")
+}
+
+// newSweepFixOf is newSweepFix with agents of one kind.
+func newSweepFixOf(t *testing.T, kind string) *sweepFix {
+	t.Helper()
 	root, repo, wtRoot := workerTree(t)
 	names := []string{"merged", "pushed", "dirty", "marked", "coord", "home"}
 	wts := map[string]string{}
@@ -82,7 +88,7 @@ func newSweepFix(t *testing.T) *sweepFix {
 		wt := filepath.Join(wtRoot, "proj", n)
 		git(t, repo, "worktree", "add", "-q", "-b", n, wt, "main")
 		wts[n] = wt
-		agents = append(agents, herdr.AgentInfo{Name: n, PaneID: "w" + itoa(i+1) + ":p1", WorkspaceID: "w" + itoa(i+1), Agent: "pi", Status: herdr.StatusIdle, CWD: wt})
+		agents = append(agents, herdr.AgentInfo{Name: n, PaneID: "w" + itoa(i+1) + ":p1", WorkspaceID: "w" + itoa(i+1), Agent: kind, Status: herdr.StatusIdle, CWD: wt})
 	}
 	// "merged": a commit of its own, merged into main (#154: an empty
 	// branch is not merged work).

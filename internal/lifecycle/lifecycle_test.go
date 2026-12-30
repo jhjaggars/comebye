@@ -88,8 +88,10 @@ func TestDecideInvariants(t *testing.T) {
 			t.Fatalf("busy, but %v: %+v", d, f)
 		case f.Agent.Coordinator && down:
 			t.Fatalf("a coordinator, but %v: %+v", d, f)
-		case f.HoldUnknown && d.Do == Park:
-			t.Fatalf("what holds it is unknown, but parked: %+v", f)
+		case f.HoldUnknown && (d.Do == Park || d.Do == Mark && d.Code != "host.gone"):
+			t.Fatalf("what holds it is unknown, but %v: %+v", d, f)
+		case d.Code == "mark.merged" && f.Tree.Unpushed != 0:
+			t.Fatalf("unpushed or unknown, but marked as merged: %+v", f)
 		case f.Agent.Streamed && d.Do == Park:
 			t.Fatalf("streamed, but parked: %+v", f)
 		case f.Agent.Streamed && f.Agent.Present && d.Do == Archive:
@@ -106,6 +108,8 @@ func TestDecideInvariants(t *testing.T) {
 			continue // no checkout: no worktree to know or to be dirty
 		}
 		switch {
+		case d.Code == "host.gone" && !f.KnownHost && f.Stage == StageSweep:
+			// The one mark with no worktree read: the host is out of the fleet.
 		case !t2.Checked && t2.CheckErr == "" && hubDown && !(f.Stage == StageArchive):
 			t.Fatalf("worktree unknown, but %v: %+v", d, f)
 		case t2.Checked && t2.Exists && t2.Dirty && hubDown:

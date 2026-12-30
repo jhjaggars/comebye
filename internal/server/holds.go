@@ -194,6 +194,23 @@ func (s *Server) holdOf(ctx context.Context, e ledger.Entry, a *herdr.AgentInfo,
 	return holdReason(e, s.holdFactsOf(ctx, e, a, o))
 }
 
+// holdUnread says that a's session, which alone can say what runs in the
+// background or is scheduled, could not be read: "nothing holds it" is then
+// not known. Only a claude session can say; a gone or busy agent is not asked.
+// A peer's agent carries its owner's answer (AgentInfo.HoldUnread; an older
+// peer sends none, and is taken to have read it).
+func (s *Server) holdUnread(ctx context.Context, e ledger.Entry, a *herdr.AgentInfo) bool {
+	if a == nil || a.Agent != "claude" || a.Status == herdr.StatusWorking || a.Status == herdr.StatusBlocked {
+		return false
+	}
+	host := orDefault(e.Host, a.Host)
+	if !s.isLocalHost(host) {
+		return a.HoldUnread
+	}
+	_, known := s.backgroundOf(ctx, ledger.Entry{AgentID: a.ID, PaneID: orDefault(a.PaneID, e.PaneID), Host: host}, true)
+	return !known
+}
+
 // holdEntry is the entry the holds read for the live agent a: its handoff's,
 // else one made from the agent with its standalone keep (an agent started by
 // hand, or after its handoffs failed, kept by the user's unmark).

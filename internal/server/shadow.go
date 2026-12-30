@@ -20,15 +20,17 @@ import (
 // two. The setting session_decider: old stops the asking. Every comparison,
 // agreed or not, is also counted (shadowcount.go, `comebye shadow`).
 //
-// Since slice S3 (decide.go) Decide acts for two of the stages, park and
-// archive; the rest follow the rules in force, as described here.
+// Since slices S3 and S4a (decide.go) Decide acts for parking, archiving and
+// the two marking stages; the two removal stages follow the rules in force, as
+// described here.
 
 // The session_decider values.
 const (
-	// DeciderShadow is the default. Decide acts for parking and archiving (the
-	// old rules are asked beside it and a difference is logged); for the other
-	// stages the rules in force act and Decide is asked beside them. The name
-	// is from when it only watched; a stored "shadow" must keep working.
+	// DeciderShadow is the default. Decide acts for parking, archiving and
+	// marking (the old rules are asked beside it and a difference is logged);
+	// for removing (autoremove, sweepclean, review) the rules in force act and
+	// Decide is asked beside them. The name is from when it only watched; a
+	// stored "shadow" must keep working.
 	DeciderShadow = "shadow"
 	// DeciderOld: the rules in force act everywhere and Decide is not asked.
 	DeciderOld = "old"
@@ -74,6 +76,14 @@ var knownDiffs = []knownDiff{
 		"the automatic clean-up does not ask whether the agent is a coordinator; every other stage keeps one"},
 	{lifecycle.StageMarkLanded, lifecycle.Mark, lifecycle.Keep, "busy",
 		"the automatic clean-up marks a landed handoff whose agent is working or blocked, and its ask interrupts it; every other stage waits"},
+	{lifecycle.StageMarkLanded, lifecycle.Mark, lifecycle.Keep, "unknown.hold",
+		"the automatic clean-up takes an unreadable session for one with nothing running or scheduled; Decide keeps it"},
+	{lifecycle.StageSweep, lifecycle.Mark, lifecycle.Keep, "unknown.hold",
+		"the sweep takes an unreadable session for one with nothing running or scheduled; Decide keeps it for a look"},
+	{lifecycle.StageSweep, lifecycle.Mark, lifecycle.Keep, "unknown.unpushed",
+		"the sweep takes an unknown count of unpushed commits for none; Decide keeps it for a look"},
+	{lifecycle.StageSweep, lifecycle.Mark, lifecycle.Keep, "held",
+		"the sweep marks a worker whose host left the fleet without asking the hold set (a standing role, a loop, a to-do or a prompt waiting on it); Decide asks it"},
 }
 
 // explained finds the written reason for a difference ("" when none).

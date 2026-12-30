@@ -387,13 +387,20 @@ func (g gen) oneCase(st lifecycle.Stage) (lifecycle.Decision, lifecycle.Facts) {
 			cerr = "the host did not answer"
 		}
 		coord, hold := g.one(10), g.hold()
+		known := !g.one(12)
+		if !known {
+			c, cerr = nil, "no such host" // checksOn's answer for a host out of the fleet
+		}
 		ok := autoCleanCandidate(e, now) && cerr == "" && autoCleanOK(c) && autoCleanOwn(e, c) && hold == ""
-		f := lifecycle.Facts{Stage: st, Entry: e, KnownHost: true, Tree: treeFacts(c, cerr), Hold: hold, Agent: agentFacts(g.agent())}
+		f := lifecycle.Facts{Stage: st, Entry: e, KnownHost: known, Tree: treeFacts(c, cerr), Hold: hold, HoldUnknown: g.one(10), Agent: agentFacts(g.agent())}
 		f.Agent.Coordinator = coord
 		return stepIf(ok, lifecycle.Mark, "not landed and clean"), f
 
 	case lifecycle.StageSweep:
 		e := g.entry()
+		if e.Status == ledger.Finished && g.one(2) {
+			e.Mark = nil
+		}
 		live := g.agent()
 		h := g.holds()
 		idle := []time.Duration{0, 30 * time.Minute, 45 * time.Minute}[g.r.Intn(3)]
@@ -401,14 +408,16 @@ func (g gen) oneCase(st lifecycle.Stage) (lifecycle.Decision, lifecycle.Facts) {
 		if g.one(2) {
 			c, cerr = g.nearlyClean().Checks, ""
 		}
-		// The hub does not run the checks of a worker it holds back; the test
-		// gives Decide them anyway, so the rules above them are tested too.
-		f := lifecycle.Facts{Stage: st, Entry: e, Agent: agentFacts(live), KnownHost: true, Hold: sweepHoldOnly(e, live, h),
-			Tree: treeFacts(c, cerr), Switches: lifecycle.Switches{SweepIdle: idle}}
-		if why := sweepHold(e, live, h, idle, now); why != "" {
-			return sweepDecision(SweepSkip, why), f
+		gd := sweepGuards{coordinator: g.one(10), caller: g.one(12), knownHost: !g.one(10)}
+		if !gd.knownHost {
+			live = nil // the fleet lists no agent of a host it does not have
 		}
-		class, reason := sweepClassify(e, live, c, cerr)
+		// The hub does not run the checks of a worker the pre-filter or a hold
+		// keeps; the test gives Decide them anyway, so the rules above them are
+		// tested too.
+		f := sweepFacts(e, live, gd, h, g.one(10), idle)
+		f.Tree = treeFacts(c, cerr)
+		class, reason := oldSweep(e, live, gd, h, c, cerr, idle, now)
 		return sweepDecision(class, reason), f
 
 	case lifecycle.StageRemove:
@@ -428,6 +437,19 @@ func (g gen) oneCase(st lifecycle.Stage) (lifecycle.Decision, lifecycle.Facts) {
 		return stepIf(ok, lifecycle.Remove, why), removalFacts(st, it, af, sw)
 	}
 	panic("stage " + st)
+}
+
+// oldSweep is the old rules of the sweep, in the order the hub asks them: the
+// pre-filter, the hold set and the turn, then the worktree.
+func oldSweep(e ledger.Entry, live *herdr.AgentInfo, g sweepGuards, h holdFacts, c *worktreeChecks, cerr string, idle time.Duration, now time.Time) (class, reason string) {
+	class, reason, ok := sweepPrefilter(e, live, g, idle, now)
+	if !ok {
+		return orDefault(class, SweepSkip), orDefault(reason, "not listed")
+	}
+	if why := sweepHold(e, live, h, idle, now); why != "" {
+		return SweepSkip, why
+	}
+	return sweepClassify(e, live, c, cerr)
 }
 
 func TestShadowDecideDifferential(t *testing.T) {
