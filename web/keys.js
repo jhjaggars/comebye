@@ -461,7 +461,7 @@
       ic.append(dot);
       main.append(marked(c.name, it.idx));
       const hint = it.why && it.why !== c.project ? it.why : "";
-      meta.textContent = [hint, c.project, c.host && multiHost() ? c.host : "", c.arch ? "archived" : "closed"].filter(Boolean).join(" · ");
+      meta.textContent = [hint, c.project, c.host && multiHost() ? c.host : "", c.arch ? "shelved" : "closed"].filter(Boolean).join(" · ");
       if (it.why) meta.classList.add("ws-hit");
       d.append(ic, main, meta);
     } else if (it.kind === "todo") {

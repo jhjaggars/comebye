@@ -816,7 +816,7 @@ function multiListed() { return listedHosts().length > 1; }
 function isPart(h) { return !!h.part_of && (state.hosts || []).some((x) => x.name === h.part_of && x !== h); }
 function listedHosts() { return (state.hosts || []).filter((h) => !isPart(h)); }
 function partsOf(name) { return (state.hosts || []).filter((h) => h.part_of === name && isPart(h)); }
-const PART_DOES = { provisioner: "creates and stops worker VMs" };
+const PART_DOES = { provisioner: "creates and stops machines" };
 function partLabel(p) { return p.role ? p.role.charAt(0).toUpperCase() + p.role.slice(1) : "Part"; }
 
 // agentPath is the API base for one agent.
@@ -2874,7 +2874,7 @@ const NAV_ROWS = [
   // Hidden at zero, except while you are on it.
   { key: "removals", label: "Ready to remove", show: () => ledger.on === true && (ledger.marked.size > 0 || review.open), count: () => ledger.marked.size, open: () => openReview(), on: () => review.open },
   // Finished work put away: no badge (nothing there waits on you).
-  { key: "archived", label: "Archived", show: () => ledger.on === true && (archCount() > 0 || arch.route), open: () => { location.hash = ARCHIVED_HASH; }, on: () => arch.route },
+  { key: "archived", label: "Shelved", show: () => ledger.on === true && (archCount() > 0 || arch.route), open: () => { location.hash = ARCHIVED_HASH; }, on: () => arch.route },
 ];
 
 function renderNav() {

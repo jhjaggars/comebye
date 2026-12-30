@@ -883,7 +883,7 @@ console.log(JSON.stringify(out));
 	want := map[string][2]string{
 		"status": {"Status", "Status"}, "todo": {"To do", "To do, 3 open"}, "search": {"Search", "Search"},
 		"pages": {"Pages", "Pages"}, "usage": {"Usage", "Usage"}, "peers": {"Peers", "Peers"}, "settings": {"Settings", "Settings"},
-		"removals": {"Ready to remove", "Ready to remove, 2 open"}, "archived": {"Archived", "Archived"},
+		"removals": {"Ready to remove", "Ready to remove, 2 open"}, "archived": {"Shelved", "Shelved"},
 	}
 	if len(rows) != len(want) {
 		t.Fatalf("%d buttons, want %d: %s", len(rows), len(want), got)

@@ -177,13 +177,13 @@ function parkedRowHTML(e) {
 // archivedRowHTML is an archived session found by the filter box: a tap leads to the Archived screen, where Unarchive
 // and Resume are.
 function archivedRowHTML(e) {
-  const r = e.arch, when = r.archive.at ? `archived ${esc(fmtAgo(Date.parse(r.archive.at)))} ago` : "archived";
-  return `<div class="agent parked-row archived-row" role="button" tabindex="0" data-arch="${esc(r.id)}" aria-label="${escAttr((r.name || r.id) + ", archived: open it in Archived")}">
+  const r = e.arch, when = r.archive.at ? `shelved ${esc(fmtAgo(Date.parse(r.archive.at)))} ago` : "shelved";
+  return `<div class="agent parked-row archived-row" role="button" tabindex="0" data-arch="${esc(r.id)}" aria-label="${escAttr((r.name || r.id) + ", shelved: open it in Shelved")}">
     <span class="dot park"></span>
     <div class="meta"><div class="name">${esc(r.name || r.id)}</div>
       <div class="sub">${esc(e.host)} · ${when}</div>
-      <div class="sub"><span class="chip muted">archived</span>${r.purpose ? ` <span class="chip line">${esc(r.purpose)}</span>` : ""}</div></div>
-    <span class="status">archived</span></div>`;
+      <div class="sub"><span class="chip muted">shelved</span>${r.purpose ? ` <span class="chip line">${esc(r.purpose)}</span>` : ""}</div></div>
+    <span class="status">shelved</span></div>`;
 }
 
 // closedGroupHTML is one project's heading (its count, folded by the user under its own key) and its rows. While the
@@ -203,7 +203,7 @@ function parkedSectionHTML() {
   if (!parkedShown()) return "";
   const list = closedEntries(), nArch = archCount(), q = listQ().trim();
   if (!list.length && !nArch) return "";
-  const toArch = nArch ? `<a class="pk-arch" href="${ARCHIVED_HASH}">${nArch} archived: finished work put away<span class="ln-chev" aria-hidden="true">›</span></a>` : "";
+  const toArch = nArch ? `<a class="pk-arch" href="${ARCHIVED_HASH}">${nArch} shelved: finished work put away<span class="ln-chev" aria-hidden="true">›</span></a>` : "";
   // A search opens it (the matches are what you looked for); a click then closes it for that search only, and the
   // saved state is back once the box is cleared.
   const open = q ? parked.qClosed !== q : !collapsed().has("Recently closed");
@@ -528,7 +528,7 @@ function archRowHTML(r) {
   const chips = (r.purpose ? `<span class="chip line">${esc(r.purpose)}</span>` : "") + (left.length ? `<span class="chip yellow">${left.length} left</span>` : "") +
     (multiListed() && r.host ? `<span class="host-chip">${esc(r.host)}</span>` : "");
   const where = [r.project, r.branch].filter(Boolean).map(esc).join(" · ");
-  const when = a.at ? `archived ${esc(fmtAgo(Date.parse(a.at)))} ago` : "archived";
+  const when = a.at ? `shelved ${esc(fmtAgo(Date.parse(a.at)))} ago` : "shelved";
   const commits = a.unmerged > 0 ? `${a.unmerged} commit${a.unmerged === 1 ? "" : "s"} not merged${a.unpushed > 0 ? `, ${a.unpushed} on no remote` : a.unpushed === 0 ? ", pushed" : ""}.`
     : a.unmerged === 0 ? "Nothing that its base lacks." : "";
   const build = a.build_pending ? `Its build output is cleared when ${esc(r.host)} is next up.`
@@ -540,14 +540,14 @@ function archRowHTML(r) {
   const line = (label, xs, cls) => xs.length ? `<div class="ar-left ${cls}"><b>${label}:</b> ${xs.map((x) => esc(archItemText(x))).join("; ")}</div>` : "";
   const e = r.report ? ledger.entries.find((x) => x && x.id === r.id) : null;
   const rep = e && e.final_report ? `<details class="rv-report" data-id="${id}"><summary>Final report${reportAgeHtml(e)}</summary><div class="md"></div>${newerReplyHtml(e, "archived:" + e.id)}</details>` : "";
-  const resume = a.park_id ? `<button type="button" class="btn" data-ar="resume" data-id="${id}" aria-label="Unarchive ${name} and resume its pane"${busy}>Resume</button>` : "";
+  const resume = a.park_id ? `<button type="button" class="btn" data-ar="resume" data-id="${id}" aria-label="Unshelve ${name} and resume its pane"${busy}>Resume</button>` : "";
   const propose = r.agent_id ? `<button type="button" class="btn" data-ar="propose" data-id="${id}" aria-label="Propose removing ${name}"${busy}>Propose removal</button>` : "";
   return `<div class="rv-item ar-item" data-id="${id}">
     <div class="rv-top"><span class="rv-name">${name}</span>${chips}</div>
     <div class="rv-sub">${where ? where + " · " : ""}${when} · <a class="ar-tr" href="#/search/for?ledger=${encodeURIComponent(r.id)}">transcript</a></div>
-    <div class="rv-reason">${esc(a.why || "Archived.")}${facts ? " " + facts : ""}</div>
+    <div class="rv-reason">${esc(a.why || "Shelved.")}${facts ? " " + facts : ""}</div>
     ${line("Owes you", owes, "owes")}${line("Can’t check", cant, "cant")}${line("Waits on", waits, "waits")}${rep}
-    <div class="rv-actions"><button type="button" class="btn" data-ar="restore" data-id="${id}" aria-label="Unarchive ${name}"${busy}>Unarchive</button>${resume}${propose}</div></div>`;
+    <div class="rv-actions"><button type="button" class="btn" data-ar="restore" data-id="${id}" aria-label="Unshelve ${name}"${busy}>Unshelve</button>${resume}${propose}</div></div>`;
 }
 
 function archMatches(r, q) {
@@ -559,17 +559,17 @@ function archMatches(r, q) {
 function renderArchived() {
   if (!arch.route) return;
   const d = arch.data, rows = d ? d.archived : [];
-  $("ar-sum").innerHTML = d ? `<b>${d.count} archived</b> · ${esc(fmtBytes(d.worktree_bytes || 0))} on disk · ${esc(fmtBytes(d.build_freed || 0))} of build output freed · no source is ever deleted` : "";
+  $("ar-sum").innerHTML = d ? `<b>${d.count} shelved</b> · ${esc(fmtBytes(d.worktree_bytes || 0))} on disk · ${esc(fmtBytes(d.build_freed || 0))} of build output freed · no source is ever deleted` : "";
   const q = arch.q.trim().toLowerCase();
   const found = rows.filter((r) => archMatches(r, q));
   $("ar-seg").innerHTML = ARCH_FILTERS.map((f) => `<button type="button" data-ar-f="${f.key}" aria-pressed="${arch.filter === f.key}">${esc(f.label)} <span class="ar-n">${found.filter(f.ok).length}</span></button>`).join("");
   const f = ARCH_FILTERS.find((x) => x.key === arch.filter) || ARCH_FILTERS[0];
   const shown = found.filter(f.ok);
   let html;
-  if (!d && ledger.on === false) html = `<div class="ln-empty">Nothing is archived here: archiving needs the hub's ledger, which this host does not keep.</div>`;
+  if (!d && ledger.on === false) html = `<div class="ln-empty">Nothing is shelved here: shelving needs the hub's ledger, which this host does not keep.</div>`;
   else if (!d) html = srcWaitHtml(archSrc);
-  else if (!rows.length) html = `<div class="ln-empty">Nothing is archived. The hub archives finished work after a week with no progress (3 days for research, plans, reviews and the like), and keeps its worktree and branch.</div>`;
-  else if (!shown.length) html = `<div class="ln-empty">No archived session matches.</div>`;
+  else if (!rows.length) html = `<div class="ln-empty">Nothing is shelved. The hub shelves finished work after a week with no progress (3 days for research, plans, reviews and the like), and keeps its worktree and branch.</div>`;
+  else if (!shown.length) html = `<div class="ln-empty">No shelved session matches.</div>`;
   else html = byProject(shown.map((r) => ({ r, project: archProject(r), at: Date.parse(r.archive.at) || 0 })))
     .map(([name, items]) => `<section class="ar-grp" aria-label="${escAttr(name || "Other")}"><h2 class="ar-proj"><span class="proj-name">${esc(name || "Other")}</span><span class="ar-pn">${items.length}</span></h2>${items.map((x) => archRowHTML(x.r)).join("")}</section>`).join("");
   const list = $("ar-list");
@@ -593,12 +593,12 @@ async function archAct(act, id) {
   const name = r.name || r.id;
   try {
     if (act === "propose") {
-      await api("/api/marks", { method: "POST", body: JSON.stringify({ agent_id: r.agent_id, reason: "Proposed from the Archived screen" }) });
+      await api("/api/marks", { method: "POST", body: JSON.stringify({ agent_id: r.agent_id, reason: "Proposed from the Shelved screen" }) });
       archSay(`${name} is under Ready to remove: it is asked what is left, and git decides before anything is deleted.`);
     } else {
       const d = await api("/api/archived/restore", { method: "POST", body: JSON.stringify({ ref: r.id, resume: act === "resume" }) });
-      if (d.resume_error) archSay(`Unarchived ${name}, but it could not be resumed: ${d.resume_error}`, true);
-      else archSay(act === "resume" ? `Unarchived ${name} and resumed its pane.` : `Unarchived ${name}: it is back on the board.`);
+      if (d.resume_error) archSay(`Unshelved ${name}, but it could not be resumed: ${d.resume_error}`, true);
+      else archSay(act === "resume" ? `Unshelved ${name} and resumed its pane.` : `Unshelved ${name}: it is back on the board.`);
       if (act === "resume") { parked.sig = ""; loadParked(); }
     }
   } catch (e) {
@@ -654,7 +654,7 @@ function renderReviewArch() {
   if (!el) return;
   const n = archCount();
   el.hidden = !n;
-  el.innerHTML = n ? `<a href="${ARCHIVED_HASH}">Archived (${n})</a><span> finished work put away, with its worktree and branch kept. Propose removal there to bring one here.</span>` : "";
+  el.innerHTML = n ? `<a href="${ARCHIVED_HASH}">Shelved (${n})</a><span> finished work put away, with its worktree and branch kept. Propose removal there to bring one here.</span>` : "";
 }
 
 /* ---------- Ready to remove: a page (#/remove) ---------- */

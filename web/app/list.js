@@ -1207,7 +1207,7 @@ function boardHtml() {
   const loose = d.loose || {};
   // The archived count links to the Archived screen: they are in no lane.
   const foot = [loose.ready_to_remove ? esc(`${loose.ready_to_remove} ready to remove`) : "",
-    loose.archived ? `<a class="bd-arch" href="${ARCHIVED_HASH}">${esc(loose.archived)} archived</a>` : ""].filter(Boolean).join(" · ");
+    loose.archived ? `<a class="bd-arch" href="${ARCHIVED_HASH}">${esc(loose.archived)} shelved</a>` : ""].filter(Boolean).join(" · ");
   const counts = rest.map((l) => `${l.count} ${BOARD_LANE_LABEL[l.key] || l.name}`).join(" · ");
   let fresh = 0;
   for (const l of lanes) for (const it of l.items || []) if (boardMark(it.id, l.key)) fresh++;

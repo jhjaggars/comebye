@@ -79,7 +79,7 @@ for (const width of [390, 1280]) {
     await page.waitForSelector("#ar-list .ar-item", { timeout: 15000 });
     const g = await page.evaluate(() => ({ sum: document.querySelector("#ar-sum").textContent, items: [...document.querySelectorAll("#ar-list .ar-item")].map((x) => x.innerText),
       seg: document.querySelector("#ar-seg").innerText.replace(/\s+/g, " "), inside: [...document.querySelectorAll("#ar-list .ar-item, #ar-list .btn")].every((el) => { const b = el.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth + 1; }) }));
-    if (!/3 archived · 1\.6 GB on disk · 18\.4 GB of build output freed · no source is ever deleted/.test(g.sum)) throw new Error("summary: " + g.sum);
+    if (!/3 shelved · 1\.6 GB on disk · 18\.4 GB of build output freed · no source is ever deleted/.test(g.sum)) throw new Error("summary: " + g.sum);
     if (g.items.length !== 3 || !/^oc4025-proof/.test(g.items[0])) throw new Error("rows " + JSON.stringify(g.items));
     // Grouped by project: the one with the newest archived session first (openclaw, 5h), then homelab's two.
     const gr = await page.evaluate(() => [...document.querySelectorAll("#ar-list .ar-grp")].map((x) => x.querySelector(".ar-proj").textContent.replace(/\s+/g, " ").trim() + ":" + [...x.querySelectorAll(".rv-name")].map((n) => n.textContent).join("+")));
@@ -114,9 +114,9 @@ for (const width of [390, 1280]) {
     await page.waitForSelector('#ar-list details.rv-report[data-id="h0000000000a2"] .md strong', { timeout: 5000 });
   });
 
-  await check(`Unarchive at ${width}px: posts its id, the row leaves, and it is back on the board`, async () => {
+  await check(`Unshelve at ${width}px: posts its id, the row leaves, and it is back on the board`, async () => {
     await page.click('#ar-list button[data-ar="restore"][data-id="h0000000000a3"]');
-    await page.waitForFunction(() => /Unarchived docs-sweep: it is back on the board/.test(document.querySelector("#ar-msg").textContent), null, { timeout: 5000 });
+    await page.waitForFunction(() => /Unshelved docs-sweep: it is back on the board/.test(document.querySelector("#ar-msg").textContent), null, { timeout: 5000 });
     await page.waitForFunction(() => !document.querySelector('#ar-list .ar-item[data-id="h0000000000a3"]'), null, { timeout: 5000 });
     const p = posts.filter((x) => x.url === "/api/archived/restore");
     if (p.length !== 1 || p[0].body.ref !== "h0000000000a3" || p[0].body.resume) throw new Error("posts " + JSON.stringify(posts));
@@ -124,7 +124,7 @@ for (const width of [390, 1280]) {
     const box = width > 1000 ? "#ps-body" : "#ss-body";
     await page.waitForSelector(`${box} .bd .bd-foot`, { timeout: 15000 });
     const g = await page.evaluate((b) => ({ foot: document.querySelector(b + " .bd-foot").textContent, names: [...document.querySelectorAll(b + " .bd-lane")].map((l) => l.textContent).join(" | ") }), box);
-    if (!/2 archived/.test(g.foot)) throw new Error("footer " + g.foot);
+    if (!/2 shelved/.test(g.foot)) throw new Error("footer " + g.foot);
     if (!g.names.includes("docs-sweep")) throw new Error("not on the board: " + g.names.slice(0, 300));
   });
 
@@ -150,19 +150,19 @@ for (const width of [390, 1280]) {
     const r = posts.find((x) => x.url === "/api/archived/restore"), m = posts.find((x) => x.url === "/api/marks");
     if (!r || r.body.ref !== "h0000000000a1" || r.body.resume !== true) throw new Error("resume " + JSON.stringify(posts));
     if (!m || m.body.agent_id !== "uitest/h0000000000a2:p1" || !m.body.reason) throw new Error("propose " + JSON.stringify(posts));
-    await page.waitForFunction(() => /Nothing is archived/.test(document.querySelector("#ar-list").textContent), null, { timeout: 5000 });
+    await page.waitForFunction(() => /Nothing is shelved/.test(document.querySelector("#ar-list").textContent), null, { timeout: 5000 });
     await noScroll();
   });
 
   await check(`Ready to remove and Recently closed at ${width}px: the Archived link; archived park records folded out`, async () => {
     rows = ROWS();
     await page.goto(base + "/#/remove", { waitUntil: "load" });
-    await page.waitForFunction(() => /Archived \(3\)/.test(document.querySelector("#rv-arch")?.textContent || ""), null, { timeout: 15000 });
+    await page.waitForFunction(() => /Shelved \(3\)/.test(document.querySelector("#rv-arch")?.textContent || ""), null, { timeout: 15000 });
     await page.goto(base + "/", { waitUntil: "load" });
     await page.waitForSelector(".parked-sec .pk-arch", { timeout: 15000 });
     const g = await page.evaluate(() => ({ ids: [...document.querySelectorAll(".parked-sec .parked-row")].map((r) => r.dataset.pk), st: document.querySelector('.parked-row[data-pk="pk_paused0001"] .status')?.textContent,
       link: document.querySelector(".parked-sec .pk-arch").textContent }));
-    if (g.ids.join() !== "pk_paused0001" || g.st !== "paused" || !/3 archived/.test(g.link)) throw new Error(JSON.stringify(g));
+    if (g.ids.join() !== "pk_paused0001" || g.st !== "paused" || !/3 shelved/.test(g.link)) throw new Error(JSON.stringify(g));
     await noScroll();
   });
   await browser.close();

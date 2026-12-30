@@ -486,7 +486,7 @@ function peerSettingsForm(h, c, d) {
       <div class="pr-note" id="pr-sweep-note">${esc(sweepNote(d, data.sweep_loop))}</div></div>` : ""}
     ${d.auto_known ? `<div class="pr-field"><span class="pr-lbl" id="pr-auto-l">Releases</span>
       <div class="pr-checks" role="group" aria-labelledby="pr-auto-l"><label class="pr-check"><input type="checkbox" id="pr-auto-on"${d.auto_on ? " checked" : ""}>Roll out automatically</label></div>
-      <div class="pr-note" id="pr-auto-note">${esc(d.auto_on ? "On: once a release you approved is tagged and its build is green, the hub rolls it out to every host, the hub last. Stopped workers are upgraded when they next start." : "Off: a tagged release waits for you to tap Roll out to all.")}</div></div>` : ""}
+      <div class="pr-note" id="pr-auto-note">${esc(d.auto_on ? "On: once a release you approved is tagged and its build is green, the hub rolls it out to every host, the hub last. Stopped machines are upgraded when they next start." : "Off: a tagged release waits for you to tap Roll out to all.")}</div></div>` : ""}
     ${d.roll_known ? `<div class="pr-field"><label for="pr-canary">Canary host</label>
       <input type="text" id="pr-canary" maxlength="64" value="${esc(d.canary)}" placeholder="${esc(canaryPlaceholder(data.rollout))}" autocomplete="off" spellcheck="false">
       <label class="pr-check" for="pr-soak">soak <input type="number" id="pr-soak" min="1" max="120" step="1" inputmode="numeric" value="${esc(d.soak_min)}" placeholder="10" autocomplete="off"> minutes</label>

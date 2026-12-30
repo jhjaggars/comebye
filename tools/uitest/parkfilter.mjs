@@ -102,7 +102,7 @@ for (const dark of [false, true]) {
         await type(page, "zzznothing");
         v = await view(page);
         // Nothing closed matches (the archived one stays out too); the section keeps its "N archived" link.
-        if (v.closed.length || v.archivedRows.length || !/0 matches$/.test(v.head) || !/1 archived/.test(v.link) || !/No agents match/.test(v.empty)) throw new Error("no match: " + JSON.stringify(v));
+        if (v.closed.length || v.archivedRows.length || !/0 matches$/.test(v.head) || !/1 shelved/.test(v.link) || !/No agents match/.test(v.empty)) throw new Error("no match: " + JSON.stringify(v));
         if (errs.length) throw new Error("page errors: " + errs.join("; "));
       } finally { await browser.close(); }
     });
@@ -173,7 +173,7 @@ for (const dark of [false, true]) {
         const v = await view(page);
         const want = "openshell:1:netpol-guard-impl,proj:2:api-gateway-old+spike-sandbox";
         if (v.groups.join() !== want) throw new Error("groups " + JSON.stringify(v.groups));
-        if (v.archivedRows.length || v.closed.includes("research-shed-heater") || !/1 archived/.test(v.link)) throw new Error("empty box: " + JSON.stringify(v));
+        if (v.archivedRows.length || v.closed.includes("research-shed-heater") || !/1 shelved/.test(v.link)) throw new Error("empty box: " + JSON.stringify(v));
         if (v.scroll) throw new Error("sideways scroll");
         // A group folds on its own key, apart from the running list's group of the same name and from the section.
         await page.click('.parked-sec .pk-head[aria-expanded="true"]');
@@ -191,10 +191,10 @@ for (const dark of [false, true]) {
         for (const q of ["heater", "workshop", "research heater"]) {
           await type(page, q);
           const v = await view(page);
-          if (v.archivedRows.join() !== "research-shed-heater|archived|workshop" || v.groups.join() !== "workshop:1:research-shed-heater" || !/Recently closed 1 match$/.test(v.head) || !v.open)
+          if (v.archivedRows.join() !== "research-shed-heater|shelved|workshop" || v.groups.join() !== "workshop:1:research-shed-heater" || !/Recently closed 1 match$/.test(v.head) || !v.open)
             throw new Error(q + ": " + JSON.stringify(v));
           if (!/No running agents match/.test(v.empty) || !/1 closed one does/.test(v.empty)) throw new Error(q + " empty: " + v.empty);
-          if (!/1 archived/.test(v.link) || v.scroll) throw new Error(q + ": " + JSON.stringify(v));
+          if (!/1 shelved/.test(v.link) || v.scroll) throw new Error(q + ": " + JSON.stringify(v));
         }
         // The project's name finds a parked session too: openshell is netpol-guard-impl's repo in its handoff.
         await type(page, "openshell");

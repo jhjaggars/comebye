@@ -100,7 +100,7 @@ try {
       await page.locator("#pr-items .pr-card").first().click();
       await page.waitForSelector('#pr-view .pr-partsec[data-part="prov"]', { timeout: 5000 });
       const t = await page.locator('#pr-view .pr-partsec[data-part="prov"]').innerText();
-      for (const want of [/provisioner/i, /creates and stops worker VMs/, /Connected/, /Version/, /Last seen/]) if (!want.test(t)) throw new Error(`section lacks ${want}: ${t}`);
+      for (const want of [/provisioner/i, /creates and stops machines/, /Connected/, /Version/, /Last seen/]) if (!want.test(t)) throw new Error(`section lacks ${want}: ${t}`);
       await noHScroll();
       await shot("hub-page");
     });
