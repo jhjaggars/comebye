@@ -359,8 +359,8 @@ func TestConformanceBare(t *testing.T) {
 	}
 	f, e, out, errb := newFake(t)
 	f.answers["GET /api/archived"] = answer{body: `{"archived":[],"count":0}`}
-	if code := run(e, "archived"); code != 0 || errb.Len() != 0 || !strings.Contains(out.String(), "0 archived sessions (the hub archives finished work after 7 days without progress)\n") {
-		t.Errorf("comebye archived: exit %d, stdout %q, stderr %q; want the list", code, out, errb)
+	if code := run(e, "shelved"); code != 0 || errb.Len() != 0 || !strings.Contains(out.String(), "0 shelved sessions (the hub shelves finished work after 7 days without progress)\n") {
+		t.Errorf("comebye shelved: exit %d, stdout %q, stderr %q; want the list", code, out, errb)
 	}
 }
 

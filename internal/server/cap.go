@@ -14,7 +14,7 @@ import (
 // The per-repository worker cap: a host setting (settings.go) for the most
 // workers running at once in one repository on that host. A handoff over
 // it is queued as a `waiting` entry with WaitKind "cap" and starts, oldest
-// first, when a worker in that repository stops running. `comebye release`
+// first, when a worker in that repository stops running. `comebye handoff start`
 // starts one anyway. 0 is no cap.
 
 const (

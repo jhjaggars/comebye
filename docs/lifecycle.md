@@ -17,12 +17,31 @@ each section ends with what was decided.
 The shape: **one shared lifecycle** (states, report format, evidence
 grading, marking and removal) for every handoff, whatever its purpose. Once
 work stops, **one ladder by idle time** (active → parked after a day →
-archived after 7 days, 3 for reports → removed by the user) puts it away, and
+shelved after 7 days, 3 for reports → removed by the user) puts it away, and
 **one hold set** stops that ladder for anything still in use ([The
 ladder](#the-ladder)). This page describes only what runs. What was decided
 and is not built yet (workflows, report outcomes, typed waits, the backlog,
 notes and re-priming, land modes, batched deploys) is in
 [docs/proposals/lifecycle-next.md](proposals/lifecycle-next.md).
+
+## Words
+
+Each word has one meaning here and in the other docs.
+
+- **agent**: one coding session (Claude, pi and so on) that Comebye runs and can read and prompt.
+- **handoff**: one piece of work given to a new agent with its own branch and worktree, and the ledger entry that
+  follows it through the states below.
+- **worker**: the agent doing a handoff. The word says what the agent is for, not where it runs.
+- **machine**: a computer that agents run on (a laptop, a server, a VM or a sandbox); the app and the CLI also call
+  it a host. The `comebye-worker` tool makes such machines ([workers.md](workers.md)).
+- **hub**: the one Comebye that keeps the ledger and the to-dos and that the others forward to.
+- **peer**: a Comebye on another machine that has joined the hub.
+- **notice**: a message the hub sends an agent by itself to say that something happened (a report came in, a step
+  failed).
+
+Two commands had other names, which keep working with no end date: `comebye shelved` was `comebye archived`, and
+`comebye handoff start` was `comebye release`. The status in the ledger, in `--json` output and in the API is still
+`archived`; the app and the CLI say *shelved*. A host running an older Comebye knows only the old names.
 
 ## Who acts
 
@@ -132,13 +151,13 @@ same call that moves the entry to `landing`.
 
 | State | Entered when | Who | Left when |
 | --- | --- | --- | --- |
-| `waiting` | `comebye handoff --after STEP`, or `--hold TEXT` (see [Held handoffs](#held-handoffs)) | coordinator | every STEP reported and no hold (hub starts it), `comebye release`, or `cancel`/a failed step |
+| `waiting` | `comebye handoff --after STEP`, or `--hold TEXT` (see [Held handoffs](#held-handoffs)) | coordinator | every STEP reported and no hold (hub starts it), `comebye handoff start`, or `cancel`/a failed step |
 | `running` | the handoff started the worker; or a finished/landed worker got more work | hub | the worker runs `comebye report`, or goes idle after working (hub takes its last reply; 30 minutes later if it had just posted a progress note, see [Stopped without a report](#stopped-without-a-report)) |
 | `finished` | the worker reported | worker, hub | `comebye land` → `landing`; more work → `running`; mark → `ready_to_remove` |
 | `landing` | `comebye land WORKER --note "<the user's OK>"` | coordinator, after the user OKs | the hub finds every approved commit in `origin/<base>` (`landed`), or the worker has said it is done or stopped with nothing running and the work is not there (back to `finished`, "land failed") |
 | `landed` | the hub's check found every approved commit in `origin/<base>` (it polls while the entry is landing; the worker's landing report is not needed) | hub | mark/sweep → `ready_to_remove`; more work → `running` (a new round) |
 | `ready_to_remove` | `comebye mark`, `comebye sweep`, the hub's scheduled sweep, or the app | coordinator, user, hub | unmark (Keep) → back, kept until its next round of work ends (see [Holds](#holds)); the user confirms, or the hub proves it safe ([Who removes a session](#who-removes-a-session)) → `removed` |
-| `archived` | finished work put away: the sweep loop after 7 days without progress (3 for research, plan, review, spike, poc, eval and test work) or once a LEFT answer outlasts the hub's re-asks, or `comebye archived add` (see [Archived](#archived)) | hub, coordinator, user | `comebye archived restore`, a resume, a report, a progress note or a new commit → back to `finished` (or `running`); its work found landed → marked |
+| `archived` | finished work put away (*shelved*): the sweep loop after 7 days without progress (3 for research, plan, review, spike, poc, eval and test work) or once a LEFT answer outlasts the hub's re-asks, or `comebye shelved add` (see [Shelved](#shelved)) | hub, coordinator, user | `comebye shelved restore`, a resume, a report, a progress note or a new commit → back to `finished` (or `running`); its work found landed → marked |
 | `removed` | the user confirmed the removal in the app, or the hub removed it ([Who removes a session](#who-removes-a-session)) | user, hub | (final) |
 | `failed` | the worker never started | hub | (final) |
 | `lost` | the worker's host was removed from the hub, or its name taken over by another machine (a reused spot-worker name), before the work was reported. Entries follow one *instance* of a host (the hub's peer registry: a UUID, or the cloud instance id `worker create` records), so the new machine's panes never move an old entry. The branch and brief remain; `error` says why | hub | (final) |
@@ -174,7 +193,7 @@ for ("4 slices wait for the shadow period, until Dec 24"); without a hold the ca
 the slices are behind.
 
 The hub starts nothing that is held, also when the time has passed or the steps before it have reported. Once the time is
-over the views say so: "shadow period over: ready to start", or what it still waits for. Then `comebye release ID` starts
+over the views say so: "shadow period over: ready to start", or what it still waits for. Then `comebye handoff start ID` starts
 it, and `comebye hold ID --clear` puts it back in its queue, where it starts by itself after its steps. A step behind a
 held one needs no hold of its own: it waits for that one to report. A failed earlier step still fails a held handoff, and
 `comebye cancel` drops it. The hold is gone once the handoff starts.
@@ -223,7 +242,7 @@ stateDiagram-v2
 | --- | --- | --- | --- |
 | **active** | working, or idle under a day | | everything; it is on the board |
 | **parked** | idle a full day with a clean worktree and every park guard passing (`-park-mode auto`, the default; `suggest` only offers it) | hub (`autopark` stage) | worktree, branches, session; the pane is closed. *Recently closed*, Resume |
-| **archived** | finished work with no progress for 7 days (`sweep_loop.archive_after_days`), 3 for reports (research, plan, review, spike, poc, eval and test work); see [Archived](#archived) | hub (`archive` stage) | worktree source, branches, transcript, scratchpad, a park record; only regenerable build output is cleared |
+| **shelved** (`archived`) | finished work with no progress for 7 days (`sweep_loop.archive_after_days`), 3 for reports (research, plan, review, spike, poc, eval and test work); see [Shelved](#shelved) | hub (`archive` stage) | worktree source, branches, transcript, scratchpad, a park record; only regenerable build output is cleared |
 | **removed** | the user confirms in the removals review, or the hub proves it safe ([Who removes a session](#who-removes-a-session)) | user, hub | nothing on the host (the worktree is kept whenever anything is not provably in the base) |
 
 - **The holds.** Anything in the [hold set](#holds) stops every clock on the
@@ -235,9 +254,9 @@ stateDiagram-v2
   still marked and removed automatically (`autoclean`, `autoremove`), listed in
   the review for a day with an **Undo**. A branch with no commits of its own is
   not landed work: it follows the idle clock like any other.
-- **Archived work that never lands is kept** until the user removes it. Git
+- **Shelved work that never lands is kept** until the user removes it. Git
   still decides: the archive's daily proof sends work that landed since down
-  the normal path (mark, proof, removal). Nothing removes archived work by age.
+  the normal path (mark, proof, removal). Nothing removes shelved work by age.
 - **Park retention is retired.** Until #154 the hub proposed removing a parked
   agent after 14 days (`-park-retention`). Archiving covers a worker's
   session, and a parked session the ledger has no entry for (a chat helper, an
@@ -452,11 +471,11 @@ minutes of a hand-run sweep, because nobody is watching this one.
   the state directory, so a restart neither sweeps again early nor forgets what
   it did.
 
-### Archived
+### Shelved
 
-Finished work that nobody is going to merge or look at soon is **archived**
-(`internal/server/archived.go`): one name for finished work put away, with
-parking as the mechanism under it. An archived session leaves the board's lanes
+Finished work that nobody is going to merge or look at soon is **shelved**
+(status `archived`, `internal/server/archived.go`): one name for finished work put away, with
+parking as the mechanism under it. A shelved session leaves the board's lanes
 (the footer counts it: `loose.archived`), the removals review and the sweep's
 "needs a look" count. It keeps its worktree source (dirty and untracked files
 included), its local and remote branches, its transcript and its scratchpad;
@@ -465,7 +484,7 @@ build output inside the worktree is cleared, and the bytes freed are recorded.
 
 - **Who and when.** The janitor's archive stage, right after each sweep marks and cleans, with "Clean up
   automatically" on and its own setting `sweep_loop.archive_after_days`
-  (default 7, 1 to 90; delivered kinds at most 3). It archives a session that is
+  (default 7, 1 to 90; delivered kinds at most 3). It shelves a session that is
   finished, or marked with a LEFT answer that is still unsettled (no re-ask or
   clean-up under way) or as delivered (a discard proposal), and whose last
   activity is older than that: the report, the latest progress note, the mark
@@ -474,19 +493,19 @@ build output inside the worktree is cleared, and the bytes freed are recorded.
   working or blocked, a held one (see [Holds](#holds)), a pinned park record,
   or a member of a plan with steps still waiting.
 - **When the re-asks run out.** A marked session whose LEFT answer came back
-  after the hub's last automatic re-ask (`reaskMax`, 3) is archived at the next
+  after the hub's last automatic re-ask (`reaskMax`, 3) is shelved at the next
   step, without waiting out the clock, when its items, re-typed and re-checked,
   are settled except for `cleanup`, `other` and `followup` ones, and `path`
   ones the session calls its own scratch that the hub looked at and found still
   there: nothing the hub can check or that is still moving. Those items go onto
-  `archive.left` and show on its row (`comebye archived`, the app). An open
+  `archive.left` and show on its row (`comebye shelved`, the app). An open
   `pr`, `todo` or `decision` item, or one the hub still checks (`branch`, any
   other `path`, a scratch `path` it could not check, `issue`, `resource`,
   `commits`), keeps it in the review, as before, until it settles or the clock
   runs out. No To do is filed for what is left. The other guards above still
   apply.
-- **By hand.** The user or a coordinator archives at once with `comebye archived add NAME --reason "…"` (an agent never
-  archives itself).
+- **By hand.** The user or a coordinator shelves at once with `comebye shelved add NAME --reason "…"` (an agent never
+  shelves itself).
 - **What it does, in order.** It checks the worktree on its host (read-only: the
   tip, the commits not in the base and those on no remote); parks the pane when
   the agent is live and idle (`parkAgent`, a dirty tree allowed, since nothing in
@@ -494,7 +513,7 @@ build output inside the worktree is cleared, and the bytes freed are recorded.
   /api/buildout/clear`; then sets the status, moving the mark (if any) into the
   archive record, so the review forgets it but the "what is left" answer
   survives as `archive.left`. On a host that does not answer, the entry is
-  archived at once and the clearing waits (`build_pending`) until the host is
+  shelved at once and the clearing waits (`build_pending`) until the host is
   next up.
 - **Build output** is `internal/buildout`'s rule, unchanged: a real directory
   (never a symlink) git ignores and tracks nothing inside, with a valid
@@ -505,24 +524,24 @@ build output inside the worktree is cleared, and the bytes freed are recorded.
   host call refuses a worktree with a live agent in it. A resume rebuilds it: the
   next `cargo build` or `npm ci` recreates it.
 - **Git still decides removal.** Once a day the loop re-runs the proof on each
-  archived entry whose host answers. Work that has landed since (someone merged
-  the PR) is unarchived and marked, and goes down the normal path: mark, proof,
+  shelved entry whose host answers. Work that has landed since (someone merged
+  the PR) is unshelved and marked, and goes down the normal path: mark, proof,
   removal. A new commit on the branch brings it back to `finished`.
 - **It comes back by itself** when its agent is resumed or works again (a new
-  round), reports, or sends a progress note. `comebye archived restore NAME`
-  returns it to the state it was archived from (its mark is not restored);
+  round), reports, or sends a progress note. `comebye shelved restore NAME`
+  returns it to the state it was shelved from (its mark is not restored);
   `--resume` also resumes the parked pane.
-- **Kept until you remove it.** Archived work that never lands stays archived:
+- **Kept until you remove it.** Shelved work that never lands stays shelved:
   nothing removes it by age (park retention, which proposed removal after 14
   days, is retired; see [The ladder](#the-ladder)).
 - **A host that gets destroyed.** A provisioned host is destroyed 3 days after it
   stops (`destroy_after_hours`), and its sessions are saved first, but not its
-  worktrees. While an archived worktree on it has commits on no remote (or not
+  worktrees. While a shelved worktree on it has commits on no remote (or not
   known), the hub asks the host's provisioner to hold that timer
   (`POST /api/provisioner/host/hold`, 48 hours, renewed at every sweep) and logs
   "held the destroy timer of HOST" once; it lifts the hold when nothing there
   needs it. A destroy the user asks for in the app is not held.
-- **What you see.** `comebye archived` lists them (name, project, branch, when,
+- **What you see.** `comebye shelved` lists them (name, project, branch, when,
   why, commits not in main, what is left, disk used, build output freed);
   `comebye ledger --archived` shows the entries; the "Hub did" line says
   "archived N sessions (…), freed X of build output", and the log has an
@@ -536,7 +555,7 @@ handoff --purpose` (or its alias `--workflow`) takes the report-only kinds
 recorded as the entry's `purpose`. Left out, the hub infers it from the
 branch prefix and records `purpose_source: branch` (or `none`: work meant to
 land); `ledger.EffectivePurpose` reads it, with the prefix as the fallback
-for older entries. Report-only work is archived after 3 days without
+for older entries. Report-only work is shelved after 3 days without
 progress instead of 7 ([The ladder](#the-ladder)).
 
 **Research results go in an artifact, not the repository.** A research
@@ -1521,7 +1540,7 @@ a to-do closed after the answer) or, while still unresolved, **older than 1
 hour** (`reaskCap = time.Hour`, `internal/server/askcheck.go`). It is rate
 limited: at most one ask of a mark per 30 minutes and three automatic re-asks
 per mark (after the third, a LEFT answer holding only cleanup, other or
-followup items is archived: see [Archived](#archived)). A working or blocked
+followup items is shelved: see [Shelved](#shelved)). A working or blocked
 session waits until it is idle. A NOTHING LEFT
 answer is not re-asked on its own, except that a stale one is asked again
 right before an automatic removal (`autoremove.go`); that ask is outside the

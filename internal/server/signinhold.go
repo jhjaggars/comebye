@@ -99,7 +99,7 @@ func (s *Server) notReadyTodo(host, kind, reason string, e ledger.Entry) {
 			notReadyText(kind, reason) + " there. A worker started now would open on " + kindDisplay(kind) + "'s login or first-run screen and lose its brief.\n\n" +
 			readySteps(kind, reason, host, true) + "\n\n" +
 			"Every handoff to " + host + " waits until then: `comebye ledger` lists them as waiting. " +
-			"If the check is wrong, `comebye release ID` starts one anyway; `comebye cancel ID` drops one.",
+			"If the check is wrong, `comebye handoff start ID` starts one anyway (on a host with an older comebye: `comebye release ID`); `comebye cancel ID` drops one.",
 		Kind:        "action",
 		CreatedBy:   todo.AutoCreator,
 		CreatedByID: notReadyCreator,

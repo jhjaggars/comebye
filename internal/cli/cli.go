@@ -52,11 +52,13 @@ type Env struct {
 	// TTY: Stdout is a terminal, so --json is indented; otherwise it is
 	// compact.
 	TTY bool
+	// ErrTTY: Stderr is a terminal (the hint for a renamed command).
+	ErrTTY bool
 }
 
 // OSEnv is the real environment.
 func OSEnv() *Env {
-	return &Env{Stdout: os.Stdout, Stderr: os.Stderr, Stdin: os.Stdin, Getenv: os.Getenv, Hostname: os.Hostname, Now: time.Now, TTY: isTerminal(os.Stdout)}
+	return &Env{Stdout: os.Stdout, Stderr: os.Stderr, Stdin: os.Stdin, Getenv: os.Getenv, Hostname: os.Hostname, Now: time.Now, TTY: isTerminal(os.Stdout), ErrTTY: isTerminal(os.Stderr)}
 }
 
 type command struct {
@@ -73,14 +75,14 @@ func init() {
 		{"log", "", "", cmdLog},                 // logSpec
 		{"shadow", "", "", cmdShadow},           // shadowSpec
 		{"ledger", "", "", cmdLedger},           // ledgerSpec
-		{"archived", "", "", cmdArchived},       // archivedSpec
+		{"shelved", "", "", cmdShelved},         // shelvedSpec
 		{"read", "", "", cmdRead},               // readSpec
 		{"inspect", "", "", cmdInspect},         // inspectSpec
 		{"handoff", "", "", cmdHandoff},         // handoffSpec
+		{startCmd, "", "", cmdHandoffStart},     // handoffStartSpec
 		{"model", "", "", cmdModel},             // modelSpec
 		{"models", "", "", cmdModels},           // modelsSpec
 		{"plan", "", "", cmdPlan},               // planSpec
-		{"release", "", "", cmdRelease},         // releaseSpec
 		{"cancel", "", "", cmdCancel},           // cancelSpec
 		{"hold", "", "", cmdHold},               // holdSpec
 		{"loop", "", "", cmdLoop},               // loopSpec
@@ -171,12 +173,12 @@ var specs = map[string]*cmdSpec{
 	"todo":        todoSpec,
 	"pages":       pagesSpec,
 	"recall":      recallSpec,
-	"archived":    archivedSpec,
+	"shelved":     shelvedSpec,
 	"inspect":     inspectSpec,
 	"model":       modelSpec,
 	"models":      modelsSpec,
 	"plan":        planSpec,
-	"release":     releaseSpec,
+	startCmd:      handoffStartSpec,
 	"cancel":      cancelSpec,
 	"hold":        holdSpec,
 	"queue":       queueSpec,
@@ -211,6 +213,9 @@ var specs = map[string]*cmdSpec{
 // IsCommand reports whether name is a subcommand (main uses it to choose
 // between the CLI and the server).
 func IsCommand(name string) bool {
+	if _, ok := oldNames[name]; ok {
+		return true
+	}
 	for _, c := range commands {
 		if c.name == name {
 			return true
@@ -224,10 +229,18 @@ func Summary() string {
 	var b strings.Builder
 	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	for _, c := range commands {
-		fmt.Fprintf(tw, "  comebye %s\t%s\n", c.name, c.summary)
+		fmt.Fprintf(tw, "  comebye %s\t%s\n", c.name, c.summary+alsoSpelled(c.name))
 	}
 	tw.Flush()
 	return b.String()
+}
+
+// alsoSpelled notes a command's former name in the command list.
+func alsoSpelled(name string) string {
+	if old := formerName(name); old != "" {
+		return " (also spelled `comebye " + old + "`)"
+	}
+	return ""
 }
 
 // usageError is a mistake in the command line (exit status 2).
@@ -249,7 +262,9 @@ func Run(args []string, e *Env) int {
 				cmdVersion(e, []string{"--help"})
 				return 0
 			}
-			if s := specs[args[1]]; s != nil {
+			words, old := commandWords(args[1:])
+			if s := specs[words[0]]; s != nil {
+				hintRename(e, old, args)
 				writeCmdHelp(e.Stdout, s, s.flagSet())
 				return 0
 			}
@@ -257,6 +272,8 @@ func Run(args []string, e *Env) int {
 		help(e.Stdout)
 		return 0
 	}
+	args, old := commandWords(args)
+	hintRename(e, old, args[1:])
 	for _, c := range commands {
 		run := c.run
 		if c.name == "version" {
@@ -298,7 +315,7 @@ func help(w io.Writer) {
 Usage:
 `)
 	for _, c := range commands {
-		fmt.Fprintf(w, "  comebye %s %s\n      %s\n", c.name, c.args, c.summary)
+		fmt.Fprintf(w, "  comebye %s %s\n      %s\n", c.name, c.args, c.summary+alsoSpelled(c.name))
 	}
 	fmt.Fprint(w, `
 AGENT is a host-qualified id (lab/w1Q:p1), a pane id on this host
@@ -815,7 +832,7 @@ type ledgerOpts struct {
 func (o *ledgerOpts) bind(fs *flag.FlagSet) {
 	fs.BoolVar(&o.asJSON, "json", false, "machine-readable output")
 	fs.BoolVar(&o.active, "active", false, "hide removed and failed handoffs")
-	fs.BoolVar(&o.archivedOnly, "archived", false, "show only the archived handoffs (`comebye archived` lists them with what they hold)")
+	fs.BoolVar(&o.archivedOnly, "archived", false, "show only the archived handoffs (`comebye shelved` lists them with what they hold)")
 	fs.StringVar(&o.login, "login", "", readLoginUsage)
 	o.bindOut(fs)
 }
@@ -990,13 +1007,13 @@ func printLedger(e *Env, o *outOpts, lg *ledgerResp, entries []apiEntry, total s
 			notes = append(notes, "model: "+en.ModelWhy)
 		}
 		if en.Status == "waiting" && en.Hold != nil {
-			notes = append(notes, en.Hold.text(en.After)+" (`comebye release "+en.ID+"` starts it, `comebye hold "+en.ID+" --clear` puts it back in its queue)")
+			notes = append(notes, en.Hold.text(en.After)+" (`comebye handoff start "+en.ID+"` starts it, `comebye hold "+en.ID+" --clear` puts it back in its queue)")
 		} else if en.Status == "waiting" && en.WaitKind == "cap" && len(en.After) == 0 {
-			notes = append(notes, en.WaitNote+" (`comebye release "+en.ID+"` starts it now)")
+			notes = append(notes, en.WaitNote+" (`comebye handoff start "+en.ID+"` starts it now)")
 		} else if en.Status == "waiting" && en.WaitKind == "not_ready" {
-			notes = append(notes, en.WaitNote+" (`comebye release "+en.ID+"` starts it anyway)")
+			notes = append(notes, en.WaitNote+" (`comebye handoff start "+en.ID+"` starts it anyway)")
 		} else if en.Status == "waiting" {
-			notes = append(notes, "waiting for "+strings.Join(en.After, ", ")+" to report (`comebye release "+en.ID+"` starts it now)")
+			notes = append(notes, "waiting for "+strings.Join(en.After, ", ")+" to report (`comebye handoff start "+en.ID+"` starts it now)")
 		}
 		if en.Callback != nil {
 			cb := "callback " + en.Callback.State
@@ -1745,14 +1762,14 @@ func (o *handoffOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.role, "role", "", "with --plan: planner makes this the agent that writes the plan (not a member: it does not count toward the size, and it starts while the plan is decided)")
 	fs.StringVar(&o.approved, "approved", "", "the to-do the hub filed when it refused this brief (needs_approval: it grants a force-push, or a kubectl delete over a label filter or all namespaces), once the user answered it ok in the app; it allows this exact brief once")
 	fs.Var(&o.after, "after", "wait for this earlier step of the plan (its id or branch; repeat or comma-separate) and start when it has reported")
-	fs.StringVar(&o.hold, "hold", "", "queue it and do not start it by itself: what it waits for, e.g. \"the shadow period\" (the plan's card says so; `comebye release ID` starts it, `comebye hold` changes or clears the hold)")
+	fs.StringVar(&o.hold, "hold", "", "queue it and do not start it by itself: what it waits for, e.g. \"the shadow period\" (the plan's card says so; `comebye handoff start ID` starts it, `comebye hold` changes or clears the hold)")
 	fs.StringVar(&o.holdTill, "hold-until", "", "with --hold: when that is expected to be over, "+holdWhen+". Passing it starts nothing: the app and `comebye plan show` then say it is ready to start")
 }
 
 var handoffSpec = &cmdSpec{
 	name:    "handoff",
 	flags:   func(fs *flag.FlagSet) { new(handoffOpts).bind(fs) },
-	summary: "hand work to a new worker on its own branch and worktree",
+	summary: "hand work to a new worker on its own branch and worktree (`comebye handoff start ID` starts one that is waiting)",
 	args:    "--host H --repo PATH --branch B --brief FILE|-",
 	enums: map[string]enum{
 		"kind":     oneOf(herdr.LaunchKinds...),
@@ -1784,6 +1801,8 @@ func cmdHandoff(e *Env, args []string) error {
 	after := o.after
 	asJSON, host, repo, branch, base, kind, purpose, loop, name, model, thinking, brief, plan := &o.asJSON, &o.host, &o.repo, &o.branch, &o.base, &o.kind, &o.purpose, &o.loop, &o.name, &o.model, &o.thinking, &o.brief, &o.plan
 	switch {
+	case len(pos) > 0 && pos[0] == "start":
+		return usageErr("`start` goes right after `handoff`: comebye handoff start ID")
 	case len(pos) > 0:
 		return usageErr("unexpected argument %q", pos[0])
 	case *host == "", *repo == "", *branch == "", *brief == "":
@@ -1881,14 +1900,14 @@ func cmdHandoff(e *Env, args []string) error {
 	case r.Queued && en.WaitKind == "not_ready":
 		// Its host's agent is not signed in (or not set up): nothing was
 		// started, and the hub filed one To do with the steps.
-		fmt.Fprintf(e.Stdout, "Held %s on %s (%s), not started: %s `comebye release %s` starts it anyway if the check is wrong; `comebye cancel %s` gives up.\n", en.Branch, en.Host, en.ID, en.WaitNote, en.ID, en.ID)
+		fmt.Fprintf(e.Stdout, "Held %s on %s (%s), not started: %s `comebye handoff start %s` starts it anyway if the check is wrong; `comebye cancel %s` gives up.\n", en.Branch, en.Host, en.ID, en.WaitNote, en.ID, en.ID)
 	case r.Queued && en.Hold != nil:
-		fmt.Fprintf(e.Stdout, "Queued %s on %s (%s), %s. Nothing starts it by itself: `comebye release %s` starts it, `comebye hold %s --clear` puts it back in its queue, `comebye cancel %s` gives up.\n",
+		fmt.Fprintf(e.Stdout, "Queued %s on %s (%s), %s. Nothing starts it by itself: `comebye handoff start %s` starts it, `comebye hold %s --clear` puts it back in its queue, `comebye cancel %s` gives up.\n",
 			en.Branch, en.Host, en.ID, en.Hold.text(en.After), en.ID, en.ID, en.ID)
 	case r.Queued && en.WaitKind == "cap":
-		fmt.Fprintf(e.Stdout, "Queued %s on %s (%s): %s `comebye release %s` starts it now; `comebye cancel %s` gives up.\n", en.Branch, en.Host, en.ID, en.WaitNote, en.ID, en.ID)
+		fmt.Fprintf(e.Stdout, "Queued %s on %s (%s): %s `comebye handoff start %s` starts it now; `comebye cancel %s` gives up.\n", en.Branch, en.Host, en.ID, en.WaitNote, en.ID, en.ID)
 	case r.Queued:
-		fmt.Fprintf(e.Stdout, "Queued %s on %s (%s): it starts when %s has reported, with the report(s) quoted after its brief. `comebye release %s` starts it now; `comebye cancel %s` gives up.\n",
+		fmt.Fprintf(e.Stdout, "Queued %s on %s (%s): it starts when %s has reported, with the report(s) quoted after its brief. `comebye handoff start %s` starts it now; `comebye cancel %s` gives up.\n",
 			en.Branch, en.Host, en.ID, strings.Join(en.After, ", "), en.ID, en.ID)
 	case r.Restarted:
 		fmt.Fprintf(e.Stdout, "The earlier worker on %s was gone: started %s (%s) in its worktree.\n", en.Branch, dash(en.AgentName), en.AgentID)
@@ -3717,14 +3736,14 @@ func (o *jsonOpts) bind(fs *flag.FlagSet) {
 	fs.BoolVar(&o.asJSON, "json", false, "machine-readable output")
 }
 
-var releaseSpec = &cmdSpec{
-	name:    "release",
+var handoffStartSpec = &cmdSpec{
+	name:    startCmd,
 	flags:   func(fs *flag.FlagSet) { new(jsonOpts).bind(fs) },
 	summary: "start a handoff that is waiting for earlier steps now (e.g. a step that went idle without reporting)",
 	args:    "ID",
 	examples: []string{
-		`comebye release hd0123456789`,
-		`comebye release hd0123456789 --json`,
+		`comebye handoff start hd0123456789`,
+		`comebye handoff start hd0123456789 --json`,
 	},
 }
 
@@ -3739,14 +3758,17 @@ var cancelSpec = &cmdSpec{
 	},
 }
 
-func cmdRelease(e *Env, args []string) error { return queuedAction(e, releaseSpec, args) }
-func cmdCancel(e *Env, args []string) error  { return queuedAction(e, cancelSpec, args) }
+func cmdHandoffStart(e *Env, args []string) error { return queuedAction(e, handoffStartSpec, args) }
+func cmdCancel(e *Env, args []string) error       { return queuedAction(e, cancelSpec, args) }
 
-// queuedAction is release or cancel: both act on a waiting handoff by id.
+// queuedAction is handoff start or cancel: both act on a waiting handoff by id.
 func queuedAction(e *Env, s *cmdSpec, args []string) error {
 	verb := s.name
+	if s == handoffStartSpec {
+		verb = "release" // the API route keeps its name
+	}
 	var o jsonOpts
-	fs := flag.NewFlagSet(verb, flag.ContinueOnError)
+	fs := flag.NewFlagSet(s.name, flag.ContinueOnError)
 	o.bind(fs)
 	pos, err := parseCmd(e, s, fs, args)
 	if err != nil {
@@ -4216,7 +4238,7 @@ func cmdProgress(e *Env, src, phase string, asJSON bool) error {
 
 // onBoard says whether a ledger status has a session to track and is on
 // the board (vocab.BoardStatuses): archived work is left out on purpose,
-// as the app's board leaves it out (`comebye archived` lists it).
+// as the app's board leaves it out (`comebye shelved` lists it).
 func onBoard(s string) bool {
 	return slices.Contains(vocab.BoardStatuses, s)
 }

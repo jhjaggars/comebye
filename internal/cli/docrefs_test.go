@@ -68,12 +68,15 @@ func checkRef(ref string) string {
 	case strings.ToUpper(name) == name, strings.ContainsAny(name, "<[…."):
 		return "" // a placeholder: "comebye COMMAND --help"
 	}
+	rest := words[1:]
+	if name == "handoff" && len(rest) > 0 && strings.Trim(rest[0], "[]") == "start" {
+		name, rest = startCmd, rest[1:]
+	}
 	s := specs[name]
 	if s == nil {
 		return "no command " + name
 	}
 	valid := specFlagNames(s)
-	rest := words[1:]
 	if len(s.verbs) > 0 {
 		var pos []string
 		for _, w := range rest {
@@ -107,7 +110,16 @@ func TestDocCommandRefs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		refs := docRefs(string(b))
+		doc := string(b)
+		if strings.HasSuffix(p, "lifecycle.md") {
+			doc = withoutGlossary(t, doc)
+		}
+		// `comebye release` is also a software release in prose; as a command
+		// it is in a code span, which checkRef refuses.
+		if strings.Contains(doc, "comebye archived") {
+			t.Errorf("%s: `comebye archived` is now `comebye shelved`: only the glossary names the old word", p)
+		}
+		refs := docRefs(doc)
 		if strings.HasSuffix(p, "agents.md") && len(refs) < 50 || strings.HasSuffix(p, "playbook.md") && len(refs) < 50 {
 			t.Errorf("%s: only %d command references found", p, len(refs))
 		}
@@ -117,12 +129,56 @@ func TestDocCommandRefs(t *testing.T) {
 			}
 			if w := strings.Fields(r); len(w) > 1 {
 				named[w[1]] = true
+				if len(w) > 2 && w[1] == "handoff" && w[2] == "start" {
+					named[startCmd] = true
+				}
 			}
 		}
 	}
 	for name := range specs {
 		if !named[name] {
 			t.Errorf("command %s is in no doc: describe it in docs/agents.md's command table (or the doc of its feature)", name)
+		}
+	}
+}
+
+// glossary is docs/lifecycle.md's "Words" section.
+func glossary(t *testing.T, md string) (from, to int) {
+	t.Helper()
+	from = strings.Index(md, "\n## Words\n")
+	if from < 0 {
+		t.Fatal("docs/lifecycle.md has no Words section")
+	}
+	to = strings.Index(md[from+1:], "\n## ")
+	if to < 0 {
+		t.Fatal("no section follows Words")
+	}
+	return from, from + 1 + to
+}
+
+func withoutGlossary(t *testing.T, md string) string {
+	from, to := glossary(t, md)
+	return md[:from] + md[to:]
+}
+
+// The glossary defines each word once and is where the old names are told.
+func TestGlossary(t *testing.T) {
+	b, err := os.ReadFile("../../docs/lifecycle.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, to := glossary(t, string(b))
+	words := string(b)[from:to]
+	for _, w := range []string{"agent", "handoff", "worker", "machine", "hub", "peer", "notice"} {
+		if n := strings.Count(words, "\n- **"+w+"**:"); n != 1 {
+			t.Errorf("%q is defined %d times, want once", w, n)
+		}
+	}
+	for old, now := range oldNames {
+		for _, name := range []string{old, now} {
+			if !strings.Contains(words, "`comebye "+name+"`") {
+				t.Errorf("the glossary does not name `comebye %s`", name)
+			}
 		}
 	}
 }
@@ -191,6 +247,10 @@ func TestCheckRef(t *testing.T) {
 		"comebye frob":                               true,
 		"comebye todo list --reason x":               true,
 		"comebye peers add":                          true,
+		"comebye handoff start ID --json":            false,
+		"comebye handoff start ID --host h":          true,
+		"comebye release ID":                         true,
+		"comebye archived":                           true,
 	} {
 		if got := checkRef(ref) != ""; got != bad {
 			t.Errorf("checkRef(%q) = %q; want a complaint: %v", ref, checkRef(ref), bad)

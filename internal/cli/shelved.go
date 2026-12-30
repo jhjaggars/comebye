@@ -11,10 +11,10 @@ import (
 	"github.com/jhjaggars/comebye/internal/buildout"
 )
 
-// `comebye archived`: finished work put away (the hub's archived.go). It lists
-// the archived sessions, archives one at once (add) and brings one back
-// (restore). Archiving and restoring are the user's or a coordinator's; an agent
-// never archives itself.
+// `comebye shelved`: finished work put away (the hub's archived.go, whose
+// status, routes and fields keep the word archived). It lists the shelved
+// sessions, shelves one at once (add) and brings one back (restore). Both are
+// the user's or a coordinator's; an agent never shelves itself.
 
 type archivedItem struct {
 	Type string `json:"type"`
@@ -72,42 +72,42 @@ func (o *archivedOpts) bind(fs *flag.FlagSet) {
 // archivedList is archived list's items: archived sessions (archivedView in
 // internal/server/archived.go), newest first.
 var archivedList = &listSpec{
-	cmd:      "archived list",
-	noun:     "archived sessions",
+	cmd:      "shelved list",
+	noun:     "shelved sessions",
 	defaults: []string{"id", "name", "project", "branch", "archive"},
 	fields:   []string{"id", "name", "project", "branch", "archive", "host", "purpose"},
 	newest:   true,
 	extras:   []string{"build_freed", "worktree_bytes"},
-	next:     []string{"`comebye archived restore NAME [--resume]` brings one back"},
+	next:     []string{"`comebye shelved restore NAME [--resume]` brings one back"},
 }
 
-var archivedSpec = &cmdSpec{
-	name:         "archived",
-	summary:      "finished work put away: list the archived sessions (project, branch, why, commits not in main, what is left, disk, build output freed), archive one at once, or bring one back to the state it was archived from (--resume also resumes its pane). The hub archives finished work by itself after 7 days without progress (3 for research, plan, review, spike, poc, eval and test work); it keeps the worktree source, branches and transcript and clears only regenerable build output. Archiving and restoring are the user's or a coordinator's",
+var shelvedSpec = &cmdSpec{
+	name:         "shelved",
+	summary:      "finished work put away: list the shelved sessions (project, branch, why, commits not in main, what is left, disk, build output freed), shelve one at once, or bring one back to the state it was shelved from (--resume also resumes its pane). The hub shelves finished work by itself after 7 days without progress (3 for research, plan, review, spike, poc, eval and test work); it keeps the worktree source, branches and transcript and clears only regenerable build output. Shelving and restoring are the user's or a coordinator's",
 	flags:        func(fs *flag.FlagSet) { new(archivedOpts).bind(fs) },
 	common:       []string{"json"},
 	defaultVerb:  "list",
 	placeholders: map[string]string{"reason": "TEXT", "fields": "a,b|all", "limit": "N"},
 	examples: []string{
-		`comebye archived`,
-		`comebye archived add feat-old-thing --reason "superseded by #140"`,
-		`comebye archived restore feat-old-thing --resume`,
+		`comebye shelved`,
+		`comebye shelved add feat-old-thing --reason "superseded by #140"`,
+		`comebye shelved restore feat-old-thing --resume`,
 	},
 	verbs: []verbSpec{
-		{name: "list", summary: "the archived sessions, with what each keeps and frees", flags: []string{"fields", "limit", "full"}, list: archivedList,
-			examples: []string{`comebye archived list`, `comebye archived list --json --fields name,archive --limit 5`}},
-		{name: "add", args: "NAME --reason TEXT", summary: "archive a session now (a worker's name, its agent id or its handoff id)", flags: []string{"reason"},
-			examples: []string{`comebye archived add feat-old-thing --reason "superseded by #140"`}},
-		{name: "restore", args: "NAME", summary: "bring an archived session back to the state it was archived from", flags: []string{"resume"},
-			examples: []string{`comebye archived restore feat-old-thing`, `comebye archived restore feat-old-thing --resume`}},
+		{name: "list", summary: "the shelved sessions, with what each keeps and frees", flags: []string{"fields", "limit", "full"}, list: archivedList,
+			examples: []string{`comebye shelved list`, `comebye shelved list --json --fields name,archive --limit 5`}},
+		{name: "add", args: "NAME --reason TEXT", summary: "shelve a session now (a worker's name, its agent id or its handoff id)", flags: []string{"reason"},
+			examples: []string{`comebye shelved add feat-old-thing --reason "superseded by #140"`}},
+		{name: "restore", args: "NAME", summary: "bring a shelved session back to the state it was shelved from", flags: []string{"resume"},
+			examples: []string{`comebye shelved restore feat-old-thing`, `comebye shelved restore feat-old-thing --resume`}},
 	},
 }
 
-func cmdArchived(e *Env, args []string) error {
+func cmdShelved(e *Env, args []string) error {
 	var o archivedOpts
-	fs := flag.NewFlagSet("archived", flag.ContinueOnError)
+	fs := flag.NewFlagSet("shelved", flag.ContinueOnError)
 	o.bind(fs)
-	v, pos, err := parseVerb(e, archivedSpec, fs, args)
+	v, pos, err := parseVerb(e, shelvedSpec, fs, args)
 	if err != nil {
 		return err
 	}
@@ -140,7 +140,7 @@ func cmdArchived(e *Env, args []string) error {
 	if err := json.Unmarshal(data, &r); err != nil {
 		return err
 	}
-	l := listOut[archivedSession]{items: r.Archived, searched: "(the hub archives finished work after 7 days without progress)",
+	l := listOut[archivedSession]{items: r.Archived, searched: "(the hub shelves finished work after 7 days without progress)",
 		extra: map[string]any{"build_freed": r.BuildFreed, "worktree_bytes": r.WorktreeBytes}}
 	if json.Unmarshal(data, &raw) == nil && len(raw.Archived) == len(r.Archived) {
 		l.raw = raw.Archived
@@ -150,14 +150,14 @@ func cmdArchived(e *Env, args []string) error {
 	})
 }
 
-// printArchived is archived list's table.
+// printArchived is shelved list's table.
 func printArchived(e *Env, o *outOpts, r *archivedListResp, items []archivedSession, total string) error {
 	if len(items) == 0 {
 		fmt.Fprintln(e.Stdout, total)
 		return nil
 	}
 	tw := tabwriter.NewWriter(e.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tPROJECT\tBRANCH\tARCHIVED\tWHY\tNOT IN MAIN\tLEFT\tDISK\tBUILD FREED")
+	fmt.Fprintln(tw, "NAME\tPROJECT\tBRANCH\tSHELVED\tWHY\tNOT IN MAIN\tLEFT\tDISK\tBUILD FREED")
 	for _, a := range items {
 		x := a.Archive
 		commits := "?"
@@ -194,7 +194,7 @@ func printArchived(e *Env, o *outOpts, r *archivedListResp, items []archivedSess
 	if r.WorktreeBytes > 0 {
 		fmt.Fprintf(e.Stdout, "; their worktrees use %s", buildout.Human(r.WorktreeBytes))
 	}
-	fmt.Fprintln(e.Stdout, ". No source is ever deleted. Bring one back with: comebye archived restore NAME [--resume]")
+	fmt.Fprintln(e.Stdout, ". No source is ever deleted. Bring one back with: comebye shelved restore NAME [--resume]")
 	return nil
 }
 
@@ -241,7 +241,7 @@ func cmdArchivedAdd(e *Env, o *archivedOpts, pos []string) error {
 		return err
 	}
 	x := r.Entry.Archive
-	fmt.Fprintf(e.Stdout, "Archived %s (%s, %s). Its worktree source, branches and transcript are kept.\n", orDash(r.Entry.AgentName, r.Entry.ID), r.Entry.ID, dash(r.Entry.Branch))
+	fmt.Fprintf(e.Stdout, "Shelved %s (%s, %s). Its worktree source, branches and transcript are kept.\n", orDash(r.Entry.AgentName, r.Entry.ID), r.Entry.ID, dash(r.Entry.Branch))
 	if x.ParkID != "" {
 		fmt.Fprintf(e.Stdout, "Its pane was parked as %s.\n", x.ParkID)
 	}
@@ -251,7 +251,7 @@ func cmdArchivedAdd(e *Env, o *archivedOpts, pos []string) error {
 	case x.BuildFreed > 0:
 		fmt.Fprintf(e.Stdout, "Freed %s of build output.\n", buildout.Human(x.BuildFreed))
 	}
-	fmt.Fprintf(e.Stdout, "Bring it back with: comebye archived restore %s\n", orDash(r.Entry.AgentName, r.Entry.ID))
+	fmt.Fprintf(e.Stdout, "Bring it back with: comebye shelved restore %s\n", orDash(r.Entry.AgentName, r.Entry.ID))
 	return nil
 }
 

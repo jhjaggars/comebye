@@ -237,7 +237,7 @@ class ArchiveEvent(Record):
 
 
 class ArchivedSession(Record):
-    "One archived session, as `comebye archived` and the app list it. (Go: server.archivedRow)"
+    "One archived session, as `comebye shelved` and the app list it. (Go: server.archivedRow)"
     _go = "server.archivedRow"
     _fields = {
         "id": ("id", "str"),

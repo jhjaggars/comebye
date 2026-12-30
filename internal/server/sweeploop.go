@@ -376,7 +376,7 @@ func (s *Server) recordDone(now time.Time, done []sweepDone) {
 		s.logEvent(evSweep, "", "", "", fmt.Sprintf("Sweep removed %d %s with nothing to lose (clean, every commit in the default branch, nothing unpushed): %s.", n, plural(n, "session", "sessions"), strings.Join(sessions, ", ")))
 	}
 	if n := len(archived); n > 0 {
-		s.logEvent(evSweep, "", "", "", "Sweep "+archivedText(archived, 6)+" (nothing else deleted: worktree source, branches and transcripts are kept; `comebye archived` lists them).")
+		s.logEvent(evSweep, "", "", "", "Sweep "+archivedText(archived, 6)+" (nothing else deleted: worktree source, branches and transcripts are kept; `comebye shelved` lists them; `comebye archived` on a host with an older comebye).")
 	}
 	if n := len(branches); n > 0 {
 		s.logEvent(evSweep, "", "", "", fmt.Sprintf("Sweep deleted %d stale remote %s (every commit is in the default branch, or was rebased into it; no open PR): %s. Restore one on its host with git push origin <sha>:refs/heads/<name>.", n, plural(n, "branch", "branches"), strings.Join(branches, "; ")))

@@ -14,7 +14,7 @@ import (
 // A hold keeps a queued handoff from starting by itself and says why, and
 // until when (ledger.Hold): a plan's last slices wait for a shadow period,
 // say. The hub never ends a hold: when its time passes the views say it is
-// over, and whoever may release the handoff starts it (`comebye release`) or
+// over, and whoever may release the handoff starts it (`comebye handoff start`) or
 // lets go of the hold (`comebye hold --clear`), which puts it back in its
 // queue. Holds here are about starting; what keeps a finished session from
 // being removed is holds.go.

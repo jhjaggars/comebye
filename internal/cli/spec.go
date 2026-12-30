@@ -304,8 +304,12 @@ func (s *cmdSpec) usageLine() string {
 }
 
 func writeCmdHelp(w io.Writer, s *cmdSpec, fs *flag.FlagSet) {
+	also := ""
+	if old := formerName(s.name); old != "" {
+		also = "Also spelled: comebye " + old + ".\n"
+	}
 	if len(s.verbs) == 0 {
-		fmt.Fprintf(w, "usage: comebye %s\n\n%s\n", strings.TrimSpace(s.name+" "+s.usageLine()), s.summary)
+		fmt.Fprintf(w, "usage: comebye %s\n\n%s\n%s", strings.TrimSpace(s.name+" "+s.usageLine()), s.summary, also)
 		if len(allFlags(fs)) > 0 {
 			fmt.Fprintln(w, "\nFlags:")
 			writeFlags(w, fs, nil, s)
@@ -323,7 +327,7 @@ func writeCmdHelp(w io.Writer, s *cmdSpec, fs *flag.FlagSet) {
 	if s.defaultVerb != "" {
 		verb = "[VERB]"
 	}
-	fmt.Fprintf(w, "usage: comebye %s %s [flags]\n\n%s\n\nVerbs:\n", s.name, verb, s.summary)
+	fmt.Fprintf(w, "usage: comebye %s %s [flags]\n\n%s\n%s\nVerbs:\n", s.name, verb, s.summary, also)
 	for _, v := range s.verbs {
 		fmt.Fprintf(w, "  %s\n      %s\n", strings.TrimSpace(v.name+" "+v.args), v.summary)
 	}

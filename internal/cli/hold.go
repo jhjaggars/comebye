@@ -78,7 +78,7 @@ func (o *holdOpts) bind(fs *flag.FlagSet) {
 var holdSpec = &cmdSpec{
 	name:         "hold",
 	flags:        func(fs *flag.FlagSet) { new(holdOpts).bind(fs) },
-	summary:      "hold queued handoffs: say what they wait for and until when. A held one does not start by itself, not even when the time passes: the app and `comebye plan show` then say it is ready to start, and `comebye release` starts it",
+	summary:      "hold queued handoffs: say what they wait for and until when. A held one does not start by itself, not even when the time passes: the app and `comebye plan show` then say it is ready to start, and `comebye handoff start` starts it",
 	args:         "ID... --reason TEXT [--until WHEN] | ID... --clear",
 	placeholders: map[string]string{"reason": "TEXT", "until": "WHEN"},
 	examples: []string{
@@ -147,7 +147,7 @@ func cmdHold(e *Env, args []string) error {
 		case o.asJSON:
 			raws = append(raws, raw.Entry)
 		case en.Hold != nil:
-			fmt.Fprintf(e.Stdout, "%s (%s) is %s. `comebye release %s` starts it.\n", en.Branch, en.ID, en.Hold.text(en.After), en.ID)
+			fmt.Fprintf(e.Stdout, "%s (%s) is %s. `comebye handoff start %s` starts it.\n", en.Branch, en.ID, en.Hold.text(en.After), en.ID)
 		default:
 			fmt.Fprintf(e.Stdout, "%s (%s) is not held any more: it starts when its earlier steps have reported (at once when they have).\n", en.Branch, en.ID)
 		}

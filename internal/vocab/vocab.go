@@ -97,7 +97,7 @@ var ActiveStatuses = []string{"running", "finished", "landing", "landed", "ready
 
 // BoardStatuses are the active ones that are on the board: every active
 // status but archived. The app's board and the CLI's lists leave archived
-// work out on purpose (`comebye archived` and the Archived view show it).
+// work out on purpose (`comebye shelved` and the Archived view show it).
 var BoardStatuses = []string{"running", "finished", "landing", "landed", "ready_to_remove"}
 
 // Id patterns, unanchored: a Page id and a to-do id. Anchor them (^…$) to

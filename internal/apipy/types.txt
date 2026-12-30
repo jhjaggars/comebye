@@ -147,7 +147,7 @@ ArchiveEvent  (ledger.ArchiveEvent)  One archive or unarchive of an entry.
   by str
   why str
 
-ArchivedSession  (server.archivedRow)  One archived session, as `comebye archived` and the app list it.
+ArchivedSession  (server.archivedRow)  One archived session, as `comebye shelved` and the app list it.
   id str
   name str
   agent_id str

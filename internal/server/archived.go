@@ -43,8 +43,8 @@ import (
 // worktree has commits on no remote, the hub holds its host's destroy timer.
 //
 // The user or a coordinator archives at once (POST /api/archived, `comebye
-// archived add`) and brings one back (POST /api/archived/restore, `comebye
-// archived restore`); an agent never archives itself.
+// shelved add`) and brings one back (POST /api/archived/restore, `comebye
+// shelved restore`); an agent never archives itself.
 
 const (
 	defaultArchiveAfterDays = 7
@@ -457,7 +457,7 @@ func (s *Server) archiveOneLeft(ctx context.Context, e ledger.Entry, live *herdr
 	if a.BuildPending {
 		what += "; its build output is cleared when " + e.Host + " is up"
 	}
-	s.logEvent(evArchive, e.ID, orDefault(e.AgentName, e.ID), "", what+". Restore it with `comebye archived restore "+orDefault(e.AgentName, e.ID)+"`.")
+	s.logEvent(evArchive, e.ID, orDefault(e.AgentName, e.ID), "", what+". Restore it with `comebye shelved restore "+orDefault(e.AgentName, e.ID)+"` (on a host with an older comebye: `comebye shelved restore`).")
 	return got, nil
 }
 
@@ -741,7 +741,7 @@ func (s *Server) buildoutClearOn(ctx context.Context, host, worktree string) (*b
 
 // ---- the API ----
 
-// archivedRow is one archived session, as `comebye archived` and the app list it.
+// archivedRow is one archived session, as `comebye shelved` and the app list it.
 type archivedRow struct {
 	ID       string          `json:"id"`
 	Name     string          `json:"name"`

@@ -206,7 +206,7 @@ func (c *client) readAs(e *Env, flagVal string) {
 
 // ownerAs makes c's plan and handoff actions (release, cancel, loop,
 // standing, plan size, link and cancel, publish --plan, handoff --plan,
-// archived restore --resume) the user's when COMEBYE_LOGIN names one outside a herdr pane:
+// shelved restore --resume) the user's when COMEBYE_LOGIN names one outside a herdr pane:
 // the hub lets an agent take them only for its own plans and handoffs, and
 // an agent with no pane owns none. From an agent's pane the hub refuses the
 // login (agent_origin) and the request goes again with the agent token.
@@ -323,7 +323,7 @@ func notFoundList(path, code string) string {
 	case strings.HasPrefix(path, "/api/plans/"):
 		return "comebye plan list"
 	case path == "/api/archived/restore":
-		return "comebye archived"
+		return "comebye shelved"
 	case path == "/api/archived", strings.HasPrefix(path, "/api/handoffs/"), strings.HasPrefix(path, "/api/ledger/"):
 		return "comebye ledger"
 	}
