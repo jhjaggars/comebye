@@ -653,3 +653,17 @@ func TestAutoQuestionManyItemsStubbedForAgentReaders(t *testing.T) {
 		t.Fatalf("agents see only stubs: %s", body)
 	}
 }
+
+// One that was cut off has no dialog: the item says what happened, and its
+// screen is not read.
+func TestAutoBlockedCutOff(t *testing.T) {
+	r := newAutoRig(t)
+	a := autoAgent("desk/held-00000000000a", "home", herdr.StatusBlocked, autoT0)
+	a.Cut, a.StatusNote = &herdr.Cut{ID: 4, Kind: herdr.CutSignIn}, "cut off in the middle of a turn: claude's sign-in expired"
+	r.step(autoT0.Add(11*time.Minute), a)
+	got := r.items("")
+	if len(got) != 1 || r.reads != 0 || got[0].Question != "home was cut off in the middle of a turn" ||
+		!strings.Contains(got[0].Context, "sign-in expired") || !strings.Contains(got[0].Context, "Sign in to claude on its host") {
+		t.Fatalf("%d reads, items %+v", r.reads, got)
+	}
+}

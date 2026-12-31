@@ -5154,6 +5154,7 @@ var restartRefusals = map[string]string{
 	"dialog_open":          "a dialog is open in its pane; answer it first",
 	"input_busy":           "something is typed at its prompt; clear it first",
 	"schedule_pending":     "its session has a loop or wakeup scheduled, which a restart ends; add --force-schedule to restart anyway",
+	"no_restart_waiting":   "no restart of it waits",
 	"schedule_uncertain":   "its session could not be read for a loop or wakeup; add --force-schedule to restart anyway",
 	"no_session":           "it has no known session to come back on",
 	"kind_not_restartable": "only claude, pi, opencode and goose agents can be restarted",
@@ -5172,12 +5173,15 @@ var restartRefusals = map[string]string{
 // restartOpts are restart's flags (restartSpec.flags binds them).
 type restartOpts struct {
 	asJSON, force, all, dry bool
+	now, cancel             bool
 	login, kind, host       string
 }
 
 func (o *restartOpts) bind(fs *flag.FlagSet) {
 	fs.BoolVar(&o.asJSON, "json", false, "machine-readable output")
 	fs.BoolVar(&o.force, "force-schedule", false, "restart even though the session has a loop or wakeup scheduled (a restart ends it)")
+	fs.BoolVar(&o.now, "force", false, "restart a streamed agent now, in the middle of what it does (that is lost); the default waits for it to end")
+	fs.BoolVar(&o.cancel, "cancel", false, "call off a streamed agent's waiting restart")
 	fs.StringVar(&o.login, "login", "", "the Tailscale login to act as (default $COMEBYE_LOGIN, else the first of $COMEBYE_TS_ALLOW_LOGIN)")
 	fs.BoolVar(&o.all, "all", false, "restart every eligible agent of --kind on --host, one at a time")
 	fs.StringVar(&o.kind, "kind", "", "with --all: the agent kind")
@@ -5188,7 +5192,7 @@ func (o *restartOpts) bind(fs *flag.FlagSet) {
 var restartSpec = &cmdSpec{
 	name:         "restart",
 	flags:        func(fs *flag.FlagSet) { new(restartOpts).bind(fs) },
-	summary:      "restart an idle agent in its own pane on the same session, keeping its flags where they can be read (claude, pi, opencode, goose); use it after a key or config change a running agent does not pick up; --all restarts every eligible agent of one kind on one host in turn (coordinators are skipped, a refusal does not stop the rest, --dry-run only lists). The user's alone",
+	summary:      "restart an idle agent in its own pane on the same session, keeping its flags where they can be read (claude, pi, opencode, goose); use it after a key or config change a running agent does not pick up; a claude agent comes back in herdr or streamed, as its host's claude_stream setting says; a busy streamed agent restarts when what it does ends (--force: now, --cancel: not at all); --all restarts every eligible agent of one kind on one host in turn (coordinators are skipped, a refusal does not stop the rest, --dry-run only lists). The user's alone",
 	args:         "AGENT | --all --kind KIND --host HOST",
 	enums:        map[string]enum{"kind": oneOf(park.Kinds...)},
 	placeholders: map[string]string{"host": "HOST", "login": "LOGIN"},
@@ -5208,13 +5212,16 @@ func cmdRestart(e *Env, args []string) error {
 	}
 	asJSON, force, login, all, kind, host, dry := &o.asJSON, &o.force, &o.login, &o.all, &o.kind, &o.host, &o.dry
 	if *all {
-		if len(pos) != 0 || *kind == "" || *host == "" || *force {
-			return usageErr("restart --all wants --kind K and --host H, no AGENT and no --force-schedule")
+		if len(pos) != 0 || *kind == "" || *host == "" || *force || o.now || o.cancel {
+			return usageErr("restart --all wants --kind K and --host H, no AGENT and no --force-schedule, --force or --cancel")
 		}
 		return restartAll(e, *kind, *host, *dry, *asJSON, *login)
 	}
 	if *kind != "" || *host != "" || *dry {
 		return usageErr("--kind, --host and --dry-run go with --all")
+	}
+	if o.now && o.cancel {
+		return usageErr("--force or --cancel, not both")
 	}
 	if len(pos) != 1 {
 		return usageErr("want one AGENT")
@@ -5231,7 +5238,14 @@ func cmdRestart(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	data, err := c.raw("POST", "/api/hosts/"+url.PathEscape(t.Host)+"/restart", nil, map[string]any{"agent": t.Pane, "name": t.Name, "force_schedule": *force})
+	body := map[string]any{"agent": t.Pane, "name": t.Name, "force_schedule": *force}
+	if o.now {
+		body["force"] = true
+	}
+	if o.cancel {
+		body["cancel"] = true
+	}
+	data, err := c.raw("POST", "/api/hosts/"+url.PathEscape(t.Host)+"/restart", nil, body)
 	if err != nil {
 		var ae *apiError
 		if errors.As(err, &ae) {
@@ -5259,6 +5273,12 @@ func cmdRestart(e *Env, args []string) error {
 		Args     []string `json:"args"`
 		ArgsFrom string   `json:"args_from"`
 		Warn     string   `json:"warning"`
+		Note     string   `json:"note"`
+		Moved    string   `json:"moved"`
+		Waiting  *struct {
+			For   string   `json:"for"`
+			Loses []string `json:"loses"`
+		} `json:"waiting"`
 	}
 	if err := json.Unmarshal(data, &r); err != nil {
 		return err
@@ -5267,13 +5287,35 @@ func cmdRestart(e *Env, args []string) error {
 	if who == "" {
 		who = r.Agent.PaneID
 	}
-	fmt.Fprintf(e.Stdout, "Restarted %s in pane %s on session %s", who, r.Agent.ID, r.Session)
+	switch {
+	case o.cancel:
+		fmt.Fprintf(e.Stdout, "Called off: %s is not restarted.\n", who)
+		return nil
+	case r.Waiting != nil:
+		fmt.Fprintf(e.Stdout, "%s restarts after %s.\nCall it off with --cancel, or restart it now with --force", who, r.Waiting.For)
+		if len(r.Waiting.Loses) > 0 {
+			fmt.Fprintf(e.Stdout, ", which loses %s", strings.Join(r.Waiting.Loses, "; "))
+		}
+		fmt.Fprintln(e.Stdout, ".")
+		return nil
+	}
+	where := "in pane " + r.Agent.ID
+	switch r.Moved {
+	case "stream":
+		where = "over comebye's stream, as " + r.Agent.ID + ","
+	case "herdr":
+		where = "in herdr, in pane " + r.Agent.ID + ","
+	}
+	fmt.Fprintf(e.Stdout, "Restarted %s %s on session %s", who, where, r.Session)
 	if r.OldPID != 0 || r.NewPID != 0 {
 		fmt.Fprintf(e.Stdout, " (pid %d -> %d)", r.OldPID, r.NewPID)
 	}
 	fmt.Fprintln(e.Stdout, ".")
 	if r.ArgsFrom == "session" {
 		fmt.Fprintln(e.Stdout, "Its launch flags could not be recovered: it came back on the same session alone, so flags such as a model or system prompt may need setting again.")
+	}
+	if r.Note != "" && o.now {
+		fmt.Fprintf(e.Stdout, "Note: %s\n", r.Note)
 	}
 	if r.Warn != "" {
 		fmt.Fprintf(e.Stdout, "Warning: %s\n", r.Warn)
@@ -5321,6 +5363,7 @@ func restartAll(e *Env, kind, host string, dry, asJSON bool, login string) error
 		} `json:"results"`
 		Restarted    int `json:"restarted"`
 		WouldRestart int `json:"would_restart"`
+		Waiting      int `json:"waiting"`
 		Refused      int `json:"refused"`
 		Failed       int `json:"failed"`
 		Skipped      int `json:"skipped"`
@@ -5365,6 +5408,9 @@ func restartAll(e *Env, kind, host string, dry, asJSON bool, login string) error
 	n := r.Restarted
 	if dry {
 		verb, n = "would restart", r.WouldRestart
+	}
+	if r.Waiting > 0 {
+		fmt.Fprintf(e.Stdout, "%d waiting for what they do to end\n", r.Waiting)
 	}
 	fmt.Fprintf(e.Stdout, "%d %s, %d refused, %d failed, %d skipped (%d %s agents on %s)\n", n, verb, r.Refused, r.Failed, r.Skipped, len(r.Results), kind, host)
 	if r.Failed > 0 {

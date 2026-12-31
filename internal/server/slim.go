@@ -56,6 +56,11 @@ type browserAgent struct {
 	// Taken: the user has taken this streamed agent over in a terminal
 	// (comebye attach), since when; what is sent to it waits.
 	Taken *herdr.Taken `json:"taken,omitempty"`
+	// Cut: this streamed agent was cut off in the middle of a turn and was
+	// not told yet; it is blocked, and StatusNote says why.
+	Cut *herdr.Cut `json:"cut,omitempty"`
+	// Restart: a restart of this streamed agent waits for what it is doing.
+	Restart *herdr.RestartWait `json:"restart_waiting,omitempty"`
 	// QuietSince: a working handoff worker has written nothing for a long time (quiet.go).
 	QuietSince *time.Time `json:"quiet_since,omitempty"`
 	// ParkHint: the hub suggests parking this agent (parksuggest.go).
@@ -193,7 +198,7 @@ func (s *Server) slimAgents(agents []herdr.AgentInfo) []browserAgent {
 			StateLabels: a.StateLabels, CWD: a.CWD, TerminalTitle: a.TitleStripped, Session: sessionID(a),
 			Worktree: a.Worktree, LastActive: a.LastActive, StatusSince: a.StatusSince, Instance: a.Instance,
 			BlockedOn: s.blockedOnOf(a), StatusNote: a.StatusNote, Setup: a.Setup, Background: s.backgroundOfAgent(a),
-			Requests: a.Requests, Taken: a.Taken, QuietSince: a.QuietSince, ParkHint: a.ParkHint,
+			Requests: a.Requests, Taken: a.Taken, Cut: a.Cut, Restart: a.Restart, QuietSince: a.QuietSince, ParkHint: a.ParkHint,
 			Chat:  s.chatMarkOf(a, roles),
 			Owner: s.ownerIDOf(a),
 		}

@@ -173,6 +173,8 @@ class Agent(Record):
         "background": ("background", "[HerdrBackgroundTask]"),
         "requests": ("requests", "[str]"),
         "taken": ("taken", "Taken?"),
+        "cut": ("cut", "Cut?"),
+        "restart_waiting": ("restart_waiting", "RestartWait?"),
         "quiet_since": ("quiet_since", "time?"),
         "park_hint": ("park_hint", "ParkHint?"),
         "chat": ("chat", "ChatMark?"),
@@ -454,6 +456,17 @@ class Coordinator(Record):
         "closed": ("closed", "[str]"),
         "todos": ("todos", "[str]"),
         "plans": ("plans", "[str]"),
+    }
+
+
+class Cut(Record):
+    "A turn that was cut off: what ended it, and when. (Go: agent.Cut)"
+    _go = "agent.Cut"
+    _fields = {
+        "id": ("id", "int"),
+        "kind": ("kind", "str"),
+        "why": ("why", "str"),
+        "at": ("at", "time"),
     }
 
 
@@ -1215,6 +1228,18 @@ class RepoDamage(Record):
         "source": ("source", "str"),
         "since": ("since", "time"),
         "worktrees": ("worktrees", "[str]"),
+    }
+
+
+class RestartWait(Record):
+    "A restart that waits: since when, for what, and what forcing it now would lose. (Go: agent.RestartWait)"
+    _go = "agent.RestartWait"
+    _fields = {
+        "since": ("since", "time"),
+        "by": ("by", "str"),
+        "for_": ("for", "str"),
+        "loses": ("loses", "[str]"),
+        "failed": ("failed", "str"),
     }
 
 
@@ -2013,6 +2038,7 @@ RECORDS = {
     "CommitFact": CommitFact,
     "CommitInfo": CommitInfo,
     "Coordinator": Coordinator,
+    "Cut": Cut,
     "DeliveredPage": DeliveredPage,
     "DeliveredView": DeliveredView,
     "Dialog": Dialog,
@@ -2058,6 +2084,7 @@ RECORDS = {
     "Ref": Ref,
     "Removal": Removal,
     "RepoDamage": RepoDamage,
+    "RestartWait": RestartWait,
     "RevertFact": RevertFact,
     "ReviewRoute": ReviewRoute,
     "ReviewVerdict": ReviewVerdict,

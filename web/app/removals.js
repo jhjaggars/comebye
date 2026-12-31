@@ -2,8 +2,8 @@
 // plain scripts, loaded in web.Shell's order; see the top of core.js.
 // Names from the other app scripts (web/crossfile_test.go holds this list to the code):
 //   core: $ AGENT_STATUSES afterInflight agentId api baseName cacheCut cacheItem copyBtnHtml esc escAttr fmtAgo
-//         hubErrText maybeReload mdOnOpen multiListed newerReplyHtml refreshAgents renderNav reportAgeHtml srcFail
-//         srcNew srcOk srcWaitHtml state toast vtLeave
+//         hubErrText maybeReload mdOnOpen multiListed newerReplyHtml panelFollows refreshAgents renderNav reportAgeHtml
+//         srcFail srcNew srcOk srcWaitHtml state toast vtLeave
 //   list: WT_PATH_RE board collapsed groupKey hostIn isCoordinator isDesktop ledger listQ listTab loadBoard loadLedger
 //         renderList wordsMatch
 //   pages: pageHash
@@ -322,6 +322,7 @@ async function submitResume() {
     parked.busy = false;
     $("pk").classList.remove("busy");
     closeParkSheet();
+    if (d.agent && d.agent.pane_id) panelFollows(host + "/" + e.rec.pane_id, host + "/" + d.agent.pane_id);
     toast(`Resumed ${e.rec.name}` + (d.warning ? ` — ${d.warning}` : ""));
     loadParked();
   } catch (err) {
@@ -367,7 +368,7 @@ async function togglePin() {
 
 // canPark: an idle or done agent of a kind that can be resumed, not a coordinator.
 function canPark(a) {
-  return !!a && PARK_KINDS.includes(a.agent) && (a.agent_status === "idle" || a.agent_status === "done") && !isCoordinator(a) && !!a.name;
+  return !!a && PARK_KINDS.includes(a.agent) && (a.agent_status === "idle" || a.agent_status === "done" || !!a.cut && a.agent_status === "blocked") && !isCoordinator(a) && !!a.name;
 }
 
 async function parkAgentUI(id) {

@@ -120,10 +120,19 @@ func (s *Server) entryListed(e ledger.Entry, agents []herdr.AgentInfo) bool {
 	return false
 }
 
-// parkedRecordFor: the park record says the entry's agent is parked.
+// moveFollowed is how long an agent that moved may be at its new id before
+// its handoff follows (agentmoved.go): longer, and it is not there.
+const moveFollowed = 5 * time.Minute
+
+// parkedIn: the park record says the entry's agent is parked, or that it has
+// just gone between herdr and the stream, under a new id.
 func parkedIn(recs []parkedRecord, e ledger.Entry) bool {
 	pr, ok := parkLookup(recs, e.AgentID, e.AgentName)
-	return ok && pr.Rec.Parked()
+	if !ok || pr.Rec.Parked() {
+		return ok
+	}
+	now := time.Now()
+	return len(movesIn([]parkedRecord{pr}, now)) == 1 && now.Sub(*pr.Rec.ResumedAt) < moveFollowed
 }
 
 // parkedOnPeer asks the entry's host for its park records, so a peer's park

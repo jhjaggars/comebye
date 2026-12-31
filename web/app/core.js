@@ -8,8 +8,8 @@
 //         planChipHtml renderList scheduleLedger standingChipHtml standingOf syncListHash toggleGroupMenu
 //         toggleHostPicker
 //   chat: answer answerRefresh closeDetail closeRowMenu cp loadChat onTranscriptChanged openDetail openStoppedSession
-//         outputAbort outputBusy promptValue refreshOutput renderDetail retryTranscript stoppedSession sw syncChatPick
-//         syncFresh syncMark syncRestart syncSubview syncSwitch toggleDetailMenu
+//         outputAbort outputBusy promptValue refreshOutput renderDetail renderRestartWait retryTranscript
+//         stoppedSession sw syncChatPick syncFresh syncMark syncRestart syncSubview syncSwitch toggleDetailMenu
 //   todo: TODO_FOLDED_KEY loadTodos parsePlanRoute planRouteResolve plf renderTodos rsActive rsLeave syncPlanScreen
 //         syncSplit todoListEl todoRowIn todos
 //   removals: ARCHIVED_HASH agentById arch archCount archSrc loadArchived loadParked openReview parkHintTitle review
@@ -753,11 +753,21 @@ function repoLabel(a) {
 // whyBlocked is what a blocked agent waits on, as the hub read it from its
 // screen ("blocked: permission prompt (git push origin x)"); "" until read.
 function whyBlocked(a) {
+  if (cutOff(a)) return a.status_note || "cut off in the middle of a turn";
   const b = a && a.agent_status === "blocked" && a.blocked_on;
   if (!(b && b.label) && a && a.agent_status === "blocked" && a.agent === "openclaw" && a.status_note) return a.status_note;
   // A login, first-run or trust screen (the host read it off the pane): say which, ahead of any dialog label.
   if (a && a.agent_status === "blocked" && a.setup && a.status_note) return "blocked: " + a.status_note;
   return b && b.label ? "blocked: " + b.label : "";
+}
+// cutOff: a streamed agent whose turn was cut off (its holder died, or claude's sign-in expired) and that was not told
+// yet: it is blocked, with nothing to answer.
+function cutOff(a) { return !!(a && a.cut && a.agent_status === "blocked"); }
+// restartNote: a restart of a streamed agent waits for what it is doing, or was tried after the wait and did not work.
+function restartNote(a) {
+  const r = a && a.restart_waiting;
+  if (!r) return "";
+  return r.failed ? "The restart that waited did not work: " + r.failed : "Restarts after " + r.for;
 }
 // takenOver: the user runs this streamed agent in a terminal (comebye attach) until they quit claude there.
 function takenOver(a) { return !!(a && a.taken); }
@@ -765,6 +775,7 @@ function takenChipHtml(a) { return `<span class="chip yellow taken-chip" title="
 // noteOf: herdr said blocked but the screen shows no dialog and a running step.
 function noteOf(a) {
   if (takenOver(a)) return "You took over in a terminal. Messages to it wait until you quit claude there.";
+  if (restartNote(a)) return restartNote(a);
   return a && a.agent_status === "working" && a.status_note ? "working (" + a.status_note + ")" : "";
 }
 
@@ -801,6 +812,16 @@ function repoDamageList() {
 // /api/hosts/<host>/agents/<pane>, which the hub proxies to that peer.
 
 function agentId(a) { return a.id || a.pane_id; }
+
+// panelFollows: an agent that went between herdr and the stream has a new id (internal/server/agentmoved.go): what this
+// browser remembers of its side panel goes along.
+function panelFollows(from, to) {
+  if (!from || !to || from === to) return;
+  try {
+    const was = localStorage.getItem("cb.sp." + from);
+    if (was) { localStorage.setItem("cb.sp." + to, was); localStorage.removeItem("cb.sp." + from); }
+  } catch {}
+}
 
 function isLocal(a) {
   return !a.host || !state.localHost || a.host === state.localHost;
@@ -885,6 +906,7 @@ function setAgents(d) {
     if (state.stoppedOpen && agentById(state.selected)) { state.stoppedOpen = false; openDetail(state.selected); }
     renderWakeBanner();
   }
+  renderRestartWait(); // the restart sheet, when open, follows its agent
   launchHostSync(); // the host picked in the launch sheet joined the hub: its folders load
 }
 

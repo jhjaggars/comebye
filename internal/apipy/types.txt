@@ -101,6 +101,8 @@ Agent  (server.browserAgent)
   background [HerdrBackgroundTask]  An idle or done agent's running background tasks (a test run, a CI watch, a Monitor), which will wake it when they end.
   requests [str]                    The ids of what a streamed agent waits on (requests.go); the app reads them again when they change.
   taken Taken?                      The user has taken this streamed agent over in a terminal (comebye attach), since when; what is sent to it waits.
+  cut Cut?                          This streamed agent was cut off in the middle of a turn and was not told yet; it is blocked, and StatusNote says why.
+  restart_waiting RestartWait?      A restart of this streamed agent waits for what it is doing.
   quiet_since time?                 A working handoff worker has written nothing for a long time (quiet.go).
   park_hint ParkHint?               The hub suggests parking this agent (parksuggest.go).
   chat ChatMark?                    This agent is a "Chat about this" helper (chat.go); the app shows the strip and the chip.
@@ -292,6 +294,12 @@ Coordinator  (server.coordinatorInfo)  One coordinator in GET /api/coordinators:
   closed [str]    The ids of its newest handoffs and to-dos that are no longer open (landed, removed, answered and done), so its digest can list what happened to them.
   todos [str]
   plans [str]
+
+Cut  (agent.Cut)  A turn that was cut off: what ended it, and when.
+  id int    The cut's own (its event in the journal): the agent is told of each once.
+  kind str
+  why str
+  at time
 
 DeliveredPage  (server.deliveredPage)  A Page that captures work, as the review shows it.
   id str
@@ -828,6 +836,13 @@ RepoDamage  (state.RepoDamage)  A repository whose object store git reports as d
   source str       What found it: fetch, git (another git command) or fsck.
   since time
   worktrees [str]  The checkouts that share the store, so the app can mark the agents working in them.
+
+RestartWait  (agent.RestartWait)  A restart that waits: since when, for what, and what forcing it now would lose.
+  since time
+  by str
+  for_ str
+  loses [str]
+  failed str   It was tried and did not work, and nothing waits any more; the agent runs as it did.
 
 RevertFact  (server.revertFact)  Says whether landed commits were reverted on the base.
   all bool  Every commit asked about has a revert commit on the base.

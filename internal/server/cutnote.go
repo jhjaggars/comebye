@@ -37,6 +37,14 @@ func cutNote(c herdr.Cut) string {
 	return text + "Look at where things stand (for code, `git status`), then go on with what you were doing."
 }
 
+// cutNext says to the user what happens now.
+func cutNext(c herdr.Cut) string {
+	if c.Kind == herdr.CutSignIn {
+		return "Sign in to claude on its host. It is told what happened then, and goes on."
+	}
+	return "It is told what happened as soon as its claude runs again, and goes on."
+}
+
 // cutDue reports whether a can be told of its cut now. After an expired
 // sign-in that is once it was signed in again: a message before that would
 // fail as the last one did.

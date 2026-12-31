@@ -9,9 +9,9 @@
 //         testReady toast toggleFleetMenu viewFromHash vt vtKey vtRoute vtRun
 //   list: LIST_COLLAPSED_KEY desktopMQ hostSel initHostPicker initListFilter isDesktop ledger loadLedger
 //         markSelectedRow onListArrow renderList setListCollapsed
-//   chat: activity attachImages closeDetail closeFresh closeMark closeRestart closeRowMenu closeSwitch ctxDetail
-//         detailTranscript hideSubview initChatPick loadChat normalizeComposer onComposerDrop onComposerPaste onToolKey
-//         openChatPick openDetail openFresh openRestart openSubview openSwitch outputAbort outputBusy
+//   chat: activity attachImages cancelRestart closeDetail closeFresh closeMark closeRestart closeRowMenu closeSwitch
+//         ctxDetail detailTranscript hideSubview initChatPick loadChat normalizeComposer onComposerDrop onComposerPaste
+//         onToolKey openChatPick openDetail openFresh openRestart openSubview openSwitch outputAbort outputBusy
 //         pasteImageFromClipboard refreshOutput refreshView renderPlanStrip renderSwitch rowMenuMark rowMenuTranscript
 //         sendKeys sendPrompt showTerminal stopMode subagentTimer submitFresh submitMark submitRestart submitSwitch sw
 //         syncTermButton toggleAttachMenu toggleDetailMenu toggleKeypad toggleMark toggleRole unmarkAgent
@@ -1077,6 +1077,7 @@ window.addEventListener("DOMContentLoaded", () => {
   $("row-restart").addEventListener("click", () => { const id = $("row-menu").dataset.id; closeRowMenu(); if (id) openRestart(id); });
   $("rt-close").addEventListener("click", closeRestart);
   $("rt-go").addEventListener("click", submitRestart);
+  $("rt-cancel").addEventListener("click", cancelRestart);
   $("rt").addEventListener("keydown", (ev) => { if (ev.key === "Escape") { ev.preventDefault(); closeRestart(); } });
   $("gate").addEventListener("keydown", (ev) => { if (ev.key === "Escape" && gate.cur && !gate.cur.busy) { ev.preventDefault(); ev.stopPropagation(); gateEnd(new Error("Not approved: nothing was done.")); } });
   $("row-park").addEventListener("click", () => { const id = $("row-menu").dataset.id; closeRowMenu(); if (id) parkAgentUI(id); });

@@ -573,3 +573,16 @@ func TestSignInExpiresInATurn(t *testing.T) {
 	_ = os.Chtimes(cred, now, now)
 	r.once(r.h, a.PaneID, "Claude is signed in again")
 }
+
+// A bulk restart counts a busy streamed agent as waiting, not as done.
+func TestBulkRestartOfBusyStreamedAgent(t *testing.T) {
+	r := newMoveRig(t)
+	r.stream(true)
+	a := r.start(r.h, "w")
+	r.working(a.PaneID, "[[long]] build")
+	waitUntil(t, "the list to hold it", func() bool { return len(r.h.bulkTargets("desk", "claude", true)) == 1 })
+	res := r.h.restartBulk(context.Background(), bulkBody{Host: "desk", Kind: "claude"}, true, "test")
+	if res.Waiting != 1 || res.Restarted != 0 || res.Results[0].Outcome != bulkWaiting || !strings.Contains(res.Results[0].Message, "the turn it is in") {
+		t.Errorf("%+v", res)
+	}
+}

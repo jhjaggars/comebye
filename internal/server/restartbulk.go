@@ -29,6 +29,7 @@ type bulkBody struct {
 const (
 	bulkRestarted    = "restarted"
 	bulkWouldRestart = "would_restart" // a dry run: it passed every check
+	bulkWaiting      = "waiting"       // a streamed agent that restarts when what it does ends
 	bulkRefused      = "refused"       // a check said no; the agent is untouched
 	bulkFailed       = "failed"        // something broke (see the code)
 	bulkSkipped      = "skipped"       // a coordinator
@@ -59,6 +60,7 @@ type bulkResult struct {
 	Results      []bulkRow `json:"results"`
 	Restarted    int       `json:"restarted"`
 	WouldRestart int       `json:"would_restart"`
+	Waiting      int       `json:"waiting,omitempty"`
 	Refused      int       `json:"refused"`
 	Failed       int       `json:"failed"`
 	Skipped      int       `json:"skipped"`
@@ -129,6 +131,8 @@ func (s *Server) restartBulk(ctx context.Context, b bulkBody, local bool, by str
 			res.Restarted++
 		case bulkWouldRestart:
 			res.WouldRestart++
+		case bulkWaiting:
+			res.Waiting++
 		case bulkRefused:
 			res.Refused++
 		case bulkFailed:
@@ -186,6 +190,9 @@ func (s *Server) bulkOne(ctx context.Context, row *bulkRow, rb restartBody, host
 	row.Outcome = bulkRestarted
 	if rr.DryRun {
 		row.Outcome = bulkWouldRestart
+	}
+	if rr.Waiting != nil {
+		row.Outcome, row.Code, row.Message = bulkWaiting, "restart_waiting", "it restarts after "+rr.Waiting.For
 	}
 	row.OldPID, row.NewPID, row.Session, row.Warning = rr.OldPID, rr.NewPID, rr.Session, rr.Warn
 	rec := rr.ArgsFrom != "session"

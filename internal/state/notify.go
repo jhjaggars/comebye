@@ -765,6 +765,9 @@ func buildNotification(a *herdr.AgentInfo, host string, latest *transcript.Lates
 		msg.Tags = []string{"warning"}
 		msg.Priority = 4
 		switch {
+		case a.Cut != nil:
+			msg.Title = name + " was cut off"
+			lines = append(lines, a.StatusNote)
 		case latest != nil && len(latest.Pending) > 0:
 			// Pi's permission gate blocks on a pending tool call.
 			p := latest.Pending[len(latest.Pending)-1]

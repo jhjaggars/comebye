@@ -362,8 +362,14 @@ func (s *Server) autoBlockedItem(ctx context.Context, a herdr.AgentInfo, since, 
 	var bind *todo.TodoDialog
 	fmt.Fprintf(&b, "**%s** has been blocked for %s (since %s) and nobody has had it open.\n\n",
 		mdSafe(name), roundMinutes(now.Sub(since)), since.Local().Format("15:04"))
-	d, err := s.auto.readDialog(ctx, a)
+	var d *dialog.Dialog
+	var err error
+	if a.Cut == nil {
+		d, err = s.auto.readDialog(ctx, a)
+	}
 	switch {
+	case a.Cut != nil:
+		fmt.Fprintf(&b, "It was %s. %s", mdSafe(a.StatusNote), cutNext(*a.Cut))
 	case err != nil:
 		fmt.Fprintf(&b, "The screen could not be read just now (%s). Open the agent to see what it is waiting for.", mdSafe(oneLine(err.Error(), 120)))
 	case d == nil:
@@ -383,7 +389,9 @@ func (s *Server) autoBlockedItem(ctx context.Context, a herdr.AgentInfo, since, 
 		}
 	}
 	question, kind := name+" is blocked at a dialog and waiting for you", "action"
-	if err == nil && d != nil && d.Kind == dialog.KindClaudeSafeguard {
+	if a.Cut != nil {
+		question = name + " was cut off in the middle of a turn"
+	} else if err == nil && d != nil && d.Kind == dialog.KindClaudeSafeguard {
 		// Claude Code's safeguards stopped it: the user picks the model.
 		question, kind = name+" was stopped by Claude's safeguards: how should it go on?", "decision"
 	}

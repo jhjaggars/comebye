@@ -227,3 +227,11 @@ func TestNotificationsCollatePerAgent(t *testing.T) {
 		t.Fatalf("after hold expiry: pushes = %d, want 5", got)
 	}
 }
+
+func TestBuildNotificationCutOff(t *testing.T) {
+	a := &herdr.AgentInfo{PaneID: "held-00000000000a", Name: "w", Status: herdr.StatusBlocked, Cut: &herdr.Cut{ID: 1, Kind: herdr.CutHolder}, StatusNote: "cut off in the middle of a turn: its holder was lost"}
+	_, msg := buildNotification(a, "", &transcript.Latest{Text: "Half a report"}, 200)
+	if msg.Title != "w was cut off" || !strings.Contains(msg.Message, "its holder was lost") || strings.Contains(msg.Message, "Half a report") {
+		t.Errorf("%+v", msg)
+	}
+}

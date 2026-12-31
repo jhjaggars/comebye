@@ -3,10 +3,10 @@
 // plain scripts, loaded in web.Shell's order; see the top of core.js.
 // Names from the other app scripts (web/crossfile_test.go holds this list to the code):
 //   core: $ API_TIMEOUT_MS PAGE_ID_RE POLL_AFTER_SEND_MS SETTLE_MS UNAUTHORIZED_MSG agentHash agentId agentPath api
-//         connectEvents copyBtnHtml copySrc cpOut esc escAttr flash fmtAgo fmtClock fmtMs fmtTime hostOf hostStatus
-//         hubBlocked maybeReload mdOnOpen multiListed noteOf parseRoute patchHTML pathFor pathForSend popClosed
-//         popItems popOpened refreshAgents renderMarkdown reportPresence setConn setUnauthorized setView sinceMs state
-//         syncScreens takenChipHtml takenOver toast toastActions whyBlocked
+//         connectEvents copyBtnHtml copySrc cpOut cutOff esc escAttr flash fmtAgo fmtClock fmtMs fmtTime hostOf
+//         hostStatus hubBlocked maybeReload mdOnOpen multiListed noteOf panelFollows parseRoute patchHTML pathFor
+//         pathForSend popClosed popItems popOpened refreshAgents renderMarkdown reportPresence restartNote setConn
+//         setUnauthorized setView sinceMs state syncScreens takenChipHtml takenOver toast toastActions whyBlocked
 //   list: UNMARKED_NOTE_MS agentStatusCls bgRunning bgSinceMs bgTitle bgWhy isCoordinator isDesktop keptOf keptText
 //         ledger ledgerEntry ledgerOpt loadLedger markSelectedRow noteHtml quietMs quietText quietTitle redrawMarks
 //         unmarkedOf unmarkedText
@@ -249,10 +249,14 @@ async function submitMark() {
 // POST /api/hosts/{host}/restart (internal/server/restart.go). Only an idle or done agent of a kind the hub can
 // start again. The hub refuses, and closes nothing, for a working agent, a background task, an open dialog
 // and (claude) a scheduled loop or wakeup; those come back as plain sentences, shown in the sheet.
+// A streamed agent keeps its session without a pane, and one that is doing something is not refused: its restart waits
+// for that to end (restart_waiting on its record), and the sheet calls it off or forces it, saying what that loses.
 const RESTART_KINDS = ["claude", "pi", "opencode", "goose"];
 // canRestart: like canPark, but an unnamed agent can be restarted too (the hub names it for the moment).
 function canRestart(a) {
-  return !!a && RESTART_KINDS.includes(a.agent) && (a.agent_status === "idle" || a.agent_status === "done") && !isCoordinator(a);
+  if (!a || !RESTART_KINDS.includes(a.agent) || isCoordinator(a)) return false;
+  if (a.state_labels && a.state_labels.runtime === "stream") return !a.taken; // one that is doing something restarts when that ends
+  return a.agent_status === "idle" || a.agent_status === "done";
 }
 
 // The sentences for the refusals; any other code shows the hub's own message.
@@ -262,6 +266,7 @@ const RESTART_REFUSALS = {
   dialog_open: "A dialog is open in its pane; answer it first",
   kind_not_restartable: "Only claude, pi, opencode and goose agents can be restarted",
   restart_running: "A restart of this pane is already under way",
+  no_restart_waiting: "No restart waits any more: it has started, or was called off",
 };
 function restartRefusalText(err) {
   const known = RESTART_REFUSALS[err.code];
@@ -270,13 +275,16 @@ function restartRefusalText(err) {
   return m.charAt(0).toUpperCase() + m.slice(1);
 }
 
-const rt = { open: false, id: "", busy: false, force: false, done: false };
+const rt = { open: false, id: "", busy: false, force: false, done: false, waits: null };
+const RT_NOTE = "Ends this agent’s program and starts it again in the same pane, on the same conversation. Use it to pick up a changed key or setting. Anything running in the background stops, and a loop or wakeup it had scheduled ends. It only works while the agent is idle.";
+const RT_NOTE_STREAM = "Ends this agent’s program and starts it again, on the same conversation. Use it to pick up a changed key or setting. If it is doing something, the restart waits until that ends.";
 
 function openRestart(id) {
   if (rt.open) return;
   const a = agentById(id);
   if (!canRestart(a)) return;
-  Object.assign(rt, { open: true, id, busy: false, force: false, done: false });
+  Object.assign(rt, { open: true, id, busy: false, force: false, done: false, waits: null });
+  $("rt-note").textContent = streamedAgent(a) ? RT_NOTE_STREAM : RT_NOTE;
   history.pushState({ restart: true }, "", location.href);
   $("rt-name").textContent = a.name || a.pane_id || id;
   $("rt-result").textContent = "";
@@ -287,7 +295,54 @@ function openRestart(id) {
   $("rt").classList.remove("busy");
   $("rt").hidden = false;
   document.body.classList.add("sheet-open");
+  renderRestartWait();
   $("rt-go").focus();
+}
+
+// renderRestartWait shows the waiting restart of the sheet's agent, and what is left to do about it.
+function renderRestartWait() {
+  if (!rt.open) return;
+  const a = agentById(rt.id), w = a && a.restart_waiting && !a.restart_waiting.failed ? a.restart_waiting : null;
+  if (rt.busy || rt.done) return;
+  const was = rt.waits;
+  rt.waits = w;
+  $("rt-cancel").hidden = !w;
+  $("rt-go").classList.toggle("danger", !!w);
+  if (w) {
+    const loses = (w.loses || []).length ? " Restarting it now loses " + w.loses.join("; ") + "." : "";
+    $("rt-result").textContent = `${restartNote(a)}.${loses}`;
+    $("rt-result").className = "ln-note rt-warn";
+    $("rt-go").textContent = "Restart now";
+  } else if (was) { // it went through, or was called off elsewhere
+    rt.done = true;
+    $("rt-result").textContent = a ? "The restart no longer waits." : "";
+    $("rt-result").className = "ln-note rt-ok";
+    $("rt-go").textContent = "Done";
+  }
+}
+
+async function cancelRestart() {
+  const a = agentById(rt.id);
+  if (rt.busy || !a) return;
+  // Shown at once; an answer that says no puts it back.
+  const was = a.restart_waiting;
+  delete a.restart_waiting;
+  rt.waits = null;
+  $("rt-cancel").hidden = true;
+  $("rt-go").classList.remove("danger");
+  $("rt-result").textContent = "Called off: it is not restarted.";
+  $("rt-result").className = "ln-note rt-ok";
+  $("rt-go").textContent = "Done";
+  rt.done = true;
+  try {
+    await api(`/api/hosts/${encodeURIComponent(a.host)}/restart`, { method: "POST", body: JSON.stringify({ agent: a.pane_id, name: a.name || "", cancel: true }) });
+  } catch (e) {
+    rt.done = false;
+    if (e.code !== "no_restart_waiting") a.restart_waiting = was;
+    $("rt-go").textContent = "Restart";
+    renderRestartWait();
+    $("rt-status").textContent = restartRefusalText(e);
+  }
 }
 
 function hideRestart() {
@@ -320,11 +375,26 @@ async function submitRestart() {
   try {
     const body = { agent: a.pane_id, name: a.name || "" };
     if (rt.force) body.force_schedule = true;
+    if (rt.waits) body.force = true;
     const d = await api(`/api/hosts/${encodeURIComponent(a.host)}/restart`, { method: "POST", body: JSON.stringify(body), timeout: 60000 });
-    rt.busy = false; rt.done = true;
+    rt.busy = false;
     $("rt").classList.remove("busy");
     $("rt-status").textContent = "";
-    const parts = ["Restarted in the same pane, on the same conversation."];
+    if (d && d.waiting) {
+      a.restart_waiting = d.waiting;
+      $("rt-go").disabled = false;
+      renderRestartWait();
+      return;
+    }
+    rt.done = true;
+    $("rt-cancel").hidden = true;
+    $("rt-go").classList.remove("danger");
+    const moved = d && d.moved;
+    if (moved && d.agent && d.agent.pane_id) panelFollows(rt.id, (a.host ? a.host + "/" : "") + d.agent.pane_id);
+    const parts = [moved === "stream" ? "Restarted on the same conversation. Comebye streams it now, as this host’s setting says."
+      : moved === "herdr" ? "Restarted on the same conversation. It runs in herdr now, as this host’s setting says."
+      : streamedAgent(a) ? "Restarted, on the same conversation." : "Restarted in the same pane, on the same conversation."];
+    if (body.force && d && d.note) parts.push(d.note);
     if (d && d.args_from === "session") parts.push("Its start flags could not be recovered, so it came back with the conversation alone: a model or setting it was started with may need setting again.");
     if (d && d.warning) parts.push(d.warning);
     $("rt-result").textContent = parts.join(" ");
@@ -672,16 +742,22 @@ function renderStoppedDetail() {
   loadChat();
 }
 
+// lastShown is the agent the detail showed last, to find it again under a new id.
+let lastShown = {};
 function renderDetail() {
   renderWakeBanner();
   const a = agentById(state.selected);
   if (!a) {
     if (stoppedSession(state.selected)) { renderStoppedDetail(); return; }
+    // Gone between herdr and the stream: the same conversation, under a new id.
+    const to = lastShown.id === state.selected && lastShown.session && state.agents.find((x) => x.host === lastShown.host && x.session === lastShown.session);
+    if (to) { panelFollows(state.selected, agentId(to)); openDetail(agentId(to)); return; }
     const h = hostStatus(hostOf(state.selected));
     if (h && !h.local && h.status !== "ok") toast(`${h.name} is unreachable${h.class ? `: ${h.class}` : ""}`, true);
     closeDetail();
     return;
   }
+  lastShown = { id: state.selected, host: a.host, session: a.session };
   $("d-title").textContent = a.name || a.terminal_title_stripped || a.display_agent || a.agent || a.pane_id;
   let sub;
   if (a.worktree && a.worktree.repo) {
@@ -2394,7 +2470,7 @@ const answer = {
 function streamedAgent(a) { return !!(a && a.state_labels && a.state_labels.runtime === "stream"); }
 
 function needsAnswer(a) {
-  if (!a) return false;
+  if (!a || cutOff(a)) return false; // cut off: it is told what happened, and there is nothing to answer
   if (a.agent_status === "blocked") return true;
   if (streamedAgent(a)) return false; // what it asks is data (requests.js): its transcript need not be guessed from
   // Claude's AskUserQuestion does not reliably flip herdr to "blocked" (a
