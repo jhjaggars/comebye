@@ -318,8 +318,10 @@ func TestMessageWhileACutMoveIsFinished(t *testing.T) {
 		CWD: r.repo, Worktree: r.repo, PaneID: a.PaneID, Why: park.WhyMoved, ParkedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
+	r.h.fh.mu.Lock() // a last call to the stopped hub's herdr may still be answered
 	r.rf.sessions["w9:p1"] = &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: claudeSession(a)}
 	r.slow = map[string]time.Duration{"workspace.create": time.Second, "agent.start": time.Second}
+	r.h.fh.mu.Unlock()
 	r.h = r.newHub()
 	var texts []string
 	for i := range 8 {
