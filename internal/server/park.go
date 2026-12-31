@@ -119,10 +119,7 @@ func (s *Server) parkAgent(ctx context.Context, b parkBody, by string) (*parkRes
 	if b.Agent == "" {
 		return nil, &launchError{status: http.StatusBadRequest, code: "bad_request", message: "which agent? (agent: its pane id)"}
 	}
-	if lerr := s.streamedRefusal(b.Agent, "parking"); lerr != nil {
-		return nil, lerr
-	}
-	live, err := s.client.ListAgents(ctx)
+	live, err := s.hereAgents(ctx)
 	if err != nil {
 		return nil, herdrFailure("list agents", err)
 	}
@@ -142,7 +139,12 @@ func (s *Server) parkAgent(ctx context.Context, b parkBody, by string) (*parkRes
 	if !park.Supported(kind) {
 		return nil, &launchError{status: http.StatusConflict, code: "kind_not_parkable", message: "only claude, pi, opencode and goose agents can be parked, not " + kind}
 	}
-	if agent.Status == herdr.StatusWorking || agent.Status == herdr.StatusBlocked {
+	if s.cfg.Stream.Driver != nil && isStreamed(*agent) {
+		if lerr := s.parkBusy(*agent, b.Why == "auto" || b.Why == "archive"); lerr != nil {
+			return nil, lerr
+		}
+	}
+	if agentBusy(*agent) {
 		return nil, &launchError{status: http.StatusConflict, code: "agent_working", message: "the agent is " + string(agent.Status) + "; park it when it is idle"}
 	}
 	name := agent.Name
@@ -198,10 +200,6 @@ func (s *Server) parkAgent(ctx context.Context, b parkBody, by string) (*parkRes
 	}
 
 	ps := s.parkStore()
-	launch, _ := ps.LaunchOf(name)
-	if launch.Kind != "" && launch.Kind != kind {
-		launch = park.Launch{} // another kind lived under this name before
-	}
 	why := b.Why
 	if why != "suggested" && why != "auto" && why != "archive" {
 		why = "manual"
@@ -209,7 +207,7 @@ func (s *Server) parkAgent(ctx context.Context, b parkBody, by string) (*parkRes
 	rec := park.Record{
 		ID: park.NewID(), Name: name, Kind: kind, Host: s.fleet.LocalName(),
 		SessionKind: sk, Session: sv, CWD: wt, Worktree: wt, Branch: checks.Branch,
-		LaunchArgs: launch.Args, PaneID: agent.PaneID, Why: why, By: by,
+		LaunchArgs: s.launchArgsOf(*agent), PaneID: agent.PaneID, Why: why, By: by,
 		LastStatus: string(agent.Status), Dirty: checks.Dirty, DirtyFiles: checks.DirtyFiles,
 		ParkedAt: time.Now().UTC(),
 	}
@@ -289,14 +287,10 @@ func (s *Server) recordForRemoval(ctx context.Context, agent *herdr.AgentInfo, l
 		return nil, lerr
 	}
 	ps := s.parkStore()
-	launch, _ := ps.LaunchOf(agent.Name)
-	if launch.Kind != "" && launch.Kind != agent.Agent {
-		launch = park.Launch{}
-	}
 	rec := park.Record{
 		ID: park.NewID(), Name: agent.Name, Kind: agent.Agent, Host: s.fleet.LocalName(),
 		SessionKind: sk, Session: sv, CWD: c.Path, Worktree: c.Path, Branch: c.Branch, Repo: c.Repo,
-		LaunchArgs: launch.Args, PaneID: agent.PaneID, Why: why, By: todo.AutoCreator, LastStatus: string(agent.Status),
+		LaunchArgs: s.launchArgsOf(*agent), PaneID: agent.PaneID, Why: why, By: todo.AutoCreator, LastStatus: string(agent.Status),
 		ParkedAt: time.Now().UTC(),
 	}
 	rec.BaseRef, rec.Landed = landedRef(ctx, c.Repo)
@@ -418,6 +412,9 @@ func (s *Server) sessionRef(ctx context.Context, a herdr.AgentInfo, live []herdr
 	}
 	switch a.Agent {
 	case "claude":
+		if isStreamed(a) && a.AgentSession != nil {
+			return "id", a.AgentSession.Value, nil // comebye chose it; one with no turn yet has no file
+		}
 		if sess := a.AgentSession; sess != nil && sess.Kind == "id" && sess.Value != "" {
 			if p := transcript.DefaultResolver.SessionFileByID(sess.Value, a.CWD); p != "" {
 				return "id", sess.Value, nil
@@ -560,6 +557,9 @@ type resumeBody struct {
 	ID string `json:"id"`
 	// NoNote skips the catch-up note.
 	NoNote bool `json:"no_note"`
+	// Herdr keeps the agent in herdr whatever the claude_stream setting: the
+	// hub sets it for a coordinator (stayInHerdr).
+	Herdr bool `json:"herdr,omitempty"`
 }
 
 // resumeResult is the answer of a resume.
@@ -626,14 +626,21 @@ func (s *Server) resumeAgent(ctx context.Context, b resumeBody) (*resumeResult, 
 		}
 		return nil, lerr
 	}
-	if lerr := s.sessionStillThere(ctx, rec, dir); lerr != nil {
-		return nil, lerr
+	b.Herdr = b.Herdr || s.stayInHerdr(state.QualifiedID(s.fleet.LocalName(), rec.PaneID), rec.Name)
+	stream := s.streamsNext(rec.Kind, dir, b.Herdr)
+	// A streamed agent that comes back where it was goes on as its driver says:
+	// one with no turn yet has no session file.
+	kept := s.cfg.Stream.Driver != nil && s.cfg.Stream.Driver.Kept(rec.PaneID)
+	if !stream || !kept {
+		if lerr := s.sessionStillThere(ctx, rec, dir); lerr != nil {
+			return nil, lerr
+		}
 	}
 	args, err := park.ResumeArgs(rec.Kind, rec.SessionKind, rec.Session, rec.LaunchArgs)
 	if err != nil {
 		return nil, &launchError{status: http.StatusConflict, code: "not_resumable", message: err.Error()}
 	}
-	live, err := s.client.ListAgents(ctx)
+	live, err := s.hereAgents(ctx)
 	if err != nil {
 		return nil, herdrFailure("list agents", err)
 	}
@@ -648,44 +655,28 @@ func (s *Server) resumeAgent(ctx context.Context, b resumeBody) (*resumeResult, 
 	// The scratchpad before the agent, so it finds it where it left it.
 	scratchNote := moveScratchBack(rec)
 
-	ws, err := s.createWorkspace(ctx, dir, rec.Name)
-	if err != nil {
-		return nil, herdrFailure("open a workspace", err)
+	var agent herdr.AgentInfo
+	if stream {
+		agent, lerr = s.startOnStream(ctx, rec, dir)
+	} else {
+		agent, lerr = s.startInHerdr(ctx, rec, dir, args)
 	}
-	pane := ws.RootPaneID
-	if pane == "" {
-		if panes, err := s.client.ListPanes(ctx, ws.WorkspaceID); err == nil && len(panes) > 0 {
-			pane = panes[0].PaneID
+	if lerr != nil {
+		if stream {
+			lerr.message = rec.Name + " did not start and stays parked: " + lerr.message
 		}
-		if pane == "" {
-			return nil, &launchError{status: http.StatusBadGateway, code: "launch_failed", message: "could not find the new workspace's pane", workspace: ws.WorkspaceID}
-		}
-	}
-	agent, err := s.startAgent(ctx, rec.Name, rec.Kind, pane, args...)
-	if err != nil {
-		return nil, &launchError{status: http.StatusBadGateway, code: "launch_failed",
-			message: "could not start " + rec.Kind + " on the session: " + errMessage(err) + ". The workspace stays open", workspace: ws.WorkspaceID}
-	}
-	// startAgent noted the resume flags as the launch; the next park must keep
-	// the original launch arguments, not stack a second --resume on them.
-	ps.NoteLaunch(rec.Name, rec.Kind, rec.LaunchArgs, time.Now())
-	if s.manager != nil {
-		s.manager.Refresh()
-	}
-	if agent.PaneID == "" {
-		agent.PaneID = pane
+		return nil, lerr
 	}
 	s.chatTokens.movePane(rec.PaneID, agent.PaneID) // a resumed chat helper keeps its own token
 	now := time.Now().UTC()
-	upd, uerr := ps.Update(rec.ID, func(r *park.Record) { r.ResumedAt, r.ResumedPane = &now, agent.PaneID })
-	if uerr != nil {
-		log.Printf("park: record %s after resume: %v", rec.ID, uerr)
-		upd = rec
-	}
+	upd := s.wentTo(rec, agent.PaneID)
 	host := s.fleet.LocalName()
 	res := &resumeResult{
 		Agent:  browserAgent{ID: state.QualifiedID(host, agent.PaneID), Host: host, PaneID: agent.PaneID, Name: rec.Name, Agent: rec.Kind, Status: agent.Status, CWD: dir},
 		Record: upd, Scratch: scratchNote, Recreated: recreated,
+	}
+	if agent.Cut != nil {
+		s.tellCut(ctx, agent) // first: what follows ends a turn, and the cut with it
 	}
 	if !b.NoNote {
 		res.Note = s.catchUpNote(ctx, rec, dir, now)
@@ -699,6 +690,41 @@ func (s *Server) resumeAgent(ctx context.Context, b resumeBody) (*resumeResult, 
 		}
 	}
 	return res, nil
+}
+
+// startInHerdr opens a workspace in dir and starts rec's session in it.
+func (s *Server) startInHerdr(ctx context.Context, rec park.Record, dir string, args []string) (herdr.AgentInfo, *launchError) {
+	if lerr := s.oldSideGone(rec); lerr != nil {
+		return herdr.AgentInfo{}, lerr
+	}
+	ws, err := s.createWorkspace(ctx, dir, rec.Name)
+	if err != nil {
+		return herdr.AgentInfo{}, herdrFailure("open a workspace", err)
+	}
+	pane := ws.RootPaneID
+	if pane == "" {
+		if panes, err := s.client.ListPanes(ctx, ws.WorkspaceID); err == nil && len(panes) > 0 {
+			pane = panes[0].PaneID
+		}
+		if pane == "" {
+			return herdr.AgentInfo{}, &launchError{status: http.StatusBadGateway, code: "launch_failed", message: "could not find the new workspace's pane", workspace: ws.WorkspaceID}
+		}
+	}
+	agent, err := s.startAgent(ctx, rec.Name, rec.Kind, pane, args...)
+	if err != nil {
+		return herdr.AgentInfo{}, &launchError{status: http.StatusBadGateway, code: "launch_failed",
+			message: "could not start " + rec.Kind + " on the session: " + errMessage(err) + ". The workspace stays open", workspace: ws.WorkspaceID}
+	}
+	// startAgent noted the resume flags as the launch; the next park must keep
+	// the original launch arguments, not stack a second --resume on them.
+	s.parkStore().NoteLaunch(rec.Name, rec.Kind, rec.LaunchArgs, time.Now())
+	if agent.PaneID == "" {
+		agent.PaneID = pane
+	}
+	if agent.WorkspaceID == "" {
+		agent.WorkspaceID = ws.WorkspaceID
+	}
+	return agent, nil
 }
 
 // sessionStillThere checks the session the record names exists before a pane

@@ -67,8 +67,6 @@ type knownDiff struct {
 var knownDiffs = []knownDiff{
 	{lifecycle.StageRemoveSweep, lifecycle.Remove, lifecycle.Keep, "switch.host",
 		"the sweep loop's clean-up removes on a hub run with -auto-remove=false, whose help says every removal is then the user's; Decide leaves it to the user. Decided: the user's (t3c4d31c2f9): S4 makes it the behaviour"},
-	{lifecycle.StageArchive, lifecycle.Archive, lifecycle.Keep, "archive.streamed",
-		"the archive clock tries to archive a live streamed agent, and parking its pane is refused every time (park.go); Decide keeps it until the agent is gone"},
 	{lifecycle.StagePark, lifecycle.Park, lifecycle.Keep, "unknown.hold",
 		"the old park rules take an unreadable session for one with nothing scheduled, and leave the refusal to the host (auto_uncertain); Decide keeps it"},
 	{lifecycle.StageSweep, lifecycle.Mark, lifecycle.Keep, "unknown.hold",

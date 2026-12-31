@@ -79,6 +79,10 @@ type Record struct {
 // for "Recently closed", not a parked agent.
 const WhyAutoRemoved = "auto_removed"
 
+// WhyMoved is the Why of the record of an agent that a restart moved between
+// herdr and the stream: it says which id the agent had before.
+const WhyMoved = "moved"
+
 // Parked reports whether the agent is still closed.
 func (r Record) Parked() bool { return r.ResumedAt == nil }
 

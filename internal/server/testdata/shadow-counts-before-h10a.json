@@ -1,0 +1,41 @@
+{
+ "since": "2026-12-20T08:00:00Z",
+ "rows": {
+  "archive\u0000archive": {
+   "agreed": 3,
+   "explained": 7,
+   "sessions": [
+    "33112ee14ee469c3",
+    "f998fe06afa0cfbe"
+   ]
+  },
+  "archive\u0000keep": {
+   "agreed": 900,
+   "sessions": [
+    "33112ee14ee469c3",
+    "f998fe06afa0cfbe",
+    "97fb5f8538b89f6c"
+   ]
+  },
+  "park\u0000keep": {
+   "agreed": 41,
+   "sessions": [
+    "f55ff16f66f43360"
+   ]
+  },
+  "autoclean\u0000mark": {
+   "explained": 12,
+   "sessions": [
+    "e9590c04cea54beb"
+   ]
+  },
+  "sweep\u0000mark": {
+   "agreed": 55,
+   "unexplained": 2,
+   "sessions": [
+    "acea77fd89c7fb58"
+   ],
+   "sessions_at_least": true
+  }
+ }
+}

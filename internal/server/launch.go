@@ -1135,6 +1135,7 @@ func (s *Server) onHostLaunch(op string, local http.HandlerFunc) http.HandlerFun
 			if op == "resume" && s.wakeGate(w, r, host, "a resume") { // a stopped worker is started (wakeuse.go)
 				return
 			}
+			s.tellPeerHerdr(op, host, r)
 			s.fleet.ProxyHost(w, r, host, op)
 		case s.cfg.Upstream != nil && (op == "settings" || op == "settings-set") && !callerOf(r).agent():
 			// On a peer, the user's call for a host it does not know goes to

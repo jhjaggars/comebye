@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -241,5 +242,47 @@ func TestShadowCountsDroppedSite(t *testing.T) {
 	}
 	if r := c2.rows[shadowKey("autoclean", "keep")]; r == nil || r.Agreed != 5 {
 		t.Errorf("the dropped site's row in the file: %+v", r)
+	}
+}
+
+// testdata/shadow-counts-before-h10a.json was written by the comebye before
+// the archive.streamed difference went away: an upgrade keeps each row, that
+// one's too, and the time the counting began, and goes on from there.
+func TestShadowCountsFromBeforeTheStreamedRulesWentLoadUnchanged(t *testing.T) {
+	saved, err := os.ReadFile("testdata/shadow-counts-before-h10a.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), shadowCountsFile)
+	if err := os.WriteFile(path, saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := openShadowCounts(path)
+	if want := time.Date(2026, 12, 20, 8, 0, 0, 0, time.UTC); !c.since.Equal(want) {
+		t.Errorf("since %v, want %v", c.since, want)
+	}
+	var before, after map[string]any
+	c.dirty = true
+	c.flush()
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if json.Unmarshal(saved, &before) != nil || json.Unmarshal(got, &after) != nil || !reflect.DeepEqual(before, after) {
+		t.Errorf("saved counts changed:\n%s\nwas\n%s", got, saved)
+	}
+	rows, _ := c.view()
+	n := 0
+	for _, r := range rows {
+		n += r.Agreed + r.Explained + r.Unexplained
+	}
+	if n != 41+3+7+900+55+2 { // autoclean's 12 stay in the file and are not shown
+		t.Errorf("%d comparisons in the view", n)
+	}
+	c.add(siteArchive, "archive", "h9", shadowAgreed)
+	c.flush()
+	c2 := openShadowCounts(path)
+	if r := c2.rows[shadowKey(siteArchive, "archive")]; !c2.since.Equal(c.since) || r.Agreed != 4 || r.Explained != 7 || len(r.Sessions) != 3 {
+		t.Errorf("after one more: since %v, %+v", c2.since, r)
 	}
 }

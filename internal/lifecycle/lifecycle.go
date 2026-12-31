@@ -106,9 +106,6 @@ type Agent struct {
 	ChatHelper bool
 	// Typing: someone typed in its input box lately.
 	Typing bool
-	// Streamed: it runs over the stream (comebye's own claude, not a herdr
-	// pane); nothing parks it yet, and so nothing archives it while it is live.
-	Streamed bool
 }
 
 // Origin is the host's comparison with origin's default branch.
@@ -273,8 +270,6 @@ func never(f Facts) (Decision, bool) {
 	case StagePark:
 		a := f.Agent
 		switch {
-		case a.Streamed:
-			return keep("park.streamed", "it runs over the stream, and nothing parks a streamed agent yet"), true
 		case !a.Parkable:
 			return keep("park.kind", "its kind cannot be parked"), true
 		case !a.Named:
@@ -294,8 +289,6 @@ func never(f Facts) (Decision, bool) {
 			return keep("tree.none", "no worktree of its own"), true
 		case !f.KnownHost:
 			return keep("host.unknown", "its host is not in the fleet"), true
-		case f.Agent.Present && f.Agent.Streamed:
-			return keep("archive.streamed", "it is running over the stream, and nothing parks a streamed agent yet"), true
 		}
 	case StageSweep:
 		switch {

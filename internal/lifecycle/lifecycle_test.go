@@ -27,7 +27,7 @@ func randFacts(r *rand.Rand, now time.Time) Facts {
 		f.Hold = "held: something"
 	}
 	f.Agent = Agent{Present: !one(4), Status: statuses[r.Intn(len(statuses))], Since: agoP(72 * time.Hour), Coordinator: one(10),
-		Named: !one(8), Parkable: !one(8), OwnTree: !one(6), ChatHelper: one(8), Typing: one(10), Streamed: one(8)}
+		Named: !one(8), Parkable: !one(8), OwnTree: !one(6), ChatHelper: one(8), Typing: one(10)}
 	if !f.Agent.Present {
 		f.Agent = Agent{Coordinator: f.Agent.Coordinator}
 	}
@@ -94,10 +94,6 @@ func TestDecideInvariants(t *testing.T) {
 			t.Fatalf("what holds it is unknown, but %v: %+v", d, f)
 		case d.Code == "mark.merged" && f.Tree.Unpushed != 0:
 			t.Fatalf("unpushed or unknown, but marked as merged: %+v", f)
-		case f.Agent.Streamed && d.Do == Park:
-			t.Fatalf("streamed, but parked: %+v", f)
-		case f.Agent.Streamed && f.Agent.Present && d.Do == Archive:
-			t.Fatalf("live and streamed, but archived: %+v", f)
 		case d.Do == Remove && (!f.Switches.CleanUp || !f.Switches.AutoRemove):
 			t.Fatalf("switch off, but removed: %+v", f)
 		case d.Do == Remove && f.Stage != StageRemove && f.Stage != StageRemoveSweep,
@@ -134,33 +130,5 @@ func TestDecideInvariants(t *testing.T) {
 func TestDecideUnknownStage(t *testing.T) {
 	if d := Decide(Facts{Stage: "nope"}, time.Now()); d.Do != Keep || d.Code != "stage.unknown" {
 		t.Errorf("got %+v", d)
-	}
-}
-
-// A streamed agent is kept at the park stage with its own code and sentence,
-// whatever else is true of it; a gone one may still be archived.
-func TestDecideStreamed(t *testing.T) {
-	now := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
-	since := now.Add(-48 * time.Hour)
-	f := Facts{Stage: StagePark, KnownHost: true, Switches: Switches{ParkAfter: 24 * time.Hour},
-		Agent: Agent{Present: true, Status: herdr.StatusIdle, Since: &since, Named: true, Parkable: true, OwnTree: true},
-		Tree:  Tree{Checked: true, Exists: true}}
-	if d := Decide(f, now); d.Do != Park {
-		t.Fatalf("not streamed: %+v", d)
-	}
-	f.Agent.Streamed = true
-	d := Decide(f, now)
-	if d.Do != Keep || d.Code != "park.streamed" || d.Why != "it runs over the stream, and nothing parks a streamed agent yet" {
-		t.Errorf("streamed: %+v", d)
-	}
-	e := ledger.Entry{Status: ledger.Finished, Worktree: "/w", CreatedAt: now.Add(-30 * 24 * time.Hour)}
-	a := Facts{Stage: StageArchive, Entry: e, KnownHost: true, Agent: Agent{Present: true, Status: herdr.StatusIdle, Streamed: true},
-		Switches: Switches{ArchivePlain: 7 * 24 * time.Hour, ArchiveDelivered: 3 * 24 * time.Hour}}
-	if d := Decide(a, now); d.Do != Keep || d.Code != "archive.streamed" {
-		t.Errorf("live streamed archive: %+v", d)
-	}
-	a.Agent = Agent{}
-	if d := Decide(a, now); d.Do != Archive {
-		t.Errorf("gone streamed archive: %+v", d)
 	}
 }

@@ -40,10 +40,10 @@ func TestDecidedCountsParkAndAutopark(t *testing.T) {
 	r.s.parkSug.auto = true
 	r.s.parkSug.parkOne = func(context.Context, herdr.AgentInfo) (string, error) { return "pk", nil }
 	streamed := r.idleFor("w1:p1", "streamy", 30*time.Hour)
-	streamed.StateLabels = map[string]string{"runtime": claude.Runtime}
+	streamed.StateLabels, streamed.Taken = map[string]string{"runtime": claude.Runtime}, &herdr.Taken{Since: time.Now()}
 	plain := r.idleFor("w2:p1", "plain", 30*time.Hour)
 	r.hinted(streamed, plain)
-	// The streamed guard is on both sides now: an agreement (keep), not a difference.
+	// One taken over in a terminal is held, for both sides: an agreement (keep).
 	if c := countOf(r.s, sitePark, "keep"); c.Agreed != 1 || c.Explained+c.Unexplained != 0 || c.Sessions != 1 {
 		t.Errorf("park/keep = %+v", c)
 	}
@@ -93,8 +93,9 @@ func TestDecidedCountsUnknownHoldAsExplained(t *testing.T) {
 	}
 }
 
-// A live streamed agent whose archive the old clock would try: explained.
-func TestDecidedCountsArchiveStreamedAsExplained(t *testing.T) {
+// A live streamed agent that is idle is archived as a herdr one is: both
+// deciders say so, and it counts as an agreement.
+func TestDecidedArchivesAStreamedAgent(t *testing.T) {
 	s, _, _ := coordServer(t)
 	defaultIsNew(t)
 	s.events = openEvents("")
@@ -102,19 +103,24 @@ func TestDecidedCountsArchiveStreamedAsExplained(t *testing.T) {
 	now := time.Now()
 	fin := now.Add(-30 * 24 * time.Hour)
 	e := ledger.Entry{ID: "h1", AgentName: "w", Status: ledger.Finished, Worktree: "/w", CreatedAt: fin, RoundState: ledger.RoundState{FinishedAt: &fin}}
-	f := archiveFacts{knownHost: true, live: &herdr.AgentInfo{ID: "a1", Status: herdr.StatusIdle, StateLabels: map[string]string{"runtime": claude.Runtime}}}
+	live := &herdr.AgentInfo{ID: "a1", Status: herdr.StatusIdle, StateLabels: map[string]string{"runtime": claude.Runtime}}
 	plain, delivered := 7*24*time.Hour, 3*24*time.Hour
-	block := archiveBlock(e, f, now, plain, delivered)
-	old := stepIf(block == "", lifecycle.Archive, block)
-	if d := s.decided(siteArchive, e.ID, e.AgentName, old, archiveShadowFacts(e, f, plain, delivered), now); d.Do != lifecycle.Keep || d.Code != "archive.streamed" {
+	ask := func(f archiveFacts) lifecycle.Decision {
+		block := archiveBlock(e, f, now, plain, delivered)
+		return s.decided(siteArchive, e.ID, e.AgentName, stepIf(block == "", lifecycle.Archive, block), archiveShadowFacts(e, f, plain, delivered), now)
+	}
+	if d := ask(archiveFacts{knownHost: true, live: live}); d.Do != lifecycle.Archive {
 		t.Fatalf("decision %+v", d)
 	}
-	if c := countOf(s, siteArchive, "archive"); c.Explained != 1 || c.Unexplained != 0 {
+	if c := countOf(s, siteArchive, "archive"); c.Agreed != 1 || c.Explained != 0 || c.Unexplained != 0 {
 		t.Errorf("archive/archive = %+v", c)
 	}
-	evs := s.events.query(now.Add(-time.Hour), []string{evDecisionDiff}, 0)
-	if len(evs) != 1 || !strings.Contains(evs[0].Text, "[archive.streamed]") || !strings.Contains(evs[0].Text, "explained: ") {
-		t.Fatalf("events: %+v", evs)
+	// Taken over in a terminal: the hold keeps it, for both.
+	if d := ask(archiveFacts{knownHost: true, live: live, holds: holdFacts{Taken: true}}); d.Do != lifecycle.Keep {
+		t.Errorf("taken over: %+v", d)
+	}
+	if c := countOf(s, siteArchive, "keep"); c.Agreed != 1 || c.Unexplained != 0 {
+		t.Errorf("archive/keep = %+v", c)
 	}
 }
 

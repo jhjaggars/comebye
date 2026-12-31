@@ -137,7 +137,16 @@ type (
 	BackgroundTask   = agent.BackgroundTask
 	ParkHint         = agent.ParkHint
 	Taken            = agent.Taken
+	Cut              = agent.Cut
+	RestartWait      = agent.RestartWait
 	WorktreeInfo     = agent.WorktreeInfo
+)
+
+const (
+	CutHolder  = agent.CutHolder
+	CutSignIn  = agent.CutSignIn
+	CutRestart = agent.CutRestart
+	CutEnded   = agent.CutEnded
 )
 
 const (

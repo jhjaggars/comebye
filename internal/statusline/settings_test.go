@@ -117,3 +117,29 @@ func TestCommandQuotes(t *testing.T) {
 		t.Fatal("not recognised as the tap")
 	}
 }
+
+func TestWithoutTap(t *testing.T) {
+	dir := t.TempDir()
+	for _, c := range [][]string{
+		{"--model", "m"},
+		{"--settings", `{"hooks":{}}`, "--model", "m"},
+		{"--settings", `{"statusLine":{"type":"command","command":"mine"}}`},
+		{"--settings", "/not/there.json"},
+	} {
+		if got := WithoutTap(c); strings.Join(got, "|") != strings.Join(c, "|") {
+			t.Errorf("%q became %q", c, got)
+		}
+	}
+	for _, c := range []struct{ in, want string }{
+		{"--allowedTools|A|B", "--allowedTools|A|B"},
+		{`--settings|{"hooks":{}}|--model|m`, `--settings|{"hooks":{}}|--model|m`},
+	} {
+		tapped, err := ClaudeArgs(strings.Split(c.in, "|"), dir, "/bin/comebye", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(WithoutTap(tapped), "|"); got != c.want {
+			t.Errorf("%q tapped and back = %q", c.in, got)
+		}
+	}
+}

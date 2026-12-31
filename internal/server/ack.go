@@ -105,6 +105,9 @@ func (s *Server) handMessage(ctx context.Context, k driver.Acknowledger, a herdr
 	if known && rec.Text != "" {
 		text = rec.Text
 	}
+	if a.Cut != nil && id != cutMessageID(a) {
+		s.tellCut(ctx, a) // what follows may end a turn well, and the cut with it
+	}
 	out, _, err := s.messages.Deliver(ctx, outbox.Send{Key: messageKey(id), To: to, Tag: id, Text: text,
 		Acker: ackFunc(func(ctx context.Context, id string) (bool, error) { return k.Send(ctx, a.PaneID, id, text, wait) })})
 	switch out {
@@ -212,7 +215,9 @@ func (s *Server) RunMessages(ctx context.Context) {
 	defer t.Stop()
 	missing := map[string]time.Time{}
 	for {
+		s.followCuts(ctx) // before the messages: a cut is told first
 		s.followMessages(ctx, missing)
+		s.followRestarts(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -223,7 +228,9 @@ func (s *Server) RunMessages(ctx context.Context) {
 
 // followMessages hands each message not sent yet to its agent again, oldest
 // first: one it has is only asked about. missing is since when a message's
-// agent is not listed here; after messageGone the message goes with it.
+// agent is not listed here; after messageGone the message goes with it. A
+// parked agent's messages wait for it, and those of one that went on in herdr
+// follow it there.
 func (s *Server) followMessages(ctx context.Context, missing map[string]time.Time) {
 	for _, r := range s.messages.List() {
 		if r.State == outbox.Sent || ctx.Err() != nil {
@@ -235,7 +242,16 @@ func (s *Server) followMessages(ctx context.Context, missing map[string]time.Tim
 		}
 		_, pane, _ := strings.Cut(r.To, "/")
 		a := s.streamedAgent(ctx, pane)
+		if a == nil && s.cfg.Stream.Driver.Parked(pane) {
+			delete(missing, r.Key)
+			continue
+		}
 		if a == nil {
+			if to := s.movedTo(ctx, pane); to != nil {
+				delete(missing, r.Key)
+				s.spawn(func() { s.forwardMessage(r, *to) })
+				continue
+			}
 			since, ok := missing[r.Key]
 			switch {
 			case !ok:
@@ -249,5 +265,26 @@ func (s *Server) followMessages(ctx context.Context, missing map[string]time.Tim
 		}
 		delete(missing, r.Key)
 		_, _ = s.handMessage(ctx, s.cfg.Stream.Driver, *a, r.Tag, r.Text, 0)
+	}
+}
+
+// forwardMessage types the message r, which its streamed agent never took,
+// into the pane that agent runs in now. It goes in once: the record says
+// where it is, as for any notice.
+func (s *Server) forwardMessage(r outbox.Record, to herdr.AgentInfo) {
+	if _, busy := s.forwarding.LoadOrStore(r.Key, true); busy {
+		return
+	}
+	defer s.forwarding.Delete(r.Key)
+	if !canTakePrompt(to) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	_, _, err := s.messages.Deliver(ctx, outbox.Send{Key: r.Key, To: to.ID, Tag: noticeID(r.Tag), Wait: noticeArriveWait, Resend: true,
+		Pane:     noticePane{s: s, a: to, text: r.Text, send: s.promptAgent},
+		NotTyped: func(err error) bool { return isInputBusy(err) || isDialogErr(err) }})
+	if err != nil && !isInputBusy(err) && !isDialogErr(err) {
+		log.Printf("message %s to %s: %v", r.Tag, to.ID, err)
 	}
 }

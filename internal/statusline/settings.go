@@ -164,6 +164,42 @@ func ClaudeArgs(args []string, stateDir, exe, userSettings string) ([]string, er
 	return res, nil
 }
 
+// WithoutTap is args with Comebye's own status line taken out of its
+// --settings, for a claude that shows none (it runs over the stream). A
+// --settings that held nothing else goes too; any other stays as it was.
+func WithoutTap(args []string) []string {
+	for i, a := range args {
+		val, eq := strings.CutPrefix(a, "--settings=")
+		n := 1
+		if !eq {
+			if a != "--settings" || i+1 >= len(args) {
+				continue
+			}
+			val, n = args[i+1], 2
+		}
+		b := []byte(strings.TrimSpace(val))
+		if len(b) == 0 || b[0] != '{' {
+			var err error
+			if b, err = os.ReadFile(val); err != nil {
+				return args
+			}
+		}
+		base := map[string]json.RawMessage{}
+		var sl statusLine
+		if json.Unmarshal(b, &base) != nil || json.Unmarshal(base["statusLine"], &sl) != nil || !IsTap(sl.Command) {
+			return args
+		}
+		delete(base, "statusLine")
+		out := append([]string(nil), args[:i]...)
+		if len(base) > 0 {
+			rest, _ := json.Marshal(base)
+			out = append(out, "--settings", string(rest))
+		}
+		return append(out, args[i+n:]...)
+	}
+	return args
+}
+
 // UserSettingsPath is the user's settings.json for env.
 func UserSettingsPath(getenv func(string) string) string {
 	return filepath.Join(claudeConfigDir(getenv), "settings.json")

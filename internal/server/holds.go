@@ -53,6 +53,8 @@ type holdFacts struct {
 	Todo *todo.Todo
 	// Queued: prompts queued for it.
 	Queued int
+	// Taken: a terminal has taken the streamed agent over.
+	Taken bool
 }
 
 // holdReason says what holds e ("" when nothing does). It is pure: the one
@@ -73,6 +75,8 @@ func holdReason(e ledger.Entry, f holdFacts) string {
 		return "held: " + todoHoldText(*f.Todo)
 	case f.Queued > 0:
 		return fmt.Sprintf("held: %d %s queued for it", f.Queued, plural(f.Queued, "prompt", "prompts"))
+	case f.Taken:
+		return "held: it is taken over in a terminal"
 	}
 	return ""
 }
@@ -171,6 +175,7 @@ func (s *Server) holdFactsOf(ctx context.Context, e ledger.Entry, a *herdr.Agent
 	if s.pq != nil && id != "" {
 		f.Queued = len(s.pq.list(id, false))
 	}
+	f.Taken = a != nil && a.Taken != nil
 	if a == nil || a.Status == herdr.StatusWorking || a.Status == herdr.StatusBlocked {
 		return f // a working agent is held by its work; a gone one has no session
 	}

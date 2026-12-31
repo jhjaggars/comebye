@@ -458,6 +458,9 @@ type Server struct {
 	// restart is the in-place restart's state (restart.go); restartPoll and
 	// restartWait pace its wait for the old process to end (tests shrink them).
 	restart                  restartState
+	forwarding               sync.Map     // messages.json key -> true while it is typed into a pane (ack.go)
+	cutAsk                   cutAsk       // whether claude is signed in (cutnote.go)
+	waits                    restartWaits // restarts that wait for a streamed agent (restartwait.go)
 	restartPoll, restartWait time.Duration
 	roles                    *roleStore
 	// labels are the sides of projects, hosts and models (labels.go): the
@@ -580,6 +583,9 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 	s.ackWait = ackWait
 	if cfg.StateDir != "" {
 		s.messages = outbox.Open(messagesPath(cfg.StateDir))
+		if cfg.Stream.Driver != nil {
+			s.waits.open(restartsPath(cfg.StateDir), cfg.Stream.Driver.SetWaiting)
+		}
 		s.kinds = openKinds(kindsPath(cfg.StateDir))
 		s.unrec = newUnrecCapture(cfg.StateDir, s.fleet.LocalName())
 		s.settings = openSettings(settingsPath(cfg.StateDir))

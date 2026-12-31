@@ -185,8 +185,6 @@ func (s *Server) parkGuardsOf(a herdr.AgentInfo) parkGuards {
 // It is pure.
 func parkGuard(a herdr.AgentInfo, g parkGuards, after time.Duration, now time.Time) string {
 	switch {
-	case isStreamed(a):
-		return "it runs over the stream, and nothing parks a streamed agent yet"
 	case !park.Supported(a.Agent):
 		return "its kind cannot be parked"
 	case a.Name == "":
@@ -208,7 +206,7 @@ func parkGuard(a herdr.AgentInfo, g parkGuards, after time.Duration, now time.Ti
 func parkShadowFacts(a herdr.AgentInfo, g parkGuards, after time.Duration) lifecycle.Facts {
 	ag := agentFacts(&a)
 	ag.Parkable, ag.Named = park.Supported(a.Agent), a.Name != ""
-	ag.Coordinator, ag.ChatHelper, ag.Typing, ag.Streamed = g.coordinator, g.chatHelper, g.typing, isStreamed(a)
+	ag.Coordinator, ag.ChatHelper, ag.Typing = g.coordinator, g.chatHelper, g.typing
 	ag.OwnTree = a.Worktree != nil && a.Worktree.IsLinked
 	return lifecycle.Facts{Stage: lifecycle.StagePark, Agent: ag, KnownHost: true,
 		Tree: lifecycle.Tree{Unmerged: -1, Unpushed: -1, OwnCommits: -1}, Switches: lifecycle.Switches{ParkAfter: after}}

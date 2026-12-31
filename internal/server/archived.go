@@ -374,7 +374,6 @@ func (s *Server) archiveStep(ctx context.Context, now time.Time) []sweepDone {
 func archiveShadowFacts(e ledger.Entry, f archiveFacts, plain, delivered time.Duration) lifecycle.Facts {
 	a := agentFacts(f.live)
 	a.Coordinator = f.coordinator
-	a.Streamed = f.live != nil && isStreamed(*f.live)
 	return lifecycle.Facts{Stage: lifecycle.StageArchive, Entry: e, Agent: a, Hold: holdReason(e, f.holds), KnownHost: f.knownHost,
 		Pinned: f.pinned, PlanWaiting: f.planWaiting, Tree: treeFacts(nil, ""), Answer: lifecycle.Answer{ReasksOut: f.reasksOut, Left: len(f.left)},
 		Switches: lifecycle.Switches{ArchivePlain: plain, ArchiveDelivered: delivered}}
@@ -703,7 +702,7 @@ func (s *Server) buildoutClearLocal(ctx context.Context, worktree string) (*buil
 	if fi, err := os.Lstat(filepath.Join(wt, ".git")); err != nil || !fi.Mode().IsRegular() {
 		return nil, &launchError{status: http.StatusConflict, code: "not_linked", message: "not a linked git worktree"}
 	}
-	live, err := s.client.ListAgents(ctx)
+	live, err := s.hereAgents(ctx)
 	if err != nil {
 		return nil, herdrFailure("list agents", err) // never clear without knowing who is live
 	}
@@ -954,6 +953,7 @@ func (s *Server) resumeOn(ctx context.Context, host string, b resumeBody) (*resu
 		return s.resumeAgent(ctx, b)
 	}
 	var res resumeResult
+	b.Herdr = s.resumesInHerdr(host, b.ID)
 	if e := s.callHost(ctx, host, "resume", nil, b, &res); e != nil {
 		return nil, e
 	}

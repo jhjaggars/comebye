@@ -50,9 +50,9 @@ func deciderName(v string) string {
 	return v
 }
 
-// A streamed agent is neither suggested nor parked: the host refuses to park
-// it, and the hub must not ask over and over.
-func TestStreamedAgentIsNotSuggestedForParking(t *testing.T) {
+// A streamed agent is parked as a herdr one is, with the same guards: not one
+// a terminal has taken over, that was cut off, or that runs something.
+func TestStreamedAgentIsParkedByItself(t *testing.T) {
 	for _, d := range bothDeciders {
 		t.Run(deciderName(d), func(t *testing.T) {
 			r := newSugRig(t)
@@ -63,12 +63,18 @@ func TestStreamedAgentIsNotSuggestedForParking(t *testing.T) {
 				parked = append(parked, a.Name)
 				return "x", nil
 			}
-			streamed := r.idleFor("w1:p1", "streamy", 30*time.Hour)
-			streamed.StateLabels = map[string]string{"runtime": claude.Runtime}
-			plain := r.idleFor("w2:p1", "plain", 30*time.Hour)
-			got := r.hinted(streamed, plain)
-			if got["streamy"] || len(parked) != 1 || parked[0] != "plain" { // plain was parked, so it carries no hint
-				t.Errorf("suggested %v, parked %v: want only plain parked", got, parked)
+			streamed := func(id, name string) herdr.AgentInfo {
+				a := r.idleFor(id, name, 30*time.Hour)
+				a.StateLabels = map[string]string{"runtime": claude.Runtime}
+				return a
+			}
+			taken, cut, busy := streamed("w1:p1", "taken"), streamed("w2:p1", "cut"), streamed("w3:p1", "busy")
+			taken.Taken = &herdr.Taken{Since: time.Now()}
+			cut.Status, cut.Cut = herdr.StatusBlocked, &herdr.Cut{ID: 3, Kind: herdr.CutHolder}
+			busy.Background = []herdr.BackgroundTask{{Kind: "Bash", Label: "a test run"}}
+			got := r.hinted(taken, cut, busy, streamed("w4:p1", "streamy"))
+			if len(got) != 4 || got["taken"] || got["cut"] || got["busy"] || len(parked) != 1 || parked[0] != "streamy" {
+				t.Errorf("suggested %v, parked %v: want only streamy parked", got, parked)
 			}
 		})
 	}

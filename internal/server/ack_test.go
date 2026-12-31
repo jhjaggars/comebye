@@ -39,6 +39,9 @@ type ackRig struct {
 	dir  string // the holders'
 	home string
 	repo string
+	// roots are the launch roots, and herdr sets up its fake (streampark_test.go).
+	roots []string
+	herdr func(*fakeLaunchHerdr)
 }
 
 func newAckRig(t *testing.T) *ackRig {
@@ -79,6 +82,7 @@ func newAckRig(t *testing.T) *ackRig {
 type ackHub struct {
 	*Server
 	drv  *claude.Driver
+	fh   *fakeLaunchHerdr
 	stop func()
 }
 
@@ -86,7 +90,7 @@ type ackHub struct {
 func (r *ackRig) hub(stateDir string) *ackHub {
 	r.t.Helper()
 	d := &claude.Driver{Dir: r.dir, Bin: func() string { return os.Args[0] }, Poll: 20 * time.Millisecond, Logf: r.t.Logf,
-		Env: []string{"ACK_TEST_FAKE=1", "HOME=" + r.home, "FAKE_CLAUDE_LONG=20s"},
+		Env: []string{"ACK_TEST_FAKE=1", "HOME=" + r.home, "FAKE_CLAUDE_LONG=20s", "FAKE_CLAUDE_EXPIRED=" + filepath.Join(r.home, "expired")},
 		SessionFile: func(a herdr.AgentInfo) (string, error) {
 			m, _ := filepath.Glob(filepath.Join(r.home, ".claude", "projects", "*", a.AgentSession.Value+".jsonl"))
 			if len(m) == 0 {
@@ -94,7 +98,10 @@ func (r *ackRig) hub(stateDir string) *ackHub {
 			}
 			return m[0], nil
 		}}
-	_, client := startFakeLaunchHerdr(r.t)
+	fh, client := startFakeLaunchHerdr(r.t)
+	if r.herdr != nil {
+		r.herdr(fh)
+	}
 	m := state.New(client, nil)
 	m.SetDebounce(5 * time.Millisecond)
 	m.SetHost("desk")
@@ -104,12 +111,12 @@ func (r *ackRig) hub(stateDir string) *ackHub {
 	r.t.Cleanup(cancel)
 	d.Scan(ctx)
 	go d.Run(ctx)
-	s := newServer(r.t, Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, HostName: "desk", StateDir: stateDir, AgentToken: testToken,
+	s := newServer(r.t, Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, HostName: "desk", StateDir: stateDir, AgentToken: testToken, LaunchRoots: r.roots,
 		Stream: StreamConfig{Driver: d}, Drivers: []driver.Driver{d}}, client, m)
 	s.ackWait = 5 * time.Second
 	m.Refresh()
 	go s.RunMessages(ctx)
-	return &ackHub{Server: s, drv: d, stop: cancel}
+	return &ackHub{Server: s, drv: d, fh: fh, stop: cancel}
 }
 
 // start starts a streamed agent through h and waits until it is idle.

@@ -208,6 +208,8 @@ func (d *Driver) Park(ctx context.Context, id string, force bool) error {
 		return err
 	}
 	if !d.waitGone(ctx, id) {
+		// Not parked: once that holder does end, the agent comes back.
+		_ = d.setState(id, holder.StateRun)
 		return driver.Errorf(http.StatusGatewayTimeout, "still_running", "%s's holder did not end", id)
 	}
 	// The holder's own last word may have been another state (it was asked by
@@ -239,7 +241,7 @@ func (d *Driver) Kept(id string) bool {
 }
 
 // Forget stops id for good where it is: a parked agent that goes on elsewhere
-// (herdr has it now) or never came up.
+// (herdr has it now) or never came up. It waits for its claude to end.
 func (d *Driver) Forget(id string) {
 	if c, err := holder.Dial(d.Dir, id, 2*time.Second); err == nil {
 		_ = c.Stop()
@@ -247,6 +249,9 @@ func (d *Driver) Forget(id string) {
 	}
 	if err := d.setState(id, holder.StateStopped); err != nil {
 		d.logf("claude %s: %v", id, err)
+	}
+	if !d.waitGone(context.Background(), id) {
+		d.logf("claude %s: its holder did not end", id)
 	}
 	d.scan(context.Background())
 }

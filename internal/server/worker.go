@@ -833,16 +833,13 @@ func (s *Server) removeSession(ctx context.Context, b removeBody) (*removeResult
 		}
 	}
 	// A streamed agent (stream.go) has no pane or workspace: its holder is
-	// stopped, and its worktree handled as a worker's.
+	// stopped, and its worktree handled as a worker's. One that leaves a park
+	// record is parked: its spec and journal stay for the resume.
 	streamed := false
 	if agent == nil {
 		if a := s.streamedAgent(ctx, b.Agent); a != nil {
 			live = append(live, *a)
 			agent, streamed = &live[len(live)-1], true
-			if b.RecordPark != "" {
-				log.Printf("remove: %s runs over the stream; it is removed without a park record (streamed agents are not parked yet)", agent.Name)
-				b.RecordPark = ""
-			}
 		}
 	}
 	wsID := b.WorkspaceID
@@ -850,7 +847,11 @@ func (s *Server) removeSession(ctx context.Context, b removeBody) (*removeResult
 		if (b.Name != "" && agent.Name != b.Name) || (wsID != "" && agent.WorkspaceID != wsID) {
 			return nil, &launchError{status: http.StatusConflict, code: "agent_changed", message: "another agent runs in that pane now; nothing was closed"}
 		}
-		if !b.AllowWorking && (agent.Status == herdr.StatusWorking || agent.Status == herdr.StatusBlocked) {
+		busy := agent.Status == herdr.StatusWorking || agent.Status == herdr.StatusBlocked
+		if b.keepScratch {
+			busy = agentBusy(*agent) // a park: one that was cut off has nothing to lose
+		}
+		if !b.AllowWorking && busy {
 			return nil, &launchError{status: http.StatusConflict, code: "agent_working", message: "the agent is " + string(agent.Status) + "; nothing was closed"}
 		}
 		wsID = agent.WorkspaceID
@@ -954,10 +955,18 @@ func (s *Server) removeSession(ctx context.Context, b removeBody) (*removeResult
 	wholeWS := ws != nil && others == 0 && ws.PaneCount <= 1 && !primaryWS
 	switch {
 	case agent != nil && wholeWS:
-		if err := s.client.CloseWorkspace(ctx, wsID); err != nil {
+		if err := s.closeWorkspace(ctx, wsID); err != nil {
 			return nil, herdrFailure("close the workspace", err)
 		}
 		res.Closed, res.PaneID = "workspace", agent.PaneID
+	case streamed && (b.keepScratch || b.RecordPark != ""):
+		dctx, cancel := driveCtx(ctx)
+		defer cancel()
+		if err := s.cfg.Stream.Driver.Park(dctx, agent.PaneID, b.AllowWorking); err != nil {
+			return nil, launchErr("", err)
+		}
+		s.waits.drop(agent.PaneID)
+		res.Closed, res.PaneID = "pane", agent.PaneID
 	case agent != nil:
 		if err := s.driverFor(agent).Stop(ctx, *agent); err != nil {
 			return nil, herdrFailure("close the pane", err)
@@ -966,7 +975,7 @@ func (s *Server) removeSession(ctx context.Context, b removeBody) (*removeResult
 	case wholeWS && linkedWS && sameDir(co.Top, wt):
 		// The agent is gone but its worktree's workspace (a shell) is
 		// still open.
-		if err := s.client.CloseWorkspace(ctx, wsID); err != nil {
+		if err := s.closeWorkspace(ctx, wsID); err != nil {
 			return nil, herdrFailure("close the workspace", err)
 		}
 		res.Closed = "workspace"
@@ -1082,6 +1091,11 @@ func (s *Server) removeSession(ctx context.Context, b removeBody) (*removeResult
 	}
 	ok = true
 	return res, nil
+}
+
+// closeWorkspace closes a workspace with all that runs in it.
+func (s *Server) closeWorkspace(ctx context.Context, id string) error {
+	return s.client.CloseWorkspace(ctx, id)
 }
 
 // discardable refuses a discard before anything is closed: there must be

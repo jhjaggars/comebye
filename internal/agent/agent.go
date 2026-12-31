@@ -157,6 +157,9 @@ type RestartWait struct {
 	By    string    `json:"by,omitempty"`
 	For   string    `json:"for"`
 	Loses []string  `json:"loses,omitempty"`
+	// Failed: it was tried and did not work, and nothing waits any more; the
+	// agent runs as it did.
+	Failed string `json:"failed,omitempty"`
 }
 
 // ParkHint says an agent can be parked: it has been idle since Since and nothing

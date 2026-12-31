@@ -50,6 +50,13 @@ type restartBody struct {
 	// DryRun runs every check and works out the arguments, then stops: nothing
 	// is sent to the agent.
 	DryRun bool `json:"dry_run"`
+	// For a streamed agent. Force restarts it now, whatever it is doing; the
+	// default waits for it (restartwait.go). Cancel calls a waiting restart off.
+	Force  bool `json:"force,omitempty"`
+	Cancel bool `json:"cancel,omitempty"`
+	// Herdr keeps the agent in herdr whatever the claude_stream setting: the
+	// hub sets it for a coordinator (stayInHerdr).
+	Herdr bool `json:"herdr,omitempty"`
 }
 
 // restartResult is the answer of a restart.
@@ -69,6 +76,12 @@ type restartResult struct {
 	Warn     string   `json:"warning,omitempty"`
 	// DryRun: nothing was restarted; the agent would be.
 	DryRun bool `json:"dry_run,omitempty"`
+	// Waiting: the agent is doing something, and restarts when that ends.
+	// Nothing was stopped.
+	Waiting *herdr.RestartWait `json:"waiting,omitempty"`
+	// Moved: the agent went from herdr to the "stream", or back to "herdr",
+	// as the host's claude_stream setting says. Agent has its new id.
+	Moved string `json:"moved,omitempty"`
 }
 
 // restartPending is a restart whose old process has ended but whose start did
@@ -197,15 +210,16 @@ func (s *Server) restartAgent(ctx context.Context, b restartBody, by string) (*r
 	if b.Agent == "" {
 		return nil, &launchError{status: http.StatusBadRequest, code: "bad_request", message: "which agent? (agent: its pane id)"}
 	}
-	if lerr := s.streamedRefusal(b.Agent, "a restart"); lerr != nil {
-		return nil, lerr
-	}
+	b.Herdr = b.Herdr || s.stayInHerdr(state.QualifiedID(s.fleet.LocalName(), b.Agent), b.Name)
 	if !s.restart.begin(b.Agent) {
 		return nil, &launchError{status: http.StatusConflict, code: "restart_running", message: "a restart of that pane is already under way"}
 	}
 	defer s.restart.end(b.Agent)
+	if a := s.streamedAgent(ctx, b.Agent); a != nil {
+		return s.restartStreamed(ctx, *a, b, by)
+	}
 
-	live, err := s.client.ListAgents(ctx)
+	live, err := s.hereAgents(ctx)
 	if err != nil {
 		return nil, herdrFailure("list agents", err)
 	}
@@ -308,6 +322,18 @@ func (s *Server) restartAgent(ctx context.Context, b restartBody, by string) (*r
 		return nil, restartRefusal(http.StatusConflict, "not_restartable", err.Error())
 	}
 
+	// Whether claude can come up over the stream is asked before it leaves here.
+	stream := s.streamsNext(kind, agent.CWD, b.Herdr)
+	if stream {
+		if lerr := s.parkUnavailable(); lerr != nil {
+			return nil, lerr
+		}
+		if err := s.cfg.Stream.Driver.Ready(ctx); err != nil {
+			le := launchErr("claude_stream is on, and the agent cannot run over the stream: ", err)
+			return nil, restartRefusal(le.status, le.code, le.message)
+		}
+	}
+
 	// The state may have moved since the list was read.
 	if cur, err := s.client.GetAgent(ctx, agent.PaneID); err == nil && (cur.Status == herdr.StatusWorking || cur.Status == herdr.StatusBlocked) {
 		return nil, restartRefusal(http.StatusConflict, "agent_working", "the agent is "+string(cur.Status)+"; restart it when it is idle")
@@ -359,6 +385,24 @@ func (s *Server) restartAgent(ctx context.Context, b restartBody, by string) (*r
 		}
 	}
 	s.restart.setPending(agent.PaneID, p)
+	if stream {
+		res, lerr := s.moveRestart(ctx, agent.PaneID, p, agent.CWD, by)
+		if lerr == nil {
+			return res, nil
+		}
+		s.auditRestart(by, *agent, p, false, "over the stream: "+lerr.message)
+		if lerr.code == codeStillRuns {
+			lerr.message = "claude did not start over the stream (" + lerr.message + "): the pane is at its shell; send the restart again in a moment"
+			return nil, lerr
+		}
+		if res, back := s.restartStart(ctx, agent.PaneID, p, by); back == nil {
+			res.Warn = strings.TrimSpace("claude_stream is on, but claude did not start over the stream (" + lerr.message + "): it runs in herdr again, on the same session. " + res.Warn)
+			return res, nil
+		} else {
+			back.message = "claude did not start over the stream (" + lerr.message + "), and then: " + back.message
+			return nil, back
+		}
+	}
 	return s.restartStart(ctx, agent.PaneID, p, by)
 }
 
@@ -431,7 +475,7 @@ func (s *Server) cancelExitDialog(ctx context.Context, agent *herdr.AgentInfo, b
 
 // paneAgentGone reports whether herdr no longer lists an agent in the pane.
 func (s *Server) paneAgentGone(ctx context.Context, pane string) bool {
-	live, err := s.client.ListAgents(ctx)
+	live, err := s.drivers.Fallback().List(ctx)
 	if err != nil {
 		return false
 	}

@@ -34,9 +34,10 @@ import (
 // a coordinator's fresh start and a helper's pane-bound token need what
 // streamed agents do not have yet.
 //
-// Until H10, park, restart, reset and a model switch refuse a streamed
-// agent, and nothing parks one by itself. A host running one never stops
-// as idle under it (syncStreamHolds).
+// Parking, resuming and restarting one, and moving an agent to the stream or
+// back, are in streampark.go. Until H10b, reset and a model switch refuse a
+// streamed agent. A host running one never stops as idle under it
+// (syncStreamHolds).
 
 // StreamConfig is what main gives the server for streamed agents.
 type StreamConfig struct {
@@ -71,7 +72,7 @@ func (s *Server) streamOn() bool {
 // streamsKind reports whether a new agent of kind starts over the stream.
 func (s *Server) streamsKind(kind string) bool { return kind == "claude" && s.streamOn() }
 
-// streamedRefusal refuses what (park, restart, …) for target when it is a
+// streamedRefusal refuses what (a reset, a model switch) for target when it is a
 // streamed agent; nil when it is not one.
 func (s *Server) streamedRefusal(target, what string) *launchError {
 	if s.manager == nil {

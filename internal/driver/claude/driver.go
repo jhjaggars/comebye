@@ -76,15 +76,17 @@ type Driver struct {
 
 	mu     sync.Mutex
 	agents map[string]*tracked
-	sendMu sync.Map // id -> *sync.Mutex: one writer per agent
-	halts  sync.Map // id -> true while it is parked, resumed or restarted (park.go)
+	sendMu sync.Map                      // id -> *sync.Mutex: one writer per agent
+	halts  sync.Map                      // id -> true while it is parked, resumed or restarted (park.go)
+	waits  map[string]*agent.RestartWait // under mu; SetWaiting
 }
 
 type tracked struct {
 	spec    holder.Spec
 	sess    Session
 	cancel  context.CancelFunc
-	refused string // why comebye stopped it (an API key where the subscription is expected)
+	wait    *agent.RestartWait // a restart that waits for it (SetWaiting)
+	refused string             // why comebye stopped it (an API key where the subscription is expected)
 	limits  time.Time
 	claimed map[string]bool // request ids whose answer is being sent (requests.go)
 	asks    string          // the request ids last written to the asks file
@@ -188,6 +190,7 @@ func (d *Driver) scan(ctx context.Context) {
 			t.sess.onUnknown = func(key, line string) {
 				d.logf("claude %s: an unknown message (%s), passed over: %.300s", id, key, line)
 			}
+			t.wait = d.waits[id]
 			d.agents[id] = t
 		} else {
 			if t.spec.Labels[LabelSession] != s.Labels[LabelSession] {
@@ -304,6 +307,37 @@ func (t *tracked) view() view {
 		v.cut = t.sess.Cut.ID
 	}
 	return v
+}
+
+// waiting is the restart that waits for the agent, with what it waits for
+// as it is now.
+func (t *tracked) waiting() *agent.RestartWait {
+	if t.wait == nil {
+		return nil
+	}
+	w := *t.wait
+	if doing := t.sess.Doing(); w.Failed == "" && len(doing) > 0 {
+		w.For, w.Loses = doing[0], doing
+	}
+	return &w
+}
+
+// SetWaiting shows (or, with nil, stops showing) a restart that waits for id.
+func (d *Driver) SetWaiting(id string, w *agent.RestartWait) {
+	d.mu.Lock()
+	if d.waits == nil {
+		d.waits = map[string]*agent.RestartWait{}
+	}
+	if w == nil {
+		delete(d.waits, id)
+	} else {
+		d.waits[id] = w
+	}
+	if t := d.agents[id]; t != nil {
+		t.wait = w
+	}
+	d.mu.Unlock()
+	d.changed()
 }
 
 func (t *tracked) note() string {
@@ -455,6 +489,7 @@ func (t *tracked) info(id string) agent.AgentInfo {
 	if s.Taken {
 		a.Taken = &agent.Taken{Since: s.TakenAt}
 	}
+	a.Restart = t.waiting()
 	if s.cutOff() {
 		if a.Cut = s.Cut; a.Cut == nil || s.busy() {
 			a.Cut = &agent.Cut{Kind: agent.CutHolder, Why: whyHolderLost, At: s.LastActive}

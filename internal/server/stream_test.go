@@ -162,16 +162,6 @@ func TestStreamedAgentRefusals(t *testing.T) {
 			t.Errorf("%s: %s %q", what, code, msg)
 		}
 	}
-	_, lerr := s.parkAgent(ctx, parkBody{Agent: "held-0123456789ab"}, "me")
-	if lerr == nil {
-		t.Fatal("park: not refused")
-	}
-	check("park", lerr.code, lerr.message)
-	_, lerr = s.restartAgent(ctx, restartBody{Agent: "held-0123456789ab"}, "me")
-	if lerr == nil {
-		t.Fatal("restart: not refused")
-	}
-	check("restart", lerr.code, lerr.message)
 	status, payload := s.resetLocal(ctx, "held-0123456789ab", resetBody{})
 	p, _ := payload.(map[string]string)
 	if status != http.StatusConflict {
@@ -184,18 +174,6 @@ func TestStreamedAgentRefusals(t *testing.T) {
 		t.Errorf("model switch: %d %v", status, payload)
 	}
 	check("model switch", p["code"], p["message"])
-	// Nothing parks one by itself: the park suggestion and the automatic
-	// park both stop at parkBlock.
-	if why := s.parkBlock(ctx, m.Agents()[0], time.Hour, time.Now(), holdOpts{}); !strings.Contains(why, "stream") && m.Agents()[0].Name == "streamy" {
-		t.Errorf("parkBlock(streamy) = %q", why)
-	}
-	for _, a := range m.Agents() {
-		if a.Name == "streamy" {
-			if why := s.parkBlock(ctx, a, time.Hour, time.Now(), holdOpts{}); !strings.Contains(why, "stream") {
-				t.Errorf("parkBlock(streamy) = %q", why)
-			}
-		}
-	}
 	if lerr := s.streamedRefusal("herdy", "a restart"); lerr != nil {
 		t.Errorf("a herdr agent was refused: %v", lerr.message)
 	}
