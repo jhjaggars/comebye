@@ -287,6 +287,32 @@ func TestFallsBackWhenTheSessionDoesNotResume(t *testing.T) {
 	m.on(m.new, "")
 }
 
+// A message sent while a newer copy starts, before the journal says that it
+// did: it is not refused as if nothing ran, and arrives once.
+func TestSentBeforeTheTrialIsJournalled(t *testing.T) {
+	for name, script := range map[string]string{"it resumes": "", "it does not": "sleep 1\n" + noResume} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("CLAUDE_TEST_TRIAL_START", "700ms")
+			m := newMoveRig(t)
+			m.install(t, Version)
+			m.behave(Version, script)
+			was := m.signalHolder(syscall.SIGTERM)
+			waitUntil(t, "the newer copy to be tried", 20*time.Second, func() bool { return m.runs(Version) == 1 })
+			m.say("sent before the journal had it")
+			m.up(was)
+			m.say("and the next")
+		})
+	}
+}
+
+// A message sent when the old holder is gone and the next does not answer yet.
+func TestSentBetweenTwoHolders(t *testing.T) {
+	m := newMoveRig(t)
+	was := m.signalHolder(syscall.SIGTERM)
+	waitUntil(t, "the holder to be gone", 10*time.Second, func() bool { return syscall.Kill(was, 0) != nil })
+	m.say("sent between two holders")
+}
+
 func TestASilentCopyIsGivenUp(t *testing.T) {
 	t.Setenv("CLAUDE_TEST_TRIAL_WAIT", "2s")
 	m := newMoveRig(t)

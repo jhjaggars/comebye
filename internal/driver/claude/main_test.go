@@ -34,6 +34,9 @@ func TestMain(m *testing.M) {
 		if w, err := time.ParseDuration(os.Getenv("CLAUDE_TEST_TRIAL_WAIT")); err == nil {
 			holder.TrialWait = w
 		}
+		if w, err := time.ParseDuration(os.Getenv("CLAUDE_TEST_TRIAL_START")); err == nil {
+			holder.TrialStartDelay = w
+		}
 		if os.Getenv("CLAUDE_TEST_OLD_HOLDER") != "" { // one that lists no park and no restart
 			holder.Ops = []string{"hello", "read", "send", "stop", "take", "write"}
 		}

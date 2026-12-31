@@ -57,7 +57,7 @@ func (d *Driver) Send(ctx context.Context, target, id, text string, wait time.Du
 	}
 	deadline := time.Now().Add(wait)
 	for {
-		taken, err := d.hand(ctx, pane, id, text)
+		taken, err := d.hand(ctx, pane, id, text, time.Until(deadline))
 		if taken {
 			return true, nil
 		}
@@ -109,8 +109,8 @@ var errWithTerminal = errors.New("a terminal has the agent")
 
 // hand writes message id to claude unless it arrived or is on its way. One
 // writer at a time, and only once the journal has been read to its end:
-// what it says of id is then all there is.
-func (d *Driver) hand(ctx context.Context, pane, id, text string) (taken bool, err error) {
+// what it says of id is then all there is. wait is how long the sender has.
+func (d *Driver) hand(ctx context.Context, pane, id, text string, wait time.Duration) (taken bool, err error) {
 	if d.halting(pane) {
 		return false, errWithTerminal
 	}
@@ -118,7 +118,7 @@ func (d *Driver) hand(ctx context.Context, pane, id, text string) (taken bool, e
 	if holder.TermHeld(d.Dir, pane) {
 		return false, errWithTerminal
 	}
-	c, err := holder.Dial(d.Dir, pane, 5*time.Second)
+	c, err := d.dialNext(ctx, pane, min(wait, comeBackWait))
 	if err != nil {
 		return false, driver.Errorf(http.StatusServiceUnavailable, "agent_not_running", "%s's holder does not answer: %v", pane, err)
 	}
@@ -155,6 +155,10 @@ func (d *Driver) hand(ctx context.Context, pane, id, text string) (taken bool, e
 	switch {
 	case blocked:
 		return false, driver.ErrDialogOpen
+	case !running && c.Status().State == "starting":
+		// Its holder starts claude, and the journal does not say so yet. A
+		// holder from before this was seen to answer in that gap does.
+		return false, errWithTerminal
 	case !running:
 		return false, driver.Errorf(http.StatusConflict, "agent_not_running", "%s is not running", pane)
 	}
@@ -167,6 +171,24 @@ func (d *Driver) hand(ctx context.Context, pane, id, text string) (taken bool, e
 	}
 	d.readTo(ctx, pane, seq)
 	return false, nil
+}
+
+// comeBackWait is how long a sender waits for the holder of an agent that is
+// to run: between two holders (the holders' service looks once a second)
+// nothing answers, and the message is not refused for that.
+const comeBackWait = 5 * time.Second
+
+// dialNext reaches pane's holder, or the one that follows it within wait.
+func (d *Driver) dialNext(ctx context.Context, pane string, wait time.Duration) (*holder.Conn, error) {
+	for deadline := time.Now().Add(wait); ; sleepCtx(ctx, 50*time.Millisecond) {
+		c, err := holder.Dial(d.Dir, pane, 5*time.Second)
+		if err == nil || ctx.Err() != nil || !time.Now().Before(deadline) {
+			return c, err
+		}
+		if s, serr := holder.ReadSpec(d.Dir, pane); serr != nil || s.State != holder.StateRun {
+			return c, err // stopped, parked or ended: none follows
+		}
+	}
 }
 
 // readTo waits a little for the follower to have read the journal to seq.

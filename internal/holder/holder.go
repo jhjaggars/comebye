@@ -408,6 +408,11 @@ func (h *holder) start(argv []string, reason string) (chan error, *sync.WaitGrou
 	h.stdin = inW
 	h.inMu.Unlock()
 	h.mu.Lock()
+	if h.gate != nil && TrialStartDelay > 0 {
+		h.mu.Unlock()
+		time.Sleep(TrialStartDelay)
+		h.mu.Lock()
+	}
 	state := "running"
 	if h.gate != nil {
 		state = "starting" // nothing is sent to it until it is up

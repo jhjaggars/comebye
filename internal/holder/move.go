@@ -40,6 +40,10 @@ var Upgrade func(Spec) *Move
 // TrialWait is how long a newer copy has to answer before it is given up.
 var TrialWait = 2 * time.Minute
 
+// TrialStartDelay holds a trial back between its start and the journal's word
+// of it: for tests, which widen that window.
+var TrialStartDelay time.Duration
+
 type trialEnd int
 
 const (
@@ -50,7 +54,9 @@ const (
 
 // comeBack starts the agent again: on argv, or on move's newer command with
 // the older one to fall back to. serve starts answering the socket, which a
-// trial does before it waits, so that the holder can be read and stopped.
+// trial does before it waits, so that the holder can be read and stopped; but
+// not before the journal has the start: until then its last word is that the
+// agent went down, and a message would be refused.
 func (h *holder) comeBack(ctx context.Context, argv []string, reason string, move *Move, serve func()) (chan error, *sync.WaitGroup, error) {
 	if move == nil {
 		return h.start(argv, reason)
@@ -65,7 +71,6 @@ func (h *holder) comeBack(ctx context.Context, argv []string, reason string, mov
 	h.gate = gate
 	h.st.State, h.st.AgentPID, h.st.Argv = "starting", 0, nil
 	h.mu.Unlock()
-	serve()
 	alive := false
 	defer func() {
 		h.mu.Lock()
@@ -77,7 +82,7 @@ func (h *holder) comeBack(ctx context.Context, argv []string, reason string, mov
 		close(gate)
 	}()
 
-	waited, pumps, end, err := h.try(ctx, move, move.Argv, reason+", trying "+move.Name, true)
+	waited, pumps, end, err := h.try(ctx, move, move.Argv, reason+", trying "+move.Name, true, serve)
 	switch {
 	case err != nil:
 		h.append(KindErr, "could not start "+move.Name+": "+err.Error())
@@ -92,7 +97,7 @@ func (h *holder) comeBack(ctx context.Context, argv []string, reason string, mov
 	default:
 		drain(pumps)
 	}
-	waited, pumps, end, err = h.try(ctx, move, move.Fallback, reason+", back on the earlier copy as "+move.Name+" did not resume", false)
+	waited, pumps, end, err = h.try(ctx, move, move.Fallback, reason+", back on the earlier copy as "+move.Name+" did not resume", false, serve)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -108,8 +113,8 @@ func (h *holder) comeBack(ctx context.Context, argv []string, reason string, mov
 
 // try starts argv and waits for its answer to move's probe. kill says that
 // one still silent after TrialWait is ended. What it ended with is left in
-// waited.
-func (h *holder) try(ctx context.Context, move *Move, argv []string, reason string, kill bool) (chan error, *sync.WaitGroup, trialEnd, error) {
+// waited. serve is comeBack's.
+func (h *holder) try(ctx context.Context, move *Move, argv []string, reason string, kill bool, serve func()) (chan error, *sync.WaitGroup, trialEnd, error) {
 	up := make(chan struct{})
 	var once sync.Once
 	h.mu.Lock()
@@ -123,6 +128,7 @@ func (h *holder) try(ctx context.Context, move *Move, argv []string, reason stri
 	if err != nil {
 		return nil, nil, trialFailed, err
 	}
+	serve()
 	// Not waited for: a program that reads nothing must not hold this.
 	go func() {
 		h.inMu.Lock()
