@@ -66,6 +66,9 @@ type Record struct {
 	// a streamed agent. It is written before the start and gone after it, so
 	// a comebye that stopped in between can finish what it began.
 	Going string `json:"going,omitempty"`
+	// Moved keeps that Why was WhyMoved, once a cut-short move is resumed as a
+	// parked agent is.
+	Moved bool `json:"moved,omitempty"`
 	// An automatic removal (Why "auto_removed") closes the pane and removes the
 	// worktree of a worker whose work had landed, and leaves this record so the
 	// session can be resumed later. WorktreeGone says the worktree went with

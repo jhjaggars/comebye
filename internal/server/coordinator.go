@@ -514,9 +514,11 @@ func (s *Server) promptAgent(ctx context.Context, a herdr.AgentInfo, text string
 			}
 			return nil
 		}
-		if s.leavingPane(a) {
+		done, ok := s.onMove.types(ctx, a)
+		if !ok {
 			return errOnTheMove
 		}
+		defer done()
 		if err := s.guardPrompt(ctx, a); err != nil {
 			return err
 		}

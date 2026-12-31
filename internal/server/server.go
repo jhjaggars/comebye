@@ -458,7 +458,7 @@ type Server struct {
 	// restart is the in-place restart's state (restart.go); restartPoll and
 	// restartWait pace its wait for the old process to end (tests shrink them).
 	restart                  restartState
-	onMove                   sync.Map      // pane id -> moving: the agents between herdr and the stream (moving.go)
+	onMove                   movingPanes   // pane id -> moving: the agents between herdr and the stream (moving.go)
 	forwarding               sync.Map      // messages.json key -> true while it is typed into a pane (ack.go)
 	starting                 sync.Map      // park record id -> true while this process starts its agent (moveleft.go)
 	startLost                time.Duration // how long an agent a stopped comebye was starting in herdr is looked for
@@ -1399,6 +1399,10 @@ func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	mv, moves := s.movingAway(target, a)
+	from := ""
+	if callerOf(r).agent() {
+		from = oneLine(s.by(r, ""), 100)
+	}
 	if a != nil || moves {
 		var k driver.Acknowledger
 		if a != nil {
@@ -1408,10 +1412,6 @@ func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
 			if body.ID != "" && !claude.ValidMessageID(body.ID) {
 				writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_message_id", "message": "id must be a UUID in lower case"})
 				return
-			}
-			from := ""
-			if callerOf(r).agent() {
-				from = oneLine(s.by(r, ""), 100)
 			}
 			if moves {
 				s.holdIdle("prompt", inFlightHold, "a prompt for "+oneLine(target, 80))
@@ -1438,6 +1438,18 @@ func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	drv := s.driverFor(a)
+	if a != nil && s.isLocalAgent(*a) {
+		done, ok := s.onMove.types(ctx, *a)
+		if !ok { // the move began since that was asked
+			if mv, moves = s.movingAway(target, a); moves && (body.ID == "" || claude.ValidMessageID(body.ID)) {
+				s.promptMoving(w, mv, a, body, from)
+			} else {
+				writeError(w, errOnTheMove)
+			}
+			return
+		}
+		defer done()
+	}
 	if a != nil {
 		if err := s.guardPromptForce(ctx, *a, body.Force); err != nil {
 			writeError(w, err)

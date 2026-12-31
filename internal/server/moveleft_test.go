@@ -56,8 +56,8 @@ func TestForwardedMessageIsTriedAgain(t *testing.T) {
 		}
 		return m.State == outbox.Sent
 	})
-	if n := r.typed("waits for it"); n != 3 { // two of them refused
-		t.Errorf("typed %d times", n)
+	if n := r.typed("waits for it"); n != 1 || refuse != 0 {
+		t.Errorf("typed %d times, with %d refusals to come", n, refuse)
 	}
 }
 

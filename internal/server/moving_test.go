@@ -24,7 +24,7 @@ func (r *moveRig) sendThrough(what, pane string) (answer map[string]any, texts [
 	wg.Go(func() {
 		// Not before it: a message starts a turn, which the restart waits for.
 		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
-			if _, moving := r.h.onMove.Load(pane); moving {
+			if r.h.onMove.left(pane) {
 				break
 			}
 		}
@@ -214,5 +214,140 @@ func TestMessageOutlivesAComebyeStoppedInAMove(t *testing.T) {
 	time.Sleep(1200 * time.Millisecond)
 	if n, m := r.arrived("kept over a stop"), r.typed("kept over a stop"); n != 1 || m != 0 {
 		t.Errorf("it arrived %d times, and was typed into the pane %d times", n, m)
+	}
+}
+
+// movedW is agent w in herdr's pane w9:p1, with claude_stream on again.
+func movedW(t *testing.T) (*moveRig, herdr.AgentInfo) {
+	t.Helper()
+	r, a := streamedW(t)
+	r.rf.sessions["w9:p1"] = &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: claudeSession(a)}
+	r.stream(false)
+	r.must("/api/restart", `{"agent":"`+a.PaneID+`","name":"w"}`)
+	waitUntil(t, "in herdr", func() bool { return r.h.resolveAgent("w9:p1") != nil })
+	r.stream(true)
+	return r, a
+}
+
+// other puts another agent in w's old pane.
+func (r *moveRig) other() {
+	r.h.fh.set(func(f *fakeLaunchHerdr) {
+		f.agents = []herdr.AgentInfo{{PaneID: "w9:p1", WorkspaceID: "w9", Name: "other", Agent: "claude", Status: herdr.StatusIdle, CWD: "/"}}
+	})
+	r.h.manager.Refresh()
+	waitUntil(r.t, "the other agent", func() bool { a := r.h.resolveAgent("w9:p1"); return a != nil && a.Name == "other" })
+}
+
+// A message kept for an agent whose move left no record is not another's that
+// runs in its pane by then.
+func TestKeptMessageIsNotTypedIntoAnotherAgent(t *testing.T) {
+	r, a := movedW(t)
+	r.other()
+	for _, name := range []string{"w", ""} {
+		id := claude.NewMessageID()
+		r.h.messages.Put(outbox.Record{Key: messageKey(id), To: "desk/w9:p1", State: outbox.Pending, Ack: true, Tag: id, Mark: -1, Text: "meant for w",
+			Move: park.NewID(), Name: name, Session: claudeSession(a)})
+	}
+	time.Sleep(2500 * time.Millisecond)
+	if n := r.typed("meant for w"); n != 0 {
+		t.Errorf("typed into the other agent %d times", n)
+	}
+}
+
+// One sent to the agent that has the pane now is that agent's, also while the
+// move of the one before it is being finished.
+func TestMessageToTheNextAgentInThePane(t *testing.T) {
+	r, a := movedW(t)
+	rec := park.Record{ID: park.NewID(), Name: "w", Kind: "claude", Host: "desk", SessionKind: "id", Session: claudeSession(a),
+		CWD: r.repo, Worktree: r.repo, PaneID: "w9:p1", Why: park.WhyMoved, ParkedAt: time.Now()}
+	r.h.starting.Store(rec.ID, true) // so it stays under way
+	if err := r.h.parkStore().Add(rec); err != nil {
+		t.Fatal(err)
+	}
+	r.other()
+	for _, to := range []string{"other", "w9:p1"} {
+		if w := postPrompt(r.h.Server, to, `{"text":"for the other"}`); w.Code != 200 {
+			t.Errorf("to %s: %d %s", to, w.Code, w.Body)
+		}
+	}
+	if n := r.typed("for the other"); n != 2 {
+		t.Errorf("%d of 2 were typed into its pane", n)
+	}
+}
+
+// A message sent as the move begins is typed before it, and then the restart
+// says so, or it is kept; it is never refused.
+func TestMessageAsAMoveBegins(t *testing.T) {
+	for _, off := range []time.Duration{0, 400, 800, 1200, 1600} {
+		t.Run((off * time.Millisecond).String(), func(t *testing.T) {
+			r, _ := movedW(t)
+			r.h.fh.mu.Lock()
+			r.slow = map[string]time.Duration{"pane.read": 500 * time.Millisecond}
+			r.h.fh.mu.Unlock()
+			done := make(chan int)
+			go func() {
+				code, _ := r.call("/api/restart", `{"agent":"w9:p1","name":"w","force_schedule":true}`)
+				done <- code
+			}()
+			time.Sleep(off * time.Millisecond)
+			if w := postPrompt(r.h.Server, "w9:p1", `{"text":"raced"}`); w.Code != 200 {
+				t.Errorf("%d %s", w.Code, w.Body)
+			}
+			if code := <-done; code != 200 && code != 409 {
+				t.Errorf("the restart: %d", code)
+			}
+			waitUntil(t, "the message", func() bool { return r.typed("raced")+r.arrived("raced") > 0 })
+			time.Sleep(1200 * time.Millisecond)
+			if n := r.typed("raced") + r.arrived("raced"); n != 1 {
+				t.Errorf("it arrived %d times", n)
+			}
+		})
+	}
+}
+
+// Messages sent while the next comebye finishes a move that was cut short.
+func TestMessageWhileACutMoveIsFinished(t *testing.T) {
+	r, a := streamedW(t)
+	if err := r.h.drv.Park(t.Context(), a.PaneID, false); err != nil {
+		t.Fatal(err)
+	}
+	r.stream(false)
+	r.h.stop()
+	r.h.waitBackground()
+	if err := r.h.parkStore().Add(park.Record{ID: park.NewID(), Name: "w", Kind: "claude", Host: "desk", SessionKind: "id", Session: claudeSession(a),
+		CWD: r.repo, Worktree: r.repo, PaneID: a.PaneID, Why: park.WhyMoved, ParkedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	r.rf.sessions["w9:p1"] = &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: claudeSession(a)}
+	r.slow = map[string]time.Duration{"workspace.create": time.Second, "agent.start": time.Second}
+	r.h = r.newHub()
+	var texts []string
+	for i := range 8 {
+		text := fmt.Sprintf("while it is finished, number %d.", i)
+		if w := postPrompt(r.h.Server, []string{a.PaneID, "w"}[i%2], `{"text":"`+text+`"}`); w.Code != 200 {
+			t.Errorf("%s %d %s", text, w.Code, w.Body)
+		}
+		texts = append(texts, text)
+		time.Sleep(400 * time.Millisecond)
+	}
+	for _, text := range texts {
+		waitUntil(t, text, func() bool { return r.typed(text)+r.arrived(text) > 0 })
+	}
+	time.Sleep(1200 * time.Millisecond)
+	for _, text := range texts {
+		if n := r.typed(text) + r.arrived(text); n != 1 {
+			t.Errorf("%s arrived %d times", text, n)
+		}
+	}
+}
+
+// Kept in a move that failed, and the agent moved again before it went in.
+func TestKeptMessageFollowsALaterMove(t *testing.T) {
+	r, a := movedW(t)
+	now := paneOfAnswer(r.must("/api/restart", `{"agent":"w9:p1","name":"w","force_schedule":true}`))
+	r.idle(r.h, now)
+	to, _ := r.h.whereNow(outbox.Record{To: "desk/w9:p1", Move: park.NewID(), Name: "w", Session: claudeSession(a)}, "w9:p1")
+	if to == nil || to.PaneID != now {
+		t.Errorf("it goes to %v, not %s", to, now)
 	}
 }

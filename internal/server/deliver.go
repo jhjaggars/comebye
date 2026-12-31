@@ -97,6 +97,7 @@ func (s *Server) deliverPrompt(ctx context.Context, name, text string) error {
 		// prompt on a fresh agent): look at the pane right before sending.
 		// (And never over the user's half-typed message: wait for the box.)
 		var target herdr.AgentInfo
+		typed := func() {}
 		drv := s.driverOf(name)
 		for {
 			info, gerr := drv.Get(ctx, name)
@@ -104,10 +105,16 @@ func (s *Server) deliverPrompt(ctx context.Context, name, text string) error {
 				break
 			}
 			target = info
+			done, ok := s.onMove.types(ctx, info)
+			if !ok {
+				return errOnTheMove // by its end the agent may have another id
+			}
 			derr := s.guardPrompt(ctx, info)
 			if derr == nil {
+				typed = done
 				break
 			}
+			done()
 			if !isInputBusy(derr) || noTypingWait(ctx) {
 				return derr
 			}
@@ -133,6 +140,7 @@ func (s *Server) deliverPrompt(ctx context.Context, name, text string) error {
 			Until:     []herdr.AgentStatus{herdr.StatusWorking, herdr.StatusBlocked},
 			TimeoutMs: s.briefWait.Milliseconds(),
 		})
+		typed()
 		switch {
 		case err == nil:
 			switch a.Status {

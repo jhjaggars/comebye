@@ -94,7 +94,10 @@ type Record struct {
 	Ref   string    `json:"ref,omitempty"`
 	At    time.Time `json:"at"`
 	// Move is the move its agent was on when it was accepted (the server's).
-	Move string `json:"move,omitempty"`
+	// Name and Session say who that agent is: its pane can be another's later.
+	Move    string `json:"move,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Session string `json:"session,omitempty"`
 }
 
 // Box is the record of every notice. A nil Box keeps nothing and sends
@@ -264,6 +267,20 @@ func (b *Box) Put(r Record) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.putLocked(r)
+}
+
+// PutNew is Put for a key that has no record; one that has keeps it, and it is
+// returned.
+func (b *Box) PutNew(r Record) (had Record, known bool) {
+	if b == nil || r.Key == "" {
+		return had, false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if had, known = b.recs[r.Key]; !known {
+		b.putLocked(r)
+	}
+	return had, known
 }
 
 // Drop forgets key: a notice the hub gave up on, so a later one about the
@@ -467,7 +484,7 @@ func (b *Box) Deliver(ctx context.Context, sd Send) (Outcome, Record, error) {
 // one. The caller holds the key's flight.
 func (b *Box) deliverAcked(ctx context.Context, sd Send, r Record) (Outcome, Record, error) {
 	if !r.Ack || r.To != sd.To {
-		r = Record{Key: sd.Key, To: sd.To, Tag: sd.Tag, Ack: true, Mark: -1, Text: sd.Text, Tries: r.Tries, Move: r.Move}
+		r = Record{Key: sd.Key, To: sd.To, Tag: sd.Tag, Ack: true, Mark: -1, Text: sd.Text, Tries: r.Tries, Move: r.Move, Name: r.Name, Session: r.Session}
 	}
 	// Asking again after one that is on its way is not another try.
 	if r.State != Sending {

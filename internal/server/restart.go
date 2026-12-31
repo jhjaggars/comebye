@@ -342,6 +342,18 @@ func (s *Server) restartAgent(ctx context.Context, b restartBody, by string) (*r
 		}
 	}
 
+	// From here a message to it is kept for where it runs next. One typed just
+	// before that is work, and seen as such below.
+	if stream && !b.DryRun {
+		p.move = park.NewID()
+		settled, ok := s.onMove.leaves(moving{p.move, agent.PaneID, agent.Name, sv})
+		if !ok {
+			return nil, restartRefusal(http.StatusConflict, "agent_working", "a message is being typed into its pane; restart it when it is idle")
+		}
+		defer settled()
+		ctx = withOwnNote(ctx)
+	}
+
 	// The state may have moved since the list was read.
 	if cur, err := s.client.GetAgent(ctx, agent.PaneID); err == nil && (cur.Status == herdr.StatusWorking || cur.Status == herdr.StatusBlocked) {
 		return nil, restartRefusal(http.StatusConflict, "agent_working", "the agent is "+string(cur.Status)+"; restart it when it is idle")
@@ -352,11 +364,6 @@ func (s *Server) restartAgent(ctx context.Context, b restartBody, by string) (*r
 			Agent:   browserAgent{ID: state.QualifiedID(s.fleet.LocalName(), agent.PaneID), Host: s.fleet.LocalName(), PaneID: agent.PaneID, Name: agent.Name, Agent: kind, Status: agent.Status, CWD: agent.CWD},
 			Session: sv, OldPID: p.oldPID, Args: p.args, ArgsFrom: p.from, DryRun: true,
 		}, nil
-	}
-
-	if stream {
-		p.move = park.NewID()
-		defer s.leaves(p.move, agent.PaneID, agent.Name)()
 	}
 
 	// End the process with its own exit.
@@ -519,6 +526,10 @@ func (s *Server) recordedLaunch(name string) (park.Launch, bool) {
 	return ps.LaunchOf(name)
 }
 
+// restartTempName begins the name an unnamed agent is started under; it is
+// cleared once the agent runs.
+const restartTempName = "restart-"
+
 // restartStart starts the agent again in a pane whose old process is gone.
 func (s *Server) restartStart(ctx context.Context, pane string, p *restartPending, by string) (*restartResult, *launchError) {
 	name := p.name
@@ -526,7 +537,7 @@ func (s *Server) restartStart(ctx context.Context, pane string, p *restartPendin
 	if temp {
 		var rnd [4]byte
 		_, _ = rand.Read(rnd[:])
-		name = "restart-" + hex.EncodeToString(rnd[:])
+		name = restartTempName + hex.EncodeToString(rnd[:])
 	}
 	snap := herdr.AgentInfo{PaneID: pane, Name: p.name, Agent: p.kind}
 	agent, err := s.startAgent(ctx, name, p.kind, pane, p.args...)

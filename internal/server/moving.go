@@ -1,7 +1,10 @@
 package server
 
 import (
+	"context"
 	"net/http"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/driver"
@@ -21,36 +24,118 @@ import (
 
 // moving is a move under way: ID is its park record's, which is written once
 // the agent has stopped and deleted when the move did not work.
-type moving struct{ ID, Pane, Name string }
+type moving struct{ ID, Pane, Name, Session string }
 
-// leaves notes that the agent in pane is being moved, until the func it
-// returns is called: where the agent runs is settled by then.
-func (s *Server) leaves(id, pane, name string) (settled func()) {
-	s.onMove.Store(pane, moving{id, pane, name})
-	return func() { s.onMove.Delete(pane) }
+// is reports whether a is the agent of the move. An unnamed one is started
+// under a name of the restart's for a moment.
+func (m moving) is(a herdr.AgentInfo) bool {
+	if m.Name != "" {
+		return a.Name == m.Name
+	}
+	return a.PaneID == m.Pane && (a.Name == "" || strings.HasPrefix(a.Name, restartTempName)) &&
+		(a.AgentSession == nil || m.Session == "" || a.AgentSession.Value == m.Session)
 }
 
-// moveOf is the move under way of the agent target names (its name, or the id
-// it leaves), also one an earlier comebye began.
-func (s *Server) moveOf(target string) (mv moving, ok bool) {
-	if target == "" {
-		return mv, false
+// movingPanes is the agents on the move, and the panes a prompt is being typed
+// into. One lock: a prompt is typed before the move begins, or kept.
+type movingPanes struct {
+	mu     sync.Mutex
+	moves  map[string]moving // by the id the agent leaves
+	typing map[string]int
+}
+
+// leaves notes that the agent of mv is being moved, until the func it returns
+// is called: where the agent runs is settled by then. ok is false, and nothing
+// is noted, while a prompt is being typed into its pane.
+func (m *movingPanes) leaves(mv moving) (settled func(), ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.typing[mv.Pane] > 0 {
+		return func() {}, false
 	}
-	s.onMove.Range(func(_, v any) bool {
-		m := v.(moving)
-		if ok = m.Pane == target || m.Name == target; ok {
-			mv = m
+	if m.moves == nil {
+		m.moves = map[string]moving{}
+	}
+	m.moves[mv.Pane] = mv
+	return func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.moves[mv.Pane].ID == mv.ID {
+			delete(m.moves, mv.Pane)
 		}
-		return !ok
-	})
-	if ps := s.parkStore(); !ok && ps != nil {
-		for _, r := range ps.List(true) {
-			if r.Why == park.WhyMoved && (r.PaneID == target || r.Name == target) {
-				return moving{r.ID, r.PaneID, r.Name}, true
+	}, true
+}
+
+// find is the first move under way that match takes.
+func (m *movingPanes) find(match func(moving) bool) (moving, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, mv := range m.moves {
+		if match(mv) {
+			return mv, true
+		}
+	}
+	return moving{}, false
+}
+
+func (m *movingPanes) left(pane string) bool {
+	_, ok := m.find(func(mv moving) bool { return mv.Pane == pane })
+	return ok
+}
+
+// types claims the pane of the herdr agent a for a prompt, until done is
+// called. ok is false when the agent is on the move: nothing is to be typed.
+// The mover's own note (withOwnNote) goes in.
+func (m *movingPanes) types(ctx context.Context, a herdr.AgentInfo) (done func(), ok bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if own, _ := ctx.Value(ownNoteKey{}).(bool); !own {
+		for _, mv := range m.moves {
+			if mv.is(a) {
+				return func() {}, false
 			}
 		}
 	}
-	return mv, ok
+	if m.typing == nil {
+		m.typing = map[string]int{}
+	}
+	m.typing[a.PaneID]++
+	return func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.typing[a.PaneID]--; m.typing[a.PaneID] <= 0 {
+			delete(m.typing, a.PaneID)
+		}
+	}, true
+}
+
+type ownNoteKey struct{}
+
+// withOwnNote is the context of the move itself, whose note about it is typed
+// before anything else is.
+func withOwnNote(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ownNoteKey{}, true)
+}
+
+// findMove is the move under way that match takes, also one an earlier comebye
+// began.
+func (s *Server) findMove(match func(moving) bool) (moving, bool) {
+	if mv, ok := s.onMove.find(match); ok {
+		return mv, true
+	}
+	if ps := s.parkStore(); ps != nil {
+		for _, r := range ps.List(true) {
+			if mv := (moving{r.ID, r.PaneID, r.Name, r.Session}); r.Why == park.WhyMoved && match(mv) {
+				return mv, true
+			}
+		}
+	}
+	return moving{}, false
+}
+
+// moveOf is findMove for an agent's name, or the id it leaves.
+func (s *Server) moveOf(target string) (moving, bool) {
+	return s.findMove(func(mv moving) bool { return target != "" && (mv.Pane == target || mv.Name == target) })
 }
 
 // movedJust is how long after a move a message to the id the agent left still
@@ -65,13 +150,13 @@ func (s *Server) leftJust(pane string, a *herdr.AgentInfo) (mv moving, ok bool) 
 		return mv, false
 	}
 	for _, r := range ps.List(false) { // newest first
-		if r.Why != park.WhyMoved || a != nil && a.Name != r.Name || a == nil && r.PaneID != pane {
+		if r.Why != park.WhyMoved && !r.Moved || a != nil && a.Name != r.Name || a == nil && r.PaneID != pane {
 			continue
 		}
 		if r.PaneID != pane || r.ResumedAt == nil || time.Since(*r.ResumedAt) > movedJust {
 			return mv, false // it came back since, or that is long ago
 		}
-		return moving{r.ID, r.PaneID, r.Name}, true
+		return moving{r.ID, r.PaneID, r.Name, r.Session}, true
 	}
 	return mv, false
 }
@@ -79,31 +164,26 @@ func (s *Server) leftJust(pane string, a *herdr.AgentInfo) (mv moving, ok bool) 
 // movingAway is the move that keeps a message to target from being sent now. a
 // is who target names in the list, nil for nobody: the agent as it was, or the
 // side it is being started on, which may not come up.
-func (s *Server) movingAway(target string, a *herdr.AgentInfo) (moving, bool) {
-	mv, ok := s.moveOf(target)
-	if a != nil {
-		if !s.isLocalAgent(*a) {
-			return mv, false
-		}
-		if !ok {
-			if mv, ok = s.moveOf(a.PaneID); !ok {
-				mv, ok = s.moveOf(a.Name)
-			}
-		}
-		if ok && a.PaneID == mv.Pane && isStreamed(*a) {
+func (s *Server) movingAway(target string, a *herdr.AgentInfo) (mv moving, ok bool) {
+	pane := target
+	switch {
+	case s.messages == nil || s.cfg.Stream.Driver == nil || a != nil && !s.isLocalAgent(*a):
+		return mv, false
+	case a == nil:
+		mv, ok = s.moveOf(target)
+	default:
+		pane = a.PaneID
+		// Its pane can be another agent's by now.
+		if mv, ok = s.findMove(func(mv moving) bool { return mv.is(*a) }); ok && pane == mv.Pane && isStreamed(*a) {
 			// Begun by an earlier comebye: the stream's own send sees to it.
 			// One begun just now stops it, and no message gets in between.
-			_, ok = s.onMove.Load(mv.Pane)
+			ok = s.onMove.left(pane)
 		}
 	}
 	if !ok && (a == nil || !isStreamed(*a)) {
-		pane := target
-		if a != nil {
-			pane = a.PaneID
-		}
 		mv, ok = s.leftJust(pane, a)
 	}
-	return mv, ok && s.messages != nil && s.cfg.Stream.Driver != nil
+	return mv, ok
 }
 
 // promptMoving is handlePrompt for an agent on the move: the message is kept.
@@ -113,11 +193,14 @@ func (s *Server) promptMoving(w http.ResponseWriter, mv moving, a *herdr.AgentIn
 		id = claude.NewMessageID()
 	}
 	to := state.QualifiedID(s.fleet.LocalName(), mv.Pane)
-	if _, known := s.messages.Get(messageKey(id)); !known {
-		if from != "" {
-			s.typed.recordID(id, originAgent, from, to, body.Text)
-		}
-		s.messages.Put(outbox.Record{Key: messageKey(id), To: to, State: outbox.Pending, Ack: true, Tag: id, Mark: -1, Text: body.Text, Move: mv.ID})
+	rec, known := s.messages.PutNew(outbox.Record{Key: messageKey(id), To: to, State: outbox.Pending, Ack: true, Tag: id, Mark: -1, Text: body.Text,
+		Move: mv.ID, Name: mv.Name, Session: mv.Session})
+	if known && rec.To != to && !s.wentOn(rec.To, to) {
+		writeError(w, driver.Errorf(http.StatusConflict, "message_id_used", "message %s went to another agent", id))
+		return
+	}
+	if !known && from != "" {
+		s.typed.recordID(id, originAgent, from, to, body.Text)
 	}
 	if a == nil {
 		a = &herdr.AgentInfo{PaneID: mv.Pane, Name: mv.Name, Agent: claude.Kind, Status: herdr.StatusUnknown}
@@ -135,6 +218,9 @@ func (s *Server) leftBehind(id string, err error) bool {
 	if _, ok := s.moveOf(id); ok {
 		return true
 	}
+	if _, ok := s.leftJust(id, nil); ok {
+		return true
+	}
 	to, _ := s.movedTo(id)
 	return to != nil
 }
@@ -143,12 +229,12 @@ func (s *Server) leftBehind(id string, err error) bool {
 // host's stream does not have: nil when it is nowhere, and waits when it is on
 // its way, or parked.
 func (s *Server) whereNow(r outbox.Record, pane string) (to *herdr.AgentInfo, waits bool) {
+	// Asked first: once it is over, the record says how it ended.
+	if s.onMove.left(pane) {
+		return nil, true
+	}
 	if r.Move == "" {
 		return s.movedTo(pane)
-	}
-	// Asked first: once it is over, the record says how it ended.
-	if _, ok := s.onMove.Load(pane); ok {
-		return nil, true
 	}
 	ps := s.parkStore()
 	if ps == nil {
@@ -165,20 +251,19 @@ func (s *Server) whereNow(r outbox.Record, pane string) (to *herdr.AgentInfo, wa
 		}
 		return s.movedTo(rec.ResumedPane) // and on from there
 	}
-	// The move did not work: the agent is in its pane again, or at its shell
-	// until the restart is asked for again.
-	if a := s.resolveAgent(pane); a != nil {
+	// The move did not work: the agent is in its pane again, or it went with a
+	// later move, or it is at its shell until the restart is asked for again.
+	// Another agent in that pane does not get it.
+	mv := moving{r.Move, pane, r.Name, r.Session}
+	if a := s.resolveAgent(pane); a != nil && mv.is(*a) {
 		return a, false
+	}
+	if to, waits := s.movedFrom(pane, func(p park.Record) bool { return p.Name == r.Name && (r.Name != "" || p.Session == r.Session) }); to != nil || waits {
+		return to, waits
 	}
 	return nil, s.restart.pendingFor(pane) != nil
 }
 
-// errOnTheMove holds what comebye itself types for an agent that is leaving its
-// pane, as while the user types: the sender keeps it and asks again.
-var errOnTheMove = &herdr.Error{Code: "input_busy", Message: "the agent is being moved to the stream"}
-
-// leavingPane reports whether the herdr agent a is on its way to the stream.
-func (s *Server) leavingPane(a herdr.AgentInfo) bool {
-	_, ok := s.onMove.Load(a.PaneID)
-	return ok
-}
+// errOnTheMove holds what comebye itself types for an agent that is on the
+// move, as while the user types: the sender keeps it and asks again.
+var errOnTheMove = &herdr.Error{Code: "input_busy", Message: "the agent is being moved between herdr and the stream"}

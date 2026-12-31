@@ -647,7 +647,7 @@ func TestMessageDuringARestart(t *testing.T) {
 
 	r.stream(false)
 	// Not before the move itself: it would start a turn, which a restart waits for.
-	begun = func(pane string) bool { _, ok := r.h.onMove.Load(pane); return ok }
+	begun = func(pane string) bool { return r.h.onMove.left(pane) }
 	if m := during("sent in a move", a.PaneID); paneOfAnswer(m) != "w9:p1" {
 		t.Fatalf("to herdr: %v", m)
 	}

@@ -185,6 +185,11 @@ func (s *Server) wentTo(rec park.Record, pane string) park.Record {
 // it is by now; nil when none did or it is not listed. waits says that it is
 // parked, or on its way: what is kept for it waits too.
 func (s *Server) movedTo(pane string) (to *herdr.AgentInfo, waits bool) {
+	return s.movedFrom(pane, func(park.Record) bool { return true })
+}
+
+// movedFrom is movedTo for the agent in pane whose records first takes.
+func (s *Server) movedFrom(pane string, first func(park.Record) bool) (to *herdr.AgentInfo, waits bool) {
 	ps := s.parkStore()
 	if ps == nil {
 		return nil, false
@@ -195,7 +200,7 @@ func (s *Server) movedTo(pane string) (to *herdr.AgentInfo, waits bool) {
 	for range recs {
 		var last *park.Record
 		for i := range recs { // newest first
-			if r := &recs[i]; r.PaneID == cur && !r.ParkedAt.Before(since) && (name == "" || r.Name == name) {
+			if r := &recs[i]; r.PaneID == cur && !r.ParkedAt.Before(since) && (name == "" || r.Name == name) && (cur != pane || first(*r)) {
 				last = r
 				break
 			}
@@ -316,7 +321,9 @@ func (s *Server) restartStreamed(ctx context.Context, a herdr.AgentInfo, b resta
 	now := a
 	if toHerdr {
 		// Until its note is in: what comes meanwhile would be typed into it.
-		defer s.leaves(rec.ID, a.PaneID, a.Name)()
+		settled, _ := s.onMove.leaves(moving{rec.ID, a.PaneID, a.Name, rec.Session}) // nothing is typed into a streamed one
+		defer settled()
+		dctx = withOwnNote(dctx)
 		moved, lerr := s.streamToHerdr(dctx, a, rec, herdrArgs, b.Force)
 		if lerr != nil && lerr.code == claude.CodeBusy && !b.Force {
 			return wait([]string{"the turn it has just begun"})

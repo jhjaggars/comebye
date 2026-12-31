@@ -39,14 +39,21 @@ func (s *Server) followStarts(ctx context.Context, seen map[string]time.Time) {
 		if _, busy := s.starting.LoadOrStore(rec.ID, true); busy {
 			continue
 		}
+		settled := func() {}
+		if moved { // messages to it wait for the end of this, as in any move
+			settled, _ = s.onMove.leaves(moving{rec.ID, rec.PaneID, rec.Name, rec.Session})
+		}
 		done, resume := s.followStart(ctx, rec.ID, seen)
 		if done {
 			delete(seen, rec.ID)
 		}
 		s.starting.Delete(rec.ID)
-		if resume { // it claims the start itself
+		if !resume {
+			settled()
+		} else { // it claims the start itself
 			s.spawn(func() {
-				ctx, cancel := driveCtx(context.Background())
+				defer settled()
+				ctx, cancel := driveCtx(withOwnNote(context.Background()))
 				defer cancel()
 				if _, lerr := s.resumeAgent(ctx, resumeBody{ID: rec.ID}); lerr != nil {
 					log.Printf("park: %s, whose restart was cut short, stays parked: %s", rec.Name, lerr.message)
@@ -112,7 +119,7 @@ func (s *Server) followStart(ctx context.Context, id string, seen map[string]tim
 	// not left so.
 	if _, err := ps.Update(rec.ID, func(r *park.Record) {
 		if r.Going = ""; moved {
-			r.Why = ""
+			r.Why, r.Moved = "", true
 		}
 	}); err != nil {
 		log.Printf("park: record %s: %v", rec.ID, err)

@@ -264,6 +264,12 @@ func (s *Server) RunMessages(ctx context.Context) {
 // parked agent's messages wait for it, and those of one that went on in herdr
 // follow it there.
 func (s *Server) followMessages(ctx context.Context, missing map[string]time.Time) {
+	onward := map[string][]func() bool{} // by the pane they go on to, in the order they came
+	defer func() {
+		for pane, sends := range onward {
+			s.spawn(func() { s.forwardInOrder(pane, sends) })
+		}
+	}()
 	for _, r := range s.messages.List() {
 		if r.State == outbox.Sent || ctx.Err() != nil {
 			delete(missing, r.Key)
@@ -282,7 +288,7 @@ func (s *Server) followMessages(ctx context.Context, missing map[string]time.Tim
 			if to, waits := s.whereNow(r, pane); to != nil || waits {
 				delete(missing, r.Key)
 				if to != nil {
-					s.spawn(func() { s.forwardMessage(r, pane, *to) })
+					onward[to.PaneID] = append(onward[to.PaneID], func() bool { return s.forwardMessage(r, pane, to.PaneID) })
 				}
 				continue
 			}
@@ -302,13 +308,33 @@ func (s *Server) followMessages(ctx context.Context, missing map[string]time.Tim
 	}
 }
 
+// forwardInOrder runs the sends to one pane one after another, up to the first
+// that has to wait.
+func (s *Server) forwardInOrder(pane string, sends []func() bool) {
+	if _, busy := s.forwarding.LoadOrStore("to "+pane, true); busy {
+		return
+	}
+	defer s.forwarding.Delete("to " + pane)
+	for _, send := range sends {
+		if !send() {
+			return
+		}
+	}
+}
+
 // forwardMessage gives the message r, which the streamed agent id was sent, to
 // that agent where it runs now. It goes in once: not when claude took it before
 // it left, and the record says how far an earlier try got. The record stays the
-// old id's, which is how the agent is found again.
-func (s *Server) forwardMessage(r outbox.Record, id string, to herdr.AgentInfo) {
+// old id's, which is how the agent is found again. It reports whether the
+// message is seen to.
+func (s *Server) forwardMessage(r outbox.Record, id, pane string) bool {
+	at := s.resolveAgent(pane) // as it is now: one before this took its time
+	if at == nil {
+		return false
+	}
+	to := *at
 	if _, busy := s.forwarding.LoadOrStore(r.Key, true); busy {
-		return
+		return false
 	}
 	defer s.forwarding.Delete(r.Key)
 	msg := strings.TrimPrefix(r.Key, messageKey(""))
@@ -318,32 +344,34 @@ func (s *Server) forwardMessage(r outbox.Record, id string, to herdr.AgentInfo) 
 	}
 	if err != nil {
 		log.Printf("message %s to %s: whether it arrived before the agent moved is not known: %v", msg, to.ID, err)
-		return // looked at again
+		return false // looked at again
 	}
 	if took {
 		s.messages.Settle(r.Key, r.To, outbox.ProofTranscript)
-		return
+		return true
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	sd := outbox.Send{Key: r.Key, To: r.To, Tag: noticeID(msg), Wait: noticeArriveWait, Resend: true, Text: r.Text}
-	pane := noticePane{s: s, a: to, text: r.Text, send: s.promptAgent}
+	np := noticePane{s: s, a: to, text: r.Text, send: s.promptAgent}
 	if k := s.ackerOf(to); k != nil {
 		// Over the stream again, under another id.
-		if !r.Ack && r.Mark >= 0 && pane.Seen(ctx, r.Tag, r.Mark) {
+		if !r.Ack && r.Mark >= 0 && np.Seen(ctx, r.Tag, r.Mark) {
 			s.messages.Settle(r.Key, r.To, outbox.ProofTranscript)
-			return
+			return true
 		}
 		sd.Tag = msg
 		sd.Acker = ackFunc(func(ctx context.Context, m string) (bool, error) { return k.Send(ctx, to.PaneID, m, r.Text, 0) })
 	} else {
-		if !canTakePrompt(to) || s.leavingPane(to) {
-			return
+		if !canTakePrompt(to) {
+			return false
 		}
-		sd.Pane = pane
+		sd.Pane = np
 		sd.NotTyped = func(err error) bool { return isInputBusy(err) || isDialogErr(err) }
 	}
-	if _, _, err := s.messages.Deliver(ctx, sd); err != nil && !isInputBusy(err) && !isDialogErr(err) {
+	out, _, err := s.messages.Deliver(ctx, sd)
+	if err != nil && !isInputBusy(err) && !isDialogErr(err) {
 		log.Printf("message %s to %s: %v", msg, to.ID, err)
 	}
+	return out == outbox.Delivered || out == outbox.Already
 }
