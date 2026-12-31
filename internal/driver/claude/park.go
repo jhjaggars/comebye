@@ -181,15 +181,11 @@ func (d *Driver) hold(id string) func() {
 func (d *Driver) halting(id string) bool { _, ok := d.halts.Load(id); return ok }
 
 func (d *Driver) setState(id, state string) error {
-	s, err := holder.ReadSpec(d.Dir, id)
-	if err == nil && s.State != state {
+	return d.editSpec(id, func(s *holder.Spec) bool {
+		changed := s.State != state
 		s.State = state
-		err = holder.WriteSpec(d.Dir, s)
-	}
-	if err != nil {
-		return driver.Errorf(http.StatusInternalServerError, "holder_spec", "%v", err)
-	}
-	return nil
+		return changed
+	})
 }
 
 // Park stops id's claude and keeps the agent: Resume brings it back under the
@@ -200,6 +196,12 @@ func (d *Driver) Park(ctx context.Context, id string, force bool) error {
 		return driver.ErrNotFound(id)
 	}
 	defer d.hold(id)()
+	if s, err := holder.ReadSpec(d.Dir, id); err == nil {
+		if c, ok := clearingOf(s); ok && !c.back {
+			// Which of its two sessions it goes on with is not settled.
+			return driver.Errorf(http.StatusConflict, CodeBusy, "a fresh start of the agent is still being finished")
+		}
+	}
 	if err := d.halt(ctx, id, "park", force); err != nil {
 		return err
 	}

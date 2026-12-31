@@ -38,8 +38,13 @@ import (
 //	[[expired]]         ends the turn as claude does when its sign-in has
 //	                    expired; $FAKE_CLAUDE_EXPIRED, when it names a file that
 //	                    exists, makes every turn end so
+//	[[tokens]] N        its context holds N tokens from here on, as its session
+//	                    file says (a /clear leaves a tenth)
 //	[[recall]]          says the first message of its session
 //	/compact            compacts, as recorded
+//	/clear              leaves the session for a new one, as seen live: the
+//	                    SessionStart hooks run there; $FAKE_CLAUDE_CLEAR makes it
+//	                    fail: "never" (no new session), "dies" (claude ends)
 //	anything else       says "echo: " and the text
 //
 // A message with a uuid is acknowledged as the pinned version does: "queued"
@@ -54,8 +59,13 @@ import (
 // FAKE_CLAUDE_AUTH=api_key answers an API key (and every turn's init says
 // so), FAKE_CLAUDE_AUTH=signed_out signed out.
 
+// It runs the SessionStart hooks of its last --settings (a file or JSON; claude
+// goes by the last one), by matcher, and keeps what they add to the context in
+// the session file. A set_model control request switches its model; one with
+// "nosuch" in its name is not known.
+//
 // Without -p it is claude in a terminal, as far as comebye attach needs one:
-// it runs the SessionStart hook of its --settings, answers each line it reads
+// it runs the same hooks, answers each line it reads
 // as above (no stream), and takes /clear (a new session), /resume SESSION and
 // /exit.
 
@@ -85,7 +95,11 @@ type fake struct {
 	echo bool
 	ids  map[string]bool
 	// asked is how often get_settings was asked.
-	asked int
+	asked  int
+	model  string
+	tokens int
+	// added is what hooks added to the context and no message has followed yet.
+	added []string
 }
 
 // RunFake runs a fake claude; it answers the exit status.
@@ -122,6 +136,8 @@ func RunFake(o FakeOptions) int {
 		switch args[i] {
 		case "--session-id", "--resume":
 			f.sid = args[i+1]
+		case "--model":
+			f.model = fakeModel(args[i+1])
 		}
 	}
 	if f.sid == "" {
@@ -141,6 +157,11 @@ func RunFake(o FakeOptions) int {
 	}
 	if !slices.Contains(args, "-p") {
 		return f.terminal()
+	}
+	if slices.Contains(args, "--resume") {
+		f.hooks("resume")
+	} else {
+		f.hooks("startup")
 	}
 	f.lines = make(chan string, 64)
 	go func() {
@@ -171,7 +192,6 @@ func RunFake(o FakeOptions) int {
 
 // terminal is claude's normal interface.
 func (f *fake) terminal() int {
-	hook := f.sessionHook()
 	source := "startup"
 	if slices.Contains(f.o.Args, "--resume") {
 		source = "resume"
@@ -181,12 +201,7 @@ func (f *fake) terminal() int {
 		if source != "startup" {
 			f.record("system", "") // the session has a file from the start
 		}
-		if hook != "" {
-			cmd := exec.Command("sh", "-c", hook)
-			cmd.Stdin = strings.NewReader(fmt.Sprintf(`{"hook_event_name":"SessionStart","session_id":%q,"source":%q}`, f.sid, source))
-			cmd.Stderr = f.o.Stderr
-			_ = cmd.Run()
-		}
+		f.hooks(source)
 		fmt.Fprintf(f.o.Stdout, "fake claude %s in a terminal, session %s\r\n", Version, f.sid)
 	}
 	move(source)
@@ -213,27 +228,120 @@ func (f *fake) terminal() int {
 	return 0
 }
 
-// sessionHook is the SessionStart command in --settings ("": none).
-func (f *fake) sessionHook() string {
+// fakeModel is the model a name stands for.
+func fakeModel(name string) string {
+	switch name {
+	case "opus", "sonnet", "haiku":
+		return "claude-" + name + "-fake"
+	}
+	return name
+}
+
+// hooks runs the SessionStart hooks for source, over the stream with the two
+// lines claude writes about each.
+func (f *fake) hooks(source string) {
+	for _, hook := range f.sessionHooks(source) {
+		cmd := exec.Command("sh", "-c", hook)
+		cmd.Stdin = strings.NewReader(fmt.Sprintf(`{"hook_event_name":"SessionStart","session_id":%q,"source":%q}`, f.sid, source))
+		cmd.Stderr = f.o.Stderr
+		out, err := cmd.Output()
+		var o struct {
+			Hook struct {
+				Context string `json:"additionalContext"`
+			} `json:"hookSpecificOutput"`
+		}
+		if err == nil && json.Unmarshal(out, &o) == nil && o.Hook.Context != "" {
+			f.added = append(f.added, o.Hook.Context)
+		}
+		if !slices.Contains(f.o.Args, "-p") {
+			continue
+		}
+		id := NewSessionID()
+		for _, st := range []string{"hook_started", "hook_response"} {
+			m := map[string]any{"type": "system", "subtype": st, "hook_id": id, "hook_name": "SessionStart:" + source, "hook_event": "SessionStart",
+				"uuid": NewSessionID(), "session_id": f.sid}
+			if st == "hook_response" {
+				m["output"], m["stdout"], m["stderr"], m["exit_code"], m["outcome"] = string(out), string(out), "", cmd.ProcessState.ExitCode(), "success"
+			}
+			f.write(m)
+		}
+	}
+}
+
+// clear is /clear, sent as message id.
+func (f *fake) clear(id string, msg *APIMessage) {
+	switch f.o.Getenv("FAKE_CLAUDE_CLEAR") {
+	case "never":
+		f.init()
+		f.replay(id, msg)
+		f.result("success", "")
+		return
+	case "dies":
+		os.Exit(1)
+	}
+	f.write(map[string]any{"type": "conversation_reset", "new_conversation_id": NewSessionID(), "uuid": NewSessionID(), "trigger": "clear",
+		"user_message_uuid": id, "session_id": f.sid})
+	f.emit("system/background_tasks_changed", func(m map[string]any) { m["tasks"] = []any{} })
+	f.sid = NewSessionID()
+	f.file = f.sessionFile()
+	f.tokens /= 10
+	f.hooks("clear")
+	f.recordAs(id, "user", "<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>")
+	f.init()
+	f.replay(id, msg)
+	f.result("success", "")
+}
+
+// setModel answers a set_model control request.
+func (f *fake) setModel(id, model string) {
+	if strings.Contains(model, "nosuch") {
+		f.write(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": id,
+			"error": fmt.Sprintf("Model '%s' not found", model), "error_code": "not_found", "model": f.model}})
+		return
+	}
+	f.model = fakeModel(model)
+	f.controlOK(id, map[string]any{"model": f.model})
+	f.write(map[string]any{"type": "user", "session_id": f.sid, "uuid": NewSessionID(), "parent_tool_use_id": nil, "isReplay": true,
+		"message": map[string]any{"role": "user", "content": fmt.Sprintf("<local-command-stdout>Set model to `%s (%s)`</local-command-stdout>", model, f.model)}})
+}
+
+// sessionHooks are the SessionStart commands of the last --settings that
+// match source.
+func (f *fake) sessionHooks(source string) (cmds []string) {
 	var s struct {
 		Hooks struct {
 			SessionStart []struct {
-				Hooks []struct {
+				Matcher string `json:"matcher"`
+				Hooks   []struct {
 					Command string `json:"command"`
 				} `json:"hooks"`
 			}
 		} `json:"hooks"`
 	}
-	i := slices.Index(f.o.Args, "--settings")
-	if i < 0 || i+1 >= len(f.o.Args) || json.Unmarshal([]byte(f.o.Args[i+1]), &s) != nil {
-		return ""
-	}
-	for _, g := range s.Hooks.SessionStart {
-		for _, h := range g.Hooks {
-			return h.Command
+	val := ""
+	for i, a := range f.o.Args {
+		if v, ok := strings.CutPrefix(a, "--settings="); ok {
+			val = v
+		} else if a == "--settings" && i+1 < len(f.o.Args) {
+			val = f.o.Args[i+1]
 		}
 	}
-	return ""
+	b := []byte(val)
+	if !strings.HasPrefix(val, "{") {
+		b, _ = os.ReadFile(val)
+	}
+	if json.Unmarshal(b, &s) != nil {
+		return nil
+	}
+	for _, g := range s.Hooks.SessionStart {
+		if g.Matcher != "" && !slices.Contains(strings.Split(g.Matcher, "|"), source) {
+			continue
+		}
+		for _, h := range g.Hooks {
+			cmds = append(cmds, h.Command)
+		}
+	}
+	return cmds
 }
 
 // load reads the templates: the first recorded line of each key.
@@ -373,6 +481,9 @@ func (f *fake) init() {
 		if v := f.o.Getenv("FAKE_CLAUDE_VERSION"); v != "" { // a test's older copy
 			m["claude_code_version"] = v
 		}
+		if f.model != "" {
+			m["model"] = f.model
+		}
 		m["apiKeySource"] = "none"
 		if f.auth == "api_key" {
 			m["apiKeySource"] = "ANTHROPIC_API_KEY"
@@ -427,10 +538,15 @@ func (f *fake) handle(line string) {
 	case "control_request":
 		var r struct {
 			Subtype string `json:"subtype"`
+			Model   string `json:"model"`
 		}
 		_ = json.Unmarshal(m.Request, &r)
-		if r.Subtype == "get_settings" {
+		switch r.Subtype {
+		case "get_settings":
 			f.controlOK(m.RequestID, f.settings())
+			return
+		case "set_model":
+			f.setModel(m.RequestID, r.Model)
 			return
 		}
 		f.controlOK(m.RequestID, nil) // an interrupt with no turn running: nothing to stop
@@ -440,6 +556,14 @@ func (f *fake) handle(line string) {
 			text += b.Text
 		}
 		f.lifecycle(m.UUID, "started")
+		if strings.TrimSpace(text) == "/clear" {
+			if m.UUID != "" {
+				f.ids[m.UUID] = true
+			}
+			f.clear(m.UUID, m.Message)
+			f.lifecycle(m.UUID, "completed")
+			return
+		}
 		f.recordAs(m.UUID, "user", text)
 		f.init()
 		if m.UUID != "" {
@@ -541,6 +665,9 @@ func (f *fake) turn(text string) {
 		f.say(expired)
 		f.emit("result/success", func(m map[string]any) { m["is_error"], m["result"] = true, expired })
 		return
+	case strings.Contains(text, "[[tokens]]"):
+		_, _ = fmt.Sscan(text[strings.Index(text, "[[tokens]]")+len("[[tokens]]"):], &f.tokens)
+		f.say(fmt.Sprintf("my context holds %d tokens", f.tokens))
 	case strings.Contains(text, "[[recall]]"):
 		f.say("first: " + f.first())
 	case strings.TrimSpace(text) == "/compact":
@@ -678,10 +805,20 @@ func (f *fake) recordAs(id, role string, content any) {
 		return
 	}
 	defer fh.Close()
+	for _, a := range f.added {
+		b, _ := json.Marshal(map[string]any{"type": "attachment", "sessionId": f.sid, "uuid": NewSessionID(),
+			"attachment": map[string]any{"type": "hook_additional_context", "content": []any{a}, "hookName": "SessionStart"}})
+		fmt.Fprintf(fh, "%s\n", b)
+	}
+	f.added = nil
+	msg := map[string]any{"role": role, "content": content}
+	if role == "assistant" && f.tokens > 0 {
+		msg["model"], msg["usage"] = f.model, map[string]any{"input_tokens": f.tokens}
+	}
 	b, _ := json.Marshal(map[string]any{
 		"type": role, "sessionId": f.sid, "cwd": f.cwd, "uuid": id,
 		"timestamp": time.Now().UTC().Format(time.RFC3339Nano), "version": Version,
-		"message": map[string]any{"role": role, "content": content},
+		"message": msg,
 	})
 	fmt.Fprintf(fh, "%s\n", b)
 }

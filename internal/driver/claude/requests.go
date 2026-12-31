@@ -478,6 +478,7 @@ func (d *Driver) replay(id string) {
 		d.apply(id, holder.Answer{Ev: &evs[i]})
 	}
 	d.setReplay(id, false)
+	d.follows(id)
 }
 
 func (d *Driver) setReplay(id string, on bool) {

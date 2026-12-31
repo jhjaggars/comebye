@@ -71,6 +71,10 @@ type Session struct {
 	// its newest answer to a control request (park.go).
 	startSeq uint64
 	replied  string
+	// onSession is the session the claude that runs last said it is on, and
+	// modelAsk the newest switch of its model (clear.go).
+	onSession string
+	modelAsk  modelAsk
 	// tool is the tool the turn runs now, as far as claude has said.
 	tool string
 
@@ -226,6 +230,7 @@ func (s *Session) Apply(e holder.Event) {
 		// Nothing said that the claude before it ended: its holder died.
 		s.cutBy(e, agent.CutHolder, whyHolderLost)
 		s.halted, s.startSeq, s.replied, s.tool = false, e.Seq, "", ""
+		s.onSession, s.modelAsk = "", modelAsk{}
 		s.Taken = false
 		s.Running, s.Ended, s.turn, s.Compacting = true, "", false, false
 		s.run++
@@ -307,10 +312,14 @@ func (s *Session) applyIn(text string, e holder.Event) {
 	case "control_request":
 		var r struct {
 			Subtype string `json:"subtype"`
+			Model   string `json:"model"`
 		}
 		_ = json.Unmarshal(m.Request, &r)
-		if r.Subtype == "interrupt" {
+		switch r.Subtype {
+		case "interrupt":
 			s.Interrupts++
+		case "set_model":
+			s.modelAsk = modelAsk{id: m.RequestID, asked: r.Model}
 		}
 	case "control_response":
 		var r struct {
@@ -356,6 +365,7 @@ func (s *Session) applyOut(text string, e holder.Event) {
 	switch m.Key() {
 	case "system/init":
 		s.SessionID, s.Model, s.CWD = m.SessionID, m.Model, m.CWD
+		s.onSession = m.SessionID
 		s.Version, s.APIKeySource = m.ClaudeCodeVersion, m.APIKeySource
 		s.turn = true
 		s.LastActive = e.Time
@@ -386,6 +396,9 @@ func (s *Session) applyOut(text string, e holder.Event) {
 			s.take(m.CommandUUID)
 		}
 	case "user", "system/thinking_tokens", "system/compact_boundary":
+		if m.IsReplay && !s.turn && m.localOutput() {
+			return // what set_model prints: no turn, and nothing ends it
+		}
 		if m.IsReplay && m.UUID != "" {
 			if s.msgs[m.UUID].taken {
 				return // a second copy, dropped: it starts nothing
@@ -403,6 +416,12 @@ func (s *Session) applyOut(text string, e holder.Event) {
 		}
 		_ = json.Unmarshal(m.Response, &r)
 		s.replied = r.RequestID
+		if a := &s.modelAsk; a.id != "" && a.id == r.RequestID {
+			a.answered(m.Response)
+			if a.err == "" && a.got != "" {
+				s.Model = a.got
+			}
+		}
 	case "result":
 		switch {
 		case s.halted || !s.busy():

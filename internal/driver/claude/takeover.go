@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -136,14 +137,65 @@ func TerminalArgv(s holder.Spec, program, hook string) ([]string, error) {
 		program = argv[0]
 	}
 	argv = append([]string{program}, argv[1+len(start):]...)
-	settings, err := json.Marshal(map[string]any{"hooks": map[string]any{"SessionStart": []any{
-		map[string]any{"hooks": []any{map[string]any{"type": "command", "command": hook}}}}}})
+	return withSessionHook(argv, hook)
+}
+
+// withSessionHook is argv with hook run at every session start. claude goes by
+// one --settings, the last, so the hook is added to the one a coordinator is
+// started with (its digest's hook).
+func withSessionHook(argv []string, hook string) ([]string, error) {
+	at, val := -1, ""
+	for i, a := range argv {
+		if v, ok := strings.CutPrefix(a, "--settings="); ok {
+			at, val = i, v
+		} else if a == "--settings" && i+1 < len(argv) {
+			at, val = i, argv[i+1]
+		}
+	}
+	base, hooks, starts := map[string]json.RawMessage{}, map[string]json.RawMessage{}, []json.RawMessage{}
+	if at >= 0 {
+		b := []byte(strings.TrimSpace(val))
+		if len(b) == 0 || b[0] != '{' {
+			var err error
+			if b, err = os.ReadFile(val); err != nil {
+				return nil, fmt.Errorf("the settings the agent is started with: %w", err)
+			}
+		}
+		err := json.Unmarshal(b, &base)
+		if err == nil && len(base["hooks"]) > 0 {
+			err = json.Unmarshal(base["hooks"], &hooks)
+		}
+		if err == nil && len(hooks["SessionStart"]) > 0 {
+			err = json.Unmarshal(hooks["SessionStart"], &starts)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("the settings the agent is started with (%s): %w", oneLine(val, 200), err)
+		}
+	}
+	mine, err := json.Marshal(map[string]any{"hooks": []any{map[string]any{"type": "command", "command": hook}}})
 	if err != nil {
 		return nil, err
 	}
-	// Before the session's words, so that a caller's list argument
-	// (--allowedTools A B C) does not take it in.
-	return slices.Insert(argv, 1, "--settings", string(settings)), nil
+	if base == nil || hooks == nil { // "null"
+		return nil, errors.New("the settings the agent is started with are empty")
+	}
+	hooks["SessionStart"], _ = json.Marshal(append(starts, mine))
+	base["hooks"], _ = json.Marshal(hooks)
+	settings, err := json.Marshal(base)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case at < 0:
+		// Before the session's words, so that a caller's list argument
+		// (--allowedTools A B C) does not take it in.
+		return slices.Insert(argv, 1, "--settings", string(settings)), nil
+	case argv[at] == "--settings":
+		argv[at+1] = string(settings)
+	default:
+		argv[at] = "--settings=" + string(settings)
+	}
+	return argv, nil
 }
 
 // SetSession records that id's claude, in a terminal, is on session sid now.
@@ -162,15 +214,9 @@ func SetSession(dir, id, sid string) error {
 	if s.Labels[LabelDriver] != DriverLabel || old == sid {
 		return nil
 	}
-	argv := sessionArgv(s.Argv, sid, false)
-	if argv == nil {
-		return errors.New("the agent's command names no session")
+	if err := toSession(&s, sid); err != nil {
+		return err
 	}
-	earlier := slices.DeleteFunc(strings.Fields(s.Labels[LabelEarlier]), func(e string) bool { return e == sid || e == old })
-	earlier = append(earlier, old)
-	s.Labels[LabelEarlier] = strings.Join(earlier[max(0, len(earlier)-maxEarlier):], " ")
-	s.Labels[LabelSession] = sid
-	s.Argv, s.Resume = argv, sessionArgv(argv, sid, true)
 	return holder.WriteSpec(dir, s)
 }
 

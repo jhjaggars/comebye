@@ -104,7 +104,8 @@ func (d *Driver) message(pane, id string) (v msgView, sent bool) {
 }
 
 // errWithTerminal: a terminal has the agent, or waits to take it; or it is
-// being stopped or started just now (park.go). The message waits.
+// being stopped or started just now (park.go), or given a fresh start (clear.go).
+// The message waits.
 var errWithTerminal = errors.New("a terminal has the agent")
 
 // hand writes message id to claude unless it arrived or is on its way. One
@@ -115,7 +116,7 @@ func (d *Driver) hand(ctx context.Context, pane, id, text string, wait time.Dura
 		return false, errWithTerminal
 	}
 	defer d.lockSend(pane)()
-	if holder.TermHeld(d.Dir, pane) {
+	if holder.TermHeld(d.Dir, pane) || d.IsClearing(pane) {
 		return false, errWithTerminal
 	}
 	c, err := d.dialNext(ctx, pane, min(wait, comeBackWait))

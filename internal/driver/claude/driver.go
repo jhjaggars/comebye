@@ -74,6 +74,7 @@ type Driver struct {
 	// conformance test, which records it.
 	Unrecorded bool
 
+	specMu sync.Mutex // held over a change of a spec: read, changed, written
 	mu     sync.Mutex
 	agents map[string]*tracked
 	sendMu sync.Map                      // id -> *sync.Mutex: one writer per agent
@@ -377,15 +378,16 @@ func (d *Driver) apply(id string, a holder.Answer) {
 		refuse = t.sess.APIKeySource
 	}
 	resume := t.sess.SessionID != "" && len(t.spec.Resume) == 0 && t.spec.State == holder.StateRun
-	spec, quiet := t.spec, t.replay // scan says it changed once it is read
+	quiet := t.replay // scan says it changed once it is read
 	d.saveAsks(id, t)
 	d.mu.Unlock()
 	if limits != nil && d.OnLimits != nil {
 		d.OnLimits(id, *limits, at)
 	}
 	if resume {
-		d.setResume(id, spec)
+		d.setResume(id)
 	}
+	d.follows(id)
 	if refuse != "" && d.expectSubscription(context.Background()) {
 		d.refuseKey(id, refuse)
 		after.note = "x" // changed
@@ -398,21 +400,16 @@ func (d *Driver) apply(id string, a holder.Answer) {
 // setResume makes the spec resume claude's session when the agent comes
 // back (after a reboot): only once the session exists, since --resume of a
 // session never written fails.
-func (d *Driver) setResume(id string, s holder.Spec) {
-	cur, err := holder.ReadSpec(d.Dir, id)
-	if err != nil || cur.State != holder.StateRun || len(cur.Resume) > 0 {
-		return
-	}
-	cur.Resume = resumeArgv(cur.Argv, cur.Labels[LabelSession])
-	if err := holder.WriteSpec(d.Dir, cur); err != nil {
+func (d *Driver) setResume(id string) {
+	if err := d.editSpec(id, func(cur *holder.Spec) bool {
+		if cur.State != holder.StateRun || len(cur.Resume) > 0 {
+			return false
+		}
+		cur.Resume = resumeArgv(cur.Argv, cur.Labels[LabelSession])
+		return true
+	}); err != nil {
 		d.logf("claude %s: spec: %v", id, err)
-		return
 	}
-	d.mu.Lock()
-	if t := d.agents[id]; t != nil {
-		t.spec = cur
-	}
-	d.mu.Unlock()
 }
 
 // resumeArgv is argv with its --session-id swapped for --resume.

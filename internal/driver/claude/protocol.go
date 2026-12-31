@@ -29,6 +29,13 @@ import (
 //	system/thinking_tokens, commands_changed  progress and the command list
 //	command_lifecycle            where a message sent with a uuid is: queued (claude
 //	                             has read it), started, completed or cancelled
+//	conversation_reset           a /clear: the session it leaves (its session_id);
+//	                             system/init has the new one
+//	system/hook_started, hook_response   a hook ran (SessionStart: at a start, a
+//	                             resume and a /clear)
+//
+// A set_model control request moves claude to another model: the answer names
+// the model it resolved, or says it does not know it (error_code not_found).
 //
 // A user message carries a uuid, the message's id. With
 // --replay-user-messages claude writes it back (a user line with isReplay and
@@ -46,6 +53,12 @@ import (
 func (m *Message) signInExpired() bool {
 	return m.Type == "result" && m.IsError &&
 		(strings.Contains(m.Result, "Failed to authenticate") || strings.Contains(m.Result, "OAuth session expired") || strings.Contains(m.Result, "Please run /login"))
+}
+
+// localOutput reports whether m is what a command of claude's own printed.
+func (m *Message) localOutput() bool {
+	bs := m.Message.Blocks()
+	return m.Type == "user" && len(bs) > 0 && strings.HasPrefix(bs[0].Text, "<local-command-stdout>")
 }
 
 // Message is one line from claude, the parts comebye reads.
@@ -187,7 +200,7 @@ var known = map[string]bool{
 	"system/task_started": true, "system/task_updated": true, "system/task_notification": true,
 	"assistant": true, "user": true, "result": true, "rate_limit_event": true,
 	"control_request": true, "control_cancel_request": true, "control_response": true,
-	"command_lifecycle": true,
+	"command_lifecycle": true, "conversation_reset": true, "system/hook_started": true, "system/hook_response": true,
 }
 
 // Key is m's type, and its subtype for a system message ("system/init").
@@ -261,6 +274,11 @@ func ValidMessageID(id string) bool { return messageIDRE.MatchString(id) }
 // ControlLine is a control request with id.
 func ControlLine(id, subtype string) string {
 	return line(map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": subtype}})
+}
+
+// SetModelLine is the control request that switches claude to model.
+func SetModelLine(id, model string) string {
+	return line(map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": "set_model", "model": model}})
 }
 
 // AllowLine answers a can_use_tool request: run the tool with input.
