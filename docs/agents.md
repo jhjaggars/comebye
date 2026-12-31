@@ -1820,6 +1820,10 @@ them out). Chat helpers stay in herdr: their token is bound to a pane.
   comebye cuts short is finished when comebye is back, on the side it was going
   to, even when the setting was changed meanwhile: a restart takes the agent to
   where the setting now says.
+- **Messages wait for it.** One sent while the agent is on its way, to its id or
+  its name, is accepted (`sending`) and arrives once, where the agent runs next;
+  or where it came back, when the move did not work. One to the old id follows it
+  for a minute after the move. One to an agent that is parked is refused.
 - **A new id.** A streamed agent's id is never a pane's, so a move changes it.
   The hub moves what it keeps for the agent to the new id: its handoff and the
   handoffs and plans that report to it, marks and keeps, queued messages, the

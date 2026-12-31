@@ -458,6 +458,7 @@ type Server struct {
 	// restart is the in-place restart's state (restart.go); restartPoll and
 	// restartWait pace its wait for the old process to end (tests shrink them).
 	restart                  restartState
+	onMove                   sync.Map      // pane id -> moving: the agents between herdr and the stream (moving.go)
 	forwarding               sync.Map      // messages.json key -> true while it is typed into a pane (ack.go)
 	starting                 sync.Map      // park record id -> true while this process starts its agent (moveleft.go)
 	startLost                time.Duration // how long an agent a stopped comebye was starting in herdr is looked for
@@ -1397,8 +1398,13 @@ func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
 			a = &got
 		}
 	}
-	if a != nil {
-		if k := s.ackerOf(*a); k != nil {
+	mv, moves := s.movingAway(target, a)
+	if a != nil || moves {
+		var k driver.Acknowledger
+		if a != nil {
+			k = s.ackerOf(*a)
+		}
+		if k != nil || moves {
 			if body.ID != "" && !claude.ValidMessageID(body.ID) {
 				writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_message_id", "message": "id must be a UUID in lower case"})
 				return
@@ -1406,6 +1412,11 @@ func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
 			from := ""
 			if callerOf(r).agent() {
 				from = oneLine(s.by(r, ""), 100)
+			}
+			if moves {
+				s.holdIdle("prompt", inFlightHold, "a prompt for "+oneLine(target, 80))
+				s.promptMoving(w, mv, a, body, from)
+				return
 			}
 			s.holdIdle("prompt", inFlightHold, "a prompt for "+oneLine(target, 80))
 			s.promptStreamed(w, ctx, k, *a, body, opts, from)

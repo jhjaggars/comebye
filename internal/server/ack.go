@@ -15,6 +15,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/driver"
 	"github.com/jhjaggars/comebye/internal/driver/claude"
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/outbox"
 	"github.com/jhjaggars/comebye/internal/state"
 )
@@ -111,12 +112,16 @@ func (s *Server) handMessage(ctx context.Context, k driver.Acknowledger, a herdr
 	if a.Cut != nil && id != cutMessageID(a) {
 		s.tellCut(ctx, a) // what follows may end a turn well, and the cut with it
 	}
+	_, onTheMove := s.moveOf(a.PaneID)
 	out, _, err := s.messages.Deliver(ctx, outbox.Send{Key: messageKey(id), To: to, Tag: id, Text: text,
 		Acker: ackFunc(func(ctx context.Context, id string) (bool, error) { return k.Send(ctx, a.PaneID, id, text, wait) })})
 	switch out {
 	case outbox.Delivered, outbox.Already:
 		return true, nil
 	case outbox.Failed:
+		if !known && (onTheMove && !isDialogErr(err) || s.leftBehind(a.PaneID, err)) {
+			return false, nil // it goes in where the agent runs next (moving.go)
+		}
 		if !known {
 			s.messages.Drop(messageKey(id))
 			return false, err
@@ -274,7 +279,7 @@ func (s *Server) followMessages(ctx context.Context, missing map[string]time.Tim
 			continue
 		}
 		if a == nil {
-			if to, waits := s.movedTo(pane); to != nil || waits {
+			if to, waits := s.whereNow(r, pane); to != nil || waits {
 				delete(missing, r.Key)
 				if to != nil {
 					s.spawn(func() { s.forwardMessage(r, pane, *to) })
@@ -307,7 +312,10 @@ func (s *Server) forwardMessage(r outbox.Record, id string, to herdr.AgentInfo) 
 	}
 	defer s.forwarding.Delete(r.Key)
 	msg := strings.TrimPrefix(r.Key, messageKey(""))
-	took, err := s.cfg.Stream.Driver.Took(id, msg)
+	took, err := false, error(nil)
+	if holder.ValidID(id) { // one kept for an agent that left a pane was not sent there
+		took, err = s.cfg.Stream.Driver.Took(id, msg)
+	}
 	if err != nil {
 		log.Printf("message %s to %s: whether it arrived before the agent moved is not known: %v", msg, to.ID, err)
 		return // looked at again
@@ -329,7 +337,7 @@ func (s *Server) forwardMessage(r outbox.Record, id string, to herdr.AgentInfo) 
 		sd.Tag = msg
 		sd.Acker = ackFunc(func(ctx context.Context, m string) (bool, error) { return k.Send(ctx, to.PaneID, m, r.Text, 0) })
 	} else {
-		if !canTakePrompt(to) {
+		if !canTakePrompt(to) || s.leavingPane(to) {
 			return
 		}
 		sd.Pane = pane

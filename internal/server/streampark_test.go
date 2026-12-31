@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +29,10 @@ type moveRig struct {
 	st string // the state directory
 	// cwd is where herdr's panes work: the worktree.
 	cwd string
+	// slow makes herdr's methods take longer, off its lock: what a move does
+	// meanwhile can be seen.
+	slow map[string]time.Duration
+	took []string // the prompts herdr's agents were typed
 }
 
 func newMoveRig(t *testing.T) *moveRig {
@@ -46,7 +51,22 @@ func newMoveRig(t *testing.T) *moveRig {
 			r.rf.install(f)
 			inner := f.hook
 			f.hook = func(method string, p map[string]any) (any, *herdr.Error, bool) {
+				if d := r.slow[method]; d > 0 {
+					f.mu.Unlock()
+					time.Sleep(d)
+					f.mu.Lock()
+				}
 				switch method {
+				case "agent.prompt":
+					live := false
+					for _, a := range f.agents {
+						live = live || p["target"] == a.PaneID || a.Name != "" && p["target"] == a.Name
+					}
+					if !live { // as herdr does
+						return nil, &herdr.Error{Code: "agent_not_found", Message: fmt.Sprint(p["target"])}, true
+					}
+					text, _ := p["text"].(string)
+					r.took = append(r.took, text)
 				case "workspace.list":
 					return map[string]any{"type": "workspace_list", "workspaces": []any{}}, nil, true
 				case "workspace.close", "pane.close":
@@ -399,8 +419,8 @@ func TestResumeMovesBothWays(t *testing.T) {
 func (r *moveRig) typed(text string) (n int) {
 	r.h.fh.mu.Lock()
 	defer r.h.fh.mu.Unlock()
-	for _, c := range r.h.fh.calls {
-		if s, _ := c.Params["text"].(string); c.Method == "agent.prompt" && strings.Contains(s, text) {
+	for _, s := range r.took {
+		if strings.Contains(s, text) {
 			n++
 		}
 	}
@@ -603,12 +623,13 @@ func TestMessageDuringARestart(t *testing.T) {
 	a := r.start(r.h, "w")
 	r.rf.sessions["w9:p1"] = &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: claudeSession(a)}
 	// during sends text once the action has begun, and waits for both.
+	var begun func(pane string) bool
 	during := func(text, pane string) map[string]any {
 		t.Helper()
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			for end := time.Now().Add(10 * time.Second); time.Now().Before(end) && r.h.restart.free(pane); {
+			for end := time.Now().Add(10 * time.Second); time.Now().Before(end) && !begun(pane); {
 				time.Sleep(time.Millisecond)
 			}
 			if w := postPrompt(r.h.Server, pane, `{"text":"`+text+`"}`); w.Code != 200 {
@@ -619,11 +640,14 @@ func TestMessageDuringARestart(t *testing.T) {
 		<-done
 		return m
 	}
+	begun = func(pane string) bool { return !r.h.restart.free(pane) }
 	during("sent in a restart", a.PaneID)
 	r.once(r.h, a.PaneID, "sent in a restart")
 	r.idle(r.h, a.PaneID)
 
 	r.stream(false)
+	// Not before the move itself: it would start a turn, which a restart waits for.
+	begun = func(pane string) bool { _, ok := r.h.onMove.Load(pane); return ok }
 	if m := during("sent in a move", a.PaneID); paneOfAnswer(m) != "w9:p1" {
 		t.Fatalf("to herdr: %v", m)
 	}

@@ -409,6 +409,7 @@ func (s *Server) auditStreamRestart(by string, a herdr.AgentInfo, ok bool, detai
 func (s *Server) streamToHerdr(ctx context.Context, a herdr.AgentInfo, rec park.Record, args []string, force bool) (*herdr.AgentInfo, *launchError) {
 	d, ps := s.cfg.Stream.Driver, s.parkStore()
 	rec.ParkedAt = time.Now().UTC()
+	defer s.leaves(rec.ID, a.PaneID, a.Name)()
 	s.starting.Store(rec.ID, true)
 	defer s.starting.Delete(rec.ID)
 	// Left parked: said to the user, who resumes it.
@@ -494,7 +495,7 @@ func (s *Server) nameGone(ctx context.Context, name string) bool {
 func (s *Server) herdrToStream(ctx context.Context, pane string, p *restartPending, cwd, by string) (*herdr.AgentInfo, *launchError) {
 	ps := s.parkStore()
 	p.held = ""
-	rec := park.Record{ID: park.NewID(), Name: p.name, Kind: p.kind, Host: s.fleet.LocalName(), SessionKind: p.sessionKind, Session: p.session,
+	rec := park.Record{ID: p.move, Name: p.name, Kind: p.kind, Host: s.fleet.LocalName(), SessionKind: p.sessionKind, Session: p.session,
 		CWD: cwd, Worktree: cwd, LaunchArgs: p.base, PaneID: pane, Why: park.WhyMoved, By: by, ParkedAt: time.Now().UTC()}
 	s.starting.Store(rec.ID, true)
 	defer s.starting.Delete(rec.ID)

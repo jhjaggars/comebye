@@ -99,6 +99,7 @@ type restartPending struct {
 	unrecovered bool
 	oldPID      int
 	at          time.Time
+	move        string // the move to the stream this restart is part of (moving.go)
 	held        string // a streamed attempt that had not ended: nothing starts beside it
 }
 
@@ -351,6 +352,11 @@ func (s *Server) restartAgent(ctx context.Context, b restartBody, by string) (*r
 			Agent:   browserAgent{ID: state.QualifiedID(s.fleet.LocalName(), agent.PaneID), Host: s.fleet.LocalName(), PaneID: agent.PaneID, Name: agent.Name, Agent: kind, Status: agent.Status, CWD: agent.CWD},
 			Session: sv, OldPID: p.oldPID, Args: p.args, ArgsFrom: p.from, DryRun: true,
 		}, nil
+	}
+
+	if stream {
+		p.move = park.NewID()
+		defer s.leaves(p.move, agent.PaneID, agent.Name)()
 	}
 
 	// End the process with its own exit.
