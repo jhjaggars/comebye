@@ -2,7 +2,7 @@
 // app's plain scripts, loaded in web.Shell's order; see the top of core.js.
 // Names from the other app scripts (web/crossfile_test.go holds this list to the code):
 //   core: $ NAV_ICON Overlay UNAUTHORIZED_MSG activeMs afterInflight agentId agentsSrc api cacheCut cacheItem cacheMark
-//         closePop copyBtnHtml esc escAttr fmtAgo fmtTime frozenAt isSheet ledgerSrc listedHosts lsGet lsSet
+//         closePop copyBtnHtml cutOff esc escAttr fmtAgo fmtTime frozenAt isSheet ledgerSrc listedHosts lsGet lsSet
 //         multiListed newerReplyHtml noteOf openPage patchHTML placePop popClosed popItems popOpened renderFleetMenu
 //         renderMarkdown renderNav repoLabel reportAgeHtml sinceMs srcFail srcOk srcStale srcWaitHtml state subLine
 //         takenChipHtml takenOver todosSrc vtOpenAgent whyBlocked
@@ -653,7 +653,7 @@ function agentRow(a, worker) {
       <div class="meta">
         <div class="name">${esc(a.name || a.terminal_title_stripped || a.display_agent || a.agent || a.pane_id)}${
           isCoordinator(a) ? `<span class="role-chip">${esc(coordChipText(a))}</span>` : ""}</div>
-        ${subLine(a)}${testingHtml(a)}${noteHtml(a)}${quietMs(a) && !whyBlocked(a) ? `<div class="why stuck" title="${escAttr(quietTitle(a))}">${esc(quietText(a))}</div>` : bgRunning(a) && !whyBlocked(a) && !noteOf(a) ? `<div class="why quiet" title="${escAttr(bgTitle(a))}">${esc(bgWhy(a))}</div>` : whyBlocked(a) ? `<div class="why" title="${escAttr(whyBlocked(a))}">${esc(whyBlocked(a))}</div>` : takenOver(a) ? `<div class="why quiet">${takenChipHtml(a)}</div>` : noteOf(a) ? `<div class="why quiet" title="${escAttr(noteOf(a))}">${esc(noteOf(a))}</div>` : ""}
+        ${subLine(a)}${testingHtml(a)}${noteHtml(a)}${quietMs(a) && !whyBlocked(a) ? `<div class="why stuck" title="${escAttr(quietTitle(a))}">${esc(quietText(a))}</div>` : bgRunning(a) && !whyBlocked(a) && !noteOf(a) ? `<div class="why quiet" title="${escAttr(bgTitle(a))}">${esc(bgWhy(a))}</div>` : whyBlocked(a) ? `<div class="why${cutOff(a) ? " cutoff" : ""}" title="${escAttr(whyBlocked(a))}">${esc(whyBlocked(a))}</div>` : takenOver(a) ? `<div class="why quiet">${takenChipHtml(a)}</div>` : noteOf(a) ? `<div class="why quiet" title="${escAttr(noteOf(a))}">${esc(noteOf(a))}</div>` : ""}
       </div>
       <span class="status ${esc(agentStatusCls(a))}"${bgRunning(a) ? ` title="${esc(bgTitle(a))}"` : ""}>${esc(agentStatusText(a))}${
         bgRunning(a) ? (bgSinceMs(a) ? `<br><span class="ago">${old ? frozenAt(bgSinceMs(a)) : fmtAgo(bgSinceMs(a))}</span>` : "")

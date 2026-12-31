@@ -1880,8 +1880,8 @@ the mode the pinned claude starts in on a pty with the streamed agent's, with
 no mode set and with manual set, and has the agent run `comebye` by its name.
 `check --park` drives the web app in a browser: it moves an agent to the stream
 and back, parks, resumes and restarts a streamed one, answers a permission and a
-question, restarts during a long command, and kills a holder in the middle of a
-turn.
+question, restarts during a long command, kills a holder in the middle of a
+turn, and kills a handed-off agent's claude in one.
 
 ## Do not use tmux
 

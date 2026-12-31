@@ -5,7 +5,9 @@
 //   - a streamed agent is parked and resumed: the same id, session and memory; and restarted while idle;
 //   - it asks to run a command, which is answered in the app; a restart asked for while the command runs waits for it;
 //   - it asks a question, which is answered in the app;
-//   - its holder is killed (-9, with its claude) in the middle of a turn: it comes back and is told once.
+//   - its holder is killed (-9, with its claude) in the middle of a turn: it comes back and is told once;
+//   - a handed-off agent's claude alone is killed in a turn: it stays cut off, its handoff running with no report,
+//     until it is restarted (from the app, then with comebye restart), is told once each time and goes on.
 // What it cannot show is a sign-in that expires (the fake claude does: tools/uitest/streampark.mjs).
 //
 //   node park.mjs HUB_URL REPO ROOT OUT_DIR
@@ -211,8 +213,72 @@ const parker = async () => {
   step(`its holder was killed in the middle of a turn: back on the same id and session, told once; the list said ${JSON.stringify(seen)} until then`);
 };
 
+const crasher = async () => {
+  await setting(true);
+  const name = "crasher", story = "Without using any tools, write a 3000-word story about a lighthouse keeper, in full.";
+  const ho = await call("POST", "/api/handoffs", { host: "livecheck", repo, branch: "crasher-" + Date.now(), kind: "claude", model: "haiku", purpose: "test", name, brief: story });
+  assert(ho.status === 200, "hand off: " + JSON.stringify(ho));
+  const entry = async () => ((await call("GET", "/api/ledger")).body.entries || []).find((e) => e.id === ho.body.entry.id);
+  const told = async () => (await said(name)).filter((m) => m.kind !== "assistant" && /you were cut off in the middle of a turn/.test(m.text || "")).length;
+  const crash = async () => {
+    await until("it to work", async () => (await named(name)).agent_status === "working");
+    await page.waitForTimeout(5000);
+    const p = holder(await named(name));
+    assert(p.claude, "no claude under its holder");
+    process.kill(p.claude, "SIGKILL");
+    const x = await until("it to show as cut off", async () => { const x = await named(name); return x && x.cut && x.agent_status === "blocked" && x; });
+    assert(/claude ended by itself .*Restart it to go on/.test(x.status_note), "note: " + x.status_note);
+    return x;
+  };
+  const both = async (what) => {
+    for (const scheme of ["dark", "light"]) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await list(); await page.locator("#agents .agent", { hasText: name }).first().waitFor(); await shot(`crashed-list-${scheme}`);
+      await chat(name); await page.waitForTimeout(1500); await shot(`${what}-agent-${scheme}`);
+    }
+    await page.emulateMedia({ colorScheme: "dark" });
+  };
+  const x = await crash();
+  const before = await told();
+  await both("crashed");
+  await page.waitForTimeout(15000);
+  const still = await named(name), e = await entry();
+  assert(still.agent_status === "blocked" && still.cut, "it changed by itself: " + still.agent_status);
+  assert(e.status === "running" && !e.final_report, "its handoff: " + JSON.stringify(e));
+  assert(await told() === before, "told while claude was not running");
+  let gone = false; try { holder(still); } catch { gone = true; }
+  assert(gone, "something started it again");
+  step(`its claude was killed in a turn: ${still.agent_status}, "${x.status_note}"; handoff ${e.status}, no report, nothing started it in 15 s`);
+
+  const r = await restart(name);
+  assert(/^Restarted, on the same conversation/.test(r), "restart: " + r);
+  await until("the note", async () => await told() > before);
+  await until("it to work again", async () => (await named(name)).agent_status === "working");
+  await page.waitForTimeout(2000);
+  await chat(name); await page.waitForTimeout(1000); await shot("crashed-restarted");
+  assert(await told() === before + 1, "told " + (await told() - before) + " times");
+  step(`restarted from the app at once (${r.trim()}): told once, and works again`);
+
+  const again = await crash();
+  const out = execFileSync(path.join(root, "comebye"), ["restart", name, "--login", "livecheck@example.invalid"], { env: { HOME: path.join(root, "home"), PATH: process.env.PATH, COMEBYE_URL: base, COMEBYE_STATE_DIR: path.join(root, "state") } }).toString();
+  await until("the second note", async () => await told() === before + 2);
+  step(`crashed again (${again.status_note}) and restarted with comebye restart: ${out.trim().split("\n")[0]}`);
+  await settled(name);
+  assert(await told() === before + 2, "told " + (await told() - before) + " times");
+  step(`it went on to the end of a turn; told once per crash; handoff ${(await entry()).status}`);
+
+  await send(name, story);
+  const last = await crash();
+  const refused = await call("POST", "/api/remove", { agent: last.pane_id, name });
+  const removed = await call("POST", "/api/remove", { agent: last.pane_id, name, allow_working: true });
+  assert(removed.status === 200, "remove: " + JSON.stringify(removed));
+  await until("it to be gone", async () => !(await named(name)));
+  step(`a cut-off agent is removed by the user (without "allow working": ${refused.status} ${refused.body.code || ""} ${refused.body.message || ""})`);
+};
+
 let failed = 0;
-for (const run of [mover, parker]) {
+const only = process.env.ONLY;
+for (const run of [mover, parker, crasher].filter((f) => !only || f.name === only)) {
   try { await run(); }
   catch (e) { failed++; console.log(`FAIL: ${run.name}: ${e.message}`); await shot("failed-" + run.name).catch(() => {}); }
 }

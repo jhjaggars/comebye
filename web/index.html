@@ -156,6 +156,9 @@
     /* What a blocked agent is blocked on ("blocked: permission prompt (git push)"): the row's own colour pair, so it is as legible as the name. */
     .why { display: block; max-width: 100%; margin-top: var(--sp-4); padding: 1px var(--sp-8); border-radius: var(--r-6); font-size: var(--fs-13); font-weight: 600;
       background: var(--blocked-bg); color: var(--blocked-name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: fit-content; }
+    /* Why a turn was cut off says what to do at its end: shown whole, a touch screen has no tooltip. */
+    .why.cutoff, #detail > header .d-chips > .why.cutoff { white-space: normal; line-height: 1.35; }
+    #detail > header .d-chips > .why.cutoff { padding-top: 7px; padding-bottom: 7px; }
     .why.quiet { background: transparent; color: var(--muted); font-weight: 500; padding-left: 0; }
     #detail header .why.quiet { border: 0; }
     /* A working worker that has written nothing for a long time. */

@@ -19,7 +19,7 @@
 #                                                        mode an interactive one has (tools/livecheck/start.py)
 #   tools/livecheck/realherdr.sh check --park [OUT_DIR]   the web app in a browser parks, resumes and restarts a streamed
 #                                                        claude, moves one between herdr and the stream, and answers what
-#                                                        it asks; screenshots in OUT_DIR (tools/livecheck/park.mjs; needs
+#                                                        it asks, and restarts one whose claude was killed in a turn; screenshots in OUT_DIR (tools/livecheck/park.mjs; needs
 #                                                        npm ci in tools/uitest)
 #   tools/livecheck/realherdr.sh env | url | logs | stop
 #

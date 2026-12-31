@@ -778,6 +778,7 @@ function renderDetail() {
   st.title = bgRunning(a) ? bgTitle(a) : "";
   renderCtxChip(); // and the dot and ring
   const why = $("d-why"), wt = whyBlocked(a) || (quietMs(a) ? quietText(a) : "") || noteOf(a) || (bgRunning(a) ? bgWhy(a) : "");
+  why.classList.toggle("cutoff", cutOff(a));
   why.classList.toggle("quiet", !whyBlocked(a) && !quietMs(a));
   why.classList.toggle("stuck", !whyBlocked(a) && !!quietMs(a));
   if (takenOver(a)) why.innerHTML = takenChipHtml(a) + " in a terminal; messages wait";
