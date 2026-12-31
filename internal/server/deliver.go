@@ -202,7 +202,8 @@ func (s *Server) deliverOrQueue(ctx context.Context, agentID, name, text string)
 	if err == nil || s.pq == nil {
 		return false, err
 	}
-	if !dialogRefusal(err) {
+	// The queue finds an agent on the move again where it runs next.
+	if !dialogRefusal(err) && (!errors.Is(err, errOnTheMove) || noTypingWait(ctx)) {
 		return false, err
 	}
 	if _, _, qerr := s.pq.addBrief(QueuedPrompt{Agent: agentID, Name: name, Text: text, From: "comebye"}); qerr != nil {

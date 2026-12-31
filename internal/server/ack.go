@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -270,7 +271,9 @@ func (s *Server) followMessages(ctx context.Context, missing map[string]time.Tim
 			s.spawn(func() { s.forwardInOrder(pane, sends) })
 		}
 	}()
-	for _, r := range s.messages.List() {
+	recs := s.messages.List()
+	slices.SortStableFunc(recs, func(a, b outbox.Record) int { return a.Since.Compare(b.Since) })
+	for _, r := range recs {
 		if r.State == outbox.Sent || ctx.Err() != nil {
 			delete(missing, r.Key)
 			continue
@@ -309,7 +312,7 @@ func (s *Server) followMessages(ctx context.Context, missing map[string]time.Tim
 }
 
 // forwardInOrder runs the sends to one pane one after another, up to the first
-// that has to wait.
+// that has to wait (one that fails does not hold up the others).
 func (s *Server) forwardInOrder(pane string, sends []func() bool) {
 	if _, busy := s.forwarding.LoadOrStore("to "+pane, true); busy {
 		return
@@ -326,10 +329,10 @@ func (s *Server) forwardInOrder(pane string, sends []func() bool) {
 // that agent where it runs now. It goes in once: not when claude took it before
 // it left, and the record says how far an earlier try got. The record stays the
 // old id's, which is how the agent is found again. It reports whether the
-// message is seen to.
+// next one may be tried.
 func (s *Server) forwardMessage(r outbox.Record, id, pane string) bool {
-	at := s.resolveAgent(pane) // as it is now: one before this took its time
-	if at == nil {
+	at, _ := s.whereNow(r, id) // asked again: one before this took its time
+	if at == nil || at.PaneID != pane {
 		return false
 	}
 	to := *at
@@ -344,7 +347,7 @@ func (s *Server) forwardMessage(r outbox.Record, id, pane string) bool {
 	}
 	if err != nil {
 		log.Printf("message %s to %s: whether it arrived before the agent moved is not known: %v", msg, to.ID, err)
-		return false // looked at again
+		return true // looked at again
 	}
 	if took {
 		s.messages.Settle(r.Key, r.To, outbox.ProofTranscript)
@@ -369,9 +372,12 @@ func (s *Server) forwardMessage(r outbox.Record, id, pane string) bool {
 		sd.Pane = np
 		sd.NotTyped = func(err error) bool { return isInputBusy(err) || isDialogErr(err) }
 	}
-	out, _, err := s.messages.Deliver(ctx, sd)
-	if err != nil && !isInputBusy(err) && !isDialogErr(err) {
+	_, _, err = s.messages.Deliver(ctx, sd)
+	if isInputBusy(err) || isDialogErr(err) {
+		return false
+	}
+	if err != nil {
 		log.Printf("message %s to %s: %v", msg, to.ID, err)
 	}
-	return out == outbox.Delivered || out == outbox.Already
+	return true
 }

@@ -26,13 +26,14 @@ import (
 // the agent has stopped and deleted when the move did not work.
 type moving struct{ ID, Pane, Name, Session string }
 
-// is reports whether a is the agent of the move. An unnamed one is started
-// under a name of the restart's for a moment.
+// is reports whether a is the agent of the move: by its name, or, as herdr can
+// clear a name, by its pane and session. An unnamed one is started under a name
+// of the restart's for a moment.
 func (m moving) is(a herdr.AgentInfo) bool {
-	if m.Name != "" {
-		return a.Name == m.Name
+	if m.Name != "" && a.Name == m.Name {
+		return true
 	}
-	return a.PaneID == m.Pane && (a.Name == "" || strings.HasPrefix(a.Name, restartTempName)) &&
+	return a.PaneID == m.Pane && (a.Name == "" || m.Name == "" && strings.HasPrefix(a.Name, restartTempName)) &&
 		(a.AgentSession == nil || m.Session == "" || a.AgentSession.Value == m.Session)
 }
 
@@ -46,11 +47,12 @@ type movingPanes struct {
 
 // leaves notes that the agent of mv is being moved, until the func it returns
 // is called: where the agent runs is settled by then. ok is false, and nothing
-// is noted, while a prompt is being typed into its pane.
+// is noted, while a prompt is being typed into its pane or a move of it is
+// noted already.
 func (m *movingPanes) leaves(mv moving) (settled func(), ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.typing[mv.Pane] > 0 {
+	if _, moves := m.moves[mv.Pane]; moves || m.typing[mv.Pane] > 0 {
 		return func() {}, false
 	}
 	if m.moves == nil {
@@ -60,9 +62,7 @@ func (m *movingPanes) leaves(mv moving) (settled func(), ok bool) {
 	return func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if m.moves[mv.Pane].ID == mv.ID {
-			delete(m.moves, mv.Pane)
-		}
+		delete(m.moves, mv.Pane)
 	}, true
 }
 

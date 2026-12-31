@@ -152,7 +152,7 @@ func (s *Server) finishStart(ctx context.Context, rec park.Record, pane string, 
 	}
 	s.fleet.Changed()
 	s.spawn(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), driveWait)
+		ctx, cancel := context.WithTimeout(withOwnNote(context.Background()), driveWait)
 		defer cancel()
 		// Listed first: a message goes to an agent the hub knows.
 		id := state.QualifiedID(s.fleet.LocalName(), pane)

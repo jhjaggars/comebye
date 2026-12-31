@@ -92,7 +92,9 @@ type Record struct {
 	// prompt queue's id of a queued one.
 	Proof string    `json:"proof,omitempty"`
 	Ref   string    `json:"ref,omitempty"`
-	At    time.Time `json:"at"`
+	At    time.Time `json:"at"` // last written
+	// Since is when it was first written: the order things came in.
+	Since time.Time `json:"since,omitzero"`
 	// Move is the move its agent was on when it was accepted (the server's).
 	// Name and Session say who that agent is: its pane can be another's later.
 	Move    string `json:"move,omitempty"`
@@ -191,6 +193,14 @@ func (b *Box) saveLocked() {
 
 func (b *Box) putLocked(r Record) {
 	r.At = b.now().UTC()
+	switch had, ok := b.recs[r.Key]; {
+	case !ok:
+		r.Since = r.At
+	case had.Since.IsZero(): // an earlier comebye's
+		r.Since = had.At
+	default:
+		r.Since = had.Since
+	}
 	b.recs[r.Key] = r
 	b.pruneLocked()
 	b.saveLocked()

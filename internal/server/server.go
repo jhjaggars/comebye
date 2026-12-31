@@ -1443,10 +1443,12 @@ func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
 		if !ok { // the move began since that was asked
 			if mv, moves = s.movingAway(target, a); moves && (body.ID == "" || claude.ValidMessageID(body.ID)) {
 				s.promptMoving(w, mv, a, body, from)
-			} else {
-				writeError(w, errOnTheMove)
+				return
 			}
-			return
+			if done, ok = s.onMove.types(ctx, *a); !ok { // and it is not over since
+				writeError(w, errOnTheMove)
+				return
+			}
 		}
 		defer done()
 	}

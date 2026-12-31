@@ -348,7 +348,7 @@ func (s *Server) restartAgent(ctx context.Context, b restartBody, by string) (*r
 		p.move = park.NewID()
 		settled, ok := s.onMove.leaves(moving{p.move, agent.PaneID, agent.Name, sv})
 		if !ok {
-			return nil, restartRefusal(http.StatusConflict, "agent_working", "a message is being typed into its pane; restart it when it is idle")
+			return nil, restartRefusal(http.StatusConflict, "agent_working", "a message is being typed into its pane, or it is being restarted already; restart it when it is idle")
 		}
 		defer settled()
 		ctx = withOwnNote(ctx)

@@ -351,3 +351,77 @@ func TestKeptMessageFollowsALaterMove(t *testing.T) {
 		t.Errorf("it goes to %v, not %s", to, now)
 	}
 }
+
+// Two kept messages arrive in the order they were sent, though the first try of
+// the first is held.
+func TestKeptMessagesKeepTheirOrder(t *testing.T) {
+	r, a := movedW(t)
+	held := 1
+	r.h.fh.set(func(f *fakeLaunchHerdr) {
+		inner := f.hook
+		f.hook = func(method string, p map[string]any) (any, *herdr.Error, bool) {
+			if s, _ := p["text"].(string); method == "agent.prompt" && strings.Contains(s, "one of two") && held > 0 {
+				held--
+				return nil, &herdr.Error{Code: "input_busy", Message: "text in the box"}, true
+			}
+			return inner(method, p)
+		}
+	})
+	for _, text := range []string{"one of two", "two of two"} {
+		id := claude.NewMessageID()
+		r.h.messages.Put(outbox.Record{Key: messageKey(id), To: "desk/w9:p1", State: outbox.Pending, Ack: true, Tag: id, Mark: -1, Text: text,
+			Move: park.NewID(), Name: "w", Session: claudeSession(a)})
+	}
+	waitUntil(t, "both", func() bool { return r.typed("one of two") > 0 && r.typed("two of two") > 0 })
+	r.h.fh.mu.Lock()
+	defer r.h.fh.mu.Unlock()
+	if all := strings.Join(r.took, "|"); held != 0 || strings.Index(all, "one of two") > strings.Index(all, "two of two") {
+		t.Errorf("held %d more, typed %q", held, r.took)
+	}
+}
+
+// Who the agent of a move is.
+func TestMovingIs(t *testing.T) {
+	mv := moving{"m", "w9:p1", "w", "s1"}
+	sess := func(v string) *herdr.AgentSessionInfo { return &herdr.AgentSessionInfo{Value: v} }
+	for _, c := range []struct {
+		what string
+		a    herdr.AgentInfo
+		want bool
+	}{
+		{"its name, in another pane", herdr.AgentInfo{PaneID: "w3:p1", Name: "w"}, true},
+		{"its pane and session, the name cleared", herdr.AgentInfo{PaneID: "w9:p1", AgentSession: sess("s1")}, true},
+		{"its pane, unnamed, another session", herdr.AgentInfo{PaneID: "w9:p1", AgentSession: sess("s2")}, false},
+		{"its pane, another name", herdr.AgentInfo{PaneID: "w9:p1", Name: "other", AgentSession: sess("s1")}, false},
+	} {
+		if got := mv.is(c.a); got != c.want {
+			t.Errorf("%s: %v", c.what, got)
+		}
+	}
+	var m movingPanes
+	settled, _ := m.leaves(mv)
+	again, ok := m.leaves(mv)
+	again()
+	if ok || !m.left("w9:p1") {
+		t.Error("a second look at the same move ended it")
+	}
+	settled()
+	done, ok := m.types(context.Background(), herdr.AgentInfo{PaneID: "w9:p1", Name: "w"})
+	if _, moves := m.leaves(mv); !ok || moves {
+		t.Error("a move began while a prompt was typed")
+	}
+	done()
+	if _, ok := m.leaves(mv); !ok {
+		t.Error("no move after the prompt")
+	}
+}
+
+// The agent went on before a queued send came to its turn.
+func TestForwardLooksAgainWhoIsThere(t *testing.T) {
+	r, a := movedW(t)
+	r.other()
+	r.h.forwardMessage(outbox.Record{Key: messageKey(claude.NewMessageID()), To: "desk/w9:p1", Mark: -1, Text: "late for w", Move: park.NewID(), Name: "w", Session: claudeSession(a)}, "w9:p1", "w9:p1")
+	if n := r.typed("late for w"); n != 0 {
+		t.Errorf("typed into the other agent %d times", n)
+	}
+}
