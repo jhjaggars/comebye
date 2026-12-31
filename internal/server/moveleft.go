@@ -39,33 +39,47 @@ func (s *Server) followStarts(ctx context.Context, seen map[string]time.Time) {
 		if _, busy := s.starting.LoadOrStore(rec.ID, true); busy {
 			continue
 		}
-		if s.followStart(ctx, rec, moved, seen) {
+		done, resume := s.followStart(ctx, rec.ID, seen)
+		if done {
 			delete(seen, rec.ID)
 		}
 		s.starting.Delete(rec.ID)
+		if resume { // it claims the start itself
+			s.spawn(func() {
+				ctx, cancel := driveCtx(context.Background())
+				defer cancel()
+				if _, lerr := s.resumeAgent(ctx, resumeBody{ID: rec.ID}); lerr != nil {
+					log.Printf("park: %s, whose restart was cut short, stays parked: %s", rec.Name, lerr.message)
+				}
+			})
+		}
 	}
 }
 
-// followStart does one record; it reports false to be asked again.
-func (s *Server) followStart(ctx context.Context, rec park.Record, moved bool, seen map[string]time.Time) bool {
+// followStart does one record, whose start the caller has claimed. done is
+// false to be asked again; resume says that the agent is parked and is to be
+// resumed.
+func (s *Server) followStart(ctx context.Context, id string, seen map[string]time.Time) (done, resume bool) {
 	d, ps := s.cfg.Stream.Driver, s.parkStore()
-	// The record was read before this start was claimed.
-	if now, ok := ps.Get(rec.ID); !ok || !now.Parked() || now.Going != rec.Going {
-		return true
+	// Read again: it was listed before the claim.
+	rec, ok := ps.Get(id)
+	moved := rec.Why == park.WhyMoved
+	if !ok || !rec.Parked() || rec.Going == "" && !moved {
+		return true, false
 	}
 	switch {
 	case holder.ValidID(rec.Going):
 		if d.ToRun(rec.Going) {
 			s.finishStart(ctx, rec, rec.Going, moved)
-			return true
+			return true, false
 		}
 		if holder.Held(d.Dir, rec.Going) {
-			return false // it is ending
+			return false, false // it is ending
 		}
 		if rec.Going == rec.PaneID {
 			if err := d.Repark(rec.PaneID); err != nil {
 				log.Printf("park: record %s: %v", rec.ID, err)
-				return false
+				return false, false
 			}
 		} else {
 			d.Forget(rec.Going)
@@ -73,13 +87,13 @@ func (s *Server) followStart(ctx context.Context, rec park.Record, moved bool, s
 	case rec.Going == park.GoingHerdr:
 		live, err := s.drivers.Fallback().List(ctx)
 		if err != nil {
-			return false
+			return false, false
 		}
 		for _, a := range live {
 			if a.Name == rec.Name && a.Agent == rec.Kind && (a.AgentSession == nil || a.AgentSession.Value == rec.Session) {
 				s.parkStore().NoteLaunch(rec.Name, rec.Kind, rec.LaunchArgs, time.Now())
 				s.finishStart(ctx, rec, a.PaneID, moved)
-				return true
+				return true, false
 			}
 		}
 		// herdr may still be starting it, or itself.
@@ -87,12 +101,12 @@ func (s *Server) followStart(ctx context.Context, rec park.Record, moved bool, s
 			seen[rec.ID] = time.Now()
 		}
 		if time.Since(seen[rec.ID]) < s.startLost {
-			return false
+			return false, false
 		}
 	}
 	if moved && d.ToRun(rec.PaneID) {
 		_ = ps.Delete(rec.ID) // it was never stopped
-		return true
+		return true, false
 	}
 	// Nothing was started: it is parked. One that was only to be restarted is
 	// not left so.
@@ -102,19 +116,10 @@ func (s *Server) followStart(ctx context.Context, rec park.Record, moved bool, s
 		}
 	}); err != nil {
 		log.Printf("park: record %s: %v", rec.ID, err)
-		return false
+		return false, false
 	}
 	log.Printf("park: the start of %s was cut short by a restart of comebye; it is parked%s", rec.Name, map[bool]string{true: ", and resumed now"}[moved])
-	if moved {
-		s.spawn(func() {
-			ctx, cancel := driveCtx(context.Background())
-			defer cancel()
-			if _, lerr := s.resumeAgent(ctx, resumeBody{ID: rec.ID}); lerr != nil {
-				log.Printf("park: %s, whose restart was cut short, stays parked: %s", rec.Name, lerr.message)
-			}
-		})
-	}
-	return true
+	return true, moved
 }
 
 // finishStart writes down that rec's agent runs as pane, and tells it.

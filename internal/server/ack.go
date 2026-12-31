@@ -99,6 +99,9 @@ func (f ackFunc) Send(ctx context.Context, id string) (bool, error) { return f(c
 func (s *Server) handMessage(ctx context.Context, k driver.Acknowledger, a herdr.AgentInfo, id, text string, wait time.Duration) (acked bool, err error) {
 	to := state.QualifiedID(s.fleet.LocalName(), a.PaneID)
 	rec, known := s.messages.Get(messageKey(id))
+	if known && rec.To != to && s.wentOn(rec.To, to) {
+		return rec.State == outbox.Sent, nil // sent to it under an earlier id: forwardMessage sees to it
+	}
 	if known && rec.To != to {
 		return false, driver.Errorf(http.StatusConflict, "message_id_used", "message %s went to another agent", id)
 	}

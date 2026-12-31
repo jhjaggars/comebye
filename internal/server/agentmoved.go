@@ -15,6 +15,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/park"
 )
 
 // An agent that goes between herdr and the stream gets a new id (a streamed
@@ -94,6 +95,35 @@ func movesIn(recs []parkedRecord, now time.Time) []agentMove {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].at.Before(out[j].at) })
 	return out
+}
+
+// wentOn reports whether the agent that had the fleet id from has to now, by
+// moves and resumes on its host.
+func (s *Server) wentOn(from, to string) bool {
+	host := idHost(from)
+	if host != idHost(to) {
+		return false
+	}
+	recs := s.parkSnapshot()
+	cur, name := paneOf(from), ""
+	var since time.Time // a pane's older records are another agent's
+	for range recs {
+		var last *park.Record
+		for i := range recs {
+			r := &recs[i].Rec
+			if recs[i].Host == host && r.PaneID == cur && !r.ParkedAt.Before(since) && (name == "" || r.Name == name) && (last == nil || r.ParkedAt.After(last.ParkedAt)) {
+				last = r
+			}
+		}
+		if last == nil || last.Parked() || last.ResumedPane == "" || last.ResumedPane == cur {
+			return false
+		}
+		if last.ResumedPane == paneOf(to) {
+			return true
+		}
+		cur, name, since = last.ResumedPane, last.Name, *last.ResumedAt
+	}
+	return false
 }
 
 // followMoves applies the moves in recs that were not applied yet.

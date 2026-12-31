@@ -106,6 +106,43 @@ func TestNoticeToAMovingAgentArrivesOnce(t *testing.T) {
 	}
 }
 
+// A notice whose agent is parked goes to a stand-in as its own message, in
+// herdr and over the stream.
+func TestNoticeToAStandInIsItsOwn(t *testing.T) {
+	r, a := streamedW(t)
+	b := r.start(r.h, "b")
+	r.must("/api/park", `{"agent":"`+a.PaneID+`","name":"w"}`)
+	for _, key := range []string{"n1", "n2"} {
+		id := r.keep(a.PaneID, "for w "+key, outbox.Pending)
+		r.h.outbox.Put(outbox.Record{Key: key, To: "desk/" + a.PaneID, State: outbox.Sending, Ack: true, Tag: id, Mark: -1})
+	}
+	if out, _, err := r.h.deliverNotice(context.Background(), "n1", b, "to the stand-in", nil, true); out != outbox.Delivered {
+		t.Errorf("over the stream: %s %v", out, err)
+	}
+	args := []string{"--resume", claudeSession(a)}
+	if _, err := r.h.startAgent(context.Background(), "c", "claude", "w9:p1", args...); err != nil {
+		t.Fatal(err)
+	}
+	c := herdr.AgentInfo{ID: "desk/w9:p1", Host: "desk", PaneID: "w9:p1", Name: "c", Agent: "claude", Status: herdr.StatusIdle}
+	if out, _, err := r.h.deliverNotice(context.Background(), "n2", c, "to the other", nil, true); out != outbox.Delivered || r.typed("to the other") != 1 {
+		t.Errorf("in herdr: %s %v, typed %d", out, err, r.typed("to the other"))
+	}
+}
+
+// Two moves later the sender of a message that arrived in between is told so.
+func TestMessageIsKnownAfterTwoMoves(t *testing.T) {
+	r, a := streamedW(t)
+	id := r.keep(a.PaneID, "between", outbox.Sent)
+	r.h.outbox.Put(outbox.Record{Key: "n1", To: "desk/" + a.PaneID, State: outbox.Sending, Ack: true, Tag: id, Mark: -1})
+	r.stream(false)
+	r.must("/api/restart", `{"agent":"`+a.PaneID+`","name":"w"}`)
+	r.stream(true)
+	b := r.idle(r.h, paneOfAnswer(r.must("/api/restart", `{"agent":"w9:p1","name":"w","force_schedule":true}`)))
+	if out, _, err := r.h.deliverNotice(context.Background(), "n1", b, "between", nil, true); out != outbox.Delivered || r.arrived("between") != 0 {
+		t.Errorf("%s %v, arrived %d times more", out, err, r.arrived("between"))
+	}
+}
+
 // An agent that starts later in the pane another left keeps its own handoff.
 func TestReusedPaneKeepsItsHandoff(t *testing.T) {
 	r := newMovedRig(t, "w5:p1")
@@ -198,6 +235,19 @@ func TestMoveCutShortIsFinished(t *testing.T) {
 			t.Fatalf("it went to %s", got)
 		}
 		r.idle(r.h, a.PaneID)
+	})
+	t.Run("left parked on purpose", func(t *testing.T) {
+		r, a := streamedW(t)
+		r.h.stop()
+		rec := record(r, a, a.PaneID, "")
+		if err := r.h.drv.Park(ctx, a.PaneID, false); err != nil {
+			t.Fatal(err)
+		}
+		// Said to the user between the look at the list and the claim.
+		_, _ = r.h.parkStore().Update(rec.ID, func(p *park.Record) { p.Why = "" })
+		if done, resume := r.h.followStart(ctx, rec.ID, map[string]time.Time{}); !done || resume {
+			t.Errorf("done %v, resume %v", done, resume)
+		}
 	})
 	t.Run("not stopped yet", func(t *testing.T) {
 		r, a := streamedW(t)

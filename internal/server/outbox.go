@@ -87,7 +87,7 @@ func (s *Server) deliverNotice(ctx context.Context, key string, a herdr.AgentInf
 	}
 	to := a.ID
 	before, _ := s.outbox.Get(key)
-	moved := before.Ack && before.State != outbox.Sent && before.Tag != ""
+	moved := before.Ack && before.State != outbox.Sent && before.Tag != "" && before.To != a.ID && s.wentOn(before.To, a.ID)
 	if moved {
 		to = before.To // its host has the message by its id, wherever the agent runs now
 	}
