@@ -369,8 +369,8 @@ const lead = async () => {
   const done = await toast(/^Fresh start done/); await shot("fresh-start-done");
   const b = await settled("lead");
   assert(b.pane_id === a.pane_id && sid(b) !== session, "after the fresh start: " + JSON.stringify(b));
-  await send("lead", "No tools. Quote the first line of the Comebye digest you were given at the start of this conversation, word for word. Then, on a line of its own, the secret word I asked you to remember earlier, or NONE when you know of none.");
-  await until("it to show the digest", async () => { const s = text(await said("lead"), "assistant"); return /digest/i.test(s) && /NONE/.test(s) && !/bluebell/i.test(s); });
+  await send("lead", "No tools. Quote the first heading of the Comebye digest you were given at the start of this conversation, word for word, without the # sign. Then, on a line of its own, the secret word I asked you to remember earlier, or NONE when you know of none.");
+  await until("it to show the digest", async () => { const s = text(await said("lead"), "assistant"); return /your context was cleared/i.test(s) && /NONE/.test(s) && !/bluebell/i.test(s); });
   await settled("lead"); await shot("fresh-start-digest");
   const last = (await call("GET", "/api/coordinator")).body.last;
   assert(last.digest_landed && last.session_before === session && last.session_after === sid(b), JSON.stringify(last));

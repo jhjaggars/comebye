@@ -152,7 +152,7 @@ func Build(in Input) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "<!-- %s -->\n# Fresh start: your context was cleared\n\n", Marker)
-	fmt.Fprintf(&b, "The Comebye hub cleared your context%s (it had grown large). You are still the same coordinator%s, in the same pane, with the same role. This digest is what you need to carry on; it holds pointers and one-line states, not transcripts. Read the full record where it says to.\n\n",
+	fmt.Fprintf(&b, "The Comebye hub cleared your context%s (it had grown large). You are still the same coordinator%s, with the same id, name and role. This digest is what you need to carry on; it holds pointers and one-line states, not transcripts. Read the full record where it says to.\n\n",
 		since(in.LastReset, in.Now), who(in.Agent))
 
 	b.WriteString("## Start here\n")
