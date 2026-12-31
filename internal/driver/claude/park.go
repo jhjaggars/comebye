@@ -240,6 +240,50 @@ func (d *Driver) Kept(id string) bool {
 	return err == nil && s.Labels[LabelDriver] == DriverLabel && s.State != holder.StateRun && !holder.Held(d.Dir, id)
 }
 
+// ToRun reports whether id is to run: the holders' service keeps a claude for
+// it, whether or not one is up this moment.
+func (d *Driver) ToRun(id string) bool {
+	if !holder.ValidID(id) {
+		return false
+	}
+	s, err := holder.ReadSpec(d.Dir, id)
+	return err == nil && s.Labels[LabelDriver] == DriverLabel && s.State == holder.StateRun
+}
+
+// Repark puts an agent whose start was left halfway where it was: parked.
+func (d *Driver) Repark(id string) error { return d.reparked(id) }
+
+// CutOf is where a turn of id was cut off, as its journal says, nil when none
+// was: also of an agent that is parked or went on elsewhere.
+func (d *Driver) CutOf(id string) *agent.Cut {
+	evs, _, _, err := holder.ReadJournal(holder.JournalPath(d.Dir, id), 0)
+	if err != nil {
+		return nil
+	}
+	var s Session
+	for _, e := range evs {
+		s.Apply(e)
+	}
+	return s.Cut
+}
+
+// Took reports whether claude took message msg while id ran here: what its
+// session file says, also once the agent is parked or went on elsewhere.
+func (d *Driver) Took(id, msg string) (bool, error) {
+	if m, _ := d.message(id, msg); m.taken {
+		return true, nil
+	}
+	s, err := holder.ReadSpec(d.Dir, id)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	a := agent.AgentInfo{Agent: Kind, PaneID: id, CWD: s.Dir, AgentSession: &agent.AgentSessionInfo{Agent: Kind, Kind: "id", Value: s.Labels[LabelSession]}}
+	return d.inSessions(a, strings.Fields(s.Labels[LabelEarlier]), msg)
+}
+
 // Forget stops id for good where it is: a parked agent that goes on elsewhere
 // (herdr has it now) or never came up. It waits for its claude to end.
 func (d *Driver) Forget(id string) {

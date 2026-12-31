@@ -36,7 +36,8 @@ import (
 //  3. the new side starts. If it does not, the old one starts again and the
 //     answer says so;
 //  4. the record says where the agent went, and what is kept under the old id
-//     follows (moveagent.go on the hub, followMessages here).
+//     follows (agentmoved.go on the hub, followMessages here). A comebye that
+//     stops in between finishes the move when it is back (moveleft.go).
 
 // driveWait bounds one stop or start of a streamed agent. It does not end with
 // the request that asked: a newer claude that does not come up is given up for
@@ -170,8 +171,10 @@ func (s *Server) startOnStream(ctx context.Context, rec park.Record, dir string)
 		return herdr.AgentInfo{}, lerr
 	}
 	if d.Kept(rec.PaneID) {
+		s.setGoing(rec.ID, rec.PaneID)
 		a, err := d.Resume(ctx, rec.PaneID)
 		if err != nil {
+			s.setGoing(rec.ID, "")
 			return a, launchErr("", err)
 		}
 		return a, nil
@@ -180,12 +183,14 @@ func (s *Server) startOnStream(ctx context.Context, rec park.Record, dir string)
 		log.Printf("stream: could not pre-trust %s: %v", dir, err)
 	}
 	id := holder.NewID()
+	s.setGoing(rec.ID, id)
 	a, err := d.Start(ctx, driver.StartRequest{ID: id, Name: rec.Name, Kind: "claude", Dir: dir,
 		Session: rec.Session, Args: statusline.WithoutTap(rec.LaunchArgs)})
 	if err != nil {
-		if holder.Held(d.Dir, id) {
+		if a.PaneID = id; holder.Held(d.Dir, id) {
 			return a, &launchError{status: http.StatusBadGateway, code: codeStillRuns, message: errMessage(err) + ", and what was started has not ended"}
 		}
+		s.setGoing(rec.ID, "")
 		return a, launchErr("", err)
 	}
 	return a, nil
@@ -206,7 +211,7 @@ func (s *Server) oldSideGone(rec park.Record) *launchError {
 // to herdr is over where it was: nothing may start it there again.
 func (s *Server) wentTo(rec park.Record, pane string) park.Record {
 	now := time.Now().UTC()
-	upd, err := s.parkStore().Update(rec.ID, func(r *park.Record) { r.ResumedAt, r.ResumedPane = &now, pane })
+	upd, err := s.parkStore().Update(rec.ID, func(r *park.Record) { r.ResumedAt, r.ResumedPane, r.Going = &now, pane, "" })
 	if err != nil {
 		log.Printf("park: record %s after resume: %v", rec.ID, err)
 		upd = rec
@@ -220,23 +225,43 @@ func (s *Server) wentTo(rec park.Record, pane string) park.Record {
 	return upd
 }
 
-// movedTo is the agent that went on from the streamed agent id pane in herdr,
-// nil when none did or it is not listed now.
-func (s *Server) movedTo(ctx context.Context, pane string) *herdr.AgentInfo {
+// movedTo is the agent that went on from the streamed agent id pane, wherever
+// it is by now; nil when none did or it is not listed. waits says that it is
+// parked, or on its way: what is kept for it waits too.
+func (s *Server) movedTo(pane string) (to *herdr.AgentInfo, waits bool) {
 	ps := s.parkStore()
 	if ps == nil {
-		return nil
+		return nil, false
 	}
-	for _, r := range ps.List(false) {
-		if r.PaneID != pane || r.Parked() || r.ResumedPane == pane || r.ResumedPane == "" {
-			continue
+	recs := ps.List(false)
+	cur, name := pane, ""
+	var since time.Time // a pane's older records are another agent's
+	for range recs {
+		var last *park.Record
+		for i := range recs { // newest first
+			if r := &recs[i]; r.PaneID == cur && !r.ParkedAt.Before(since) && (name == "" || r.Name == name) {
+				last = r
+				break
+			}
 		}
-		if a := s.resolveAgent(r.ResumedPane); a != nil && (a.Name == "" || a.Name == r.Name) {
-			return a
+		if last == nil {
+			break
 		}
-		return nil // the newest record says where it is
+		if last.Parked() {
+			return nil, true
+		}
+		if name = last.Name; last.ResumedPane == cur || last.ResumedPane == "" {
+			break
+		}
+		cur, since = last.ResumedPane, *last.ResumedAt
 	}
-	return nil
+	if cur == pane {
+		return nil, false
+	}
+	if a := s.resolveAgent(cur); a != nil && (a.Name == "" || a.Name == name) {
+		return a, false
+	}
+	return nil, false
 }
 
 // ---- restart ----
@@ -369,6 +394,11 @@ func (s *Server) restartStreamed(ctx context.Context, a herdr.AgentInfo, b resta
 	}
 	s.auditStreamRestart(by, a, true, orDefault(map[string]string{movedToHerdr: "to herdr, as " + now.PaneID}[res.Moved], "on the same id")+lost)
 	res.Note = streamRestartNote(res.Moved)
+	if res.Moved == movedToHerdr {
+		if note := s.leaveCut(a.PaneID); note != "" {
+			res.Note = note
+		}
+	}
 	s.tellRestarted(dctx, now, res)
 	s.fleet.Changed()
 	return res, nil
@@ -422,6 +452,14 @@ func (s *Server) auditStreamRestart(by string, a herdr.AgentInfo, ok bool, detai
 func (s *Server) streamToHerdr(ctx context.Context, a herdr.AgentInfo, rec park.Record, args []string, force bool) (*herdr.AgentInfo, *launchError) {
 	d, ps := s.cfg.Stream.Driver, s.parkStore()
 	rec.ParkedAt = time.Now().UTC()
+	s.starting.Store(rec.ID, true)
+	defer s.starting.Delete(rec.ID)
+	// Left parked: said to the user, who resumes it.
+	parked := func() {
+		if _, err := ps.Update(rec.ID, func(r *park.Record) { r.Why, r.Going = "", "" }); err != nil {
+			log.Printf("park: record %s: %v", rec.ID, err)
+		}
+	}
 	if err := ps.Add(rec); err != nil {
 		return nil, &launchError{status: http.StatusInternalServerError, code: "record_failed", message: "could not write the park record: " + err.Error() + "; nothing was stopped"}
 	}
@@ -439,15 +477,18 @@ func (s *Server) streamToHerdr(ctx context.Context, a herdr.AgentInfo, rec park.
 	failed := "it could not be started in herdr (" + lerr.message + ")"
 	if lerr.workspace != "" {
 		if err := s.closeWorkspace(ctx, lerr.workspace); err != nil {
+			parked()
 			return nil, &launchError{status: lerr.status, code: lerr.code, workspace: lerr.workspace, message: failed +
 				", and the workspace it was tried in did not close (" + errMessage(err) + "): the agent is parked, so that no two claudes run on its session. Close the workspace, then resume it"}
 		}
 		if !s.nameGone(ctx, a.Name) {
+			parked()
 			return nil, &launchError{status: lerr.status, code: lerr.code, message: failed + ", and herdr still lists it: the agent is parked, resume it"}
 		}
 	}
 	back, err := d.Resume(ctx, a.PaneID)
 	if err != nil {
+		parked()
 		return nil, &launchError{status: lerr.status, code: lerr.code, message: failed + ", and it did not come back over the stream either (" + errMessage(err) + "): it is parked, resume it"}
 	}
 	_ = ps.Delete(rec.ID)
@@ -474,13 +515,19 @@ func (s *Server) nameGone(ctx context.Context, name string) bool {
 // it answers the reason, and the caller starts it in the pane again.
 func (s *Server) herdrToStream(ctx context.Context, pane string, p *restartPending, cwd, by string) (*herdr.AgentInfo, *launchError) {
 	ps := s.parkStore()
+	p.held = ""
 	rec := park.Record{ID: park.NewID(), Name: p.name, Kind: p.kind, Host: s.fleet.LocalName(), SessionKind: p.sessionKind, Session: p.session,
 		CWD: cwd, Worktree: cwd, LaunchArgs: p.base, PaneID: pane, Why: park.WhyMoved, By: by, ParkedAt: time.Now().UTC()}
+	s.starting.Store(rec.ID, true)
+	defer s.starting.Delete(rec.ID)
 	if err := ps.Add(rec); err != nil {
 		return nil, &launchError{status: http.StatusInternalServerError, code: "record_failed", message: "could not write the park record: " + err.Error()}
 	}
 	a, lerr := s.startOnStream(ctx, rec, cwd)
 	if lerr != nil {
+		if lerr.code == codeStillRuns {
+			p.held = a.PaneID
+		}
 		_ = ps.Delete(rec.ID)
 		return nil, lerr
 	}

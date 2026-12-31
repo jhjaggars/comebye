@@ -231,6 +231,7 @@ func (s *Session) Apply(e holder.Event) {
 		s.part = nil
 	case holder.KindExit, holder.KindDown:
 		switch {
+		case s.halted: // it was stopped, which said why
 		case e.Data == holder.RestartText:
 			s.cutBy(e, agent.CutRestart, "it was restarted before the turn ended")
 		case e.Kind == holder.KindDown:

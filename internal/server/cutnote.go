@@ -37,6 +37,13 @@ func cutNote(c herdr.Cut) string {
 	return text + "Look at where things stand (for code, `git status`), then go on with what you were doing."
 }
 
+// cutNoteHerdr is cutNote for an agent that runs in a herdr pane by now.
+func cutNoteHerdr(c herdr.Cut) string {
+	return "Comebye: you were cut off in the middle of a turn at " + c.At.UTC().Format("2006-01-02 15:04 MST") + ": " + c.Why +
+		". You run again on the same session, in a herdr pane now. Nothing you had running survived (a command, a background task, a loop, a dev server), and a command may have stopped halfway. " +
+		"Look at where things stand (for code, `git status`), then go on with what you were doing."
+}
+
 // cutNext says to the user what happens now.
 func cutNext(c herdr.Cut) string {
 	if c.Kind == herdr.CutSignIn {

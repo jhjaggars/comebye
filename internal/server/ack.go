@@ -170,12 +170,34 @@ func (s *Server) sendToPeer(ctx context.Context, a herdr.AgentInfo, id, text str
 	if status != http.StatusOK {
 		return false, fmt.Errorf("%s answered %d: %s", a.Host, status, strings.TrimSpace(string(data)))
 	}
+	return sentAnswer(data), nil
+}
+
+// sentAnswer reads a prompt's answer: whether the agent has the message.
+func sentAnswer(data []byte) bool {
 	var ans struct {
 		Message *messageView `json:"message"`
 	}
 	_ = json.Unmarshal(data, &ans)
 	// An older peer says nothing of the message: it was written.
-	return ans.Message == nil || ans.Message.State == messageSent, nil
+	return ans.Message == nil || ans.Message.State == messageSent
+}
+
+// messageHere is where message id is when this host accepted it for a
+// streamed agent, which may run in herdr now.
+func (s *Server) messageHere(id string) (messageView, bool) {
+	if id == "" || s.messages == nil {
+		return messageView{}, false
+	}
+	r, ok := s.messages.Get(messageKey(id))
+	if !ok {
+		return messageView{}, false
+	}
+	v := messageView{ID: id, State: messageSending}
+	if r.State == outbox.Sent {
+		v.State = messageSent
+	}
+	return v, true
 }
 
 // promptStreamed is handlePrompt for a streamed agent of this host.
@@ -213,8 +235,9 @@ func (s *Server) RunMessages(ctx context.Context) {
 	}
 	t := time.NewTicker(messageTick)
 	defer t.Stop()
-	missing := map[string]time.Time{}
+	missing, seen := map[string]time.Time{}, map[string]time.Time{}
 	for {
+		s.followStarts(ctx, seen)
 		s.followCuts(ctx) // before the messages: a cut is told first
 		s.followMessages(ctx, missing)
 		s.followRestarts(ctx)
@@ -247,9 +270,11 @@ func (s *Server) followMessages(ctx context.Context, missing map[string]time.Tim
 			continue
 		}
 		if a == nil {
-			if to := s.movedTo(ctx, pane); to != nil {
+			if to, waits := s.movedTo(pane); to != nil || waits {
 				delete(missing, r.Key)
-				s.spawn(func() { s.forwardMessage(r, *to) })
+				if to != nil {
+					s.spawn(func() { s.forwardMessage(r, pane, *to) })
+				}
 				continue
 			}
 			since, ok := missing[r.Key]
@@ -268,23 +293,45 @@ func (s *Server) followMessages(ctx context.Context, missing map[string]time.Tim
 	}
 }
 
-// forwardMessage types the message r, which its streamed agent never took,
-// into the pane that agent runs in now. It goes in once: the record says
-// where it is, as for any notice.
-func (s *Server) forwardMessage(r outbox.Record, to herdr.AgentInfo) {
+// forwardMessage gives the message r, which the streamed agent id was sent, to
+// that agent where it runs now. It goes in once: not when claude took it before
+// it left, and the record says how far an earlier try got. The record stays the
+// old id's, which is how the agent is found again.
+func (s *Server) forwardMessage(r outbox.Record, id string, to herdr.AgentInfo) {
 	if _, busy := s.forwarding.LoadOrStore(r.Key, true); busy {
 		return
 	}
 	defer s.forwarding.Delete(r.Key)
-	if !canTakePrompt(to) {
+	msg := strings.TrimPrefix(r.Key, messageKey(""))
+	took, err := s.cfg.Stream.Driver.Took(id, msg)
+	if err != nil {
+		log.Printf("message %s to %s: whether it arrived before the agent moved is not known: %v", msg, to.ID, err)
+		return // looked at again
+	}
+	if took {
+		s.messages.Settle(r.Key, r.To, outbox.ProofTranscript)
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	_, _, err := s.messages.Deliver(ctx, outbox.Send{Key: r.Key, To: to.ID, Tag: noticeID(r.Tag), Wait: noticeArriveWait, Resend: true,
-		Pane:     noticePane{s: s, a: to, text: r.Text, send: s.promptAgent},
-		NotTyped: func(err error) bool { return isInputBusy(err) || isDialogErr(err) }})
-	if err != nil && !isInputBusy(err) && !isDialogErr(err) {
-		log.Printf("message %s to %s: %v", r.Tag, to.ID, err)
+	sd := outbox.Send{Key: r.Key, To: r.To, Tag: noticeID(msg), Wait: noticeArriveWait, Resend: true, Text: r.Text}
+	pane := noticePane{s: s, a: to, text: r.Text, send: s.promptAgent}
+	if k := s.ackerOf(to); k != nil {
+		// Over the stream again, under another id.
+		if !r.Ack && r.Mark >= 0 && pane.Seen(ctx, r.Tag, r.Mark) {
+			s.messages.Settle(r.Key, r.To, outbox.ProofTranscript)
+			return
+		}
+		sd.Tag = msg
+		sd.Acker = ackFunc(func(ctx context.Context, m string) (bool, error) { return k.Send(ctx, to.PaneID, m, r.Text, 0) })
+	} else {
+		if !canTakePrompt(to) {
+			return
+		}
+		sd.Pane = pane
+		sd.NotTyped = func(err error) bool { return isInputBusy(err) || isDialogErr(err) }
+	}
+	if _, _, err := s.messages.Deliver(ctx, sd); err != nil && !isInputBusy(err) && !isDialogErr(err) {
+		log.Printf("message %s to %s: %v", msg, to.ID, err)
 	}
 }

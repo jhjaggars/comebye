@@ -1,0 +1,281 @@
+package server
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/holder"
+	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/outbox"
+	"github.com/jhjaggars/comebye/internal/park"
+)
+
+// streamedW is a rig with the streamed agent w, whose session herdr will name
+// in w9:p1.
+func streamedW(t *testing.T) (*moveRig, herdr.AgentInfo) {
+	r := newMoveRig(t)
+	r.stream(true)
+	a := r.start(r.h, "w")
+	r.rf.sessions["w9:p1"] = &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: claudeSession(a)}
+	return r, a
+}
+
+func (r *moveRig) keep(pane, text string, state outbox.State) string {
+	id := claude.NewMessageID()
+	r.h.messages.Put(outbox.Record{Key: messageKey(id), To: "desk/" + pane, State: state, Ack: true, Tag: id, Mark: -1, Text: text})
+	return id
+}
+
+// The first try to give a message to its moved agent is refused (the user
+// types in that pane): it is tried again, and not given up.
+func TestForwardedMessageIsTriedAgain(t *testing.T) {
+	r, a := streamedW(t)
+	refuse := 2
+	r.h.fh.set(func(f *fakeLaunchHerdr) {
+		inner := f.hook
+		f.hook = func(method string, p map[string]any) (any, *herdr.Error, bool) {
+			if s, _ := p["text"].(string); method == "agent.prompt" && strings.Contains(s, "waits for it") && refuse > 0 {
+				refuse--
+				return nil, &herdr.Error{Code: "input_busy", Message: "text in the box"}, true
+			}
+			return inner(method, p)
+		}
+	})
+	rec := r.must("/api/park", `{"agent":"`+a.PaneID+`","name":"w"}`)["record"].(map[string]any)
+	id := r.keep(a.PaneID, "waits for it", outbox.Pending)
+	r.stream(false)
+	r.must("/api/resume", `{"id":"`+rec["id"].(string)+`","no_note":true}`)
+	waitUntil(t, "the message to be sent", func() bool {
+		m, ok := r.h.messages.Get(messageKey(id))
+		if !ok {
+			t.Fatal("the message was dropped")
+		}
+		return m.State == outbox.Sent
+	})
+	if n := r.typed("waits for it"); n != 3 { // two of them refused
+		t.Errorf("typed %d times", n)
+	}
+}
+
+// claude took a message and comebye had not seen it when the agent moved: it
+// is not typed again.
+func TestTakenMessageIsNotForwarded(t *testing.T) {
+	r, a := streamedW(t)
+	id := claude.NewMessageID()
+	if took, err := r.h.drv.Send(context.Background(), a.PaneID, id, "taken before", 5*time.Second); err != nil || !took {
+		t.Fatal(took, err)
+	}
+	r.idle(r.h, a.PaneID)
+	r.stream(false)
+	r.must("/api/restart", `{"agent":"`+a.PaneID+`","name":"w"}`)
+	r.h.messages.Put(outbox.Record{Key: messageKey(id), To: "desk/" + a.PaneID, State: outbox.Sending, Ack: true, Tag: id, Mark: -1, Text: "taken before"})
+	waitUntil(t, "the message to be settled", func() bool { m, _ := r.h.messages.Get(messageKey(id)); return m.State == outbox.Sent })
+	if n := r.typed("taken before"); n != 0 {
+		t.Errorf("typed %d times", n)
+	}
+}
+
+// A notice its agent had not taken when it moved: the host gives it, and the
+// sender, who asks again, does not.
+func TestNoticeToAMovingAgentArrivesOnce(t *testing.T) {
+	r, a := streamedW(t)
+	r.working(a.PaneID, "[[long]] build")
+	r.h.ackWait = 100 * time.Millisecond
+	a.Host, a.ID = "desk", "desk/"+a.PaneID
+	if out, _, err := r.h.deliverNotice(context.Background(), "n1", a, "the notice", nil, true); out != outbox.Flying {
+		t.Fatal(out, err)
+	}
+	r.stream(false)
+	r.must("/api/restart", `{"agent":"`+a.PaneID+`","name":"w","force":true}`)
+	waitUntil(t, "the agent in herdr", func() bool { return r.h.resolveAgent("w9:p1") != nil })
+	now := *r.h.resolveAgent("w9:p1")
+	waitUntil(t, "the notice to be settled", func() bool {
+		out, _, err := r.h.deliverNotice(context.Background(), "n1", now, "the notice", nil, true)
+		if err != nil {
+			t.Log(err)
+		}
+		return out == outbox.Delivered || out == outbox.Already
+	})
+	time.Sleep(1200 * time.Millisecond) // the host gives its copy at its next look
+	if n := r.typed("the notice") + r.arrived("the notice"); n != 1 {
+		t.Errorf("it arrived %d times", n)
+	}
+}
+
+// An agent that starts later in the pane another left keeps its own handoff.
+func TestReusedPaneKeepsItsHandoff(t *testing.T) {
+	r := newMovedRig(t, "w5:p1")
+	const held = "held-00000000000a"
+	r.move(t, "pk_0000000001", "w5:p1", held)
+	r.s.rebindParked([]herdr.AgentInfo{{ID: "desk/" + held, Host: "desk", PaneID: held, Name: "w"}})
+	r.holdsAll(t, "desk/"+held)
+	for _, name := range []string{"next", "w"} { // the same name later is another agent too
+		e, err := r.s.ledger.Add(ledger.Entry{AgentID: "desk/w5:p1", PaneID: "w5:p1", AgentName: name, Status: ledger.Running})
+		if err != nil {
+			t.Fatal(err)
+		}
+		q, _, err := r.s.pq.add(QueuedPrompt{Agent: "desk/w5:p1", Text: "for " + name, From: "the user"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.s.rebindParked([]herdr.AgentInfo{{ID: "desk/" + held, Host: "desk", PaneID: held, Name: "w"}, {ID: "desk/w5:p1", Host: "desk", PaneID: "w5:p1", Name: name}})
+		if got, ok := r.s.ledger.ByAgent("desk/w5:p1"); !ok || got.ID != e.ID {
+			t.Errorf("%s lost its handoff: %v %+v", name, ok, got)
+		}
+		for _, it := range r.s.pq.list("", false) {
+			if it.ID == q.ID && it.Agent != "desk/w5:p1" {
+				t.Errorf("the prompt for %s went to %s", name, it.Agent)
+			}
+		}
+	}
+}
+
+// comebye stops in the middle of a move. The next one finishes it.
+func TestMoveCutShortIsFinished(t *testing.T) {
+	record := func(r *moveRig, a herdr.AgentInfo, pane, going string) park.Record {
+		rec := park.Record{ID: park.NewID(), Name: "w", Kind: "claude", Host: "desk", SessionKind: "id", Session: claudeSession(a), CWD: r.repo, Worktree: r.repo,
+			PaneID: pane, Why: park.WhyMoved, ParkedAt: time.Now(), Going: going}
+		if err := r.h.parkStore().Add(rec); err != nil {
+			t.Fatal(err)
+		}
+		return rec
+	}
+	resumedAs := func(t *testing.T, r *moveRig, rec park.Record) string {
+		t.Helper()
+		var got park.Record
+		waitUntil(t, "the move to be finished", func() bool { got, _ = r.h.parkStore().Get(rec.ID); return !got.Parked() })
+		if got.Going != "" {
+			t.Errorf("still going to %s", got.Going)
+		}
+		return got.ResumedPane
+	}
+	ctx := context.Background()
+
+	t.Run("started in herdr", func(t *testing.T) {
+		r, a := streamedW(t)
+		r.h.stop()
+		rec := record(r, a, a.PaneID, park.GoingHerdr)
+		if err := r.h.drv.Park(ctx, a.PaneID, false); err != nil {
+			t.Fatal(err)
+		}
+		args, _ := park.ResumeArgs("claude", "id", rec.Session, nil)
+		if _, err := r.h.startAgent(ctx, "w", "claude", "w9:p1", args...); err != nil {
+			t.Fatal(err)
+		}
+		r.stream(false)
+		go r.h.RunMessages(ctx)
+		if got := resumedAs(t, r, rec); got != "w9:p1" {
+			t.Fatalf("it went to %s", got)
+		}
+		if r.h.drv.Parked(a.PaneID) || holder.Held(r.dir, a.PaneID) {
+			t.Error("the streamed side is not over")
+		}
+		waitUntil(t, "its note", func() bool { return r.typed("run in a herdr pane again") == 1 })
+	})
+	t.Run("started over the stream", func(t *testing.T) {
+		r, a := streamedW(t)
+		r.h.stop()
+		rec := record(r, a, "w5:p1", a.PaneID)
+		go r.h.RunMessages(ctx)
+		if got := resumedAs(t, r, rec); got != a.PaneID {
+			t.Fatalf("it went to %s", got)
+		}
+		r.once(r.h, a.PaneID, "run over comebye's stream")
+	})
+	t.Run("stopped, and nothing started", func(t *testing.T) {
+		r, a := streamedW(t)
+		r.h.stop()
+		rec := record(r, a, a.PaneID, "")
+		if err := r.h.drv.Park(ctx, a.PaneID, false); err != nil {
+			t.Fatal(err)
+		}
+		go r.h.RunMessages(ctx)
+		if got := resumedAs(t, r, rec); got != a.PaneID {
+			t.Fatalf("it went to %s", got)
+		}
+		r.idle(r.h, a.PaneID)
+	})
+	t.Run("not stopped yet", func(t *testing.T) {
+		r, a := streamedW(t)
+		r.h.stop()
+		rec := record(r, a, a.PaneID, "")
+		pid := r.h.streamPID(a.PaneID)
+		go r.h.RunMessages(ctx)
+		waitUntil(t, "the record to go", func() bool { _, ok := r.h.parkStore().Get(rec.ID); return !ok })
+		if r.h.streamPID(a.PaneID) != pid {
+			t.Error("it was restarted")
+		}
+	})
+	t.Run("still looked for", func(t *testing.T) {
+		r, a := streamedW(t)
+		r.h.stop()
+		rec := record(r, a, a.PaneID, park.GoingHerdr)
+		if err := r.h.drv.Park(ctx, a.PaneID, false); err != nil {
+			t.Fatal(err)
+		}
+		seen := map[string]time.Time{}
+		r.h.followStarts(ctx, seen)
+		if code, m := r.call("/api/resume", `{"id":"`+rec.ID+`"}`); code != 409 || m["code"] != codeStillRuns {
+			t.Fatalf("a second start beside it: %d %v", code, m)
+		}
+		seen[rec.ID] = time.Now().Add(-time.Hour) // it never came
+		r.h.followStarts(ctx, seen)
+		if got := resumedAs(t, r, rec); got != a.PaneID {
+			t.Fatalf("it went to %s", got)
+		}
+	})
+}
+
+// There is nothing to call off for an agent in herdr, and it is not restarted.
+func TestCancelDoesNotRestartAHerdrAgent(t *testing.T) {
+	r, a := streamedW(t)
+	r.stream(false)
+	r.must("/api/restart", `{"agent":"`+a.PaneID+`","name":"w"}`)
+	code, m := r.call("/api/restart", `{"agent":"w9:p1","name":"w","cancel":true,"force_schedule":true}`)
+	if code != 409 || m["code"] != "no_restart_waiting" || len(r.rf.exits) != 0 {
+		t.Errorf("%d %v, exits %v", code, m, r.rf.exits)
+	}
+}
+
+// A forced move cuts a turn off: the agent is told so where it runs then, once,
+// and with the right reason when it had to go back.
+func TestForcedMoveTellsOfTheCut(t *testing.T) {
+	r, a := streamedW(t)
+	r.stream(false)
+	r.working(a.PaneID, "[[long]] build")
+	r.rf.startFail = 1
+	m := r.must("/api/restart", `{"agent":"`+a.PaneID+`","name":"w","force":true}`)
+	if paneOfAnswer(m) != a.PaneID || !strings.Contains(m["note"].(string), "it was stopped before the turn ended") {
+		t.Fatalf("back over the stream: %v", m)
+	}
+	r.once(r.h, a.PaneID, "cut off in the middle of a turn")
+
+	r.working(a.PaneID, "[[long]] deploy")
+	m = r.must("/api/restart", `{"agent":"`+a.PaneID+`","name":"w","force":true}`)
+	if paneOfAnswer(m) != "w9:p1" || !strings.Contains(m["note"].(string), "cut off in the middle of a turn") {
+		t.Fatalf("to herdr: %v", m)
+	}
+	time.Sleep(1200 * time.Millisecond)
+	if n := r.typed("cut off in the middle of a turn"); n != 1 {
+		t.Errorf("told %d times", n)
+	}
+}
+
+// What was started over the stream has not ended: the pane is not started
+// beside it.
+func TestRetryWaitsForTheStreamedAttempt(t *testing.T) {
+	r, a := streamedW(t)
+	r.h.restart.setPending("w9:p1", &restartPending{name: "x", kind: "claude", sessionKind: "id", session: claudeSession(a), args: []string{"--resume", claudeSession(a)}, at: time.Now(), held: a.PaneID})
+	code, m := r.call("/api/restart", `{"agent":"w9:p1"}`)
+	if code != 409 || m["code"] != codeStillRuns || len(r.rf.starts) != 0 {
+		t.Fatalf("%d %v, starts %v", code, m, r.rf.starts)
+	}
+	r.h.drv.Forget(a.PaneID)
+	if code, m = r.call("/api/restart", `{"agent":"w9:p1"}`); code != 200 || len(r.rf.starts) != 1 {
+		t.Errorf("once it ended: %d %v", code, m)
+	}
+}

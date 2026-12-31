@@ -62,6 +62,10 @@ type Record struct {
 	ResumedAt   *time.Time `json:"resumed_at,omitempty"`
 	ResumedPane string     `json:"resumed_pane,omitempty"`
 	Pinned      bool       `json:"pinned,omitempty"`
+	// Going is where the agent is being started again: "herdr", or the id of
+	// a streamed agent. It is written before the start and gone after it, so
+	// a comebye that stopped in between can finish what it began.
+	Going string `json:"going,omitempty"`
 	// An automatic removal (Why "auto_removed") closes the pane and removes the
 	// worktree of a worker whose work had landed, and leaves this record so the
 	// session can be resumed later. WorktreeGone says the worktree went with
@@ -82,6 +86,9 @@ const WhyAutoRemoved = "auto_removed"
 // WhyMoved is the Why of the record of an agent that a restart moved between
 // herdr and the stream: it says which id the agent had before.
 const WhyMoved = "moved"
+
+// GoingHerdr is the Going of an agent that is being started in herdr.
+const GoingHerdr = "herdr"
 
 // Parked reports whether the agent is still closed.
 func (r Record) Parked() bool { return r.ResumedAt == nil }

@@ -506,7 +506,14 @@ func (s *Server) promptAgent(ctx context.Context, a herdr.AgentInfo, text string
 	if handled, err := s.sendStreamed(ctx, a, text); handled {
 		return err
 	}
+	id := messageIDOf(ctx)
 	if a.Host == "" || a.Host == s.fleet.LocalName() {
+		if v, ok := s.messageHere(id); ok {
+			if v.State != messageSent {
+				return errUnacked
+			}
+			return nil
+		}
 		if err := s.guardPrompt(ctx, a); err != nil {
 			return err
 		}
@@ -517,13 +524,16 @@ func (s *Server) promptAgent(ctx context.Context, a herdr.AgentInfo, text string
 	// Noted here too, so the hub can tell its own text from the user's in
 	// a peer's pane (unmark.go).
 	s.recordTyped(ctx, a, text)
-	body, _ := json.Marshal(promptBody{Text: text})
+	body, _ := json.Marshal(promptBody{Text: text, ID: id})
 	status, data, err := s.fleet.CallAgent(ctx, a.Host, a.PaneID, "prompt", body)
 	if err != nil {
 		return err
 	}
 	if status != http.StatusOK {
 		return fmt.Errorf("%s answered %d: %s", a.Host, status, strings.TrimSpace(string(data)))
+	}
+	if id != "" && !sentAnswer(data) {
+		return errUnacked
 	}
 	return nil
 }

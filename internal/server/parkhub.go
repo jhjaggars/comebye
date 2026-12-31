@@ -288,7 +288,14 @@ func (s *Server) rebindParked(agents []herdr.AgentInfo) {
 	s.followMoves(recs, agents)
 	s.parkLedger(recs, agents)
 	if s.pq != nil {
+		here := make(map[string]string, len(agents))
+		for _, a := range agents {
+			here[a.ID] = a.Name
+		}
 		for _, it := range s.pq.list("", false) {
+			if name, ok := here[it.Agent]; ok && (it.Name == "" || it.Name == name) {
+				continue // for the agent that is there now
+			}
 			if pr, ok := parkLookup(recs, it.Agent, it.Name); ok {
 				if id, live := resumedID(pr, agents); live && id != it.Agent {
 					if err := s.pq.rebind(it.ID, id); err != nil {
@@ -331,7 +338,8 @@ func (s *Server) parkLedger(recs []parkedRecord, agents []herdr.AgentInfo) {
 	for _, pr := range recs {
 		r := pr.Rec
 		old := pr.Host + "/" + r.PaneID
-		if _, ok := s.ledger.ByAgent(old); !ok {
+		// The pane may be another worker's by now: its entry is its own.
+		if e, ok := s.ledger.ByAgent(old); !ok || e.AgentName != "" && r.Name != "" && e.AgentName != r.Name || e.CreatedAt.After(r.ParkedAt) {
 			continue
 		}
 		var err error

@@ -85,11 +85,17 @@ func (s *Server) deliverNotice(ctx context.Context, key string, a herdr.AgentInf
 	if send == nil {
 		send = s.promptAgent
 	}
-	if s.acknowledges(a) {
+	to := a.ID
+	before, _ := s.outbox.Get(key)
+	moved := before.Ack && before.State != outbox.Sent && before.Tag != ""
+	if moved {
+		to = before.To // its host has the message by its id, wherever the agent runs now
+	}
+	if s.acknowledges(a) || moved {
 		// A streamed agent echoes the message's id: no tag in the text, and
 		// no look at its transcript.
 		return s.outbox.Deliver(ctx, outbox.Send{
-			Key: key, To: a.ID, Tag: claude.NewMessageID(),
+			Key: key, To: to, Tag: claude.NewMessageID(),
 			Acker: ackFunc(func(ctx context.Context, id string) (bool, error) {
 				err := send(withMessageID(ctx, id), a, text)
 				if errors.Is(err, errUnacked) {

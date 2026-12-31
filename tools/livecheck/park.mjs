@@ -36,7 +36,25 @@ async function call(method, p, body) {
 const named = async (name) => ((await call("GET", "/api/agents?full=1")).body.agents || []).find((a) => a.name === name);
 const isStream = (a) => (a.state_labels || {}).runtime === "stream";
 const sid = (a) => a.agent_session && a.agent_session.value;
-const settled = (name) => until(name + " to be idle", async () => { const a = await named(name); return a && (a.agent_status === "idle" || a.agent_status === "done") && a; });
+// What a real claude may ask on top, answered as a user would: its first screens in a pane (trust: yes, a default mode:
+// no), and one more permission.
+async function answer(x) {
+  if (!x || x.agent_status !== "blocked") return;
+  if (isStream(x)) {
+    if (!(x.requests || []).length) return;
+    await chat(x.name); const yes = page.locator("#answer .rq-opt", { hasText: /^Yes$/ }).first();
+    await yes.click({ timeout: 5000 }).catch(() => {});
+    return;
+  }
+  const d = (await call("GET", `/api/agents/${encodeURIComponent(x.pane_id)}/dialog`)).body.dialog;
+  const want = x.setup === "trust" ? /^yes/i : /^no/i, i = d && d.options ? d.options.findIndex((o) => want.test(o.label)) : -1;
+  if (i >= 0) await call("POST", `/api/agents/${encodeURIComponent(x.pane_id)}/answer`, { action: "select", index: i, fingerprint: d.fingerprint });
+}
+// settled: idle, and still idle a moment later (a first screen can come late).
+const settled = async (name) => {
+  const idle = () => until(name + " to be idle", async () => { const a = await named(name); await answer(a); return a && (a.agent_status === "idle" || a.agent_status === "done") && a; });
+  await idle(); await new Promise((r) => setTimeout(r, 1500)); return idle();
+};
 const said = async (name) => { const a = await named(name); return a ? (await call("GET", `/api/agents/${encodeURIComponent(a.pane_id)}/transcript`)).body.messages || [] : []; };
 const text = (ms, kind) => ms.filter((m) => m.kind === kind).map((m) => m.text || "").join("\n");
 async function setting(on) {
@@ -91,14 +109,10 @@ const mover = async () => {
   // claude's own first screens in a pane, answered as a user would
   let a = await until("mover to be ready", async () => {
     const x = await named("mover");
-    if (x && x.setup) {
-      const d = (await call("GET", `/api/agents/${encodeURIComponent(x.pane_id)}/dialog`)).body.dialog;
-      const want = x.setup === "trust" ? /^yes/i : /^no/i, i = d && d.options ? d.options.findIndex((o) => want.test(o.label)) : -1;
-      if (i >= 0) await call("POST", `/api/agents/${encodeURIComponent(x.pane_id)}/answer`, { action: "select", index: i, fingerprint: d.fingerprint });
-      return null;
-    }
+    if (x && x.setup) { await answer(x); return null; }
     return x && (x.agent_status === "idle" || x.agent_status === "done") && sid(x) && /ready/i.test(text(await said("mover"), "assistant")) && x;
   });
+  a = await settled("mover");
   assert(!isStream(a), "it did not start in herdr");
   const session = sid(a), pane = a.pane_id;
   await setting(true);
@@ -161,7 +175,7 @@ const parker = async () => {
   assert(!fs.existsSync(done), "the command had ended already"); await shot("restart-waits");
   await page.click("#rt-close"); await page.waitForTimeout(500); await shot("restart-waits-list");
   await until("the command to end by itself", async () => fs.existsSync(done));
-  await until("the restart after it", async () => { const x = await named("parker"); return x && !x.restart && !x.restart_waiting && (() => { try { return holder(x).claude !== before; } catch { return false; } })(); });
+  await until("the restart after it", async () => { const x = await named("parker"); await answer(x); return x && !x.restart && !x.restart_waiting && (() => { try { return holder(x).claude !== before; } catch { return false; } })(); });
   a = await settled("parker"); same(a, "restarted after the command");
   await until("the note", async () => (JSON.stringify(await said("parker")).match(/you were restarted just now/g) || []).length >= 2);
   assert(!/cut off in the middle/.test(JSON.stringify(await said("parker"))), "it was told of a cut that was none");

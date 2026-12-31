@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/park"
 	"github.com/jhjaggars/comebye/internal/state"
@@ -98,6 +99,7 @@ type restartPending struct {
 	unrecovered bool
 	oldPID      int
 	at          time.Time
+	held        string // a streamed attempt that had not ended: nothing starts beside it
 }
 
 // restartPendingTTL is how long a failed restart waits for its retry.
@@ -218,6 +220,9 @@ func (s *Server) restartAgent(ctx context.Context, b restartBody, by string) (*r
 	if a := s.streamedAgent(ctx, b.Agent); a != nil {
 		return s.restartStreamed(ctx, *a, b, by)
 	}
+	if b.Cancel { // only a streamed agent's restart waits
+		return nil, &launchError{status: http.StatusConflict, code: "no_restart_waiting", message: "no restart waits for that agent"}
+	}
 
 	live, err := s.hereAgents(ctx)
 	if err != nil {
@@ -232,6 +237,9 @@ func (s *Server) restartAgent(ctx context.Context, b restartBody, by string) (*r
 	if agent == nil {
 		// A restart whose old process ended but whose start failed: carry on.
 		if p := s.restart.pendingFor(b.Agent); p != nil && (b.Name == "" || b.Name == p.name) {
+			if p.held != "" && holder.Held(s.cfg.Stream.Driver.Dir, p.held) {
+				return nil, &launchError{status: http.StatusConflict, code: codeStillRuns, message: "what was started over the stream has not ended yet, and two claudes must not run on one session: try again in a moment"}
+			}
 			return s.restartStart(ctx, b.Agent, p, by)
 		}
 		return nil, &launchError{status: http.StatusNotFound, code: "no_such_agent", message: "no agent runs in that pane; nothing was closed"}

@@ -458,10 +458,12 @@ type Server struct {
 	// restart is the in-place restart's state (restart.go); restartPoll and
 	// restartWait pace its wait for the old process to end (tests shrink them).
 	restart                  restartState
-	forwarding               sync.Map     // messages.json key -> true while it is typed into a pane (ack.go)
-	cutAsk                   cutAsk       // whether claude is signed in (cutnote.go)
-	moves                    *agentMoves  // the agents' moves between herdr and the stream that were followed (agentmoved.go)
-	waits                    restartWaits // restarts that wait for a streamed agent (restartwait.go)
+	forwarding               sync.Map      // messages.json key -> true while it is typed into a pane (ack.go)
+	starting                 sync.Map      // park record id -> true while this process starts its agent (moveleft.go)
+	startLost                time.Duration // how long an agent a stopped comebye was starting in herdr is looked for
+	cutAsk                   cutAsk        // whether claude is signed in (cutnote.go)
+	moves                    *agentMoves   // the agents' moves between herdr and the stream that were followed (agentmoved.go)
+	waits                    restartWaits  // restarts that wait for a streamed agent (restartwait.go)
 	restartPoll, restartWait time.Duration
 	roles                    *roleStore
 	// labels are the sides of projects, hosts and models (labels.go): the
@@ -552,7 +554,7 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 	}
 	s := &Server{cfg: cfg, recall: archive.NewReader(cfg.RecallIndex), client: client, drivers: driver.NewSet(driver.NewHerdr(client), cfg.Drivers...), manager: manager, fleet: f, mux: http.NewServeMux(),
 		agentReadyPoll: 200 * time.Millisecond, agentReadyWait: launchStartTimeout, switchGap: 700 * time.Millisecond, resetPoll: 500 * time.Millisecond, resetWait: 30 * time.Second,
-		restartPoll: 250 * time.Millisecond, restartWait: restartExitWait,
+		restartPoll: 250 * time.Millisecond, restartWait: restartExitWait, startLost: launchStartTimeout + 30*time.Second,
 		briefWait: 20 * time.Second, briefTries: 3, briefBackoff: 3 * time.Second, askPoll: askPoll, askWait: askWait, cleanupWait: cleanupWait,
 		signin: signin.NewManager(cfg.Signin),
 		probes: newProbeCache(), probeTTL: probeTTL, reaskGap: reaskGap, openGap: openGap, reaskCap: reaskCap, reaskMax: reaskMax, reaskEvery: reaskEvery}
@@ -1348,7 +1350,8 @@ type promptBody struct {
 	Force bool `json:"force,omitempty"`
 	// ID is the message's id (a UUID in lower case), for a sender that may
 	// send it again when it lost the answer: a streamed agent takes an id
-	// once. Other agents ignore it.
+	// once. Other agents ignore it, unless comebye had the message already
+	// when the agent ran over the stream.
 	ID string `json:"id,omitempty"`
 }
 
@@ -1416,6 +1419,12 @@ func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	}
 	if a != nil && !callerOf(r).agent() && s.typeSigninCode(ctx, w, *a, body.Text) {
 		return // Claude's sign-in code screen: the code the user pasted (signincode.go)
+	}
+	// Sent before, when the agent ran over the stream: comebye has it, and it
+	// goes in once (forwardMessage).
+	if v, ok := s.messageHere(body.ID); ok && a != nil {
+		writeJSON(w, map[string]any{"agent": *a, "message": v})
+		return
 	}
 	drv := s.driverFor(a)
 	if a != nil {

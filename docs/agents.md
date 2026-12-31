@@ -1815,7 +1815,8 @@ and chat helpers stay in herdr.
 - **Never two claudes on one session.** The new side starts only once the old
   one has ended. If it does not start, the agent goes back to where it was, and
   the answer says so. What can be known to fail (claude not installed, signed
-  out, no session) is refused before anything stops.
+  out, no session) is refused before anything stops. A move that a restart of
+  comebye cuts short is finished when comebye is back.
 - **A new id.** A streamed agent's id is never a pane's, so a move changes it.
   The hub moves what it keeps for the agent to the new id: its handoff and the
   handoffs and plans that report to it, marks and keeps, queued messages, the

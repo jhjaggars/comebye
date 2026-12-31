@@ -603,6 +603,13 @@ func (s *Server) resumeAgent(ctx context.Context, b resumeBody) (*resumeResult, 
 	if !rec.Parked() {
 		return nil, &launchError{status: http.StatusConflict, code: "not_parked", message: rec.Name + " was already resumed"}
 	}
+	if _, busy := s.starting.LoadOrStore(rec.ID, true); busy {
+		return nil, errStarting
+	}
+	defer s.starting.Delete(rec.ID)
+	if now, ok := ps.Get(rec.ID); !ok || !now.Parked() || now.Going != "" {
+		return nil, errStarting // resumed meanwhile, or comebye still looks for what it began (moveleft.go)
+	}
 	roots := s.checkRoots()
 	if len(roots) == 0 {
 		return nil, errLaunchDisabled
@@ -676,6 +683,14 @@ func (s *Server) resumeAgent(ctx context.Context, b resumeBody) (*resumeResult, 
 		Agent:  browserAgent{ID: state.QualifiedID(host, agent.PaneID), Host: host, PaneID: agent.PaneID, Name: rec.Name, Agent: rec.Kind, Status: agent.Status, CWD: dir},
 		Record: upd, Scratch: scratchNote, Recreated: recreated,
 	}
+	cut := ""
+	if !stream && holder.ValidID(rec.PaneID) {
+		if cut = s.leaveCut(rec.PaneID); cut != "" && b.NoNote {
+			if _, err := s.deliverOrQueue(ctx, res.Agent.ID, rec.Name, cut); err != nil {
+				res.Warn = "the agent started, but was not told that it was cut off: " + err.Error()
+			}
+		}
+	}
 	if agent.Cut != nil {
 		s.tellCut(ctx, agent) // first: what follows ends a turn, and the cut with it
 	}
@@ -683,6 +698,9 @@ func (s *Server) resumeAgent(ctx context.Context, b resumeBody) (*resumeResult, 
 		res.Note = s.catchUpNote(ctx, rec, dir, now)
 		if recreated != "" {
 			res.Note = recreated + " " + res.Note
+		}
+		if cut != "" {
+			res.Note = cut + " " + res.Note
 		}
 		if queued, err := s.deliverOrQueue(ctx, res.Agent.ID, rec.Name, res.Note); err != nil {
 			res.Warn = "the agent started, but the catch-up note was not delivered: " + err.Error()
@@ -693,11 +711,21 @@ func (s *Server) resumeAgent(ctx context.Context, b resumeBody) (*resumeResult, 
 	return res, nil
 }
 
+// errStarting: a start of the agent is under way.
+var errStarting = &launchError{status: http.StatusConflict, code: codeStillRuns, message: "a start of that agent is already under way: look again in a moment"}
+
 // startInHerdr opens a workspace in dir and starts rec's session in it.
 func (s *Server) startInHerdr(ctx context.Context, rec park.Record, dir string, args []string) (herdr.AgentInfo, *launchError) {
 	if lerr := s.oldSideGone(rec); lerr != nil {
 		return herdr.AgentInfo{}, lerr
 	}
+	s.setGoing(rec.ID, park.GoingHerdr)
+	started := false
+	defer func() {
+		if !started {
+			s.setGoing(rec.ID, "")
+		}
+	}()
 	ws, err := s.createWorkspace(ctx, dir, rec.Name)
 	if err != nil {
 		return herdr.AgentInfo{}, herdrFailure("open a workspace", err)
@@ -725,6 +753,7 @@ func (s *Server) startInHerdr(ctx context.Context, rec park.Record, dir string, 
 	if agent.WorkspaceID == "" {
 		agent.WorkspaceID = ws.WorkspaceID
 	}
+	started = true
 	return agent, nil
 }
 

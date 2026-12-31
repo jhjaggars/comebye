@@ -448,6 +448,7 @@ func (b *Box) Deliver(ctx context.Context, sd Send) (Outcome, Record, error) {
 		if err != nil {
 			r.State, r.Proof = Sent, ProofTranscript
 		}
+		r.Text = "" // sent: nobody needs it again
 		b.put(r)
 		hook(sd.Key, "sent")
 		return Delivered, r, nil
