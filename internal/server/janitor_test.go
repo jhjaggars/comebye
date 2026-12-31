@@ -161,7 +161,6 @@ func TestJanitorStagesKeepTheirClocks(t *testing.T) {
 		waitStages(t, j)
 	}
 	want := map[string]int{
-		"autoclean":   121, // every tick (each entry at most every 3 minutes)
 		"autoremove":  121, // every tick (each worker at most every 3 minutes)
 		"sweep":       121, // every tick: the sweep is hourly and the clean-up every 20 minutes inside it
 		"archive":     121, // every tick: it acts after a sweep

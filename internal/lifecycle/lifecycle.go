@@ -9,7 +9,7 @@
 // blocked, then the holds, then unknown facts, then the idle clocks, then the
 // proof that the work landed, then the switches.
 //
-// Decide acts for StagePark, StageArchive, StageMarkLanded and StageSweep
+// Decide acts for StagePark, StageArchive and StageSweep
 // (session_decider "shadow", the default); the hub still asks its older
 // functions beside it and logs any difference, and session_decider "old" lets
 // them act again. The two removal stages are in shadow only: the older
@@ -75,8 +75,6 @@ const (
 	StagePark Stage = "park"
 	// StageArchive: may the sweep loop archive this finished session?
 	StageArchive Stage = "archive"
-	// StageMarkLanded: may the hub mark this landed handoff ready to remove?
-	StageMarkLanded Stage = "mark.landed"
 	// StageSweep: what does a sweep do with a worker that looks finished?
 	StageSweep Stage = "sweep"
 	// StageRemove: may the hub remove this marked session that said SAFE?
@@ -87,7 +85,7 @@ const (
 )
 
 // Stages are every stage, in the order a session usually meets them.
-var Stages = []Stage{StagePark, StageArchive, StageMarkLanded, StageSweep, StageRemove, StageRemoveSweep}
+var Stages = []Stage{StagePark, StageArchive, StageSweep, StageRemove, StageRemoveSweep}
 
 // Agent is what the fleet says about the session's agent.
 type Agent struct {
@@ -153,8 +151,6 @@ type Tree struct {
 	Unpushed int
 	// OwnCommits counts the branch's own commits (-1 unknown).
 	OwnCommits int
-	// RemoteGone: origin no longer has the branch (nil: unknown).
-	RemoteGone *bool
 	// Warning is the removal review's first warning ("" none).
 	Warning string
 	Origin  *Origin
@@ -203,8 +199,8 @@ type Facts struct {
 	// Hold is the hold set's answer (holds.go): "" when nothing holds it.
 	Hold string
 	// HoldUnknown: the hold set could not be read for it (its session was not
-	// read), so "nothing holds it" is not known. The park stage and the two
-	// marking stages ask.
+	// read), so "nothing holds it" is not known. The park and sweep
+	// stages ask.
 	HoldUnknown bool
 	// Caller: it is the agent that asked for this sweep.
 	Caller bool
@@ -231,10 +227,6 @@ type Decision struct {
 // DefaultSweepIdle is the sweep's idle time when none is given.
 const DefaultSweepIdle = 30 * time.Minute
 
-// LandedWindow is how long after its landing a handoff may be marked by the
-// hub as landed and clean.
-const LandedWindow = 6 * time.Hour
-
 func keep(code, why string) Decision { return Decision{Do: Keep, By: Hub, Code: code, Why: why} }
 func look(code, why string) Decision { return Decision{Do: Keep, By: User, Code: code, Why: why} }
 
@@ -258,8 +250,6 @@ func Decide(f Facts, now time.Time) Decision {
 		return decidePark(f, now)
 	case StageArchive:
 		return decideArchive(f, now)
-	case StageMarkLanded:
-		return decideMarkLanded(f, now)
 	case StageSweep:
 		return decideSweep(f, now)
 	case StageRemove:
@@ -303,13 +293,6 @@ func never(f Facts) (Decision, bool) {
 			return keep("host.unknown", "its host is not in the fleet"), true
 		case f.Agent.Present && f.Agent.Streamed:
 			return keep("archive.streamed", "it is running over the stream, and nothing parks a streamed agent yet"), true
-		}
-	case StageMarkLanded:
-		if !landedCandidate(e) {
-			return keep("landed.not", "not landed with CI green and its landing report in"), true
-		}
-		if !f.KnownHost {
-			return keep("host.unknown", "its host is not in the fleet"), true
 		}
 	case StageSweep:
 		switch {
@@ -444,33 +427,6 @@ func plural(n int, one, many string) string {
 		return one
 	}
 	return many
-}
-
-func decideMarkLanded(f Facts, now time.Time) Decision {
-	e, t := f.Entry, f.Tree
-	if now.Sub(e.LandCheck.At) >= LandedWindow {
-		return keep("landed.old", "landed too long ago for the hub to mark it")
-	}
-	if f.HoldUnknown {
-		return keep("unknown.hold", holdUnknownWhy)
-	}
-	switch {
-	case !t.Checked:
-		return keep("unknown.tree", "its worktree could not be checked")
-	case !t.Exists || t.Primary || t.InProgress != "" || t.Error != "":
-		return keep("tree.state", "its worktree is not in a state to remove")
-	case t.Dirty:
-		return keep("work.dirty", "its worktree has uncommitted changes")
-	case t.Unmerged != 0:
-		return keep("work.unmerged", "its branch has commits not in the base")
-	case t.RemoteGone == nil:
-		return keep("unknown.remote", "could not tell whether origin still has the branch")
-	case !*t.RemoteGone:
-		return keep("work.remote", "origin still has the branch")
-	case len(e.LandCheck.Landed) == 0 && t.OwnCommits == 0:
-		return keep("work.empty", "no commits of its own: follows the idle clock")
-	}
-	return Decision{Do: Mark, By: Hub, Code: "mark.landed", Why: "landed, CI green, remote branch deleted, worktree clean"}
 }
 
 func decideSweep(f Facts, now time.Time) Decision {
@@ -653,13 +609,6 @@ func workProven(t Tree) (Decision, bool) {
 		return look("work.unpushed", "commits on no remote"), false
 	}
 	return Decision{}, true
-}
-
-// landedCandidate: landed, its landing report in, CI green, not marked.
-func landedCandidate(e ledger.Entry) bool {
-	l := e.LandCheck
-	return e.Status == ledger.Landed && e.Mark == nil && !e.AwaitLandReport && e.ReportSource == "explicit" &&
-		l != nil && l.OK && l.CI != nil && l.CI.State == ledger.CISuccess && e.Worktree != "" && e.AgentID != ""
 }
 
 // markUnsettled: a mark the removal path will not settle by itself.

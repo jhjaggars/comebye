@@ -228,20 +228,6 @@ func TestLetItCleanUpRefusals(t *testing.T) {
 	}
 }
 
-// An auto-marked landed session is asked what is left; "NOTHING LEFT" is the
-// answer that lets the hub remove it by itself.
-func TestAutoCleanupAsksWhatIsLeftAndNothingLeftIsSafe(t *testing.T) {
-	s, _, e := landedGreen(t)
-	s.latest = func(ctx context.Context, host, pane string) *transcript.Latest {
-		return &transcript.Latest{Text: "NOTHING LEFT", Time: time.Now().UTC().Format(time.RFC3339Nano)}
-	}
-	s.autoCleanOne(e)
-	waitFor(t, func() bool {
-		g, _ := s.ledger.Get(e.ID)
-		return g.Mark != nil && g.Mark.Ask != nil && g.Mark.Ask.State == ledger.AskSafe
-	})
-}
-
 // A real answer (coord-dir-s2): everything done, "the one loose end is the
 // local branch, which I cannot delete from its own worktree". That is not
 // work left: removing the session removes the worktree, and the branch goes

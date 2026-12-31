@@ -216,8 +216,8 @@ pi's thinking level, when the handoff chose them), worktree, brief, who asked, a
 
 The list shows a worker's status as a chip; "finished · merged" is a hint
 that its worktree is clean and merged; the hint itself marks nothing. The hub
-does mark and remove by itself: it marks finished work in its scheduled
-sweep and landed, CI-green work in its auto clean-up, and removes a marked
+does mark and remove by itself: it marks finished and landed work in its
+scheduled sweep, and removes a marked
 session once its own checks prove nothing would be lost, unless "Clean up
 automatically" is off (see [Who removes a
 session](lifecycle.md#who-removes-a-session)).
@@ -225,8 +225,7 @@ session](lifecycle.md#who-removes-a-session)).
 **Pruning.** Any session can be marked ready to remove from the ⋮ menu of
 its chat or its row's menu in the list (with an optional reason), not only
 workers; unmark it the same way (the review's and the menu's **Keep**): a
-session you keep is not marked again by the sweep, the auto clean-up, the
-or the archive until its next round of work ends (a new report,
+session you keep is not marked again by the sweep or the archive until its next round of work ends (a new report,
 or work after a prompt), and its row shows *kept*. If you start talking to a marked session,
 the hub unmarks it itself: a message you send from the app does, and so does
 one you type in its pane (the hub reads its session to see what set it
@@ -1109,7 +1108,7 @@ id "x"; `comebye agents` lists them".
 | `comebye agents [--host H] [--long [--over 2h]] [--json [--fields F]] [--limit N] [--full]` | Every agent on every host: id, name, kind, model (ledger workers), status, project, branch, role (coordinator, worker, home; "(you)" for the caller). |
 | `comebye shelved [list] \| add NAME --reason TEXT \| restore NAME [--resume]` | Finished work put away: see [lifecycle: Shelved](lifecycle.md#shelved). |
 | `comebye ledger [--active \| --archived] [--json [--fields F]] [--limit N] [--full]` | The handoffs: status, host, repository, branch, worker, whether a final report was captured, marks, and hints (agent gone, uncommitted or unmerged, `candidate`). Then the other marked sessions. |
-| `comebye shadow [--json] [--login L]` | How often the new session decider (`internal/lifecycle`) and the old rule were compared, since the counting began (the new decision acts for `park`, `autopark`, `archive`, `autoclean` and `sweep`; for the removals, `autoremove`, `sweepclean` and `review`, the old rule acts; a row's step is always what the old rule said): for each site (`autoclean`, `sweep`, `autoremove`, `sweepclean`, `archive`, `park`, `autopark`, `review`) and each step the old rule answered, the comparisons that agreed, differed and are on the written list (`explained`), and differed and are not (`unexplained`), and how many different sessions they were about (kept to 500 a row, `500+` beyond). A row never asked shows 0. They are comparisons, not events: a site that asks again every tick counts every tick, and a `decision-diff` event (`comebye log --kind decision-diff`) is logged once per key, so the two numbers differ on purpose. Nothing is counted with `session_decider: old`. On a host that is not the hub it names the hub's address: the counts are there. |
+| `comebye shadow [--json] [--login L]` | How often the new session decider (`internal/lifecycle`) and the old rule were compared, since the counting began (the new decision acts for `park`, `autopark`, `archive` and `sweep`; for the removals, `autoremove`, `sweepclean` and `review`, the old rule acts; a row's step is always what the old rule said): for each site (`sweep`, `autoremove`, `sweepclean`, `archive`, `park`, `autopark`, `review`) and each step the old rule answered, the comparisons that agreed, differed and are on the written list (`explained`), and differed and are not (`unexplained`), and how many different sessions they were about (kept to 500 a row, `500+` beyond). A row never asked shows 0. They are comparisons, not events: a site that asks again every tick counts every tick, and a `decision-diff` event (`comebye log --kind decision-diff`) is logged once per key, so the two numbers differ on purpose. Nothing is counted with `session_decider: old`. On a host that is not the hub it names the hub's address: the counts are there. |
 | `comebye read AGENT [--lines N]` | The agent's last N messages (default 20) as text; the terminal's output for agents without a transcript. |
 | `comebye read AGENT --report` | A ledger worker's final report (AGENT may also be the entry id or branch); for any other agent, its last reply. |
 | `comebye land AGENT --note "<the user's OK>" [--base main] [--deploy] [--queue]` | After the user has OKed it, record the approval (`POST /api/landings`: the entry becomes `landing`; undone if the prompt cannot be sent) and send a finished worker the standard land prompt through the normal prompt path (so the dialog guard applies, and `--queue` holds it): rebase or cherry-pick onto the latest `origin/BASE` as plain commits, re-run the tests, fast-forward push (never force), watch CI, delete the pushed and local branch, report. `--deploy` adds a deploy step; without it the worker is told not to deploy. Refused unless the agent's ledger entry is `finished` with a final report. |

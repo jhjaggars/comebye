@@ -43,7 +43,7 @@ const (
 	evLanded       = vocab.EventLanded
 	evPark         = vocab.EventPark
 	evAutoremove   = vocab.EventAutoremove
-	evCleanup      = vocab.EventCleanup
+	evCleanup      = vocab.EventCleanup // nothing logs it; older logs hold it
 	evSweep        = vocab.EventSweep
 	evBlocked      = vocab.EventBlocked
 	evUnblocked    = vocab.EventUnblocked

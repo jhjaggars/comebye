@@ -55,7 +55,6 @@ var shadowGrid = []struct {
 	Site  string
 	Steps []string
 }{
-	{siteAutoclean, []string{"keep", "mark"}},
 	{siteSweep, []string{"keep", "mark", "mark for the user"}},
 	{siteAutoremove, []string{"keep", "remove"}},
 	{siteSweepclean, []string{"keep", "remove"}},
@@ -93,7 +92,7 @@ type shadowView struct {
 	Note    string      `json:"note"`
 }
 
-const shadowNote = "For park, autopark, archive, autoclean and sweep the new decision acts and the old rule is asked beside it; the removal sites (autoremove, sweepclean, review) follow the old rule and the new decider is asked beside it. The step on each row is what the old rule said, whoever acts. Counts are comparisons, not events: a site that asks again on every tick counts every tick, so read `sessions` (different sessions compared, kept to " +
+const shadowNote = "For park, autopark, archive and sweep the new decision acts and the old rule is asked beside it; the removal sites (autoremove, sweepclean, review) follow the old rule and the new decider is asked beside it. The step on each row is what the old rule said, whoever acts. Counts are comparisons, not events: a site that asks again on every tick counts every tick, so read `sessions` (different sessions compared, kept to " +
 	"500 a row) beside each count. A decision-diff event is logged once per key, so its number and `explained` plus `unexplained` differ on purpose. " +
 	"The counts start when this hub first ran with the shadow on; a crash can lose the last five minutes."
 
@@ -230,6 +229,10 @@ func (c *shadowCounts) flushLocked() {
 	c.writes++
 }
 
+// hiddenSites are sites the hub does not compare: a counts file may hold
+// their rows, which stay in it and are not shown.
+var hiddenSites = map[string]bool{"autoclean": true}
+
 // view is every row of the grid (0 when never asked), then any other.
 func (c *shadowCounts) view() ([]shadowRow, time.Time) {
 	c.mu.Lock()
@@ -258,11 +261,8 @@ func (c *shadowCounts) view() ([]shadowRow, time.Time) {
 	}
 	sort.Strings(extra)
 	for _, k := range extra {
-		for i := 0; i < len(k); i++ {
-			if k[i] == 0 {
-				rows = append(rows, row(k[:i], k[i+1:]))
-				break
-			}
+		if site, step, ok := strings.Cut(k, "\x00"); ok && !hiddenSites[site] {
+			rows = append(rows, row(site, step))
 		}
 	}
 	return rows, c.since

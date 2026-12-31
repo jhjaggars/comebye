@@ -13,20 +13,19 @@ import (
 // and building the recall index included. It runs these stages, in this
 // order, on one tick (janitorTick, a minute):
 //
-//  1. autoclean: mark landed, CI-green, clean handoffs ready to remove;
-//  2. autoremove: remove marked workers that answered SAFE;
-//  3. sweep: the sweep (hourly) and sweep-clean (every 20 m, and after a
+//  1. autoremove: remove marked workers that answered SAFE;
+//  2. sweep: the sweep (hourly) and sweep-clean (every 20 m, and after a
 //     sweep);
-//  4. archive: put away finished work idle for 7 days (3 for research-type
+//  3. archive: put away finished work idle for 7 days (3 for research-type
 //     work), after each sweep;
-//  5. autopark: park agents idle for a day with a clean worktree;
-//  6. stillneeded: ask once whether a standing worker quiet for 7 days is
+//  4. autopark: park agents idle for a day with a clean worktree;
+//  5. stillneeded: ask once whether a standing worker quiet for 7 days is
 //     still needed (hourly; stillneeded.go);
-//  7. reask: ask again where an UNSAFE answer went stale (every 2 m);
-//  8. scratch: prune the temporary directory (hourly);
-//  9. ship: copy idle session files to the archive and, on the hub, build
+//  6. reask: ask again where an UNSAFE answer went stale (every 2 m);
+//  7. scratch: prune the temporary directory (hourly);
+//  8. ship: copy idle session files to the archive and, on the hub, build
 //     the all-hosts recall index (archiveship.go);
-// 10. steward: the steward's rule-based pass, hourly, on the host started
+//  9. steward: the steward's rule-based pass, hourly, on the host started
 //     with -steward (steward.go).
 //
 // Each stage keeps its own cadence and guards; only the clock is shared. A
@@ -102,9 +101,7 @@ func newJanitor(s *Server) *janitor {
 	if s.cfg.TestMode {
 		j.tick = time.Second // as the sweep loop's clocks there
 	}
-	ledger := func() bool { return s.ledger != nil }
 	j.stages = []*janStage{
-		{name: "autoclean", on: ledger, run: func(context.Context, time.Time) { s.autoCleanup(s.fleet.Agents()) }},
 		{
 			name: "autoremove",
 			on:   func() bool { return s.ledger != nil && s.autoRemoveOn() },

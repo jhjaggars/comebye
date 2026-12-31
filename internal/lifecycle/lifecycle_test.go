@@ -56,13 +56,9 @@ func randFacts(r *rand.Rand, now time.Time) Facts {
 		}
 	}
 	f.Entry = e
-	rg := !one(3)
 	f.Tree = Tree{Checked: !one(5), Exists: !one(5), Primary: one(15), Gone: one(3), Records: n(0, 2), GoneInOrigin: one(2), RepoMissing: one(6),
 		InProgress: []string{"", "", "", "rebase"}[r.Intn(4)], Error: []string{"", "", "", "", "boom"}[r.Intn(5)], Dirty: one(3), DirtyFiles: n(0, 1),
-		Unmerged: n(-1, 2), Equivalent: one(4), Unpushed: n(-1, 2), OwnCommits: n(-1, 2), RemoteGone: &rg}
-	if one(4) {
-		f.Tree.RemoteGone = nil
-	}
+		Unmerged: n(-1, 2), Equivalent: one(4), Unpushed: n(-1, 2), OwnCommits: n(-1, 2)}
 	if !one(4) {
 		f.Tree.Origin = &Origin{Ref: "origin/main", Fetched: !one(4), Unmerged: n(-1, 2), MergedPR: n(0, 1), Rebased: one(4), Records: !one(6)}
 	}
@@ -107,7 +103,7 @@ func TestDecideInvariants(t *testing.T) {
 		case d.Do == Remove && f.Stage != StageRemove && f.Stage != StageRemoveSweep,
 			d.Do == Park && f.Stage != StagePark,
 			d.Do == Archive && f.Stage != StageArchive,
-			d.Do == Mark && f.Stage != StageSweep && f.Stage != StageMarkLanded:
+			d.Do == Mark && f.Stage != StageSweep:
 			t.Fatalf("stage %s took step %v", f.Stage, d.Do)
 		}
 		if f.Stage == StagePark && f.Agent.ChatHelper {
@@ -126,8 +122,6 @@ func TestDecideInvariants(t *testing.T) {
 			t.Fatalf("merged into origin unknown, but removed: %+v", f)
 		case d.Do == Remove && t2.Exists && (t2.Origin == nil || t2.Unpushed < 0):
 			t.Fatalf("origin or unpushed unknown, but removed: %+v", f)
-		case d.Do == Mark && f.Stage == StageMarkLanded && t2.RemoteGone == nil:
-			t.Fatalf("remote unknown, but marked: %+v", f)
 		}
 	}
 	for _, s := range []Step{Keep, Park, Archive, Mark, Remove} {

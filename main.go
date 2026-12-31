@@ -737,7 +737,7 @@ func serverMain(args []string, bare bool) {
 		go srv.RunStreamHolds(context.Background(), changed) // a host running a streamed agent never stops under it
 	}
 	go srv.RunWatch(context.Background())   // report, quiet, auto to-do, blocked relay, loop nudge, park suggest, reset
-	go srv.RunJanitor(context.Background()) // auto-clean, auto-remove, sweep, archive, auto-park, still needed, reask, scratch, ship
+	go srv.RunJanitor(context.Background()) // auto-remove, sweep, archive, auto-park, still needed, reask, scratch, ship
 	transcript.DefaultResolver.OpencodeDir = acfg.OpencodeDir
 	transcript.DefaultResolver.GooseDir = acfg.GooseDir
 	go srv.RunUsage(context.Background())

@@ -65,7 +65,7 @@ Two commands had other names, which keep working with no end date: `comebye shel
 ### Who removes a session
 
 The hub marks finished work ready to remove by itself (the scheduled sweep,
-and the auto clean-up of landed, CI-green work), and removes a marked
+which covers landed work), and removes a marked
 session by itself when its own checks prove nothing would be lost: every
 commit in `origin/<default>`, a clean worktree, nothing unpushed, nothing in
 the [hold set](#holds), and for a live session a fresh SAFE answer. Two
@@ -250,10 +250,13 @@ stateDiagram-v2
   however long it sits. A standing agent quiet for a week is asked about once
   ([Still needed?](#still-needed)), never moved.
 - **The fast path.** Landed work with commits of its own (one or more, every
-  one in `origin/<default>`), CI green, a clean worktree and a SAFE answer is
-  still marked and removed automatically (`autoclean`, `autoremove`), listed in
-  the review for a day with an **Undo**. A branch with no commits of its own is
-  not landed work: it follows the idle clock like any other.
+  one in `origin/<default>`), a clean worktree and a SAFE answer is marked by
+  the sweep (hourly by default) and removed automatically (`sweep`,
+  `autoremove`), listed in the review for a day with an **Undo**. A branch with
+  no commits of its own is not landed work: it follows the idle clock like any
+  other. The sweep compares with the handoff's own base, and counts commits that
+  landed under another SHA while the worktree still holds them; landed work
+  outside that is left for the coordinator or the user to mark.
 - **Shelved work that never lands is kept** until the user removes it. Git
   still decides: the archive's daily proof sends work that landed since down
   the normal path (mark, proof, removal). Nothing removes shelved work by age.
@@ -273,7 +276,7 @@ Undo; archived work that never lands waits for the user.
 
 One hold set (`internal/server/holds.go`, issue #154) stops every path that
 moves an agent down by itself: the sweep's mark (by hand or scheduled), the
-auto clean-up's mark, the archive clock, the archive's daily proof (work that
+archive clock, the archive's daily proof (work that
 landed since stays archived while held) and the automatic removal (and the
 sweep loop's clean-up). Each path asks the same question, so an agent held for
 one is held for all:
@@ -342,8 +345,8 @@ them (`own_commits`: commits its worktree's and branch's reflogs show it made,
 still on the branch, plus commits that landed under another SHA). A branch
 with none (an empty branch, or one that only fast-forwarded to the base) is
 not merged: the sweep skips it ("no commits of its own: follows the idle
-clock"), the auto clean-up does not mark it, and the archive's daily proof
-leaves it archived. It follows the idle clock (park, then archive) like any
+clock"), and the archive's daily proof leaves it
+archived. It follows the idle clock (park, then archive) like any
 other idle work. Landed work with its own commits is removed automatically as
 before, with the 24 h Undo. Nothing already marked is unmarked by this rule.
 

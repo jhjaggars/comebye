@@ -145,7 +145,7 @@ Nothing needs a reply. For each item that needs a decision, handle it yourself i
 | A finished worker with decisions for the user and no to-do | The hub files the report's decisions as `hub-report` to-dos (`reportdecisions.go`) |
 | Release items open over a day, and hosts on different versions | The release loop: auto rollout, and items that close themselves when every host has upgraded (`releases.go`, `rollout_auto.go`). The Releases tab shows the spread |
 | A standing worker that may no longer be needed | The janitor's `stillneeded` stage: one "Is NAME still needed?" to-do after 7 days with no progress note or report (`stillneeded.go`, #154) |
-| The pile-up count (finished + ready to remove) | The janitor's autoclean, autoremove, sweep and archive stages (`janitor.go`) |
+| The pile-up count (finished + ready to remove) | The janitor's autoremove, sweep and archive stages (`janitor.go`) |
 
 Their old config keys (`quiet_hours`, `release_hours`, `decisions_window_hours`)
 still load, with a warning, and are ignored.

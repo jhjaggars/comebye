@@ -165,25 +165,6 @@ func TestSweepEmptyBranchFollowsTheIdleClock(t *testing.T) {
 	}
 }
 
-func TestAutoCleanNeedsOwnCommits(t *testing.T) {
-	n := func(i int) *int { return &i }
-	c := &worktreeChecks{Exists: true, OwnCommits: n(1)}
-	e := ledger.Entry{LandingState: ledger.LandingState{LandCheck: &ledger.LandCheck{OK: true}}}
-	if !autoCleanOwn(e, c) {
-		t.Fatal("landed with a commit of its own: not OK")
-	}
-	c.OwnCommits = n(0)
-	if autoCleanOwn(e, c) {
-		t.Fatal("an empty branch was cleaned up")
-	}
-	// The hub's landing check found the work under other SHAs (a cherry-pick
-	// from another checkout the worktree's reflogs cannot see).
-	e.LandCheck.Landed = []string{"0123456789abcdef0123456789abcdef01234567"}
-	if !autoCleanOwn(e, c) {
-		t.Fatal("work the landing check found was not counted")
-	}
-}
-
 // The archive re-proof: an archived worker whose empty branch is "in"
 // main does not leave the archive as landed work; one whose commit landed
 // does (TestArchiveRecheck).

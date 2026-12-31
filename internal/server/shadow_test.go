@@ -164,10 +164,6 @@ func (g gen) checks() (*worktreeChecks, string) {
 		n := g.intIn(0, 2)
 		c.OwnCommits = &n
 	}
-	if !g.one(3) {
-		v := !g.one(3)
-		c.RemoteGone = &v
-	}
 	if !g.one(4) {
 		o := &originCheck{Ref: g.pick("origin/main", "origin/main", ""), Fetched: !g.one(4), Unmerged: g.intIn(-1, 2), Records: !g.one(6)}
 		if g.one(4) {
@@ -223,8 +219,7 @@ func (g gen) removal() *removal {
 func (g gen) nearlyClean() *removal {
 	f := func() bool { return g.one(14) }
 	zero, own := 0, 1
-	gone := true
-	c := &worktreeChecks{Exists: true, Unmerged: 0, OwnCommits: &own, RemoteGone: &gone, Detail: &worktreeDetail{},
+	c := &worktreeChecks{Exists: true, Unmerged: 0, OwnCommits: &own, Detail: &worktreeDetail{},
 		Origin: &originCheck{Ref: "origin/main", Fetched: true, Records: true}}
 	it := &removal{ID: "a1", EntryID: "h1", Worktree: "/w", Live: liveInfo{Present: true, Status: herdr.StatusIdle}, Warnings: []string{},
 		Mark: ledger.Mark{AgentID: "a1", At: g.ago(5 * 24 * time.Hour), Ask: &ledger.Ask{State: ledger.AskSafe, At: g.ago(2 * time.Hour)}}, Checks: c}
@@ -375,32 +370,6 @@ func (g gen) oneCase(st lifecycle.Stage) (lifecycle.Decision, lifecycle.Facts) {
 			old.Why = archiveOldWhy(e, af, plain, delivered)
 		}
 		return old, archiveShadowFacts(e, af, plain, delivered)
-
-	case lifecycle.StageMarkLanded:
-		e := g.entry()
-		if !g.one(3) {
-			e.Status, e.Mark, e.AwaitLandReport, e.ReportSource = ledger.Landed, nil, false, "explicit"
-			e.LandCheck = &ledger.LandCheck{At: g.ago(8 * time.Hour), OK: true, CI: &ledger.CI{State: ledger.CISuccess}}
-			if g.one(2) {
-				e.LandCheck.Landed = []string{"abc"}
-			}
-		}
-		c, cerr := g.checks()
-		if g.one(2) {
-			c, cerr = g.nearlyClean().Checks, ""
-		}
-		if c == nil {
-			cerr = "the host did not answer"
-		}
-		coord, hold := g.one(10), g.hold()
-		known := !g.one(12)
-		if !known {
-			c, cerr = nil, "no such host" // checksOn's answer for a host out of the fleet
-		}
-		ok := autoCleanCandidate(e, now) && cerr == "" && autoCleanOK(c) && autoCleanOwn(e, c) && hold == ""
-		f := lifecycle.Facts{Stage: st, Entry: e, KnownHost: known, Tree: treeFacts(c, cerr), Hold: hold, HoldUnknown: g.one(10), Agent: agentFacts(g.agent())}
-		f.Agent.Coordinator = coord
-		return stepIf(ok, lifecycle.Mark, "not landed and clean"), f
 
 	case lifecycle.StageSweep:
 		e := g.entry()

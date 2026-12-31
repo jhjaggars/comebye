@@ -17,7 +17,7 @@ import (
 
 // The hold set (issue #154). Something still waits on an agent, or it waits on
 // something, so no clock moves it down by itself: the sweep does not mark it,
-// the auto clean-up does not mark it, the archive clock does not archive it,
+// the archive clock does not archive it,
 // the archive's daily proof does not take it out to mark it, and the
 // automatic removal (and the sweep loop's clean-up) does not remove it,
 // and the hub does not suggest parking it or park it (parkBlock). Every one

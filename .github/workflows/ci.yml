@@ -487,9 +487,6 @@ jobs:
       # Finished work is archived, its build output cleared, its pane parked, and one is restored: on a throwaway hub, no browser.
       - name: archived sessions
         run: tools/uitest/archived.sh
-      # The automatic clean-up mark, reached through the hub's own loop, and the decider's counts: on a throwaway hub, no browser.
-      - name: automatic clean-up mark
-        run: tools/uitest/autoclean.sh
       # The sweep's marks (its own, and those left to the user), with session_decider flipped while the hub is up: no browser.
       - name: sweep marks
         run: tools/uitest/sweepmark.sh

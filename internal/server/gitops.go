@@ -285,9 +285,6 @@ type worktreeChecks struct {
 	// Origin answers checks?origin=1: the strict comparison with origin's
 	// default branch that an automatic removal relies on (see autoremove.go).
 	Origin *originCheck `json:"origin,omitempty"`
-	// RemoteGone answers checks?remote=1: whether origin no longer has the
-	// branch (nil: not asked, or origin could not be asked).
-	RemoteGone *bool `json:"remote_gone,omitempty"`
 	// LandCmd answers checks?landcmd=1: the repository's land check, read
 	// from .comebye.toml on origin's copy of the base ("" when unset or
 	// unreadable); LandCmdErr says why a land_check there was not usable.
@@ -315,24 +312,6 @@ func landCmdOf(ctx context.Context, dir, base string) (cmd, why string) {
 		return "", err.Error()
 	}
 	return cmd, ""
-}
-
-// remoteBranchGone asks origin whether it still has branch: true when it
-// does not, nil when that cannot be told (no branch, no origin, offline).
-func remoteBranchGone(ctx context.Context, dir, branch string) *bool {
-	if branch == "" || !validBranch(branch) {
-		return nil
-	}
-	out, err := runGit(ctx, dir, "ls-remote", "--heads", "--exit-code", "origin", "refs/heads/"+branch)
-	switch {
-	case err == nil && strings.TrimSpace(out) != "":
-		f := false
-		return &f
-	case err != nil && strings.Contains(err.Error(), "exit status 2"):
-		t := true // --exit-code: 2 when no ref matches
-		return &t
-	}
-	return nil
 }
 
 // worktreeDetail is what a coordinator inspects before proposing to keep

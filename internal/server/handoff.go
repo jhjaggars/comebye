@@ -32,8 +32,7 @@ import (
 // it finishes and keeps its final report. Sessions can be marked ready to
 // remove; the review list shows each with fresh safety checks from its
 // host, and a removal runs there too. The hub also marks and removes by
-// itself: it marks landed, clean work (autoclean.go) and what a sweep finds
-// finished, and removes the clean marked ones (autoremove.go, sweepclean.go)
+// itself: it marks what a sweep finds finished, and removes the clean marked ones (autoremove.go, sweepclean.go)
 // unless "Clean up automatically" is off (-auto-remove=false stops
 // autoremove.go only).
 
@@ -908,8 +907,7 @@ func (s *Server) latestOf(ctx context.Context, host, pane string) *transcript.La
 }
 
 // The ledger's look at the fleet is step 1 of the agent-watch pass
-// (watch.go): observeLedger on every fleet update, auto-clean and auto-remove
-// every 30 s. Ledger reads observe too.
+// (watch.go): observeLedger on every fleet update. Ledger reads observe too.
 
 // liveInfo is an entry's agent as the fleet sees it now.
 type liveInfo struct {

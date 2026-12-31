@@ -9,7 +9,7 @@ import (
 )
 
 // Where Decide acts. Parking (parksuggest.go), archiving (archived.go) and
-// marking (autoclean.go, sweep.go) take the answer of lifecycle.Decide;
+// marking (sweep.go) take the answer of lifecycle.Decide;
 // removing (shadow.go) still follows the old rules and only asks Decide beside
 // them. While both exist, the old
 // rule is asked too at the acting stages, and a difference is logged as a
@@ -31,7 +31,7 @@ func (s *Server) deciderSetting() string {
 	return deciderDefault
 }
 
-// deciderActs: Decide acts for the park, archive and marking stages.
+// deciderActs: Decide acts for the park, archive and sweep stages.
 func (s *Server) deciderActs() bool { return s.deciderSetting() != DeciderOld }
 
 // decided is the decision that acts at an acting stage: Decide's, or old when

@@ -7,8 +7,8 @@ import (
 )
 
 const shadowJSON = `{"since":"2026-12-22T10:00:00Z","decider":"shadow","note":"Counts are comparisons, not events.","rows":[
- {"site":"autoclean","step":"keep","agreed":0,"explained":0,"unexplained":0,"sessions":0},
- {"site":"autoclean","step":"mark","agreed":1,"explained":2,"unexplained":0,"sessions":3},
+ {"site":"sweep","step":"keep","agreed":0,"explained":0,"unexplained":0,"sessions":0},
+ {"site":"sweep","step":"mark","agreed":1,"explained":2,"unexplained":0,"sessions":3},
  {"site":"park","step":"park","agreed":9000,"explained":0,"unexplained":1,"sessions":500,"sessions_at_least":true}]}`
 
 func TestShadowCounts(t *testing.T) {
@@ -22,7 +22,7 @@ func TestShadowCounts(t *testing.T) {
 		}
 	}
 	// A row never asked shows 0, not missing.
-	if !regexpRow(out.String(), "autoclean", "keep", "0", "0", "0", "0") {
+	if !regexpRow(out.String(), "sweep", "keep", "0", "0", "0", "0") {
 		t.Errorf("no zero row:\n%s", out)
 	}
 	if h := (*reqs)[0].hdr; h.Get("Tailscale-User-Login") != "me@example.com" || h.Get(headerToken) != "" {

@@ -168,7 +168,7 @@ func TestRoutineLineClassification(t *testing.T) {
 
 // Rows 13 and 14: a parked or removed agent is an event, not a line queued
 // for a digest. (Row 14's removal is covered in autoremove_test.go, the
-// cleanup in autoclean_test.go.)
+// sweep in sweep_test.go.)
 func TestParkedAgentIsAnEvent(t *testing.T) {
 	s, fh, _ := eventsServer(t)
 	s.queueLine(evPark, "pk1", "pk1", "home was parked automatically (idle for a day, clean worktree); resume it from Recently closed.")

@@ -100,19 +100,6 @@ func TestSweepSkipsAKeptAdHocAgent(t *testing.T) {
 	}
 }
 
-// The auto clean-up does not mark a kept landed entry.
-func TestAutoCleanupHonoursKeep(t *testing.T) {
-	s, _, e := landedGreen(t)
-	if _, _, err := s.ledger.Fixture(e.ID, func(x *ledger.Entry) { x.Kept = &ledger.Kept{By: "the user", At: time.Now()} }); err != nil {
-		t.Fatal(err)
-	}
-	e, _ = s.ledger.Get(e.ID)
-	s.autoCleanOne(e)
-	if g, _ := s.ledger.Get(e.ID); g.Status != ledger.Landed || g.Mark != nil {
-		t.Fatalf("kept, it was marked: %s", g.Status)
-	}
-}
-
 // The archive neither archives kept work nor, on its daily proof, takes kept
 // archived work out to mark it.
 func TestArchiveHonoursKeep(t *testing.T) {

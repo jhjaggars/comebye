@@ -16,7 +16,7 @@ const (
 	EventLanded       = "landed"        // work landed (CI not failed)
 	EventPark         = "park"          // an idle agent parked automatically
 	EventAutoremove   = "autoremove"    // a session removed (or its record cleared) automatically
-	EventCleanup      = "cleanup"       // finished work cleaned up automatically
+	EventCleanup      = "cleanup"       // in older logs: the hub marked landed work
 	EventSweep        = "sweep"         // a sweep marked, removed or deleted something
 	EventBlocked      = "blocked"       // an agent is waiting on the user at a dialog
 	EventUnblocked    = "unblocked"     // that dialog cleared

@@ -166,7 +166,7 @@ from a CI log into the file. `ci-status` is still the one required check; it wai
 
 ## Throwaway hubs never reach the real one
 
-Every harness here that starts a hub (`tools/uitest/run.sh`, `dev.sh`, `archived.sh`, `autoclean.sh`, `sweepmark.sh`,
+Every harness here that starts a hub (`tools/uitest/run.sh`, `dev.sh`, `archived.sh`, `sweepmark.sh`,
 `sweeploop.sh`, `tools/smoke/run.sh`, `tools/livecheck/realherdr.sh`, `tools/shepherdeval/run.sh`) runs a throwaway hub, and that is enforced by code, not by
 instructions:
 

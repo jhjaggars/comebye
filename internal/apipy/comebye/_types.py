@@ -1948,7 +1948,6 @@ class WorktreeChecks(Record):
         "revert": ("revert", "RevertFact?"),
         "verified": ("verified", "[CommitFact]"),
         "origin": ("origin", "OriginCheck?"),
-        "remote_gone": ("remote_gone", "bool?"),
         "land_cmd": ("land_cmd", "str"),
         "land_cmd_error": ("land_cmd_error", "str"),
     }

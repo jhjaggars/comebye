@@ -154,8 +154,6 @@ func newWatcher(s *Server) *watcher {
 			tick: func(_ context.Context, agents []herdr.AgentInfo, _ time.Time) {
 				s.deliverQueue(agents)
 			},
-			// Auto-clean and auto-remove, its timed work before, are janitor
-			// stages now (janitor.go).
 			// A held delivery's retry (typing.go): the deliveries, not the whole
 			// ledger look.
 			retry: func(_ context.Context, agents []herdr.AgentInfo, _ time.Time) {

@@ -21,7 +21,7 @@ import (
 // agreed or not, is also counted (shadowcount.go, `comebye shadow`).
 //
 // Since slices S3 and S4a (decide.go) Decide acts for parking, archiving and
-// the two marking stages; the two removal stages follow the rules in force, as
+// the sweep's mark; the two removal stages follow the rules in force, as
 // described here.
 
 // The session_decider values.
@@ -44,7 +44,6 @@ const decisionDiffMax = 300
 
 // The places that decide, as the log names them.
 const (
-	siteAutoclean  = "autoclean"  // autoclean.go: mark a landed handoff
 	siteSweep      = "sweep"      // sweep.go: mark, list or skip a finished worker
 	siteAutoremove = "autoremove" // autoremove.go: remove a SAFE session
 	siteSweepclean = "sweepclean" // sweepclean.go: the sweep loop's clean-up
@@ -72,12 +71,6 @@ var knownDiffs = []knownDiff{
 		"the archive clock tries to archive a live streamed agent, and parking its pane is refused every time (park.go); Decide keeps it until the agent is gone"},
 	{lifecycle.StagePark, lifecycle.Park, lifecycle.Keep, "unknown.hold",
 		"the old park rules take an unreadable session for one with nothing scheduled, and leave the refusal to the host (auto_uncertain); Decide keeps it"},
-	{lifecycle.StageMarkLanded, lifecycle.Mark, lifecycle.Keep, "coordinator",
-		"the automatic clean-up does not ask whether the agent is a coordinator; every other stage keeps one"},
-	{lifecycle.StageMarkLanded, lifecycle.Mark, lifecycle.Keep, "busy",
-		"the automatic clean-up marks a landed handoff whose agent is working or blocked, and its ask interrupts it; every other stage waits"},
-	{lifecycle.StageMarkLanded, lifecycle.Mark, lifecycle.Keep, "unknown.hold",
-		"the automatic clean-up takes an unreadable session for one with nothing running or scheduled; Decide keeps it"},
 	{lifecycle.StageSweep, lifecycle.Mark, lifecycle.Keep, "unknown.hold",
 		"the sweep takes an unreadable session for one with nothing running or scheduled; Decide keeps it for a look"},
 	{lifecycle.StageSweep, lifecycle.Mark, lifecycle.Keep, "unknown.unpushed",
@@ -190,7 +183,6 @@ func treeFacts(c *worktreeChecks, checkErr string) lifecycle.Tree {
 	if c.OwnCommits != nil {
 		t.OwnCommits = *c.OwnCommits
 	}
-	t.RemoteGone = c.RemoteGone
 	if o := c.Origin; o != nil {
 		t.Origin = &lifecycle.Origin{Ref: o.Ref, Fetched: o.Fetched, Why: o.Why, Unmerged: o.Unmerged, MergedPR: o.MergedPR, Rebased: o.Rebased != "", Records: o.Records}
 	}

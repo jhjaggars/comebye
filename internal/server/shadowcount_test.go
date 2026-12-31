@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/fleet"
+	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/lifecycle"
 )
 
@@ -48,19 +49,16 @@ func TestShadowCountsOutcomes(t *testing.T) {
 	s.shadow(siteSweep, "h2", "w2", keepHub, coordFacts, now)
 	// A mark Decide keeps for a coordinator: unexplained on the sweep ...
 	s.shadow(siteSweep, "h3", "w3", markHub, coordFacts, now)
-	// ... and explained at the automatic clean-up (knownDiffs "coordinator").
-	cf := lifecycle.Facts{Stage: lifecycle.StageMarkLanded, Agent: lifecycle.Agent{Coordinator: true}}
-	s.shadow(siteAutoclean, "h4", "w4", markHub, cf, now)
-	s.shadow(siteAutoclean, "h4", "w4", markHub, cf, now)
+	// ... and explained for a session that cannot be read (knownDiffs "unknown.hold").
+	uf := lifecycle.Facts{Stage: lifecycle.StageSweep, Entry: ledger.Entry{ID: "h4", AgentID: "a4", Worktree: "/w", Status: ledger.Finished}, KnownHost: true, HoldUnknown: true}
+	s.shadow(siteSweep, "h4", "w4", markHub, uf, now)
+	s.shadow(siteSweep, "h4", "w4", markHub, uf, now)
 
 	if r := shadowRowOf(t, s, siteSweep, "keep"); r.Agreed != 4 || r.Explained != 0 || r.Unexplained != 0 || r.Sessions != 2 {
 		t.Errorf("sweep keep: %+v", r)
 	}
-	if r := shadowRowOf(t, s, siteSweep, "mark"); r.Unexplained != 1 || r.Agreed != 0 || r.Sessions != 1 {
+	if r := shadowRowOf(t, s, siteSweep, "mark"); r.Unexplained != 1 || r.Explained != 2 || r.Agreed != 0 || r.Sessions != 2 {
 		t.Errorf("sweep mark: %+v", r)
-	}
-	if r := shadowRowOf(t, s, siteAutoclean, "mark"); r.Explained != 2 || r.Sessions != 1 {
-		t.Errorf("autoclean mark: %+v", r)
 	}
 	// Never asked: 0, not missing.
 	if r := shadowRowOf(t, s, sitePark, "park"); r.Agreed+r.Explained+r.Unexplained+r.Sessions != 0 {
@@ -68,7 +66,7 @@ func TestShadowCountsOutcomes(t *testing.T) {
 	}
 	// Agreements are no events; the differences are once-only per key.
 	if n := len(s.events.query(time.Time{}, nil, 0)); n != 2 {
-		t.Errorf("events: %d, want 2 (the unexplained sweep mark and the explained autoclean mark)", n)
+		t.Errorf("events: %d, want 2 (the unexplained sweep mark and the explained one)", n)
 	}
 }
 
@@ -125,8 +123,8 @@ func TestShadowCountsSurviveRestartAndBatchWrites(t *testing.T) {
 	}
 	// And the count goes on from there.
 	c2.add(siteSweep, "keep", "h1", shadowAgreed)
-	if rows, _ = c2.view(); rows[2].Site != siteSweep || rows[2].Agreed != 1011 {
-		t.Errorf("rows[2]: %+v", rows[2])
+	if rows, _ = c2.view(); rows[0].Site != siteSweep || rows[0].Agreed != 1011 {
+		t.Errorf("rows[0]: %+v", rows[0])
 	}
 }
 
@@ -177,7 +175,7 @@ func TestShadowCountsRoute(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
 		t.Fatal(err)
 	}
-	if v.Decider != DeciderShadow || v.Since.IsZero() || v.Note == "" || len(v.Rows) != 17 {
+	if v.Decider != DeciderShadow || v.Since.IsZero() || v.Note == "" || len(v.Rows) != 15 {
 		t.Errorf("view: %+v", v)
 	}
 }
@@ -198,5 +196,50 @@ func TestShadowNamesTheHub(t *testing.T) {
 		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), c.want) || !strings.Contains(w.Body.String(), "ledger_disabled") {
 			t.Errorf("%d %s, want %q", w.Code, w.Body, c.want)
 		}
+	}
+}
+
+// A counts file saved with rows for a site the hub does not compare loads:
+// the other rows and the start time are as they were, and those rows stay in
+// the file and are not shown.
+func TestShadowCountsDroppedSite(t *testing.T) {
+	path := filepath.Join(t.TempDir(), shadowCountsFile)
+	const saved = `{"since":"2026-11-30T08:00:00Z","rows":{
+		"autoclean\u0000keep":{"agreed":5,"sessions":["aa"]},
+		"autoclean\u0000mark":{"explained":2,"sessions":["bb"]},
+		"sweep\u0000mark":{"agreed":7,"explained":1,"sessions":["cc","dd"]},
+		"park\u0000park":{"unexplained":3,"sessions":["ee"],"sessions_at_least":true}}}`
+	if err := os.WriteFile(path, []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	since := time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC)
+	c := openShadowCounts(path)
+	check := func(c *shadowCounts, sweepAgreed int) {
+		t.Helper()
+		rows, got := c.view()
+		if !got.Equal(since) {
+			t.Errorf("since %v, want %v", got, since)
+		}
+		for _, r := range rows {
+			switch {
+			case r.Site == "autoclean":
+				t.Errorf("a dropped site's row is shown: %+v", r)
+			case r.Site == siteSweep && r.Step == "mark" && (r.Agreed != sweepAgreed || r.Explained != 1 || r.Sessions < 2):
+				t.Errorf("sweep mark: %+v", r)
+			case r.Site == sitePark && r.Step == "park" && (r.Unexplained != 3 || r.Sessions != 1 || !r.AtLeast):
+				t.Errorf("park park: %+v", r)
+			}
+		}
+	}
+	check(c, 7)
+	c.add(siteSweep, "mark", "h1", shadowAgreed)
+	c.flush()
+	c2 := openShadowCounts(path)
+	rows, got := c2.view()
+	if !got.Equal(since) || len(rows) != 15 {
+		t.Errorf("after a write: since %v, %d rows", got, len(rows))
+	}
+	if r := c2.rows[shadowKey("autoclean", "keep")]; r == nil || r.Agreed != 5 {
+		t.Errorf("the dropped site's row in the file: %+v", r)
 	}
 }

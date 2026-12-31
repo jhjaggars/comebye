@@ -225,18 +225,6 @@ func TestArchiveRecheckHeld(t *testing.T) {
 	}
 }
 
-// The auto clean-up does not mark a landed entry a to-do waits on.
-func TestAutoCleanupHeld(t *testing.T) {
-	s, _, e := landedGreen(t)
-	if _, _, err := s.todos.Add(todo.Todo{Question: "ship it?", Kind: "decision", State: todo.TodoOpen, CreatedBy: "coord", Waiting: &todo.TodoAgent{ID: e.AgentID}}); err != nil {
-		t.Fatal(err)
-	}
-	s.autoCleanOne(e)
-	if g, _ := s.ledger.Get(e.ID); g.Status != ledger.Landed || g.Mark != nil {
-		t.Fatalf("held, it was marked: %s", g.Status)
-	}
-}
-
 // One row per hold, for parking (slice U5): each alone keeps an agent idle
 // for 30 hours in a clean worktree from being suggested or parked
 // automatically, and parkBlock names the hold. Rows that need a handoff add

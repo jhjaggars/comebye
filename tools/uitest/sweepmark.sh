@@ -14,7 +14,9 @@
 #   far-standing  the same, with a standing role            kept (the old rules mark it)
 # A dry run is made with the default decider, with session_decider flipped to old while the hub is up, and flipped back;
 # then a real sweep, then one with --mark-delivered. The counts must move only while the new decider acts, with nothing
-# unexplained.
+# unexplained. The hub starts on a saved counts file with rows of `autoclean`, a site it does not compare: its
+# start time and other rows are read as saved and those rows are not shown, also after a restart, which
+# counts nothing more with session_decider: old.
 #
 #   tools/uitest/sweepmark.sh      (needs go, git, python3)
 set -Eeuo pipefail
@@ -74,6 +76,7 @@ json.dump({"devbox/fx57:p1": {"role": "coordinator", "name": "boss", "at": ago(1
 json.dump({"rev": 1, "sweep_loop": {"enabled": True, "every_minutes": 1440}}, open(state + "/settings.json", "w"))
 json.dump({"last_run_at": ago(1), "runs": 1}, open(state + "/sweeploop.json", "w")) # the hub's own sweep is not due
 PY
+printf '%s' '{"since":"2026-11-30T08:00:00Z","rows":{"autoclean\u0000mark":{"agreed":2,"sessions":["aa"]},"park\u0000keep":{"agreed":7,"sessions":["bb"]}}}' >"$state/shadow-counts.json"
 
 # --- the hub: automatic removal on ---
 port="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')"
@@ -81,9 +84,13 @@ setsid "$d/fake-herdr" -sock "$d/h.sock" -dir "$d/tx" \
   -extra-agents "merged:fx51:p1:idle:$wt/merged,half-done:fx54:p1:idle:$wt/half-done,unpushed:fx55:p1:idle:$wt/unpushed,busy:fx56:p1:blocked:$wt/busy,boss:fx57:p1:idle:$wt/boss,unread:fx58:p1:unread:$wt/unread" \
   >"$d/herdr.log" 2>&1 & pids+=("$!")
 for _ in $(seq 100); do [ -S "$d/h.sock" ] && break; sleep 0.1; done
+start_hub() {
 setsid "$d/comebye" serve -throwaway "$d" -sock "$d/h.sock" -addr "127.0.0.1:$port" -insecure-no-auth -test-mode -push=false \
   -state-dir "$state" -host-name devbox -auto-remove=true -park-mode off -launch-root "$d" -worktree-root "$d/worktrees" >"$d/comebye.log" 2>&1 & pids+=("$!")
+hubpid="${pids[-1]}"
 for _ in $(seq 100); do curl -sf "http://127.0.0.1:$port/api/agents" >/dev/null && break; sleep 0.1; done
+}
+start_hub
 # The CLI as the user, from their own terminal: a login and no pane.
 cb() { env -u HERDR_PANE_ID COMEBYE_LOGIN=me@example.com COMEBYE_URL="http://127.0.0.1:$port" COMEBYE_STATE_DIR="$state" "$d/comebye" "$@"; }
 decider() {
@@ -150,4 +157,22 @@ assert not any("; unexplained" in t for t in evs), evs
 s = [t for t in evs if t.startswith("sweep: ")]
 assert len(s) == 2 and any("[unknown.hold]" in t for t in s) and any("[held]" in t for t in s), s' || fail "decision differences"
 echo "--- comebye shadow"; cb shadow
+
+# --- 4. the saved counts file, and a restart with session_decider: old ---
+saved() { python3 -c 'import json,sys
+v = json.load(open(sys.argv[1]))
+rows = {(r["site"], r["step"]): r for r in v["rows"]}
+assert v["since"] == "2026-11-30T08:00:00Z", v["since"]
+assert rows["park", "keep"]["agreed"] == 7, rows["park", "keep"]
+assert not [k for k in rows if k[0] == "autoclean"], sorted(rows)' "$1"; }
+cb shadow --json >"$d/shadow1.json"; saved "$d/shadow1.json" || fail "the saved counts file"
+decider old
+kill -TERM "$hubpid"; wait "$hubpid" 2>/dev/null || true
+start_hub
+cb shadow --json >"$d/shadow2.json"; saved "$d/shadow2.json" || fail "the saved counts file after a restart"
+python3 -c 'import json,sys
+a, b = (json.load(open(f)) for f in sys.argv[1:])
+assert b["decider"] == "old" and a["rows"] == b["rows"], (b["decider"], a["rows"], b["rows"])' "$d/shadow1.json" "$d/shadow2.json" || fail "the counts moved over a restart with session_decider: old"
+grep -q 'autoclean' "$state/shadow-counts.json" || fail "the saved rows of autoclean were dropped from the file"
+echo "ok: since, the other rows and the counts survived the restart; autoclean rows stay in the file, unshown"
 echo "ok: sweepmark.sh"

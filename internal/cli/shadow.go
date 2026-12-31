@@ -35,7 +35,7 @@ var shadowSpec = &cmdSpec{
 	name:         "shadow",
 	flags:        func(fs *flag.FlagSet) { new(shadowOpts).bind(fs) },
 	placeholders: map[string]string{"login": "LOGIN"},
-	summary:      "how often the new session decider and the old rule were compared, by site and step (the new decision acts for park, autopark, archive, autoclean and sweep; for the removals the old rule acts), keyed by what the old rule said (agreed, explained, unexplained, and how many different sessions), since the counting began; a row never asked shows 0",
+	summary:      "how often the new session decider and the old rule were compared, by site and step (the new decision acts for park, autopark, archive and sweep; for the removals the old rule acts), keyed by what the old rule said (agreed, explained, unexplained, and how many different sessions), since the counting began; a row never asked shows 0",
 	examples: []string{
 		`comebye shadow`,
 		`comebye shadow --json`,
