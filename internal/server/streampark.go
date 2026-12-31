@@ -315,6 +315,8 @@ func (s *Server) restartStreamed(ctx context.Context, a herdr.AgentInfo, b resta
 	}
 	now := a
 	if toHerdr {
+		// Until its note is in: what comes meanwhile would be typed into it.
+		defer s.leaves(rec.ID, a.PaneID, a.Name)()
 		moved, lerr := s.streamToHerdr(dctx, a, rec, herdrArgs, b.Force)
 		if lerr != nil && lerr.code == claude.CodeBusy && !b.Force {
 			return wait([]string{"the turn it has just begun"})
@@ -409,7 +411,6 @@ func (s *Server) auditStreamRestart(by string, a herdr.AgentInfo, ok bool, detai
 func (s *Server) streamToHerdr(ctx context.Context, a herdr.AgentInfo, rec park.Record, args []string, force bool) (*herdr.AgentInfo, *launchError) {
 	d, ps := s.cfg.Stream.Driver, s.parkStore()
 	rec.ParkedAt = time.Now().UTC()
-	defer s.leaves(rec.ID, a.PaneID, a.Name)()
 	s.starting.Store(rec.ID, true)
 	defer s.starting.Delete(rec.ID)
 	// Left parked: said to the user, who resumes it.

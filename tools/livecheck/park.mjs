@@ -1,7 +1,7 @@
 // The park, resume and restart live check (tools/livecheck/realherdr.sh check --park): a real, signed-in claude, driven
 // from the web app in a browser, on the throwaway hub.
 //   - a herdr agent is restarted with claude_stream on (it goes to the stream), and again with it off (it is in herdr
-//     again): one session, and it still knows what its first prompt told it;
+//     again): one session, and it still knows what its first prompt told it; messages sent during each move arrive once;
 //   - a streamed agent is parked and resumed: the same id, session and memory; and restarted while idle;
 //   - it asks to run a command, which is answered in the app; a restart asked for while the command runs waits for it;
 //   - it asks a question, which is answered in the app;
@@ -78,6 +78,11 @@ const start = async (name, prompt) => {
   const r = await call("POST", "/api/launch", { dir: worktree(name), kind: "claude", name, prompt, model: "haiku", trust: true });
   assert(r.status === 200, "launch: " + JSON.stringify(r));
 };
+const sessionLines = (session) => {
+  const dir = path.join(root, "home/.claude/projects");
+  const f = fs.readdirSync(dir).map((d) => path.join(dir, d, session + ".jsonl")).find((p) => fs.existsSync(p));
+  return fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } });
+};
 const holder = (a) => { // the holder and its claude, from this throwaway root's own processes
   const ps = execFileSync("ps", ["-eo", "pid=,ppid=,args="]).toString().split("\n").map((l) => l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)).filter(Boolean);
   const h = ps.find((p) => p[3].includes(root) && p[3].includes("holder run") && p[3].includes(a.pane_id));
@@ -103,6 +108,29 @@ const restart = async (name) => {
   await page.waitForFunction(() => /^Restart(ed|s after)/.test(document.querySelector("#rt-result").textContent) || document.querySelector("#rt-result").classList.contains("rt-err"), null, { timeout: 90000 });
   return page.textContent("#rt-result");
 };
+// While an agent moves: messages to its old id and its name, one a second until the answer is there. Each is accepted,
+// and claude's own file has each once.
+const during = async (name, word, act) => {
+  const a = await named(name), sent = [];
+  let over = false;
+  const talk = (async () => {
+    await until("the restart to begin", async () => { const x = await named(name); return !x || x.pane_id !== a.pane_id || x.agent_status === "unknown"; }, 60000);
+    for (let i = 0; !over && i < 20; i++) {
+      const t = `Note ${word}-${i}: nothing to do. Reply with ok only.`, to = i % 2 ? name : a.pane_id;
+      const r = await call("POST", `/api/agents/${encodeURIComponent(to)}/prompt`, { text: t });
+      assert(r.status === 200, `a message to ${to} during the move: ${JSON.stringify(r)}`);
+      sent.push(`Note ${word}-${i}:`);
+      await new Promise((r) => setTimeout(r, 700));
+    }
+  })();
+  const [out] = await Promise.all([act().finally(() => { over = true; }), talk]);
+  const count = (t) => sessionLines(sid(a)).filter((r) => r.type === "user" && JSON.stringify(r.message.content).includes(t)).length;
+  await until("the messages to arrive", async () => { await answer(await named(name)); return sent.every((t) => count(t) > 0); }, 120000);
+  await settled(name);
+  const n = sent.map(count);
+  assert(sent.length && n.every((x) => x === 1), `sent during the move, arrived ${n} times`);
+  return [out, sent.length];
+};
 const remembers = async (name, word) => {
   await settled(name);
   await send(name, "What word did my very first message ask you to remember? Answer with that word only, no tools.");
@@ -122,16 +150,16 @@ const mover = async () => {
   assert(!isStream(a), "it did not start in herdr");
   const session = sid(a), pane = a.pane_id;
   await setting(true);
-  let r = await restart("mover");
+  let [r, n] = await during("mover", "alder", () => restart("mover"));
   assert(/Comebye streams it now/.test(r), "to the stream: " + r);
   await shot("moved-to-stream");
   a = await settled("mover");
   assert(isStream(a) && sid(a) === session && a.pane_id !== pane, "to the stream: " + JSON.stringify(a));
   await remembers("mover", "marigold");
-  step(`a herdr agent went to the stream (${pane} -> ${a.pane_id}) on the same session, and remembers its first task`);
+  step(`a herdr agent went to the stream (${pane} -> ${a.pane_id}) on the same session, and remembers its first task; ${n} messages sent meanwhile arrived once each`);
   const held = a.pane_id;
   await setting(false);
-  r = await restart("mover");
+  [r, n] = await during("mover", "birch", () => restart("mover"));
   assert(/It runs in herdr now/.test(r), "to herdr: " + r);
   await shot("moved-to-herdr");
   a = await settled("mover");
@@ -139,7 +167,7 @@ const mover = async () => {
   await remembers("mover", "marigold");
   a = await named("mover");
   assert(sid(a) === session, "to herdr: another session " + sid(a));
-  step(`and back to herdr (${held} -> ${a.pane_id}) on the same session, and remembers its first task`);
+  step(`and back to herdr (${held} -> ${a.pane_id}) on the same session, and remembers its first task; ${n} messages sent meanwhile arrived once each`);
   await setting(true);
 };
 
@@ -282,11 +310,7 @@ const crasher = async () => {
 
 const isClaude = (a, m) => (a.state_labels.model || "").includes(m);
 // The models of the session's answers, from claude's own file.
-const answeredBy = (session) => {
-  const dir = path.join(root, "home/.claude/projects");
-  const f = fs.readdirSync(dir).map((d) => path.join(dir, d, session + ".jsonl")).find((p) => fs.existsSync(p));
-  return fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.type === "assistant" && r.message.model !== "<synthetic>").map((r) => r.message.model);
-};
+const answeredBy = (session) => sessionLines(session).filter((r) => r.type === "assistant" && r.message.model !== "<synthetic>").map((r) => r.message.model);
 const pickModel = async (name, model) => {
   await chat(name);
   await page.click("#d-more"); await page.click("#d-model");
