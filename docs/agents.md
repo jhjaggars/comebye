@@ -1019,8 +1019,8 @@ model as `comebye models --host H` lists it for that host (without them, the
 host's settings, else the agent's own default); a model the host does not
 have is refused before anything starts. Run on a peer, the launch goes
 through the hub, which records the role. Talk to it in the app (it is pinned
-with the coordinators) or, when it runs in herdr, in its pane. What it hands off, and what it
-prompts, answers to it (see above); a notice for something nobody owns still
+with the coordinators) or, when it runs in herdr, in its pane. What it hands
+off, and what it prompts, answers to it (see above); a notice for something nobody owns still
 goes to main. An app button for it is a follow-up; until then it is the CLI.
 
 Each coordinator has its **own notes and digest**:
@@ -1830,9 +1830,7 @@ them out). Chat helpers stay in herdr: their token is bound to a pane.
   the old id does not lead to the new one, and an approval you gave for a
   guarded message is asked again.
 
-#### Another model, and a fresh start
-
-`comebye model`, *Switch model…* and a coordinator's
+**Another model, and a fresh start.** `comebye model`, *Switch model…* and a coordinator's
 [fresh start](coordinator-reset.md#over-the-stream) work on a streamed agent
 while it is idle, and are refused (`409 agent_busy`) while it works.
 

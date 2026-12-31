@@ -211,12 +211,52 @@ func (d *Driver) Clearing() (ids []string) {
 
 // IsClearing reports whether a fresh start of id is under way.
 func (d *Driver) IsClearing(id string) bool {
+	_, clearing, _ := d.SessionNow(id)
+	return clearing
+}
+
+// SessionNow is the session id is on and whether a fresh start of it is under
+// way, from one read of its spec: once it is not, the session is the one the
+// fresh start ended on.
+func (d *Driver) SessionNow(id string) (session string, clearing, ok bool) {
 	s, err := holder.ReadSpec(d.Dir, id)
+	if err != nil {
+		return "", false, false
+	}
+	_, clearing = clearingOf(s)
+	return s.Labels[LabelSession], clearing, true
+}
+
+// caughtUp reports whether id's journal was read up to what its holder has.
+func (d *Driver) caughtUp(ctx context.Context, id string) bool {
+	c, err := holder.Dial(d.Dir, id, 2*time.Second)
 	if err != nil {
 		return false
 	}
-	_, ok := clearingOf(s)
-	return ok
+	defer c.Close()
+	st := c.Status()
+	return st != nil && d.readTo(ctx, id, st.Last)
+}
+
+// startedOn is the session in the command id's claude was started with, ""
+// when none runs. The stream does not tell: a claude says nothing until its
+// first turn.
+func (d *Driver) startedOn(id string) string {
+	c, err := holder.Dial(d.Dir, id, 2*time.Second)
+	if err != nil {
+		return ""
+	}
+	defer c.Close()
+	st := c.Status()
+	if st == nil || st.State != "running" {
+		return ""
+	}
+	for i := 0; i+1 < len(st.Argv); i++ {
+		if st.Argv[i] == "--session-id" || st.Argv[i] == "--resume" {
+			return st.Argv[i+1]
+		}
+	}
+	return ""
 }
 
 // FinishClear finishes the fresh start of id that Clear began, or undoes it.
@@ -228,7 +268,7 @@ func (d *Driver) FinishClear(ctx context.Context, id string, wait time.Duration,
 // settle waits for the new session and what it must hold. The caller holds
 // id's write lock.
 func (d *Driver) settle(ctx context.Context, id string, wait time.Duration, landed func(agent.AgentInfo) bool) (Cleared, error) {
-	deadline := time.Now().Add(wait)
+	deadline, read := time.Now().Add(wait), false
 	over := func() error {
 		return d.editSpec(id, func(s *holder.Spec) bool {
 			_, ok := s.Labels[LabelClearing]
@@ -245,9 +285,6 @@ func (d *Driver) settle(ctx context.Context, id string, wait time.Duration, land
 		if !ok {
 			return Cleared{}, driver.Errorf(http.StatusConflict, CodeNotCleared, "no fresh start of %s is under way", id)
 		}
-		if c.back {
-			return Cleared{}, d.goBack(ctx, id, c, "the new session was not good")
-		}
 		d.mu.Lock()
 		t := d.agents[id]
 		if t == nil {
@@ -259,6 +296,8 @@ func (d *Driver) settle(ctx context.Context, id string, wait time.Duration, land
 		ended, on, now := t.sess.Ended != "" && !t.sess.Running, t.sess.onSession, t.info(id)
 		d.mu.Unlock()
 		out := Cleared{c.old, s.Labels[LabelSession]}
+		as := *now.AgentSession
+		as.Value, now.AgentSession = out.After, &as
 		late := time.Now().After(deadline) || ctx.Err() != nil
 		switch {
 		case taken:
@@ -266,15 +305,28 @@ func (d *Driver) settle(ctx context.Context, id string, wait time.Duration, land
 			if err := over(); err != nil {
 				return out, err
 			}
-			if out.After != c.old && landed(now) {
+			if !c.back && out.After != c.old && landed(now) {
 				return out, nil
 			}
 			return out, errTaken(id, "its fresh start was left as it is")
+		case c.back && !holder.TermHeld(d.Dir, id):
+			return Cleared{}, d.goBack(ctx, id, c, "the new session was not good")
+		case c.back:
+			// A terminal is about to have it: seen above once it does.
+			if late {
+				return out, errNotYet(id, "a terminal is taking the agent over")
+			}
 		case out.After == c.old && on != "" && on != c.old && running:
 			d.follows(id) // it is written down now
 		case out.After != c.old && running && !busy && landed(now):
 			return out, over()
 		case out.After == c.old && running && !busy && (!sent || m.run != run || m.taken):
+			if !read { // what this says may be behind
+				if read = d.caughtUp(ctx, id); !read && late {
+					return out, errNotYet(id, "its journal is still being read")
+				}
+				continue
+			}
 			// /clear never got there, was lost with the claude it was sent to,
 			// or did nothing: this claude is on the session it had.
 			why := "claude did not take /clear"
@@ -285,6 +337,10 @@ func (d *Driver) settle(ctx context.Context, id string, wait time.Duration, land
 				return out, err
 			}
 			return out, driver.Errorf(http.StatusBadGateway, CodeNotCleared, "%s: the agent goes on with the session it had", why)
+		case (ended || late) && holder.TermHeld(d.Dir, id):
+			if late {
+				return out, errNotYet(id, "a terminal is taking the agent over")
+			}
 		case ended || late:
 			why := "no new session showed up in time"
 			switch {
@@ -296,6 +352,11 @@ func (d *Driver) settle(ctx context.Context, id string, wait time.Duration, land
 			return out, d.goBack(ctx, id, c, why)
 		}
 	}
+}
+
+// errNotYet leaves a fresh start to be finished later (Clearing).
+func errNotYet(id, why string) error {
+	return driver.Errorf(http.StatusBadGateway, CodeNotBack, "how the fresh start of %s ended is not known yet (%s): comebye looks again", id, why)
 }
 
 // goBack puts id on the session it had before a fresh start, and always
@@ -316,11 +377,12 @@ func (d *Driver) goBack(ctx context.Context, id string, c clearing, why string) 
 	}); err != nil {
 		return err
 	}
+	started := d.startedOn(id)
 	d.mu.Lock()
 	t := d.agents[id]
 	// Started again since /clear was sent, and on the session it had: a
 	// comebye stopped after it had done that.
-	back := t != nil && t.sess.Running && t.sess.msgs[c.msg].run != t.sess.run && (t.sess.onSession == "" || t.sess.onSession == c.old)
+	back := started == c.old && t != nil && t.sess.Running && t.sess.msgs[c.msg].run != t.sess.run && (t.sess.onSession == "" || t.sess.onSession == c.old)
 	d.mu.Unlock()
 	if !back {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), upWait)

@@ -337,7 +337,7 @@ const cases = [
   [{ agent: "claude", agent_status: "unknown", name: "w" }, false],
   [{ agent: "codex", agent_status: "idle", name: "w" }, false],
   [{ agent: "", agent_status: "idle", name: "w" }, false],
-  [{ agent: "claude", agent_status: "idle", name: "c", coord: true }, false],
+  [{ agent: "claude", agent_status: "idle", name: "c", coord: true }, true], // a coordinator too
   [null, false],
   [undefined, false],
 ];

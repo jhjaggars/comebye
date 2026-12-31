@@ -173,8 +173,10 @@ func (d *Driver) scan(ctx context.Context) {
 	seen := map[string]bool{}
 	gone := false
 	for _, id := range ids {
+		d.specMu.Lock() // an edit (editSpec) between the read and t.spec would be lost there
 		s, err := holder.ReadSpec(d.Dir, id)
 		if err != nil || s.Labels[LabelDriver] != DriverLabel || s.State == holder.StateStopped || s.State == holder.StateParked {
+			d.specMu.Unlock()
 			continue
 		}
 		seen[id] = true
@@ -203,6 +205,7 @@ func (d *Driver) scan(ctx context.Context) {
 			t.spec = s
 		}
 		d.mu.Unlock()
+		d.specMu.Unlock()
 		if !ok {
 			// What it did so far first, so that no reader sees it without the
 			// requests it waits on.

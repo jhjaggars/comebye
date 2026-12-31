@@ -225,6 +225,7 @@ func (s *Server) contextLocal(target string) (int, any) {
 	if a.Agent != "claude" {
 		return failJSON(http.StatusConflict, "reset_unsupported", "only Claude Code agents report a context size (this one is "+a.Agent+")")
 	}
+	clearing := s.onSessionNow(a) // before its session is read
 	path, err := transcript.SessionPath(*a, s.manager.Agents())
 	if err != nil {
 		return failJSON(http.StatusNotFound, "no_session", err.Error())
@@ -237,10 +238,7 @@ func (s *Server) contextLocal(target string) (int, any) {
 	if !ok && !landed { // just after a fresh start it holds the digest and no request
 		return failJSON(http.StatusNotFound, "no_usage", "the session has no request with usage yet")
 	}
-	ci := contextInfo{Tokens: c.Tokens, Model: c.Model, Session: sessionOf(*a), Status: string(a.Status), HookActive: landed || hookActive(path), Digest: landed}
-	if isStreamed(*a) && s.cfg.Stream.Driver != nil {
-		ci.Clearing = s.cfg.Stream.Driver.IsClearing(a.PaneID)
-	}
+	ci := contextInfo{Tokens: c.Tokens, Model: c.Model, Session: sessionOf(*a), Status: string(a.Status), HookActive: landed || hookActive(path), Digest: landed, Clearing: clearing}
 	return http.StatusOK, ci
 }
 
@@ -268,6 +266,7 @@ func (s *Server) resetLocal(ctx context.Context, target string, b resetBody) (in
 	if a.Status != herdr.StatusIdle && a.Status != herdr.StatusDone {
 		return failJSON(http.StatusConflict, "agent_busy", "the agent is "+string(a.Status)+": a fresh start waits until it is idle")
 	}
+	s.onSessionNow(a)
 	path, err := transcript.SessionPath(*a, s.manager.Agents())
 	if err != nil {
 		return failJSON(http.StatusNotFound, "no_session", err.Error())
@@ -504,6 +503,11 @@ func (s *Server) freshStart(ctx context.Context, a herdr.AgentInfo, trigger, by 
 			return fail(http.StatusConflict, "reset_running", "how the last fresh start of "+a.ID+" ended is not known yet: try again in a moment")
 		}
 		going.Tokens = f.Due[a.ID].Tokens
+		// The fleet's list may be behind: what the host says decides later
+		// whether the session changed.
+		if ci, err := s.coordinatorContext(ctx, a); err == nil && ci.Session != "" {
+			going.Session, going.Tokens = ci.Session, ci.Tokens
+		}
 		if err := s.resets.update(func(f *resetFile) { f.Going[a.ID] = going }); err != nil {
 			return fail(http.StatusInternalServerError, "reset_failed", "could not write down the fresh start, so it was not begun: "+err.Error())
 		}
@@ -743,6 +747,9 @@ func (s *Server) resetDue(ctx context.Context, now time.Time, agents []herdr.Age
 			if agents[i].ID == id {
 				a = &agents[i]
 			}
+		}
+		if a == nil && now.Sub(d.Since) <= resetDueTTL {
+			continue // gone, or between herdr and the stream (agentMoved)
 		}
 		if a == nil || now.Sub(d.Since) > resetDueTTL {
 			_ = s.resets.update(func(f *resetFile) { delete(f.Due, id) })

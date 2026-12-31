@@ -30,6 +30,20 @@ import (
 // looks afterwards at which session the coordinator is on, and records the
 // fresh start or tells the user that there was none.
 
+// onSessionNow puts the streamed agent a on the session it is on by now, as the
+// cached list may be behind, and reports whether a fresh start is under way.
+func (s *Server) onSessionNow(a *herdr.AgentInfo) (clearing bool) {
+	if !isStreamed(*a) || s.cfg.Stream.Driver == nil || a.AgentSession == nil {
+		return false
+	}
+	sid, clearing, ok := s.cfg.Stream.Driver.SessionNow(a.PaneID)
+	if ok {
+		as := *a.AgentSession
+		as.Value, a.AgentSession = sid, &as
+	}
+	return clearing
+}
+
 // digestLanded reports whether a's session holds the digest.
 func (s *Server) digestLanded(a herdr.AgentInfo) bool {
 	p, err := transcript.SessionPath(a, nil)
@@ -105,6 +119,9 @@ func (s *Server) followClears(tried map[string]time.Time) {
 			} else {
 				log.Printf("coordinator reset: %s went on as session %s: its fresh start was finished", id, shortID(got.After))
 			}
+			if s.manager != nil {
+				s.manager.Refresh()
+			}
 			s.fleet.Changed()
 		})
 	}
@@ -150,7 +167,10 @@ func (s *Server) settleGoing(ctx context.Context, agents []herdr.AgentInfo) {
 		if !s.resets.begin(id) {
 			continue // asked just now
 		}
-		s.settleOne(ctx, *a, g)
+		// It may have ended since the copy was made.
+		if now, ok := s.resets.get().Going[id]; ok && now == g {
+			s.settleOne(ctx, *a, g)
+		}
 		s.resets.end(id)
 	}
 }

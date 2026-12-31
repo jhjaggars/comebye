@@ -134,15 +134,15 @@ func TestWatchStepsKeepTheirClocks(t *testing.T) {
 			t.Errorf("%s ran %d times in 10 minutes, want %d", name, runs[name], n)
 		}
 	}
-	// Fleet events run only the steps that followed events before.
+	// Fleet events run only the steps that follow events.
 	for k := range runs {
 		delete(runs, k)
 	}
 	mu.Unlock()
 	w.pass(whyEvent, nil, nil)
 	mu.Lock()
-	if len(runs) != 4 || runs["report"] != 1 || runs["unmark"] != 1 || runs["autotodo"] != 1 || runs["relay"] != 1 {
-		t.Errorf("an event ran %v, want report, unmark, autotodo and relay", runs)
+	if len(runs) != 5 || runs["reset"] != 1 || runs["report"] != 1 || runs["unmark"] != 1 || runs["autotodo"] != 1 || runs["relay"] != 1 {
+		t.Errorf("an event ran %v, want report, unmark, autotodo, relay and reset", runs)
 	}
 }
 

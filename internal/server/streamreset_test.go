@@ -234,6 +234,30 @@ func TestFreshStartIsFinishedByTheNextComebye(t *testing.T) {
 	}
 }
 
+// The loops as they run, with the list as far behind as a real one: a fresh
+// start whose answer was lost is recorded, and no to-do says it failed.
+func TestLostAnswerIsRecordedOnce(t *testing.T) {
+	r := newMoveRig(t)
+	r.writeHook(true)
+	a := r.coordinator()
+	before := claudeSession(a)
+	g := resetGoing{At: time.Now().UTC(), Name: "lead", By: "me", Trigger: "manual", Session: before}
+	if err := r.h.resets.update(func(f *resetFile) { f.Going[a.ID] = g }); err != nil {
+		t.Fatal(err)
+	}
+	r.h.manager.SetDebounce(time.Hour) // it does not hear of the new session
+	if _, err := r.h.drv.Clear(context.Background(), a.PaneID, 10*time.Second, r.h.digestLanded); err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		r.h.settleGoing(context.Background(), []herdr.AgentInfo{a})
+	}
+	f := r.h.resets.get()
+	if f.Last == nil || f.Last.SessionBefore != before || f.Last.SessionAfter != r.sessionNow(a.PaneID) || len(f.History) != 1 || len(f.Going) != 0 || len(r.h.todos.List("")) != 0 {
+		t.Errorf("%+v, %d to-dos", f, len(r.h.todos.List("")))
+	}
+}
+
 // A move whose two ends both failed leaves a coordinator parked, in a
 // directory outside the launch roots: it is resumed from there.
 func TestParkedCoordinatorIsResumed(t *testing.T) {

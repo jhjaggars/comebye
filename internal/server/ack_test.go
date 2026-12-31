@@ -134,7 +134,8 @@ func (r *ackRig) idle(h *ackHub, pane string) herdr.AgentInfo {
 	var a herdr.AgentInfo
 	waitUntil(r.t, pane+" to be idle", func() bool {
 		a, _ = h.drv.Get(context.Background(), pane)
-		return a.Status == herdr.StatusIdle && h.resolveAgent(pane) != nil
+		l := h.resolveAgent(pane) // the list the server goes by
+		return a.Status == herdr.StatusIdle && l != nil && l.Status == a.Status
 	})
 	a.Host, a.ID = "desk", "desk/"+pane
 	return a

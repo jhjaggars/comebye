@@ -392,3 +392,59 @@ func TestTerminalKeepsTheAgentsSettings(t *testing.T) {
 		t.Error("settings that cannot be read are dropped silently")
 	}
 }
+
+// The holder was lost once claude was on the new session, which has no digest:
+// the claude that runs is on the new one, and says nothing of it.
+func TestClearHolderLostWithoutDigestGoesBack(t *testing.T) {
+	r, d0 := coordRig(t)
+	was := r.session()
+	msg := NewMessageID()
+	sp := r.spec()
+	sp.Labels[LabelClearing] = was + " " + msg
+	if err := holder.WriteSpec(r.dir, sp); err != nil {
+		t.Fatal(err)
+	}
+	r.raw(MessageLine(msg, "/clear"))
+	waitUntil(t, "the new session", 10*time.Second, func() bool { return r.session() != was })
+	waitStatus(t, d0, r.id, 10*time.Second, agent.StatusIdle)
+	left := r.session()
+	r.killAgent()
+	d := r.restarted()
+	_, err := d.FinishClear(context.Background(), r.id, time.Second, func(agent.AgentInfo) bool { return false })
+	if err == nil || !strings.Contains(err.Error(), "back on the session it had") || d.startedOn(r.id) != was {
+		t.Fatalf("%v; claude runs on %s, had %s", err, d.startedOn(r.id), was)
+	}
+	r.send(d, NewMessageID(), "after going back", 10*time.Second)
+	waitStatus(t, d, r.id, 10*time.Second, agent.StatusIdle)
+	if !strings.Contains(r.file(was), "after going back") || strings.Contains(r.file(left), "after going back") || r.session() != was {
+		t.Errorf("the message went to the wrong session; the spec has %s", r.session())
+	}
+}
+
+// The user has it in a terminal while the way back is unfinished: the session
+// they went to stays.
+func TestClearBackLeavesATerminalsSession(t *testing.T) {
+	r, d := coordRig(t)
+	was := r.session()
+	term, err := holder.LockTerm(r.dir, r.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Release()
+	if _, _, err := (Take{Dir: r.dir, ID: r.id}).Do(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	sp := r.spec()
+	sp.Labels[LabelClearing] = was + " " + NewMessageID() + " back"
+	if err := holder.WriteSpec(r.dir, sp); err != nil {
+		t.Fatal(err)
+	}
+	user := NewSessionID()
+	if err := SetSession(r.dir, r.id, user); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "it to be taken", 5*time.Second, func() bool { return d.isTaken(r.id) })
+	if _, err = d.FinishClear(context.Background(), r.id, time.Second, r.landed); err == nil || r.session() != user || d.IsClearing(r.id) {
+		t.Errorf("%v; on %s, the user went to %s", err, r.session(), user)
+	}
+}

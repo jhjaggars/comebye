@@ -50,7 +50,7 @@ A coordinator that runs [over the stream](agents.md#claude-over-the-stream) gets
 2. **Start the coordinator again.** The app's Coordinator preset passes that file to Claude with `--settings` when it exists, so only the coordinator has the hook. Claude reads `--settings` when it starts: a coordinator that is already running does not get the hook, and the hub refuses to clear it (`hook_not_installed`).
    By hand: `claude --settings ~/.local/state/comebye/coordinator/settings.json …`.
 3. Check: `comebye coordinator status --refresh --login you@example.com` shows `hook active` for it.
-4. The hub needs this version, and the peer the coordinator runs on too (the reset routes are on the peer).
+4. The hub needs this version, and the peer the coordinator runs on too (the reset routes are on the peer). With `claude_stream` on, upgrade the peer before you restart a coordinator there: an earlier version moves it to the stream and then refuses its fresh start and model switch, until it is upgraded or the setting is off and the coordinator restarted.
 
 `comebye coordinator install-hook --uninstall` removes the file. Compaction stays manual (`autoCompactEnabled` is not touched).
 
