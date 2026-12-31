@@ -17,6 +17,10 @@
 #                                                        puts the agent on a peer (tools/livecheck/hop.py)
 #   tools/livecheck/realherdr.sh check --start           a streamed claude finds comebye by name and starts in the permission
 #                                                        mode an interactive one has (tools/livecheck/start.py)
+#   tools/livecheck/realherdr.sh check --park [OUT_DIR]   the web app in a browser parks, resumes and restarts a streamed
+#                                                        claude, moves one between herdr and the stream, and answers what
+#                                                        it asks; screenshots in OUT_DIR (tools/livecheck/park.mjs; needs
+#                                                        npm ci in tools/uitest)
 #   tools/livecheck/realherdr.sh env | url | logs | stop
 #
 # Everything lives under one throwaway root (mktemp), recorded in tools/livecheck/.run (git-ignored):
@@ -162,6 +166,9 @@ check)
   --takeover) run=(python3 -u "$here/takeover.py" "$url" "$proj" "$r") ;;
   --hop) run=(python3 -u -B "$here/hop.py" "$url" "$proj" "$r") ;;
   --start) run=(python3 -u -B "$here/start.py" "$url" "$proj" "$r") ;;
+  --park) # herdr tells comebye a pane's session through its own hook, as on any host set up for agents (bootstrap-user.sh)
+    env -i HOME="$r/home" PATH="$PATH" herdr integration install claude >/dev/null
+    run=(node "$here/park.mjs" "$url" "$proj" "$r" "${2:-$r/shots}") ;;
   --move) run=(python3 -u -B "$here/move.py" "$url" "$proj" "$r") ;;
   --stream) shift; run=(python3 -u -I "$here/stream.py" "$url" "$proj" "$r" "$@") ;;
   *) run=(python3 -u -I "$here/check.py" "$url" "$proj" "$@") ;;
@@ -177,5 +184,5 @@ env) need_root; echo "export HOME=$r/home TMPDIR=$r/tmp COMEBYE_URL=$(cat "$r/ur
 url) need_root; cat "$r/url" ;;
 logs) need_root; tail -n 40 "$r"/*.log ;;
 stop) do_stop; echo stopped ;;
-*) echo "usage: realherdr.sh start | check [--answer] | check --stream [restarts|long-start|long-end] | check --takeover | check --move | check --hop | check --start | restart-hub | env | url | logs | stop" >&2; exit 2 ;;
+*) echo "usage: realherdr.sh start | check [--answer] | check --stream [restarts|long-start|long-end] | check --takeover | check --move | check --hop | check --start | check --park | restart-hub | env | url | logs | stop" >&2; exit 2 ;;
 esac

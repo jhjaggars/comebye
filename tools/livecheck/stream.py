@@ -5,7 +5,7 @@ claude runs in a holder over stream-json, beside a herdr agent.
   stream.py HUB_URL REPO ROOT [run]       a herdr agent with the setting off; the setting on; a handoff from brief
                                           to report; prompt, read; a background task that wakes it; a command the
                                           hub's send guard refuses; an interrupt; the idle holds (idle-check.sh,
-                                          dry); park, restart and a model switch refused; removal
+                                          dry); a model switch refused; removal
   stream.py HUB_URL REPO ROOT long-start  start a streamed agent to keep for an hour (livecheck-long)
   stream.py HUB_URL REPO ROOT long-end    an hour on: /compact it, check it still answers, remove it
   stream.py HUB_URL REPO ROOT restarts [SEED]
@@ -467,13 +467,11 @@ prompt(name, "Reply with exactly the word after and nothing else.")
 wait("interrupt: it did not take a prompt after", lambda: settled(name) and "after" in last_reply(name), 120)
 step("interrupt: and it answers the next prompt")
 
-for refused, path, body in (("park", "/api/park", {"agent": agent(name)["pane_id"]}),
-                            ("restart", "/api/restart", {"agent": agent(name)["pane_id"]}),
-                            ("model switch", "/api/agents/" + name + "/model", {"model": "sonnet"})):
+for refused, path, body in (("model switch", "/api/agents/" + name + "/model", {"model": "sonnet"}),):
     st, out = call("POST", path, body)
     if st != 409 or "streamed_agent" not in str(out):
         fail("%s: not refused: HTTP %s %s" % (refused, st, out))
-step("park, restart and a model switch refuse it (409 streamed_agent)")
+step("a model switch refuses it (409 streamed_agent)")
 
 out = remove(name, worktree=True)
 step("remove: gone from the list, its holder ended (%s)" % {k: out.get(k) for k in ("closed", "worktree_removed", "kept")})

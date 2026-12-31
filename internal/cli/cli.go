@@ -5027,7 +5027,7 @@ func (o *resumeOpts) bind(fs *flag.FlagSet) {
 var resumeSpec = &cmdSpec{
 	name:         "resume",
 	flags:        func(fs *flag.FlagSet) { new(resumeOpts).bind(fs) },
-	summary:      "start a parked agent again: a new pane in the same worktree on its own session (claude --resume, pi --session, opencode -s, goose session -r --session-id), its scratchpad moved back, and a catch-up note. The user's alone",
+	summary:      "start a parked agent again in the same worktree on its own session (claude --resume, pi --session, opencode -s, goose session -r --session-id), its scratchpad moved back, and a catch-up note. The user's alone",
 	args:         "ID|NAME",
 	placeholders: map[string]string{"host": "HOST", "login": "LOGIN"},
 	examples: []string{
@@ -5293,8 +5293,10 @@ func cmdRestart(e *Env, args []string) error {
 		return nil
 	case r.Waiting != nil:
 		fmt.Fprintf(e.Stdout, "%s restarts after %s.\nCall it off with --cancel, or restart it now with --force", who, r.Waiting.For)
-		if len(r.Waiting.Loses) > 0 {
-			fmt.Fprintf(e.Stdout, ", which loses %s", strings.Join(r.Waiting.Loses, "; "))
+		if l := r.Waiting.Loses; len(l) == 1 && l[0] == r.Waiting.For {
+			fmt.Fprint(e.Stdout, ", which cuts that off")
+		} else if len(l) > 0 {
+			fmt.Fprintf(e.Stdout, ", which loses %s", strings.Join(l, "; "))
 		}
 		fmt.Fprintln(e.Stdout, ".")
 		return nil

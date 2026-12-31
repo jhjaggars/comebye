@@ -287,7 +287,7 @@ function renderParkSheet() {
   if (r.scratch_bytes) rows.push(["Scratchpad", `${(r.scratch_bytes / 1e6).toFixed(1)} MB, on disk until it resumes`]);
   $("pk-kv").innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
   $("pk-note").textContent = e.online
-    ? "Resume opens a new pane in the same worktree on the same session, and tells the agent it was parked."
+    ? "Resume starts it again in the same worktree on the same session, and tells the agent it was parked."
     : `${e.host} is offline, so this cannot be resumed until it is back. This is the hub's last copy of its record.`;
   $("pk-go").disabled = !e.online || parked.busy;
   $("pk-pin").disabled = !e.online || parked.busy;

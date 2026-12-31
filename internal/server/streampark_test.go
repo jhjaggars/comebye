@@ -586,3 +586,42 @@ func TestBulkRestartOfBusyStreamedAgent(t *testing.T) {
 		t.Errorf("%+v", res)
 	}
 }
+
+// A message sent while a restart, or a move to the stream or back, is under
+// way arrives once.
+func TestMessageDuringARestart(t *testing.T) {
+	r := newMoveRig(t)
+	r.stream(true)
+	a := r.start(r.h, "w")
+	r.rf.sessions["w9:p1"] = &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: claudeSession(a)}
+	// during sends text once the action has begun, and waits for both.
+	during := func(text, pane string) map[string]any {
+		t.Helper()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for end := time.Now().Add(10 * time.Second); time.Now().Before(end) && r.h.restart.free(pane); {
+				time.Sleep(time.Millisecond)
+			}
+			if w := postPrompt(r.h.Server, pane, `{"text":"`+text+`"}`); w.Code != 200 {
+				t.Errorf("%s: %d %s", text, w.Code, w.Body)
+			}
+		}()
+		m := r.must("/api/restart", `{"agent":"`+pane+`","name":"w"}`)
+		<-done
+		return m
+	}
+	during("sent in a restart", a.PaneID)
+	r.once(r.h, a.PaneID, "sent in a restart")
+	r.idle(r.h, a.PaneID)
+
+	r.stream(false)
+	if m := during("sent in a move", a.PaneID); paneOfAnswer(m) != "w9:p1" {
+		t.Fatalf("to herdr: %v", m)
+	}
+	waitUntil(t, "the message", func() bool { return r.typed("sent in a move")+r.arrived("sent in a move") > 0 })
+	time.Sleep(1200 * time.Millisecond)
+	if n := r.typed("sent in a move") + r.arrived("sent in a move"); n != 1 {
+		t.Errorf("it arrived %d times", n)
+	}
+}

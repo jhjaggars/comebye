@@ -1134,10 +1134,10 @@ id "x"; `comebye agents` lists them".
 | `comebye mark AGENT --reason R [--discard] [--no-ask] [--wait]` / `comebye unmark AGENT` | Propose a session for removal (a reason is required), or discarding its work as well; or withdraw it (unmark keeps it: nothing automatic marks it again until its next round of work ends). Marking an idle session asks it whether it is safe to remove (see below); `--wait` waits for and prints the answer, `--no-ask` skips asking. |
 | `comebye scratch [--dry-run] [--json]` | Prune this host's temporary directory (see [Scratch space](#scratch-space-tmp)): scratchpads whose worktree is gone and your old `tmp.*` / `hl.*` directories, never a live agent's. `--dry-run` lists what would go, how big it is and which processes would be stopped, and changes nothing. |
 | `comebye park AGENT [--dirty] [--login L]` | Close an idle agent but keep its worktree, branch and session (claude, pi, opencode, goose). The host writes a park record (`parked.json` in its state directory) before it closes the pane. A claude agent's `/tmp` scratchpad moves to disk and comes back on resume. Refused while the agent works or is blocked, has a background task, has no known session, or its worktree has uncommitted edits (`--dirty` confirms; the edits stay in place). The user's alone: pass `--login`. |
-| `comebye restart AGENT [--force-schedule] [--login L] [--json]` | Restart an idle agent in its own pane on the same session, with the flags it was started with where they can be read (claude, pi, opencode, goose). It says when flags could not be recovered. The user's alone: pass `--login`. |
+| `comebye restart AGENT [--force-schedule] [--force \| --cancel] [--login L] [--json]` | Restart an idle agent in its own pane on the same session, with the flags it was started with where they can be read (claude, pi, opencode, goose). It says when flags could not be recovered. A busy [streamed agent](#parking-and-restarting-a-streamed-agent) restarts when what it does ends (`--force`: now; `--cancel`: not at all), and a claude agent comes back in herdr or streamed as its host is set. The user's alone: pass `--login`. |
 | `comebye restart --kind K --host H --all [--dry-run] [--login L] [--json]` | Restart every eligible agent of one kind on one host, one at a time (after a key rotation). Coordinators are skipped; an agent that is working, has a background task or a dialog is refused and the rest go on. One line per agent and a total; `--dry-run` lists what would happen and changes nothing. Exits 1 when any agent failed. |
 | `comebye parked [--host H] [--all] [--json [--fields F]] [--limit N] [--full]` | The agents parked on a host (this one by default); `--all` adds the resumed ones, kept 30 days as history. |
-| `comebye resume ID\|NAME [--host H] [--no-note] [--login L]` | Start a parked agent again: a new pane in the same worktree on its own session (`claude --resume <id>`, `pi --session <path>`, `opencode -s <id>`, `goose session -r --session-id <id>`) with the arguments it was launched with, then a catch-up note saying it was parked and what to re-check. The user's alone. |
+| `comebye resume ID\|NAME [--host H] [--no-note] [--login L]` | Start a parked agent again: a new pane (or, streamed, its holder) in the same worktree on its own session (`claude --resume <id>`, `pi --session <path>`, `opencode -s <id>`, `goose session -r --session-id <id>`) with the arguments it was launched with, then a catch-up note saying it was parked and what to re-check. The user's alone. |
 
 **Park and resume.** `comebye park` closes an idle agent's pane and keeps its worktree, branch and session; the app lists it under *Recently closed* on the Agents screen (every host, a host that is down greyed from the hub's last copy) with Resume and Keep (pin). A prompt queued for a parked agent (`comebye prompt NAME --queue`) waits up to 7 days and is delivered to its new pane after a resume; a to-do waiting on it shows *parked* and follows it. The hub suggests parking agents idle for a day with every guard passing (`-park-suggest-after`): a *can park* chip, a banner and a one-tap review; with `-park-mode auto` (the default) the hub parks such an agent itself once it has been idle a full day, and it shows in *Recently closed* as *parked automatically*. Park records are kept on the agent's host; resumed ones stay 30 days as history, and a ledger worker's entry records `park_history` and follows its agent to the new pane. Parked agents are not removed by age (park retention, which proposed removal after 14 days, is retired: see [lifecycle: The ladder](lifecycle.md#the-ladder)): a worker's finished session is shelved after 7 days and kept until you remove it (`comebye shelved`), and any other stays parked until you remove it; the sheet's Remove… sends one to *Ready to remove* now, and the section header shows what the closed agents keep on disk. *Recently closed* is grouped by project: a small heading per project with its count, the project with the newest closed session first and newest first inside, and what has no project last under *Other*. The project is the handoff's repo, then the record's checkout, worktree or folder, so the names are the running list's. It stays by project whatever the Group menu says (Host, Coordinator or Status group the running agents only), and a project folds on its own, apart from the running list's group of the same name. While the filter box has text it also lists the *shelved* sessions that match (the same fields as for a closed one, and the project's name), each in its project's group with a *shelved* mark; tapping one opens the Shelved screen searched for that name, where Unshelve puts it back on the board and Resume does that and reopens its pane (the same two buttons as before, with the same rules about who may press them). With the box empty shelved sessions stay out and the *N shelved* link stays. Ctrl/⌘+K finds closed sessions too: once something is typed, parked and shelved ones are listed in a *Closed* group below the live agents (name, project, branch or host), each with its project and *closed* or *shelved*, and choosing one opens what tapping its row opens. A shelved session's pane is listed on the *Shelved* screen (`#/archived`, linked from the board's footer, from *Ready to remove* and from the foot of *Recently closed*), not under *Recently closed* unless the filter box finds it (the screen groups its rows by project too): each row says why it was shelved, the commits its base lacks, what is left (follow-ups as *Owes you*) and the build output that was cleared, with Unshelve, Resume and Propose removal. A session parked in the middle of its work shows as *paused* on its board card (finished work parked shows *pane closed*), with resume.
 
@@ -1602,8 +1602,8 @@ restarted, with its agents running on (a new PATH reaches the agents started,
 or brought back, after that); one you changed is left as it is, and the log
 says so.
 Off, nothing changes: claude agents start in herdr, as before, and
-streamed agents already running keep running and stay in the list until
-they are removed.
+streamed agents already running keep running until they are removed, or go
+back to herdr at their next restart or resume.
 
 With it on, a claude launch and a claude worker (a handoff) start in a
 holder in their directory or worktree, with no herdr workspace: the same
@@ -1622,6 +1622,8 @@ prompted, interrupted (Esc or Ctrl+C in the app, `POST /api/agents/{target}/keys
 permission or question answered in the app, and be removed (its holder
 stops; its worktree is handled as a worker's). A background task it
 started keeps it in the list's *background* until it ends and wakes it.
+It is parked, resumed and restarted as any other
+([below](#parking-and-restarting-a-streamed-agent)).
 
 #### The permission mode it starts in
 
@@ -1780,16 +1782,66 @@ Who has the agent is a file lock (`<id>.term` beside the journal) that the
 terminal's comebye holds from before it asks until it is done. The kernel lets
 it go however that process ends, so there is no lease to renew or to forget.
 
+#### Parking and restarting a streamed agent
+
+Park, resume and restart, in the app and with `comebye park`, `resume` and
+`restart`, do for a streamed agent what they do for one in herdr. comebye stops
+the process and resumes the session (`--resume`) instead of typing `/exit` and
+watching a screen.
+
+- **Its id stays.** Parking ends claude and its holder and keeps the agent's
+  files, so a resume brings it back under the same `held-…` id, and a restart
+  keeps it too. Nothing starts a parked agent again but a resume: not the
+  holders' service, nor a reboot. The claude it comes back on is the pinned one
+  ([Moving an agent to the pin](#moving-an-agent-to-the-pin)).
+- **By itself.** The idle ladder ([lifecycle](lifecycle.md#the-ladder)) parks and
+  shelves a streamed agent as any other, with the same guards: never one that
+  works, has a background task, waits on you, or has a message queued or not
+  taken yet; nor one you took over in a terminal, or that was cut off (below).
+- **A restart waits.** One asked for while the agent is in a turn, has a
+  background task running or a loop or wakeup scheduled stops nothing: it waits
+  for that to end, through a restart of comebye too. The list says *Restarts
+  after …*. Opening *Restart…* again (or `--cancel`) calls it off, or forces it
+  (*Restart now*, `--force`), and says what that cuts off. An agent in herdr that
+  is working is refused, as before.
+
+**Between herdr and the stream.** A claude agent comes back where its host's
+`claude_stream` setting says at that moment. On, restarting or resuming one that
+was in herdr makes it streamed; off, a streamed one goes back to herdr. This is
+the way in for agents that already run, and the way back: turn the setting off
+and restart them. The session is the same, and the agent is told. Coordinators
+and chat helpers stay in herdr.
+
+- **Never two claudes on one session.** The new side starts only once the old
+  one has ended. If it does not start, the agent goes back to where it was, and
+  the answer says so. What can be known to fail (claude not installed, signed
+  out, no session) is refused before anything stops.
+- **A new id.** A streamed agent's id is never a pane's, so a move changes it.
+  The hub moves what it keeps for the agent to the new id: its handoff and the
+  handoffs and plans that report to it, marks and keeps, queued messages, the
+  to-dos it asked, proposed or waits for, its Pages (it may still delete them),
+  its role, its pinned document and its summaries. Each move is followed once
+  (`agent-moves.json`), as a pane's id can be another agent's next. A link to
+  the old id does not lead to the new one, and an approval you gave for a
+  guarded message is asked again.
+
+**Cut off in the middle of a turn.** An agent whose holder died (killed, or the
+machine went down) or whose claude sign-in expired during a turn is not done: it
+is *blocked*, with the reason, its handoff stays running, and what it had said so
+far is not taken for its report. It is told once what happened, when its claude
+runs again, and goes on; after an expired sign-in only once claude is signed in
+again. After a lost holder that is usually within seconds. An agent that was
+between turns lost nothing and is not told.
+
 **Refused.** comebye refuses to start a streamed agent, with a message
 saying why, when the pin has no recording (`claude_pin_untested`), the
 pinned claude is not installed (`claude_not_installed`), the holders'
 service is not running (`holders_not_running`), claude is signed out
 (`claude_signed_out`), or claude reports an API key on a host that runs
 on the subscription (`claude_api_key`; a key that appears only at the
-session's start stops the agent at once). Until plan slice H10, park,
-restart, reset (a fresh start) and a model switch refuse a streamed agent
-(`409 streamed_agent`: remove it and start a new one), and nothing parks
-one by itself (no park suggestion, no automatic park).
+session's start stops the agent at once). Until plan slice H10b, reset (a
+fresh start) and a model switch refuse a streamed agent (`409 streamed_agent`:
+remove it and start a new one).
 
 **The host stays up.** A host running a streamed agent never stops as idle
 under it: while it works, or has a background task running, it holds the
@@ -1819,6 +1871,10 @@ agent over on a pty: it attaches, types, hands back, drops and kills the
 terminal, and counts the messages sent meanwhile. `check --start` compares
 the mode the pinned claude starts in on a pty with the streamed agent's, with
 no mode set and with manual set, and has the agent run `comebye` by its name.
+`check --park` drives the web app in a browser: it moves an agent to the stream
+and back, parks, resumes and restarts a streamed one, answers a permission and a
+question, restarts during a long command, and kills a holder in the middle of a
+turn.
 
 ## Do not use tmux
 

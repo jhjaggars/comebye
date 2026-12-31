@@ -1,0 +1,208 @@
+// The park, resume and restart live check (tools/livecheck/realherdr.sh check --park): a real, signed-in claude, driven
+// from the web app in a browser, on the throwaway hub.
+//   - a herdr agent is restarted with claude_stream on (it goes to the stream), and again with it off (it is in herdr
+//     again): one session, and it still knows what its first prompt told it;
+//   - a streamed agent is parked and resumed: the same id, session and memory; and restarted while idle;
+//   - it asks to run a command, which is answered in the app; a restart asked for while the command runs waits for it;
+//   - it asks a question, which is answered in the app;
+//   - its holder is killed (-9, with its claude) in the middle of a turn: it comes back and is told once.
+// What it cannot show is a sign-in that expires (the fake claude does: tools/uitest/streampark.mjs).
+//
+//   node park.mjs HUB_URL REPO ROOT OUT_DIR
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { launch } from "../uitest/lib.mjs";
+
+const [base, repo, root, out] = process.argv.slice(2);
+if (new URL(base).port === "8741") { console.log("check: 8741 is the real hub's port"); process.exit(1); }
+fs.mkdirSync(out, { recursive: true });
+const t0 = Date.now();
+const step = (m) => console.log(`ok: ${m} (${Math.round((Date.now() - t0) / 1000)} s)`);
+const assert = (ok, m) => { if (!ok) throw new Error(m); };
+async function until(what, fn, ms = 60000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v) return v;
+    if (Date.now() > end) throw new Error("timed out waiting for " + what);
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+async function call(method, p, body) {
+  const r = await fetch(base + p, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+  return { status: r.status, body: await r.json().catch(() => ({})) };
+}
+const named = async (name) => ((await call("GET", "/api/agents?full=1")).body.agents || []).find((a) => a.name === name);
+const isStream = (a) => (a.state_labels || {}).runtime === "stream";
+const sid = (a) => a.agent_session && a.agent_session.value;
+const settled = (name) => until(name + " to be idle", async () => { const a = await named(name); return a && (a.agent_status === "idle" || a.agent_status === "done") && a; });
+const said = async (name) => { const a = await named(name); return a ? (await call("GET", `/api/agents/${encodeURIComponent(a.pane_id)}/transcript`)).body.messages || [] : []; };
+const text = (ms, kind) => ms.filter((m) => m.kind === kind).map((m) => m.text || "").join("\n");
+async function setting(on) {
+  const cur = (await call("GET", "/api/settings")).body;
+  const r = await call("PUT", "/api/settings", { claude_stream: on, rev: cur.settings.rev });
+  assert(r.status === 200, "claude_stream: " + JSON.stringify(r));
+  if (on) await until("the host to be ready for streamed agents", async () => { const c = (await call("GET", "/api/settings")).body.claude_stream; return c.state === "ready" && c.holders_running; });
+}
+function worktree(name) {
+  const dir = path.join(path.dirname(repo), name);
+  execFileSync("git", ["-C", repo, "worktree", "add", "-q", "-b", name, dir]);
+  return dir;
+}
+const start = async (name, prompt) => {
+  const r = await call("POST", "/api/launch", { dir: worktree(name), kind: "claude", name, prompt, model: "haiku", trust: true });
+  assert(r.status === 200, "launch: " + JSON.stringify(r));
+};
+const holder = (a) => { // the holder and its claude, from this throwaway root's own processes
+  const ps = execFileSync("ps", ["-eo", "pid=,ppid=,args="]).toString().split("\n").map((l) => l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/)).filter(Boolean);
+  const h = ps.find((p) => p[3].includes(root) && p[3].includes("holder run") && p[3].includes(a.pane_id));
+  assert(h, "no holder of " + a.pane_id);
+  const c = ps.find((p) => p[2] === h[1]);
+  return { holder: +h[1], claude: c ? +c[1] : 0 };
+};
+
+const { browser, page } = await launch({ width: 390, height: 844, dark: true });
+page.setDefaultTimeout(20000);
+const shot = async (what) => { await page.waitForTimeout(500); await page.screenshot({ path: `${out}/live-${what}.png` }); };
+const list = () => page.goto(base + "/", { waitUntil: "load" });
+const menu = async (name, item) => {
+  await list();
+  await page.locator("#agents .agent", { hasText: name }).first().locator(".row-more").click();
+  await page.locator("#row-menu " + item).click();
+};
+const chat = async (name) => { const a = await named(name); await list(); await page.waitForFunction((id) => !!agentById(id), a.id); await page.evaluate((id) => openDetail(id), a.id); };
+const send = async (name, t) => { await chat(name); await page.locator("#prompt-text").click(); await page.keyboard.type(t); await page.click("#btn-send"); };
+const restart = async (name) => {
+  await menu(name, "#row-restart");
+  await page.click("#rt-go");
+  await page.waitForFunction(() => /^Restart(ed|s after)/.test(document.querySelector("#rt-result").textContent) || document.querySelector("#rt-result").classList.contains("rt-err"), null, { timeout: 90000 });
+  return page.textContent("#rt-result");
+};
+const remembers = async (name, word) => {
+  await settled(name);
+  await send(name, "What word did my very first message ask you to remember? Answer with that word only, no tools.");
+  await until(`${name} to say ${word}`, async () => { const ms = await said(name); const at = ms.findLastIndex((m) => m.kind === "user" && /very first message/.test(m.text || "")); return at >= 0 && text(ms.slice(at), "assistant").toLowerCase().includes(word); });
+  await settled(name);
+};
+
+const mover = async () => {
+  await start("mover", "Remember the word marigold for later. Reply with the word ready only.");
+  // claude's own first screens in a pane, answered as a user would
+  let a = await until("mover to be ready", async () => {
+    const x = await named("mover");
+    if (x && x.setup) {
+      const d = (await call("GET", `/api/agents/${encodeURIComponent(x.pane_id)}/dialog`)).body.dialog;
+      const want = x.setup === "trust" ? /^yes/i : /^no/i, i = d && d.options ? d.options.findIndex((o) => want.test(o.label)) : -1;
+      if (i >= 0) await call("POST", `/api/agents/${encodeURIComponent(x.pane_id)}/answer`, { action: "select", index: i, fingerprint: d.fingerprint });
+      return null;
+    }
+    return x && (x.agent_status === "idle" || x.agent_status === "done") && sid(x) && /ready/i.test(text(await said("mover"), "assistant")) && x;
+  });
+  assert(!isStream(a), "it did not start in herdr");
+  const session = sid(a), pane = a.pane_id;
+  await setting(true);
+  let r = await restart("mover");
+  assert(/Comebye streams it now/.test(r), "to the stream: " + r);
+  await shot("moved-to-stream");
+  a = await settled("mover");
+  assert(isStream(a) && sid(a) === session && a.pane_id !== pane, "to the stream: " + JSON.stringify(a));
+  await remembers("mover", "marigold");
+  step(`a herdr agent went to the stream (${pane} -> ${a.pane_id}) on the same session, and remembers its first task`);
+  const held = a.pane_id;
+  await setting(false);
+  r = await restart("mover");
+  assert(/It runs in herdr now/.test(r), "to herdr: " + r);
+  await shot("moved-to-herdr");
+  a = await settled("mover");
+  assert(!isStream(a) && a.pane_id !== held, "to herdr: " + JSON.stringify(a));
+  await remembers("mover", "marigold");
+  a = await named("mover");
+  assert(sid(a) === session, "to herdr: another session " + sid(a));
+  step(`and back to herdr (${held} -> ${a.pane_id}) on the same session, and remembers its first task`);
+  await setting(true);
+};
+
+const parker = async () => {
+  await start("parker", "Remember the word foxglove for later. Reply with the word ready only.");
+  let a = await settled("parker");
+  assert(isStream(a), "it did not start over the stream");
+  const id = a.pane_id, session = sid(a);
+  const same = (x, what) => assert(isStream(x) && x.pane_id === id && sid(x) === session, `${what}: ${x.pane_id} ${sid(x)}, was ${id} ${session}`);
+  await menu("parker", "#row-park");
+  const rec = await until("the park record", async () => (await call("GET", "/api/parked/all")).body.hosts.flatMap((h) => h.parked).find((p) => p.name === "parker"));
+  await until("it to be gone", async () => !(await named("parker")));
+  await page.evaluate(([h, i]) => loadParked().then(() => openParkSheet(i, h)), ["livecheck", rec.id]);
+  await page.waitForSelector("#pk:not([hidden])"); await page.waitForTimeout(4000); await shot("parked");
+  await page.click("#pk-go");
+  await page.waitForSelector("#pk", { state: "hidden", timeout: 60000 });
+  a = await settled("parker"); same(a, "resumed");
+  await until("the catch-up note", async () => /you were parked/.test(JSON.stringify(await said("parker"))));
+  await remembers("parker", "foxglove"); await shot("resumed");
+  step(`parked and resumed from the app as ${id} on the same session, and remembers its first task`);
+
+  const r = await restart("parker");
+  assert(/^Restarted, on the same conversation/.test(r), "restart: " + r);
+  a = await settled("parker"); same(a, "restarted");
+  await remembers("parker", "foxglove");
+  step("restarted from the app while idle: the same id and session");
+
+  // A real permission request, answered in the app; the command it allows is the long one.
+  const done = path.join(root, "tmp", "long-done");
+  await send("parker", `Use the Bash tool to run exactly this command in the foreground, with a timeout of 120000 ms: sleep 25 && date > ${done}   Then reply with the word finished.`);
+  await until("the permission request", async () => { const x = await named("parker"); return x.requests && x.requests.length; });
+  await page.locator("#answer .rq-opt", { hasText: /^Yes$/ }).first().waitFor(); await shot("permission");
+  await page.locator("#answer .rq-opt", { hasText: /^Yes$/ }).first().click();
+  await until("the command to run", async () => { const x = await named("parker"); return x.agent_status === "working" && !(x.requests || []).length; });
+  step("a real permission request was answered in the app");
+  await page.waitForTimeout(3000);
+  const before = holder(a).claude, w = await restart("parker");
+  assert(/^Restarts after/.test(w), "it did not wait: " + w);
+  assert(!fs.existsSync(done), "the command had ended already"); await shot("restart-waits");
+  await page.click("#rt-close"); await page.waitForTimeout(500); await shot("restart-waits-list");
+  await until("the command to end by itself", async () => fs.existsSync(done));
+  await until("the restart after it", async () => { const x = await named("parker"); return x && !x.restart && !x.restart_waiting && (() => { try { return holder(x).claude !== before; } catch { return false; } })(); });
+  a = await settled("parker"); same(a, "restarted after the command");
+  await until("the note", async () => (JSON.stringify(await said("parker")).match(/you were restarted just now/g) || []).length >= 2);
+  assert(!/cut off in the middle/.test(JSON.stringify(await said("parker"))), "it was told of a cut that was none");
+  step(`a restart asked for during a long command waited for it (${w.trim()})`);
+
+  await settled("parker");
+  await send("parker", "Use the AskUserQuestion tool to ask me one question: which color, with the options Red and Blue. Then reply with only the color I chose.");
+  await until("the question", async () => { const x = await named("parker"); return x.requests && x.requests.length; });
+  await page.locator("#answer .rq-opt", { hasText: "Blue" }).first().waitFor(); await shot("question");
+  await page.locator("#answer .rq-opt", { hasText: "Blue" }).first().click();
+  const go = page.locator("#answer .rq-send"); if (await go.count()) await go.click();
+  await until("it to say Blue", async () => { const ms = await said("parker"); const at = ms.findLastIndex((m) => m.kind === "user" && /which color/.test(m.text || "")); return /blue/i.test(text(ms.slice(at), "assistant")); });
+  await settled("parker");
+  step("a real question was answered in the app");
+
+  await send("parker", "Without using any tools, write a 3000-word story about a lighthouse keeper, in full.");
+  await until("it to work", async () => (await named("parker")).agent_status === "working");
+  await page.waitForTimeout(4000);
+  const p = holder(await named("parker"));
+  process.kill(p.holder, "SIGKILL"); if (p.claude) try { process.kill(p.claude, "SIGKILL"); } catch {}
+  let seen = null;
+  await until("the note", async () => {
+    const x = await named("parker");
+    if (x && x.cut && !seen) { seen = [x.agent_status, x.status_note]; await shot("cut"); }
+    return /you were cut off in the middle of a turn/.test(JSON.stringify(await said("parker")));
+  });
+  a = await settled("parker"); same(a, "back");
+  await chat("parker"); await page.waitForTimeout(1500); await shot("after-cut");
+  await page.waitForTimeout(3000);
+  const notes = (await said("parker")).filter((m) => m.kind !== "assistant" && /you were cut off in the middle of a turn/.test(m.text || "")).length;
+  assert(notes === 1, `told ${notes} times`);
+  await remembers("parker", "foxglove");
+  step(`its holder was killed in the middle of a turn: back on the same id and session, told once; the list said ${JSON.stringify(seen)} until then`);
+};
+
+let failed = 0;
+for (const run of [mover, parker]) {
+  try { await run(); }
+  catch (e) { failed++; console.log(`FAIL: ${run.name}: ${e.message}`); await shot("failed-" + run.name).catch(() => {}); }
+}
+if (!failed) for (const n of ["mover", "parker"]) { const a = await named(n); if (a) await call("POST", "/api/remove", { agent: a.pane_id, name: n }); }
+await browser.close();
+console.log(failed ? "FAILED" : "PASS");
+process.exit(failed ? 1 : 0);

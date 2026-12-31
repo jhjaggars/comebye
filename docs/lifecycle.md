@@ -241,7 +241,7 @@ stateDiagram-v2
 | Rung | When | Who | What it keeps |
 | --- | --- | --- | --- |
 | **active** | working, or idle under a day | | everything; it is on the board |
-| **parked** | idle a full day with a clean worktree and every park guard passing (`-park-mode auto`, the default; `suggest` only offers it) | hub (`autopark` stage) | worktree, branches, session; the pane is closed. *Recently closed*, Resume |
+| **parked** | idle a full day with a clean worktree and every park guard passing (`-park-mode auto`, the default; `suggest` only offers it) | hub (`autopark` stage) | worktree, branches, session; the pane is closed (a streamed agent's process ends; it keeps its id). *Recently closed*, Resume |
 | **shelved** (`archived`) | finished work with no progress for 7 days (`sweep_loop.archive_after_days`), 3 for reports (research, plan, review, spike, poc, eval and test work); see [Shelved](#shelved) | hub (`archive` stage) | worktree source, branches, transcript, scratchpad, a park record; only regenerable build output is cleared |
 | **removed** | the user confirms in the removals review, or the hub proves it safe ([Who removes a session](#who-removes-a-session)) | user, hub | nothing on the host (the worktree is kept whenever anything is not provably in the base) |
 
@@ -249,6 +249,9 @@ stateDiagram-v2
   ladder: a held agent is not parked, archived, marked or removed by itself,
   however long it sits. A standing agent quiet for a week is asked about once
   ([Still needed?](#still-needed)), never moved.
+- **Streamed agents** are on the same ladder, with every guard. Two more hold
+  one: you took it over in a terminal, or it was [cut off in the middle of a
+  turn](agents.md#parking-and-restarting-a-streamed-agent).
 - **The fast path.** Landed work with commits of its own (one or more, every
   one in `origin/<default>`), a clean worktree and a SAFE answer is marked by
   the sweep (hourly by default) and removed automatically (`sweep`,

@@ -82,7 +82,7 @@ func (s *Session) Doing() []string {
 	case s.turn:
 		what := "the turn it is in"
 		if s.tool != "" {
-			what += ", now at: " + oneLine(s.tool, 100)
+			what += " (now: " + oneLine(s.tool, 100) + ")"
 		}
 		out = append(out, what)
 	case !s.Quiet():

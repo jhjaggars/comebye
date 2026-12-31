@@ -309,7 +309,7 @@ function renderRestartWait() {
   $("rt-cancel").hidden = !w;
   $("rt-go").classList.toggle("danger", !!w);
   if (w) {
-    const loses = (w.loses || []).length ? " Restarting it now loses " + w.loses.join("; ") + "." : "";
+    const loses = (w.loses || []).length ? (w.loses.length === 1 && w.loses[0] === w.for ? " Restarting it now cuts that off." : " Restarting it now loses " + w.loses.join("; ") + ".") : "";
     $("rt-result").textContent = `${restartNote(a)}.${loses}`;
     $("rt-result").className = "ln-note rt-warn";
     $("rt-go").textContent = "Restart now";

@@ -68,6 +68,7 @@ for (const width of [390, 1280]) {
     await until("it to be gone", async () => !(await agentNamed(name)));
     await page.evaluate(([host, id]) => loadParked().then(() => openParkSheet(id, host)), [a.host || "uitest", rec.id]);
     await page.waitForSelector("#pk:not([hidden])");
+    await page.evaluate(() => { $("toast").className = ""; }); // it would cover Resume in the shot
     await noScroll(); await shot("parked");
     await page.click("#pk-go");
     await page.waitForSelector("#pk", { state: "hidden", timeout: 40000 });
@@ -96,7 +97,7 @@ for (const width of [390, 1280]) {
     await status("working");
     await menu("#row-restart");
     await page.click("#rt-go");
-    await page.waitForFunction(() => /^Restarts after .*Restarting it now loses /.test(document.querySelector("#rt-result").textContent));
+    await page.waitForFunction(() => /^Restarts after .*Restarting it now (loses|cuts that off)/.test(document.querySelector("#rt-result").textContent));
     const h = await page.evaluate(() => ["rt-go", "rt-cancel"].map((id) => document.getElementById(id).getBoundingClientRect().height));
     assert(width > 500 || h.every((x) => x >= 44), "buttons of " + h);
     await noScroll(); await shot("waits");
