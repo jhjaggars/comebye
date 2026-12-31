@@ -254,7 +254,7 @@ async function submitMark() {
 const RESTART_KINDS = ["claude", "pi", "opencode", "goose"];
 // canRestart: like canPark, but an unnamed agent can be restarted too (the hub names it for the moment).
 function canRestart(a) {
-  if (!a || !RESTART_KINDS.includes(a.agent) || isCoordinator(a)) return false;
+  if (!a || !RESTART_KINDS.includes(a.agent)) return false;
   if (a.state_labels && a.state_labels.runtime === "stream") return !a.taken; // one that is doing something restarts when that ends
   return a.agent_status === "idle" || a.agent_status === "done";
 }
@@ -419,13 +419,17 @@ async function submitRestart() {
 
 /* ---------- fresh start: clear the coordinator's context in place ---------- */
 //
-// The hub sends /clear into the coordinator's pane and a SessionStart hook
-// loads a digest (see docs/coordinator-reset.md). The sheet shows how large
+// The hub sends /clear to the coordinator (typed into its pane, or over the
+// stream) and a SessionStart hook loads a digest (see docs/coordinator-reset.md). The sheet shows how large
 // the context is and whether the hook is there, then asks the hub. The hub
 // refuses while the coordinator is working or blocked, or while it holds a
 // message for it, and says why.
 
 const fs = { open: false, id: "", busy: false };
+const FS_WHAT = "a digest of the board, to-dos, handoffs and its notes is loaded into the new session. ";
+const FS_WAITS = " It waits until the coordinator is idle with nothing queued for it.";
+const FS_NOTE = "Clears this coordinator’s context in place: the hub sends /clear into its pane and " + FS_WHAT + "Same pane, name and role." + FS_WAITS;
+const FS_NOTE_STREAM = "Clears this coordinator’s context in place: it goes on in a new session, and " + FS_WHAT + "Same name and role. Should the digest not get there, it goes back to the conversation it had." + FS_WAITS;
 
 function fmtTokens(n) { return n >= 1000 ? Math.round(n / 1000) + "k" : String(n); }
 
@@ -437,6 +441,7 @@ async function openFresh() {
   Object.assign(fs, { open: true, id, busy: false });
   history.pushState({ fresh: true }, "", location.href);
   $("fs-name").textContent = a ? (a.name || a.pane_id || id) : id;
+  $("fs-note").textContent = streamedAgent(a) ? FS_NOTE_STREAM : FS_NOTE;
   $("fs-ctx").textContent = "Reading its context size…";
   $("fs-status").textContent = "";
   $("fs-go").disabled = false;
@@ -456,6 +461,8 @@ async function openFresh() {
         $("fs-go").disabled = true;
       }
     } else if (c && c.error) parts.push("Could not read its context: " + c.error);
+    const due = (d.due || {})[id];
+    if (due && due.failed) parts.push("The last try, " + new Date(due.failed).toLocaleString() + ", did not work: " + due.why + ".");
     if (d.threshold > 0) parts.push("The hub clears it by itself, when it is idle, once its context passes " + fmtTokens(d.threshold) + " tokens.");
     else parts.push("The automatic fresh start is off.");
     if (d.last) parts.push("Last fresh start: " + new Date(d.last.at).toLocaleString() + " (" + d.last.trigger + ").");
@@ -3577,6 +3584,7 @@ function renderSwitch() {
   const name = a ? (a.name || a.pane_id) : "this agent";
   $("sw-title").textContent = "Switch model";
   $("sw-note").textContent = !a ? "The agent is gone."
+    : idle && streamedAgent(a) ? `${name} is idle. It goes on with the same conversation on the new model.`
     : idle ? `${name} is idle. It switches by running its own /model command.`
     : `${name} is ${a.agent_status}: switch its model when it is idle.`;
   if (sw.cat && sw.cat.error) $("sw-note").textContent += ` Could not list models (${sw.cat.error}); you can still type a name.`;
@@ -3602,8 +3610,10 @@ async function submitSwitch() {
   $("switch").classList.add("busy");
   $("sw-status").textContent = "Sending the switch to the agent…";
   renderSwitch();
+  let runs = "";
   try {
-    await api(`${pathFor(id)}/model`, { method: "POST", body: JSON.stringify(body) });
+    const d = await api(`${pathFor(id)}/model`, { method: "POST", body: JSON.stringify(body) });
+    runs = (d && d.runs) || ""; // what a streamed agent says it runs on now
   } catch (e) {
     toast(e.message, true);
     return;
@@ -3613,7 +3623,7 @@ async function submitSwitch() {
     $("sw-status").textContent = "";
     renderSwitch();
   }
-  toast(`Switched to ${[body.model, body.thinking && "thinking " + body.thinking].filter(Boolean).join(", ")}`);
+  toast(`Switched to ${[runs || body.model, body.thinking && "thinking " + body.thinking].filter(Boolean).join(", ")}`);
   closeSwitch(); // pops the sheet's history entry; the chat stays open under it
   ledger.loadedAt = 0;
   loadLedger();

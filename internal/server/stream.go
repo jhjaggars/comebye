@@ -30,13 +30,12 @@ import (
 // Claude over the stream (plan "Drop herdr", slice H6): with the host's
 // claude_stream setting on, a new claude agent here starts in a holder over
 // stream-json (internal/driver/claude) instead of in a herdr pane. Off, the
-// default, nothing changes. Coordinators and chat helpers stay in herdr:
-// a coordinator's fresh start and a helper's pane-bound token need what
-// streamed agents do not have yet.
+// default, nothing changes. A chat helper stays in herdr: its token is bound
+// to its pane.
 //
 // Parking, resuming and restarting one, and moving an agent to the stream or
-// back, are in streampark.go. Until H10b, reset and a model switch refuse a
-// streamed agent. A host running one never stops as idle under it
+// back, are in streampark.go; the fresh start of a streamed coordinator in
+// streamreset.go. A host running one never stops as idle under it
 // (syncStreamHolds).
 
 // StreamConfig is what main gives the server for streamed agents.
@@ -54,9 +53,6 @@ type StreamConfig struct {
 	Install func(ctx context.Context) (string, error)
 }
 
-// codeStreamed is the refusal of what a streamed agent cannot do yet.
-const codeStreamed = "streamed_agent"
-
 // isStreamed reports whether a runs over the stream (its driver's label).
 func isStreamed(a herdr.AgentInfo) bool { return a.StateLabels["runtime"] == claude.Runtime }
 
@@ -71,24 +67,6 @@ func (s *Server) streamOn() bool {
 
 // streamsKind reports whether a new agent of kind starts over the stream.
 func (s *Server) streamsKind(kind string) bool { return kind == "claude" && s.streamOn() }
-
-// streamedRefusal refuses what (a reset, a model switch) for target when it is a
-// streamed agent; nil when it is not one.
-func (s *Server) streamedRefusal(target, what string) *launchError {
-	if s.manager == nil {
-		return nil
-	}
-	a := s.resolveAgent(target)
-	if a == nil || !isStreamed(*a) {
-		return nil
-	}
-	name := a.Name
-	if name == "" {
-		name = a.PaneID
-	}
-	return &launchError{status: http.StatusConflict, code: codeStreamed, message: fmt.Sprintf(
-		"%s runs over the stream (comebye's own claude, not a herdr pane), and %s does not work on a streamed agent yet: remove it and start a new one", name, what)}
-}
 
 // streamNames adds the names of this host's streamed agents to taken.
 func (s *Server) streamNames(ctx context.Context, taken map[string]bool) {
@@ -180,8 +158,9 @@ func (s *Server) askFolderTrust(ctx context.Context, dir string, trust bool) *la
 }
 
 // launchStreamed is POST /api/launch's start of a streamed agent: no
-// workspace, the first prompt sent over the stream.
-func (s *Server) launchStreamed(w http.ResponseWriter, ctx context.Context, name, dir string, args []string, prompt string, choice *agentChoice) {
+// workspace, the first prompt sent over the stream. more, when set, adds to the
+// answer what a coordinator's has, once the agent runs.
+func (s *Server) launchStreamed(w http.ResponseWriter, ctx context.Context, name, dir string, args []string, prompt string, choice *agentChoice, more func(id string, resp map[string]any)) {
 	a, lerr := s.startStreamed(ctx, name, dir, args, prompt)
 	if lerr != nil {
 		writeLaunchError(w, lerr)
@@ -204,6 +183,9 @@ func (s *Server) launchStreamed(w http.ResponseWriter, ctx context.Context, name
 	}
 	if choice.Thinking != "" {
 		resp["thinking"] = choice.Thinking
+	}
+	if more != nil {
+		more(state.QualifiedID(host, a.PaneID), resp)
 	}
 	writeJSON(w, resp)
 }

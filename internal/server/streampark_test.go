@@ -26,6 +26,8 @@ type moveRig struct {
 	h  *ackHub
 	rf *restartFake
 	st string // the state directory
+	// cwd is where herdr's panes work: the worktree.
+	cwd string
 }
 
 func newMoveRig(t *testing.T) *moveRig {
@@ -36,6 +38,7 @@ func newMoveRig(t *testing.T) *moveRig {
 	root, repo, wtRoot := workerTree(t)
 	wt := filepath.Join(wtRoot, "proj", "w")
 	git(t, repo, "worktree", "add", "-q", "-b", "w", wt, "main")
+	r.cwd = wt
 	r.repo, r.roots = wt, []string{root, wtRoot}
 	r.rf = &restartFake{shellPID: 50, procs: map[string][]map[string]any{"w9:p1": {shellProc(50)}}, sessions: map[string]*herdr.AgentSessionInfo{}, nextPID: 1000, exitWorks: true}
 	r.herdr = func(fh *fakeLaunchHerdr) {
@@ -60,7 +63,7 @@ func newMoveRig(t *testing.T) *moveRig {
 				res, e, ok := inner(method, p)
 				if method == "agent.start" && e == nil && len(f.agents) > 0 {
 					a := &f.agents[len(f.agents)-1]
-					a.WorkspaceID, a.CWD = "w9", wt
+					a.WorkspaceID, a.CWD = "w9", r.cwd
 				}
 				return res, e, ok
 			}
@@ -464,19 +467,24 @@ func TestRestartToTheStreamIsRefusedBeforeItStops(t *testing.T) {
 	}
 }
 
-// A coordinator stays in herdr: its restart on a host with the setting on.
-func TestCoordinatorStaysInHerdr(t *testing.T) {
-	r := newMoveRig(t)
-	r.stream(true)
-	a := r.start(r.h, "w")
-	r.rf.sessions["w9:p1"] = &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: claudeSession(a)}
+// With the setting off an agent in herdr stays there, on a restart and on a
+// resume.
+func TestHerdrAgentStaysWithTheSettingOff(t *testing.T) {
+	r, a := streamedW(t)
+	sid := claudeSession(a)
 	r.stream(false)
 	r.must("/api/restart", `{"agent":"`+a.PaneID+`","name":"w"}`)
-	r.stream(true)
-	r.h.recordRole("desk/w9:p1", "w", RoleCoordinator, "test")
 	m := r.must("/api/restart", `{"agent":"w9:p1","name":"w","force_schedule":true}`)
-	if paneOfAnswer(m) != "w9:p1" || m["moved"] != nil {
-		t.Errorf("moved: %v", m)
+	if paneOfAnswer(m) != "w9:p1" || m["moved"] != nil || m["session"] != sid {
+		t.Fatalf("restart: %v", m)
+	}
+	rec := r.must("/api/park", `{"agent":"w9:p1","name":"w"}`)["record"].(map[string]any)
+	m = r.must("/api/resume", `{"id":"`+rec["id"].(string)+`"}`)
+	if paneOfAnswer(m) != "w9:p1" {
+		t.Fatalf("resume: %v", m)
+	}
+	if as, _ := r.h.drv.List(context.Background()); len(as) != 0 {
+		t.Errorf("over the stream: %+v", as)
 	}
 }
 

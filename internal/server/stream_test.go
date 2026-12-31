@@ -141,44 +141,6 @@ func TestTurningClaudeStreamOnPreparesTheHost(t *testing.T) {
 	}
 }
 
-// Park, restart, reset and a model switch refuse a streamed agent, by
-// name, until they work on one (H10); a herdr agent is not refused.
-func TestStreamedAgentRefusals(t *testing.T) {
-	root, _ := launchTree(t)
-	fh, client := startFakeLaunchHerdr(t)
-	fh.set(func(f *fakeLaunchHerdr) {
-		f.agents = []herdr.AgentInfo{
-			{PaneID: "held-0123456789ab", Name: "streamy", Agent: "claude", Status: herdr.StatusIdle, CWD: root + "/repo",
-				StateLabels: map[string]string{"runtime": claude.Runtime}},
-			{PaneID: "w1:p1", WorkspaceID: "w1", Name: "herdy", Agent: "claude", Status: herdr.StatusIdle, CWD: root + "/repo"},
-		}
-	})
-	m := managerWith(t, client, "desk", 2)
-	s := newServer(t, Config{ReadLines: 100, HostName: "desk", LaunchRoots: []string{root}, StateDir: t.TempDir()}, client, m)
-	ctx := context.Background()
-	check := func(what string, code string, msg string) {
-		t.Helper()
-		if code != codeStreamed || !strings.Contains(msg, "streamy runs over the stream") || !strings.Contains(msg, "remove it and start a new one") {
-			t.Errorf("%s: %s %q", what, code, msg)
-		}
-	}
-	status, payload := s.resetLocal(ctx, "held-0123456789ab", resetBody{})
-	p, _ := payload.(map[string]string)
-	if status != http.StatusConflict {
-		t.Errorf("reset: %d %v", status, payload)
-	}
-	check("reset", p["code"], p["message"])
-	status, payload = s.switchModel(ctx, "streamy", switchBody{Model: "opus"})
-	p, _ = payload.(map[string]string)
-	if status != http.StatusConflict {
-		t.Errorf("model switch: %d %v", status, payload)
-	}
-	check("model switch", p["code"], p["message"])
-	if lerr := s.streamedRefusal("herdy", "a restart"); lerr != nil {
-		t.Errorf("a herdr agent was refused: %v", lerr.message)
-	}
-}
-
 // A streamed agent keeps the host up: a hold while it works (renewed each
 // look), one of a day from when it began to wait on the user, none when it
 // is idle or gone.

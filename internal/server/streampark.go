@@ -1,14 +1,12 @@
 package server
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -112,53 +110,11 @@ func (s *Server) launchArgsOf(a herdr.AgentInfo) []string {
 }
 
 // streamsNext reports whether an agent of kind in dir runs over the stream
-// when it is started again now. keep is the hub's word that it stays in herdr
-// (a coordinator, whose fresh start is made in its pane); a chat helper does
-// too, for its pane-bound token.
+// when it is started again now. keep is the word of a hub of an earlier version
+// that it stays in herdr (a coordinator); a chat helper always does, for its
+// pane-bound token.
 func (s *Server) streamsNext(kind, dir string, keep bool) bool {
 	return s.streamsKind(kind) && !keep && !s.isChatDirName(dir)
-}
-
-// stayInHerdr reports whether the hub keeps the agent that has, or had, id
-// (HOST/PANE) in herdr: a coordinator, whose fresh start is made in its pane
-// (plan "Drop herdr", H10b). Only the hub knows; a peer is told (Herdr of
-// restartBody and resumeBody).
-func (s *Server) stayInHerdr(id, name string) bool { return s.isCoordinator(id, name) }
-
-// resumesInHerdr is stayInHerdr for the park record id on host.
-func (s *Server) resumesInHerdr(host, id string) bool {
-	if s.roles == nil {
-		return false
-	}
-	for _, pr := range s.parkSnapshot() {
-		if pr.Rec.ID == id && pr.Host == host {
-			return s.stayInHerdr(state.QualifiedID(host, pr.Rec.PaneID), pr.Rec.Name)
-		}
-	}
-	return false
-}
-
-// tellPeerHerdr adds the hub's word to the body of a restart or a resume that
-// goes to a peer.
-func (s *Server) tellPeerHerdr(op, host string, r *http.Request) {
-	if s.roles == nil || op != "restart" && op != "resume" {
-		return
-	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 8<<10))
-	if err != nil {
-		return // the proxy reads it again and says so
-	}
-	var b struct {
-		ID, Agent, Name string
-	}
-	m := map[string]any{}
-	if json.Unmarshal(raw, &b) == nil && json.Unmarshal(raw, &m) == nil &&
-		(op == "restart" && s.stayInHerdr(state.QualifiedID(host, b.Agent), b.Name) || op == "resume" && s.resumesInHerdr(host, b.ID)) {
-		m["herdr"] = true
-		raw, _ = json.Marshal(m)
-	}
-	r.Body = io.NopCloser(bytes.NewReader(raw))
-	r.ContentLength = int64(len(raw))
 }
 
 // startOnStream starts rec's session as a streamed agent in dir: under the id
@@ -464,9 +420,14 @@ func (s *Server) streamToHerdr(ctx context.Context, a herdr.AgentInfo, rec park.
 	if err := ps.Add(rec); err != nil {
 		return nil, &launchError{status: http.StatusInternalServerError, code: "record_failed", message: "could not write the park record: " + err.Error() + "; nothing was stopped"}
 	}
-	if err := d.Park(ctx, a.PaneID, force); err != nil {
+	err := d.Park(ctx, a.PaneID, force)
+	if err != nil {
 		_ = ps.Delete(rec.ID)
 		return nil, launchErr("the agent was not moved to herdr: ", err)
+	}
+	if rec, args, err = s.asParked(rec, args); err != nil {
+		parked()
+		return nil, &launchError{status: http.StatusInternalServerError, code: "record_failed", message: "the agent was stopped, and what it ran on could not be written down (" + errMessage(err) + "): it is parked, resume it"}
 	}
 	now, lerr := s.startInHerdr(ctx, rec, a.CWD, args)
 	if lerr == nil {
@@ -494,6 +455,22 @@ func (s *Server) streamToHerdr(ctx context.Context, a herdr.AgentInfo, rec park.
 	}
 	_ = ps.Delete(rec.ID)
 	return &back, &launchError{status: lerr.status, code: lerr.code, message: failed + ": it runs over the stream again, on the same session."}
+}
+
+// asParked brings rec, and the arguments made from it, up to what its streamed
+// agent was on when it stopped: it may have gone to another session (/clear) or
+// model since it was listed.
+func (s *Server) asParked(rec park.Record, args []string) (park.Record, []string, error) {
+	sid, launch, ok := s.cfg.Stream.Driver.RunsWith(rec.PaneID)
+	if !ok || sid == rec.Session && slices.Equal(launch, rec.LaunchArgs) {
+		return rec, args, nil
+	}
+	upd, err := s.parkStore().Update(rec.ID, func(r *park.Record) { r.Session, r.LaunchArgs = sid, launch })
+	if err != nil {
+		return rec, args, err
+	}
+	args, err = park.ResumeArgs(upd.Kind, upd.SessionKind, upd.Session, upd.LaunchArgs)
+	return upd, args, err
 }
 
 // nameGone waits a little for herdr to list no agent called name.

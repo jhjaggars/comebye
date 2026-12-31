@@ -467,6 +467,17 @@ func (d *Driver) CallerArgs(id string) (args []string, ok bool) {
 	return slices.Clone(s.Argv[n+2:]), true
 }
 
+// RunsWith is the session the agent id is on and the arguments it is started
+// with, as its spec says them now.
+func (d *Driver) RunsWith(id string) (session string, args []string, ok bool) {
+	s, err := holder.ReadSpec(d.Dir, id)
+	if err != nil {
+		return "", nil, false
+	}
+	args, ok = d.CallerArgs(id)
+	return s.Labels[LabelSession], args, ok
+}
+
 // SignedInSince reports whether claude's sign-in changed after t, by the time
 // its credentials file was written; known is false where it keeps none
 // (macOS has them in the keychain).

@@ -4667,7 +4667,14 @@ func cmdModel(e *Env, args []string) error {
 	if *asJSON {
 		return rawJSON(e, data)
 	}
-	fmt.Fprintf(e.Stdout, "Switched %s to %s (sent %s).\n", t.label(), modelLabel(body["model"], body["thinking"]), switchSent(data))
+	how := "sent " + switchSent(data)
+	var r struct {
+		Runs string `json:"runs"`
+	}
+	if json.Unmarshal(data, &r) == nil && r.Runs != "" { // a streamed agent says what it runs on
+		how = "it says it runs on " + r.Runs
+	}
+	fmt.Fprintf(e.Stdout, "Switched %s to %s (%s).\n", t.label(), modelLabel(body["model"], body["thinking"]), how)
 	return nil
 }
 

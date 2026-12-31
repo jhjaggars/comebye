@@ -230,6 +230,13 @@ func (s *Server) parkAgent(ctx context.Context, b parkBody, by string) (*parkRes
 		_ = ps.Delete(rec.ID)
 		return nil, lerr
 	}
+	if s.cfg.Stream.Driver != nil && isStreamed(*agent) {
+		if upd, _, err := s.asParked(rec, nil); err != nil {
+			log.Printf("park: record %s: %v", rec.ID, err)
+		} else {
+			rec = upd
+		}
+	}
 	out := &parkResult{Record: rec, Closed: rr.Closed}
 	// The pane is closed, so nothing is building: drop the ignored build
 	// output (a chat helper's directory is not a checkout).
@@ -558,8 +565,8 @@ type resumeBody struct {
 	ID string `json:"id"`
 	// NoNote skips the catch-up note.
 	NoNote bool `json:"no_note"`
-	// Herdr keeps the agent in herdr whatever the claude_stream setting: the
-	// hub sets it for a coordinator (stayInHerdr).
+	// Herdr keeps the agent in herdr whatever the claude_stream setting: a hub
+	// of an earlier version sets it for a coordinator.
 	Herdr bool `json:"herdr,omitempty"`
 }
 
@@ -617,8 +624,11 @@ func (s *Server) resumeAgent(ctx context.Context, b resumeBody) (*resumeResult, 
 	var dir string
 	var lerr *launchError
 	recreated := ""
+	_, isCoord := s.coordDirOf(rec.Worktree) // left parked by a restart that did not work
 	if cd, ok := s.chatDirOf(rec.Worktree); ok {
 		dir = cd
+	} else if isCoord {
+		dir = rec.Worktree
 	} else if s.isChatDirName(rec.Worktree) {
 		return nil, &launchError{status: http.StatusNotFound, code: "not_found", message: "the chat's scratch directory is gone; it cannot be resumed"}
 	} else if dir, lerr = resolveLaunchDir(rec.Worktree, roots); lerr != nil && lerr.code == "not_found" && rec.WorktreeGone {
@@ -634,7 +644,6 @@ func (s *Server) resumeAgent(ctx context.Context, b resumeBody) (*resumeResult, 
 		}
 		return nil, lerr
 	}
-	b.Herdr = b.Herdr || s.stayInHerdr(state.QualifiedID(s.fleet.LocalName(), rec.PaneID), rec.Name)
 	stream := s.streamsNext(rec.Kind, dir, b.Herdr)
 	// A streamed agent that comes back where it was goes on as its driver says:
 	// one with no turn yet has no session file.
@@ -656,7 +665,7 @@ func (s *Server) resumeAgent(ctx context.Context, b resumeBody) (*resumeResult, 
 		if a.Name == rec.Name {
 			return nil, &launchError{status: http.StatusConflict, code: "agent_name_taken", message: "an agent named " + rec.Name + " is running now; nothing was resumed"}
 		}
-		if a.Agent == rec.Kind && sameDir(a.CWD, dir) {
+		if !isCoord && a.Agent == rec.Kind && sameDir(a.CWD, dir) {
 			return nil, &launchError{status: http.StatusConflict, code: "worktree_in_use", message: "another agent (" + a.DisplayName() + ") works in that worktree"}
 		}
 	}

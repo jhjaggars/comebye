@@ -53,6 +53,13 @@ func newMovedRig(t *testing.T, from string) *movedRig {
 	ok(err)
 	r.page = pg.ID
 	ok(s.pins.set(r.from, docPin{Path: "PLAN.md", At: before}))
+	s.resets = &resetStore{path: filepath.Join(dir, "coordinator-reset.json"), busy: map[string]bool{}}
+	last := ResetRecord{At: before, AgentID: r.from, Name: "w"}
+	ok(s.resets.update(func(f *resetFile) {
+		f.Last, f.History = &last, []ResetRecord{last, {At: before, AgentID: r.from, Name: "another"}}
+		f.Due[r.from] = resetDue{Since: before, Name: "w"}
+		f.Going[r.from] = resetGoing{At: before, Name: "w", Session: "s1"}
+	}))
 	s.askers = &askerStore{data: map[string]Asker{}}
 	ok(s.askers.set("desk/w9:p9", Asker{Name: "x", Coord: ledger.Ref{AgentID: r.from, Name: "w"}, At: before}))
 	s.roles = &roleStore{path: filepath.Join(dir, "roles.json"), data: map[string]Role{r.from: {Role: RoleChat, Name: "w"}}, retired: map[string]retiredCoord{r.from: {Name: "w", Side: SideWork}}}
@@ -94,6 +101,10 @@ func (r *movedRig) holdsAll(t *testing.T, id string) {
 	}
 	if _, ok := s.pins.get(id); !ok {
 		t.Error("the pinned document stayed")
+	}
+	f := s.resets.get()
+	if f.Last.AgentID != id || f.History[0].AgentID != id || f.History[1].AgentID != r.from || f.Due[id].Name != "w" || f.Going[id].Session != "s1" || len(f.Due) != 1 || len(f.Going) != 1 {
+		t.Errorf("fresh starts: %+v", f)
 	}
 	if a, _ := s.askers.get("desk/w9:p9"); a.Coord.AgentID != id {
 		t.Errorf("asker %+v", a)

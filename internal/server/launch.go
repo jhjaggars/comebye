@@ -691,13 +691,23 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if s.streamsKind(kind) && !body.Coordinator && body.Chat == "" {
+	if s.streamsKind(kind) && body.Chat == "" {
 		// claude_stream is on: a holder over stream-json, no herdr pane (stream.go).
-		if lerr := s.askFolderTrust(ctx, dir, body.Trust); lerr != nil {
+		// A coordinator's own directory is comebye's, not a folder to ask about.
+		_, own := s.coordDirOf(dir)
+		if lerr := s.askFolderTrust(ctx, dir, body.Trust || own && body.Coordinator); lerr != nil {
 			writeLaunchError(w, lerr)
 			return
 		}
-		s.launchStreamed(w, ctx, name, dir, args, body.Prompt, choice)
+		var more func(string, map[string]any)
+		if body.Coordinator {
+			more = func(id string, resp map[string]any) {
+				if w := s.coordinatorLaunched(id, name, s.by(r, ""), scope, coordWarnings, resp); len(w) > 0 {
+					resp["warnings"] = append(append([]string(nil), choice.Warnings...), w...)
+				}
+			}
+		}
+		s.launchStreamed(w, ctx, name, dir, args, body.Prompt, choice, more)
 		return
 	}
 
@@ -773,7 +783,10 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 		"workspace_id": ws.WorkspaceID,
 	}
 	resp["kind_source"] = choice.KindSource
-	warnings := append(append([]string(nil), choice.Warnings...), coordWarnings...)
+	warnings := append([]string(nil), choice.Warnings...)
+	if body.Coordinator {
+		warnings = append(warnings, s.coordinatorLaunched(id, name, s.by(r, ""), scope, coordWarnings, resp)...)
+	}
 	if len(warnings) > 0 {
 		resp["warnings"] = warnings
 	}
@@ -786,19 +799,6 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 	if body.Chat != "" {
 		resp["chat"] = map[string]any{"page": body.Chat, "dir": dir, "read_only": chatReadOnly(kind), "writable": chatWritable}
 	}
-	if body.Coordinator {
-		resp["coordinator"] = true
-		if s.roles != nil { // on the hub; a hub launching on a peer records it itself
-			if err := s.recordRole(id, name, RoleCoordinator, s.by(r, ""), scope); err != nil {
-				log.Printf("roles: %v", err)
-			}
-			if sw := s.scopeWarning(scope); sw != "" {
-				warnings = append(warnings, sw)
-				resp["warnings"] = warnings
-			}
-			resp["scope"] = scope.String()
-		}
-	}
 	if promptArgs == nil && strings.TrimSpace(body.Prompt) != "" {
 		// Submission only: the app shows the agent working from here.
 		queued, err := s.deliverOrQueue(ctx, id, name, body.Prompt)
@@ -810,6 +810,23 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, resp)
+}
+
+// coordinatorLaunched records the role of the coordinator just started as id,
+// and adds what its answer says of it; it returns warnings and the scope's.
+func (s *Server) coordinatorLaunched(id, name, by string, scope *Scope, warnings []string, resp map[string]any) []string {
+	resp["coordinator"] = true
+	if s.roles == nil { // on a peer: the hub that launches it here records it
+		return warnings
+	}
+	if err := s.recordRole(id, name, RoleCoordinator, by, scope); err != nil {
+		log.Printf("roles: %v", err)
+	}
+	resp["scope"] = scope.String()
+	if sw := s.scopeWarning(scope); sw != "" {
+		warnings = append(warnings, sw)
+	}
+	return warnings
 }
 
 // maxArgPrompt is the longest first prompt passed on the command line;
@@ -1135,7 +1152,6 @@ func (s *Server) onHostLaunch(op string, local http.HandlerFunc) http.HandlerFun
 			if op == "resume" && s.wakeGate(w, r, host, "a resume") { // a stopped worker is started (wakeuse.go)
 				return
 			}
-			s.tellPeerHerdr(op, host, r)
 			s.fleet.ProxyHost(w, r, host, op)
 		case s.cfg.Upstream != nil && (op == "settings" || op == "settings-set") && !callerOf(r).agent():
 			// On a peer, the user's call for a host it does not know goes to

@@ -238,9 +238,10 @@ func (s *Server) RunMessages(ctx context.Context) {
 	}
 	t := time.NewTicker(messageTick)
 	defer t.Stop()
-	missing, seen := map[string]time.Time{}, map[string]time.Time{}
+	missing, seen, clears := map[string]time.Time{}, map[string]time.Time{}, map[string]time.Time{}
 	for {
 		s.followStarts(ctx, seen)
+		s.followClears(clears)
 		s.followCuts(ctx) // before the messages: a cut is told first
 		s.followMessages(ctx, missing)
 		s.followRestarts(ctx)

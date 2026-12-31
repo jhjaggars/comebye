@@ -245,10 +245,17 @@ func newWatcher(s *Server) *watcher {
 		},
 		{
 			name:    "reset",
-			on:      func() bool { return s.resets != nil && s.cfg.CoordinatorResetTokens > 0 },
+			on:      func() bool { return s.resets != nil },
 			every:   resetEvery,
 			atStart: true,
 			tick:    func(ctx context.Context, _ []herdr.AgentInfo, now time.Time) { s.resetTick(ctx, now) },
+			// A fresh start whose answer the hub did not get: looked at as its
+			// agent changes.
+			event: func(ctx context.Context, _ []herdr.AgentInfo, _ time.Time) {
+				if len(s.resets.get().Going) > 0 {
+					s.settleGoing(ctx, s.coordinatorAgents())
+				}
+			},
 			// A reset held for typing: try the due one again, without
 			// reading every coordinator's context.
 			retry: func(ctx context.Context, _ []herdr.AgentInfo, now time.Time) {

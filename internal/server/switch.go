@@ -23,7 +23,8 @@ import (
 //
 // pi's /model with a name it does not have opens its model selector and
 // leaves it open, so a pi model is only sent when it is in pi's list on
-// that host. Other kinds have no slash command that was verified and are
+// that host. A streamed claude is asked over the stream instead, and answers
+// with the model it runs on. Other kinds have no slash command that was verified and are
 // refused.
 
 // switchKinds are the kinds whose running agents can be switched.
@@ -70,9 +71,6 @@ func (s *Server) switchModel(ctx context.Context, target string, b switchBody) (
 	if agent == nil {
 		return fail(http.StatusNotFound, "agent_not_found", "no such agent")
 	}
-	if lerr := s.streamedRefusal(target, "a model switch"); lerr != nil {
-		return fail(lerr.status, lerr.code, lerr.message)
-	}
 	var cat *modelCatalog
 	if agent.Agent == "pi" {
 		cat = s.modelCatalog(ctx, "pi")
@@ -85,6 +83,23 @@ func (s *Server) switchModel(ctx context.Context, target string, b switchBody) (
 	// message, and one typed over a dialog would answer it.
 	if agent.Status != herdr.StatusIdle && agent.Status != herdr.StatusDone {
 		return fail(http.StatusConflict, "agent_busy", "the agent is "+string(agent.Status)+": switch its model when it is idle or done")
+	}
+	answer := map[string]any{
+		"agent": map[string]string{"pane_id": agent.PaneID, "name": agent.Name, "agent": agent.Agent},
+		"model": strings.TrimSpace(b.Model), "thinking": strings.TrimSpace(b.Thinking), "commands": cmds,
+	}
+	if isStreamed(*agent) && s.cfg.Stream.Driver != nil {
+		// Asked on the stream: claude answers with the model it runs on, or
+		// that it does not know it, and nothing changes.
+		runs, err := s.cfg.Stream.Driver.SetModel(ctx, agent.PaneID, strings.TrimSpace(b.Model))
+		if err != nil {
+			return driverFail(err)
+		}
+		if s.manager != nil {
+			s.manager.Refresh()
+		}
+		answer["runs"], answer["commands"] = runs, []string{}
+		return http.StatusOK, answer
 	}
 	if err := s.guardPrompt(ctx, *agent); err != nil {
 		var he *herdr.Error
@@ -106,10 +121,7 @@ func (s *Server) switchModel(ctx context.Context, target string, b switchBody) (
 			return fail(http.StatusBadGateway, "switch_failed", "could not send "+c+": "+errMessage(err))
 		}
 	}
-	return http.StatusOK, map[string]any{
-		"agent": map[string]string{"pane_id": agent.PaneID, "name": agent.Name, "agent": agent.Agent},
-		"model": strings.TrimSpace(b.Model), "thinking": strings.TrimSpace(b.Thinking), "commands": cmds,
-	}
+	return http.StatusOK, answer
 }
 
 // handleSwitchModel is POST /api/[hosts/{host}/]agents/{target}/model:

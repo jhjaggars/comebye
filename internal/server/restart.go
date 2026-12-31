@@ -55,8 +55,8 @@ type restartBody struct {
 	// default waits for it (restartwait.go). Cancel calls a waiting restart off.
 	Force  bool `json:"force,omitempty"`
 	Cancel bool `json:"cancel,omitempty"`
-	// Herdr keeps the agent in herdr whatever the claude_stream setting: the
-	// hub sets it for a coordinator (stayInHerdr).
+	// Herdr keeps the agent in herdr whatever the claude_stream setting: a hub
+	// of an earlier version sets it for a coordinator.
 	Herdr bool `json:"herdr,omitempty"`
 }
 
@@ -212,7 +212,6 @@ func (s *Server) restartAgent(ctx context.Context, b restartBody, by string) (*r
 	if b.Agent == "" {
 		return nil, &launchError{status: http.StatusBadRequest, code: "bad_request", message: "which agent? (agent: its pane id)"}
 	}
-	b.Herdr = b.Herdr || s.stayInHerdr(state.QualifiedID(s.fleet.LocalName(), b.Agent), b.Name)
 	if !s.restart.begin(b.Agent) {
 		return nil, &launchError{status: http.StatusConflict, code: "restart_running", message: "a restart of that pane is already under way"}
 	}

@@ -494,7 +494,7 @@ func (s *Server) handleUndoAutoRemove(w http.ResponseWriter, r *http.Request) {
 			res, lerr = s.resumeAgent(ctx, resumeBody{ID: id})
 		} else {
 			res = &resumeResult{}
-			if lerr = s.callHost(ctx, e.Host, "resume", nil, resumeBody{ID: id, Herdr: s.resumesInHerdr(e.Host, id)}, res); lerr != nil {
+			if lerr = s.callHost(ctx, e.Host, "resume", nil, resumeBody{ID: id}, res); lerr != nil {
 				res = nil
 			}
 		}

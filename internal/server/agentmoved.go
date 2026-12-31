@@ -209,6 +209,8 @@ func (s *Server) agentMoved(mv agentMove, agents []herdr.AgentInfo) error {
 	fail(s.askers.agentMoved(from, to, mv.name, mv.at))
 	fail(s.chats.agentMoved(from, to))
 	fail(s.pins.agentMoved(from, to, mv.at))
+	fail(s.resets.agentMoved(from, to, mv.name, mv.at))
+	s.relay.agentMoved(from, to, mv.name)
 	s.typed.agentMoved(from, to, mv.at)
 	if s.summaries != nil {
 		s.summaries.store.agentMoved(from, to)

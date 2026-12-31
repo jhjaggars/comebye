@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"sort"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/digest"
+	"github.com/jhjaggars/comebye/internal/driver/claude"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/transcript"
@@ -26,8 +28,9 @@ import (
 // A coordinator's context only grows. When it is large, the hub sends
 // `/clear` into the coordinator's own pane, as typed input, and a
 // SessionStart hook (installed with `comebye coordinator install-hook`)
-// puts a digest into the new session. The pane, the agent id, the name and
-// the role stay; only the session id changes (checked live: herdr follows
+// puts a digest into the new session (a streamed coordinator, which has no
+// pane, gets it as a message: streamreset.go). The pane, the agent id, the name
+// and the role stay; only the session id changes (checked live: herdr follows
 // the new session, but drops the agent's name, which the hub gives back).
 //
 // The hub decides on its own ticker (every resetEvery): a coordinator whose
@@ -82,6 +85,9 @@ type resetDue struct {
 	Name   string    `json:"name,omitempty"`
 	// Why is the latest reason it did not run yet.
 	Why string `json:"why,omitempty"`
+	// Failed is when it was last tried and undone: the next try is a while
+	// after (resetMinGap).
+	Failed *time.Time `json:"failed,omitempty"`
 }
 
 type resetFile struct {
@@ -91,6 +97,9 @@ type resetFile struct {
 	// (Older files hold checked_brief instead; it is ignored.)
 	CheckedAt time.Time           `json:"checked_at,omitzero"`
 	Due       map[string]resetDue `json:"due,omitempty"`
+	// Going are the fresh starts asked for whose end is not known yet
+	// (streamreset.go).
+	Going map[string]resetGoing `json:"going,omitempty"`
 }
 
 // resetStore keeps coordinator-reset.json in the state directory.
@@ -125,6 +134,7 @@ func (s *resetStore) get() resetFile {
 	for k, v := range s.data.Due {
 		out.Due[k] = v
 	}
+	out.Going = maps.Clone(s.data.Going)
 	out.History = append([]ResetRecord(nil), s.data.History...)
 	return out
 }
@@ -137,9 +147,15 @@ func (s *resetStore) update(fn func(*resetFile)) error {
 	for k, v := range s.data.Due {
 		next.Due[k] = v
 	}
+	if next.Going = maps.Clone(s.data.Going); next.Going == nil {
+		next.Going = map[string]resetGoing{}
+	}
 	fn(&next)
 	if len(next.Due) == 0 {
 		next.Due = nil
+	}
+	if len(next.Going) == 0 {
+		next.Going = nil
 	}
 	if err := writeFileAtomic(s.path, next); err != nil {
 		return err
@@ -183,6 +199,10 @@ type contextInfo struct {
 	Status  string `json:"status"`
 	// HookActive: this session was started with the coordinator hook.
 	HookActive bool `json:"hook_active"`
+	// Digest: it began with the digest, so with a fresh start. Clearing: one is
+	// under way.
+	Digest   bool `json:"digest,omitempty"`
+	Clearing bool `json:"clearing,omitempty"`
 }
 
 func failJSON(status int, code, msg string) (int, any) {
@@ -213,10 +233,15 @@ func (s *Server) contextLocal(target string) (int, any) {
 	if err != nil {
 		return failJSON(http.StatusNotFound, "no_session", err.Error())
 	}
-	if !ok {
+	landed, _ := transcript.FileContains(path, []byte(digest.Marker))
+	if !ok && !landed { // just after a fresh start it holds the digest and no request
 		return failJSON(http.StatusNotFound, "no_usage", "the session has no request with usage yet")
 	}
-	return http.StatusOK, contextInfo{Tokens: c.Tokens, Model: c.Model, Session: sessionOf(*a), Status: string(a.Status), HookActive: hookActive(path)}
+	ci := contextInfo{Tokens: c.Tokens, Model: c.Model, Session: sessionOf(*a), Status: string(a.Status), HookActive: landed || hookActive(path), Digest: landed}
+	if isStreamed(*a) && s.cfg.Stream.Driver != nil {
+		ci.Clearing = s.cfg.Stream.Driver.IsClearing(a.PaneID)
+	}
+	return http.StatusOK, ci
 }
 
 // hookActive reports whether the session at path holds what the hook leaves.
@@ -236,9 +261,6 @@ func (s *Server) resetLocal(ctx context.Context, target string, b resetBody) (in
 	a := s.resolveAgent(target)
 	if a == nil {
 		return failJSON(http.StatusNotFound, "agent_not_found", "no such agent")
-	}
-	if lerr := s.streamedRefusal(target, "a fresh start (reset)"); lerr != nil {
-		return failJSON(lerr.status, lerr.code, lerr.message)
 	}
 	if a.Agent != "claude" {
 		return failJSON(http.StatusConflict, "reset_unsupported", "an in-place reset needs Claude Code (this agent is "+a.Agent+")")
@@ -263,6 +285,9 @@ func (s *Server) resetLocal(ctx context.Context, target string, b resetBody) (in
 	// Without the hook the new session would start blank.
 	if !hookActive(path) {
 		return failJSON(http.StatusConflict, "hook_not_installed", "this session was not started with the coordinator hook, so a cleared session would get no digest: run `comebye coordinator install-hook`, then start the coordinator again (the app's Coordinator preset passes the hook's settings)")
+	}
+	if isStreamed(*a) && s.cfg.Stream.Driver != nil {
+		return s.resetStreamed(ctx, *a, c.Tokens)
 	}
 	if err := s.guardPrompt(ctx, *a); err != nil {
 		var he *herdr.Error
@@ -472,6 +497,17 @@ func (s *Server) freshStart(ctx context.Context, a herdr.AgentInfo, trigger, by 
 	if q := s.queuedFor(a); len(q) > 0 {
 		return fail(http.StatusConflict, "queued", "the hub holds messages for the coordinator ("+strings.Join(q, "; ")+"): a fresh start waits until they are delivered")
 	}
+	going := resetGoing{At: time.Now().UTC(), Name: a.Name, By: by, Trigger: trigger, Session: sessionOf(a)}
+	if isStreamed(a) && going.Session != "" {
+		f := s.resets.get()
+		if _, ok := f.Going[a.ID]; ok {
+			return fail(http.StatusConflict, "reset_running", "how the last fresh start of "+a.ID+" ended is not known yet: try again in a moment")
+		}
+		going.Tokens = f.Due[a.ID].Tokens
+		if err := s.resets.update(func(f *resetFile) { f.Going[a.ID] = going }); err != nil {
+			return fail(http.StatusInternalServerError, "reset_failed", "could not write down the fresh start, so it was not begun: "+err.Error())
+		}
+	}
 	body, _ := json.Marshal(resetBody{MinTokens: minTokens, Trigger: trigger})
 	ctx, cancel := context.WithTimeout(ctx, s.resetWait+45*time.Second)
 	defer cancel()
@@ -490,6 +526,14 @@ func (s *Server) freshStart(ctx context.Context, a herdr.AgentInfo, trigger, by 
 		if _, ok := out["code"]; !ok {
 			out["code"], out["message"] = "reset_failed", apiMessage(data, status)
 		}
+		code, _ := out["code"].(string)
+		switch msg, _ := out["message"].(string); {
+		case !isStreamed(a) || notKnown(status, code):
+		case code == claude.CodeNotCleared:
+			s.resetFailed(a, going, msg, trigger != "manual")
+		default: // refused: nothing was sent
+			_ = s.resets.update(func(f *resetFile) { delete(f.Going, a.ID) })
+		}
 		return status, out
 	}
 	rec := ResetRecord{At: time.Now().UTC(), AgentID: a.ID, Name: a.Name, By: by, Trigger: trigger}
@@ -502,6 +546,13 @@ func (s *Server) freshStart(ctx context.Context, a herdr.AgentInfo, trigger, by 
 	}
 	_ = json.Unmarshal(data, &ans)
 	rec.Tokens, rec.SessionBefore, rec.SessionAfter, rec.Renamed, rec.DigestLanded = ans.Tokens, ans.SessionBefore, ans.SessionAfter, ans.Renamed, ans.DigestLanded
+	s.recordReset(a, rec)
+	out["record"] = rec
+	return http.StatusOK, out
+}
+
+// recordReset keeps a fresh start of a that was made.
+func (s *Server) recordReset(a herdr.AgentInfo, rec ResetRecord) {
 	if err := s.resets.update(func(f *resetFile) {
 		f.Last = &rec
 		f.History = append([]ResetRecord{rec}, f.History...)
@@ -509,17 +560,16 @@ func (s *Server) freshStart(ctx context.Context, a herdr.AgentInfo, trigger, by 
 			f.History = f.History[:resetHistory]
 		}
 		delete(f.Due, a.ID)
+		delete(f.Going, a.ID)
 	}); err != nil {
 		log.Printf("coordinator reset: %v", err)
 	}
-	detail := fmt.Sprintf("%s (%s) cleared at %dk tokens (%s); new session %s; digest landed: %v", a.Name, a.ID, rec.Tokens/1000, trigger, shortID(rec.SessionAfter), rec.DigestLanded)
-	s.auditBy(ledger.AuditEvent{By: by, Action: "coordinator.reset", Host: a.Host, Detail: detail, OK: rec.DigestLanded})
+	detail := fmt.Sprintf("%s (%s) cleared at %dk tokens (%s); new session %s; digest landed: %v", a.Name, a.ID, rec.Tokens/1000, rec.Trigger, shortID(rec.SessionAfter), rec.DigestLanded)
+	s.auditBy(ledger.AuditEvent{By: rec.By, Action: "coordinator.reset", Host: a.Host, Detail: detail, OK: rec.DigestLanded})
 	if !rec.DigestLanded {
 		log.Printf("coordinator reset: WARNING: %s was cleared but the digest was not seen in the new session; it may have started blank", a.ID)
 	}
 	s.fleet.Changed()
-	out["record"] = rec
-	return http.StatusOK, out
 }
 
 func shortID(s string) string {
@@ -629,10 +679,14 @@ func (s *Server) handleCoordinatorReset(w http.ResponseWriter, r *http.Request) 
 // when it is over the threshold) and runs a due reset as soon as the
 // coordinator can take it. The hub only.
 func (s *Server) resetTick(ctx context.Context, now time.Time) {
-	if s.resets == nil || s.cfg.CoordinatorResetTokens <= 0 {
+	if s.resets == nil {
 		return
 	}
 	agents := s.coordinatorAgents()
+	s.settleGoing(ctx, agents)
+	if s.cfg.CoordinatorResetTokens <= 0 {
+		return
+	}
 	if !s.resetCheck(ctx, now, agents) {
 		return
 	}
@@ -662,7 +716,7 @@ func (s *Server) resetCheck(ctx context.Context, now time.Time, agents []herdr.A
 			f.CheckedAt = now.UTC()
 			for id, d := range due {
 				if old, ok := f.Due[id]; ok {
-					d.Since = old.Since
+					d.Since, d.Why, d.Failed = old.Since, old.Why, old.Failed
 				}
 				if f.Due == nil {
 					f.Due = map[string]resetDue{}
@@ -694,7 +748,7 @@ func (s *Server) resetDue(ctx context.Context, now time.Time, agents []herdr.Age
 			_ = s.resets.update(func(f *resetFile) { delete(f.Due, id) })
 			continue
 		}
-		if f.Last != nil && f.Last.AgentID == id && now.Sub(f.Last.At) < resetMinGap {
+		if f.Last != nil && f.Last.AgentID == id && now.Sub(f.Last.At) < resetMinGap || d.Failed != nil && now.Sub(*d.Failed) < resetMinGap {
 			continue
 		}
 		status, out := s.freshStart(ctx, *a, "auto", "the hub", s.cfg.CoordinatorResetTokens)

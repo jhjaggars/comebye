@@ -34,7 +34,7 @@ func coordinatorDir(e *Env) string { return filepath.Join(StateDir(e.Getenv), "c
 // coordOpts are coordinator's flags (coordinatorSpec.flags binds them).
 type coordOpts struct {
 	hook, note, uninstall, json, refresh bool
-	dryRun, hold                         bool
+	dryRun, hold, trust                  bool
 	harness, bin, login, host, dir, kind string
 	model, thinking, scope               string
 	maxBytes                             int
@@ -59,6 +59,7 @@ func (o *coordOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.model, "model", "", "new: the model it starts with, as that host's agent names it (see `comebye models --host H`; default: the host's setting, else the agent's own)")
 	fs.StringVar(&o.thinking, "thinking", "", "new: pi's thinking level (default: the host's setting)")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "scope, rm: only show what would be handed over to another coordinator, and what held")
+	fs.BoolVar(&o.trust, "trust", false, "new: you trust what is in --dir: the agent can read, edit and run files there (asked for when claude has not worked in it on that host)")
 	fs.BoolVar(&o.hold, "hold", false, "scope: narrow it even when some of its work has no coordinator in scope to take it (that work is held, and the user gets a to-do)")
 	fs.StringVar(&o.scope, "scope", "", "new: what it may work on: all, work, personal, or project:NAME[,project:NAME…] (once labels exist, none is read-only; it must suit the host's and the model's side)")
 	o.out.bindOut(fs)
@@ -100,7 +101,7 @@ var coordinatorSpec = &cmdSpec{
 			examples: []string{`comebye coordinator reset --login you@example.com`}},
 		{name: "main", args: "[AGENT]", summary: "show the main coordinator (the one events nobody owns go to), or make AGENT main (the user's alone)", flags: []string{"login"},
 			examples: []string{`comebye coordinator main`, `comebye coordinator main infra --login you@example.com`}},
-		{name: "new", args: "NAME", summary: "start another coordinator with its own context, notes and digest (the user's alone); --scope says what it may work on", flags: []string{"host", "dir", "kind", "model", "thinking", "scope", "json", "login"},
+		{name: "new", args: "NAME", summary: "start another coordinator with its own context, notes and digest (the user's alone); --scope says what it may work on", flags: []string{"host", "dir", "trust", "kind", "model", "thinking", "scope", "json", "login"},
 			examples: []string{`comebye coordinator new infra --host myhost --scope work --login you@example.com`}},
 		{name: "scope", args: "AGENT SCOPE", summary: "set what a coordinator may work on: all, work, personal, project:NAME[,…] or read-only (the user's alone, from a shell that is not an agent's); what a narrower scope leaves out is handed to a coordinator whose scope covers it, and narrowing is refused while some of it has none, unless --hold", flags: []string{"json", "login", "dry-run", "hold"},
 			examples: []string{`comebye coordinator scope infra work --login you@example.com`, `comebye coordinator scope infra project:web-app --dry-run --login you@example.com`}},

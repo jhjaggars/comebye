@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -272,6 +273,9 @@ func cmdCoordNew(e *Env, o *coordOpts, pos []string) error {
 	if *dir != "" {
 		body["dir"] = *dir
 	}
+	if o.trust {
+		body["trust"] = true
+	}
 	if *kind != "" {
 		body["kind"] = *kind
 	}
@@ -293,6 +297,10 @@ func cmdCoordNew(e *Env, o *coordOpts, pos []string) error {
 		path = "/api/hosts/" + *host + "/launch"
 	}
 	data, err := c.raw("POST", path, nil, body)
+	var ae *apiError
+	if errors.As(err, &ae) && ae.code == "folder_not_trusted" {
+		return fmt.Errorf("%w (then add --trust)", err)
+	}
 	if err != nil {
 		return err
 	}
@@ -300,7 +308,8 @@ func cmdCoordNew(e *Env, o *coordOpts, pos []string) error {
 		return rawJSON(e, data)
 	}
 	var r struct {
-		Agent struct {
+		Stream bool `json:"stream"`
+		Agent  struct {
 			ID     string `json:"id"`
 			Host   string `json:"host"`
 			PaneID string `json:"pane_id"`
@@ -335,10 +344,14 @@ func cmdCoordNew(e *Env, o *coordOpts, pos []string) error {
 		mainNote = "; it is the main coordinator, the first registered"
 	}
 	fmt.Fprintf(e.Stdout, "  notes:   %s (on %s%s)\n", coordStatePath(e, name, isMain), firstNonEmpty(r.Agent.Host, *host, "its host"), mainNote)
+	pane := ", or in its herdr pane"
+	if r.Stream {
+		pane = ""
+	}
 	fmt.Fprintf(e.Stdout, `
-Talk to it: open %s in the app (it is pinned with the Coordinators), or in its herdr pane.
+Talk to it: open %s in the app (it is pinned with the Coordinators)%s.
 Work it hands off, to-dos its workers file and agents it prompts answer to it, not to main.
-`, name)
+`, name, pane)
 	for _, wn := range r.Warnings {
 		fmt.Fprintf(e.Stdout, "warning: %s\n", wn)
 	}

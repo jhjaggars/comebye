@@ -953,7 +953,6 @@ func (s *Server) resumeOn(ctx context.Context, host string, b resumeBody) (*resu
 		return s.resumeAgent(ctx, b)
 	}
 	var res resumeResult
-	b.Herdr = s.resumesInHerdr(host, b.ID)
 	if e := s.callHost(ctx, host, "resume", nil, b, &res); e != nil {
 		return nil, e
 	}
