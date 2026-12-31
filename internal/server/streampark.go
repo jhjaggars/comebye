@@ -276,7 +276,8 @@ const (
 // each; nil when it can be restarted now.
 func (s *Server) restartLoses(a herdr.AgentInfo, schedules bool) []string {
 	doing := s.cfg.Stream.Driver.Busy(a.PaneID)
-	if len(doing) == 0 && schedules && a.AgentSession != nil {
+	// A claude that has ended has no loop or wakeup left to lose.
+	if len(doing) == 0 && schedules && a.InteractiveReady && a.AgentSession != nil {
 		path := transcript.DefaultResolver.SessionFileByID(a.AgentSession.Value, a.CWD)
 		if path != "" {
 			if pend, err := pendingSchedule(path, time.Now()); err == nil && pend {

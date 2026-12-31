@@ -171,7 +171,9 @@ func TestSessionUnknownAndPieces(t *testing.T) {
 	if s.Status() != agent.StatusWorking {
 		t.Fatalf("after the cancel: %s", s.Status())
 	}
-	s.Apply(holder.Event{Seq: 10, Kind: holder.KindExit, Data: "exited 1"})
+	// Between turns, an end is done; in a turn (below) it is a cut.
+	s.Apply(holder.Event{Seq: 10, Kind: holder.KindOut, Data: `{"type":"result","subtype":"success"}`})
+	s.Apply(holder.Event{Seq: 11, Kind: holder.KindExit, Data: "exited 1"})
 	if s.Status() != agent.StatusDone || s.Note() != "claude ended: exited 1" {
 		t.Fatalf("after the exit: %s %q", s.Status(), s.Note())
 	}
@@ -395,5 +397,59 @@ func TestResumeArgv(t *testing.T) {
 	got := resumeArgv([]string{"claude", "-p", "--session-id", "s1", "--model", "x"}, "s1")
 	if !slices.Equal(got, []string{"claude", "-p", "--resume", "s1", "--model", "x"}) {
 		t.Fatalf("resumeArgv = %v", got)
+	}
+}
+
+// claude ending by itself in a turn leaves the agent cut off, not done, until
+// a turn ends well; between turns, or stopped on purpose, it is done.
+func TestSessionClaudeEndsByItself(t *testing.T) {
+	const assistant = `{"type":"assistant","message":{"content":[{"type":"text","text":"half a rep"}]}}`
+	const result = `{"type":"result","subtype":"success"}`
+	var s *Session
+	var seq uint64
+	event := func(kind, data string) {
+		seq++
+		s.Apply(holder.Event{Seq: seq, Kind: kind, Data: data})
+	}
+	begin := func() {
+		s, seq = &Session{}, 0
+		event(holder.KindStart, "")
+		event(holder.KindIn, UserLine("go"))
+		event(holder.KindOut, assistant)
+	}
+	cut := func(when string) {
+		t.Helper()
+		if s.Status() != agent.StatusBlocked || s.Cut == nil || s.Cut.Kind != agent.CutEnded {
+			t.Fatalf("%s: %s, cut %+v", when, s.Status(), s.Cut)
+		}
+	}
+
+	begin()
+	event(holder.KindExit, "signal: killed")
+	cut("an exit in a turn")
+	if want := "cut off in the middle of a turn: claude ended by itself (signal: killed). Restart it to go on"; s.Note() != want {
+		t.Fatalf("note %q, want %q", s.Note(), want)
+	}
+	event(holder.KindStart, "")
+	cut("started again")
+	// It could not go on: the cut stands.
+	event(holder.KindExit, "exited 1")
+	cut("an exit before it did anything")
+	event(holder.KindStart, "")
+	event(holder.KindIn, UserLine("you were cut off"))
+	event(holder.KindOut, result)
+	if s.Status() != agent.StatusIdle || s.Cut != nil {
+		t.Fatalf("after a turn: %s, cut %+v", s.Status(), s.Cut)
+	}
+	event(holder.KindExit, "exited 0")
+	if s.Status() != agent.StatusDone {
+		t.Fatalf("an exit between turns: %s", s.Status())
+	}
+
+	begin()
+	event(holder.KindStop, "stopped on request")
+	event(holder.KindExit, "signal: terminated")
+	if s.Status() != agent.StatusDone {
+		t.Fatalf("stopped in a turn: %s", s.Status())
 	}
 }

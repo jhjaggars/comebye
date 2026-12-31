@@ -760,8 +760,8 @@ function whyBlocked(a) {
   if (a && a.agent_status === "blocked" && a.setup && a.status_note) return "blocked: " + a.status_note;
   return b && b.label ? "blocked: " + b.label : "";
 }
-// cutOff: a streamed agent whose turn was cut off (its holder died, or claude's sign-in expired) and that was not told
-// yet: it is blocked, with nothing to answer.
+// cutOff: a streamed agent whose turn was cut off (its holder died, claude's sign-in expired, or claude ended by
+// itself) and that was not told yet: it is blocked, with nothing to answer.
 function cutOff(a) { return !!(a && a.cut && a.agent_status === "blocked"); }
 // restartNote: a restart of a streamed agent waits for what it is doing, or was tried after the wait and did not work.
 function restartNote(a) {

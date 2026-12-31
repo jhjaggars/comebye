@@ -625,3 +625,63 @@ func TestMessageDuringARestart(t *testing.T) {
 		t.Errorf("it arrived %d times", n)
 	}
 }
+
+// claude crashes in a turn while its holder lives: blocked, the handoff still
+// running with no report, nothing starts it, and after a restart it is told
+// once.
+func TestCrashedClaudeIsCutOff(t *testing.T) {
+	r := newMoveRig(t)
+	r.stream(true)
+	a := r.start(r.h, "w")
+	if _, err := r.h.ledger.Add(ledger.Entry{ID: "h1", AgentID: a.ID, PaneID: a.PaneID, AgentName: "w", Host: "desk", Status: ledger.Running, Worktree: r.repo}); err != nil {
+		t.Fatal(err)
+	}
+	r.working(a.PaneID, "[[long]] build")
+	waitUntil(t, "the handoff to be seen working", func() bool {
+		r.h.ledger.Observe(r.h.fleet.Agents(), time.Now())
+		e, _ := r.h.ledger.ByAgent(a.ID)
+		return e.SawWorking
+	})
+	c, err := holder.Dial(r.dir, a.PaneID, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid := c.Status().AgentPID
+	c.Close()
+	if err := exec.Command("kill", "-9", itoa(pid)).Run(); err != nil {
+		t.Fatal(err)
+	}
+	var g herdr.AgentInfo
+	waitUntil(t, "it to show as cut off", func() bool {
+		g, _ = r.h.drv.Get(context.Background(), a.PaneID)
+		return g.Status == herdr.StatusBlocked && g.Cut != nil && !holder.Held(r.dir, a.PaneID)
+	})
+	if g.Cut.Kind != herdr.CutEnded || !strings.Contains(g.StatusNote, "cut off in the middle of a turn: claude ended by itself") {
+		t.Errorf("%+v %q", g.Cut, g.StatusNote)
+	}
+	g.Host, g.ID = "desk", a.ID
+	if got := r.h.ledger.Observe([]herdr.AgentInfo{g}, time.Now()); len(got) != 0 {
+		t.Errorf("reports to capture: %+v", got)
+	}
+	if e, _ := r.h.ledger.ByAgent(a.ID); e.Status != ledger.Running || e.FinalReport != "" {
+		t.Errorf("its handoff: %+v", e)
+	}
+	// Nothing starts it, and it holds no host up.
+	time.Sleep(1500 * time.Millisecond)
+	if holder.Held(r.dir, a.PaneID) || r.arrived("cut off in the middle") != 0 {
+		t.Fatal("it was started again, or told, by itself")
+	}
+	r.h.syncStreamHolds(time.Now())
+	if r.h.streamHolds.held[streamHoldName(a.PaneID)] {
+		t.Error("it holds the host up")
+	}
+	m := r.must("/api/restart", `{"agent":"`+a.PaneID+`","name":"w"}`)
+	if m["waiting"] != nil {
+		t.Fatalf("the restart waits: %v", m)
+	}
+	r.once(r.h, a.PaneID, "cut off in the middle of a turn")
+	r.idle(r.h, a.PaneID)
+	if n := r.arrived("[[long]] build"); n != 1 {
+		t.Errorf("the prompt of the cut turn arrived %d times", n)
+	}
+}

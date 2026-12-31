@@ -1834,6 +1834,12 @@ runs again, and goes on; after an expired sign-in only once claude is signed in
 again. After a lost holder that is usually within seconds. An agent that was
 between turns lost nothing and is not told.
 
+The same holds for an agent whose claude ended by itself (a crash, a
+`kill`) during a turn, but nothing starts that one again: restart it (from
+the app, or `comebye restart NAME`), and it is told what happened and goes
+on. It does not hold the host up meanwhile. One whose claude ended between
+turns is done, as is one that was stopped or removed.
+
 **Refused.** comebye refuses to start a streamed agent, with a message
 saying why, when the pin has no recording (`claude_pin_untested`), the
 pinned claude is not installed (`claude_not_installed`), the holders'

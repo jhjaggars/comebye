@@ -135,6 +135,7 @@ const maxLines = 400
 // working while a turn runs (or it compacts), idle between turns, done
 // once claude has ended and is not coming back, unknown before it ran. One
 // whose turn was cut off is blocked, not idle or done: it is not finished.
+// That holds too where claude ended by itself in a turn.
 func (s *Session) Status() agent.AgentStatus {
 	switch {
 	case s.Taken:
@@ -160,6 +161,8 @@ func (s *Session) Note() string {
 		return "taken over in a terminal"
 	case s.cutOff() && s.lost && s.busy():
 		return "cut off in the middle of a turn: " + whyHolderLost
+	case s.cutOff() && !s.Running && s.Ended != "":
+		return "cut off in the middle of a turn: " + s.Cut.Why + ". Restart it to go on"
 	case s.cutOff():
 		return "cut off in the middle of a turn: " + s.Cut.Why
 	case !s.Running && s.Ended != "":
@@ -187,8 +190,8 @@ func (s *Session) busy() bool {
 }
 
 // cutOff: the agent stands where a turn of it was cut off. One whose claude
-// ended by itself does not come back by itself: it is done, and shows the cut
-// once it is started again.
+// ended by itself in that turn (CutEnded) stays so though nothing starts it
+// again by itself; one that was stopped on purpose is done.
 func (s *Session) cutOff() bool {
 	if s.Taken {
 		return false
@@ -196,7 +199,7 @@ func (s *Session) cutOff() bool {
 	if s.busy() {
 		return s.lost
 	}
-	return s.Cut != nil && (s.Running || s.Ended == "")
+	return s.Cut != nil && (s.Running || s.Ended == "" || s.Cut.Kind == agent.CutEnded)
 }
 
 const whyHolderLost = "its holder was lost (killed, or the machine went down)"
@@ -236,8 +239,10 @@ func (s *Session) Apply(e holder.Event) {
 			s.cutBy(e, agent.CutRestart, "it was restarted before the turn ended")
 		case e.Kind == holder.KindDown:
 			s.cutBy(e, agent.CutHolder, "its holder was told to stop (the machine went down, or the holder was stopped)")
-		default:
-			s.cutBy(e, agent.CutEnded, "claude ended by itself ("+e.Data+")")
+		case s.busy() || s.Cut != nil:
+			// An earlier cut not made good yet (a claude that could not go on
+			// with the session) is no more finished than a turn that runs.
+			s.Cut = &agent.Cut{ID: e.Seq, Kind: agent.CutEnded, Why: "claude ended by itself (" + e.Data + ")", At: e.Time}
 		}
 		s.halted = true
 		s.Taken = false

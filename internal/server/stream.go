@@ -496,7 +496,9 @@ func (s *Server) syncStreamHolds(now time.Time) {
 				s.clearIdleHold(name)
 				delete(h.held, name)
 			}
-		case a.Status == herdr.StatusBlocked:
+		// Not one whose claude has ended: it runs nothing, and is still cut
+		// off after the host stopped and started.
+		case a.Status == herdr.StatusBlocked && (a.InteractiveReady || a.Cut == nil || a.Cut.Kind != herdr.CutEnded):
 			since, ok := h.waiting[name]
 			if !ok {
 				since = now

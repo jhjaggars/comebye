@@ -49,6 +49,9 @@ func cutNext(c herdr.Cut) string {
 	if c.Kind == herdr.CutSignIn {
 		return "Sign in to claude on its host. It is told what happened then, and goes on."
 	}
+	if c.Kind == herdr.CutEnded {
+		return "Restart it (from the app, or with `comebye restart`): it is not started again by itself. It is told what happened then, and goes on."
+	}
 	return "It is told what happened as soon as its claude runs again, and goes on."
 }
 
