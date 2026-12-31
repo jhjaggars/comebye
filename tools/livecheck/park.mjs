@@ -345,7 +345,7 @@ const switcher = async () => {
 };
 
 const lead = async () => {
-  execFileSync(path.join(root, "comebye"), ["coordinator", "install-hook"], { env: { HOME: path.join(root, "home"), PATH: process.env.PATH, COMEBYE_STATE_DIR: path.join(root, "state") } });
+  execFileSync(path.join(root, "comebye"), ["coordinator", "install-hook"], { env: { HOME: path.join(root, "home"), PATH: process.env.PATH, COMEBYE_STATE_DIR: path.join(root, "home/.local/state/comebye") } }); // the hub's
   await setting(false);
   const r = await call("POST", "/api/launch", { coordinator: true, new_coordinator: true, kind: "claude", name: "lead", model: "haiku", prompt: "Remember the word bluebell for later. Do not use any tools. Reply with the word ready only." });
   assert(r.status === 200 && r.body.coordinator && !r.body.stream, "launch: " + JSON.stringify(r));
