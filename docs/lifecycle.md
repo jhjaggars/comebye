@@ -255,8 +255,10 @@ stateDiagram-v2
   `autoremove`), listed in the review for a day with an **Undo**. A branch with
   no commits of its own is not landed work: it follows the idle clock like any
   other. The sweep compares with the handoff's own base, and counts commits that
-  landed under another SHA while the worktree still holds them; landed work
-  outside that is left for the coordinator or the user to mark.
+  landed under another SHA while the worktree still holds them. Where it can
+  count none, it takes the record of an approved landing, proven again
+  ([Merged needs commits](#merged-needs-commits)). Landed work outside that is
+  left for the coordinator or the user to mark.
 - **Shelved work that never lands is kept** until the user removes it. Git
   still decides: the archive's daily proof sends work that landed since down
   the normal path (mark, proof, removal). Nothing removes shelved work by age.
@@ -349,6 +351,22 @@ clock"), and the archive's daily proof leaves it
 archived. It follows the idle clock (park, then archive) like any
 other idle work. Landed work with its own commits is removed automatically as
 before, with the 24 h Undo. Nothing already marked is unmarked by this rule.
+
+The count can be 0 for work that did land (the worktree's reflogs do not show
+the commits as made there). For the sweep only, a session with status `landed`
+and a landing check that was OK also has own work: the commits that check
+recorded and the approved tip. The record is not proof. At the time of the
+sweep the host fetches origin, and every one of those commits, with the
+branch's own tip, must be on origin's copy of the default branch: as the same
+commits, as identical content (a squash) or rebased onto it. A local default
+branch does not count, nor does a merged pull request alone, nor a branch with
+a merge commit the default branch lacks. It stays "no commits of its own" when
+the fetch or git fails, a commit is unknown, the host is older than this, the
+hub saw a revert of the landing, something is unpushed or cannot be told, or
+the handoff, approval or check names another base. Every other guard of the
+sweep comes first. The mark says that the approved work (or the landed
+commits) is in `origin/<default>`. The archive's daily proof does not do
+this.
 
 ### The scheduled sweep
 

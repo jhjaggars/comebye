@@ -83,6 +83,10 @@ var (
 	// ForRemoval: the hub removes a worktree by itself only on this proof,
 	// against origin's default branch.
 	ForRemoval = Accept{PR: true, Rebased: true}
+	// ForRecord: the sweep takes the commits a landing recorded as the
+	// branch's own only when they are on origin's default branch. Stricter
+	// than a mark: no merged PR, which does not say what it merged into.
+	ForRecord = Accept{Content: true, Rebased: true, NoMerges: true}
 	// ForBranch: a session's remote branch may be deleted.
 	ForBranch = Accept{Tree: true, Rebased: true, NoMerges: true}
 	// ForLanding: an approved landing is on the base only when every

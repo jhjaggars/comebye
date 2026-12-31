@@ -151,6 +151,9 @@ type Tree struct {
 	Unpushed int
 	// OwnCommits counts the branch's own commits (-1 unknown).
 	OwnCommits int
+	// RecordProven: work recorded as landed is proven on origin's default
+	// branch (asked by the sweep only).
+	RecordProven bool
 	// Warning is the removal review's first warning ("" none).
 	Warning string
 	Origin  *Origin
@@ -490,7 +493,7 @@ func decideSweep(f Facts, now time.Time) Decision {
 		return look("work.unmerged", "commits not in the base")
 	case t.Unpushed > 0:
 		return look("work.unpushed", "commits on no remote")
-	case t.OwnCommits == 0:
+	case t.OwnCommits == 0 && !t.RecordProven:
 		return keep("work.empty", "no commits of its own: follows the idle clock")
 	case t.Unpushed < 0:
 		return look("unknown.unpushed", "could not tell whether anything is unpushed")

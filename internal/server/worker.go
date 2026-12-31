@@ -554,6 +554,9 @@ type checkOpts struct {
 	// Origin asks for the strict comparison with origin's default branch
 	// (the answer's Origin): what an automatic removal trusts.
 	Origin bool
+	// Landed lists commits recorded as landed: the answer's InDefault says
+	// whether they and the branch's tip are all on origin's default branch.
+	Landed []string
 	// LandCmd asks for the repository's land check, `land_check` in the
 	// .comebye.toml of origin's copy of the base (the answer's LandCmd).
 	LandCmd bool
@@ -599,6 +602,9 @@ func (o checkOpts) query() url.Values {
 	if o.LandCmd {
 		q.Set("landcmd", "1")
 	}
+	if len(o.Landed) > 0 {
+		q.Set("landed", strings.Join(o.Landed, ","))
+	}
 	return q
 }
 
@@ -610,7 +616,8 @@ func (s *Server) handleChecks(w http.ResponseWriter, r *http.Request) {
 	opts := checkOpts{Detail: q.Get("detail") == "1", Diff: q.Get("diff") == "1", Within: q.Get("within") == "1",
 		Repo: q.Get("repo"), Prev: splitList(q.Get("prev")), Hints: splitList(q.Get("hints")), Also: splitList(q.Get("also")), CI: hexSHA(q.Get("ci")),
 		Verify: hexOnly(splitList(q.Get("verify"))), CIHead: q.Get("cihead") == "1", Origin: q.Get("origin") == "1",
-		LandCmd: q.Get("landcmd") == "1", Reverts: hexOnly(splitList(q.Get("reverts")))}
+		LandCmd: q.Get("landcmd") == "1", Reverts: hexOnly(splitList(q.Get("reverts"))),
+		Landed: hexOnly(splitList(q.Get("landed")))}
 	ctx, cancel := context.WithTimeout(r.Context(), 40*time.Second)
 	defer cancel()
 	c, lerr := s.localChecks(ctx, q.Get("path"), q.Get("branch"), q.Get("base"), opts)
@@ -671,6 +678,9 @@ func (s *Server) localChecks(ctx context.Context, path, branch, base string, opt
 	addVerified(ctx, &c, p, opts)
 	if opts.Origin && c.Exists && c.Error == "" {
 		checkOrigin(ctx, &c)
+	}
+	if len(opts.Landed) > 0 && c.Exists && c.Error == "" {
+		c.InDefault = inDefault(ctx, &c, opts.Landed)
 	}
 	if opts.LandCmd && c.Exists {
 		c.LandCmd, c.LandCmdErr = landCmdOf(ctx, p, base)

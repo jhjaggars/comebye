@@ -183,6 +183,7 @@ func treeFacts(c *worktreeChecks, checkErr string) lifecycle.Tree {
 	if c.OwnCommits != nil {
 		t.OwnCommits = *c.OwnCommits
 	}
+	t.RecordProven = c.InDefault != ""
 	if o := c.Origin; o != nil {
 		t.Origin = &lifecycle.Origin{Ref: o.Ref, Fetched: o.Fetched, Why: o.Why, Unmerged: o.Unmerged, MergedPR: o.MergedPR, Rebased: o.Rebased != "", Records: o.Records}
 	}

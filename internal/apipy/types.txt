@@ -1311,6 +1311,7 @@ WorktreeChecks  (server.worktreeChecks)  The safety checks before a worker's wor
   revert RevertFact?      Answers checks?reverts=SHA,...: whether each named commit has a revert commit on the base (nil: not asked, or a host too old).
   verified [CommitFact]   Answers checks?verify=SHA,...: where each named commit is.
   origin OriginCheck?     Answers checks?origin=1: the strict comparison with origin's default branch that an automatic removal relies on (see autoremove.go).
+  in_default str          Answers checks?landed=SHA,...: "origin/<default>" when each named commit and the branch's tip are on it after a fetch that worked; "" when not shown (also...
   land_cmd str            Answers checks?landcmd=1: the repository's land check, read from .comebye.toml on origin's copy of the base ("" when unset or unreadable); LandCmdErr says...
   land_cmd_error str
 

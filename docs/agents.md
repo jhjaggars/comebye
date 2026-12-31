@@ -364,7 +364,9 @@ day and the check goes on with what it has) and classified:
   ones its worktree's reflogs show it made (a commit, cherry-pick, revert or
   a rebase's replay, including the commits a `rebase` replayed onto the base)
   and the ones that landed under another SHA; a host that cannot read a
-  reflog keeps the older rule.
+  reflog keeps the older rule. Landed work whose commits cannot be counted is
+  still marked when its approved landing is on origin's default branch
+  ([lifecycle](lifecycle.md#merged-needs-commits)).
 
 Uncommitted changes name the files ("uncommitted changes (1 file: NOTES.md)").
 An idle agent in a worktree of its own that has no live handoff (started by

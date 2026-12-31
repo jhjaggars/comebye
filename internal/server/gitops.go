@@ -285,6 +285,10 @@ type worktreeChecks struct {
 	// Origin answers checks?origin=1: the strict comparison with origin's
 	// default branch that an automatic removal relies on (see autoremove.go).
 	Origin *originCheck `json:"origin,omitempty"`
+	// InDefault answers checks?landed=SHA,...: "origin/<default>" when each
+	// named commit and the branch's tip are on it after a fetch that worked;
+	// "" when not shown (also from a host before it).
+	InDefault string `json:"in_default,omitempty"`
 	// LandCmd answers checks?landcmd=1: the repository's land check, read
 	// from .comebye.toml on origin's copy of the base ("" when unset or
 	// unreadable); LandCmdErr says why a land_check there was not usable.
@@ -400,6 +404,30 @@ type originCheck struct {
 	// record_park); an older host does not, and the hub then removes nothing
 	// by itself there.
 	Records bool `json:"records,omitempty"`
+}
+
+// inDefault is c.InDefault for the recorded commits shas. The local default
+// branch does not count, and anything that cannot be read is not proof.
+func inDefault(ctx context.Context, c *worktreeChecks, shas []string) string {
+	if c.Tip == "" || !fetchOrigin(ctx, c.Path).Fetched {
+		return ""
+	}
+	def := defaultBranch(ctx, c.Path)
+	ref := "refs/remotes/origin/" + def
+	if def == "" || !refExists(ctx, c.Path, ref) {
+		return ""
+	}
+	for _, sha := range append([]string{c.Tip}, shas...) {
+		full, err := runGit(ctx, c.Path, "rev-parse", "--verify", "--quiet", "--end-of-options", sha+"^{commit}")
+		if err != nil || full == "" {
+			return ""
+		}
+		v := landedGit.Check(ctx, landed.Ask{Dir: c.Path, Base: ref, BaseName: "origin/" + def, Tip: full, Accept: landed.ForRecord})
+		if !landed.ForRecord.Accepts(v) {
+			return ""
+		}
+	}
+	return "origin/" + def
 }
 
 // checkOrigin fills c.Origin.

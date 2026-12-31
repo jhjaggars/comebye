@@ -254,7 +254,9 @@ func sweepClassify(e ledger.Entry, live *herdr.AgentInfo, c *worktreeChecks, che
 	if c.Detail != nil && c.Detail.Unpushed > 0 {
 		return SweepNeedsLook, fmt.Sprintf("%d commits on no remote", c.Detail.Unpushed)
 	}
-	if noOwnCommits(c) {
+	// InDefault: the sweep's proof that work recorded as landed, whose
+	// commits could not be counted, is on the default branch.
+	if noOwnCommits(c) && c.InDefault == "" {
 		return SweepSkip, NoOwnCommitsReason
 	}
 	return SweepReady, sweepReason(e, c)
@@ -270,6 +272,43 @@ const NoOwnCommitsReason = "no commits of its own: follows the idle clock"
 // A count the host could not take (nil) keeps the older rule.
 func noOwnCommits(c *worktreeChecks) bool {
 	return c != nil && c.OwnCommits != nil && *c.OwnCommits == 0 && c.Unmerged == 0
+}
+
+// recordedLanding is the commits the ledger says landed: those the landing
+// check found on the base, and the approved tip. None unless the hub
+// recorded the landing as done and no revert of it was seen. The record is
+// not proof: the host checks each commit (inDefault).
+func recordedLanding(e ledger.Entry) []string {
+	l := e.LandCheck
+	if e.Status != ledger.Landed || l == nil || !l.OK || (l.CI != nil && l.CI.RevertSHA != "") {
+		return nil
+	}
+	shas := append([]string(nil), l.Landed...)
+	if e.Approval != nil && e.Approval.Tip != "" {
+		shas = append(shas, e.Approval.Tip)
+	}
+	return hexOnly(shas)
+}
+
+// recordProven says the host's proof counts for this entry: every base the
+// landing names is the default branch it was proven in (work landed on
+// another base is the user's to look at), and nothing is known to be
+// unpushed or unknown, as both deciders read it.
+func recordProven(e ledger.Entry, c *worktreeChecks) bool {
+	def, ok := strings.CutPrefix(c.InDefault, "origin/")
+	if !ok || e.LandCheck == nil || c.Detail == nil || c.Detail.Unpushed != 0 {
+		return false
+	}
+	bases := []string{e.Base, strings.TrimPrefix(e.LandCheck.Base, "origin/")}
+	if e.Approval != nil {
+		bases = append(bases, e.Approval.Base)
+	}
+	for _, b := range bases {
+		if b != "" && b != def {
+			return false
+		}
+	}
+	return true
 }
 
 // sweepDelivered: a report-only (research, plan, poc, eval, …) worker that
@@ -325,6 +364,13 @@ func sweepReason(e ledger.Entry, c *worktreeChecks) string {
 	r := fmt.Sprintf("Sweep: %s; worktree clean; every commit of %s is in %s", sweepState(e), c.Branch, base)
 	if c.OwnCommits != nil && *c.OwnCommits > 0 {
 		r = fmt.Sprintf("Sweep: %s; worktree clean; every commit of %s is in %s, %d of its own", sweepState(e), c.Branch, base, *c.OwnCommits)
+	}
+	if noOwnCommits(c) && c.InDefault != "" {
+		what := "the landed commits are"
+		if e.Approval != nil && e.Approval.Tip != "" {
+			what = "the approved work is"
+		}
+		r = fmt.Sprintf("Sweep: %s; worktree clean; %s in %s", sweepState(e), what, c.InDefault)
 	}
 	if len(c.Landed) > 0 {
 		r += " (" + landedText(base, c.Landed) + ")"
@@ -611,8 +657,11 @@ func (s *Server) sweep(ctx context.Context, b sweepBody, self, by string) sweepR
 			// The host's checks fetch origin first, so a branch merged
 			// upstream since the last fetch is seen as merged.
 			hctx, cancel := gate.ctx(ctx, e.Host)
-			chk, lerr := s.checksOn(hctx, e.Host, e.Worktree, e.Branch, e.Base, checkOpts{Detail: true}.forEntry(e))
+			chk, lerr := s.checksOn(hctx, e.Host, e.Worktree, e.Branch, e.Base, checkOpts{Detail: true, Landed: recordedLanding(e)}.forEntry(e))
 			cancel()
+			if chk != nil && !recordProven(e, chk) {
+				chk.InDefault = ""
+			}
 			msg := lerrText(lerr)
 			if lerr != nil {
 				if why := gate.failed(e.Host, lerr); why != "" {

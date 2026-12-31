@@ -4,6 +4,9 @@
 # remote), and finished workers, driven through the CLI binary and PUT /api/settings:
 #   merged        idle, work in main                        marked by the hub
 #   gone-merged   agent gone, work in main                  marked by the hub, and removed by its own clean-up
+#   recorded      agent gone, landed, no commit of its own,  marked on the record of its landing, and removed
+#                 approved tip on origin's main
+#   unproven      the same, approved tip not on origin        kept: a landed record is not proof
 #   study         agent gone, research, local commit        marked for the user only: by --mark-delivered, never removed
 #   half-done     uncommitted work                          kept, a look
 #   unpushed      a commit on no remote                     kept, a look
@@ -50,17 +53,29 @@ for n in merged gone-merged study half-done unpushed busy boss unread; do
   echo "$n" >"$wt/$n/$n.txt"; git -C "$wt/$n" add .; git -C "$wt/$n" commit -q -m "$n"
   case "$n" in study|unpushed) ;; *) git -C "$d/proj" merge -q --no-edit "feat/$n"; git -C "$d/proj" push -q origin main ;; esac
 done
+# Landed work that the worktree has no commit of: it was committed elsewhere, and only recorded has it on origin.
+git -C "$d/proj" worktree add -q --detach "$d/side" main
+for n in recorded unproven; do
+  git -C "$d/proj" worktree add -q -b "feat/$n" "$wt/$n" main
+  git -C "$d/side" checkout -q --detach main; echo "$n" >"$d/side/$n.txt"; git -C "$d/side" add .; git -C "$d/side" commit -q -m "$n"
+  declare "${n}_sha=$(git -C "$d/side" rev-parse HEAD)"
+  if [ "$n" = recorded ]; then
+    git -C "$d/proj" merge -q --ff-only "$recorded_sha"; git -C "$d/proj" push -q origin main
+    git -C "$wt/recorded" merge -q --ff-only "$recorded_sha"
+  fi
+done
 git -C "$d/proj" fetch -q origin
 study_tip="$(git -C "$wt/study" rev-parse HEAD)"
 
 # --- the seeded ledger, roles and settings ---
 state="$d/state"; mkdir -p "$state"
-python3 - "$d" "$state" <<'PY'
+python3 - "$d" "$state" "$recorded_sha" "$unproven_sha" <<'PY'
 import json, sys, datetime
-d, state = sys.argv[1:]
+d, state = sys.argv[1:3]
+tips = dict(zip(("recorded", "unproven"), sys.argv[3:]))
 now = datetime.datetime.now(datetime.timezone.utc)
 ago = lambda m: (now - datetime.timedelta(minutes=m)).isoformat()
-rows = ["merged", "gone-merged", "study", "half-done", "unpushed", "busy", "boss", "unread", "far", "far-standing"]
+rows = ["merged", "gone-merged", "study", "half-done", "unpushed", "busy", "boss", "unread", "far", "far-standing", "recorded", "unproven"]
 entries = []
 for i, n in enumerate(rows):
     host, ws = ("oldbox" if n.startswith("far") else "devbox"), "fx%d" % (51 + i)
@@ -70,6 +85,9 @@ for i, n in enumerate(rows):
         "created_at": ago(300), "finished_at": ago(60), "report_at": ago(60), "final_report": "Done: " + n, "report_source": "explicit"}
     if n == "study": e["purpose"] = "research"
     if n == "far-standing": e["standing"] = "drives the open pull requests"
+    if n in tips:
+        e.update(status="landed", approval={"by": "me", "at": ago(90), "base": "main", "tip": tips[n]},
+            land_check={"at": ago(50), "ok": True, "base": "origin/main", "verdict": "landed", "state": "landed", "unmerged": 0, "unpushed": 0})
     entries.append(e)
 json.dump({"version": 1, "entries": entries, "marks": []}, open(state + "/ledger.json", "w"))
 json.dump({"devbox/fx57:p1": {"role": "coordinator", "name": "boss", "at": ago(100)}}, open(state + "/roles.json", "w"))
@@ -105,7 +123,7 @@ groups() {
 import json, sys
 r = json.load(open(sys.argv[1]))
 want = {"merged": "ready", "gone-merged": "ready", "study": "delivered", "half-done": "needs_look", "unpushed": "needs_look",
-        "busy": "needs_look", "boss": "skipped", "far": "gone"}
+        "busy": "needs_look", "boss": "skipped", "far": "gone", "recorded": "ready", "unproven": "skipped"}
 want.update(a.split("=") for a in sys.argv[2:])
 got = {i["name"]: (k, i["reason"]) for k in ("ready", "needs_look", "delivered", "gone", "skipped") for i in r[k]}
 for n in want:
@@ -121,8 +139,8 @@ for r in json.load(sys.stdin)["rows"]:
 # --- 1. the default decider, then old and back while the hub is up: dry runs ---
 cb sweep --dry-run --json >"$d/new.json"; groups "$d/new.json" unread=needs_look far-standing=skipped || fail "default decider"
 counts | tee "$d/c1"
-# keep: half-done, unpushed, busy (the pre-filter drops boss); mark: merged, gone-merged and far agree, unread and far-standing are explained
-[ "$(cat "$d/c1")" = "$(printf 'keep|3|0|0|3\nmark|3|2|0|5\nmark for the user|1|0|0|1')" ] || fail "the counts of the first sweep"
+# keep: half-done, unpushed, busy, unproven (the pre-filter drops boss); mark: merged, gone-merged, recorded and far agree, unread and far-standing are explained
+[ "$(cat "$d/c1")" = "$(printf 'keep|4|0|0|4\nmark|4|2|0|6\nmark for the user|1|0|0|1')" ] || fail "the counts of the first sweep"
 decider old
 cb sweep --dry-run --json >"$d/old.json"; groups "$d/old.json" unread=ready far-standing=gone || fail "the old rules after the flip"
 [ "$(counts)" = "$(cat "$d/c1")" ] || fail "counted with session_decider: old"
@@ -142,12 +160,15 @@ for n in half-done unpushed busy boss unread far-standing; do [ "$(field "$n")" 
 echo "ok: a plain sweep marks merged work and leaves study to the user"
 cb sweep --mark-delivered >/dev/null
 [ "$(field study)" = "ready_to_remove marked discard" ] || fail "--mark-delivered: study is $(field study)"
-for _ in $(seq 40); do case "$(field gone-merged)" in removed*) break ;; esac; sleep 1; done
-case "$(field gone-merged)" in removed*) ;; *) fail "gone-merged was not removed by the clean-up: $(field gone-merged)" ;; esac
+for n in gone-merged recorded; do
+  for _ in $(seq 40); do case "$(field "$n")" in removed*) break ;; esac; sleep 1; done
+  case "$(field "$n")" in removed*) ;; *) fail "$n was not removed by the clean-up: $(field "$n")" ;; esac
+done
+[ "$(field unproven)" = "landed - -" ] && [ -d "$wt/unproven" ] || fail "unproven: $(field unproven)"
 sleep 5 # ticks more: the clean-up runs, and leaves the user's mark alone
 [ "$(field study)" = "ready_to_remove marked discard" ] && [ "$(git -C "$wt/study" rev-parse HEAD)" = "$study_tip" ] || fail "the user's mark was acted on: $(field study)"
 for n in half-done unpushed busy boss unread; do [ -d "$wt/$n" ] && [ "$(field "$n")" = "finished - -" ] || fail "$n: $(field "$n")"; done
-echo "ok: study is marked for the user, its worktree and commit are still there; gone-merged was removed"
+echo "ok: study is marked for the user, its worktree and commit are still there; gone-merged and recorded were removed, unproven is kept"
 
 # --- 3. nothing unexplained ---
 echo "--- comebye log --kind decision-diff"; cb log --kind decision-diff --since 1h --limit 0 --full
