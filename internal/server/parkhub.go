@@ -39,6 +39,9 @@ type parkCache struct {
 	hosts    map[string]parkedHost // peers only; the local store is read live
 	at       time.Time
 	inflight bool
+	// known are the peers' agents at the last look: a new one may be an
+	// agent that moved, so its host is asked at once (sawPeers).
+	known map[string]bool
 }
 
 // parkedHost is one host's section of the hub's list of parked agents.
@@ -166,7 +169,33 @@ func (s *Server) refreshParkCache() {
 		c.mu.Lock()
 		c.inflight = false
 		c.mu.Unlock()
+		// What an agent that moved left at its old id follows it now, not at
+		// the next change of the fleet.
+		s.followMoves(s.parkSnapshot(), s.fleet.Agents())
 	}()
+}
+
+// sawPeers makes the next refresh ask at once when a peer has an agent that
+// was not there at the last look.
+func (s *Server) sawPeers(agents []herdr.AgentInfo) {
+	if !s.fleet.HasPeers() {
+		return
+	}
+	c := &s.pcache
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := make(map[string]bool, len(agents))
+	fresh := false
+	for _, a := range agents {
+		if a.Host != s.fleet.LocalName() {
+			now[a.ID] = true
+			fresh = fresh || !c.known[a.ID]
+		}
+	}
+	if fresh && c.known != nil {
+		c.at = time.Time{}
+	}
+	c.known = now
 }
 
 // parkSnapshot is every known record: this host's, read live, and the peers' as
@@ -250,11 +279,13 @@ func (s *Server) parkedTarget(ref, name string) (parkedRecord, bool) {
 // moves what waited for a parked agent (queued prompts, to-dos waiting on it) to
 // the pane it resumed in.
 func (s *Server) rebindParked(agents []herdr.AgentInfo) {
+	s.sawPeers(agents)
 	s.refreshParkCache()
 	recs := s.parkSnapshot()
 	if len(recs) == 0 {
 		return
 	}
+	s.followMoves(recs, agents)
 	s.parkLedger(recs, agents)
 	if s.pq != nil {
 		for _, it := range s.pq.list("", false) {

@@ -460,6 +460,7 @@ type Server struct {
 	restart                  restartState
 	forwarding               sync.Map     // messages.json key -> true while it is typed into a pane (ack.go)
 	cutAsk                   cutAsk       // whether claude is signed in (cutnote.go)
+	moves                    *agentMoves  // the agents' moves between herdr and the stream that were followed (agentmoved.go)
 	waits                    restartWaits // restarts that wait for a streamed agent (restartwait.go)
 	restartPoll, restartWait time.Duration
 	roles                    *roleStore
@@ -589,8 +590,10 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 		s.kinds = openKinds(kindsPath(cfg.StateDir))
 		s.unrec = newUnrecCapture(cfg.StateDir, s.fleet.LocalName())
 		s.settings = openSettings(settingsPath(cfg.StateDir))
+		s.moves = openAgentMoves(agentMovesPath(cfg.StateDir))
 		s.pins = openPins(pinsPath(cfg.StateDir))
 	} else {
+		s.moves = openAgentMoves("")
 		s.pins = &pinStore{data: map[string]docPin{}}
 	}
 	if cfg.StateDir != "" && !cfg.NoLedger && cfg.Upstream == nil {
