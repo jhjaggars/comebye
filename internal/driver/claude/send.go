@@ -103,13 +103,17 @@ func (d *Driver) message(pane, id string) (v msgView, sent bool) {
 	return msgView{m, t.sess.Running && m.run == t.sess.run && (m.queued || time.Since(m.at) < confirmWait)}, ok
 }
 
-// errWithTerminal: a terminal has the agent, or waits to take it.
+// errWithTerminal: a terminal has the agent, or waits to take it; or it is
+// being stopped or started just now (park.go). The message waits.
 var errWithTerminal = errors.New("a terminal has the agent")
 
 // hand writes message id to claude unless it arrived or is on its way. One
 // writer at a time, and only once the journal has been read to its end:
 // what it says of id is then all there is.
 func (d *Driver) hand(ctx context.Context, pane, id, text string) (taken bool, err error) {
+	if d.halting(pane) {
+		return false, errWithTerminal
+	}
 	defer d.lockSend(pane)()
 	if holder.TermHeld(d.Dir, pane) {
 		return false, errWithTerminal

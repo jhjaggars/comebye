@@ -56,6 +56,15 @@ import "time"
 //	                               agent. The holder starts the agent again when the
 //	                               lock is let go
 //
+//	park {"after":N,"force":b}  -> {"ok":true}: the agent is stopped and kept: its spec
+//	                               says parked, so nothing starts it until its state is
+//	                               run again. "moved" when the journal has an event
+//	                               after N, unless force
+//	restart {"after":N,"force":b} -> {"ok":true}: the agent is stopped and the holder
+//	                               ends; the spec still says run, so the holders'
+//	                               service starts both again, with the comebye that is
+//	                               installed then. "moved" as park's
+//
 // and journals an output line longer than one event as out+ (err+) pieces
 // before its last piece (journal.go), so a reader joins them exactly.
 
@@ -66,7 +75,7 @@ const Proto = 1
 const MinProto = 1
 
 // Ops are the ops a holder of this version serves.
-var Ops = []string{"hello", "read", "send", "stop", "take", "write"}
+var Ops = []string{"hello", "read", "send", "stop", "take", "write", "park", "restart"}
 
 // Request is one request to a holder.
 type Request struct {
@@ -76,6 +85,7 @@ type Request struct {
 	Follow bool   `json:"follow,omitempty"`
 	Text   string `json:"text,omitempty"`
 	More   bool   `json:"more,omitempty"`
+	Force  bool   `json:"force,omitempty"`
 }
 
 // Gap is a run of event numbers a reader cannot have: rolled out of the

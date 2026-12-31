@@ -35,6 +35,10 @@ import (
 //	                    $FAKE_CLAUDE_BACKGROUND later (default 2s) and
 //	                    wakes it for a second turn
 //	[[say]] TEXT        says TEXT
+//	[[expired]]         ends the turn as claude does when its sign-in has
+//	                    expired; $FAKE_CLAUDE_EXPIRED, when it names a file that
+//	                    exists, makes every turn end so
+//	[[recall]]          says the first message of its session
 //	/compact            compacts, as recorded
 //	anything else       says "echo: " and the text
 //
@@ -530,7 +534,15 @@ func (f *fake) interrupted() {
 }
 
 func (f *fake) turn(text string) {
+	_, err := os.Stat(f.o.Getenv("FAKE_CLAUDE_EXPIRED"))
 	switch {
+	case err == nil || strings.Contains(text, "[[expired]]"):
+		const expired = "Failed to authenticate: OAuth session expired and could not be refreshed"
+		f.say(expired)
+		f.emit("result/success", func(m map[string]any) { m["is_error"], m["result"] = true, expired })
+		return
+	case strings.Contains(text, "[[recall]]"):
+		f.say("first: " + f.first())
 	case strings.TrimSpace(text) == "/compact":
 		f.emit("system/status", func(m map[string]any) { m["status"] = "compacting" })
 		time.Sleep(100 * time.Millisecond)
@@ -615,6 +627,26 @@ func (f *fake) turn(text string) {
 	}
 	f.emit("rate_limit_event", nil)
 	f.result("success", "")
+}
+
+// first is the first message of the session file.
+func (f *fake) first() string {
+	b, _ := os.ReadFile(f.file)
+	for _, l := range strings.Split(string(b), "\n") {
+		var m struct {
+			Type    string      `json:"type"`
+			Message *APIMessage `json:"message"`
+		}
+		if json.Unmarshal([]byte(l), &m) != nil || m.Type != "user" {
+			continue
+		}
+		var text string
+		for _, b := range m.Message.Blocks() {
+			text += b.Text
+		}
+		return oneLine(text, 200)
+	}
+	return ""
 }
 
 // sessionFile is Claude Code's session file for the session.

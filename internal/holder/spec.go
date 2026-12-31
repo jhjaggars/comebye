@@ -28,6 +28,7 @@ const (
 	StateRun     = "run"     // keep it running
 	StateStopped = "stopped" // stopped on request
 	StateExited  = "exited"  // the agent ended on its own
+	StateParked  = "parked"  // stopped to be started again under the same id, when asked
 )
 
 // Spec is what the holders' service keeps running.

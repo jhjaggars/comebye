@@ -142,6 +142,20 @@ func (c *Conn) Stop() error {
 	return err
 }
 
+// Halt stops the agent with op, "park" or "restart" (proto.go), if nothing
+// happened since event after (else ErrMoved), or whatever happened with force.
+// It returns once the agent has ended. ErrUnsupported: the holder is older.
+func (c *Conn) Halt(op string, after uint64, force bool) error {
+	if !c.has(op) {
+		return ErrUnsupported
+	}
+	a, err := c.call(Request{Op: op, After: after, Force: force})
+	if a.Code == "moved" {
+		return ErrMoved
+	}
+	return err
+}
+
 // ErrMoved: the agent did something since the event take was asked after.
 var ErrMoved = errors.New("the agent has moved on")
 

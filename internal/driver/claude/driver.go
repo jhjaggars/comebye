@@ -77,6 +77,7 @@ type Driver struct {
 	mu     sync.Mutex
 	agents map[string]*tracked
 	sendMu sync.Map // id -> *sync.Mutex: one writer per agent
+	halts  sync.Map // id -> true while it is parked, resumed or restarted (park.go)
 }
 
 type tracked struct {
@@ -170,7 +171,7 @@ func (d *Driver) scan(ctx context.Context) {
 	gone := false
 	for _, id := range ids {
 		s, err := holder.ReadSpec(d.Dir, id)
-		if err != nil || s.Labels[LabelDriver] != DriverLabel || s.State == holder.StateStopped {
+		if err != nil || s.Labels[LabelDriver] != DriverLabel || s.State == holder.StateStopped || s.State == holder.StateParked {
 			continue
 		}
 		seen[id] = true
@@ -223,10 +224,12 @@ func (d *Driver) scan(ctx context.Context) {
 // follow reads id's journal for as long as ctx lasts: from its holder while
 // one runs, else from the file.
 func (d *Driver) follow(ctx context.Context, id string) {
+	var gone time.Time // since when it has no holder
 	for ctx.Err() == nil {
 		after := d.seq(id)
 		c, err := holder.Dial(d.Dir, id, 2*time.Second)
 		if err == nil {
+			gone = time.Time{}
 			stop := context.AfterFunc(ctx, func() { c.Close() })
 			// The read ends when the holder ends or lets this reader go:
 			// either way, read on from where it got to.
@@ -240,11 +243,37 @@ func (d *Driver) follow(ctx context.Context, id string) {
 			for _, e := range evs {
 				d.apply(id, holder.Answer{Ev: &e})
 			}
+			switch {
+			case len(evs) > 0 || holder.Held(d.Dir, id):
+				gone = time.Time{}
+			case gone.IsZero():
+				gone = time.Now()
+			case time.Since(gone) > lostAfter:
+				d.setLost(id)
+			}
 		}
 		select {
 		case <-ctx.Done():
 		case <-time.After(500 * time.Millisecond):
 		}
+	}
+}
+
+// lostAfter is how long an agent may have no holder before one in the middle
+// of a turn shows as cut off: the holders' service starts another within a
+// second or two, when it runs.
+const lostAfter = 5 * time.Second
+
+func (d *Driver) setLost(id string) {
+	d.mu.Lock()
+	t := d.agents[id]
+	was := t == nil || t.sess.lost
+	if t != nil {
+		t.sess.lost = true
+	}
+	d.mu.Unlock()
+	if !was {
+		d.changed()
 	}
 }
 
@@ -266,10 +295,15 @@ type view struct {
 	taken   int
 	session string
 	takenBy bool // a terminal has it
+	cut     uint64
 }
 
 func (t *tracked) view() view {
-	return view{t.sess.Status(), t.note(), strings.Join(t.sess.requestIDs(), " "), len(t.sess.Background), t.sess.taken, t.sess.SessionID, t.sess.Taken}
+	v := view{t.sess.Status(), t.note(), strings.Join(t.sess.requestIDs(), " "), len(t.sess.Background), t.sess.taken, t.sess.SessionID, t.sess.Taken, 0}
+	if t.sess.Cut != nil {
+		v.cut = t.sess.Cut.ID
+	}
+	return v
 }
 
 func (t *tracked) note() string {
@@ -421,8 +455,16 @@ func (t *tracked) info(id string) agent.AgentInfo {
 	if s.Taken {
 		a.Taken = &agent.Taken{Since: s.TakenAt}
 	}
+	if s.cutOff() {
+		if a.Cut = s.Cut; a.Cut == nil || s.busy() {
+			a.Cut = &agent.Cut{Kind: agent.CutHolder, Why: whyHolderLost, At: s.LastActive}
+		} else {
+			c := *s.Cut
+			a.Cut = &c
+		}
+	}
 	if t.refused != "" {
-		a.Status = agent.StatusDone
+		a.Status, a.Cut = agent.StatusDone, nil
 	}
 	if !s.LastActive.IsZero() {
 		la := s.LastActive
@@ -499,13 +541,22 @@ func (d *Driver) Start(ctx context.Context, req driver.StartRequest) (agent.Agen
 			return agent.AgentInfo{}, driver.Errorf(http.StatusConflict, "agent_name_taken", "an agent named %s is already running", req.Name)
 		}
 	}
-	id, sid := req.ID, NewSessionID()
+	id, sid := req.ID, req.Session
+	if sid == "" {
+		sid = NewSessionID()
+	} else if !ValidMessageID(sid) { // a session's id is a UUID too
+		return agent.AgentInfo{}, driver.Errorf(http.StatusBadRequest, "bad_session", "%q is not a claude session's id", sid)
+	}
 	if id == "" {
 		id = holder.NewID()
 	} else if !holder.ValidID(id) {
 		return agent.AgentInfo{}, driver.Errorf(http.StatusBadRequest, "bad_agent_id", "%q is not a held agent's id", id)
 	}
-	argv := append(append([]string{bin}, StartArgs()...), "--session-id", sid)
+	flag := "--session-id"
+	if req.Session != "" {
+		flag = "--resume"
+	}
+	argv := append(append([]string{bin}, StartArgs()...), flag, sid)
 	argv = append(append(argv, d.modeArgs(ctx, bin, env, req.Dir, req.Args)...), req.Args...)
 	s := holder.Spec{ID: id, Argv: argv, Dir: req.Dir, State: holder.StateRun, Created: time.Now().UTC(), Env: env,
 		Labels: map[string]string{LabelDriver: DriverLabel, LabelName: req.Name, LabelSession: sid}}
@@ -523,11 +574,23 @@ func (d *Driver) Start(ctx context.Context, req driver.StartRequest) (agent.Agen
 			c.Close()
 			break
 		}
+		if cur, ok := d.Session(id); ok && cur.startSeq > 0 && cur.Ended != "" {
+			break // it ended already: a session that does not resume (up says so)
+		}
 		if time.Now().After(deadline) || ctx.Err() != nil {
+			if req.Session != "" {
+				d.Forget(id) // it must not start later, beside the one that goes on
+			}
 			return agent.AgentInfo{}, driver.Errorf(http.StatusGatewayTimeout, "holder_not_started",
 				"no holder answered for %s in %s (see %s.log in %s)", id, timeout, id, d.Dir)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+	if req.Session != "" {
+		if err := d.up(ctx, id, 0); err != nil {
+			d.Forget(id)
+			return agent.AgentInfo{}, err
+		}
 	}
 	var seq uint64
 	if req.Prompt != "" {

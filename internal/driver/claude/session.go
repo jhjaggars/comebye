@@ -33,6 +33,13 @@ type Session struct {
 	// turn: a turn runs (a user message sent, or claude at work, and no
 	// result since).
 	turn bool
+	// Cut is the turn that was cut off and not made good since: the next turn
+	// that ends clears it. halted says that claude was told to stop, so what
+	// it still writes is no turn's end; lost that its holder is gone and none
+	// has started since.
+	Cut    *agent.Cut
+	halted bool
+	lost   bool
 	// Pending are the tool requests claude waits on, oldest first.
 	Pending []Pending
 	// Background are its running background tasks.
@@ -60,6 +67,12 @@ type Session struct {
 	Bad     int
 	// Seq is the newest journal event applied.
 	Seq uint64
+	// startSeq is the newest start of claude, and replied the request id of
+	// its newest answer to a control request (park.go).
+	startSeq uint64
+	replied  string
+	// tool is the tool the turn runs now, as far as claude has said.
+	tool string
 
 	answeredIDs []string // the newest requests answered (requests.go)
 	// msgs are the messages sent with an id, by id; run counts the starts of
@@ -120,11 +133,14 @@ const maxLines = 400
 
 // Status is the agent's status: blocked while claude waits on an answer,
 // working while a turn runs (or it compacts), idle between turns, done
-// once claude has ended and is not coming back, unknown before it ran.
+// once claude has ended and is not coming back, unknown before it ran. One
+// whose turn was cut off is blocked, not idle or done: it is not finished.
 func (s *Session) Status() agent.AgentStatus {
 	switch {
 	case s.Taken:
 		return agent.StatusWorking // the user's, so nothing parks, marks or removes it
+	case s.cutOff():
+		return agent.StatusBlocked
 	case !s.Running && s.Ended != "":
 		return agent.StatusDone
 	case !s.Running:
@@ -142,6 +158,10 @@ func (s *Session) Note() string {
 	switch {
 	case s.Taken:
 		return "taken over in a terminal"
+	case s.cutOff() && s.lost && s.busy():
+		return "cut off in the middle of a turn: " + whyHolderLost
+	case s.cutOff():
+		return "cut off in the middle of a turn: " + s.Cut.Why
 	case !s.Running && s.Ended != "":
 		return "claude ended: " + s.Ended
 	case len(s.Pending) > 0 && s.Pending[0].Tool.ToolName == AskTool:
@@ -161,18 +181,48 @@ func toolName(t ToolRequest) string {
 	return t.ToolName
 }
 
+// busy: claude runs, and a turn of it is not over.
+func (s *Session) busy() bool {
+	return s.Running && (s.turn || s.Compacting || len(s.Pending) > 0)
+}
+
+// cutOff: the agent stands where a turn of it was cut off. One whose claude
+// ended by itself does not come back by itself: it is done, and shows the cut
+// once it is started again.
+func (s *Session) cutOff() bool {
+	if s.Taken {
+		return false
+	}
+	if s.busy() {
+		return s.lost
+	}
+	return s.Cut != nil && (s.Running || s.Ended == "")
+}
+
+const whyHolderLost = "its holder was lost (killed, or the machine went down)"
+
+// cutBy notes that e cut off the turn that runs, if one does.
+func (s *Session) cutBy(e holder.Event, kind, why string) {
+	if s.busy() {
+		s.Cut = &agent.Cut{ID: e.Seq, Kind: kind, Why: why, At: e.Time}
+	}
+}
+
 // Apply reads one journal event.
 func (s *Session) Apply(e holder.Event) {
 	if e.Seq <= s.Seq && s.Seq != 0 {
 		return
 	}
-	s.Seq = e.Seq
+	s.Seq, s.lost = e.Seq, false
 	switch e.Kind {
 	case holder.KindTaken:
 		s.Running, s.Ended, s.turn, s.Compacting = false, "", false, false
 		s.Taken, s.TakenAt = true, e.Time
 		s.Pending, s.Background, s.part = nil, nil, nil
 	case holder.KindStart:
+		// Nothing said that the claude before it ended: its holder died.
+		s.cutBy(e, agent.CutHolder, whyHolderLost)
+		s.halted, s.startSeq, s.replied, s.tool = false, e.Seq, "", ""
 		s.Taken = false
 		s.Running, s.Ended, s.turn, s.Compacting = true, "", false, false
 		s.run++
@@ -180,6 +230,15 @@ func (s *Session) Apply(e holder.Event) {
 		s.Pending, s.Background = nil, nil
 		s.part = nil
 	case holder.KindExit, holder.KindDown:
+		switch {
+		case e.Data == holder.RestartText:
+			s.cutBy(e, agent.CutRestart, "it was restarted before the turn ended")
+		case e.Kind == holder.KindDown:
+			s.cutBy(e, agent.CutHolder, "its holder was told to stop (the machine went down, or the holder was stopped)")
+		default:
+			s.cutBy(e, agent.CutEnded, "claude ended by itself ("+e.Data+")")
+		}
+		s.halted = true
 		s.Taken = false
 		s.Running, s.Ended, s.turn, s.Compacting = false, e.Data, false, false
 		s.Pending, s.Background = nil, nil
@@ -187,6 +246,8 @@ func (s *Session) Apply(e holder.Event) {
 			s.Ended = "" // it comes back when its holder does
 		}
 	case holder.KindStop:
+		s.cutBy(e, agent.CutRestart, "it was stopped before the turn ended")
+		s.halted = true
 		s.Ended = "stopped"
 	case holder.KindOutPart, holder.KindInPart:
 		k := strings.TrimSuffix(e.Kind, "+")
@@ -268,7 +329,7 @@ func (s *Session) drop(id string) bool {
 }
 
 func (s *Session) applyOut(text string, e holder.Event) {
-	if s.gapped && !s.Running && s.Ended == "" {
+	if s.gapped && !s.halted && !s.Running && s.Ended == "" {
 		s.Running = true // it writes: its start was among the lost events
 	}
 	m, err := Parse(text)
@@ -305,7 +366,8 @@ func (s *Session) applyOut(text string, e holder.Event) {
 					s.addLine(b.Text)
 				}
 			case "tool_use":
-				s.addLine(toolLine(b.Name, b.Input))
+				s.tool = toolLine(b.Name, b.Input)
+				s.addLine(s.tool)
 			}
 		}
 	case "command_lifecycle":
@@ -324,10 +386,28 @@ func (s *Session) applyOut(text string, e holder.Event) {
 			}
 			s.take(m.UUID)
 		}
+		if m.Type == "user" && (m.ParentToolUseID == nil || *m.ParentToolUseID == "") {
+			s.tool = "" // its result
+		}
 		s.turn = true
 		s.LastActive = e.Time
+	case "control_response":
+		var r struct {
+			RequestID string `json:"request_id"`
+		}
+		_ = json.Unmarshal(m.Response, &r)
+		s.replied = r.RequestID
 	case "result":
-		s.turn, s.Compacting = false, false
+		switch {
+		case s.halted || !s.busy():
+			// Not the end of a turn: claude was told to stop, or could not
+			// resume the session.
+		case m.signInExpired():
+			s.Cut = &agent.Cut{ID: e.Seq, Kind: agent.CutSignIn, Why: "claude's sign-in expired", At: e.Time}
+		default:
+			s.Cut = nil
+		}
+		s.turn, s.Compacting, s.tool = false, false, ""
 		s.LastResult = m.Subtype
 		s.Results++
 		s.LastActive = e.Time

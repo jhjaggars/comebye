@@ -52,7 +52,7 @@ const (
 	KindErrPart = "err+"
 	KindInPart  = "in+"
 	KindExit    = "exit"  // the agent ended (Data: how)
-	KindStop    = "stop"  // stopped on request; it is not started again
+	KindStop    = "stop"  // stopped on request; it is not started again by itself
 	KindTaken   = "taken" // a terminal runs the agent now (term.go); the next start is its return
 	KindDown    = "down"  // the holder was told to stop (a signal); the agent comes back when the holder is started again
 )

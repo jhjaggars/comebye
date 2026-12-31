@@ -197,7 +197,7 @@ func TestSendAfterClaudeEnded(t *testing.T) {
 		t.Fatal("echoed while the turn still ran")
 	}
 	r.killAgent()
-	waitStatus(t, d, r.id, 10*time.Second, agent.StatusIdle)
+	waitStatus(t, d, r.id, 10*time.Second, agent.StatusBlocked) // cut off in a turn: not idle
 	if !r.send(d, queued, "queued when it ended", 10*time.Second) {
 		t.Fatal("never echoed")
 	}

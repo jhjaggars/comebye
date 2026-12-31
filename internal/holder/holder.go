@@ -73,6 +73,7 @@ type holder struct {
 	stopReq bool
 	taking  chan struct{} // closed when a terminal may have the agent; nil: none asked
 	takeReq chan struct{} // told that one asked
+	downReq chan struct{} // told that the agent is to be stopped and the holder to end (restart)
 	// gate is closed once a newer copy being tried is settled (move.go; nil:
 	// none is), and up is told each line of output meanwhile.
 	gate   chan struct{}
@@ -127,14 +128,15 @@ func Run(ctx context.Context, o Options) error {
 	if j.Torn > 0 || j.Damaged > 0 {
 		o.Logf("holder %s: journal: cut a torn last record (%d bytes), %d damaged records skipped", o.ID, j.Torn, j.Damaged)
 	}
-	h := &holder{o: o, spec: spec, j: j, subs: map[*sub]struct{}{}, exited: make(chan struct{}), takeReq: make(chan struct{}, 1)}
+	h := &holder{o: o, spec: spec, j: j, subs: map[*sub]struct{}{}, exited: make(chan struct{}), takeReq: make(chan struct{}, 1), downReq: make(chan struct{}, 1)}
 	h.st = Status{ID: o.ID, Version: Version, HolderPID: os.Getpid(), State: "starting", Last: j.Next() - 1, Damaged: j.Damaged}
 
 	reason, argv := "new", spec.Argv
 	switch j.Last().Kind {
 	case "":
 	case KindExit, KindStop:
-		reason = "started again"
+		reason = "started again" // parked, or ended by itself: on its own session
+		argv = nil
 	case KindDown:
 		reason = "back after its holder was stopped"
 		argv = nil // a come-back: worked out as it starts
@@ -223,6 +225,9 @@ run:
 		case <-ctx.Done():
 			down = true
 			h.append(KindDown, downText)
+			werr = h.terminate(waited)
+		case <-h.downReq: // restart journalled why
+			down = true
 			werr = h.terminate(waited)
 		}
 		pumpsDone := make(chan struct{})
@@ -643,6 +648,12 @@ func (h *holder) serve(c net.Conn) {
 			} else {
 				err = send(Answer{OK: true, Env: env, Program: program})
 			}
+		case "park", "restart":
+			if code, msg := h.halt(req.Op, req.After, req.Force); code != "" {
+				err = fail(code, msg)
+			} else {
+				err = send(Answer{OK: true})
+			}
 		case "stop":
 			h.stop()
 			err = send(Answer{OK: true})
@@ -764,6 +775,52 @@ func (h *holder) send(text string, more bool) (Event, error) {
 		return Event{}, fmt.Errorf("the agent did not take it: %v", err)
 	}
 	return e, nil
+}
+
+// RestartText is the journal's word for a restart that was asked for.
+const RestartText = "restarted on request: the agent is stopped, and comes back when its holder starts again"
+
+// halt stops the agent to be started again: when asked ("park"), or as soon
+// as the holders' service sees that it has no holder ("restart"). It stops
+// nothing when the journal has an event after after, unless force: the caller
+// decided on what it had read, and a turn may have started since.
+func (h *holder) halt(op string, after uint64, force bool) (code, msg string) {
+	h.settled()
+	h.mu.Lock()
+	switch {
+	case h.ended || h.stopReq || h.taking != nil || h.st.State != "running":
+		h.mu.Unlock()
+		return "not_running", "the agent is not running here"
+	case !force && h.st.Last != after:
+		h.mu.Unlock()
+		return "moved", "the agent has moved on"
+	}
+	h.stopReq = true // nothing more is sent to it
+	pid := h.st.AgentPID
+	if op == "park" {
+		h.appendLocked(KindStop, "parked")
+	} else {
+		h.appendLocked(KindDown, RestartText)
+	}
+	h.mu.Unlock()
+	if op == "park" {
+		h.markSpec(StateParked)
+		signalGroup(pid, syscall.SIGTERM)
+	} else {
+		h.downReq <- struct{}{}
+	}
+	select {
+	case <-h.exited:
+		return "", ""
+	case <-time.After(stopGrace):
+	}
+	signalGroup(pid, syscall.SIGKILL)
+	select {
+	case <-h.exited:
+		return "", ""
+	case <-time.After(stopGrace):
+	}
+	return "still_running", "the agent did not end"
 }
 
 // stop stops the agent for good: its spec says stopped, so it is not started

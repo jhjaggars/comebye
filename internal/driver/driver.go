@@ -130,6 +130,10 @@ type StartRequest struct {
 	// ID is the new agent's id, for a driver whose caller may choose it
 	// before the start (a streamed claude); "" for a fresh one.
 	ID string
+	// Session, when set, is the session the agent goes on with, for a driver
+	// that starts the agent's own program (a streamed claude): the start fails
+	// when it does not resume. herdr's caller puts it in Args.
+	Session string
 	// Dir is the agent's working directory, for a driver whose agents have
 	// no pane to start in (a streamed claude).
 	Dir string

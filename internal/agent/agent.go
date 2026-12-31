@@ -89,6 +89,13 @@ type AgentInfo struct {
 	// Taken is set while the user has taken a streamed agent over in a
 	// terminal (comebye attach). Not from herdr: the driver stamps it.
 	Taken *Taken `json:"taken,omitempty"`
+	// Cut is set while a streamed agent stands where a turn of it was cut off
+	// (its holder died, its sign-in expired): it is blocked, not finished.
+	// Not from herdr: the driver stamps it.
+	Cut *Cut `json:"cut,omitempty"`
+	// Restart is set while a restart of a streamed agent waits for what it is
+	// doing to end. Not from herdr: the host that owns the agent stamps it.
+	Restart *RestartWait `json:"restart_waiting,omitempty"`
 	// Cron is set when the agent's session has a recurring in-session cron
 	// in force (a Claude Code CronCreate not deleted since: a /loop), read
 	// from its session by the host that owns it, like Background. It holds
@@ -123,6 +130,33 @@ type BackgroundTask struct {
 // Taken says since when a terminal has the agent.
 type Taken struct {
 	Since time.Time `json:"since"`
+}
+
+// The kinds of a Cut.
+const (
+	CutHolder  = "holder"  // the holder died, or the machine went down
+	CutSignIn  = "sign_in" // claude's sign-in expired
+	CutRestart = "restart" // a restart (or a park) was forced
+	CutEnded   = "ended"   // claude itself ended
+)
+
+// Cut is a turn that was cut off: what ended it, and when.
+type Cut struct {
+	// ID is the cut's own (its event in the journal): the agent is told of
+	// each once.
+	ID   uint64    `json:"id"`
+	Kind string    `json:"kind"`
+	Why  string    `json:"why"`
+	At   time.Time `json:"at"`
+}
+
+// RestartWait is a restart that waits: since when, for what, and what
+// forcing it now would lose.
+type RestartWait struct {
+	Since time.Time `json:"since"`
+	By    string    `json:"by,omitempty"`
+	For   string    `json:"for"`
+	Loses []string  `json:"loses,omitempty"`
 }
 
 // ParkHint says an agent can be parked: it has been idle since Since and nothing

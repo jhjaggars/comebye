@@ -601,3 +601,43 @@ func TestOldHolderNewComebye(t *testing.T) {
 		t.Fatalf("a too-old holder: %v", err)
 	}
 }
+
+// park and restart stop the agent only when nothing happened since the event
+// they are asked after, unless forced; parked, a holder does not run it.
+func TestHalt(t *testing.T) {
+	dir := shortDir(t)
+	s := newSpec(t, dir, 1, time.Millisecond, 0)
+	runHolder(t, dir, s.ID, nil)
+	c := dial(t, dir, s.ID)
+	seen := c.Status().Last
+	if _, err := c.Send("hello"); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"park", "restart"} {
+		if err := c.Halt(op, seen, false); !errors.Is(err, ErrMoved) {
+			t.Fatalf("%s after the agent moved on: %v", op, err)
+		}
+	}
+	if err := c.Halt("restart", seen, true); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the holder to end", 5*time.Second, func() bool { return !Held(dir, s.ID) })
+	if sp, _ := ReadSpec(dir, s.ID); sp.State != StateRun {
+		t.Fatalf("restarted: the spec says %s", sp.State)
+	}
+	if last := journal(t, dir, s.ID); last[len(last)-1].Data != RestartText && last[len(last)-1].Kind != KindOut {
+		t.Fatalf("the journal ends with %+v", last[len(last)-1])
+	}
+	runHolder(t, dir, s.ID, nil)
+	c = dial(t, dir, s.ID)
+	if err := c.Halt("park", c.Status().Last, false); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the holder to end", 5*time.Second, func() bool { return !Held(dir, s.ID) })
+	if sp, _ := ReadSpec(dir, s.ID); sp.State != StateParked {
+		t.Fatalf("parked: the spec says %s", sp.State)
+	}
+	if err := Run(context.Background(), Options{Dir: dir, ID: s.ID, Logf: t.Logf}); err == nil {
+		t.Fatal("a holder ran a parked agent")
+	}
+}

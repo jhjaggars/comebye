@@ -40,6 +40,14 @@ import (
 // Anything else is unknown: Session counts it and the driver logs it once,
 // and it changes nothing.
 
+// signInExpired reports whether m is a turn that ended because claude's
+// sign-in expired: a result with is_error whose text is claude's own ("Failed
+// to authenticate: OAuth session expired and could not be refreshed").
+func (m *Message) signInExpired() bool {
+	return m.Type == "result" && m.IsError &&
+		(strings.Contains(m.Result, "Failed to authenticate") || strings.Contains(m.Result, "OAuth session expired") || strings.Contains(m.Result, "Please run /login"))
+}
+
 // Message is one line from claude, the parts comebye reads.
 type Message struct {
 	Type      string `json:"type"`
