@@ -1019,7 +1019,7 @@ model as `comebye models --host H` lists it for that host (without them, the
 host's settings, else the agent's own default); a model the host does not
 have is refused before anything starts. Run on a peer, the launch goes
 through the hub, which records the role. Talk to it in the app (it is pinned
-with the coordinators) or in its herdr pane. What it hands off, and what it
+with the coordinators) or, when it runs in herdr, in its pane. What it hands off, and what it
 prompts, answers to it (see above); a notice for something nobody owns still
 goes to main. An app button for it is a follow-up; until then it is the CLI.
 
@@ -1609,9 +1609,9 @@ With it on, a claude launch and a claude worker (a handoff) start in a
 holder in their directory or worktree, with no herdr workspace: the same
 arguments (model, the worker's `--allowedTools`), hooks, mods and settings
 as a herdr agent, never `--bare`. The status line, a terminal thing, is
-left out. Coordinators and chat helpers still start in herdr: a
-coordinator's fresh start and a helper's pane-bound token need what a
-streamed agent does not have yet. Other kinds are not affected.
+left out. A new claude coordinator starts there too. Chat helpers still
+start in herdr: a helper's token is bound to a pane. Other kinds are not
+affected.
 
 A streamed agent is in the same list and chat as the others, under an id
 of its own (`held-…`, its `$COMEBYE_AGENT_ID`, so its comebye CLI
@@ -1809,22 +1809,40 @@ watching a screen.
 `claude_stream` setting says at that moment. On, restarting or resuming one that
 was in herdr makes it streamed; off, a streamed one goes back to herdr. This is
 the way in for agents that already run, and the way back: turn the setting off
-and restart them. The session is the same, and the agent is told. Coordinators
-and chat helpers stay in herdr.
+and restart them. The session is the same, and the agent is told. This goes for
+coordinators too, each only when you restart or resume it (a bulk restart leaves
+them out). Chat helpers stay in herdr: their token is bound to a pane.
 
 - **Never two claudes on one session.** The new side starts only once the old
   one has ended. If it does not start, the agent goes back to where it was, and
   the answer says so. What can be known to fail (claude not installed, signed
   out, no session) is refused before anything stops. A move that a restart of
-  comebye cuts short is finished when comebye is back.
+  comebye cuts short is finished when comebye is back, on the side it was going
+  to, even when the setting was changed meanwhile: a restart takes the agent to
+  where the setting now says.
 - **A new id.** A streamed agent's id is never a pane's, so a move changes it.
   The hub moves what it keeps for the agent to the new id: its handoff and the
   handoffs and plans that report to it, marks and keeps, queued messages, the
   to-dos it asked, proposed or waits for, its Pages (it may still delete them),
-  its role, its pinned document and its summaries. Each move is followed once
+  its role, its pinned document, its summaries and a coordinator's past and due
+  fresh starts. Each move is followed once
   (`agent-moves.json`), as a pane's id can be another agent's next. A link to
   the old id does not lead to the new one, and an approval you gave for a
   guarded message is asked again.
+
+#### Another model, and a fresh start
+
+`comebye model`, *Switch model…* and a coordinator's
+[fresh start](coordinator-reset.md#over-the-stream) work on a streamed agent
+while it is idle, and are refused (`409 agent_busy`) while it works.
+
+- **The model** is changed on the session, without a restart. claude answers
+  with the model it runs on, and that is what the app and the CLI show; one it
+  does not know is refused (`400 unknown_model`) and the agent keeps its own. The
+  new model goes into the arguments the agent is started with, so it holds
+  through a restart, a park and resume, and a move to herdr and back. A `/model`
+  sent as a message lasts only until the next restart.
+- **`/clear`** sent as a message works too: the agent goes on in the new session.
 
 **Cut off in the middle of a turn.** An agent whose holder died (killed, or the
 machine went down) or whose claude sign-in expired during a turn is not done: it
@@ -1846,9 +1864,7 @@ pinned claude is not installed (`claude_not_installed`), the holders'
 service is not running (`holders_not_running`), claude is signed out
 (`claude_signed_out`), or claude reports an API key on a host that runs
 on the subscription (`claude_api_key`; a key that appears only at the
-session's start stops the agent at once). Until plan slice H10b, reset (a
-fresh start) and a model switch refuse a streamed agent (`409 streamed_agent`:
-remove it and start a new one).
+session's start stops the agent at once).
 
 **The host stays up.** A host running a streamed agent never stops as idle
 under it: while it works, or has a background task running, it holds the
@@ -1881,7 +1897,9 @@ no mode set and with manual set, and has the agent run `comebye` by its name.
 `check --park` drives the web app in a browser: it moves an agent to the stream
 and back, parks, resumes and restarts a streamed one, answers a permission and a
 question, restarts during a long command, kills a holder in the middle of a
-turn, and kills a handed-off agent's claude in one.
+turn, and kills a handed-off agent's claude in one; it switches a model, then
+answers a permission and a question; and it takes a coordinator to the stream,
+gives it a fresh start and takes it back.
 
 ## Do not use tmux
 

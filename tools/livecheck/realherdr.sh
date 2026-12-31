@@ -17,9 +17,10 @@
 #                                                        puts the agent on a peer (tools/livecheck/hop.py)
 #   tools/livecheck/realherdr.sh check --start           a streamed claude finds comebye by name and starts in the permission
 #                                                        mode an interactive one has (tools/livecheck/start.py)
-#   tools/livecheck/realherdr.sh check --park [OUT_DIR]   the web app in a browser parks, resumes and restarts a streamed
-#                                                        claude, moves one between herdr and the stream, and answers what
-#                                                        it asks, and restarts one whose claude was killed in a turn; screenshots in OUT_DIR (tools/livecheck/park.mjs; needs
+#   tools/livecheck/realherdr.sh check --park [OUT_DIR [mover|parker|crasher|switcher|lead ...]]   the web app in a browser parks, resumes and restarts a streamed
+#                                                        claude, moves one between herdr and the stream, restarts one whose claude
+#                                                        was killed in a turn, switches a model, gives a coordinator a fresh start,
+#                                                        and answers what they ask; screenshots in OUT_DIR (tools/livecheck/park.mjs; needs
 #                                                        npm ci in tools/uitest)
 #   tools/livecheck/realherdr.sh env | url | logs | stop
 #
@@ -168,7 +169,7 @@ check)
   --start) run=(python3 -u -B "$here/start.py" "$url" "$proj" "$r") ;;
   --park) # herdr tells comebye a pane's session through its own hook, as on any host set up for agents (bootstrap-user.sh)
     env -i HOME="$r/home" PATH="$PATH" herdr integration install claude >/dev/null
-    run=(node "$here/park.mjs" "$url" "$proj" "$r" "${2:-$r/shots}") ;;
+    run=(node "$here/park.mjs" "$url" "$proj" "$r" "${2:-$r/shots}" "${@:3}") ;;
   --move) run=(python3 -u -B "$here/move.py" "$url" "$proj" "$r") ;;
   --stream) shift; run=(python3 -u -I "$here/stream.py" "$url" "$proj" "$r" "$@") ;;
   *) run=(python3 -u -I "$here/check.py" "$url" "$proj" "$@") ;;

@@ -467,11 +467,10 @@ prompt(name, "Reply with exactly the word after and nothing else.")
 wait("interrupt: it did not take a prompt after", lambda: settled(name) and "after" in last_reply(name), 120)
 step("interrupt: and it answers the next prompt")
 
-for refused, path, body in (("model switch", "/api/agents/" + name + "/model", {"model": "sonnet"}),):
-    st, out = call("POST", path, body)
-    if st != 409 or "streamed_agent" not in str(out):
-        fail("%s: not refused: HTTP %s %s" % (refused, st, out))
-step("a model switch refuses it (409 streamed_agent)")
+st, out = call("POST", "/api/agents/" + name + "/model", {"model": "claude-nosuch-1"})
+if st != 400 or "unknown_model" not in str(out):
+    fail("model switch: one claude does not know was not refused: HTTP %s %s" % (st, out))
+step("a model claude does not know is refused (400 unknown_model)")
 
 out = remove(name, worktree=True)
 step("remove: gone from the list, its holder ended (%s)" % {k: out.get(k) for k in ("closed", "worktree_removed", "kept")})

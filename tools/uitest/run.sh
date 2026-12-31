@@ -341,7 +341,7 @@ fi
 if want openclaw; then node openclaw.mjs "http://127.0.0.1:$ocport" "$out" "http://127.0.0.1:$ocgw" || rc=1 ; fi
 # What a streamed claude asks, and one the user takes over in a terminal (docs/agents.md "Claude over the stream"): a hub
 # of its own whose claude is the fake one.
-if [ -z "${SCRIPTS:-}" ] || [[ " $SCRIPTS " == *" streamasks "* || " $SCRIPTS " == *" takeover "* || " $SCRIPTS " == *" streampark "* ]]; then
+if [ -z "${SCRIPTS:-}" ] || [[ " $SCRIPTS " == *" streamasks "* || " $SCRIPTS " == *" takeover "* || " $SCRIPTS " == *" streampark "* || " $SCRIPTS " == *" streamcoord "* ]]; then
   (cd "$app" && go build -o "$tmp/fake-claude" ./tools/smoke/fakeclaude)
   for w in 390 1280; do
     for d in "new$w" "take$w"; do
@@ -350,6 +350,8 @@ if [ -z "${SCRIPTS:-}" ] || [[ " $SCRIPTS " == *" streamasks "* || " $SCRIPTS " 
     done
     git -C "$tmp/sa-root/new$w" worktree add -q -b "park$w" "$tmp/sa-root/park$w" # parked and resumed: a worktree of its own
   done
+  # The hook that gives a coordinator its digest (streamcoord), as a host has it.
+  COMEBYE_STATE_DIR="$tmp/state-sa" "$tmp/comebye" coordinator install-hook >/dev/null
   saport=$((port + 430))
   COMEBYE_CLAUDE_BIN="$tmp/fake-claude" "$tmp/comebye" serve -throwaway "$tmp" -sock "$tmp/h.sock" -addr "127.0.0.1:$saport" -insecure-no-auth -test-mode -push=false \
     -launch-root "$tmp/sa-root" -state-dir "$tmp/state-sa" -host-name uitest -test-agents-ready >"$out/comebye-sa.log" 2>&1 &
@@ -358,6 +360,7 @@ fi
 if want streamasks; then node streamasks.mjs "http://127.0.0.1:$saport" "$out" "$tmp/sa-root" || rc=1 ; fi
 if want takeover; then node takeover.mjs "http://127.0.0.1:$saport" "$out" "$tmp/sa-root" "$tmp/comebye" "$tmp/state-sa" || rc=1 ; fi
 if want streampark; then node streampark.mjs "http://127.0.0.1:$saport" "$out" "$tmp/sa-root" || rc=1 ; fi
+if want streamcoord; then node streamcoord.mjs "http://127.0.0.1:$saport" "$out" || rc=1 ; fi
 # A release item closes itself once the fleet runs its version: a second build with a version stamped in, its own state.
 if want releaseauto; then
   (cd "$app" && go build -ldflags "-X main.version=v100.0.0" -o "$tmp/comebye-stamped" .)

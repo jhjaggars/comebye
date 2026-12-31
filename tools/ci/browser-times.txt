@@ -75,4 +75,5 @@ passkeygate 32
 pagechat 25
 streamasks 30
 streampark 45
+streamcoord 30
 takeover 20

@@ -1,6 +1,6 @@
 # The coordinator's fresh start (in-place context reset)
 
-A coordinator's context only grows: every ledger read, report and status answer adds to it, and the longer it is the dearer and less sharp each turn gets. The **fresh start** clears it without moving the coordinator: the hub sends `/clear` into the coordinator's own pane, and a Claude Code `SessionStart` hook loads a **digest** into the new session. The pane, the agent id, the name and the role stay as they were; only the session id changes.
+A coordinator's context only grows: every ledger read, report and status answer adds to it, and the longer it is the dearer and less sharp each turn gets. The **fresh start** clears it without moving the coordinator: the hub sends `/clear` to the coordinator (into its own pane, or [over the stream](#over-the-stream)), and a Claude Code `SessionStart` hook loads a **digest** into the new session. The pane, the agent id, the name and the role stay as they were; only the session id changes.
 
 It works for **Claude Code coordinators** only (the hook is Claude's). A Pi or other coordinator is never cleared.
 
@@ -30,6 +30,14 @@ Every part has its own budget and is cut with a note when it does not fit. Run i
 
 When the coordinator runs on a peer (the usual case: the hub is another machine) the hub drives it through the peer's host-side routes (`GET /api/agents/{target}/context`, `POST /api/agents/{target}/reset`); both are the user's, which is the hub's identity to a peer, and an agent token is refused.
 
+## Over the stream
+
+A coordinator that runs [over the stream](agents.md#claude-over-the-stream) gets the same fresh start, with the same guards, on the same claude process: `/clear` goes to it as a message, claude goes on in a new session, and the same `SessionStart` hook puts the digest there. What differs:
+
+- **No digest, no fresh start.** When the new session does not come up, or comes up without the digest, the agent is put back on the session it had, and nothing is lost. By hand you get that as the answer (`not_cleared`); after an automatic one you get a to-do, and the next automatic try is at least 30 minutes later.
+- **Cut short.** The agent's host notes the fresh start before it sends `/clear`, and the hub before it asks the host. When either stops in the middle, the host finishes or undoes it once it is back, and the hub then records it or tells you. Messages to the agent wait meanwhile.
+- A terminal that has the agent (`comebye attach`) refuses it (`taken_over`).
+
 ## Installing the hook (the user's step)
 
 1. On the host that runs the coordinator, with the `comebye` you want the hook to call:
@@ -57,5 +65,7 @@ The digest carries the tail of the coordinator's `state.md`, so what the coordin
 | `hook_not_installed` | The running session was not started with the hook (step 2 above). |
 | `queued` | The hub holds a message for the coordinator; it goes out first. Try again in a minute. |
 | `agent_busy` / `dialog_open` / `input_busy` | The coordinator is working, blocked, has a dialog open, or you are typing in its pane. |
-| `clear_not_confirmed` | `/clear` was sent but no new session appeared within 30 s. Look at the pane. |
+| `not_cleared` | Over the stream: the new session or its digest did not come, and the coordinator is back on the session it had. The message says what was missing. |
+| `did_not_come_back` | Over the stream: undoing it did not work yet either; the host tries again each minute. |
+| `clear_not_confirmed` | `/clear` was sent but no new session appeared within 30 s. Look at the pane (herdr only). |
 | "cleared, but the digest was not seen" | The new session started but the hook's digest is not in its transcript: the hook failed or the `comebye` it calls moved. Run `comebye coordinator digest` in the pane by hand. |

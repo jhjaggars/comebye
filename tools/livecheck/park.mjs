@@ -8,15 +8,19 @@
 //   - its holder is killed (-9, with its claude) in the middle of a turn: it comes back and is told once;
 //   - a handed-off agent's claude alone is killed in a turn: it stays cut off, its handoff running with no report,
 //     until it is restarted (from the app, then with comebye restart), is told once each time and goes on.
+//   - a streamed agent's model is switched in the app: claude's own transcript has the new model, one it does not know is
+//     refused, it answers a permission and a question on it, and keeps it through a restart and through herdr;
+//   - a coordinator begun in herdr goes to the stream, gets a fresh start in the app, shows it has the digest, and goes
+//     back to herdr as the same coordinator.
 // What it cannot show is a sign-in that expires (the fake claude does: tools/uitest/streampark.mjs).
 //
-//   node park.mjs HUB_URL REPO ROOT OUT_DIR
+//   node park.mjs HUB_URL REPO ROOT OUT_DIR [mover|parker|crasher|switcher|lead ...]     (default: each, one after another)
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { launch } from "../uitest/lib.mjs";
 
-const [base, repo, root, out] = process.argv.slice(2);
+const [base, repo, root, out, ...only] = process.argv.slice(2);
 if (new URL(base).port === "8741") { console.log("check: 8741 is the real hub's port"); process.exit(1); }
 fs.mkdirSync(out, { recursive: true });
 const t0 = Date.now();
@@ -276,13 +280,122 @@ const crasher = async () => {
   step(`a cut-off agent is removed by the user (without "allow working": ${refused.status} ${refused.body.code || ""} ${refused.body.message || ""})`);
 };
 
+const isClaude = (a, m) => (a.state_labels.model || "").includes(m);
+// The models of the session's answers, from claude's own file.
+const answeredBy = (session) => {
+  const dir = path.join(root, "home/.claude/projects");
+  const f = fs.readdirSync(dir).map((d) => path.join(dir, d, session + ".jsonl")).find((p) => fs.existsSync(p));
+  return fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.type === "assistant" && r.message.model !== "<synthetic>").map((r) => r.message.model);
+};
+const pickModel = async (name, model) => {
+  await chat(name);
+  await page.click("#d-more"); await page.click("#d-model");
+  await page.fill("#sw-q", model);
+  await page.locator(`#sw-list [data-model="${model}"]`).first().click();
+  await page.click("#sw-go");
+};
+const toast = async (re) => { await page.waitForFunction((s) => new RegExp(s).test(document.querySelector("#toast").textContent), re.source, { timeout: 40000 }); return page.textContent("#toast"); };
+
+const switcher = async () => {
+  await setting(true);
+  await start("switcher", "Remember the word larkspur for later. Reply with the word ready only.");
+  let a = await settled("switcher");
+  assert(isStream(a) && isClaude(a, "haiku"), "it did not start over the stream on haiku: " + JSON.stringify(a.state_labels));
+  const id = a.pane_id, session = sid(a);
+  const same = (x, what) => assert(isStream(x) && x.pane_id === id && sid(x) === session, `${what}: ${x.pane_id} ${sid(x)}, was ${id} ${session}`);
+  await pickModel("switcher", "claude-nosuch-1");
+  const no = await toast(/claude does not know it/);
+  await page.click("#sw-close");
+  await remembers("switcher", "larkspur");
+  assert(/haiku/.test(answeredBy(session).at(-1)), "a refused switch changed the model");
+  step(`a model claude does not know is refused (${no.trim()}), and it goes on as before`);
+
+  await pickModel("switcher", "sonnet");
+  const yes = await toast(/^Switched to claude-sonnet/); await shot("model-switched");
+  await remembers("switcher", "larkspur");
+  a = await named("switcher"); same(a, "switched");
+  assert(/sonnet/.test(answeredBy(session).at(-1)), "answered by " + answeredBy(session).at(-1));
+  step(`switched in the app: the app says "${yes.trim()}", and claude's own file has the next answer from ${answeredBy(session).at(-1)}, on the same session`);
+
+  const done = path.join(root, "tmp", "switch-done");
+  await send("switcher", `Use the Bash tool to run exactly this command: date > ${done}   Then reply with the word finished.`);
+  await until("the permission request", async () => { const x = await named("switcher"); return x.requests && x.requests.length; });
+  const yesBtn = page.locator("#answer .rq-opt", { hasText: /^Yes$/ }).first(); await yesBtn.waitFor(); await shot("model-permission");
+  await yesBtn.click();
+  await until("the command to run", async () => fs.existsSync(done));
+  await settled("switcher");
+  await send("switcher", "Use the AskUserQuestion tool to ask me one question: which color, with the options Red and Blue. Then reply with only the color I chose.");
+  await until("the question", async () => { const x = await named("switcher"); return x.requests && x.requests.length; });
+  await page.locator("#answer .rq-opt", { hasText: "Blue" }).first().click();
+  const go = page.locator("#answer .rq-send"); if (await go.count()) await go.click();
+  await until("it to say Blue", async () => { const ms = await said("switcher"); const at = ms.findLastIndex((m) => m.kind === "user" && /which color/.test(m.text || "")); return /blue/i.test(text(ms.slice(at), "assistant")); });
+  await settled("switcher");
+  step("a real permission request and a real question were answered after the switch");
+
+  await restart("switcher"); same(await settled("switcher"), "restarted");
+  await remembers("switcher", "larkspur");
+  assert(/sonnet/.test(answeredBy(session).at(-1)), "after a restart: " + answeredBy(session).at(-1));
+  await setting(false);
+  await restart("switcher"); a = await settled("switcher");
+  assert(!isStream(a), "not in herdr");
+  await remembers("switcher", "larkspur");
+  assert(/sonnet/.test(answeredBy(session).at(-1)), "in herdr: " + answeredBy(session).at(-1));
+  step(`it keeps the model through a restart and in herdr (${answeredBy(session).at(-1)})`);
+  await setting(true);
+};
+
+const lead = async () => {
+  execFileSync(path.join(root, "comebye"), ["coordinator", "install-hook"], { env: { HOME: path.join(root, "home"), PATH: process.env.PATH, COMEBYE_STATE_DIR: path.join(root, "state") } });
+  await setting(false);
+  const r = await call("POST", "/api/launch", { coordinator: true, new_coordinator: true, kind: "claude", name: "lead", model: "haiku", prompt: "Remember the word bluebell for later. Do not use any tools. Reply with the word ready only." });
+  assert(r.status === 200 && r.body.coordinator && !r.body.stream, "launch: " + JSON.stringify(r));
+  let a = await settled("lead");
+  await until("it to be ready", async () => /ready/i.test(text(await said("lead"), "assistant")));
+  a = await settled("lead");
+  const session = sid(a), pane = a.pane_id;
+  await setting(true);
+  let t = await restart("lead");
+  assert(/Comebye streams it now/.test(t), "to the stream: " + t);
+  a = await settled("lead");
+  assert(isStream(a) && sid(a) === session && a.pane_id !== pane, "to the stream: " + JSON.stringify(a));
+  await until("its role to follow", async () => (await call("GET", "/api/coordinator")).body.coordinators.some((c) => c.id === a.id));
+  await remembers("lead", "bluebell"); await list(); await shot("coordinator-streamed");
+  step(`a coordinator went to the stream (${pane} -> ${a.pane_id}) with its role, on the same session`);
+
+  await chat("lead");
+  await page.click("#d-more"); await page.click("#d-fresh");
+  await page.locator("#fs-ctx", { hasText: "Context:" }).waitFor(); await shot("fresh-start");
+  await page.click("#fs-go");
+  const done = await toast(/^Fresh start done/); await shot("fresh-start-done");
+  const b = await settled("lead");
+  assert(b.pane_id === a.pane_id && sid(b) !== session, "after the fresh start: " + JSON.stringify(b));
+  await send("lead", "No tools. Quote the first line of the Comebye digest you were given at the start of this conversation, word for word. Then, on a line of its own, the secret word I asked you to remember earlier, or NONE when you know of none.");
+  await until("it to show the digest", async () => { const s = text(await said("lead"), "assistant"); return /digest/i.test(s) && /NONE/.test(s) && !/bluebell/i.test(s); });
+  await settled("lead"); await shot("fresh-start-digest");
+  const last = (await call("GET", "/api/coordinator")).body.last;
+  assert(last.digest_landed && last.session_before === session && last.session_after === sid(b), JSON.stringify(last));
+  step(`its fresh start (${done.trim()}): the same id, a new session, it quotes the digest and no longer knows the word`);
+
+  await setting(false);
+  t = await restart("lead");
+  assert(/It runs in herdr now/.test(t), "to herdr: " + t);
+  const c = await settled("lead");
+  assert(!isStream(c), "not in herdr");
+  await until("its role and last fresh start to follow", async () => { const s = (await call("GET", "/api/coordinator")).body; return s.last.agent_id === c.id && s.coordinators.some((x) => x.id === c.id); });
+  await send("lead", "No tools. Reply with the word present only.");
+  await until("it to answer", async () => { const ms = await said("lead"); const at = ms.findLastIndex((m) => m.kind === "user" && /word present/.test(m.text || "")); return at >= 0 && /present/i.test(text(ms.slice(at), "assistant")); });
+  assert(sid(await settled("lead")) === sid(b), "in herdr on another session");
+  step(`and back in herdr (${a.pane_id} -> ${c.pane_id}) on the session of the fresh start, still a coordinator`);
+  await setting(true);
+};
+
 let failed = 0;
-const only = process.env.ONLY;
-for (const run of [mover, parker, crasher].filter((f) => !only || f.name === only)) {
+const runs = [mover, parker, crasher, switcher, lead].filter((r) => !only.length || only.includes(r.name));
+for (const run of runs) {
   try { await run(); }
   catch (e) { failed++; console.log(`FAIL: ${run.name}: ${e.message}`); await shot("failed-" + run.name).catch(() => {}); }
 }
-if (!failed) for (const n of ["mover", "parker"]) { const a = await named(n); if (a) await call("POST", "/api/remove", { agent: a.pane_id, name: n }); }
+if (!failed) for (const n of runs.map((r) => r.name)) { const a = await named(n); if (a) await call("POST", "/api/remove", { agent: a.pane_id, name: n }); }
 await browser.close();
 console.log(failed ? "FAILED" : "PASS");
 process.exit(failed ? 1 : 0);
