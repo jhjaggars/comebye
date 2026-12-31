@@ -1197,6 +1197,7 @@
     @keyframes spin { to { transform: rotate(360deg); } }
     @media (prefers-reduced-motion: reduce) { #launch.busy .ln-status::before { animation: none; } }
     .ln-go { display: block; width: 100%; margin-top: var(--sp-8); background: var(--blue); border-color: var(--blue); color: var(--on-accent); font-size: var(--fs-16); }
+    .ln-go[hidden] { display: none; }
     .ln-go:disabled { background: var(--panel2); border-color: var(--border); color: var(--muted); opacity: 1; }
     /* Model picker: a button that opens a searchable list grouped by provider. */
     .ln-model-btn {

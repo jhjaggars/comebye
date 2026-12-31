@@ -85,8 +85,10 @@ for (const width of [390, 1280]) {
     await page.goto(base + "/", { waitUntil: "load" });
     await menu("#row-restart");
     assert(/waits until that ends/.test(await page.textContent("#rt-note")), "the note");
+    assert(!(await page.isVisible("#rt-cancel")), "Call it off is shown with nothing to call off");
     await page.click("#rt-go");
     await page.waitForFunction(() => document.querySelector("#rt-result").textContent === "Restarted, on the same conversation.");
+    assert(!(await page.isVisible("#rt-cancel")), "Call it off is shown after the restart");
     await page.click("#rt-go");
     const b = await settled();
     assert(b.pane_id === a.pane_id && b.session === a.session, "another agent: " + JSON.stringify(b));
@@ -107,6 +109,7 @@ for (const width of [390, 1280]) {
     await menu("#row-restart");
     await page.click("#rt-cancel");
     await page.waitForFunction(() => /Called off/.test(document.querySelector("#rt-result").textContent));
+    assert(!(await page.isVisible("#rt-cancel")), "Call it off is shown once it was called off");
     await until("it to be called off", async () => !(await agentNamed(name)).restart_waiting);
     await page.click("#rt-go");
     assert((await agentNamed(name)).agent_status === "working", "it no longer works");
