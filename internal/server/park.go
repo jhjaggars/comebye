@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/goose"
+	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/todo"
 
 	"github.com/jhjaggars/comebye/internal/buildout"
@@ -770,7 +771,11 @@ func (s *Server) sessionStillThere(ctx context.Context, rec park.Record, dir str
 // catchUpNote is what the resumed agent is told first.
 func (s *Server) catchUpNote(ctx context.Context, rec park.Record, dir string, now time.Time) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "Comebye: you were parked (your pane was closed) %s and resumed just now, in the same worktree and on the same branch. ", parkAgo(now.Sub(rec.ParkedAt)))
+	closed := "your pane was closed"
+	if holder.ValidID(rec.PaneID) {
+		closed = "your process was ended"
+	}
+	fmt.Fprintf(&sb, "Comebye: you were parked (%s) %s and resumed just now, in the same worktree and on the same branch. ", closed, parkAgo(now.Sub(rec.ParkedAt)))
 	sb.WriteString("A new process runs your session, so nothing you had running survived: check any background task, loop, wakeup or dev server you started. Run `git status` first.")
 	if rec.Dirty {
 		fmt.Fprintf(&sb, " You were parked with %d uncommitted file(s); they were left as they were.", rec.DirtyFiles)
