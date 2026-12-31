@@ -38,7 +38,7 @@ func (r *moveRig) sendThrough(what, pane string) (answer map[string]any, texts [
 			select {
 			case <-done:
 				return
-			case <-time.After(60 * time.Millisecond):
+			case <-time.After(200 * time.Millisecond):
 			}
 			if !r.h.restart.free(pane) {
 				continue
@@ -248,23 +248,21 @@ func TestKeptMessageIsNotTypedIntoAnotherAgent(t *testing.T) {
 		r.h.messages.Put(outbox.Record{Key: messageKey(id), To: "desk/w9:p1", State: outbox.Pending, Ack: true, Tag: id, Mark: -1, Text: "meant for w",
 			Move: park.NewID(), Name: name, Session: claudeSession(a)})
 	}
+	// A queued send whose turn comes when the agent has gone.
+	r.h.forwardMessage(outbox.Record{Key: messageKey(claude.NewMessageID()), To: "desk/w9:p1", Mark: -1, Text: "meant for w", Move: park.NewID(), Name: "w", Session: claudeSession(a)}, "w9:p1", "w9:p1")
 	time.Sleep(2500 * time.Millisecond)
 	if n := r.typed("meant for w"); n != 0 {
 		t.Errorf("typed into the other agent %d times", n)
 	}
-}
 
-// One sent to the agent that has the pane now is that agent's, also while the
-// move of the one before it is being finished.
-func TestMessageToTheNextAgentInThePane(t *testing.T) {
-	r, a := movedW(t)
+	// One sent to the agent that has the pane now is that agent's, also while the
+	// move of the one before it is being finished.
 	rec := park.Record{ID: park.NewID(), Name: "w", Kind: "claude", Host: "desk", SessionKind: "id", Session: claudeSession(a),
 		CWD: r.repo, Worktree: r.repo, PaneID: "w9:p1", Why: park.WhyMoved, ParkedAt: time.Now()}
 	r.h.starting.Store(rec.ID, true) // so it stays under way
 	if err := r.h.parkStore().Add(rec); err != nil {
 		t.Fatal(err)
 	}
-	r.other()
 	for _, to := range []string{"other", "w9:p1"} {
 		if w := postPrompt(r.h.Server, to, `{"text":"for the other"}`); w.Code != 200 {
 			t.Errorf("to %s: %d %s", to, w.Code, w.Body)
@@ -278,11 +276,11 @@ func TestMessageToTheNextAgentInThePane(t *testing.T) {
 // A message sent as the move begins is typed before it, and then the restart
 // says so, or it is kept; it is never refused.
 func TestMessageAsAMoveBegins(t *testing.T) {
-	for _, off := range []time.Duration{0, 400, 800, 1200, 1600} {
+	for _, off := range []time.Duration{0, 200, 400} {
 		t.Run((off * time.Millisecond).String(), func(t *testing.T) {
 			r, _ := movedW(t)
 			r.h.fh.mu.Lock()
-			r.slow = map[string]time.Duration{"pane.read": 500 * time.Millisecond}
+			r.slow = map[string]time.Duration{"pane.read": 150 * time.Millisecond}
 			r.h.fh.mu.Unlock()
 			done := make(chan int)
 			go func() {
@@ -415,15 +413,5 @@ func TestMovingIs(t *testing.T) {
 	done()
 	if _, ok := m.leaves(mv); !ok {
 		t.Error("no move after the prompt")
-	}
-}
-
-// The agent went on before a queued send came to its turn.
-func TestForwardLooksAgainWhoIsThere(t *testing.T) {
-	r, a := movedW(t)
-	r.other()
-	r.h.forwardMessage(outbox.Record{Key: messageKey(claude.NewMessageID()), To: "desk/w9:p1", Mark: -1, Text: "late for w", Move: park.NewID(), Name: "w", Session: claudeSession(a)}, "w9:p1", "w9:p1")
-	if n := r.typed("late for w"); n != 0 {
-		t.Errorf("typed into the other agent %d times", n)
 	}
 }

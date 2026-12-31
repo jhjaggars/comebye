@@ -47,6 +47,9 @@ type ackRig struct {
 func newAckRig(t *testing.T) *ackRig {
 	t.Helper()
 	t.Setenv("ACK_TEST_HOLDER", "1")
+	// The holders and the fake claude are this binary: built with -race, each
+	// would sleep a second as it ends, several times in every start.
+	t.Setenv("GORACE", strings.TrimSpace(os.Getenv("GORACE")+" atexit_sleep_ms=0"))
 	r := &ackRig{t: t, home: t.TempDir(), repo: t.TempDir()}
 	dir, err := os.MkdirTemp("", "ack") // short: unix socket paths are limited
 	if err != nil {
