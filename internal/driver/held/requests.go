@@ -250,9 +250,13 @@ func (d *Driver) replay(id string) {
 	if first > 1 {
 		d.Apply(id, holder.Answer{Gap: &holder.Gap{From: 1, To: first - 1}})
 	}
-	for i := range evs {
-		d.Apply(id, holder.Answer{Ev: &evs[i]})
-	}
+	d.readAll(id, evs, first, func(e holder.Event) { d.Apply(id, holder.Answer{Ev: &e}) }, func(f func(*Session)) {
+		d.Mu.Lock()
+		defer d.Mu.Unlock()
+		if t := d.Agents[id]; t != nil {
+			f(&t.Sess)
+		}
+	})
 	d.setReplay(id, false)
 	if d.Applied != nil {
 		d.Applied(id)
@@ -270,5 +274,6 @@ func (d *Driver) setReplay(id string, on bool) {
 	if !on {
 		t.asks = "\x00" // written once as it stands now
 		d.saveAsks(id, t)
+		d.saveMsgs(id, t, 0)
 	}
 }

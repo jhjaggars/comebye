@@ -93,6 +93,8 @@ func (d *Driver) applied(id string) {
 	x := more(&t.Sess)
 	sid, file := t.Sess.OnSession, x.File
 	same := sid == "" || sid == t.Spec.Labels[held.LabelSession] && file == t.Spec.Labels[LabelFile]
+	// It was told something there: its file is written by now.
+	said := t.Sess.Results > 0 && sid != "" && t.Spec.Labels[LabelSaid] != sid && t.Sess.Took > 0 && fileThere(file)
 	stuck := len(x.queue) > 0 && !x.clearing && !t.Sess.Turn && !t.Sess.Compacting
 	if stuck {
 		x.clearing = true
@@ -114,7 +116,7 @@ func (d *Driver) applied(id string) {
 			}
 		}()
 	}
-	if same {
+	if same && !said {
 		return
 	}
 	if err := d.EditSpec(id, func(s *holder.Spec) bool {
@@ -127,11 +129,19 @@ func (d *Driver) applied(id string) {
 		if file != "" {
 			s.Labels[LabelFile] = file
 		}
+		if said {
+			s.Labels[LabelSaid] = sid
+		}
 		return true
 	}); err != nil {
 		d.Log("%s: %v", id, err)
 	}
 	d.Changed()
+}
+
+func fileThere(f string) bool {
+	fi, err := os.Stat(f)
+	return err == nil && fi.Size() > 0
 }
 
 // ---- the program ----
@@ -331,6 +341,9 @@ func (d *Driver) sessionGone(id string) error {
 	if err != nil {
 		return nil
 	}
+	if goneFile(s) != "" {
+		return driver.Errorf(http.StatusConflict, "session_gone", "%s", goneText(f))
+	}
 	j := held.NewSession(proto{})
 	for _, e := range evs {
 		j.Apply(e)
@@ -338,7 +351,7 @@ func (d *Driver) sessionGone(id string) error {
 	if j.OnSession != "" && j.OnSession != s.Labels[held.LabelSession] || !slices.ContainsFunc(j.Lines, func(l string) bool { return strings.HasPrefix(l, "> ") }) {
 		return nil
 	}
-	return driver.Errorf(http.StatusConflict, "session_gone", "pi's session file %s is gone: pi would begin an empty session in its place", f)
+	return driver.Errorf(http.StatusConflict, "session_gone", "%s", goneText(f))
 }
 
 // Restart and Resume are held's, and note the version of pi that runs now.

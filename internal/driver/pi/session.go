@@ -35,6 +35,7 @@ type extra struct {
 	started   []*prompt // answered "started", its user message not seen yet
 	queue     []*prompt // pi's follow-up queue, as it last was; id "" until the answer names it
 	leaving   []*prompt // out of the queue, its user message not seen yet
+	aborted   []*prompt // not answered when an abort was: pi may still run it
 	failed    string    // why the newest answer of the model failed
 	clearing  bool      // comebye asked for the queue back (Driver.applied)
 	thinkErr  map[string]string
@@ -172,6 +173,8 @@ func (proto) Out(s *held.Session, text string, e holder.Event) {
 		x.Thinking = l.Level
 	case "extension_ui_request":
 		x.ui(s, l, text, e)
+	case "comebye_error": // `comebye pi gone`, in the place of pi
+		s.AddLine("(" + l.Error + ")")
 	case "extension_error":
 		s.AddLine("(an extension failed: " + held.OneLine(l.Error, 300) + ")")
 	default:
@@ -187,12 +190,13 @@ func (x *extra) response(s *held.Session, l *Line, at time.Time) {
 	s.Replied = l.ID
 	switch l.Command {
 	case "prompt":
-		i := slices.IndexFunc(x.sent, func(p *prompt) bool { return p.id == l.ID })
-		if i < 0 {
+		p := take(&x.sent, l.ID)
+		if p == nil {
+			p = take(&x.aborted, l.ID)
+		}
+		if p == nil {
 			return
 		}
-		p := x.sent[i]
-		x.sent = slices.Delete(x.sent, i, i+1)
 		var d struct {
 			Disposition string `json:"disposition"`
 		}
@@ -266,14 +270,78 @@ func (x *extra) response(s *held.Session, l *Line, at time.Time) {
 	case "abort":
 		x.sent = slices.DeleteFunc(x.sent, func(p *prompt) bool {
 			// A command of an extension's was running, and runs no more as far
-			// as anyone can tell. Of another message it is not known whether pi
-			// has it: it is not written again to this pi.
-			if p.aborted && strings.HasPrefix(p.text, "/") {
+			// as anyone can tell. Another message pi was still getting ready
+			// (an extension looks at it first), and its answer comes later.
+			switch {
+			case p.aborted && strings.HasPrefix(p.text, "/"):
 				s.Take(p.id)
+			case p.aborted:
+				x.aborted = append(x.aborted, p)
 			}
 			return p.aborted
 		})
 	}
+}
+
+// take takes the prompt id out of ps, nil when it is not in it.
+func take(ps *[]*prompt, id string) *prompt {
+	i := slices.IndexFunc(*ps, func(p *prompt) bool { return p.id == id })
+	if i < 0 {
+		return nil
+	}
+	p := (*ps)[i]
+	*ps = slices.Delete(*ps, i, i+1)
+	return p
+}
+
+// keptExtra is what held keeps of it beside the journal (held.Keeper).
+type keptExtra struct {
+	Streaming                              bool         `json:"streaming,omitempty"`
+	Sent, Started, Queue, Leaving, Aborted []keptPrompt `json:",omitempty"`
+}
+
+type keptPrompt struct {
+	ID, Text string
+	Taken    bool `json:",omitempty"`
+}
+
+func (proto) Keep(s *held.Session) any {
+	x := more(s)
+	of := func(ps []*prompt) (out []keptPrompt) {
+		for _, p := range ps {
+			out = append(out, keptPrompt{p.id, p.text, p.taken})
+		}
+		return out
+	}
+	return keptExtra{x.streaming, of(x.sent), of(x.started), of(x.queue), of(x.leaving), of(x.aborted)}
+}
+
+func (proto) Kept(s *held.Session, b []byte) {
+	var k keptExtra
+	if json.Unmarshal(b, &k) != nil {
+		return
+	}
+	of := func(ps []keptPrompt) (out []*prompt) {
+		for _, p := range ps {
+			out = append(out, &prompt{id: p.ID, text: p.Text, taken: p.Taken})
+		}
+		return out
+	}
+	x := more(s)
+	x.streaming, x.sent, x.started, x.queue, x.leaving, x.aborted = k.Streaming, of(k.Sent), of(k.Started), of(k.Queue), of(k.Leaving), of(k.Aborted)
+	x.stands(s)
+}
+
+// Lost: what pi was given may have been answered, run or given back meanwhile.
+// Its messages are still told by their text when they show, but none makes a
+// turn.
+func (proto) Lost(s *held.Session) {
+	x := more(s)
+	for _, ps := range [][]*prompt{x.started, x.sent, x.aborted} {
+		x.leaving = append(x.leaving, ps...)
+	}
+	x.streaming, x.clearing, x.sent, x.started, x.aborted = false, false, nil, nil, nil
+	x.stands(s)
 }
 
 // on notes the session pi is on.
@@ -341,7 +409,7 @@ func (x *extra) user(s *held.Session, text string) {
 			return
 		}
 	}
-	for _, p := range x.sent { // the answer is still to come
+	for _, p := range append(slices.Clone(x.sent), x.aborted...) { // the answer is still to come
 		if p.text == text {
 			s.Take(p.id)
 			return

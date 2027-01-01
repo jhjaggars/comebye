@@ -1940,6 +1940,10 @@ wait in comebye.
 cancels what an extension asks. Messages that waited are not lost: they go in
 again, in order, as the next turn.
 
+pi runs a message twice that it is given twice, so comebye keeps what it knows of
+an agent's messages beside its journal (`<id>.msgs` in the holders directory): a
+journal that rolled over while a message waited neither loses it nor repeats it.
+
 **pi's own commands** (`/model`, `/compact` and the like) belong to its terminal,
 and pi over RPC would take them for words to the model, so comebye refuses them
 with the way to do it: *Switch model…* for the model and the thinking level, a
@@ -1948,7 +1952,8 @@ take-over for the rest. An extension's commands, skills and prompt templates wor
 **What extensions ask.** A yes or no, a choice, a line or a longer text
 (`ctx.ui.confirm`, `select`, `input`, `editor`) blocks the agent, shows in the chat
 and in To do, and is answered there by its id. One with a time limit goes away when
-pi stops waiting. A notification is a line in the log of the agent's output.
+pi stops waiting. One that the extension gives up by itself stays until you answer
+or cancel it, as pi does not say so; the answer then goes nowhere. A notification is a line in the log of the agent's output.
 
 **An extension's own screen** (`ctx.ui.custom`) cannot be drawn over RPC: pi
 answers the extension at once with nothing. comebye's extension for its pi agents
@@ -1966,7 +1971,8 @@ them, take the agent over, run `/trust` and leave.
 
 **Cut off.** A pi that is killed may leave the command it ran running: the note the
 agent gets when it is back says so. A session file that is gone is not replaced by
-an empty session: the restart is refused (`session_gone`).
+an empty session: a restart is refused (`session_gone`), and a pi that its holder
+brings back by itself does not start, and says why.
 
 **Taking over** opens pi's own interface on the session. Leave with `/quit` or
 Ctrl+D. After `/new` or `/resume` there, the agent comes back on the session you

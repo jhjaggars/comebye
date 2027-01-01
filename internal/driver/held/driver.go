@@ -31,6 +31,8 @@ type Tracked struct {
 	Refused string             // why comebye stopped it (claude: an API key where the subscription is expected)
 	claimed map[string]bool    // request ids whose answer is being sent (requests.go)
 	asks    string             // the request ids last written to the asks file
+	msgs    []byte             // what was last written of its messages (kept.go)
+	msgsAge int64              // the bytes of its journal since then
 	Replay  bool               // the journal is being read from its start
 }
 
@@ -280,19 +282,24 @@ func (d *Driver) Apply(id string, a holder.Answer) {
 		return
 	}
 	before := d.view(t)
+	size := 0
 	if a.Gap != nil {
-		t.Sess.Gap()
+		if t.Sess.Gap(); t.Sess.Seq > 0 {
+			t.Sess.missed()
+		}
 		t.Sess.restore(d.readAsks(id), a.Gap.To)
 		if a.Gap.To > t.Sess.Seq {
 			t.Sess.Seq = a.Gap.To
 		}
 	} else if a.Ev != nil {
 		t.Sess.Apply(*a.Ev)
+		size = len(a.Ev.Data)
 	}
 	after := d.view(t)
 	resume := len(t.Spec.Resume) == 0 && t.Spec.State == holder.StateRun && t.Sess.SessionID != ""
 	quiet := t.Replay // scan says it changed once it is read
 	d.saveAsks(id, t)
+	d.saveMsgs(id, t, size)
 	d.Mu.Unlock()
 	if resume {
 		d.setResume(id)

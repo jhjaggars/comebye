@@ -78,6 +78,9 @@ type Session struct {
 	Took   int
 	Runs   int
 	Gapped bool
+	// Unsure: events of the program that runs were missed, so a message it
+	// was given and has not taken may be gone (Keeper.Lost).
+	Unsure bool
 	// X is Proto's own. It is kept over a start of the program (Runs).
 	X any
 
@@ -259,6 +262,7 @@ func (s *Session) Apply(e holder.Event) {
 		return
 	}
 	s.Seq, s.Lost = e.Seq, false
+	s.expire(e.Time)
 	if s.p == nil {
 		panic("held: a Session with no Proto")
 	}
@@ -272,7 +276,7 @@ func (s *Session) Apply(e holder.Event) {
 		s.cutBy(e, agent.CutHolder, whyHolderLost)
 		s.Halted, s.StartSeq, s.Replied, s.Tool = false, e.Seq, "", ""
 		s.OnSession, s.Switch = "", ModelSwitch{}
-		s.Taken = false
+		s.Taken, s.Unsure = false, false
 		s.Running, s.Ended, s.Turn, s.Compacting = true, "", false, false
 		s.Runs++
 		s.Version = "" // this program has not said what it is

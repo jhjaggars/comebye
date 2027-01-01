@@ -108,6 +108,7 @@ func (w *watcher) apply(ctx context.Context, e holder.Event) {
 
 // state tells what the agent does now, when that changed.
 func (w *watcher) state() {
+	w.s.expire(time.Now())
 	n := w.s.Note()
 	if n == "" {
 		n = string(w.s.Status())

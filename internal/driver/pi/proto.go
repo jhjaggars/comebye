@@ -31,6 +31,9 @@ const (
 	LabelFile = "session_file"
 	// LabelVersion is the version of pi it was last started with by comebye.
 	LabelVersion = "pi_version"
+	// LabelSaid is the session in which the user has said something: pi has
+	// written its file.
+	LabelSaid = "session_said"
 )
 
 // The kinds of a streamed pi's dialogs: what an extension asks.
@@ -246,10 +249,33 @@ func (pr proto) ComeBack(s holder.Spec) []string {
 	if fi, err := os.Stat(f); f == "" || err != nil || fi.Size() == 0 {
 		f = ""
 	}
+	if f == "" && goneFile(s) != "" {
+		exe, err := os.Executable()
+		if err != nil {
+			exe = os.Args[0]
+		}
+		return []string{exe, "pi", "gone", goneFile(s)}
+	}
 	if p := extensionIn(s.Argv); p != "" {
 		_ = writeExtension(p) // pi does not start without it
 	}
 	return sessionArgv(s.Argv, sid, f)
+}
+
+// goneFile is the file of s's session when it was there and is not any more, ""
+// otherwise: pi would begin an empty session in its place and not say so.
+func goneFile(s holder.Spec) string {
+	f, _ := proto{}.SessionFile(s)
+	sid := s.Labels[held.LabelSession]
+	if sid == "" || s.Labels[LabelSaid] != sid {
+		return ""
+	}
+	if f == "" {
+		f = "of " + sid
+	} else if _, err := os.Stat(f); !errors.Is(err, os.ErrNotExist) {
+		return ""
+	}
+	return f
 }
 
 // sessionArgv is argv on session sid, which is in file when that is not "".
@@ -375,6 +401,9 @@ func (proto) Row(line []byte) []string {
 // Terminal is the same pi, without --mode rpc. comebye's extension tells exe of
 // each session it opens.
 func (pr proto) Terminal(s holder.Spec, dir, exe, _ string) (argv, env []string, err error) {
+	if f := goneFile(s); f != "" {
+		return nil, nil, errors.New(goneText(f))
+	}
 	argv = pr.ComeBack(s)
 	start := StartArgs()
 	if len(argv) <= len(start) || !slices.Equal(argv[1:1+len(start)], start) {

@@ -90,7 +90,7 @@ func (d *Driver) Send(ctx context.Context, target, id, text string, wait time.Du
 // msgView is a message as Send sees it now.
 type msgView struct {
 	SentMsg
-	waiting bool // the the program that runs has it, as far as is known
+	waiting bool // the program that runs has it, as far as is known
 }
 
 func (d *Driver) message(pane, id string) (v msgView, sent bool) {
@@ -107,7 +107,7 @@ func (d *Driver) message(pane, id string) (v msgView, sent bool) {
 // has reports whether the program that runs has m and has not taken it, as
 // far as is known. again is Proto.Again.
 func (s *Session) has(m SentMsg, again bool) bool {
-	return m.Run == s.Runs && !m.Taken && !m.Back && (m.Queued || !again || time.Since(m.At) < confirmWait)
+	return m.Run == s.Runs && !m.At.IsZero() && !m.Taken && !m.Back && (m.Queued || !again || time.Since(m.At) < confirmWait)
 }
 
 // queued is a message that was not written yet because the agent could not
@@ -141,6 +141,33 @@ func (d *Driver) inLine(pane, id string, wait bool) bool {
 	return !wait
 }
 
+// lineUpBack puts the messages the program gave back a moment ago in front of
+// id, which was not among them: their senders ask again shortly. The caller
+// holds Mu.
+func (d *Driver) lineUpBack(pane, id string, s *Session) {
+	if m := s.Msgs[id]; d.P.Again() || m.Back {
+		return
+	}
+	var back []string
+	for x, m := range s.Msgs {
+		if m.Back && m.Why == "" && time.Since(m.BackAt) < confirmWait && !slices.ContainsFunc(d.queued[pane], func(q queued) bool { return q.id == x }) {
+			back = append(back, x)
+		}
+	}
+	slices.SortFunc(back, func(a, b string) int { return s.Msgs[a].At.Compare(s.Msgs[b].At) })
+	var line []queued
+	for _, x := range back {
+		line = append(line, queued{x, s.Msgs[x].BackAt})
+	}
+	if len(line) == 0 {
+		return
+	}
+	if d.queued == nil {
+		d.queued = map[string][]queued{}
+	}
+	d.queued[pane] = append(line, d.queued[pane]...)
+}
+
 // refusedWait is how long the program is not asked again to take a message it
 // refused.
 const refusedWait = 30 * time.Second
@@ -170,7 +197,15 @@ func (d *Driver) hand(ctx context.Context, pane, id, text string, wait time.Dura
 		return false, driver.Errorf(http.StatusServiceUnavailable, "agent_not_read", "%s's journal is still being read: try again", pane)
 	}
 	m, sent := d.message(pane, id)
-	if m.Taken || m.waiting {
+	d.Mu.Lock()
+	// Of a program between turns that had it when events were missed: it came
+	// to it, which its session says, or gave it back.
+	unsure := false
+	if t := d.Agents[pane]; t != nil && m.waiting {
+		unsure = t.Sess.Unsure && !t.Sess.Turn && !t.Sess.Compacting && time.Since(m.At) > confirmWait
+	}
+	d.Mu.Unlock()
+	if m.Taken || m.waiting && !unsure {
 		return m.Taken, nil
 	}
 	d.Mu.Lock()
@@ -180,7 +215,7 @@ func (d *Driver) hand(ctx context.Context, pane, id, text string, wait time.Dura
 		return false, driver.ErrNotFound(pane)
 	}
 	spec, blocked, running := t.Spec, len(t.Sess.Pending) > 0, t.Sess.Running
-	lost := sent && m.Run != t.Sess.Runs || !sent && t.Sess.Gapped
+	lost := unsure || sent && m.Run != t.Sess.Runs || !sent && t.Sess.Gapped
 	refused, hold := d.P.Refuse(&t.Sess, text), d.P.Hold(&t.Sess, text)
 	if m.Back && m.Why != "" && time.Since(m.BackAt) < refusedWait {
 		refused = driver.Errorf(http.StatusConflict, "message_refused", "%s did not take the message: %s", d.P.Kind(), m.Why)
@@ -211,6 +246,7 @@ func (d *Driver) hand(ctx context.Context, pane, id, text string, wait time.Dura
 		return false, driver.Errorf(http.StatusConflict, "agent_not_running", "%s is not running", pane)
 	}
 	d.Mu.Lock()
+	d.lineUpBack(pane, id, &t.Sess)
 	goes := d.inLine(pane, id, hold != nil)
 	d.Mu.Unlock()
 	if !goes {

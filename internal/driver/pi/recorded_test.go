@@ -74,7 +74,7 @@ func TestRecorded(t *testing.T) {
 					t.Errorf("%d aborted, %d taken, %q", aborted, taken, s.Lines)
 				}
 			case "dialogs":
-				if len(asked) != 7 || len(s.RequestIDs()) != 1 || aborted != 1 { // the one with a time limit goes with the clock
+				if len(asked) != 7 || len(s.RequestIDs()) != 0 || aborted != 1 {
 					t.Errorf("%d asked, %d open, %d aborted", len(asked), len(s.RequestIDs()), aborted)
 				}
 			case "crash":

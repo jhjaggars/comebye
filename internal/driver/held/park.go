@@ -279,11 +279,9 @@ func (d *Driver) Took(id, msg, text string) (bool, error) {
 		return false, err
 	}
 	if !sent { // not followed any more: what its journal says
-		if evs, _, _, jerr := holder.ReadJournal(holder.JournalPath(d.Dir, id), 0); jerr == nil {
+		if evs, first, _, jerr := holder.ReadJournal(holder.JournalPath(d.Dir, id), 0); jerr == nil {
 			j := NewSession(d.P)
-			for _, e := range evs {
-				j.Apply(e)
-			}
+			d.readAll(id, evs, first, j.Apply, func(f func(*Session)) { f(&j) })
 			if m.SentMsg = j.Msgs[msg]; m.Taken {
 				return true, nil
 			}

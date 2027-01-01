@@ -140,6 +140,7 @@ func (t Take) Do(ctx context.Context) (env []string, program string, err error) 
 			c.Close()
 			return nil, "", err
 		}
+		s.expire(time.Now())
 		switch {
 		case !s.Running && s.Ended != "":
 			c.Close()

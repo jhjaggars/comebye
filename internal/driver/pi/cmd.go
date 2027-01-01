@@ -1,6 +1,7 @@
 package pi
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -27,14 +28,24 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(
 		}
 		return 0
 	}
+	if len(args) == 2 && args[0] == "gone" {
+		b, _ := json.Marshal(Line{Type: "comebye_error", Error: goneText(args[1])})
+		fmt.Fprintf(stdout, "%s\n", b)
+		return 1
+	}
 	fmt.Fprint(stderr, `Usage: comebye pi <command>
 
 What comebye's own extension and tests call for pi agents over the stream:
 
   session ID SESSION FILE   records the session a taken-over pi is on
+  gone FILE                 runs in the place of pi when its session's file is gone, and says so
   fake ARGS...              the fake pi the tests and the dev server run
 `)
 	return 2
+}
+
+func goneText(file string) string {
+	return "pi's session file " + file + " is gone: pi would begin an empty session in its place"
 }
 
 // SetSession records that id's pi, in a terminal, is on session sid in file now.
