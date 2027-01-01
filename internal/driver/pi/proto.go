@@ -132,6 +132,9 @@ func (proto) Dialog(p held.Pending) *dialog.Dialog {
 	if p.Until != nil {
 		d.Note = "The extension goes on without an answer at " + p.Until.UTC().Format("15:04:05") + " UTC."
 	}
+	if len(l.Prefill) > dialog.MaxReplyText {
+		d.Note = strings.TrimSpace(d.Note + " The text is longer than can be sent from here: answer in a terminal (comebye attach --now AGENT).")
+	}
 	d.Finish()
 	sum := sha256.Sum256([]byte(d.Fingerprint + "\x00" + p.ID))
 	d.Fingerprint = hex.EncodeToString(sum[:])[:16]

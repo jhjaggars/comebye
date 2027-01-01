@@ -1,5 +1,5 @@
-// Comebye, what a streamed claude asks: a permission, a question (or several) or a plan to approve
-// (internal/server/requests.go). Each is data with an id. The agent's chat and its To do item draw the same form here,
+// Comebye, what a streamed agent asks: claude's permission, question (or several) or plan to approve, and the question of
+// an extension of pi's (internal/server/requests.go). Each is data with an id. The agent's chat and its To do item draw the same form here,
 // and an answer from either goes to that id. One of the app's plain scripts, loaded in web.Shell's order; see the top
 // of core.js.
 // Names from the other app scripts (web/crossfile_test.go holds this list to the code):
@@ -24,7 +24,10 @@ function reqState(id) {
 
 const reqIsQuestion = (d) => !!(d.parts && d.parts.length);
 // One question with one choice: a tap on an option is the answer.
-const reqOneTap = (d) => d.parts.length === 1 && !d.parts[0].multi;
+const reqOneTap = (d) => d.parts.length === 1 && !d.parts[0].multi && !reqTextOnly(d.parts[0]);
+// A part with no options takes a text: it may come with one to change, and with several lines.
+const reqTextOnly = (p) => !(p.options && p.options.length);
+const reqText = (d, s, i) => s.texts[i] ?? d.parts[i].text ?? "";
 
 // reqHtml is the form. at says where an answer goes: {todo: item id} or {pane: agent id}. ro: closed, nothing to press.
 function reqHtml(d, at, ro = false) {
@@ -37,10 +40,11 @@ function reqInner(d, ro) {
   let html = d.asker ? `<div class="rq-asker">${esc(d.asker)} asks</div>` : "";
   if (reqIsQuestion(d)) {
     html += d.parts.map((p, i) => reqPartHtml(d, p, i, s, off, ro)).join("");
+    if (d.note) html += `<div class="rq-cut">${esc(d.note)}</div>`;
     if (!ro) {
       const left = reqMissing(d, s);
       html += '<div class="rq-acts">' +
-        (reqOneTap(d) && !(s.texts[0] || "").trim() ? "" : `<button type="button" class="rq-send"${off || left ? " disabled" : ""}>${left && d.parts.length > 1 ? `Send (${left} to answer)` : "Send"}</button>`) +
+        (reqOneTap(d) && !reqText(d, s, 0).trim() ? "" : `<button type="button" class="rq-send"${off || left ? " disabled" : ""}>${left && d.parts.length > 1 ? `Send (${left} to answer)` : "Send"}</button>`) +
         `<button type="button" class="rq-no"${off ? " disabled" : ""}>${esc(d.cancel_label || "Decline")}</button></div>`;
     }
   } else {
@@ -49,7 +53,10 @@ function reqInner(d, ro) {
     if (d.detail) html += `<pre class="rq-detail" tabindex="0">${esc(d.detail)}</pre>`;
     if (d.plan) html += `<div class="rq-plan md" tabindex="0">${renderMarkdown(d.plan, "rq:" + d.request)}</div>`;
     if (d.note) html += `<div class="rq-cut">${esc(d.note)}</div>`;
-    if (!ro) {
+    if (!ro && d.agent === "pi") { // the extension's own options, in its order; it takes no words with them
+      html += '<div class="rq-opts">' + (d.options || []).map((o, i) => reqOptHtml(o, "data-opt", i, s.busy === "opt" + i, off)).join("") + "</div>" +
+        (d.kind === "pi-stream-select" ? `<div class="rq-acts"><button type="button" class="rq-no"${off ? " disabled" : ""}>${esc(d.cancel_label || "Cancel")}</button></div>` : "");
+    } else if (!ro) {
       // The options keep their numbers; the standing yes is drawn between yes and no.
       const opts = (d.options || []).map((o, i) => ({ o, i })), no = opts.filter((x) => x.i === 1);
       html += '<div class="rq-opts">' + opts.filter((x) => x.i !== 1).concat(no).map(({ o, i }) => reqOptHtml(o, "data-opt", i, s.busy === "opt" + i, off)).join("") + "</div>" +
@@ -68,6 +75,11 @@ function reqOptHtml(o, attr, i, on, off, role = "") {
 
 function reqPartHtml(d, p, i, s, off, ro) {
   if (ro) return `<div class="rq-part"><div class="rq-q">${esc(p.question)}</div><div class="rq-hint">${esc((p.options || []).map((o) => o.label).join(" · "))}</div></div>`;
+  if (reqTextOnly(p)) {
+    const attrs = `class="rq-text" maxlength="8000" placeholder="${escAttr(p.hint || "")}" aria-label="${escAttr(p.question)}"${off ? " disabled" : ""}`, text = reqText(d, s, i);
+    return `<div class="rq-part" data-part="${i}"><div class="rq-q">${esc(p.question)}</div>
+    ${p.long ? `<textarea ${attrs} rows="6">${esc(text)}</textarea>` : `<input type="text" ${attrs} autocomplete="off" value="${escAttr(text)}">`}</div>`;
+  }
   const picks = s.picks[i] || [], role = p.multi ? "checkbox" : "radio";
   return `<div class="rq-part" data-part="${i}">${p.header ? `<div class="rq-head">${esc(p.header)}</div>` : ""}<div class="rq-q">${esc(p.question)}</div>
     ${p.multi ? '<div class="rq-hint">Pick one or more.</div>' : ""}
@@ -76,9 +88,9 @@ function reqPartHtml(d, p, i, s, off, ro) {
 }
 
 function reqAnswers(d, s) {
-  return d.parts.map((_, i) => ({ picks: s.picks[i] || [], text: (s.texts[i] || "").trim() }));
+  return d.parts.map((_, i) => ({ picks: s.picks[i] || [], text: reqTextOnly(d.parts[i]) ? reqText(d, s, i) : (s.texts[i] || "").trim() }));
 }
-function reqMissing(d, s) { return reqAnswers(d, s).filter((a) => !a.picks.length && !a.text).length; }
+function reqMissing(d, s) { return reqAnswers(d, s).filter((a) => !a.picks.length && !a.text.trim()).length; }
 
 // reqWords is an answer as the user reads it back.
 function reqWords(d, r) {
@@ -95,7 +107,7 @@ function reqDraw(id) {
 }
 
 // reqSend sends one answer to request id, once: the form is locked while it is out, and stays so when it went through or
-// when claude has stopped waiting. After any other failure it is as it was, with the reason.
+// when the agent has stopped waiting. After any other failure it is as it was, with the reason.
 async function reqSend(el, r, mark) {
   const id = el.dataset.rq, d = reqSeen.get(id), s = reqState(id);
   if (!d || s.busy || s.sent || s.over || hubBlocked()) return;

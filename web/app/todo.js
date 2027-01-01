@@ -1471,7 +1471,7 @@ function todoItemHtml(t, pfx, asPanel) {
     const busy = "";
     const isRev = todoIsReview(t);
     const isAp = t.kind === "approval" && !!t.approval;
-    const rq = t.dialog && t.dialog.request; // what a streamed claude waits on, answered by its id (requests.js)
+    const rq = t.dialog && t.dialog.request; // what a streamed agent waits on, answered by its id (requests.js)
     const form = ans || isRel || isRev || isAp || rq ? ""
       : `<textarea class="td-text" id="${pfx}-answer-${escAttr(t.id)}" rows="2" maxlength="4000" placeholder="Your answer" aria-label="Your answer">${esc(todoDraft(t.id))}</textarea>`;
     panel = `<div class="td-panel" id="${escAttr(pid)}" role="region" aria-labelledby="${escAttr(rid)}">

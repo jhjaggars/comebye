@@ -20,8 +20,8 @@ import (
 )
 
 // Requests: the permissions, questions and plan approvals of an agent that
-// asks by request id (driver.Asker: a streamed claude, docs/agents.md
-// "Claude over the stream").
+// asks by request id (driver.Asker: a streamed claude or pi, docs/agents.md
+// "Claude over the stream" and "Pi over the stream").
 //
 //	GET  /api/agents/{target}/dialog → {"dialog": oldest|null, "requests": [Dialog]}
 //	POST /api/agents/{target}/answer   {"request","action","index","answers","text","fingerprint"}
@@ -30,7 +30,7 @@ import (
 // and no guess: the hub files one to-do item per request as soon as it sees
 // it (AgentInfo.Requests), the chat's answer card shows the same one, and
 // an answer from either goes to that id. A request that was answered, or
-// that claude gave up, takes no answer (already_answered, request_gone), and
+// that the agent gave up, takes no answer (already_answered, request_gone), and
 // nothing else gets it. Who may answer is as for any dialog: the two routes
 // are the user's alone (policy.go).
 //
@@ -163,7 +163,7 @@ func (s *Server) answerRequestTodo(ctx context.Context, it todo.Todo, reply dial
 	case "already_answered":
 		s.dropBlocked(it.ID, "it was already answered")
 	case "request_gone", "no_dialog":
-		s.dropBlocked(it.ID, "claude no longer waits for an answer")
+		s.dropBlocked(it.ID, "the agent no longer waits for an answer")
 	case "dialog_changed":
 		s.redrawRequest(it, resp)
 	}
