@@ -580,6 +580,7 @@ class Entry(Record):
         "after": ("after", "[str]"),
         "wait_kind": ("wait_kind", "str"),
         "wait_note": ("wait_note", "str"),
+        "replaced": ("replaced", "Replaced?"),
         "plan_id": ("plan_id", "str"),
         "slice": ("slice", "str"),
         "reply_to": ("reply_to", "Ref?"),
@@ -1084,6 +1085,7 @@ class PlanView(Record):
         "landing": ("landing", "int"),
         "working": ("working", "int"),
         "members": ("members", "[MemberView]"),
+        "replaced": ("replaced", "[ReplacedView]"),
         "slices": ("slices", "[SliceView]"),
     }
 
@@ -1216,6 +1218,33 @@ class Removal(Record):
         "delivered_discard": ("delivered_discard", "bool"),
         "coordinator": ("coordinator", "bool"),
         "auto_verdict": ("auto_verdict", "AutoVerdictView?"),
+    }
+
+
+class Replaced(Record):
+    "Says which handoff did the work of a failed plan member. (Go: ledger.Replaced)"
+    _go = "ledger.Replaced"
+    _fields = {
+        "by": ("by", "str"),
+        "who": ("who", "str"),
+        "at": ("at", "time"),
+    }
+
+
+class ReplacedView(Record):
+    "A plan's failed handoff whose work a later one did: not a member any more, shown beside them with its replacement. (Go: server.replacedView)"
+    _go = "server.replacedView"
+    _fields = {
+        "id": ("id", "str"),
+        "host": ("host", "str"),
+        "repo_name": ("repo_name", "str"),
+        "branch": ("branch", "str"),
+        "slice": ("slice", "str"),
+        "by": ("by", "str"),
+        "by_host": ("by_host", "str"),
+        "by_branch": ("by_branch", "str"),
+        "who": ("who", "str"),
+        "at": ("at", "time"),
     }
 
 
@@ -2086,6 +2115,8 @@ RECORDS = {
     "QueuedPrompt": QueuedPrompt,
     "Ref": Ref,
     "Removal": Removal,
+    "Replaced": Replaced,
+    "ReplacedView": ReplacedView,
     "RepoDamage": RepoDamage,
     "RestartWait": RestartWait,
     "RevertFact": RevertFact,
