@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/jhjaggars/comebye/internal/driver"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/playbook"
 )
@@ -115,7 +116,7 @@ func TestStartArgsCarryTheMode(t *testing.T) {
 				t.Fatalf("started with %q, want %q", got, c.want)
 			}
 			// It comes back, and is taken over in a terminal, in the same mode.
-			if got := sessionArgv(s.Argv, s.Labels[LabelSession], true); !slices.Equal(got[i+2:], c.want) {
+			if got := sessionArgv(s.Argv, s.Labels[held.LabelSession], true); !slices.Equal(got[i+2:], c.want) {
 				t.Fatalf("comes back with %q", got)
 			}
 			if got, err := TerminalArgv(s, "", "hook"); err != nil || !slices.Equal(got[len(got)-len(c.want):], c.want) {
@@ -128,10 +129,10 @@ func TestStartArgsCarryTheMode(t *testing.T) {
 // A claude that cannot be asked gets no mode from comebye, and the log says so.
 func TestNoModeWithoutAnAnswer(t *testing.T) {
 	var logged string
-	d := &Driver{Logf: func(f string, a ...any) { logged += f },
+	d := New(Options{Logf: func(f string, a ...any) { logged += f },
 		Settings: func(context.Context, string, []string, string) (settingsAnswer, error) {
 			return settingsAnswer{}, errors.New("no")
-		}}
+		}})
 	if got := d.modeArgs(context.Background(), "claude", nil, t.TempDir(), nil); got != nil || !strings.Contains(logged, "no permission mode chosen") {
 		t.Fatalf("%q, logged %q", got, logged)
 	}

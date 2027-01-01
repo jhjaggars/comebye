@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/outbox"
 	"github.com/jhjaggars/comebye/internal/park"
@@ -200,7 +200,7 @@ func TestMessageOutlivesAComebyeStoppedInAMove(t *testing.T) {
 	if err := r.h.parkStore().Add(rec); err != nil {
 		t.Fatal(err)
 	}
-	id := claude.NewMessageID()
+	id := held.NewMessageID()
 	r.h.messages.Put(outbox.Record{Key: messageKey(id), To: "desk/w9:p1", State: outbox.Pending, Ack: true, Tag: id, Mark: -1, Text: "kept over a stop", Move: rec.ID})
 	old := r.herdr
 	r.herdr = func(fh *fakeLaunchHerdr) {
@@ -244,12 +244,12 @@ func TestKeptMessageIsNotTypedIntoAnotherAgent(t *testing.T) {
 	r, a := movedW(t)
 	r.other()
 	for _, name := range []string{"w", ""} {
-		id := claude.NewMessageID()
+		id := held.NewMessageID()
 		r.h.messages.Put(outbox.Record{Key: messageKey(id), To: "desk/w9:p1", State: outbox.Pending, Ack: true, Tag: id, Mark: -1, Text: "meant for w",
 			Move: park.NewID(), Name: name, Session: claudeSession(a)})
 	}
 	// A queued send whose turn comes when the agent has gone.
-	r.h.forwardMessage(outbox.Record{Key: messageKey(claude.NewMessageID()), To: "desk/w9:p1", Mark: -1, Text: "meant for w", Move: park.NewID(), Name: "w", Session: claudeSession(a)}, "w9:p1", "w9:p1")
+	r.h.forwardMessage(outbox.Record{Key: messageKey(held.NewMessageID()), To: "desk/w9:p1", Mark: -1, Text: "meant for w", Move: park.NewID(), Name: "w", Session: claudeSession(a)}, "w9:p1", "w9:p1")
 	time.Sleep(2500 * time.Millisecond)
 	if n := r.typed("meant for w"); n != 0 {
 		t.Errorf("typed into the other agent %d times", n)
@@ -356,27 +356,27 @@ func TestKeptMessageFollowsALaterMove(t *testing.T) {
 // the first is held.
 func TestKeptMessagesKeepTheirOrder(t *testing.T) {
 	r, a := movedW(t)
-	held := 1
+	keep := 1
 	r.h.fh.set(func(f *fakeLaunchHerdr) {
 		inner := f.hook
 		f.hook = func(method string, p map[string]any) (any, *herdr.Error, bool) {
-			if s, _ := p["text"].(string); method == "agent.prompt" && strings.Contains(s, "one of two") && held > 0 {
-				held--
+			if s, _ := p["text"].(string); method == "agent.prompt" && strings.Contains(s, "one of two") && keep > 0 {
+				keep--
 				return nil, &herdr.Error{Code: "input_busy", Message: "text in the box"}, true
 			}
 			return inner(method, p)
 		}
 	})
 	for _, text := range []string{"one of two", "two of two"} {
-		id := claude.NewMessageID()
+		id := held.NewMessageID()
 		r.h.messages.Put(outbox.Record{Key: messageKey(id), To: "desk/w9:p1", State: outbox.Pending, Ack: true, Tag: id, Mark: -1, Text: text,
 			Move: park.NewID(), Name: "w", Session: claudeSession(a)})
 	}
 	waitUntil(t, "both", func() bool { return r.typed("one of two") > 0 && r.typed("two of two") > 0 })
 	r.h.fh.mu.Lock()
 	defer r.h.fh.mu.Unlock()
-	if all := strings.Join(r.took, "|"); held != 0 || strings.Index(all, "one of two") > strings.Index(all, "two of two") {
-		t.Errorf("held %d more, typed %q", held, r.took)
+	if all := strings.Join(r.took, "|"); keep != 0 || strings.Index(all, "one of two") > strings.Index(all, "two of two") {
+		t.Errorf("keep %d more, typed %q", keep, r.took)
 	}
 }
 

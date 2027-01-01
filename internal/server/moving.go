@@ -9,6 +9,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/driver"
 	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/outbox"
 	"github.com/jhjaggars/comebye/internal/park"
@@ -190,7 +191,7 @@ func (s *Server) movingAway(target string, a *herdr.AgentInfo) (mv moving, ok bo
 func (s *Server) promptMoving(w http.ResponseWriter, mv moving, a *herdr.AgentInfo, body promptBody, from string) {
 	id := body.ID
 	if id == "" {
-		id = claude.NewMessageID()
+		id = held.NewMessageID()
 	}
 	to := state.QualifiedID(s.fleet.LocalName(), mv.Pane)
 	rec, known := s.messages.PutNew(outbox.Record{Key: messageKey(id), To: to, State: outbox.Pending, Ack: true, Tag: id, Mark: -1, Text: body.Text,

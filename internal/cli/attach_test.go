@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/holder"
 )
 
@@ -74,7 +75,7 @@ func TestHeldAgentByName(t *testing.T) {
 		return old(k)
 	}
 	s := holder.Spec{ID: heldID, Argv: []string{"claude"}, Dir: "/", State: holder.StateRun,
-		Labels: map[string]string{claude.LabelDriver: claude.DriverLabel, claude.LabelName: "fix-login"}}
+		Labels: map[string]string{held.LabelDriver: claude.DriverLabel, held.LabelName: "fix-login"}}
 	if err := holder.WriteSpec(dir, s); err != nil {
 		t.Fatal(err)
 	}

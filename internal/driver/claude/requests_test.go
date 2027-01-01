@@ -13,13 +13,14 @@ import (
 	"github.com/jhjaggars/comebye/internal/agent"
 	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/driver"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/holder"
 )
 
 // asked is a Session that waits on one request, with suggestions.
-func asked(t *testing.T, tool, input, sugg string) Pending {
+func asked(t *testing.T, tool, input, sugg string) held.Pending {
 	t.Helper()
-	s := &Session{}
+	s := newSession()
 	s.Apply(holder.Event{Seq: 1, Kind: holder.KindStart})
 	if sugg == "" {
 		sugg = "[]"
@@ -33,10 +34,10 @@ func asked(t *testing.T, tool, input, sugg string) Pending {
 }
 
 // sent is the answer replyLine makes of r: the request it names and its body.
-func sent(t *testing.T, p Pending, r dialog.Reply) (id string, resp map[string]any) {
+func sent(t *testing.T, p held.Pending, r dialog.Reply) (id string, resp map[string]any) {
 	t.Helper()
 	r.Request = p.ID
-	line, err := replyLine(p, r)
+	line, err := proto{}.Reply(p, r)
 	if err != nil {
 		t.Fatalf("%+v: %v", r, err)
 	}
@@ -57,7 +58,7 @@ const bashSuggestions = `[{"type":"addRules","rules":[{"toolName":"Bash","ruleCo
 
 func TestPermissionAnswers(t *testing.T) {
 	p := asked(t, "Bash", `{"command":"touch a.txt"}`, bashSuggestions)
-	d := pendingDialog(p)
+	d := proto{}.Dialog(p)
 	if d.Request != "r1" || d.Detail != "touch a.txt" || len(d.Options) != 3 || d.Options[optAlways].Role != dialog.RoleAlways ||
 		!strings.Contains(d.Options[optAlways].Description, "Bash(touch a.txt) in this folder") {
 		t.Fatalf("dialog %+v", d)
@@ -78,13 +79,13 @@ func TestPermissionAnswers(t *testing.T) {
 	}
 	// With no suggestion there is nothing standing to grant.
 	bare := asked(t, "Bash", `{"command":"x"}`, "")
-	if _, err := replyLine(bare, dialog.Reply{Request: "r1", Action: dialog.ActionSelect, Index: optAlways}); !driver.IsCode(err, "bad_answer") {
+	if _, err := (proto{}).Reply(bare, dialog.Reply{Request: "r1", Action: dialog.ActionSelect, Index: optAlways}); !driver.IsCode(err, "bad_answer") {
 		t.Fatalf("always with no suggestion: %v", err)
 	}
-	if d := pendingDialog(asked(t, "Bash", `{"command":"x"}`, `[{"type":"setMode","mode":"bypassPermissions","destination":"session"}]`)); len(d.Options) != 2 {
+	if d := (proto{}).Dialog(asked(t, "Bash", `{"command":"x"}`, `[{"type":"setMode","mode":"bypassPermissions","destination":"session"}]`)); len(d.Options) != 2 {
 		t.Fatalf("bypassPermissions was offered: %+v", d.Options)
 	}
-	if d := pendingDialog(asked(t, "Write", `{"file_path":"/p/h.txt","content":"alpha\nbeta"}`, "")); d.Detail != "/p/h.txt\n\nalpha\nbeta" {
+	if d := (proto{}).Dialog(asked(t, "Write", `{"file_path":"/p/h.txt","content":"alpha\nbeta"}`, "")); d.Detail != "/p/h.txt\n\nalpha\nbeta" {
 		t.Fatalf("a write shows %q", d.Detail)
 	}
 }
@@ -93,11 +94,11 @@ func TestQuestionAnswers(t *testing.T) {
 	const two = `{"questions":[{"question":"Which color?","header":"Color","options":[{"label":"Red"},{"label":"Blue"}]},
 	 {"question":"Which extras?","header":"Extras","multiSelect":true,"options":[{"label":"Tests"},{"label":"Docs"},{"label":"CI"}]}]}`
 	p := asked(t, AskTool, two, "")
-	d := pendingDialog(p)
+	d := proto{}.Dialog(p)
 	if len(d.Parts) != 2 || !d.Parts[1].Multi || !d.Answerable {
 		t.Fatalf("dialog %+v", d)
 	}
-	answers := func(p Pending, as ...dialog.PartAnswer) string {
+	answers := func(p held.Pending, as ...dialog.PartAnswer) string {
 		_, r := sent(t, p, dialog.Reply{Action: dialog.ActionAnswers, Answers: as})
 		in, _ := r["updatedInput"].(map[string]any)
 		b, _ := json.Marshal(in["answers"])
@@ -116,11 +117,11 @@ func TestQuestionAnswers(t *testing.T) {
 		"an option not there":  {{Picks: []int{7}}, {Picks: []int{0}}},
 		"a pick and own words": {{Picks: []int{0}, Text: "x"}, {Picks: []int{0}}},
 	} {
-		if _, err := replyLine(p, dialog.Reply{Request: "r1", Action: dialog.ActionAnswers, Answers: as}); !driver.IsCode(err, "bad_answer") {
+		if _, err := (proto{}).Reply(p, dialog.Reply{Request: "r1", Action: dialog.ActionAnswers, Answers: as}); !driver.IsCode(err, "bad_answer") {
 			t.Errorf("%s: %v, want bad_answer", name, err)
 		}
 	}
-	if _, err := replyLine(p, dialog.Reply{Request: "r1", Action: dialog.ActionSelect}); !driver.IsCode(err, "bad_answer") {
+	if _, err := (proto{}).Reply(p, dialog.Reply{Request: "r1", Action: dialog.ActionSelect}); !driver.IsCode(err, "bad_answer") {
 		t.Errorf("select on two questions: %v", err)
 	}
 	if _, r := sent(t, p, dialog.Reply{Action: dialog.ActionCancel}); r["behavior"] != "deny" {
@@ -130,7 +131,7 @@ func TestQuestionAnswers(t *testing.T) {
 
 func TestPlanAnswers(t *testing.T) {
 	p := asked(t, PlanTool, `{"plan":"# Do it\n\n1. One","planFilePath":"/x"}`, "")
-	d := pendingDialog(p)
+	d := proto{}.Dialog(p)
 	if d.Kind != PlanDialog || !strings.HasPrefix(d.Plan, "# Do it") {
 		t.Fatalf("dialog %+v", d)
 	}
@@ -164,12 +165,12 @@ func startAsking(t *testing.T, d *Driver, prompt string, n int) (agent.AgentInfo
 
 func said(t *testing.T, d *Driver, a agent.AgentInfo, what string) string {
 	t.Helper()
-	_, tr := d.lookup(a.PaneID)
+	_, tr := d.Lookup(a.PaneID)
 	var text string
 	waitUntil(t, "it to say "+what, 10*time.Second, func() bool {
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		text = tr.sess.Text(0)
+		d.Mu.Lock()
+		defer d.Mu.Unlock()
+		text = tr.Sess.Text(0)
 		return strings.Contains(text, what)
 	})
 	return text
@@ -253,7 +254,7 @@ func TestLateAndRepeatedAnswers(t *testing.T) {
 		t.Fatalf("the waiting request was touched: %+v", now)
 	}
 	// claude gives it up (an interrupt): a late answer is refused too.
-	if err := d.interrupt(a.PaneID); err != nil {
+	if err := d.StopTurn(a.PaneID); err != nil {
 		t.Fatal(err)
 	}
 	waitStatus(t, d, a.PaneID, 5*time.Second, agent.StatusIdle)
@@ -277,7 +278,7 @@ func TestRequestsSurviveARestart(t *testing.T) {
 	ctx := context.Background()
 	d, _ := newFakeDriver(t)
 	a, qs := startAsking(t, d, "[[questions]]", 1)
-	d2 := &Driver{Dir: d.Dir, Bin: d.Bin, Env: d.Env, Logf: t.Logf}
+	d2 := New(Options{Dir: d.Dir, Bin: d.Bin, Env: d.Env, Logf: t.Logf})
 	ctx2, cancel := context.WithCancel(ctx)
 	t.Cleanup(cancel)
 	d2.Scan(ctx2)
@@ -293,7 +294,7 @@ func TestRequestsSurviveARestart(t *testing.T) {
 		t.Fatalf("it got %q", text)
 	}
 	// And a third one knows it was answered.
-	d3 := &Driver{Dir: d.Dir, Bin: d.Bin, Env: d.Env, Logf: t.Logf}
+	d3 := New(Options{Dir: d.Dir, Bin: d.Bin, Env: d.Env, Logf: t.Logf})
 	d3.Scan(ctx2)
 	if err := d3.Reply(ctx, a, r); !driver.IsCode(err, "already_answered") {
 		t.Fatalf("answered before the restart: %v", err)
@@ -308,26 +309,26 @@ func TestRequestOutOfTheJournal(t *testing.T) {
 	p := asked(t, "Bash", `{"command":"touch a"}`, "")
 	old := p
 	old.ID, old.SeqSeen = "r-later", 900 // still in the journal, so the journal says what became of it
-	d := &Driver{Dir: dir, Logf: t.Logf}
-	if err := d.writeAsks(id, []Pending{p, old}); err != nil {
+	d := New(Options{Dir: dir, Logf: t.Logf})
+	if err := d.WriteAsks(id, []held.Pending{p, old}); err != nil {
 		t.Fatal(err)
 	}
-	d.agents = map[string]*tracked{id: {}}
-	d.apply(id, holder.Answer{Gap: &holder.Gap{From: 1, To: 500}})
-	d.apply(id, holder.Answer{Ev: &holder.Event{Seq: 501, Time: time.Now(), Kind: holder.KindOut, Data: `{"type":"system","subtype":"status"}`}})
-	s := &d.agents[id].sess
-	if got := s.requestIDs(); len(got) != 1 || got[0] != "r1" || s.Status() != agent.StatusBlocked {
+	d.Agents = map[string]*held.Tracked{id: {Sess: held.NewSession(proto{})}}
+	d.Apply(id, holder.Answer{Gap: &holder.Gap{From: 1, To: 500}})
+	d.Apply(id, holder.Answer{Ev: &holder.Event{Seq: 501, Time: time.Now(), Kind: holder.KindOut, Data: `{"type":"system","subtype":"status"}`}})
+	s := &d.Agents[id].Sess
+	if got := s.RequestIDs(); len(got) != 1 || got[0] != "r1" || s.Status() != agent.StatusBlocked {
 		t.Fatalf("requests %v, status %s; want r1, blocked", got, s.Status())
 	}
-	d.apply(id, holder.Answer{Ev: &holder.Event{Seq: 502, Kind: holder.KindIn, Data: AllowLine("r1", nil)}})
-	if _, err := os.Stat(asksFile(dir, id)); !os.IsNotExist(err) {
+	d.Apply(id, holder.Answer{Ev: &holder.Event{Seq: 502, Kind: holder.KindIn, Data: AllowLine("r1", nil)}})
+	if _, err := os.Stat(held.AsksFile(dir, id)); !os.IsNotExist(err) {
 		t.Fatalf("the asks file stays after the last answer: %v", err)
 	}
 }
 
 // A turn's end takes the agent's own requests with it, not a subagent's.
 func TestSubagentRequestOutlivesTheTurn(t *testing.T) {
-	s := &Session{}
+	s := newSession()
 	s.Apply(holder.Event{Seq: 1, Kind: holder.KindStart})
 	ask := func(seq uint64, id, sub string) {
 		s.Apply(holder.Event{Seq: seq, Kind: holder.KindOut, Data: fmt.Sprintf(
@@ -336,11 +337,11 @@ func TestSubagentRequestOutlivesTheTurn(t *testing.T) {
 	ask(2, "mine", "")
 	ask(3, "subs", "a1")
 	s.Apply(holder.Event{Seq: 4, Kind: holder.KindOut, Data: `{"type":"result","subtype":"success","result":"ok"}`})
-	if got := s.requestIDs(); len(got) != 1 || got[0] != "subs" || s.Status() != agent.StatusBlocked {
+	if got := s.RequestIDs(); len(got) != 1 || got[0] != "subs" || s.Status() != agent.StatusBlocked {
 		t.Fatalf("after the turn: %v, %s", got, s.Status())
 	}
 	s.Apply(holder.Event{Seq: 5, Kind: holder.KindOut, Data: `{"type":"control_cancel_request","request_id":"subs"}`})
 	if len(s.Pending) != 0 || s.Status() != agent.StatusIdle {
-		t.Fatalf("after claude cancelled it: %v, %s", s.requestIDs(), s.Status())
+		t.Fatalf("after claude cancelled it: %v, %s", s.RequestIDs(), s.Status())
 	}
 }

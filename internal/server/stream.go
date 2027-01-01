@@ -17,6 +17,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/driver"
 	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/outbox"
@@ -54,7 +55,7 @@ type StreamConfig struct {
 }
 
 // isStreamed reports whether a runs over the stream (its driver's label).
-func isStreamed(a herdr.AgentInfo) bool { return a.StateLabels["runtime"] == claude.Runtime }
+func isStreamed(a herdr.AgentInfo) bool { return a.StateLabels["runtime"] == held.Runtime }
 
 // streamOn reports whether new claude agents here start over the stream.
 func (s *Server) streamOn() bool {
@@ -104,7 +105,7 @@ func (s *Server) startStreamed(ctx context.Context, name, dir string, args []str
 	}
 	// The prompt is kept before the agent exists, under the id it will have:
 	// comebye stopped anywhere from here on still gives it to the agent.
-	id, msg := holder.NewID(), claude.NewMessageID()
+	id, msg := holder.NewID(), held.NewMessageID()
 	if prompt != "" {
 		s.msgStarting.Store(messageKey(msg), true)
 		defer s.msgStarting.Delete(messageKey(msg))

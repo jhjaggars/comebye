@@ -1,21 +1,15 @@
 package claude
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 
-	"github.com/jhjaggars/comebye/internal/agent"
 	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/driver"
-	"github.com/jhjaggars/comebye/internal/holder"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 )
 
 // What a streamed claude asks the user: permissions, questions and plan
@@ -25,8 +19,6 @@ import (
 // agent). What waits is read from the journal (Session.Pending), so a
 // restart of comebye loses none: see asksFile for a journal that rolled over.
 
-var _ driver.Asker = (*Driver)(nil)
-
 // What a permission's options do, by index: a plain yes and no first, the
 // standing yes last and only when claude offers one.
 const (
@@ -35,18 +27,19 @@ const (
 	optAlways
 )
 
-// pendingDialog is the dialog of p, as the app shows it.
-func pendingDialog(p Pending) *dialog.Dialog {
+// Dialog is the dialog of p, as the app shows it.
+func (proto) Dialog(p held.Pending) *dialog.Dialog {
+	tool := toolOf(p)
 	d := &dialog.Dialog{Source: "stream", Agent: Kind, Selected: -1, Keys: "stream", Answerable: true, Request: p.ID}
-	if p.Tool.AgentID != "" {
+	if tool.AgentID != "" {
 		d.Asker = "a subagent"
 	}
-	switch p.Tool.ToolName {
+	switch tool.ToolName {
 	case AskTool:
 		var in struct {
 			Questions []Question `json:"questions"`
 		}
-		_ = json.Unmarshal(p.Tool.Input, &in)
+		_ = json.Unmarshal(tool.Input, &in)
 		d.Kind, d.Title, d.CancelLabel = QuestionDialog, "Claude asks", "Decline"
 		d.Questions, d.Answerable = len(in.Questions), len(in.Questions) > 0
 		for i, q := range in.Questions {
@@ -63,7 +56,7 @@ func pendingDialog(p Pending) *dialog.Dialog {
 		var in struct {
 			Plan string `json:"plan"`
 		}
-		_ = json.Unmarshal(p.Tool.Input, &in)
+		_ = json.Unmarshal(tool.Input, &in)
 		d.Kind, d.Title, d.CancelLabel = PlanDialog, "Approve this plan?", "No"
 		d.Question, d.Plan = "Claude has a plan and waits for your approval to start.", in.Plan
 		d.Options = []dialog.Option{
@@ -72,14 +65,14 @@ func pendingDialog(p Pending) *dialog.Dialog {
 			{Label: "Yes, and accept edits", Role: dialog.RoleAlways, Description: "Start, and edit files in its working directory without asking until this session ends."},
 		}
 	default:
-		d.Kind, d.Title, d.CancelLabel = PermissionDialog, "Allow "+toolName(p.Tool)+"?", "No"
-		d.Question = p.Tool.Description
-		d.Detail = toolDetail(p.Tool.ToolName, p.Tool.Input)
+		d.Kind, d.Title, d.CancelLabel = PermissionDialog, "Allow "+toolName(tool)+"?", "No"
+		d.Question = tool.Description
+		d.Detail = toolDetail(tool.ToolName, tool.Input)
 		if d.Question == "" {
-			d.Question = "Claude wants to use " + toolName(p.Tool)
+			d.Question = "Claude wants to use " + toolName(tool)
 		}
 		d.Options = []dialog.Option{{Label: "Yes"}, {Label: "No"}}
-		if _, label, what := standing(p.Tool.Suggestions); what != "" {
+		if _, label, what := standing(tool.Suggestions); what != "" {
 			d.Options = append(d.Options, dialog.Option{Label: label, Role: dialog.RoleAlways, Description: what})
 		}
 	}
@@ -190,105 +183,15 @@ func toolDetail(name string, input json.RawMessage) string {
 	return string(b)
 }
 
-// Dialog is the request claude has waited on longest; Requests has them all.
-func (d *Driver) Dialog(ctx context.Context, a agent.AgentInfo, _ driver.DialogRequest) (*dialog.Dialog, error) {
-	all, err := d.Requests(ctx, a)
-	if err != nil || len(all) == 0 {
-		return nil, err
-	}
-	return all[0], nil
-}
-
-// Requests is every request claude waits on, oldest first.
-func (d *Driver) Requests(_ context.Context, a agent.AgentInfo) ([]*dialog.Dialog, error) {
-	_, t := d.lookup(a.PaneID)
-	if t == nil {
-		return nil, driver.ErrNotFound(a.PaneID)
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	var out []*dialog.Dialog
-	for _, p := range t.sess.Pending {
-		out = append(out, pendingDialog(p))
-	}
-	return out, nil
-}
-
-func (d *Driver) CheckAnswer(action string) error {
-	switch action {
-	case dialog.ActionSelect, dialog.ActionCancel, dialog.ActionAnswers:
-		return nil
-	}
-	return driver.Errorf(http.StatusBadRequest, "bad_answer", "a streamed claude's request takes select, answers or cancel")
-}
-
-// Answer answers the request behind dg with one option or a cancel: Reply
-// takes the rest.
-func (d *Driver) Answer(ctx context.Context, a agent.AgentInfo, dg *dialog.Dialog, action string, index int) ([]string, error) {
-	return nil, d.Reply(ctx, a, dialog.Reply{Request: dg.Request, Action: action, Index: index})
-}
-
-// Reply answers the request r.Request, and only it.
-func (d *Driver) Reply(_ context.Context, a agent.AgentInfo, r dialog.Reply) error {
-	if err := d.CheckAnswer(r.Action); err != nil {
-		return err
-	}
-	id, t := d.lookup(a.PaneID)
-	if t == nil {
-		return driver.ErrNotFound(a.PaneID)
-	}
-	d.mu.Lock()
-	p, err := t.claim(r)
-	d.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	line, err := replyLine(p, r)
-	var seq uint64
-	if err == nil {
-		seq, err = d.send(id, line)
-	}
-	if err != nil { // nothing went out: it can be answered again
-		d.mu.Lock()
-		delete(t.claimed, r.Request)
-		d.mu.Unlock()
-		return err
-	}
-	d.waitSeen(context.Background(), id, seq)
-	return nil
-}
-
-// claim takes the request r names for one answer, or says why there is
-// nothing to answer. Callers hold d.mu.
-func (t *tracked) claim(r dialog.Reply) (Pending, error) {
-	if t.claimed[r.Request] || t.sess.answered(r.Request) {
-		return Pending{}, driver.Errorf(http.StatusConflict, "already_answered", "that request was already answered: nothing was sent")
-	}
-	for _, p := range t.sess.Pending {
-		if p.ID == r.Request && p.ID != "" {
-			if t.claimed == nil {
-				t.claimed = map[string]bool{}
-			}
-			t.claimed[p.ID] = true
-			return p, nil
-		}
-	}
-	return Pending{}, driver.Errorf(http.StatusConflict, "request_gone", "claude no longer waits for that answer: nothing was sent")
-}
-
-func badAnswer(format string, args ...any) error {
-	return driver.Errorf(http.StatusBadRequest, "bad_answer", format, args...)
-}
-
-// replyLine is the control response that answers p with r.
-func replyLine(p Pending, r dialog.Reply) (string, error) {
-	cur := pendingDialog(p)
+// Reply is the control response that answers p with r.
+func (pr proto) Reply(p held.Pending, r dialog.Reply) (string, error) {
+	cur, tool := pr.Dialog(p), toolOf(p)
 	size := len(r.Text)
 	for _, a := range r.Answers {
 		size += len(a.Text)
 	}
 	if size > dialog.MaxReplyText {
-		return "", badAnswer("the answer is too long (at most %d bytes)", dialog.MaxReplyText)
+		return "", held.BadAnswer("the answer is too long (at most %d bytes)", dialog.MaxReplyText)
 	}
 	text := strings.TrimSpace(r.Text)
 	no := func(why string) (string, error) {
@@ -304,30 +207,30 @@ func replyLine(p Pending, r dialog.Reply) (string, error) {
 		answers := r.Answers
 		if r.Action == dialog.ActionSelect { // one tap on a question of one choice
 			if len(cur.Parts) != 1 || cur.Parts[0].Multi {
-				return "", badAnswer("this question takes an answer to each of its parts (action answers)")
+				return "", held.BadAnswer("this question takes an answer to each of its parts (action answers)")
 			}
 			answers = []dialog.PartAnswer{{Picks: []int{r.Index}}}
 		}
 		if len(answers) != len(cur.Parts) || len(answers) == 0 {
-			return "", badAnswer("%d answers for %d questions", len(answers), len(cur.Parts))
+			return "", held.BadAnswer("%d answers for %d questions", len(answers), len(cur.Parts))
 		}
 		out := map[string]string{}
 		for i, part := range cur.Parts {
 			vals, ok := part.Values(answers[i])
 			if !ok {
-				return "", badAnswer("question %d (%s) needs %s", i+1, oneLine(part.Question, 80),
+				return "", held.BadAnswer("question %d (%s) needs %s", i+1, held.OneLine(part.Question, 80),
 					map[bool]string{false: "one of its options, or your own words", true: "one or more of its options, or your own words"}[part.Multi])
 			}
 			out[part.Question] = strings.Join(vals, ", ")
 		}
-		in, err := answerInput(p.Tool.Input, out)
+		in, err := answerInput(tool.Input, out)
 		if err != nil {
 			return "", driver.Errorf(http.StatusBadGateway, "bad_question", "%v", err)
 		}
 		return AllowLine(p.ID, in), nil
 	}
 	if r.Action == dialog.ActionAnswers {
-		return "", badAnswer("this is no question: choose one of its options")
+		return "", held.BadAnswer("this is no question: choose one of its options")
 	}
 	plan := cur.Kind == PlanDialog
 	if r.Action == dialog.ActionCancel || r.Index == optNo {
@@ -337,160 +240,26 @@ func replyLine(p Pending, r dialog.Reply) (string, error) {
 		return no("The user said no.")
 	}
 	if r.Index < 0 || r.Index >= len(cur.Options) {
-		return "", badAnswer("no option %d", r.Index)
+		return "", held.BadAnswer("no option %d", r.Index)
 	}
 	if text != "" {
-		return "", badAnswer("a note goes only with a no")
+		return "", held.BadAnswer("a note goes only with a no")
 	}
 	switch {
 	case r.Index == optAlways && plan:
-		return AllowAlwaysLine(p.ID, p.Tool.Input, []json.RawMessage{json.RawMessage(`{"type":"setMode","mode":"acceptEdits","destination":"session"}`)}), nil
+		return AllowAlwaysLine(p.ID, tool.Input, []json.RawMessage{json.RawMessage(`{"type":"setMode","mode":"acceptEdits","destination":"session"}`)}), nil
 	case r.Index == optAlways:
-		perms, _, _ := standing(p.Tool.Suggestions)
-		return AllowAlwaysLine(p.ID, p.Tool.Input, perms), nil
+		perms, _, _ := standing(tool.Suggestions)
+		return AllowAlwaysLine(p.ID, tool.Input, perms), nil
 	}
-	return AllowLine(p.ID, p.Tool.Input), nil
+	return AllowLine(p.ID, tool.Input), nil
 }
 
-// ---- in the session ----
-
-// maxAnswered is how many answered request ids a session remembers.
-const maxAnswered = 200
-
-func (s *Session) requestIDs() []string {
-	var ids []string
-	for _, p := range s.Pending {
-		ids = append(ids, p.ID)
+// Waits is what p asks, in words.
+func (proto) Waits(p held.Pending) (note, loses string) {
+	t := toolOf(p)
+	if t.ToolName == AskTool {
+		return "asks the user a question", "a question it waits on you for"
 	}
-	return ids
-}
-
-func (s *Session) answered(id string) bool {
-	for _, a := range s.answeredIDs {
-		if a == id {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *Session) noteAnswered(id string) {
-	s.answeredIDs = append(s.answeredIDs, id)
-	if n := len(s.answeredIDs); n > maxAnswered {
-		s.answeredIDs = append([]string(nil), s.answeredIDs[n-maxAnswered:]...)
-	}
-}
-
-// endTurn drops the agent's own requests: a turn that ended waits on
-// none. A subagent's go on waiting, for it runs on beside the turns; claude
-// cancels each one it gives up.
-func (s *Session) endTurn() {
-	var keep []Pending
-	for _, p := range s.Pending {
-		if p.Tool.AgentID != "" {
-			keep = append(keep, p)
-		}
-	}
-	s.Pending = keep
-}
-
-// restore puts back the requests of saved whose journal events (up to
-// number to) can no longer be read.
-func (s *Session) restore(saved []Pending, to uint64) {
-	have := map[string]bool{}
-	for _, p := range s.Pending {
-		have[p.ID] = true
-	}
-	for _, p := range saved {
-		if p.SeqSeen > s.Seq && p.SeqSeen <= to && !have[p.ID] {
-			s.Pending = append(s.Pending, p)
-		}
-	}
-}
-
-// ---- beside the journal ----
-
-// asksFile keeps the requests an agent waits on now. The journal has them
-// too, but it rolls over: an agent whose subagents work on for hours beside
-// one question would push the question out of it, and a comebye that starts
-// then reads it here.
-func asksFile(dir, id string) string { return filepath.Join(dir, id+".asks") }
-
-func (d *Driver) readAsks(id string) []Pending {
-	b, err := os.ReadFile(asksFile(d.Dir, id))
-	if err != nil {
-		return nil
-	}
-	var out []Pending
-	if err := json.Unmarshal(b, &out); err != nil {
-		d.logf("claude %s: %s: %v", id, asksFile(d.Dir, id), err)
-	}
-	return out
-}
-
-// saveAsks writes the requests t waits on when they changed (not while its
-// journal is read again). Callers hold d.mu.
-func (d *Driver) saveAsks(id string, t *tracked) {
-	ids := strings.Join(t.sess.requestIDs(), " ")
-	if t.replay || ids == t.asks {
-		return
-	}
-	if err := d.writeAsks(id, t.sess.Pending); err != nil {
-		d.logf("claude %s: the requests it waits on: %v", id, err)
-		return
-	}
-	t.asks = ids
-}
-
-func (d *Driver) writeAsks(id string, ps []Pending) error {
-	p := asksFile(d.Dir, id)
-	if len(ps) == 0 {
-		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	b, err := json.Marshal(ps)
-	if err != nil {
-		return err
-	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, p); err != nil {
-		return fmt.Errorf("%s: %w", p, err)
-	}
-	return nil
-}
-
-// replay reads what id's journal holds so far, before anyone sees the agent.
-func (d *Driver) replay(id string) {
-	evs, first, _, err := holder.ReadJournal(holder.JournalPath(d.Dir, id), 0)
-	if err != nil {
-		return // follow reads it
-	}
-	d.setReplay(id, true)
-	if first > 1 {
-		d.apply(id, holder.Answer{Gap: &holder.Gap{From: 1, To: first - 1}})
-	}
-	for i := range evs {
-		d.apply(id, holder.Answer{Ev: &evs[i]})
-	}
-	d.setReplay(id, false)
-	d.follows(id)
-}
-
-func (d *Driver) setReplay(id string, on bool) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	t := d.agents[id]
-	if t == nil {
-		return
-	}
-	t.replay = on
-	if !on {
-		t.asks = "\x00" // written once as it stands now
-		d.saveAsks(id, t)
-	}
+	return "asks to use " + toolName(t), "a permission it waits on you for: " + held.OneLine(toolLine(t.ToolName, t.Input), 100)
 }

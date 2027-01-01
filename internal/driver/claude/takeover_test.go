@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/agent"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/holder"
 )
 
@@ -33,7 +34,7 @@ func testTerminal() int {
 		return fail(err)
 	}
 	defer term.Release()
-	env, program, err := Take{Dir: dir, ID: id, Now: os.Getenv("CLAUDE_TEST_NOW") == "1"}.Do(context.Background())
+	env, program, err := held.Take{Dir: dir, ID: id, Now: os.Getenv("CLAUDE_TEST_NOW") == "1"}.Do(context.Background())
 	if err != nil {
 		return fail(err)
 	}
@@ -142,17 +143,17 @@ func wait(t *testing.T, r *sendRig, text string) {
 // meanwhile arrives once, after the hand-back, in the session the user left.
 func TestTakeOverAndHandBack(t *testing.T) {
 	r, drv := newSendRig(t)
-	was := r.spec().Labels[LabelSession]
+	was := r.spec().Labels[held.LabelSession]
 	x := r.terminal()
 	x.waitFor("in a terminal, session " + was)
 	a := r.waitTaken(drv, true)
 	if a.Status != agent.StatusWorking || a.StatusNote != "taken over in a terminal" || a.Taken.Since.IsZero() {
 		t.Fatalf("while taken: %+v", a)
 	}
-	if err := drv.Interrupt(context.Background(), a); err == nil || !strings.Contains(err.Error(), CodeTaken) {
+	if err := drv.Interrupt(context.Background(), a); err == nil || !strings.Contains(err.Error(), held.CodeTaken) {
 		t.Fatalf("an interrupt from the app: %v", err)
 	}
-	msg := NewMessageID()
+	msg := held.NewMessageID()
 	for range 3 { // its sender asks again while it waits
 		if r.send(drv, msg, "sent meanwhile", time.Second) {
 			t.Fatal("a message was taken while the terminal has the agent")
@@ -161,8 +162,8 @@ func TestTakeOverAndHandBack(t *testing.T) {
 	x.typeLine("typed by hand")
 	x.waitFor("echo: typed by hand")
 	x.typeLine("/clear")
-	waitUntil(t, "the new session", 10*time.Second, func() bool { return r.spec().Labels[LabelSession] != was })
-	now := r.spec().Labels[LabelSession]
+	waitUntil(t, "the new session", 10*time.Second, func() bool { return r.spec().Labels[held.LabelSession] != was })
+	now := r.spec().Labels[held.LabelSession]
 	x.waitFor("session " + now)
 	waitUntil(t, "the driver to know it", 10*time.Second, func() bool {
 		a, _ := drv.Get(context.Background(), r.id)
@@ -184,7 +185,7 @@ func TestTakeOverAndHandBack(t *testing.T) {
 	if s.SessionID != now {
 		t.Fatalf("back on session %s, want %s", s.SessionID, now)
 	}
-	if got := r.spec().Labels[LabelEarlier]; got != was {
+	if got := r.spec().Labels[held.LabelEarlier]; got != was {
 		t.Fatalf("earlier sessions %q, want %q", got, was)
 	}
 }
@@ -217,7 +218,7 @@ func TestTerminalKilled(t *testing.T) {
 	if syscall.Kill(pid, 0) == nil {
 		t.Fatalf("the terminal's claude (pid %d) still runs", pid)
 	}
-	if !r.send(drv, NewMessageID(), "after it died", 10*time.Second) {
+	if !r.send(drv, held.NewMessageID(), "after it died", 10*time.Second) {
 		t.Fatal("the agent took no message after the terminal died")
 	}
 }
@@ -253,10 +254,10 @@ func TestHolderKilledWhileTaken(t *testing.T) {
 // agent is the terminal's, and what waited arrives after the hand-back.
 func TestTakeWaitsForTheTurn(t *testing.T) {
 	r, drv := newSendRig(t, "FAKE_CLAUDE_LONG=3s")
-	r.send(drv, NewMessageID(), "[[long]]", 5*time.Second)
+	r.send(drv, held.NewMessageID(), "[[long]]", 5*time.Second)
 	x := r.terminal()
 	waitUntil(t, "the terminal to ask", 10*time.Second, func() bool { return holder.TermHeld(r.dir, r.id) })
-	msg := NewMessageID()
+	msg := held.NewMessageID()
 	r.send(drv, msg, "while it waits", 100*time.Millisecond)
 	if a, _ := drv.Get(context.Background(), r.id); a.Taken != nil || a.Status != agent.StatusWorking {
 		t.Fatalf("taken mid-turn: %+v", a)
@@ -273,17 +274,17 @@ func TestTakeWaitsForTheTurn(t *testing.T) {
 }
 
 func (r *sendRig) text(d *Driver) string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.agents[r.id].sess.Text(0)
+	d.Mu.Lock()
+	defer d.Mu.Unlock()
+	return d.Agents[r.id].Sess.Text(0)
 }
 
 // --now interrupts; a message that waited in claude's queue goes back to its
 // sender and arrives once.
 func TestTakeNow(t *testing.T) {
 	r, drv := newSendRig(t)
-	r.send(drv, NewMessageID(), "[[long]]", 5*time.Second)
-	msg := NewMessageID()
+	r.send(drv, held.NewMessageID(), "[[long]]", 5*time.Second)
+	msg := held.NewMessageID()
 	r.send(drv, msg, "in the queue", 100*time.Millisecond)
 	x := r.terminal("CLAUDE_TEST_NOW=1")
 	x.waitFor("in a terminal")
@@ -299,7 +300,7 @@ func TestTakeNow(t *testing.T) {
 // leaves the agent as it was.
 func TestTakeAsksAboutBackgroundWork(t *testing.T) {
 	r, drv := newSendRig(t, "FAKE_CLAUDE_BACKGROUND=1m")
-	r.send(drv, NewMessageID(), "[[background]]", 5*time.Second)
+	r.send(drv, held.NewMessageID(), "[[background]]", 5*time.Second)
 	waitUntil(t, "the task", 10*time.Second, func() bool {
 		a, _ := drv.Get(context.Background(), r.id)
 		return len(a.Background) == 1
@@ -310,8 +311,8 @@ func TestTakeAsksAboutBackgroundWork(t *testing.T) {
 	}
 	defer term.Release()
 	var asked []agent.BackgroundTask
-	_, _, err = Take{Dir: r.dir, ID: r.id, OK: func(ts []agent.BackgroundTask) bool { asked = ts; return false }}.Do(context.Background())
-	if !errors.Is(err, ErrDeclined) || len(asked) != 1 {
+	_, _, err = held.Take{Dir: r.dir, ID: r.id, OK: func(ts []agent.BackgroundTask) bool { asked = ts; return false }}.Do(context.Background())
+	if !errors.Is(err, held.ErrDeclined) || len(asked) != 1 {
 		t.Fatalf("%v, asked about %v", err, asked)
 	}
 	if a, _ := drv.Get(context.Background(), r.id); a.Taken != nil || len(a.Background) != 1 {
@@ -362,9 +363,9 @@ func TestTakeAfterItMovedOn(t *testing.T) {
 }
 
 func TestTerminalArgv(t *testing.T) {
-	home, sid := t.TempDir(), NewSessionID()
+	home, sid := t.TempDir(), held.NewSessionID()
 	s := holder.Spec{ID: holder.NewID(), Dir: "/work/proj", Env: []string{"HOME=" + home},
-		Labels: map[string]string{LabelDriver: DriverLabel, LabelSession: sid}}
+		Labels: map[string]string{held.LabelDriver: DriverLabel, held.LabelSession: sid}}
 	s.Argv = append(append([]string{"/pin/claude"}, StartArgs()...), "--session-id", sid, "--model", "haiku", "--allowedTools", "A", "B")
 	argv, err := TerminalArgv(s, "", "hook")
 	if err != nil {
@@ -374,7 +375,7 @@ func TestTerminalArgv(t *testing.T) {
 		!slices.Equal(argv[3:], []string{"--session-id", sid, "--model", "haiku", "--allowedTools", "A", "B"}) {
 		t.Fatalf("a session with nothing in it: %q", argv)
 	}
-	if got := comeBackArgv(s); !slices.Contains(got, "--session-id") || slices.Contains(got, "--resume") {
+	if got := (proto{}).ComeBack(s); !slices.Contains(got, "--session-id") || slices.Contains(got, "--resume") {
 		t.Fatalf("back on a session with nothing in it: %q", got)
 	}
 	p := filepath.Join(home, ".claude", "projects", "-work-proj", sid+".jsonl")
@@ -383,10 +384,10 @@ func TestTerminalArgv(t *testing.T) {
 	if argv, _ = TerminalArgv(s, "", "hook"); argv[3] != "--resume" || argv[4] != sid {
 		t.Fatalf("a session with a file: %q", argv)
 	}
-	if got := comeBackArgv(s); !slices.Contains(got, "--resume") || got[1] != "-p" {
+	if got := (proto{}).ComeBack(s); !slices.Contains(got, "--resume") || got[1] != "-p" {
 		t.Fatalf("back: %q", got)
 	}
-	if comeBackArgv(holder.Spec{ID: s.ID, Argv: s.Argv}) != nil {
+	if holder.ComeBack(holder.Spec{ID: s.ID, Argv: s.Argv}) != nil {
 		t.Fatal("another driver's spec")
 	}
 }
@@ -394,11 +395,11 @@ func TestTerminalArgv(t *testing.T) {
 // Only the terminal that has the agent moves it to another session.
 func TestSetSessionNeedsTheTerminal(t *testing.T) {
 	r, _ := newSendRig(t)
-	was := r.spec().Labels[LabelSession]
-	if err := SetSession(r.dir, r.id, NewSessionID()); err == nil {
+	was := r.spec().Labels[held.LabelSession]
+	if err := held.SetSession(r.dir, r.id, held.NewSessionID()); err == nil {
 		t.Fatal("moved with no terminal")
 	}
-	if got := r.spec().Labels[LabelSession]; got != was {
+	if got := r.spec().Labels[held.LabelSession]; got != was {
 		t.Fatalf("session %s, want %s", got, was)
 	}
 }
@@ -423,13 +424,13 @@ func TestWatch(t *testing.T) {
 	defer cancel()
 	var buf lockedBuf
 	done := make(chan error, 1)
-	go func() { done <- Watch(ctx, r.dir, r.id, 10, func(l string) { fmt.Fprintln(&buf, l) }) }()
+	go func() { done <- held.Watch(ctx, r.dir, r.id, 10, func(l string) { fmt.Fprintln(&buf, l) }) }()
 	see := func(text string) {
 		t.Helper()
 		waitUntil(t, "watch to show "+text, 20*time.Second, func() bool { return strings.Contains(buf.String(), text) })
 	}
 	see("ready")
-	r.send(drv, NewMessageID(), "over the stream", 5*time.Second)
+	r.send(drv, held.NewMessageID(), "over the stream", 5*time.Second)
 	see("echo: over the stream")
 	x := r.terminal()
 	see("(taken over in a terminal)")
@@ -438,7 +439,7 @@ func TestWatch(t *testing.T) {
 	see("echo: in the terminal")
 	x.quit()
 	r.waitTaken(drv, false)
-	r.send(drv, NewMessageID(), "back on the stream", 5*time.Second)
+	r.send(drv, held.NewMessageID(), "back on the stream", 5*time.Second)
 	see("echo: back on the stream")
 	for _, once := range []string{"echo: over the stream", "echo: in the terminal", "echo: back on the stream"} {
 		if n := strings.Count(buf.String(), once); n != 1 {

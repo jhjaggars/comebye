@@ -11,7 +11,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/digest"
 	"github.com/jhjaggars/comebye/internal/driver"
-	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/todo"
@@ -88,7 +88,7 @@ func driverFail(err error) (int, any) {
 		return failJSON(http.StatusBadGateway, "stream_failed", errMessage(err))
 	}
 	code := de.Code
-	if code == claude.CodeBusy {
+	if code == held.CodeBusy {
 		code = "agent_busy"
 	}
 	return failJSON(de.Status, code, de.Message)
@@ -142,7 +142,7 @@ type resetGoing struct {
 // notKnown reports whether a host's answer to a reset leaves open what became
 // of it.
 func notKnown(status int, code string) bool {
-	return status == http.StatusGatewayTimeout || code == claude.CodeNotBack || code == "reset_running"
+	return status == http.StatusGatewayTimeout || code == held.CodeNotBack || code == "reset_running"
 }
 
 // settleGoing finds out what became of the fresh starts whose answer the hub

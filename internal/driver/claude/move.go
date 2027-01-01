@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/holder"
 )
 
@@ -58,7 +59,7 @@ func pinnedCopy(getenv func(string) string) string {
 // upgrade is the move to the pin that s's next start should make, nil when
 // it starts on the copy its command names.
 func upgrade(s holder.Spec, getenv func(string) string) *holder.Move {
-	if s.Labels[LabelDriver] != DriverLabel || len(s.Argv) == 0 || !Recorded(Version) {
+	if s.Labels[held.LabelDriver] != DriverLabel || len(s.Argv) == 0 || !Recorded(Version) {
 		return nil
 	}
 	old := s.Argv[0]
@@ -70,7 +71,7 @@ func upgrade(s holder.Spec, getenv func(string) string) *holder.Move {
 		return nil
 	}
 	to := pinnedCopy(getenv)
-	argv := comeBackArgv(s)
+	argv := proto{}.ComeBack(s)
 	if to == "" || argv == nil {
 		return nil
 	}
@@ -78,7 +79,7 @@ func upgrade(s holder.Spec, getenv func(string) string) *holder.Move {
 	if !there {
 		argv = nil
 	}
-	id := NewRequestID()
+	id := held.NewRequestID()
 	return &holder.Move{
 		Name: "claude " + Version, Argv: newer, Fallback: argv,
 		// claude says nothing of itself until it is sent something. It answers

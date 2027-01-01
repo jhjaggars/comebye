@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 )
 
 const streamedAgentsJSON = `{"agents":[
@@ -49,7 +49,7 @@ func TestPromptStreamedIsSentAgainWithItsID(t *testing.T) {
 		t.Fatalf("%d %s", code, errb.String())
 	}
 	var b struct{ ID, Text string }
-	if sent := got(); len(sent) != 2 || sent[0] != sent[1] || json.Unmarshal([]byte(sent[0]), &b) != nil || b.Text != "hello" || !claude.ValidMessageID(b.ID) {
+	if sent := got(); len(sent) != 2 || sent[0] != sent[1] || json.Unmarshal([]byte(sent[0]), &b) != nil || b.Text != "hello" || !held.ValidMessageID(b.ID) {
 		t.Fatalf("sent %q", sent)
 	}
 	rs.got.Store(0) // the next one is dropped too

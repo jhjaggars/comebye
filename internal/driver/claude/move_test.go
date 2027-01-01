@@ -13,6 +13,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/agent"
 	"github.com/jhjaggars/comebye/internal/driver"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/holder"
 )
 
@@ -49,14 +50,14 @@ func newMoveRig(t *testing.T) *moveRig {
 			m.home = h
 		}
 	}
-	drv.SessionFile = m.sessionFile
+	drv.P.(*proto).find = m.sessionFile
 	a, err := drv.Start(context.Background(), driver.StartRequest{Name: "move", Kind: Kind, Dir: gitRepo(t), Prompt: "[[say]] ready"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.id = a.PaneID
 	m.turns(1)
-	m.session = m.spec().Labels[LabelSession]
+	m.session = m.spec().Labels[held.LabelSession]
 	return m
 }
 
@@ -145,13 +146,13 @@ func (m *moveRig) up(was int) {
 // say sends text and checks that it arrived once, in the agent's session.
 func (m *moveRig) say(text string) {
 	m.t.Helper()
-	msg := NewMessageID()
+	msg := held.NewMessageID()
 	waitUntil(m.t, text+" to be taken", 30*time.Second, func() bool { return m.send(m.drv, msg, text, 5*time.Second) })
 	if n := m.arrived(text); n != 1 {
 		m.t.Fatalf("%q arrived %d times", text, n)
 	}
-	if s := m.spec(); s.Labels[LabelSession] != m.session {
-		m.t.Fatalf("another session: %s", s.Labels[LabelSession])
+	if s := m.spec(); s.Labels[held.LabelSession] != m.session {
+		m.t.Fatalf("another session: %s", s.Labels[held.LabelSession])
 	}
 }
 
@@ -216,7 +217,7 @@ func TestLeftAloneWhileRunning(t *testing.T) {
 	d := m.restarted() // comebye upgraded
 	d.Scan(context.Background())
 	m.say("while idle")
-	m.send(m.drv, NewMessageID(), "[[long]] busy", time.Second)
+	m.send(m.drv, held.NewMessageID(), "[[long]] busy", time.Second)
 	time.Sleep(500 * time.Millisecond)
 	if st := m.hello(); st.AgentPID != pid || m.runs(Version) != 0 {
 		t.Fatalf("claude was started again: %+v", st)

@@ -9,10 +9,6 @@ import (
 	"github.com/jhjaggars/comebye/internal/usage"
 )
 
-// Runtime is the runtime label (AgentInfo.StateLabels["runtime"]) of a
-// streamed agent.
-const Runtime = "stream"
-
 // LimitsSource is the source of plan limits read from the stream.
 const LimitsSource = "stream"
 

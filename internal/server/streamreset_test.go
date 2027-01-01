@@ -14,6 +14,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/digest"
 	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/ledger"
@@ -248,7 +249,7 @@ func TestFreshStartWaitsForAMessageOnItsWay(t *testing.T) {
 	r.writeHook(true)
 	a := r.coordinator()
 	r.h.stop() // nothing sends it meanwhile
-	r.h.messages.Put(outbox.Record{Key: messageKey(claude.NewMessageID()), To: a.ID, State: outbox.Pending, Ack: true, Mark: -1, Text: "x"})
+	r.h.messages.Put(outbox.Record{Key: messageKey(held.NewMessageID()), To: a.ID, State: outbox.Pending, Ack: true, Mark: -1, Text: "x"})
 	if code, m := r.call("/api/coordinator/reset", `{}`); code != 409 || m["code"] != "queued" || len(r.h.resets.get().Going) != 0 {
 		t.Errorf("%d %v", code, m)
 	}
@@ -268,7 +269,7 @@ func TestFreshStartIsFinishedByTheNextComebye(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	msg := claude.NewMessageID()
+	msg := held.NewMessageID()
 	sp, err := holder.ReadSpec(r.dir, a.PaneID)
 	if err != nil {
 		t.Fatal(err)

@@ -19,6 +19,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/agent"
 	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/holder"
 )
 
@@ -109,10 +110,10 @@ func heldAgent(e *Env, name string) (dir string, s holder.Spec, err error) {
 	ids, _ := holder.IDs(dir)
 	for _, x := range ids {
 		sp, rerr := holder.ReadSpec(dir, x)
-		if rerr != nil || sp.State != holder.StateRun || sp.Labels[claude.LabelDriver] != claude.DriverLabel {
+		if rerr != nil || sp.State != holder.StateRun || sp.Labels[held.LabelDriver] != claude.DriverLabel {
 			continue
 		}
-		if x == id || sp.Labels[claude.LabelName] == name {
+		if x == id || sp.Labels[held.LabelName] == name {
 			return dir, sp, nil
 		}
 	}
@@ -183,7 +184,7 @@ func cmdAttach(e *Env, args []string) error {
 		return err
 	}
 	in, out := e.Stdin.(*os.File), e.Stdout.(*os.File)
-	name := firstNonEmpty(s.Labels[claude.LabelName], s.ID)
+	name := firstNonEmpty(s.Labels[held.LabelName], s.ID)
 
 	term, err := holder.LockTerm(dir, s.ID)
 	if errors.Is(err, holder.ErrTaken) {
@@ -203,7 +204,7 @@ func cmdAttach(e *Env, args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	env, program, err := claude.Take{Dir: dir, ID: s.ID, Now: o.now,
+	env, program, err := held.Take{Dir: dir, ID: s.ID, Now: o.now,
 		OnWait: func(note string) {
 			switch {
 			case o.now:
@@ -222,7 +223,7 @@ func cmdAttach(e *Env, args []string) error {
 			return o.yes || confirm(in, out, "Take over and stop it?")
 		}}.Do(ctx)
 	switch {
-	case errors.Is(err, claude.ErrDeclined), errors.Is(err, context.Canceled):
+	case errors.Is(err, held.ErrDeclined), errors.Is(err, context.Canceled):
 		fmt.Fprintf(out, "Not taken over: %s goes on as it was.\n", name)
 		return nil
 	case errors.Is(err, holder.ErrUnsupported):
@@ -266,7 +267,7 @@ func runInTerminal(dir, id, program string, env []string, in, out *os.File, term
 	}
 	if program != "" {
 		fmt.Fprintf(out, "Opening Claude Code %s, which %s runs from the hand-back on. Should the session not resume on it, comebye goes back to the copy it had, on the same session.\n",
-			filepath.Base(filepath.Dir(program)), firstNonEmpty(s.Labels[claude.LabelName], s.ID))
+			filepath.Base(filepath.Dir(program)), firstNonEmpty(s.Labels[held.LabelName], s.ID))
 	}
 	argv, err := claude.TerminalArgv(s, program, shellWords(exe, "claude", "session", "--holders", dir, id))
 	if err != nil {

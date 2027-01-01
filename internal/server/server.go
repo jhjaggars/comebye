@@ -22,24 +22,23 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/archive"
-	"github.com/jhjaggars/comebye/internal/gitfetch"
-	"github.com/jhjaggars/comebye/internal/pages"
-	"github.com/jhjaggars/comebye/internal/provhub"
-	"github.com/jhjaggars/comebye/internal/rollout"
-	"github.com/jhjaggars/comebye/internal/todo"
-
 	"github.com/jhjaggars/comebye/internal/driver"
-	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/fleet"
+	"github.com/jhjaggars/comebye/internal/gitfetch"
 	"github.com/jhjaggars/comebye/internal/gpgunlock"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/outbox"
+	"github.com/jhjaggars/comebye/internal/pages"
 	"github.com/jhjaggars/comebye/internal/park"
 	"github.com/jhjaggars/comebye/internal/passkey"
+	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/push"
+	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/signin"
 	"github.com/jhjaggars/comebye/internal/state"
+	"github.com/jhjaggars/comebye/internal/todo"
 	"github.com/jhjaggars/comebye/internal/transcript"
 	"github.com/jhjaggars/comebye/internal/tsauth"
 	"github.com/jhjaggars/comebye/web"
@@ -1409,7 +1408,7 @@ func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
 			k = s.ackerOf(*a)
 		}
 		if k != nil || moves {
-			if body.ID != "" && !claude.ValidMessageID(body.ID) {
+			if body.ID != "" && !held.ValidMessageID(body.ID) {
 				writeJSONStatus(w, http.StatusBadRequest, map[string]string{"code": "bad_message_id", "message": "id must be a UUID in lower case"})
 				return
 			}
@@ -1441,7 +1440,7 @@ func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	if a != nil && s.isLocalAgent(*a) {
 		done, ok := s.onMove.types(ctx, *a)
 		if !ok { // the move began since that was asked
-			if mv, moves = s.movingAway(target, a); moves && (body.ID == "" || claude.ValidMessageID(body.ID)) {
+			if mv, moves = s.movingAway(target, a); moves && (body.ID == "" || held.ValidMessageID(body.ID)) {
 				s.promptMoving(w, mv, a, body, from)
 				return
 			}

@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/driver"
-	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/park"
@@ -325,7 +325,7 @@ func (s *Server) restartStreamed(ctx context.Context, a herdr.AgentInfo, b resta
 		defer settled()
 		dctx = withOwnNote(dctx)
 		moved, lerr := s.streamToHerdr(dctx, a, rec, herdrArgs, b.Force)
-		if lerr != nil && lerr.code == claude.CodeBusy && !b.Force {
+		if lerr != nil && lerr.code == held.CodeBusy && !b.Force {
 			return wait([]string{"the turn it has just begun"})
 		}
 		if lerr != nil && moved == nil {
@@ -342,7 +342,7 @@ func (s *Server) restartStreamed(ctx context.Context, a herdr.AgentInfo, b resta
 	} else {
 		got, err := s.cfg.Stream.Driver.Restart(dctx, a.PaneID, b.Force)
 		if err != nil {
-			if driver.IsCode(err, claude.CodeBusy) && !b.Force {
+			if driver.IsCode(err, held.CodeBusy) && !b.Force {
 				return wait([]string{"the turn it has just begun"})
 			}
 			s.auditStreamRestart(by, a, false, err.Error())

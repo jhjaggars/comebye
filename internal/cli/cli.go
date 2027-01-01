@@ -25,16 +25,15 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/buildout"
-	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/herdr"
+	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/park"
+	"github.com/jhjaggars/comebye/internal/playbook"
 	"github.com/jhjaggars/comebye/internal/report"
+	"github.com/jhjaggars/comebye/internal/scratch"
 	"github.com/jhjaggars/comebye/internal/vocab"
 	"github.com/jhjaggars/comebye/internal/wtpath"
-
-	"github.com/jhjaggars/comebye/internal/ledger"
-	"github.com/jhjaggars/comebye/internal/playbook"
-	"github.com/jhjaggars/comebye/internal/scratch"
 )
 
 // Env is the CLI's environment (replaced in tests).
@@ -2047,7 +2046,7 @@ func sendPrompt(e *Env, c *client, t target, text string, queue, asJSON bool, ap
 		body["approved"] = approved
 	}
 	if t.Live.streamed() {
-		body["id"] = claude.NewMessageID()
+		body["id"] = held.NewMessageID()
 		c.once = true
 		defer func() { c.once = false }()
 	}

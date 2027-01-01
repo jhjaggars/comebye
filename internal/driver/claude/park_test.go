@@ -13,6 +13,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/agent"
 	"github.com/jhjaggars/comebye/internal/driver"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/holder"
 )
 
@@ -32,7 +33,7 @@ func TestParkAndResumeKeepTheAgent(t *testing.T) {
 	t.Parallel()
 	r, d := newSendRig(t)
 	ctx := context.Background()
-	r.send(d, NewMessageID(), "the first task", 10*time.Second)
+	r.send(d, held.NewMessageID(), "the first task", 10*time.Second)
 	was := waitStatus(t, d, r.id, 10*time.Second, agent.StatusIdle)
 	if err := d.Park(ctx, r.id, false); err != nil {
 		t.Fatal(err)
@@ -45,7 +46,7 @@ func TestParkAndResumeKeepTheAgent(t *testing.T) {
 	if r.starts() != n || holder.Held(r.dir, r.id) {
 		t.Fatal("the holders' service started a parked agent")
 	}
-	if _, err := d.Send(ctx, r.id, NewMessageID(), "x", 0); !driver.IsCode(err, "agent_not_found") {
+	if _, err := d.Send(ctx, r.id, held.NewMessageID(), "x", 0); !driver.IsCode(err, "agent_not_found") {
 		t.Fatalf("a message to a parked agent: %v", err)
 	}
 	a, err := d.Resume(ctx, r.id)
@@ -55,10 +56,10 @@ func TestParkAndResumeKeepTheAgent(t *testing.T) {
 	if a.PaneID != was.PaneID || a.Name != was.Name || a.AgentSession.Value != was.AgentSession.Value || a.Status != agent.StatusIdle || a.Cut != nil {
 		t.Fatalf("resumed as %+v, was %+v", a, was)
 	}
-	if _, err := d.Resume(ctx, r.id); !driver.IsCode(err, CodeNotParked) {
+	if _, err := d.Resume(ctx, r.id); !driver.IsCode(err, held.CodeNotParked) {
 		t.Fatalf("resumed twice: %v", err)
 	}
-	if !r.send(d, NewMessageID(), "after the resume", 10*time.Second) || r.arrived("the first task") != 1 {
+	if !r.send(d, held.NewMessageID(), "after the resume", 10*time.Second) || r.arrived("the first task") != 1 {
 		t.Fatal("it does not go on with its session")
 	}
 }
@@ -68,7 +69,7 @@ func TestParkAndResumeKeepTheAgent(t *testing.T) {
 func TestParkedAcrossAReboot(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	s := holder.Spec{ID: holder.NewID(), Argv: []string{"/bin/true"}, State: holder.StateParked, Labels: map[string]string{LabelDriver: DriverLabel}}
+	s := holder.Spec{ID: holder.NewID(), Argv: []string{"/bin/true"}, State: holder.StateParked, Labels: map[string]string{held.LabelDriver: DriverLabel}}
 	if err := holder.WriteSpec(dir, s); err != nil {
 		t.Fatal(err)
 	}
@@ -107,11 +108,11 @@ func TestBusyIsNotStopped(t *testing.T) {
 		t.Run(want, func(t *testing.T) {
 			t.Parallel()
 			r, d := newSendRig(t)
-			r.send(d, NewMessageID(), word, 10*time.Second)
+			r.send(d, held.NewMessageID(), word, 10*time.Second)
 			waitUntil(t, "it to be busy with "+want, 10*time.Second, func() bool { return strings.Contains(strings.Join(d.Busy(r.id), "; "), want) })
 			n := r.starts()
 			for what, err := range map[string]error{"park": d.Park(ctx, r.id, false), "restart": func() error { _, err := d.Restart(ctx, r.id, false); return err }()} {
-				if !driver.IsCode(err, CodeBusy) || !strings.Contains(err.Error(), want) {
+				if !driver.IsCode(err, held.CodeBusy) || !strings.Contains(err.Error(), want) {
 					t.Errorf("%s: %v", what, err)
 				}
 			}
@@ -125,7 +126,7 @@ func TestBusyIsNotStopped(t *testing.T) {
 func TestForcedRestartIsACut(t *testing.T) {
 	t.Parallel()
 	r, d := newSendRig(t)
-	r.send(d, NewMessageID(), "[[long]]", 10*time.Second)
+	r.send(d, held.NewMessageID(), "[[long]]", 10*time.Second)
 	a, err := d.Restart(context.Background(), r.id, true)
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +135,7 @@ func TestForcedRestartIsACut(t *testing.T) {
 		t.Fatalf("%s, cut %+v", a.Status, a.Cut)
 	}
 	// The next turn that ends makes it good.
-	r.send(d, NewMessageID(), "go on", 10*time.Second)
+	r.send(d, held.NewMessageID(), "go on", 10*time.Second)
 	if a = waitStatus(t, d, r.id, 10*time.Second, agent.StatusIdle); a.Cut != nil {
 		t.Fatalf("still cut: %+v", a.Cut)
 	}
@@ -149,7 +150,7 @@ func TestHolderKilled(t *testing.T) {
 			t.Parallel()
 			r, d := newSendRig(t)
 			if mid {
-				r.send(d, NewMessageID(), "[[long]]", 10*time.Second)
+				r.send(d, held.NewMessageID(), "[[long]]", 10*time.Second)
 			}
 			n := r.starts()
 			c, err := holder.Dial(r.dir, r.id, time.Second)
@@ -186,17 +187,17 @@ func TestHolderKilled(t *testing.T) {
 func TestSignInExpiredInATurn(t *testing.T) {
 	t.Parallel()
 	r, d := newSendRig(t)
-	r.send(d, NewMessageID(), "[[expired]]", 10*time.Second)
+	r.send(d, held.NewMessageID(), "[[expired]]", 10*time.Second)
 	a := waitStatus(t, d, r.id, 10*time.Second, agent.StatusBlocked)
 	if a.Cut == nil || a.Cut.Kind != agent.CutSignIn || !strings.Contains(a.StatusNote, "sign-in expired") {
 		t.Fatalf("cut %+v, note %q", a.Cut, a.StatusNote)
 	}
-	r.send(d, NewMessageID(), "[[expired]]", 10*time.Second)
+	r.send(d, held.NewMessageID(), "[[expired]]", 10*time.Second)
 	waitUntil(t, "the second cut", 10*time.Second, func() bool {
 		b, _ := d.Get(context.Background(), r.id)
 		return b.Cut != nil && b.Cut.ID != a.Cut.ID
 	})
-	r.send(d, NewMessageID(), "go on", 10*time.Second)
+	r.send(d, held.NewMessageID(), "go on", 10*time.Second)
 	if a = waitStatus(t, d, r.id, 10*time.Second, agent.StatusIdle); a.Cut != nil {
 		t.Fatalf("still cut: %+v", a.Cut)
 	}
@@ -208,7 +209,7 @@ func TestStartOnASession(t *testing.T) {
 	t.Parallel()
 	d, dir := newFakeDriver(t)
 	ctx, repo := context.Background(), gitRepo(t)
-	if _, err := d.Start(ctx, driver.StartRequest{Name: "none", Kind: Kind, Dir: repo, Session: NewSessionID()}); !driver.IsCode(err, CodeNotBack) {
+	if _, err := d.Start(ctx, driver.StartRequest{Name: "none", Kind: Kind, Dir: repo, Session: held.NewSessionID()}); !driver.IsCode(err, held.CodeNotBack) {
 		t.Fatalf("a session that is not there: %v", err)
 	}
 	if as, _ := d.List(ctx); len(as) != 0 {
@@ -221,7 +222,7 @@ func TestStartOnASession(t *testing.T) {
 		}
 	}
 	// A claude in a terminal, as herdr runs it, and its first task.
-	sid := NewSessionID()
+	sid := held.NewSessionID()
 	cmd := exec.Command(os.Args[0], "--session-id", sid)
 	cmd.Dir, cmd.Env = repo, append(append(os.Environ(), "CLAUDE_TEST_FAKE=1"), d.Env...)
 	cmd.Stdin = strings.NewReader("remember the lighthouse\n/exit\n")
@@ -238,7 +239,7 @@ func TestStartOnASession(t *testing.T) {
 	if args, ok := d.CallerArgs(a.PaneID); !ok || strings.Join(args[len(args)-2:], " ") != "--model opus" {
 		t.Fatalf("caller's arguments: %v %v", args, ok)
 	}
-	if _, err := d.Send(ctx, a.PaneID, NewMessageID(), "[[recall]]", 10*time.Second); err != nil {
+	if _, err := d.Send(ctx, a.PaneID, held.NewMessageID(), "[[recall]]", 10*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, "its first task", 10*time.Second, func() bool {
@@ -282,8 +283,8 @@ func TestParkAndRestartWithAnOldHolder(t *testing.T) {
 	if _, err := d.Resume(ctx, r.id); err != nil {
 		t.Fatal(err)
 	}
-	r.send(d, NewMessageID(), "[[long]]", 10*time.Second)
-	if err := d.Park(ctx, r.id, false); !driver.IsCode(err, CodeBusy) {
+	r.send(d, held.NewMessageID(), "[[long]]", 10*time.Second)
+	if err := d.Park(ctx, r.id, false); !driver.IsCode(err, held.CodeBusy) {
 		t.Fatalf("parked in a turn: %v", err)
 	}
 }

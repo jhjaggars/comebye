@@ -1,14 +1,11 @@
-package claude
+package held
 
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -20,9 +17,17 @@ import (
 // its conversation as text, an item at a time: the newest lines items of it,
 // then what it says and is told, until it ends or ctx does. It only reads:
 // the holder's journal, and while a terminal has the agent (takeover.go)
-// claude's own session file, where that conversation goes.
+// the program's own session file, where that conversation goes.
 func Watch(ctx context.Context, dir, id string, lines int, out func(string)) error {
-	w := &watcher{dir: dir, id: id, out: out, note: "\x00"}
+	spec, err := holder.ReadSpec(dir, id)
+	if err != nil {
+		return err
+	}
+	p := ProtoOf(spec)
+	if p == nil {
+		return errors.New("the agent is not one this comebye started")
+	}
+	w := &watcher{dir: dir, id: id, p: p, s: NewSession(p), out: out, note: "\x00"}
 	evs, first, _, err := holder.ReadJournal(holder.JournalPath(dir, id), 0)
 	if err != nil {
 		return err
@@ -69,12 +74,13 @@ func Watch(ctx context.Context, dir, id string, lines int, out func(string)) err
 		if s, err := holder.ReadSpec(dir, id); err != nil || s.State != holder.StateRun {
 			return nil
 		}
-		sleepCtx(ctx, 300*time.Millisecond)
+		Sleep(ctx, 300*time.Millisecond)
 	}
 }
 
 type watcher struct {
 	dir, id string
+	p       Proto
 	s       Session
 	note    string // the state last told
 
@@ -135,7 +141,7 @@ func (w *watcher) tail(ctx context.Context) {
 		for {
 			last := ctx.Err() != nil
 			if s, err := holder.ReadSpec(w.dir, w.id); err == nil {
-				if p, err := sessionPath(s); err == nil && p != path {
+				if p, err := w.p.SessionFile(s); err == nil && p != path {
 					first := path == ""
 					path, at = p, 0
 					if fi, err := os.Stat(p); err == nil && first {
@@ -147,7 +153,7 @@ func (w *watcher) tail(ctx context.Context) {
 			if last {
 				return
 			}
-			sleepCtx(ctx, 300*time.Millisecond)
+			Sleep(ctx, 300*time.Millisecond)
 		}
 	}()
 }
@@ -170,40 +176,11 @@ func (w *watcher) readSession(path string, at int64) int64 {
 			return at // nothing more, or a row still being written
 		}
 		at += int64(len(line))
-		var row struct {
-			Type      string      `json:"type"`
-			Meta      bool        `json:"isMeta"`
-			Sidechain bool        `json:"isSidechain"`
-			Message   *APIMessage `json:"message"`
-		}
-		if json.Unmarshal([]byte(line), &row) != nil || row.Meta || row.Sidechain || row.Message == nil {
-			continue
-		}
-		for _, b := range row.Message.Blocks() {
-			switch {
-			case b.Type == "text" && row.Type == "user":
-				w.say(userLine(typedText(b.Text)))
-			case b.Type == "text" && row.Type == "assistant" && strings.TrimSpace(b.Text) != "":
-				w.say(b.Text)
-			case b.Type == "tool_use" && row.Type == "assistant":
-				w.say(toolLine(b.Name, b.Input))
-			}
+		for _, l := range w.p.Row([]byte(line)) {
+			w.say(l)
 		}
 	}
 }
 
-// A slash command is recorded in tags: what was typed is shown.
-var commandRow = regexp.MustCompile(`(?s)^\s*<command-name>(.*?)</command-name>.*?(?:<command-args>(.*?)</command-args>.*)?$`)
-
-func typedText(text string) string {
-	if m := commandRow.FindStringSubmatch(text); m != nil {
-		return strings.TrimSpace(m[1] + " " + m[2])
-	}
-	return text
-}
-
-func userLine(text string) string { return "> " + strings.ReplaceAll(text, "\n", "\n> ") }
-
-func toolLine(name string, input json.RawMessage) string {
-	return fmt.Sprintf("[%s] %s", name, oneLine(toolSummary(name, input), 200))
-}
+// UserText is a message to the agent, as the conversation shows it.
+func UserText(text string) string { return "> " + strings.ReplaceAll(text, "\n", "\n> ") }

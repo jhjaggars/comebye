@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/idle"
@@ -29,7 +30,7 @@ func newStreamRig(t *testing.T, mod func(*Config)) (*settingsRig, *claude.Driver
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(hdir) })
-	d := &claude.Driver{Dir: hdir, Bin: func() string { return "/opt/comebye/claude/" + claude.Version + "/claude" }}
+	d := claude.New(claude.Options{Dir: hdir, Bin: func() string { return "/opt/comebye/claude/" + claude.Version + "/claude" }})
 	r := newSettingsRig(t, func(c *Config) {
 		c.Stream = StreamConfig{Driver: d}
 		if mod != nil {
@@ -152,7 +153,7 @@ func TestStreamHolds(t *testing.T) {
 	set := func(status herdr.AgentStatus, bg int) {
 		mu.Lock()
 		defer mu.Unlock()
-		a := herdr.AgentInfo{PaneID: "held-0123456789ab", Name: "streamy", Agent: "claude", Status: status, StateLabels: map[string]string{"runtime": claude.Runtime}}
+		a := herdr.AgentInfo{PaneID: "held-0123456789ab", Name: "streamy", Agent: "claude", Status: status, StateLabels: map[string]string{"runtime": held.Runtime}}
 		for range bg {
 			a.Background = append(a.Background, herdr.BackgroundTask{Kind: "bash", Label: "sleep"})
 		}
@@ -224,7 +225,7 @@ func TestStreamHolds(t *testing.T) {
 	tt := time.Now()
 	mu.Lock()
 	agents = []herdr.AgentInfo{{PaneID: "held-0123456789ab", Name: "streamy", Agent: "claude", Status: herdr.StatusWorking,
-		StateLabels: map[string]string{"runtime": claude.Runtime}, Taken: &herdr.Taken{Since: tt}}}
+		StateLabels: map[string]string{"runtime": held.Runtime}, Taken: &herdr.Taken{Since: tt}}}
 	mu.Unlock()
 	s.syncStreamHolds(tt)
 	if h := hold(tt); h == nil || !strings.Contains(h.Reason, "taken over in a terminal") || h.Until.Sub(tt) < 23*time.Hour {

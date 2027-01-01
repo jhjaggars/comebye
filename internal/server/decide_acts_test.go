@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/lifecycle"
@@ -65,7 +65,7 @@ func TestStreamedAgentIsParkedByItself(t *testing.T) {
 			}
 			streamed := func(id, name string) herdr.AgentInfo {
 				a := r.idleFor(id, name, 30*time.Hour)
-				a.StateLabels = map[string]string{"runtime": claude.Runtime}
+				a.StateLabels = map[string]string{"runtime": held.Runtime}
 				return a
 			}
 			taken, cut, busy := streamed("w1:p1", "taken"), streamed("w2:p1", "cut"), streamed("w3:p1", "busy")

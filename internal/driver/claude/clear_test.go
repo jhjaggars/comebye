@@ -13,6 +13,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/agent"
 	"github.com/jhjaggars/comebye/internal/driver"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/holder"
 )
 
@@ -48,7 +49,7 @@ func coordRig(t *testing.T, env ...string) (*sendRig, *Driver) {
 			r.home = h
 		}
 	}
-	drv.SessionFile = r.sessionFile
+	drv.P.(*proto).find = r.sessionFile
 	a, err := drv.Start(context.Background(), driver.StartRequest{Name: "coord", Kind: Kind, Dir: gitRepo(t), Prompt: "[[say]] ready",
 		Args: []string{"--model", "haiku", "--settings", hookFile(t), "--allowedTools", "A", "B"}})
 	if err != nil {
@@ -72,7 +73,7 @@ func (r *sendRig) landed(a agent.AgentInfo) bool {
 	return strings.Contains(r.file(a.AgentSession.Value), theDigest)
 }
 
-func (r *sendRig) session() string { return r.spec().Labels[LabelSession] }
+func (r *sendRig) session() string { return r.spec().Labels[held.LabelSession] }
 
 func TestClearGivesANewSessionToTheSameAgent(t *testing.T) {
 	t.Parallel()
@@ -94,7 +95,7 @@ func TestClearGivesANewSessionToTheSameAgent(t *testing.T) {
 		t.Errorf("claude was started again")
 	}
 	sp := r.spec()
-	if _, ok := sp.Labels[LabelClearing]; ok || sp.Labels[LabelEarlier] != was || modelArg(sp.Argv) != "sonnet" || a.StateLabels["model"] != "claude-sonnet-fake" {
+	if _, ok := sp.Labels[LabelClearing]; ok || sp.Labels[held.LabelEarlier] != was || held.FlagArg(sp.Argv, "--model") != "sonnet" || a.StateLabels["model"] != "claude-sonnet-fake" {
 		t.Errorf("spec %v %q, model %s", sp.Labels, sp.Argv, a.StateLabels["model"])
 	}
 	if c := strings.Count(r.file(got.After), theDigest); c != 1 {
@@ -107,7 +108,7 @@ func TestClearGivesANewSessionToTheSameAgent(t *testing.T) {
 	if _, err := d.Restart(ctx, r.id, false); err != nil {
 		t.Fatal(err)
 	}
-	r.send(d, NewMessageID(), "after the restart", 10*time.Second)
+	r.send(d, held.NewMessageID(), "after the restart", 10*time.Second)
 	waitStatus(t, d, r.id, 10*time.Second, agent.StatusIdle)
 	f := r.file(got.After)
 	if r.session() != got.After || strings.Count(f, theDigest) != 1 || !strings.Contains(f, "after the restart") {
@@ -123,15 +124,15 @@ func TestClearIsRefusedWhileBusy(t *testing.T) {
 	t.Parallel()
 	r, d := coordRig(t)
 	ctx := context.Background()
-	r.send(d, NewMessageID(), "[[long]] build", 10*time.Second)
+	r.send(d, held.NewMessageID(), "[[long]] build", 10*time.Second)
 	waitStatus(t, d, r.id, 10*time.Second, agent.StatusWorking)
-	if _, err := d.Clear(ctx, r.id, time.Second, r.landed); !driver.IsCode(err, CodeBusy) {
+	if _, err := d.Clear(ctx, r.id, time.Second, r.landed); !driver.IsCode(err, held.CodeBusy) {
 		t.Fatalf("while it works: %v", err)
 	}
-	if _, err := d.SetModel(ctx, r.id, "opus"); !driver.IsCode(err, CodeBusy) {
+	if _, err := d.SetModel(ctx, r.id, "opus"); !driver.IsCode(err, held.CodeBusy) {
 		t.Fatalf("while it works: %v", err)
 	}
-	if err := d.interrupt(r.id); err != nil {
+	if err := d.StopTurn(r.id); err != nil {
 		t.Fatal(err)
 	}
 	waitStatus(t, d, r.id, 10*time.Second, agent.StatusIdle)
@@ -140,10 +141,10 @@ func TestClearIsRefusedWhileBusy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer term.Release()
-	if _, err := d.Clear(ctx, r.id, time.Second, r.landed); !driver.IsCode(err, CodeTaken) {
+	if _, err := d.Clear(ctx, r.id, time.Second, r.landed); !driver.IsCode(err, held.CodeTaken) {
 		t.Fatalf("with a terminal: %v", err)
 	}
-	if _, err := d.SetModel(ctx, r.id, "opus"); !driver.IsCode(err, CodeTaken) {
+	if _, err := d.SetModel(ctx, r.id, "opus"); !driver.IsCode(err, held.CodeTaken) {
 		t.Fatalf("with a terminal: %v", err)
 	}
 	if n := r.arrived("/clear"); n != 0 || r.spec().Labels[LabelClearing] != "" {
@@ -169,13 +170,13 @@ func TestClearThatFailsGoesBack(t *testing.T) {
 			if !driver.IsCode(err, CodeNotCleared) {
 				t.Fatalf("got %v", err)
 			}
-			if sp := r.spec(); sp.Labels[LabelSession] != was || sp.Labels[LabelClearing] != "" || sp.Labels[LabelEarlier] != "" || !slices.Contains(sp.Argv, was) {
+			if sp := r.spec(); sp.Labels[held.LabelSession] != was || sp.Labels[LabelClearing] != "" || sp.Labels[held.LabelEarlier] != "" || !slices.Contains(sp.Argv, was) {
 				t.Errorf("spec %v %q", sp.Labels, sp.Argv)
 			}
 			if got := r.starts() - n; got != c.starts {
 				t.Errorf("%d starts, want %d", got, c.starts)
 			}
-			r.send(d, NewMessageID(), "[[recall]]", 10*time.Second)
+			r.send(d, held.NewMessageID(), "[[recall]]", 10*time.Second)
 			a := waitStatus(t, d, r.id, 10*time.Second, agent.StatusIdle)
 			if a.AgentSession.Value != was || a.Cut != nil || !strings.Contains(r.text(d), "first: [[say]] ready") {
 				t.Errorf("%+v: %s", a, r.text(d))
@@ -189,9 +190,9 @@ func TestClearThatFailsGoesBack(t *testing.T) {
 func TestClearLeftHalfway(t *testing.T) {
 	t.Parallel()
 	begin := func(r *sendRig, send bool) string {
-		msg := NewMessageID()
+		msg := held.NewMessageID()
 		sp := r.spec()
-		sp.Labels[LabelClearing] = sp.Labels[LabelSession] + " " + msg
+		sp.Labels[LabelClearing] = sp.Labels[held.LabelSession] + " " + msg
 		if err := holder.WriteSpec(r.dir, sp); err != nil {
 			r.t.Fatal(err)
 		}
@@ -209,7 +210,7 @@ func TestClearLeftHalfway(t *testing.T) {
 		if ids := d.Clearing(); !slices.Equal(ids, []string{r.id}) {
 			t.Fatalf("clearing %v", ids)
 		}
-		msg := NewMessageID()
+		msg := held.NewMessageID()
 		if r.send(d, msg, "waits", 300*time.Millisecond) || r.arrived("waits") != 0 {
 			t.Error("a message was given to it meanwhile")
 		}
@@ -241,7 +242,7 @@ func TestClearLeftHalfway(t *testing.T) {
 		left := r.session()
 		sp := r.spec()
 		sp.Labels[LabelClearing] += " back"
-		if err := toSession(&sp, was); err != nil {
+		if err := held.ToSession(proto{}, &sp, was); err != nil {
 			t.Fatal(err)
 		}
 		if err := holder.WriteSpec(r.dir, sp); err != nil {
@@ -250,7 +251,7 @@ func TestClearLeftHalfway(t *testing.T) {
 		if _, err := d.FinishClear(context.Background(), r.id, 10*time.Second, r.landed); !driver.IsCode(err, CodeNotCleared) {
 			t.Fatalf("got %v", err)
 		}
-		r.send(d, NewMessageID(), "back again", 10*time.Second)
+		r.send(d, held.NewMessageID(), "back again", 10*time.Second)
 		if r.session() != was || strings.Contains(r.file(left), "back again") || !strings.Contains(r.file(was), "back again") {
 			t.Errorf("on %s, left %s", r.session(), left)
 		}
@@ -279,14 +280,14 @@ func TestClearSentByTheUserIsFollowed(t *testing.T) {
 	t.Parallel()
 	r, d := coordRig(t)
 	was := r.session()
-	r.send(d, NewMessageID(), "/clear", 10*time.Second)
+	r.send(d, held.NewMessageID(), "/clear", 10*time.Second)
 	waitUntil(t, "the new session", 10*time.Second, func() bool { return r.session() != was })
 	waitStatus(t, d, r.id, 10*time.Second, agent.StatusIdle)
 	now := r.session()
 	if _, err := d.Restart(context.Background(), r.id, false); err != nil {
 		t.Fatal(err)
 	}
-	r.send(d, NewMessageID(), "in the new one", 10*time.Second)
+	r.send(d, held.NewMessageID(), "in the new one", 10*time.Second)
 	if r.session() != now || !strings.Contains(r.file(now), "in the new one") {
 		t.Errorf("on %s, want %s", r.session(), now)
 	}
@@ -299,7 +300,7 @@ func TestSetModel(t *testing.T) {
 	was := r.session()
 	_, err := d.SetModel(ctx, r.id, "nosuch-model")
 	a, _ := d.Get(ctx, r.id)
-	if !driver.IsCode(err, "unknown_model") || modelArg(r.spec().Argv) != "haiku" || a.Status != agent.StatusIdle || a.StateLabels["model"] != "claude-haiku-fake" {
+	if !driver.IsCode(err, "unknown_model") || held.FlagArg(r.spec().Argv, "--model") != "haiku" || a.Status != agent.StatusIdle || a.StateLabels["model"] != "claude-haiku-fake" {
 		t.Fatalf("an unknown model: %v, %q, %+v", err, r.spec().Argv, a)
 	}
 	got, err := d.SetModel(ctx, r.id, "opus")
@@ -312,7 +313,7 @@ func TestSetModel(t *testing.T) {
 		t.Fatalf("%s after the switch", a.Status)
 	}
 	args, _ := d.CallerArgs(r.id)
-	if modelArg(args) != "opus" || !slices.Equal(args[len(args)-3:], []string{"--allowedTools", "A", "B"}) {
+	if held.FlagArg(args, "--model") != "opus" || !slices.Equal(args[len(args)-3:], []string{"--allowedTools", "A", "B"}) {
 		t.Errorf("it is started with %q", args)
 	}
 	if err := d.Park(ctx, r.id, false); err != nil {
@@ -321,7 +322,7 @@ func TestSetModel(t *testing.T) {
 	if _, err := d.Resume(ctx, r.id); err != nil {
 		t.Fatal(err)
 	}
-	r.send(d, NewMessageID(), "x", 10*time.Second)
+	r.send(d, held.NewMessageID(), "x", 10*time.Second)
 	if a = waitStatus(t, d, r.id, 10*time.Second, agent.StatusIdle); a.StateLabels["model"] != "claude-opus-fake" {
 		t.Errorf("%s after a park", a.StateLabels["model"])
 	}
@@ -339,7 +340,7 @@ func TestSetModelLeftHalfway(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.restarted()
-	waitUntil(t, "the model in the spec", 5*time.Second, func() bool { return modelArg(r.spec().Argv) == "opus" })
+	waitUntil(t, "the model in the spec", 5*time.Second, func() bool { return held.FlagArg(r.spec().Argv, "--model") == "opus" })
 }
 
 func TestWithModel(t *testing.T) {
@@ -398,7 +399,7 @@ func TestTerminalKeepsTheAgentsSettings(t *testing.T) {
 func TestClearHolderLostWithoutDigestGoesBack(t *testing.T) {
 	r, d0 := coordRig(t)
 	was := r.session()
-	msg := NewMessageID()
+	msg := held.NewMessageID()
 	sp := r.spec()
 	sp.Labels[LabelClearing] = was + " " + msg
 	if err := holder.WriteSpec(r.dir, sp); err != nil {
@@ -414,7 +415,7 @@ func TestClearHolderLostWithoutDigestGoesBack(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "back on the session it had") || d.startedOn(r.id) != was {
 		t.Fatalf("%v; claude runs on %s, had %s", err, d.startedOn(r.id), was)
 	}
-	r.send(d, NewMessageID(), "after going back", 10*time.Second)
+	r.send(d, held.NewMessageID(), "after going back", 10*time.Second)
 	waitStatus(t, d, r.id, 10*time.Second, agent.StatusIdle)
 	if !strings.Contains(r.file(was), "after going back") || strings.Contains(r.file(left), "after going back") || r.session() != was {
 		t.Errorf("the message went to the wrong session; the spec has %s", r.session())
@@ -431,19 +432,19 @@ func TestClearBackLeavesATerminalsSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer term.Release()
-	if _, _, err := (Take{Dir: r.dir, ID: r.id}).Do(context.Background()); err != nil {
+	if _, _, err := (held.Take{Dir: r.dir, ID: r.id}).Do(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	sp := r.spec()
-	sp.Labels[LabelClearing] = was + " " + NewMessageID() + " back"
+	sp.Labels[LabelClearing] = was + " " + held.NewMessageID() + " back"
 	if err := holder.WriteSpec(r.dir, sp); err != nil {
 		t.Fatal(err)
 	}
-	user := NewSessionID()
-	if err := SetSession(r.dir, r.id, user); err != nil {
+	user := held.NewSessionID()
+	if err := held.SetSession(r.dir, r.id, user); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "it to be taken", 5*time.Second, func() bool { return d.isTaken(r.id) })
+	waitUntil(t, "it to be taken", 5*time.Second, func() bool { return d.IsTaken(r.id) })
 	if _, err = d.FinishClear(context.Background(), r.id, time.Second, r.landed); err == nil || r.session() != user || d.IsClearing(r.id) {
 		t.Errorf("%v; on %s, the user went to %s", err, r.session(), user)
 	}

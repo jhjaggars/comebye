@@ -101,12 +101,12 @@ func TestOnlyAThrowawayHubIgnoresOthersHeldAgents(t *testing.T) {
 		driver    *claude.Driver
 		foreignOK bool
 	}{
-		{"a real hub", "", false, &claude.Driver{Dir: holders}, false},
-		{"-test-mode alone", "", true, &claude.Driver{Dir: holders}, false},
-		{"holders outside the root", root, true, &claude.Driver{Dir: elsewhere}, false},
-		{"relative holders directory", root, true, &claude.Driver{Dir: "holders"}, false},
+		{"a real hub", "", false, claude.New(claude.Options{Dir: holders}), false},
+		{"-test-mode alone", "", true, claude.New(claude.Options{Dir: holders}), false},
+		{"holders outside the root", root, true, claude.New(claude.Options{Dir: elsewhere}), false},
+		{"relative holders directory", root, true, claude.New(claude.Options{Dir: "holders"}), false},
 		{"a real hub-only hub", "", true, nil, false},
-		{"a throwaway hub", root, false, &claude.Driver{Dir: holders}, true},
+		{"a throwaway hub", root, false, claude.New(claude.Options{Dir: holders}), true},
 	} {
 		s.cfg.Throwaway, s.cfg.TestMode, s.cfg.Stream.Driver = c.throwaway, c.testMode, c.driver
 		for _, rt := range [][3]string{{"GET", "/api/agents", ""}, {"PUT", "/api/labels", "{}"}} {
@@ -126,7 +126,7 @@ func TestOnlyAThrowawayHubIgnoresOthersHeldAgents(t *testing.T) {
 	if got := asks("GET", "/api/agents", "", foreign); got != [2]int{http.StatusOK, http.StatusOK} {
 		t.Errorf("a hub-only throwaway hub for another hub's held agent = %v", got)
 	}
-	s.cfg.Stream.Driver = &claude.Driver{Dir: holders}
+	s.cfg.Stream.Driver = claude.New(claude.Options{Dir: holders})
 	// The throwaway hub was itself started by a held agent, so its own held
 	// agent's process has both ids above it: refused for its own.
 	s.connPane = func(*http.Request) ([]string, int) { return []string{foreign, own}, 4242 }
@@ -140,7 +140,7 @@ func TestOnlyAThrowawayHubIgnoresOthersHeldAgents(t *testing.T) {
 func TestThrowawayHubRefusesItsPeersHeldAgents(t *testing.T) {
 	s, _ := peerHubWith(t, &hubPeer{held: heldID})
 	root := t.TempDir()
-	s.cfg.Throwaway, s.cfg.Stream.Driver = root, &claude.Driver{Dir: filepath.Join(root, "holders")}
+	s.cfg.Throwaway, s.cfg.Stream.Driver = root, claude.New(claude.Options{Dir: filepath.Join(root, "holders")})
 	for id, want := range map[string]int{heldID: http.StatusForbidden, "held-aaaaaaaaaaaa": http.StatusOK} {
 		if w := do(s, "GET", "/api/agents", map[string]string{"Tailscale-User-Login": "me@example.com", HeaderAgent: id}, ""); w.Code != want {
 			t.Errorf("as %s = %d %s, want %d", id, w.Code, w.Body, want)

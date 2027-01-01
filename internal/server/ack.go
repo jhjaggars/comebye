@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/driver"
-	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/outbox"
@@ -140,7 +140,7 @@ func (s *Server) sendStreamed(ctx context.Context, a herdr.AgentInfo, text strin
 	id := messageIDOf(ctx)
 	kept := id != ""
 	if !kept {
-		id = claude.NewMessageID()
+		id = held.NewMessageID()
 	}
 	s.recordTypedAs(ctx, a, id, text)
 	var acked bool
@@ -213,7 +213,7 @@ func (s *Server) messageHere(id string) (messageView, bool) {
 func (s *Server) promptStreamed(w http.ResponseWriter, ctx context.Context, k driver.Acknowledger, a herdr.AgentInfo, body promptBody, opts driver.PromptOptions, from string) {
 	id := body.ID
 	if id == "" {
-		id = claude.NewMessageID()
+		id = held.NewMessageID()
 	}
 	if from != "" {
 		s.typed.recordID(id, originAgent, from, state.QualifiedID(s.fleet.LocalName(), a.PaneID), body.Text)
@@ -343,7 +343,7 @@ func (s *Server) forwardMessage(r outbox.Record, id, pane string) bool {
 	msg := strings.TrimPrefix(r.Key, messageKey(""))
 	took, err := false, error(nil)
 	if holder.ValidID(id) { // one kept for an agent that left a pane was not sent there
-		took, err = s.cfg.Stream.Driver.Took(id, msg)
+		took, err = s.cfg.Stream.Driver.Took(id, msg, r.Text)
 	}
 	if err != nil {
 		log.Printf("message %s to %s: whether it arrived before the agent moved is not known: %v", msg, to.ID, err)

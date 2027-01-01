@@ -26,24 +26,23 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/jhjaggars/comebye/internal/archive"
-	"github.com/jhjaggars/comebye/internal/gitfetch"
-	"github.com/jhjaggars/comebye/internal/provhub"
-	"github.com/jhjaggars/comebye/internal/rollout"
-
 	"github.com/jhjaggars/comebye/internal/agenttoken"
+	"github.com/jhjaggars/comebye/internal/archive"
 	"github.com/jhjaggars/comebye/internal/cli"
 	"github.com/jhjaggars/comebye/internal/codexlimits"
 	"github.com/jhjaggars/comebye/internal/driver"
 	"github.com/jhjaggars/comebye/internal/driver/claude"
 	"github.com/jhjaggars/comebye/internal/fleet"
+	"github.com/jhjaggars/comebye/internal/gitfetch"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/hublock"
 	"github.com/jhjaggars/comebye/internal/openclaw"
+	"github.com/jhjaggars/comebye/internal/provhub"
 	"github.com/jhjaggars/comebye/internal/provision"
 	"github.com/jhjaggars/comebye/internal/push"
 	"github.com/jhjaggars/comebye/internal/release"
+	"github.com/jhjaggars/comebye/internal/rollout"
 	"github.com/jhjaggars/comebye/internal/scratch"
 	"github.com/jhjaggars/comebye/internal/server"
 	"github.com/jhjaggars/comebye/internal/state"
@@ -1389,7 +1388,7 @@ func newStream(stateDir, addr string, inProcess bool, manager *state.Manager) se
 	if err != nil || host == "" || host == "0.0.0.0" || host == "::" {
 		host = "127.0.0.1"
 	}
-	d := &claude.Driver{
+	d := claude.New(claude.Options{
 		Dir: dir,
 		Bin: func() string {
 			if b := os.Getenv("COMEBYE_CLAUDE_BIN"); b != "" {
@@ -1399,7 +1398,7 @@ func newStream(stateDir, addr string, inProcess bool, manager *state.Manager) se
 		},
 		// The agent's own comebye CLI finds this host's comebye.
 		Env: []string{"COMEBYE_URL=http://" + net.JoinHostPort(host, port), "COMEBYE_STATE_DIR=" + stateDir},
-	}
+	})
 	sc := server.StreamConfig{Driver: d, Unit: holderUnit}
 	if inProcess {
 		sc.Daemon = func(ctx context.Context) error {

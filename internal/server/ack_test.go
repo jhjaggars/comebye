@@ -15,6 +15,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/driver"
 	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/outbox"
@@ -92,7 +93,7 @@ type ackHub struct {
 // hub starts a comebye on state directory state, with RunMessages running.
 func (r *ackRig) hub(stateDir string) *ackHub {
 	r.t.Helper()
-	d := &claude.Driver{Dir: r.dir, Bin: func() string { return os.Args[0] }, Poll: 20 * time.Millisecond, Logf: r.t.Logf,
+	d := claude.New(claude.Options{Dir: r.dir, Bin: func() string { return os.Args[0] }, Poll: 20 * time.Millisecond, Logf: r.t.Logf,
 		Env: []string{"ACK_TEST_FAKE=1", "HOME=" + r.home, "FAKE_CLAUDE_LONG=20s", "FAKE_CLAUDE_EXPIRED=" + filepath.Join(r.home, "expired")},
 		SessionFile: func(a herdr.AgentInfo) (string, error) {
 			m, _ := filepath.Glob(filepath.Join(r.home, ".claude", "projects", "*", a.AgentSession.Value+".jsonl"))
@@ -100,7 +101,7 @@ func (r *ackRig) hub(stateDir string) *ackHub {
 				return "", os.ErrNotExist
 			}
 			return m[0], nil
-		}}
+		}})
 	fh, client := startFakeLaunchHerdr(r.t)
 	if r.herdr != nil {
 		r.herdr(fh)
@@ -226,7 +227,7 @@ func TestStreamedMessageArrivesOnceAcrossRestarts(t *testing.T) {
 				h := r.hub(dir)
 				a := r.start(h, kind+"-"+step)
 				text := "text of " + kind + " " + step
-				id := claude.NewMessageID()
+				id := held.NewMessageID()
 				notice := func(s *Server) (outbox.Outcome, error) {
 					out, _, err := s.deliverNotice(context.Background(), "test/"+step, a, text, nil, true)
 					return out, err
@@ -387,7 +388,7 @@ func TestStreamedMessageToAPeer(t *testing.T) {
 	}
 	s := newServer(t, Config{ReadLines: 100, Fleet: rig.fl, Version: "v1.0.0"}, nil, nil)
 	a := herdr.AgentInfo{Host: "kube", PaneID: "held-1", ID: "kube/held-1", StateLabels: map[string]string{"runtime": "stream"}}
-	id := claude.NewMessageID()
+	id := held.NewMessageID()
 	ctx := withMessageID(context.Background(), id)
 	for _, tc := range []struct {
 		answer string
@@ -418,7 +419,7 @@ func TestStreamedMessageToAPeer(t *testing.T) {
 
 func TestMessageIDForIsStable(t *testing.T) {
 	a, b := messageIDFor("queue", "q1"), messageIDFor("queue", "q2")
-	if !claude.ValidMessageID(a) || a == b || a != messageIDFor("queue", "q1") {
+	if !held.ValidMessageID(a) || a == b || a != messageIDFor("queue", "q1") {
 		t.Fatalf("%s %s", a, b)
 	}
 }

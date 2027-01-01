@@ -1,12 +1,11 @@
 package claude
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
+
+	"github.com/jhjaggars/comebye/internal/driver/held"
 )
 
 // The stream: one JSON object per line, each way. comebye writes user
@@ -226,78 +225,44 @@ func Parse(line string) (*Message, error) {
 	return &m, nil
 }
 
-// NewRequestID is a fresh control request id.
-func NewRequestID() string {
-	b := make([]byte, 8)
-	_, _ = rand.Read(b)
-	return "comebye-" + hex.EncodeToString(b)
-}
-
-// NewSessionID is a fresh session id (a version 4 UUID, which
-// --session-id requires).
-func NewSessionID() string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	b[6] = b[6]&0x0f | 0x40
-	b[8] = b[8]&0x3f | 0x80
-	h := hex.EncodeToString(b)
-	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
-}
-
-func line(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		panic(err) // only maps and strings
-	}
-	return string(b)
-}
-
 // UserLine is a user message: text from the user (a prompt, a brief).
 func UserLine(text string) string {
-	return line(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}, "parent_tool_use_id": nil})
+	return held.Line(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}, "parent_tool_use_id": nil})
 }
 
 // MessageLine is UserLine with the message's id, which claude echoes when it
 // takes the message.
 func MessageLine(id, text string) string {
-	return line(map[string]any{"type": "user", "uuid": id, "message": map[string]any{"role": "user", "content": text}, "parent_tool_use_id": nil})
+	return held.Line(map[string]any{"type": "user", "uuid": id, "message": map[string]any{"role": "user", "content": text}, "parent_tool_use_id": nil})
 }
-
-// NewMessageID is a fresh message id (a version 4 UUID).
-func NewMessageID() string { return NewSessionID() }
-
-var messageIDRE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
-
-// ValidMessageID reports whether id can be a message's: a UUID in lower case.
-func ValidMessageID(id string) bool { return messageIDRE.MatchString(id) }
 
 // ControlLine is a control request with id.
 func ControlLine(id, subtype string) string {
-	return line(map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": subtype}})
+	return held.Line(map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": subtype}})
 }
 
 // SetModelLine is the control request that switches claude to model.
 func SetModelLine(id, model string) string {
-	return line(map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": "set_model", "model": model}})
+	return held.Line(map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": "set_model", "model": model}})
 }
 
 // AllowLine answers a can_use_tool request: run the tool with input.
 func AllowLine(id string, input json.RawMessage) string {
-	return line(map[string]any{"type": "control_response", "response": map[string]any{
+	return held.Line(map[string]any{"type": "control_response", "response": map[string]any{
 		"subtype": "success", "request_id": id, "response": map[string]any{"behavior": "allow", "updatedInput": input}}})
 }
 
 // AllowAlwaysLine is AllowLine that also grants perms (permission updates,
 // as a request's Suggestions) from now on.
 func AllowAlwaysLine(id string, input json.RawMessage, perms []json.RawMessage) string {
-	return line(map[string]any{"type": "control_response", "response": map[string]any{
+	return held.Line(map[string]any{"type": "control_response", "response": map[string]any{
 		"subtype": "success", "request_id": id, "response": map[string]any{"behavior": "allow", "updatedInput": input, "updatedPermissions": perms}}})
 }
 
 // DenyLine answers a can_use_tool request: do not run the tool, and tell
 // the model why.
 func DenyLine(id, why string) string {
-	return line(map[string]any{"type": "control_response", "response": map[string]any{
+	return held.Line(map[string]any{"type": "control_response", "response": map[string]any{
 		"subtype": "success", "request_id": id, "response": map[string]any{"behavior": "deny", "message": why}}})
 }
 
@@ -311,13 +276,4 @@ func answerInput(input json.RawMessage, answers map[string]string) (json.RawMess
 	m["answers"] = answers
 	b, err := json.Marshal(m)
 	return b, err
-}
-
-// oneLine is s on one line, cut to n runes.
-func oneLine(s string, n int) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > n {
-		return string(r[:n-1]) + "…"
-	}
-	return s
 }

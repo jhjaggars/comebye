@@ -9,8 +9,15 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/agent"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/holder"
 )
+
+// newSession is an empty session of a claude.
+func newSession() *held.Session {
+	s := held.NewSession(proto{})
+	return &s
+}
 
 // holders is a holders directory with its service running (this test
 // binary as comebye), stopped and emptied at the end of the test.

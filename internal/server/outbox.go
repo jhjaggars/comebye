@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/outbox"
 )
@@ -95,7 +95,7 @@ func (s *Server) deliverNotice(ctx context.Context, key string, a herdr.AgentInf
 		// A streamed agent echoes the message's id: no tag in the text, and
 		// no look at its transcript.
 		return s.outbox.Deliver(ctx, outbox.Send{
-			Key: key, To: to, Tag: claude.NewMessageID(),
+			Key: key, To: to, Tag: held.NewMessageID(),
 			Acker: ackFunc(func(ctx context.Context, id string) (bool, error) {
 				err := send(withMessageID(ctx, id), a, text)
 				if errors.Is(err, errUnacked) {

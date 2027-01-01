@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/ledger"
@@ -25,7 +25,7 @@ func streamedW(t *testing.T) (*moveRig, herdr.AgentInfo) {
 }
 
 func (r *moveRig) keep(pane, text string, state outbox.State) string {
-	id := claude.NewMessageID()
+	id := held.NewMessageID()
 	r.h.messages.Put(outbox.Record{Key: messageKey(id), To: "desk/" + pane, State: state, Ack: true, Tag: id, Mark: -1, Text: text})
 	return id
 }
@@ -65,7 +65,7 @@ func TestForwardedMessageIsTriedAgain(t *testing.T) {
 // is not typed again.
 func TestTakenMessageIsNotForwarded(t *testing.T) {
 	r, a := streamedW(t)
-	id := claude.NewMessageID()
+	id := held.NewMessageID()
 	if took, err := r.h.drv.Send(context.Background(), a.PaneID, id, "taken before", 5*time.Second); err != nil || !took {
 		t.Fatal(took, err)
 	}

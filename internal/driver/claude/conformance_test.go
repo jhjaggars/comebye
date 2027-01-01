@@ -32,8 +32,8 @@ func newFakeDriver(t *testing.T, env ...string) (*Driver, string) {
 	t.Helper()
 	dir := holders(t)
 	home := t.TempDir()
-	drv := &Driver{Dir: dir, Bin: func() string { return os.Args[0] }, Poll: 20 * time.Millisecond, Logf: t.Logf,
-		Env: append([]string{"CLAUDE_TEST_FAKE=1", "HOME=" + home, "FAKE_CLAUDE_LONG=20s"}, env...)}
+	drv := New(Options{Dir: dir, Bin: func() string { return os.Args[0] }, Poll: 20 * time.Millisecond, Logf: t.Logf,
+		Env: append([]string{"CLAUDE_TEST_FAKE=1", "HOME=" + home, "FAKE_CLAUDE_LONG=20s"}, env...)})
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	go drv.Run(ctx)
@@ -61,7 +61,7 @@ func (w *fakeWorld) StartRequest(t *testing.T, name string) driver.StartRequest 
 
 func (w *fakeWorld) id(t *testing.T, target string) string {
 	t.Helper()
-	id, tr := w.drv.lookup(target)
+	id, tr := w.drv.Lookup(target)
 	if tr == nil {
 		t.Fatalf("no agent %s", target)
 	}

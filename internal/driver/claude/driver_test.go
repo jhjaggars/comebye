@@ -15,6 +15,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/agent"
 	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/driver"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/holder"
 )
 
@@ -71,13 +72,13 @@ func TestRecordedMessagesAreKnown(t *testing.T) {
 
 // replay feeds a recording to a Session as journal events and reports the
 // status after each line.
-func replay(t *testing.T, sc string) (*Session, []agent.AgentStatus) {
+func replay(t *testing.T, sc string) (*held.Session, []agent.AgentStatus) {
 	t.Helper()
 	lines, err := Recording(Version, sc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Session{}
+	s := newSession()
 	seq := uint64(1)
 	now := time.Now()
 	s.Apply(holder.Event{Seq: seq, Time: now, Kind: holder.KindStart})
@@ -98,7 +99,7 @@ func TestSessionFromRecordings(t *testing.T) {
 		if s.Status() != agent.StatusIdle || !slices.Contains(seen, agent.StatusWorking) {
 			t.Fatalf("statuses %v, now %s; want working, then idle", seen, s.Status())
 		}
-		if s.SessionID == "" || s.Version != Version || s.APIKeySource != "none" || s.Limits == nil {
+		if s.SessionID == "" || s.Version != Version || more(s).APIKeySource != "none" || more(s).Limits == nil {
 			t.Fatalf("session %+v", s)
 		}
 		if !strings.Contains(s.Text(0), "conformance echo 7") {
@@ -128,7 +129,7 @@ func TestSessionFromRecordings(t *testing.T) {
 	})
 	t.Run("background", func(t *testing.T) {
 		lines, _ := Recording(Version, "background")
-		s := &Session{}
+		s := newSession()
 		s.Apply(holder.Event{Seq: 1, Kind: holder.KindStart})
 		hadTask, idleWithTask := false, false
 		for i, l := range lines {
@@ -146,7 +147,8 @@ func TestSessionFromRecordings(t *testing.T) {
 
 func TestSessionUnknownAndPieces(t *testing.T) {
 	var told []string
-	s := &Session{onUnknown: func(key, _ string) { told = append(told, key) }}
+	s := newSession()
+	s.OnUnknown = func(key, _ string) { told = append(told, key) }
 	s.Apply(holder.Event{Seq: 1, Kind: holder.KindStart})
 	s.Apply(holder.Event{Seq: 2, Kind: holder.KindOut, Data: `{"type":"brand_new","x":1}`})
 	s.Apply(holder.Event{Seq: 3, Kind: holder.KindOut, Data: `{"type":"brand_new","x":2}`})
@@ -181,8 +183,9 @@ func TestSessionUnknownAndPieces(t *testing.T) {
 
 func TestInfoNamesTheRunningVersion(t *testing.T) {
 	for said, want := range map[string]string{"": Version, "0.0.1": "0.0.1"} {
-		tr := &tracked{sess: Session{Version: said}}
-		if got := tr.info("held-x").StateLabels["claude_version"]; got != want {
+		tr := &held.Tracked{Sess: held.NewSession(proto{})}
+		tr.Sess.Version = said
+		if got := New(Options{}).Info(tr, "held-x").StateLabels["claude_version"]; got != want {
 			t.Errorf("claude said %q: claude_version %q, want %q", said, got, want)
 		}
 	}
@@ -193,7 +196,7 @@ func TestSignInCheck(t *testing.T) {
 		return func(context.Context, string, []string) ([]byte, error) { return []byte(out), err }
 	}
 	sub := true
-	d := &Driver{ExpectSubscription: func(context.Context) bool { return sub }}
+	d := New(Options{ExpectSubscription: func(context.Context) bool { return sub }})
 	for _, c := range []struct {
 		name, out string
 		sub       bool
@@ -223,14 +226,14 @@ func TestStartRefusals(t *testing.T) {
 	ctx := context.Background()
 	repo := gitRepo(t)
 	t.Run("not installed", func(t *testing.T) {
-		d := &Driver{Dir: holders(t), Bin: func() string { return "" }}
+		d := New(Options{Dir: holders(t), Bin: func() string { return "" }})
 		if _, err := d.Start(ctx, driver.StartRequest{Name: "a", Dir: repo}); !driver.IsCode(err, "claude_not_installed") {
 			t.Fatalf("Start = %v", err)
 		}
 	})
 	t.Run("no holders' service", func(t *testing.T) {
 		dir := t.TempDir()
-		d := &Driver{Dir: dir, Bin: func() string { return os.Args[0] }}
+		d := New(Options{Dir: dir, Bin: func() string { return os.Args[0] }})
 		if _, err := d.Start(ctx, driver.StartRequest{Name: "a", Dir: repo}); !driver.IsCode(err, "holders_not_running") {
 			t.Fatalf("Start = %v", err)
 		}
@@ -394,7 +397,7 @@ func TestInstallRefusesAWrongDownload(t *testing.T) {
 }
 
 func TestResumeArgv(t *testing.T) {
-	got := resumeArgv([]string{"claude", "-p", "--session-id", "s1", "--model", "x"}, "s1")
+	got := proto{}.Resume(holder.Spec{Argv: []string{"claude", "-p", "--session-id", "s1", "--model", "x"}, Labels: map[string]string{held.LabelSession: "s1"}})
 	if !slices.Equal(got, []string{"claude", "-p", "--resume", "s1", "--model", "x"}) {
 		t.Fatalf("resumeArgv = %v", got)
 	}
@@ -405,14 +408,14 @@ func TestResumeArgv(t *testing.T) {
 func TestSessionClaudeEndsByItself(t *testing.T) {
 	const assistant = `{"type":"assistant","message":{"content":[{"type":"text","text":"half a rep"}]}}`
 	const result = `{"type":"result","subtype":"success"}`
-	var s *Session
+	var s *held.Session
 	var seq uint64
 	event := func(kind, data string) {
 		seq++
 		s.Apply(holder.Event{Seq: seq, Kind: kind, Data: data})
 	}
 	begin := func() {
-		s, seq = &Session{}, 0
+		s, seq = newSession(), 0
 		event(holder.KindStart, "")
 		event(holder.KindIn, UserLine("go"))
 		event(holder.KindOut, assistant)

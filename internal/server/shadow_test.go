@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/lifecycle"
@@ -50,7 +50,7 @@ func (g gen) status() herdr.AgentStatus {
 // streamed agent from parking must be reached by the random facts.
 func (g gen) stream(a *herdr.AgentInfo) {
 	if g.r.Intn(6) == 0 {
-		a.StateLabels = map[string]string{"runtime": claude.Runtime}
+		a.StateLabels = map[string]string{"runtime": held.Runtime}
 	}
 }
 
@@ -362,7 +362,7 @@ func (g gen) oneCase(st lifecycle.Stage) (lifecycle.Decision, lifecycle.Facts) {
 		if why == "" && g.one(4) {
 			// One the old rules archive, with a live streamed agent: the
 			// pane cannot be parked (park.go), which Decide knows (knownDiffs).
-			af.live = &herdr.AgentInfo{ID: "a1", Status: herdr.StatusIdle, StateLabels: map[string]string{"runtime": claude.Runtime}}
+			af.live = &herdr.AgentInfo{ID: "a1", Status: herdr.StatusIdle, StateLabels: map[string]string{"runtime": held.Runtime}}
 		}
 		old := stepIf(why == "", lifecycle.Archive, why)
 		if why == "" {

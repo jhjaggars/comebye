@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/ledger"
@@ -205,7 +206,7 @@ func TestStreamedParkAndResume(t *testing.T) {
 		t.Fatalf("still running: %+v", as)
 	}
 	// A message kept for it waits, through a restart of comebye too.
-	id := claude.NewMessageID()
+	id := held.NewMessageID()
 	r.h.messages.Put(outbox.Record{Key: messageKey(id), To: "desk/" + a.PaneID, State: outbox.Pending, Ack: true, Tag: id, Mark: -1, Text: "sent while parked"})
 	r.h.stop()
 	r.h = r.newHub()
@@ -238,7 +239,7 @@ func TestStreamedParkGuards(t *testing.T) {
 	r := newMoveRig(t)
 	r.stream(true)
 	a := r.start(r.h, "w")
-	id := claude.NewMessageID()
+	id := held.NewMessageID()
 	r.h.stop() // nothing hands it over
 	r.h.messages.Put(outbox.Record{Key: messageKey(id), To: "desk/" + a.PaneID, State: outbox.Pending, Ack: true, Tag: id, Mark: -1, Text: "waits"})
 	if _, lerr := r.h.parkAgent(context.Background(), parkBody{Agent: a.PaneID, Name: "w", Why: "auto"}, "hub"); lerr == nil || !strings.Contains(lerr.message, "a message waits") {
@@ -393,7 +394,7 @@ func TestResumeMovesBothWays(t *testing.T) {
 	sid := claudeSession(a)
 	r.rf.sessions["w9:p1"] = &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: sid}
 	rec := r.must("/api/park", `{"agent":"`+a.PaneID+`","name":"w"}`)["record"].(map[string]any)
-	id := claude.NewMessageID()
+	id := held.NewMessageID()
 	r.h.messages.Put(outbox.Record{Key: messageKey(id), To: "desk/" + a.PaneID, State: outbox.Pending, Ack: true, Tag: id, Mark: -1, Text: "sent while parked"})
 	r.stream(false)
 	m := r.must("/api/resume", `{"id":"`+rec["id"].(string)+`"}`)
@@ -527,7 +528,7 @@ func TestCutOffAgent(t *testing.T) {
 	r.kill(a.PaneID)
 	waitUntil(t, "a new holder", func() bool { return holder.Held(r.dir, a.PaneID) })
 	// What the next comebye finds, before it says anything to the agent.
-	d := &claude.Driver{Dir: r.dir, Bin: r.h.drv.Bin, Logf: t.Logf}
+	d := claude.New(claude.Options{Dir: r.dir, Bin: r.h.drv.Bin, Logf: t.Logf})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	d.Scan(ctx)

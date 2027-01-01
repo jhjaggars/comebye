@@ -16,6 +16,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/agent"
 	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/driver"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/holder"
 )
 
@@ -60,8 +61,8 @@ func TestPinnedClaude(t *testing.T) {
 	repo := gitRepo(t)
 	var limMu sync.Mutex
 	var limits []RateLimitInfo
-	drv := &Driver{Dir: dir, Bin: func() string { return bin }, Unrecorded: true, Logf: t.Logf, Poll: 100 * time.Millisecond,
-		OnLimits: func(_ string, l RateLimitInfo, _ time.Time) { limMu.Lock(); limits = append(limits, l); limMu.Unlock() }}
+	drv := New(Options{Dir: dir, Bin: func() string { return bin }, Unrecorded: true, Logf: t.Logf, Poll: 100 * time.Millisecond,
+		OnLimits: func(_ string, l RateLimitInfo, _ time.Time) { limMu.Lock(); limits = append(limits, l); limMu.Unlock() }})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go drv.Run(ctx)
@@ -123,8 +124,8 @@ func TestPinnedClaude(t *testing.T) {
 			t.Fatalf("the agent did not echo: %q", read(id))
 		}
 		s, _ := drv.Session(id)
-		if s.SessionID == "" || s.Version != Version || s.APIKeySource != "none" {
-			t.Errorf("session = id %q version %q key %q; want an id, %s, none", s.SessionID, s.Version, Version, s.APIKeySource)
+		if s.SessionID == "" || s.Version != Version || more(&s).APIKeySource != "none" {
+			t.Errorf("session = id %q version %q key %q; want an id, %s, none", s.SessionID, s.Version, Version, more(&s).APIKeySource)
 		}
 	})
 
@@ -257,7 +258,7 @@ func TestPinnedClaude(t *testing.T) {
 			}
 			return taken
 		}
-		idle, busy := NewMessageID(), NewMessageID()
+		idle, busy := held.NewMessageID(), held.NewMessageID()
 		if !send(idle, "Run the Bash command: sleep 12 . Then reply with just: slept.", turn) {
 			t.Fatal("a message to an idle claude was not echoed")
 		}

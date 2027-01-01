@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 )
 
 // `comebye watch`: a streamed agent's conversation as it goes, in the user's
@@ -76,9 +76,9 @@ func cmdWatch(e *Env, args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
-	name := firstNonEmpty(s.Labels[claude.LabelName], s.ID)
+	name := firstNonEmpty(s.Labels[held.LabelName], s.ID)
 	fmt.Fprintf(e.Stdout, "Watching %s: read-only, Ctrl+C to stop. To take it over: comebye attach %s\n\n", name, name)
-	if err := claude.Watch(ctx, dir, s.ID, o.lines, func(l string) { fmt.Fprintf(e.Stdout, "%s\n\n", plainText(l)) }); err != nil {
+	if err := held.Watch(ctx, dir, s.ID, o.lines, func(l string) { fmt.Fprintf(e.Stdout, "%s\n\n", plainText(l)) }); err != nil {
 		return err
 	}
 	if ctx.Err() == nil {

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
@@ -141,7 +142,7 @@ func RunFake(o FakeOptions) int {
 		}
 	}
 	if f.sid == "" {
-		f.sid = NewSessionID()
+		f.sid = held.NewSessionID()
 	}
 	f.cwd, _ = os.Getwd()
 	if err := f.load(); err != nil {
@@ -214,7 +215,7 @@ func (f *fake) terminal() int {
 		case line == "/exit":
 			return 0
 		case line == "/clear":
-			f.sid = NewSessionID()
+			f.sid = held.NewSessionID()
 			move("clear")
 		case resumes:
 			f.sid = sid
@@ -256,10 +257,10 @@ func (f *fake) hooks(source string) {
 		if !slices.Contains(f.o.Args, "-p") {
 			continue
 		}
-		id := NewSessionID()
+		id := held.NewSessionID()
 		for _, st := range []string{"hook_started", "hook_response"} {
 			m := map[string]any{"type": "system", "subtype": st, "hook_id": id, "hook_name": "SessionStart:" + source, "hook_event": "SessionStart",
-				"uuid": NewSessionID(), "session_id": f.sid}
+				"uuid": held.NewSessionID(), "session_id": f.sid}
 			if st == "hook_response" {
 				m["output"], m["stdout"], m["stderr"], m["exit_code"], m["outcome"] = string(out), string(out), "", cmd.ProcessState.ExitCode(), "success"
 			}
@@ -279,10 +280,10 @@ func (f *fake) clear(id string, msg *APIMessage) {
 	case "dies":
 		os.Exit(1)
 	}
-	f.write(map[string]any{"type": "conversation_reset", "new_conversation_id": NewSessionID(), "uuid": NewSessionID(), "trigger": "clear",
+	f.write(map[string]any{"type": "conversation_reset", "new_conversation_id": held.NewSessionID(), "uuid": held.NewSessionID(), "trigger": "clear",
 		"user_message_uuid": id, "session_id": f.sid})
 	f.emit("system/background_tasks_changed", func(m map[string]any) { m["tasks"] = []any{} })
-	f.sid = NewSessionID()
+	f.sid = held.NewSessionID()
 	f.file = f.sessionFile()
 	f.tokens /= 10
 	f.hooks("clear")
@@ -301,7 +302,7 @@ func (f *fake) setModel(id, model string) {
 	}
 	f.model = fakeModel(model)
 	f.controlOK(id, map[string]any{"model": f.model})
-	f.write(map[string]any{"type": "user", "session_id": f.sid, "uuid": NewSessionID(), "parent_tool_use_id": nil, "isReplay": true,
+	f.write(map[string]any{"type": "user", "session_id": f.sid, "uuid": held.NewSessionID(), "parent_tool_use_id": nil, "isReplay": true,
 		"message": map[string]any{"role": "user", "content": fmt.Sprintf("<local-command-stdout>Set model to `%s (%s)`</local-command-stdout>", model, f.model)}})
 }
 
@@ -442,7 +443,7 @@ func (f *fake) emit(key string, edit func(m map[string]any)) {
 		m["session_id"] = f.sid
 	}
 	if _, ok := m["uuid"]; ok {
-		m["uuid"] = NewSessionID()
+		m["uuid"] = held.NewSessionID()
 	}
 	if edit != nil {
 		edit(m)
@@ -750,7 +751,7 @@ func (f *fake) turn(text string) {
 		f.say(strings.TrimSpace(text[strings.Index(text, "[[say]]")+len("[[say]]"):]))
 	default:
 		first, _, _ := strings.Cut(text, "\n")
-		f.say("echo: " + oneLine(first, 200))
+		f.say("echo: " + held.OneLine(first, 200))
 	}
 	f.emit("rate_limit_event", nil)
 	f.result("success", "")
@@ -771,7 +772,7 @@ func (f *fake) first() string {
 		for _, b := range m.Message.Blocks() {
 			text += b.Text
 		}
-		return oneLine(text, 200)
+		return held.OneLine(text, 200)
 	}
 	return ""
 }
@@ -794,7 +795,7 @@ func (f *fake) record(role string, content any) { f.recordAs("", role, content) 
 // recordAs is record with the message's uuid ("": a fresh one).
 func (f *fake) recordAs(id, role string, content any) {
 	if id == "" {
-		id = NewSessionID()
+		id = held.NewSessionID()
 	}
 	if f.file == "" {
 		return
@@ -806,7 +807,7 @@ func (f *fake) recordAs(id, role string, content any) {
 	}
 	defer fh.Close()
 	for _, a := range f.added {
-		b, _ := json.Marshal(map[string]any{"type": "attachment", "sessionId": f.sid, "uuid": NewSessionID(),
+		b, _ := json.Marshal(map[string]any{"type": "attachment", "sessionId": f.sid, "uuid": held.NewSessionID(),
 			"attachment": map[string]any{"type": "hook_additional_context", "content": []any{a}, "hookName": "SessionStart"}})
 		fmt.Fprintf(fh, "%s\n", b)
 	}

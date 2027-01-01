@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/lifecycle"
@@ -40,7 +40,7 @@ func TestDecidedCountsParkAndAutopark(t *testing.T) {
 	r.s.parkSug.auto = true
 	r.s.parkSug.parkOne = func(context.Context, herdr.AgentInfo) (string, error) { return "pk", nil }
 	streamed := r.idleFor("w1:p1", "streamy", 30*time.Hour)
-	streamed.StateLabels, streamed.Taken = map[string]string{"runtime": claude.Runtime}, &herdr.Taken{Since: time.Now()}
+	streamed.StateLabels, streamed.Taken = map[string]string{"runtime": held.Runtime}, &herdr.Taken{Since: time.Now()}
 	plain := r.idleFor("w2:p1", "plain", 30*time.Hour)
 	r.hinted(streamed, plain)
 	// One taken over in a terminal is held, for both sides: an agreement (keep).
@@ -103,7 +103,7 @@ func TestDecidedArchivesAStreamedAgent(t *testing.T) {
 	now := time.Now()
 	fin := now.Add(-30 * 24 * time.Hour)
 	e := ledger.Entry{ID: "h1", AgentName: "w", Status: ledger.Finished, Worktree: "/w", CreatedAt: fin, RoundState: ledger.RoundState{FinishedAt: &fin}}
-	live := &herdr.AgentInfo{ID: "a1", Status: herdr.StatusIdle, StateLabels: map[string]string{"runtime": claude.Runtime}}
+	live := &herdr.AgentInfo{ID: "a1", Status: herdr.StatusIdle, StateLabels: map[string]string{"runtime": held.Runtime}}
 	plain, delivered := 7*24*time.Hour, 3*24*time.Hour
 	ask := func(f archiveFacts) lifecycle.Decision {
 		block := archiveBlock(e, f, now, plain, delivered)

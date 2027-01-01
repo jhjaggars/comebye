@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jhjaggars/comebye/internal/driver/held"
 )
 
 // The permission mode a streamed claude starts in is the one an interactive
@@ -96,7 +98,7 @@ func (d *Driver) modeArgs(ctx context.Context, bin string, env []string, dir str
 		auto, err = a.startsInAuto()
 	}
 	if err != nil {
-		d.logf("claude: no permission mode chosen for an agent in %s, so it asks unless its settings say otherwise: %v", dir, err)
+		d.Log("no permission mode chosen for an agent in %s, so it asks unless its settings say otherwise: %v", dir, err)
 	}
 	if !auto {
 		return nil
@@ -139,7 +141,7 @@ func runSettings(ctx context.Context, bin string, env []string, dir string) (set
 		_ = cmd.Wait()
 	}()
 	ask := func() error {
-		_, err := in.Write([]byte(ControlLine(NewRequestID(), "get_settings") + "\n"))
+		_, err := in.Write([]byte(ControlLine(held.NewRequestID(), "get_settings") + "\n"))
 		return err
 	}
 	if err := ask(); err != nil {
@@ -170,7 +172,7 @@ func runSettings(ctx context.Context, bin string, env []string, dir string) (set
 		if a.Served != "pending" {
 			return a, nil
 		}
-		sleepCtx(ctx, settingsPoll)
+		held.Sleep(ctx, settingsPoll)
 		if err := ask(); err != nil {
 			return a, err
 		}
