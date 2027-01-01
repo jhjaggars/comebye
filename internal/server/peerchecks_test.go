@@ -26,6 +26,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
+	"github.com/jhjaggars/comebye/internal/transcript"
 )
 
 type twoHosts struct {
@@ -41,12 +42,32 @@ type twoHosts struct {
 	prompts []string     // "pane: text" typed on the peer
 }
 
-// newTwoHosts builds the pair; agents are the peer's panes (all idle) and
-// hubAgents the hub's own workers' panes, beside its coordinator.
+// newTwoHosts builds the pair over a new repository; agents are the peer's
+// panes (all idle) and hubAgents the hub's own workers' panes, beside its
+// coordinator.
 func newTwoHosts(t *testing.T, agents, hubAgents []string) *twoHosts {
 	t.Helper()
-	h := &twoHosts{t: t, r: newLandedRepo(t)}
-	root := []string{filepath.Dir(h.r.repo)}
+	r := newLandedRepo(t)
+	h, _ := twoHostsOver(t, r.repo, ledger.Entry{}, agents, hubAgents)
+	h.r = r
+	return h
+}
+
+// twoHostsOver builds the pair over the repository at repo, which must
+// exist: the peer's launch roots are its parent and that of e's worktree.
+// When e is not zero it goes into the hub's ledger as the peer's entry (its
+// host, agent id, repository and requester are set here, all else is kept),
+// and is returned. To run it over real entries: ask for a dry-run sweep
+// (sweepOf) or recheck; the checks fetch the repository's origin, which
+// writes its remote-tracking refs, and gh is stubbed by TestMain
+// (ghRuns = realGhRuns for the real one).
+func twoHostsOver(t *testing.T, repo string, e ledger.Entry, agents, hubAgents []string) (*twoHosts, ledger.Entry) {
+	t.Helper()
+	h := &twoHosts{t: t}
+	root := []string{filepath.Dir(repo)}
+	if e.Worktree != "" && filepath.Dir(e.Worktree) != root[0] {
+		root = append(root, filepath.Dir(e.Worktree))
+	}
 	h.peer = newServer(t, Config{ReadLines: 100, HostName: "kube", StateDir: t.TempDir(), LaunchRoots: root}, nil, nil)
 	ph := h.peer.Handler()
 	ps := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -105,7 +126,21 @@ func newTwoHosts(t *testing.T, agents, hubAgents []string) *twoHosts {
 	if err := h.s.recordRole("desk/w1:p1", "coordinator", RoleCoordinator, "me"); err != nil {
 		t.Fatal(err)
 	}
-	return h
+	if e.Worktree == "" && e.Status == "" {
+		return h, e
+	}
+	e.Host, e.AgentID, e.Repo, e.ReplyTo = "kube", "kube/"+e.PaneID, repo, &ledger.Ref{AgentID: "desk/w1:p1"}
+	as := e
+	as.Status = ledger.Running
+	added, err := h.s.ledger.Add(as)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _, err := h.s.ledger.Fixture(added.ID, func(x *ledger.Entry) { *x = e; x.ID = added.ID })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h, got
 }
 
 // without makes the peer not get these keys from now on.
@@ -753,6 +788,91 @@ func TestPeerLandingAlsoWorktreeRemoved(t *testing.T) {
 		}
 		if g.Status != want {
 			t.Errorf("also=%v: %s, want %s", sent, g.Status, want)
+		}
+	}
+}
+
+// A landing recorded weeks ago, with no CI state, on a peer: what the hub
+// does with it. No CI is read, no slot taken, nothing typed and no notice,
+// whatever its status since. The one thing that does change is the sweep,
+// for a worktree with no commit of its own whose approved tip is on origin:
+// it is marked, and its idle session asked what is left. One with commits of
+// its own on the base is marked with or without `landed`.
+func TestPeerWeeksOldLanding(t *testing.T) {
+	defer func(old func(context.Context, string, string) ([]byte, error)) { ghRuns = old }(ghRuns)
+	var reads sync.Map
+	ghRuns = func(_ context.Context, _, sha string) ([]byte, error) {
+		reads.Store(sha, true)
+		return []byte(`[{"status":"completed","conclusion":"failure"}]`), nil
+	}
+	oldEntry := func(wt, branch, tip string, status ledger.Status) ledger.Entry {
+		at := time.Now().Add(-21 * 24 * time.Hour)
+		return ledger.Entry{RepoName: "proj", Branch: branch, Base: "main", PaneID: "w2:p1", AgentName: "old", Worktree: wt,
+			Status: status, Origin: "github.com/acme/proj",
+			LandingState: ledger.LandingState{
+				Approval:  &ledger.Approval{Base: "main", Tip: tip, At: at},
+				LandCheck: &ledger.LandCheck{At: at, OK: true, State: ledger.LandLanded, Base: "origin/main"},
+			},
+			RoundState: ledger.RoundState{FinalReport: "## Summary\nlanded", FinishedAt: &at, ReportSource: "explicit"}}
+	}
+	repoWith := func(t *testing.T, own bool) (landedRepo, string) {
+		r := newLandedRepo(t)
+		if own {
+			tip := r.edit(t, r.wt, 3, "the worker's own commit")
+			git(t, r.repo, "merge", "-q", "--ff-only", "w")
+			git(t, r.repo, "push", "-q", "origin", "main")
+			return r, tip
+		}
+		side := filepath.Join(filepath.Dir(r.repo), "side")
+		git(t, r.repo, "worktree", "add", "-q", "--detach", side, "main")
+		tip := r.edit(t, side, 5, "work committed elsewhere")
+		git(t, side, "push", "-q", "origin", tip+":main")
+		return r, tip
+	}
+	for _, status := range []ledger.Status{ledger.Landed, ledger.ReadyToRemove, ledger.Removed, ledger.Archived} {
+		for _, own := range []bool{false, true} {
+			r, tip := repoWith(t, own)
+			h, e := twoHostsOver(t, r.repo, oldEntry(r.wt, "w", tip, status), []string{"w2:p1"}, nil)
+			for range 3 {
+				h.recheck(e)
+				h.s.evalPlans()
+				h.s.advanceLandQueues()
+			}
+			h.s.waitBackground()
+			g := h.get(e)
+			h.mu.Lock()
+			typed := len(h.prompts)
+			h.mu.Unlock()
+			n := 0
+			reads.Range(func(any, any) bool { n++; return true })
+			if g.Status != status || g.LandCheck.CI != nil || g.Callback != nil || h.s.queueStateOf(e.AgentID) != nil || typed != 0 || n != 0 || len(h.asked("ci")) != 0 {
+				t.Errorf("%s own=%v: %s ci %+v callback %+v typed %d gh %d", status, own, g.Status, g.LandCheck.CI, g.Callback, typed, n)
+			}
+		}
+	}
+	for _, own := range []bool{false, true} {
+		for _, sent := range []bool{false, true} {
+			r, tip := repoWith(t, own)
+			h, e := twoHostsOver(t, r.repo, oldEntry(r.wt, "w", tip, ledger.Landed), []string{"w2:p1"}, nil)
+			h.s.latest = func(context.Context, string, string) *transcript.Latest {
+				return &transcript.Latest{Text: "NOTHING LEFT", Time: time.Now().UTC().Format(time.RFC3339Nano), BackgroundKnown: true}
+			}
+			if !sent {
+				h.without("landed")
+			}
+			res := sweepOf(t, h.s, `{}`)
+			h.s.asking.Wait()
+			h.s.waitBackground()
+			g := h.get(e)
+			h.mu.Lock()
+			typed := slices.Clone(h.prompts)
+			h.mu.Unlock()
+			class, reason := classOf(res, e.AgentID)
+			t.Logf("own=%v landed=%v: %s (%s %q), typed into the session %d", own, sent, g.Status, class, reason, len(typed))
+			marked := own || sent
+			if (g.Status == ledger.ReadyToRemove) != marked {
+				t.Errorf("own=%v landed=%v: %s, marked want %v", own, sent, g.Status, marked)
+			}
 		}
 	}
 }

@@ -188,6 +188,19 @@ var hostProxyOps = map[string]struct {
 	"provision-host-fetch": {proxyOp{method: http.MethodPost, maxBody: 1 << 10, timeout: 260 * time.Second}, []string{"api", "provisioner", "host", "fetch"}, true},
 }
 
+// HostOpQueries lists the query parameters forwarded for each per-host
+// operation that reads (a GET) or takes any, for the test that compares
+// them with what a peer's handler reads.
+func HostOpQueries() map[string][]string {
+	out := map[string][]string{}
+	for op, spec := range hostProxyOps {
+		if spec.method == http.MethodGet || len(spec.query) > 0 {
+			out[op] = slices.Clone(spec.query)
+		}
+	}
+	return out
+}
+
 // ValidTarget reports whether target (an agent name or pane ID) can be
 // forwarded as a single path segment.
 func ValidTarget(target string) bool {
