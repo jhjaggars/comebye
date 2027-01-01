@@ -50,7 +50,12 @@ for (const width of [390, 1280]) {
     const w = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert(w <= 0, `the page scrolls sideways by ${w}px`);
   };
-  const settled = () => until(name + " to be idle", async () => { const x = await agentNamed(name); return x && (x.agent_status === "idle" || x.agent_status === "done") && x; });
+  // The list follows a change by 0.4 s, and by up to 2 s when more events come (internal/state): what a change did is
+  // read from it only once it shows the change, shown, which seen says.
+  const settled = (shown = "", seen = () => true) => until(`the list to show ${name} idle${shown}`, async () => {
+    const x = await agentNamed(name);
+    return x && (x.agent_status === "idle" || x.agent_status === "done") && seen(x) && x;
+  });
   const say = async (text) => {
     const x = await agentNamed(name), r = await call("POST", `/api/agents/${encodeURIComponent(x.pane_id)}/prompt`, { text });
     assert(r.status === 200, "prompt: " + JSON.stringify(r));
@@ -80,6 +85,7 @@ for (const width of [390, 1280]) {
       await page.fill("#sw-q", model);
       await page.locator(`#sw-list [data-model="${model}"]`).click();
     };
+    const was = (await settled(" and its model", (x) => x.state_labels.model)).state_labels.model;
     await pick("claude-nosuch-1");
     await page.click("#sw-go");
     await toast(/claude-nosuch-1/);
@@ -90,7 +96,8 @@ for (const width of [390, 1280]) {
     await page.click("#sw-go");
     await toast(/^Switched to claude-sonnet-fake/); await shot("model-done");
     await page.waitForSelector("#switch", { state: "hidden" });
-    const b = await say("[[say]] Still here.");
+    await say("[[say]] Still here.");
+    const b = await settled(` on another model than ${was}`, (x) => x.state_labels.model !== was);
     assert(b.state_labels.model === "claude-sonnet-fake" && session(b) === session(a), JSON.stringify(b.state_labels));
   });
 
@@ -103,7 +110,7 @@ for (const width of [390, 1280]) {
     await page.click("#fs-go");
     await toast(/^Fresh start done \(was 160k tokens\)/);
     await shot("fresh-done");
-    const b = await settled();
+    const b = await settled(` on another session than ${session(a)}`, (x) => session(x) !== session(a));
     assert(b.pane_id === a.pane_id && session(b) !== session(a), "on " + session(b));
     const last = (await call("GET", "/api/coordinator")).body.last;
     assert(last.digest_landed && last.session_after === session(b) && last.agent_id === b.id, JSON.stringify(last));
@@ -115,9 +122,11 @@ for (const width of [390, 1280]) {
     await page.goto(base + "/", { waitUntil: "load" });
     await page.locator("#agents .agent", { hasText: name }).first().locator(".row-more").click();
     await page.click("#row-menu #row-restart");
+    const asked = Date.now();
     await page.click("#rt-go");
     await page.waitForFunction(() => document.querySelector("#rt-result").textContent === "Restarted, on the same conversation.", null, { timeout: 40000 });
-    const b = await settled();
+    // The note it is given once it is back is newer than the click.
+    const b = await settled(" and active since its restart", (x) => Date.parse(x.last_active) > asked);
     assert(b.pane_id === a.pane_id && session(b) === session(a), "another agent");
   });
   await browser.close();
