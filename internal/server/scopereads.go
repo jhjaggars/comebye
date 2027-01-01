@@ -319,6 +319,13 @@ func (rs *readScope) planView(v planView) planView {
 		}
 	}
 	v.Members = ms
+	var gone []replacedView
+	for _, m := range v.Replaced {
+		if rs.memberProject(memberView{ID: m.ID, RepoName: m.RepoName}) {
+			gone = append(gone, m)
+		}
+	}
+	v.Replaced = gone
 	return v
 }
 

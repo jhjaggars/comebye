@@ -261,6 +261,7 @@ var policies = map[string]policy{
 	"POST /api/plans/{id}/sendback":                                    {agent: reachOwnerOrCoord},
 	"POST /api/plans/{id}/issue":                                       {agent: reachOwnerOrCoord},
 	"POST /api/plans/{id}/cancel":                                      {agent: reachOwnerOrCoord},
+	"POST /api/plans/{id}/replaced":                                    {agent: reachOwnerOrCoord},
 	"POST /api/queue":                                                  {agent: reachAny, tagged: reachOwnHostOrCoordTarget, why: "promptGuard's rule: its own host's agents or a coordinator"},
 	"GET /api/queue":                                                   {agent: reachAny, tagged: reachOwnHost, why: "taggedQueue: prompts to or from its own host"},
 	"DELETE /api/queue/{id}":                                           {agent: reachAny, tagged: reachOwnHost, why: "what its own host queued"},

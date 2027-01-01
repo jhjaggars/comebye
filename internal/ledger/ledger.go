@@ -155,6 +155,9 @@ type Entry struct {
 	// Hold is why a waiting handoff is held on purpose, and until when (see
 	// Hold). Only a waiting entry has one.
 	Hold *Hold `json:"hold,omitempty"`
+	// Replaced marks a failed member of a plan whose work a later handoff
+	// did (replaced.go); nil for every other entry.
+	Replaced *Replaced `json:"replaced,omitempty"`
 	// PlanID is the plan this handoff is a member of, if any. Slice is the
 	// id of the plan's slice it builds (the Page's "P3"), when the handoff
 	// named one: a shepherd's landing permission covers slices by this id.
@@ -874,6 +877,10 @@ func copyEntry(e *Entry) Entry {
 			a.UndoneAt = &t
 		}
 		c.AutoRemoved = &a
+	}
+	if e.Replaced != nil {
+		r := *e.Replaced
+		c.Replaced = &r
 	}
 	c.Hold = copyHold(e.Hold)
 	if e.PushFetch != nil {

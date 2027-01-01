@@ -1058,6 +1058,22 @@ settled notice saying who cancelled it, and a running shepherd is told to
 hand off nothing more, tick what landed, say on the issue that the plan
 was cancelled (leaving it open), report and clear its loop.
 
+**Replaced attempts.** A failed member whose work was tried again is hidden
+by itself only when a later handoff that did not fail has the same plan, host,
+repository and branch. For any other second attempt (another branch name,
+another host), `comebye plan replaced P FAILED --by NEW` (`POST
+/api/plans/{id}/replaced` with `{entry, by}`; the user, a coordinator or the
+plan's owner, which is its shepherd once it has one) marks the failed one. It
+is then no member: not shown as failed, counted nowhere, and a slice's state
+does not read it. The plan lists it apart as *replaced*, with its replacement;
+`comebye read FAILED --report` and `comebye ledger` say so too. A plan that had
+already settled as `partial` and no longer stands as settled without the entry
+is open again, and tells the user when the rest is done.
+`--undo` takes the mark off; a plan that settled while it was on is judged
+again. Refused: a handoff that is not failed, and a replacement that is the
+same handoff, in another plan, failed, handed off earlier, or itself replaced
+by the failed one.
+
 **The steward** leaves a plan's tracking issue to the plan's shepherd while
 the shepherd runs: its plans check skips an open issue that is the `issue`
 of a plan whose shepherd is running, and says so among the quiet checks.

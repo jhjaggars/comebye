@@ -700,7 +700,10 @@ The steward's plans check leaves a plan's tracking issue to its shepherd
 while the shepherd runs. `comebye plan cancel ID` (the user, a
 coordinator or the plan's owner) stops a plan: its queued handoffs fail,
 it settles `partial` for good (running members keep running), the user is
-pushed, and a running shepherd is told to wind up.
+pushed, and a running shepherd is told to wind up. A failed member whose work
+a later handoff did under another branch name is marked with `comebye plan
+replaced ID FAILED --by NEW` (the same callers; `--undo` takes it back):
+it then counts for nothing and the plan shows it as replaced.
 
 #### Sides: work and personal
 

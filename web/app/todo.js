@@ -60,6 +60,15 @@ function planMemberTarget(m) {
   return { hash: m.id ? "#/search/for?ledger=" + encodeURIComponent(m.id) : rcSearchHash(m.branch || m.repo_name || "", {}), live: null, tip: "This agent is gone: open its archived transcript" };
 }
 
+// planReplacedRows: the failed handoffs marked as replaced (`comebye plan replaced`), as rows under the members: what
+// replaced each. They are not members: no count holds them. A row opens the replaced handoff's transcript.
+function planReplacedRows(p) {
+  return (p.replaced || []).map((m) => {
+    const by = (m.by_branch || m.by) + (m.by_host && m.by_host !== m.host ? " on " + m.by_host : "");
+    return `<li class="pm-rp" data-key="pmr:${escAttr(m.id)}"><a class="pm gone" href="#/search/for?ledger=${encodeURIComponent(m.id)}" title="This handoff failed and was replaced: open its transcript"><span class="pm-name">${esc(m.repo_name || "?")}/${esc(m.branch)}</span><span class="pm-replaced">replaced</span></a><div class="pm-detail">Replaced by ${esc(by)} (${esc(m.by)})</div></li>`;
+  }).join("");
+}
+
 function planMemberHtml(m, p, open) {
   if (m.outcome === "moved" && m.moved_to) {
     const mv = m.moved_to, bad = mv.outcome === "failed";
@@ -268,14 +277,14 @@ function planCardHtml(p) {
   const o = planOverview(p), nm = p.members.length, ns = (p.slices || []).length, created = Date.parse(p.created_at);
   const href = "#/plan/" + escAttr(encodeURIComponent(p.id));
   // The title opens the plan's focus (#/plan/<id>); the chevron shows and hides the slices.
-  const chev = nm || ns ? `<button type="button" class="plan-chev" data-plan-tog="${esc(p.id)}" aria-expanded="${open}" aria-label="${escAttr((open ? "Hide" : "Show") + " the slices of " + p.title)}" title="${open ? "Hide the slices" : "Show the slices"}"><span aria-hidden="true">${open ? "▾" : "▸"}</span></button>` : "";
+  const chev = nm || ns || (p.replaced || []).length ? `<button type="button" class="plan-chev" data-plan-tog="${esc(p.id)}" aria-expanded="${open}" aria-label="${escAttr((open ? "Hide" : "Show") + " the slices of " + p.title)}" title="${open ? "Hide the slices" : "Show the slices"}"><span aria-hidden="true">${open ? "▾" : "▸"}</span></button>` : "";
   let body = "";
   if (open) {
     // Opened, the card lists what is left; the finished slices of a plan under way are on the plan itself.
     const rows = p.state === "done" ? p.members : p.members.filter((m) => m.outcome !== "ok"), hid = nm - rows.length;
     body = `<div class="plan-meta">${[p.moved ? `${p.moved} moved to another plan` : "", created ? `started ${fmtAgo(created)} ago` : "", p.by ? `by ${esc(p.by)}` : ""].filter(Boolean).join(" · ")}</div>
       ${planSliceTableHtml(p)}
-      ${rows.length ? `<ul class="plan-members">${rows.map((m) => planMemberHtml(m, p, true)).join("")}</ul>` : ""}
+      ${rows.length || (p.replaced || []).length ? `<ul class="plan-members">${rows.map((m) => planMemberHtml(m, p, true)).join("")}${planReplacedRows(p)}</ul>` : ""}
       <a class="plan-all" href="${href}" data-plan="${esc(p.id)}">${hid ? `Open the whole plan (${hid} finished slice${hid === 1 ? "" : "s"} not shown)` : "Open the whole plan"} <span aria-hidden="true">›</span></a>`;
   }
   return `<div class="plan ${esc(p.state)}${open ? "" : " collapsed"}${settled ? " settled" : ""}${early ? " early" : ""}" data-phase="${esc(ph)}" data-key="plan:${esc(p.id)}">
@@ -483,8 +492,8 @@ function planSlicesPart(box, p) {
 }
 function planSlicesEarlyHtml(p) {
   const ms = p.members || [], table = planSliceTableHtml(p);
-  return ms.length
-    ? `<div class="pf-sl">${table}<div class="plan-meta">${p.done} of ${p.size || ms.length} finished</div><ul class="plan-members">${ms.map((m) => planMemberHtml(m, p, true)).join("")}</ul></div>`
+  return ms.length || (p.replaced || []).length
+    ? `<div class="pf-sl">${table}<div class="plan-meta">${p.done} of ${p.size || ms.length} finished</div><ul class="plan-members">${ms.map((m) => planMemberHtml(m, p, true)).join("")}${planReplacedRows(p)}</ul></div>`
     : table ? `<div class="pf-sl">${table}<div class="plan-meta">Proposed: the user approves the slices when the plan's set is submitted.</div></div>`
     : `<div class="empty" role="status"><b>No slices yet.</b><br>The plan's workers show up here once its set is accepted.</div>`;
 }
@@ -499,8 +508,8 @@ function planBuildingHtml(p) {
     .map(([k, l]) => (n(k) ? `<span class="pfs-c pfs-c-${k}">${n(k)} ${l}</span>` : "")).filter(Boolean).join(" · ");
   const marks = rows.filter((r) => r.stalled).length, asks = rows.reduce((s, r) => s + r.todos, 0);
   const need = [marks ? `${marks} stalled` : "", asks ? `${asks} to-do${asks === 1 ? "" : "s"} waiting on you` : ""].filter(Boolean).join(" · ");
-  const list = ms.length
-    ? `<ul class="plan-members pfs-list">${rows.map((r) => r.html).join("")}</ul>`
+  const list = ms.length || (p.replaced || []).length
+    ? `<ul class="plan-members pfs-list">${rows.map((r) => r.html).join("")}${planReplacedRows(p)}</ul>`
     : `<div class="empty pfs-none" role="status"><b>No slices handed off yet.</b><br>The shepherd hands off one worker per slice.</div>`;
   return `<div class="pf-sl pfs">${planShepherdHtml(p)}${planSliceTableHtml(p)}
     <div class="plan-meta pfs-meta">${p.lifecycle ? planProgress(p).landed + " of " + planProgress(p).total + " landed" : p.done + " of " + (p.size || ms.length) + " finished"}${counts ? " · " + counts : ""}${need ? `<span class="pfs-need"> · ${esc(need)}</span>` : ""}</div>

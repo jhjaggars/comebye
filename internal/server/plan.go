@@ -140,6 +140,9 @@ type planView struct {
 	Landing int          `json:"landing,omitempty"`
 	Working int          `json:"working,omitempty"`
 	Members []memberView `json:"members"`
+	// Replaced are failed handoffs marked as replaced (planreplaced.go):
+	// not members, and in no count.
+	Replaced []replacedView `json:"replaced,omitempty"`
 	// Slices is the plan's slice table with each slice's state (absent for
 	// a plan without one); the list of plans leaves the briefs out.
 	Slices []sliceView `json:"slices,omitempty"`
@@ -199,6 +202,7 @@ func (s *Server) planViewBriefs(p ledger.Plan, briefs bool) planView {
 		}
 		v.Members = append(v.Members, m)
 	}
+	v.Replaced = s.replacedViews(p.ID)
 	return v
 }
 

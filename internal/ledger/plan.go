@@ -313,7 +313,7 @@ func (s *Store) Members(planID string) []Entry {
 	defer s.mu.Unlock()
 	var out []Entry
 	for _, e := range s.data.Entries {
-		if e.PlanID == planID && !(e.Status == Failed && s.supersededLocked(e)) {
+		if e.PlanID == planID && !s.droppedLocked(e) {
 			out = append(out, copyEntry(e))
 		}
 	}
@@ -373,48 +373,9 @@ func (s *Store) EvalPlans(now time.Time, building func(Plan) bool, landed ...fun
 		if p.Size < 1 || !ready[p.ID] {
 			continue // not building yet: its members may still be queued or unnamed
 		}
-		lifecycle := p.Lifecycle && p.Cancelled == "" && len(p.Approved) > 0
-		allLanded, lost := false, false
-		if lifecycle {
-			allLanded, lost = s.approvedLandedLocked(p, green)
-		}
-		members, pending, failed, moved := 0, 0, 0, 0
-		for _, e := range s.data.Entries {
-			if e.PlanID != p.ID {
-				continue
-			}
-			if e.Status == Failed && s.supersededLocked(e) {
-				continue // handed off again since; the new entry counts
-			}
-			members++
-			o := MemberOutcome(*e)
-			if o == MemberFailed {
-				if to := s.movedToLocked(e); to != nil {
-					moved++
-					o = s.outcomeLocked(to)
-				}
-			}
-			switch o {
-			case MemberPending:
-				pending++
-			case MemberFailed:
-				failed++
-			}
-		}
-		outcome := PlanDone
-		switch {
-		case lifecycle && allLanded:
-			// Done, whatever else is still at work or failed: the slices are on the base.
-		case lifecycle:
-			// Built until it has landed; partial when a slice has no worker left.
-			if members < p.Size || pending > 0 || !lost {
-				continue
-			}
-			outcome = PlanPartial
-		case members < p.Size || pending > 0:
-			continue // never reopens: a partial plan waits for its retried member to finish
-		case failed > 0:
-			outcome = PlanPartial
+		outcome, moved := s.planOutcomeLocked(p, green)
+		if outcome == "" {
+			continue
 		}
 		if p.Outcome == outcome || (p.Cancelled != "" && (outcome != PlanDone || moved == 0)) {
 			continue // a cancelled plan stays partial, unless its slices moved and every one finished, here or there
@@ -439,6 +400,56 @@ func (s *Store) EvalPlans(now time.Time, building func(Plan) bool, landed ...fun
 	return settled
 }
 
+// planOutcomeLocked is how plan p stands by its members now: PlanDone,
+// PlanPartial, or "" while it is not settled. moved counts the members
+// whose slice another plan took up.
+func (s *Store) planOutcomeLocked(p *Plan, green func(Entry) bool) (outcome string, moved int) {
+	lifecycle := p.Lifecycle && p.Cancelled == "" && len(p.Approved) > 0
+	allLanded, lost := false, false
+	if lifecycle {
+		allLanded, lost = s.approvedLandedLocked(p, green)
+	}
+	members, pending, failed := 0, 0, 0
+	for _, e := range s.data.Entries {
+		if e.PlanID != p.ID {
+			continue
+		}
+		if s.droppedLocked(e) {
+			continue // handed off again since; the new entry counts
+		}
+		members++
+		o := MemberOutcome(*e)
+		if o == MemberFailed {
+			if to := s.movedToLocked(e); to != nil {
+				moved++
+				o = s.outcomeLocked(to)
+			}
+		}
+		switch o {
+		case MemberPending:
+			pending++
+		case MemberFailed:
+			failed++
+		}
+	}
+	outcome = PlanDone
+	switch {
+	case lifecycle && allLanded:
+		// Done, whatever else is still at work or failed: the slices are on the base.
+	case lifecycle:
+		// Built until it has landed; partial when a slice has no worker left.
+		if members < p.Size || pending > 0 || !lost {
+			return "", moved
+		}
+		outcome = PlanPartial
+	case members < p.Size || pending > 0:
+		return "", moved // never reopens: a partial plan waits for its retried member to finish
+	case failed > 0:
+		outcome = PlanPartial
+	}
+	return outcome, moved
+}
+
 // ciSucceeded: the landed commit's CI finished well.
 func ciSucceeded(e Entry) bool {
 	return e.LandCheck != nil && e.LandCheck.CI != nil && e.LandCheck.CI.State == CISuccess
@@ -453,7 +464,7 @@ func (s *Store) approvedLandedLocked(p *Plan, green func(Entry) bool) (all, lost
 	for _, id := range p.Approved {
 		landed, workers, failed := false, 0, 0
 		for _, e := range s.data.Entries {
-			if e.PlanID != p.ID || e.Slice != id || e.Status == Failed && s.supersededLocked(e) {
+			if e.PlanID != p.ID || e.Slice != id || s.droppedLocked(e) {
 				continue
 			}
 			workers++
@@ -500,7 +511,7 @@ func (s *Store) SlicesReported(id string) bool {
 			landed := false
 			var newest *Entry
 			for _, e := range s.data.Entries {
-				if e.PlanID != p.ID || e.Slice != sl {
+				if e.PlanID != p.ID || e.Slice != sl || s.droppedLocked(e) {
 					continue
 				}
 				at := s.takenUpLocked(e)

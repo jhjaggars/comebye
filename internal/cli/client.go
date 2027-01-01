@@ -522,33 +522,38 @@ type apiAsk struct {
 }
 
 type apiEntry struct {
-	ID           string     `json:"id"`
-	Host         string     `json:"host"`
-	Repo         string     `json:"repo"`
-	RepoName     string     `json:"repo_name"`
-	Branch       string     `json:"branch"`
-	Base         string     `json:"base"`
-	Kind         string     `json:"kind"`
-	KindSource   string     `json:"kind_source"`
-	Purpose      string     `json:"purpose"`
-	PurposeSrc   string     `json:"purpose_source"`
-	Model        string     `json:"model"`
-	Thinking     string     `json:"thinking"`
-	ModelSource  string     `json:"model_source"`
-	ModelWhy     string     `json:"model_why"`
-	AgentID      string     `json:"agent_id"`
-	HostInstance string     `json:"host_instance"`
-	PaneID       string     `json:"pane_id"`
-	AgentName    string     `json:"agent_name"`
-	Worktree     string     `json:"worktree"`
-	From         string     `json:"from"`
-	Status       string     `json:"status"`
-	Error        string     `json:"error"`
-	CreatedAt    time.Time  `json:"created_at"`
-	FinishedAt   *time.Time `json:"finished_at"`
-	RemovedAt    *time.Time `json:"removed_at"`
-	LostAt       *time.Time `json:"lost_at"`
-	FinalReport  string     `json:"final_report"`
+	ID           string `json:"id"`
+	Host         string `json:"host"`
+	Repo         string `json:"repo"`
+	RepoName     string `json:"repo_name"`
+	Branch       string `json:"branch"`
+	Base         string `json:"base"`
+	Kind         string `json:"kind"`
+	KindSource   string `json:"kind_source"`
+	Purpose      string `json:"purpose"`
+	PurposeSrc   string `json:"purpose_source"`
+	Model        string `json:"model"`
+	Thinking     string `json:"thinking"`
+	ModelSource  string `json:"model_source"`
+	ModelWhy     string `json:"model_why"`
+	AgentID      string `json:"agent_id"`
+	HostInstance string `json:"host_instance"`
+	PaneID       string `json:"pane_id"`
+	AgentName    string `json:"agent_name"`
+	Worktree     string `json:"worktree"`
+	From         string `json:"from"`
+	Status       string `json:"status"`
+	Error        string `json:"error"`
+	// Replaced is set on a failed plan member whose work another handoff did.
+	Replaced *struct {
+		By  string `json:"by"`
+		Who string `json:"who"`
+	} `json:"replaced"`
+	CreatedAt   time.Time  `json:"created_at"`
+	FinishedAt  *time.Time `json:"finished_at"`
+	RemovedAt   *time.Time `json:"removed_at"`
+	LostAt      *time.Time `json:"lost_at"`
+	FinalReport string     `json:"final_report"`
 	// ReportAt is when the report was written (nil: not recorded), ReportSeq
 	// how many reports the worker filed, ReportSource "explicit" for its own.
 	ReportAt     *time.Time `json:"report_at"`

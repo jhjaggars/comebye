@@ -846,7 +846,7 @@ var ledgerList = &listSpec{
 		"repo", "base", "worktree", "kind", "purpose", "model", "thinking", "brief", "from", "error", "created_at",
 		"finished_at", "removed_at", "final_report", "report_at", "report_source", "report_age", "newer_reply_age",
 		"loop", "loop_every_minutes", "standing", "last_pass_at", "last_pass_report", "progress", "plan_id", "after", "wait_kind",
-		"wait_note", "hold", "callback", "mark", "archive", "approval", "land_check", "live", "candidate", "checks", "queue"},
+		"wait_note", "hold", "replaced", "callback", "mark", "archive", "approval", "land_check", "live", "candidate", "checks", "queue"},
 	tail:      true,
 	next:      []string{"`comebye read ID --report` prints a handoff's final report", "`comebye inspect AGENT` checks a worker's git state"},
 	extras:    []string{"marks", "roles"},
@@ -1001,6 +1001,9 @@ func printLedger(e *Env, o *outOpts, lg *ledgerResp, entries []apiEntry, total s
 		}
 		if en.PlanID != "" {
 			notes = append(notes, "plan "+en.PlanID)
+		}
+		if en.Replaced != nil && (en.Status == "failed" || en.Status == "removed") {
+			notes = append(notes, "replaced by "+en.Replaced.By)
 		}
 		if en.ModelWhy != "" && en.Model != "" {
 			notes = append(notes, "model: "+en.ModelWhy)
@@ -1284,7 +1287,7 @@ func readReport(e *Env, c *client, arg string, asJSON, summary bool) error {
 				dash(found.AgentName), found.RepoName, found.Branch, found.ID, found.Status, ago(e, *r), strings.TrimRight(found.LastPassReport, "\n"))
 			return nil
 		}
-		return fmt.Errorf("%s (%s) has no final report yet (status %s)", found.Branch, found.ID, found.Status)
+		return fmt.Errorf("%s (%s) has no final report yet (status %s%s)", found.Branch, found.ID, found.Status, replacedNote(*found))
 	}
 	var hub *apiHubCheck
 	if found.FinalReport != "" {
@@ -1296,6 +1299,9 @@ func readReport(e *Env, c *client, arg string, asJSON, summary bool) error {
 	if asJSON {
 		out := map[string]any{"entry": found.ID, "agent_id": found.AgentID, "branch": found.Branch, "status": found.Status, "final_report": found.FinalReport, "hub_checked": hub,
 			"report_at": found.ReportAt, "report_seq": found.ReportSeq, "report_source": found.ReportSource}
+		if found.Replaced != nil {
+			out["replaced"] = found.Replaced
+		}
 		if found.FinalReport != "" {
 			out["report_age"] = reportAgeShort(e, *found)
 		}
@@ -1312,6 +1318,9 @@ func readReport(e *Env, c *client, arg string, asJSON, summary bool) error {
 		body, title = summarizeReport(body, found.ID), "Summary of the final report"
 	}
 	fmt.Fprintf(e.Stdout, "%s of %s on %s/%s (%s, %s, %s):\n", title, dash(found.AgentName), found.RepoName, found.Branch, found.ID, found.Status, reportAgeLong(e, *found))
+	if found.Replaced != nil {
+		fmt.Fprintf(e.Stdout, "Marked as replaced%s\n", replacedNote(*found))
+	}
 	if r := newerReply(*found); r != nil {
 		fmt.Fprintf(e.Stdout, "Note: the worker's last reply, from %s, is newer than this report; it is shown after it.\n", ago(e, *r))
 	}
@@ -3227,6 +3236,16 @@ type apiPlan struct {
 		} `json:"moved_to"`
 		Slice string `json:"slice"`
 	} `json:"members"`
+	// Replaced are failed handoffs whose work a later one did.
+	Replaced []struct {
+		ID       string `json:"id"`
+		Host     string `json:"host"`
+		RepoName string `json:"repo_name"`
+		Branch   string `json:"branch"`
+		By       string `json:"by"`
+		ByBranch string `json:"by_branch"`
+		Who      string `json:"who"`
+	} `json:"replaced"`
 	// Slices is the plan's slice table with each slice's state (none for a
 	// plan without one); Approved is its approved list once frozen.
 	Slices     []apiSlice `json:"slices"`
@@ -3284,6 +3303,8 @@ type planOpts struct {
 	from   string
 	slice  string
 	update bool
+	by     string
+	undo   bool
 }
 
 func (o *planOpts) bind(fs *flag.FlagSet) {
@@ -3293,6 +3314,8 @@ func (o *planOpts) bind(fs *flag.FlagSet) {
 	fs.IntVar(&o.size, "size", 0, "create: how many workers the whole change takes (leave it out while the plan is drafted: it is set when its decision set is submitted, or with `plan size`)")
 	fs.StringVar(&o.slice, "slice", "", "sendback: the slice whose worker is sent back (its id on the plan's table, such as P3)")
 	fs.BoolVar(&o.update, "update", false, "sendback: only ask the worker to bring its branch up to date (another slice landed first): not a failure, not counted")
+	fs.StringVar(&o.by, "by", "", "replaced: the later handoff of the same plan that did the failed one's work")
+	fs.BoolVar(&o.undo, "undo", false, "replaced: take the mark off, so the handoff counts as failed again")
 	fs.StringVar(&o.issue, "issue", "", "link: the plan's tracking issue (an http(s) URL)")
 }
 
@@ -3301,7 +3324,7 @@ var planSpec = &cmdSpec{
 	flags:        func(fs *flag.FlagSet) { new(planOpts).bind(fs) },
 	summary:      "group handoffs into one change: the user is told once when all of them are done",
 	common:       []string{"json"},
-	placeholders: map[string]string{"title": "TEXT", "size": "N", "issue": "URL", "from": "FILE|-", "slice": "ID"},
+	placeholders: map[string]string{"title": "TEXT", "size": "N", "issue": "URL", "from": "FILE|-", "slice": "ID", "by": "HANDOFF"},
 	examples: []string{
 		`comebye plan create --title "AXI CLI"`,
 		`comebye plan show p0123456789`,
@@ -3316,6 +3339,8 @@ var planSpec = &cmdSpec{
 			examples: []string{`comebye plan slices p0123456789 --from slices.json`, `comebye plan slices p0123456789 --from - < slices.json`}},
 		{name: "sendback", args: "ID --slice X [--from FILE|-] [--update]", summary: "send the slice's worker back, as from the plan's owner (the plan's owner, a coordinator or the user), with the reason from a file or standard input. The hub counts: a slice is sent back once, a second one is refused and the hub asks the user (\"slice X failed twice\"). --update only asks the worker to bring its branch up to date because another slice landed first: not a failure, not counted. A plain `comebye prompt` is not counted", flags: []string{"slice", "update", "from"},
 			examples: []string{`comebye plan sendback p0123456789 --slice P3 --from why.txt`, `comebye plan sendback p0123456789 --slice P3 --from - <<'EOF'` + "\n" + `CI is red: TestX fails on main after the rebase.` + "\n" + `EOF`, `comebye plan sendback p0123456789 --slice P3 --update`}},
+		{name: "replaced", args: "ID HANDOFF (--by HANDOFF | --undo)", summary: "say that a later handoff of the plan did a failed one's work (a second try under another branch name; a retry on the same host, repository and branch is seen by itself): the failed one is not shown as failed nor counted; --undo takes that back. The user, a coordinator or the plan's owner", flags: []string{"by", "undo"},
+			examples: []string{`comebye plan replaced p0123456789 h1111111111 --by h2222222222`, `comebye plan replaced p0123456789 h1111111111 --undo`}},
 		{name: "list", summary: "every plan",
 			examples: []string{`comebye plan list`, `comebye plan list --json`}},
 		{name: "size", args: "ID N", summary: "set how many workers the plan takes (a plan made without --size takes the handoffs queued on it when its set is submitted)",
@@ -3355,7 +3380,7 @@ func cmdPlan(e *Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	if pos[0] == "size" || pos[0] == "link" || pos[0] == "cancel" || pos[0] == "slices" || pos[0] == "sendback" {
+	if pos[0] == "size" || pos[0] == "link" || pos[0] == "cancel" || pos[0] == "slices" || pos[0] == "sendback" || pos[0] == "replaced" {
 		c.ownerAs(e)
 	}
 	decode := func(data []byte) (apiPlan, error) {
@@ -3506,6 +3531,27 @@ func cmdPlan(e *Env, args []string) error {
 		if r.Plan.Working > 0 || r.Plan.Landing > 0 {
 			fmt.Fprintf(e.Stdout, "Still at work: %d running, %d landing (stop them with `comebye remove` or let them finish).\n", r.Plan.Working, r.Plan.Landing)
 		}
+		return nil
+	case "replaced":
+		if len(pos) != 3 || (o.by == "") != o.undo {
+			return usageErr("want plan replaced ID HANDOFF --by HANDOFF, or plan replaced ID HANDOFF --undo")
+		}
+		data, err := c.raw("POST", "/api/plans/"+url.PathEscape(pos[1])+"/replaced", nil, map[string]any{"entry": pos[2], "by": o.by, "undo": o.undo})
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return rawJSON(e, data)
+		}
+		p, err := decode(data)
+		if err != nil {
+			return err
+		}
+		what := "is marked as replaced by " + o.by
+		if o.undo {
+			what = "counts as failed again"
+		}
+		fmt.Fprintf(e.Stdout, "Plan %s: %s %s. The plan is %s, %d handed off.\n", p.ID, pos[2], what, p.Phase, len(p.Members))
 		return nil
 	case "link":
 		if len(pos) != 2 {
@@ -3673,10 +3719,13 @@ func cmdPlan(e *Env, args []string) error {
 				}
 				fmt.Fprintf(e.Stdout, "  %s  %s  %s/%s on %s: %s (%s)\n", m.ID, m.Outcome, dash(m.RepoName), m.Branch, m.Host, m.Status, map[bool]string{true: "report captured", false: "no report yet"}[m.Reported])
 			}
+			for _, m := range p.Replaced {
+				fmt.Fprintf(e.Stdout, "  %s  replaced  %s/%s on %s: replaced by %s (%s), said %s\n", m.ID, dash(m.RepoName), m.Branch, m.Host, m.By, dash(m.ByBranch), m.Who)
+			}
 		}
 		return nil
 	}
-	return usageErr("want create, show ID, list, size ID N, slices ID --from FILE, link ID or cancel ID")
+	return usageErr("want create, show ID, list, size ID N, slices ID --from FILE, link ID, cancel ID or replaced ID HANDOFF")
 }
 
 // ledgerMaxSliceFile bounds a slice table file (the hub caps the briefs at
@@ -5489,4 +5538,12 @@ func cmdBuildSweep(e *Env, c *client, host, login string, clear, asJSON bool) er
 		fmt.Fprintf(e.Stdout, "%s of build output on %s. Dry run: add --clear-build-output to delete it.\n", buildout.Human(r.Total), h)
 	}
 	return nil
+}
+
+// replacedNote says which handoff replaced a failed one, and how to read it.
+func replacedNote(e apiEntry) string {
+	if e.Replaced == nil {
+		return ""
+	}
+	return fmt.Sprintf("; replaced by %s: `comebye read %s --report`", e.Replaced.By, e.Replaced.By)
 }

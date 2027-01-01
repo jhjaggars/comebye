@@ -898,6 +898,7 @@ func (s *Server) routeTable(app http.HandlerFunc) []route {
 		{"POST /api/plans/{id}/sendback", s.handlePlanSendBack},
 		{"POST /api/plans/{id}/issue", s.handlePlanIssue},
 		{"POST /api/plans/{id}/cancel", s.handlePlanCancel},
+		{"POST /api/plans/{id}/replaced", s.handlePlanReplaced},
 		{"POST /api/queue", s.handleQueueAdd},
 		{"GET /api/queue", s.handleQueueList},
 		{"DELETE /api/queue/{id}", s.handleQueueCancel},
