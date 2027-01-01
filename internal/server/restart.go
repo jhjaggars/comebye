@@ -337,7 +337,7 @@ func (s *Server) restartAgent(ctx context.Context, b restartBody, by string) (*r
 			return nil, lerr
 		}
 		if err := s.streamerFor(kind).Ready(ctx); err != nil {
-			le := launchErr(kind + " agents run over the stream on this host, and this one cannot run over the stream: ", err)
+			le := launchErr(kind+" agents run over the stream on this host, and this one cannot run over the stream: ", err)
 			return nil, restartRefusal(le.status, le.code, le.message)
 		}
 	}

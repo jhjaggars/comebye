@@ -13,6 +13,7 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/driver/claude"
 	"github.com/jhjaggars/comebye/internal/driver/held"
+	"github.com/jhjaggars/comebye/internal/driver/pi"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/ledger"
@@ -104,7 +105,9 @@ func (r *moveRig) newHub() *ackHub {
 func (r *moveRig) stream(on bool) {
 	r.t.Helper()
 	set := r.h.settings.get()
-	set.ClaudeStream = &on
+	if set.ClaudeStream = &on; r.kind == "pi" {
+		set.PiStream = &on
+	}
 	if _, err := r.h.settings.put(set, nil, "test", time.Now()); err != nil {
 		r.t.Fatal(err)
 	}
@@ -154,11 +157,25 @@ func (r *moveRig) last(pane string) string {
 }
 
 func (r *moveRig) session(id string) string {
+	if filepath.IsAbs(id) { // pi's go by their file
+		return id
+	}
 	m, _ := filepath.Glob(filepath.Join(r.home, ".claude", "projects", "*", id+".jsonl"))
+	if r.kind == "pi" {
+		m, _ = filepath.Glob(filepath.Join(r.home, ".pi", "agent", "sessions", "*", "*_"+id+".jsonl"))
+	}
 	if len(m) == 0 {
 		return ""
 	}
 	return m[0]
+}
+
+// inHerdr is how herdr knows the session of an agent of the rig's kind.
+func (r *moveRig) inHerdr(session string) *herdr.AgentSessionInfo {
+	if r.kind == "pi" {
+		return &herdr.AgentSessionInfo{Agent: "pi", Kind: "path", Value: session}
+	}
+	return &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: session}
 }
 
 func claudeSession(a herdr.AgentInfo) string { return a.AgentSession.Value }
@@ -192,14 +209,16 @@ func (r *moveRig) working(pane, text string) {
 
 // Park and resume keep the agent's id, session and memory, and what is sent
 // to it meanwhile arrives once.
-func TestStreamedParkAndResume(t *testing.T) {
+func TestStreamedParkAndResume(t *testing.T) { eachKind(t, testStreamedParkAndResume) }
+
+func testStreamedParkAndResume(t *testing.T) {
 	r := newMoveRig(t)
 	r.stream(true)
 	a := r.start(r.h, "w")
 	r.say(a.PaneID, "remember the blue kettle")
 	m := r.must("/api/park", `{"agent":"`+a.PaneID+`","name":"w"}`)
 	rec := m["record"].(map[string]any)
-	if rec["pane_id"] != a.PaneID || rec["session"] != claudeSession(a) || rec["kind"] != "claude" || rec["worktree"] != r.repo {
+	if rec["pane_id"] != a.PaneID || rec["session"] != claudeSession(a) || rec["kind"] != r.kind || rec["worktree"] != r.repo {
 		t.Fatalf("record %v", rec)
 	}
 	if as, _ := r.h.drv.List(context.Background()); len(as) != 0 || holder.Held(r.dir, a.PaneID) {
@@ -235,7 +254,9 @@ func TestStreamedParkAndResume(t *testing.T) {
 
 // The guards: a working agent is not parked by anyone, and comebye by itself
 // leaves one a message waits for.
-func TestStreamedParkGuards(t *testing.T) {
+func TestStreamedParkGuards(t *testing.T) { eachKind(t, testStreamedParkGuards) }
+
+func testStreamedParkGuards(t *testing.T) {
 	r := newMoveRig(t)
 	r.stream(true)
 	a := r.start(r.h, "w")
@@ -257,7 +278,9 @@ func TestStreamedParkGuards(t *testing.T) {
 	}
 }
 
-func TestStreamedRestartKeepsTheID(t *testing.T) {
+func TestStreamedRestartKeepsTheID(t *testing.T) { eachKind(t, testStreamedRestartKeepsTheID) }
+
+func testStreamedRestartKeepsTheID(t *testing.T) {
 	r := newMoveRig(t)
 	r.stream(true)
 	a := r.start(r.h, "w")
@@ -273,7 +296,9 @@ func TestStreamedRestartKeepsTheID(t *testing.T) {
 
 // A restart asked for while a command runs waits for it, also over a restart
 // of comebye; it can be called off, or forced, and says what that loses.
-func TestStreamedRestartWaits(t *testing.T) {
+func TestStreamedRestartWaits(t *testing.T) { eachKind(t, testStreamedRestartWaits) }
+
+func testStreamedRestartWaits(t *testing.T) {
 	r := newMoveRig(t)
 	r.stream(true)
 	a := r.start(r.h, "w")
@@ -331,7 +356,9 @@ func TestStreamedRestartWaits(t *testing.T) {
 
 // With the setting off a restart takes the agent to herdr, on again back to
 // the stream: one session, and what waited for it comes along.
-func TestRestartMovesBothWays(t *testing.T) {
+func TestRestartMovesBothWays(t *testing.T) { eachKind(t, testRestartMovesBothWays) }
+
+func testRestartMovesBothWays(t *testing.T) {
 	r := newMoveRig(t)
 	r.stream(true)
 	a := r.start(r.h, "w")
@@ -344,7 +371,7 @@ func TestRestartMovesBothWays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.rf.sessions["w9:p1"] = &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: sid}
+	r.rf.sessions["w9:p1"] = r.inHerdr(sid)
 	belongs := func(id string) {
 		t.Helper()
 		waitUntil(t, "the handoff and the to-do to follow to "+id, func() bool {
@@ -364,7 +391,8 @@ func TestRestartMovesBothWays(t *testing.T) {
 		t.Error("the streamed side is not over")
 	}
 	args, _ := json.Marshal(r.rf.starts[0]["args"])
-	if !strings.HasPrefix(string(args), `["--resume","`+sid+`"`) || strings.Contains(string(args), "stream-json") {
+	flag := map[string]string{"claude": "--resume", "pi": "--session"}[r.kind]
+	if !strings.HasPrefix(string(args), `["`+flag+`","`+sid+`"`) || strings.Contains(string(args), "stream-json") || strings.Contains(string(args), "rpc") {
 		t.Errorf("started with %s", args)
 	}
 	belongs("desk/w9:p1")
@@ -387,12 +415,14 @@ func TestRestartMovesBothWays(t *testing.T) {
 }
 
 // A resume follows the setting too, and a message that waited goes along.
-func TestResumeMovesBothWays(t *testing.T) {
+func TestResumeMovesBothWays(t *testing.T) { eachKind(t, testResumeMovesBothWays) }
+
+func testResumeMovesBothWays(t *testing.T) {
 	r := newMoveRig(t)
 	r.stream(true)
 	a := r.start(r.h, "w")
 	sid := claudeSession(a)
-	r.rf.sessions["w9:p1"] = &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: sid}
+	r.rf.sessions["w9:p1"] = r.inHerdr(sid)
 	rec := r.must("/api/park", `{"agent":"`+a.PaneID+`","name":"w"}`)["record"].(map[string]any)
 	id := held.NewMessageID()
 	r.h.messages.Put(outbox.Record{Key: messageKey(id), To: "desk/" + a.PaneID, State: outbox.Pending, Ack: true, Tag: id, Mark: -1, Text: "sent while parked"})
@@ -430,12 +460,14 @@ func (r *moveRig) typed(text string) (n int) {
 
 // The new side does not start: the agent is back where it was, and the answer
 // says so.
-func TestMoveThatFailsGoesBack(t *testing.T) {
+func TestMoveThatFailsGoesBack(t *testing.T) { eachKind(t, testMoveThatFailsGoesBack) }
+
+func testMoveThatFailsGoesBack(t *testing.T) {
 	r := newMoveRig(t)
 	r.stream(true)
 	a := r.start(r.h, "w")
 	sid := claudeSession(a)
-	r.rf.sessions["w9:p1"] = &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: sid}
+	r.rf.sessions["w9:p1"] = r.inHerdr(sid)
 	r.rf.startFail = 1
 	r.stream(false)
 	m := r.must("/api/restart", `{"agent":"`+a.PaneID+`","name":"w"}`)
@@ -449,14 +481,8 @@ func TestMoveThatFailsGoesBack(t *testing.T) {
 
 	r.must("/api/restart", `{"agent":"`+a.PaneID+`","name":"w"}`)
 	r.stream(true)
-	// The session's file is away while claude tries to go on with it.
-	f := r.session(sid)
-	bin := r.h.drv.Bin
-	r.h.drv.Bin = func() string {
-		_ = os.Rename(f, f+".away")
-		return bin()
-	}
-	defer func() { r.h.drv.Bin = bin }()
+	// The session's file is away while the program tries to go on with it.
+	defer r.h.loses(r.session(sid))()
 	code, m := r.call("/api/restart", `{"agent":"w9:p1","name":"w","force_schedule":true}`)
 	if code != 200 || paneOfAnswer(m) != "w9:p1" || !strings.Contains(m["warning"].(string), "it runs in herdr again") {
 		t.Fatalf("to the stream: %d %v", code, m)
@@ -474,16 +500,26 @@ func TestMoveThatFailsGoesBack(t *testing.T) {
 
 // What cannot work is said before anything stops.
 func TestRestartToTheStreamIsRefusedBeforeItStops(t *testing.T) {
+	eachKind(t, testRestartToTheStreamIsRefusedBeforeItStops)
+}
+
+func testRestartToTheStreamIsRefusedBeforeItStops(t *testing.T) {
 	r := newMoveRig(t)
 	r.stream(true)
 	a := r.start(r.h, "w")
-	r.rf.sessions["w9:p1"] = &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: claudeSession(a)}
+	r.rf.sessions["w9:p1"] = r.inHerdr(claudeSession(a))
 	r.stream(false)
 	r.must("/api/restart", `{"agent":"`+a.PaneID+`","name":"w"}`)
 	r.stream(true)
-	r.h.drv.Env = append(r.h.drv.Env, "FAKE_CLAUDE_AUTH=signed_out")
+	want, status := "claude_signed_out", 409
+	if r.kind == "pi" {
+		want, status = "pi_not_installed", 503
+		r.h.cfg.Stream.Pi.Bin = func() string { return "" }
+	} else {
+		r.h.cl.Env = append(r.h.cl.Env, "FAKE_CLAUDE_AUTH=signed_out")
+	}
 	code, m := r.call("/api/restart", `{"agent":"w9:p1","name":"w","force_schedule":true}`)
-	if code != 409 || m["code"] != "claude_signed_out" || len(r.rf.exits) != 0 {
+	if code != status || m["code"] != want || len(r.rf.exits) != 0 {
 		t.Errorf("%d %v, exits %v", code, m, r.rf.exits)
 	}
 }
@@ -491,6 +527,10 @@ func TestRestartToTheStreamIsRefusedBeforeItStops(t *testing.T) {
 // With the setting off an agent in herdr stays there, on a restart and on a
 // resume.
 func TestHerdrAgentStaysWithTheSettingOff(t *testing.T) {
+	eachKind(t, testHerdrAgentStaysWithTheSettingOff)
+}
+
+func testHerdrAgentStaysWithTheSettingOff(t *testing.T) {
 	r, a := streamedW(t)
 	sid := claudeSession(a)
 	r.stream(false)
@@ -511,7 +551,9 @@ func TestHerdrAgentStaysWithTheSettingOff(t *testing.T) {
 
 // Killed in the middle of a turn: blocked with the reason, its handoff still
 // running, and told once when it is back.
-func TestCutOffAgent(t *testing.T) {
+func TestCutOffAgent(t *testing.T) { eachKind(t, testCutOffAgent) }
+
+func testCutOffAgent(t *testing.T) {
 	r := newMoveRig(t)
 	r.stream(true)
 	a := r.start(r.h, "w")
@@ -528,7 +570,13 @@ func TestCutOffAgent(t *testing.T) {
 	r.kill(a.PaneID)
 	waitUntil(t, "a new holder", func() bool { return holder.Held(r.dir, a.PaneID) })
 	// What the next comebye finds, before it says anything to the agent.
-	d := claude.New(claude.Options{Dir: r.dir, Bin: r.h.drv.Bin, Logf: t.Logf})
+	var d interface {
+		rigDriver
+		Scan(context.Context)
+	} = claude.New(claude.Options{Dir: r.dir, Bin: r.h.cl.Bin, Logf: t.Logf})
+	if r.kind == "pi" {
+		d = pi.New(pi.Options{Dir: r.dir, Bin: r.h.cl.Bin, Logf: t.Logf})
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	d.Scan(ctx)
@@ -559,6 +607,10 @@ func TestCutOffAgent(t *testing.T) {
 
 // Killed while idle: nothing was lost, and nothing is said.
 func TestIdleAgentWhoseHolderDiedIsLeftAlone(t *testing.T) {
+	eachKind(t, testIdleAgentWhoseHolderDiedIsLeftAlone)
+}
+
+func testIdleAgentWhoseHolderDiedIsLeftAlone(t *testing.T) {
 	r := newMoveRig(t)
 	r.stream(true)
 	a := r.start(r.h, "w")
@@ -605,12 +657,16 @@ func TestSignInExpiresInATurn(t *testing.T) {
 
 // A bulk restart counts a busy streamed agent as waiting, not as done.
 func TestBulkRestartOfBusyStreamedAgent(t *testing.T) {
+	eachKind(t, testBulkRestartOfBusyStreamedAgent)
+}
+
+func testBulkRestartOfBusyStreamedAgent(t *testing.T) {
 	r := newMoveRig(t)
 	r.stream(true)
 	a := r.start(r.h, "w")
 	r.working(a.PaneID, "[[long]] build")
-	waitUntil(t, "the list to hold it", func() bool { return len(r.h.bulkTargets("desk", "claude", true)) == 1 })
-	res := r.h.restartBulk(context.Background(), bulkBody{Host: "desk", Kind: "claude"}, true, "test")
+	waitUntil(t, "the list to hold it", func() bool { return len(r.h.bulkTargets("desk", r.kind, true)) == 1 })
+	res := r.h.restartBulk(context.Background(), bulkBody{Host: "desk", Kind: r.kind}, true, "test")
 	if res.Waiting != 1 || res.Restarted != 0 || res.Results[0].Outcome != bulkWaiting || !strings.Contains(res.Results[0].Message, "the turn it is in") {
 		t.Errorf("%+v", res)
 	}
@@ -618,11 +674,13 @@ func TestBulkRestartOfBusyStreamedAgent(t *testing.T) {
 
 // A message sent while a restart, or a move to the stream or back, is under
 // way arrives once.
-func TestMessageDuringARestart(t *testing.T) {
+func TestMessageDuringARestart(t *testing.T) { eachKind(t, testMessageDuringARestart) }
+
+func testMessageDuringARestart(t *testing.T) {
 	r := newMoveRig(t)
 	r.stream(true)
 	a := r.start(r.h, "w")
-	r.rf.sessions["w9:p1"] = &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: claudeSession(a)}
+	r.rf.sessions["w9:p1"] = r.inHerdr(claudeSession(a))
 	// during sends text once the action has begun, and waits for both.
 	var begun func(pane string) bool
 	during := func(text, pane string) map[string]any {
@@ -662,7 +720,9 @@ func TestMessageDuringARestart(t *testing.T) {
 // claude crashes in a turn while its holder lives: blocked, the handoff still
 // running with no report, nothing starts it, and after a restart it is told
 // once.
-func TestCrashedClaudeIsCutOff(t *testing.T) {
+func TestCrashedClaudeIsCutOff(t *testing.T) { eachKind(t, testCrashedClaudeIsCutOff) }
+
+func testCrashedClaudeIsCutOff(t *testing.T) {
 	r := newMoveRig(t)
 	r.stream(true)
 	a := r.start(r.h, "w")
@@ -689,7 +749,7 @@ func TestCrashedClaudeIsCutOff(t *testing.T) {
 		g, _ = r.h.drv.Get(context.Background(), a.PaneID)
 		return g.Status == herdr.StatusBlocked && g.Cut != nil && !holder.Held(r.dir, a.PaneID)
 	})
-	if g.Cut.Kind != herdr.CutEnded || !strings.Contains(g.StatusNote, "cut off in the middle of a turn: claude ended by itself") {
+	if g.Cut.Kind != herdr.CutEnded || !strings.Contains(g.StatusNote, "cut off in the middle of a turn: "+r.kind+" ended by itself") {
 		t.Errorf("%+v %q", g.Cut, g.StatusNote)
 	}
 	g.Host, g.ID = "desk", a.ID
@@ -717,4 +777,18 @@ func TestCrashedClaudeIsCutOff(t *testing.T) {
 	if n := r.arrived("[[long]] build"); n != 1 {
 		t.Errorf("the prompt of the cut turn arrived %d times", n)
 	}
+}
+
+// loses takes the session's file away once the program is asked for, so that it
+// cannot go on with it. back is to be called in the end.
+func (h *ackHub) loses(file string) (back func()) {
+	claudes, pis := h.cl.Bin, h.cfg.Stream.Pi.Bin
+	away := func(bin func() string) func() string {
+		return func() string {
+			_ = os.Rename(file, file+".away")
+			return bin()
+		}
+	}
+	h.cl.Bin, h.cfg.Stream.Pi.Bin = away(claudes), away(pis)
+	return func() { h.cl.Bin, h.cfg.Stream.Pi.Bin = claudes, pis }
 }

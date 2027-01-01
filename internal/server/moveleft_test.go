@@ -20,7 +20,7 @@ func streamedW(t *testing.T) (*moveRig, herdr.AgentInfo) {
 	r := newMoveRig(t)
 	r.stream(true)
 	a := r.start(r.h, "w")
-	r.rf.sessions["w9:p1"] = &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: claudeSession(a)}
+	r.rf.sessions["w9:p1"] = r.inHerdr(claudeSession(a))
 	return r, a
 }
 
@@ -32,7 +32,9 @@ func (r *moveRig) keep(pane, text string, state outbox.State) string {
 
 // The first try to give a message to its moved agent is refused (the user
 // types in that pane): it is tried again, and not given up.
-func TestForwardedMessageIsTriedAgain(t *testing.T) {
+func TestForwardedMessageIsTriedAgain(t *testing.T) { eachKind(t, testForwardedMessageIsTriedAgain) }
+
+func testForwardedMessageIsTriedAgain(t *testing.T) {
 	r, a := streamedW(t)
 	refuse := 2
 	r.h.fh.set(func(f *fakeLaunchHerdr) {
@@ -63,7 +65,9 @@ func TestForwardedMessageIsTriedAgain(t *testing.T) {
 
 // claude took a message and comebye had not seen it when the agent moved: it
 // is not typed again.
-func TestTakenMessageIsNotForwarded(t *testing.T) {
+func TestTakenMessageIsNotForwarded(t *testing.T) { eachKind(t, testTakenMessageIsNotForwarded) }
+
+func testTakenMessageIsNotForwarded(t *testing.T) {
 	r, a := streamedW(t)
 	id := held.NewMessageID()
 	if took, err := r.h.drv.Send(context.Background(), a.PaneID, id, "taken before", 5*time.Second); err != nil || !took {
@@ -82,6 +86,10 @@ func TestTakenMessageIsNotForwarded(t *testing.T) {
 // A notice its agent had not taken when it moved: the host gives it, and the
 // sender, who asks again, does not.
 func TestNoticeToAMovingAgentArrivesOnce(t *testing.T) {
+	eachKind(t, testNoticeToAMovingAgentArrivesOnce)
+}
+
+func testNoticeToAMovingAgentArrivesOnce(t *testing.T) {
 	r, a := streamedW(t)
 	r.working(a.PaneID, "[[long]] build")
 	r.h.ackWait = 100 * time.Millisecond
@@ -108,7 +116,9 @@ func TestNoticeToAMovingAgentArrivesOnce(t *testing.T) {
 
 // A notice whose agent is parked goes to a stand-in as its own message, in
 // herdr and over the stream.
-func TestNoticeToAStandInIsItsOwn(t *testing.T) {
+func TestNoticeToAStandInIsItsOwn(t *testing.T) { eachKind(t, testNoticeToAStandInIsItsOwn) }
+
+func testNoticeToAStandInIsItsOwn(t *testing.T) {
 	r, a := streamedW(t)
 	b := r.start(r.h, "b")
 	r.must("/api/park", `{"agent":"`+a.PaneID+`","name":"w"}`)
@@ -120,17 +130,19 @@ func TestNoticeToAStandInIsItsOwn(t *testing.T) {
 		t.Errorf("over the stream: %s %v", out, err)
 	}
 	args := []string{"--resume", claudeSession(a)}
-	if _, err := r.h.startAgent(context.Background(), "c", "claude", "w9:p1", args...); err != nil {
+	if _, err := r.h.startAgent(context.Background(), "c", r.kind, "w9:p1", args...); err != nil {
 		t.Fatal(err)
 	}
-	c := herdr.AgentInfo{ID: "desk/w9:p1", Host: "desk", PaneID: "w9:p1", Name: "c", Agent: "claude", Status: herdr.StatusIdle}
+	c := herdr.AgentInfo{ID: "desk/w9:p1", Host: "desk", PaneID: "w9:p1", Name: "c", Agent: r.kind, Status: herdr.StatusIdle}
 	if out, _, err := r.h.deliverNotice(context.Background(), "n2", c, "to the other", nil, true); out != outbox.Delivered || r.typed("to the other") != 1 {
 		t.Errorf("in herdr: %s %v, typed %d", out, err, r.typed("to the other"))
 	}
 }
 
 // Two moves later the sender of a message that arrived in between is told so.
-func TestMessageIsKnownAfterTwoMoves(t *testing.T) {
+func TestMessageIsKnownAfterTwoMoves(t *testing.T) { eachKind(t, testMessageIsKnownAfterTwoMoves) }
+
+func testMessageIsKnownAfterTwoMoves(t *testing.T) {
 	r, a := streamedW(t)
 	id := r.keep(a.PaneID, "between", outbox.Sent)
 	r.h.outbox.Put(outbox.Record{Key: "n1", To: "desk/" + a.PaneID, State: outbox.Sending, Ack: true, Tag: id, Mark: -1})
@@ -144,7 +156,9 @@ func TestMessageIsKnownAfterTwoMoves(t *testing.T) {
 }
 
 // An agent that starts later in the pane another left keeps its own handoff.
-func TestReusedPaneKeepsItsHandoff(t *testing.T) {
+func TestReusedPaneKeepsItsHandoff(t *testing.T) { eachKind(t, testReusedPaneKeepsItsHandoff) }
+
+func testReusedPaneKeepsItsHandoff(t *testing.T) {
 	r := newMovedRig(t, "w5:p1")
 	const held = "held-00000000000a"
 	r.move(t, "pk_0000000001", "w5:p1", held)
@@ -172,9 +186,11 @@ func TestReusedPaneKeepsItsHandoff(t *testing.T) {
 }
 
 // comebye stops in the middle of a move. The next one finishes it.
-func TestMoveCutShortIsFinished(t *testing.T) {
+func TestMoveCutShortIsFinished(t *testing.T) { eachKind(t, testMoveCutShortIsFinished) }
+
+func testMoveCutShortIsFinished(t *testing.T) {
 	record := func(r *moveRig, a herdr.AgentInfo, pane, going string) park.Record {
-		rec := park.Record{ID: park.NewID(), Name: "w", Kind: "claude", Host: "desk", SessionKind: "id", Session: claudeSession(a), CWD: r.repo, Worktree: r.repo,
+		rec := park.Record{ID: park.NewID(), Name: "w", Kind: r.kind, Host: "desk", SessionKind: a.AgentSession.Kind, Session: claudeSession(a), CWD: r.repo, Worktree: r.repo,
 			PaneID: pane, Why: park.WhyMoved, ParkedAt: time.Now(), Going: going}
 		if err := r.h.parkStore().Add(rec); err != nil {
 			t.Fatal(err)
@@ -199,8 +215,8 @@ func TestMoveCutShortIsFinished(t *testing.T) {
 		if err := r.h.drv.Park(ctx, a.PaneID, false); err != nil {
 			t.Fatal(err)
 		}
-		args, _ := park.ResumeArgs("claude", "id", rec.Session, nil)
-		if _, err := r.h.startAgent(ctx, "w", "claude", "w9:p1", args...); err != nil {
+		args, _ := park.ResumeArgs(r.kind, rec.SessionKind, rec.Session, nil)
+		if _, err := r.h.startAgent(ctx, "w", r.kind, "w9:p1", args...); err != nil {
 			t.Fatal(err)
 		}
 		r.stream(false)
@@ -282,6 +298,10 @@ func TestMoveCutShortIsFinished(t *testing.T) {
 
 // There is nothing to call off for an agent in herdr, and it is not restarted.
 func TestCancelDoesNotRestartAHerdrAgent(t *testing.T) {
+	eachKind(t, testCancelDoesNotRestartAHerdrAgent)
+}
+
+func testCancelDoesNotRestartAHerdrAgent(t *testing.T) {
 	r, a := streamedW(t)
 	r.stream(false)
 	r.must("/api/restart", `{"agent":"`+a.PaneID+`","name":"w"}`)
@@ -293,7 +313,9 @@ func TestCancelDoesNotRestartAHerdrAgent(t *testing.T) {
 
 // A forced move cuts a turn off: the agent is told so where it runs then, once,
 // and with the right reason when it had to go back.
-func TestForcedMoveTellsOfTheCut(t *testing.T) {
+func TestForcedMoveTellsOfTheCut(t *testing.T) { eachKind(t, testForcedMoveTellsOfTheCut) }
+
+func testForcedMoveTellsOfTheCut(t *testing.T) {
 	r, a := streamedW(t)
 	r.stream(false)
 	r.working(a.PaneID, "[[long]] build")
@@ -318,8 +340,12 @@ func TestForcedMoveTellsOfTheCut(t *testing.T) {
 // What was started over the stream has not ended: the pane is not started
 // beside it.
 func TestRetryWaitsForTheStreamedAttempt(t *testing.T) {
+	eachKind(t, testRetryWaitsForTheStreamedAttempt)
+}
+
+func testRetryWaitsForTheStreamedAttempt(t *testing.T) {
 	r, a := streamedW(t)
-	r.h.restart.setPending("w9:p1", &restartPending{name: "x", kind: "claude", sessionKind: "id", session: claudeSession(a), args: []string{"--resume", claudeSession(a)}, at: time.Now(), held: a.PaneID})
+	r.h.restart.setPending("w9:p1", &restartPending{name: "x", kind: r.kind, sessionKind: a.AgentSession.Kind, session: claudeSession(a), args: []string{"--resume", claudeSession(a)}, at: time.Now(), held: a.PaneID})
 	code, m := r.call("/api/restart", `{"agent":"w9:p1"}`)
 	if code != 409 || m["code"] != codeStillRuns || len(r.rf.starts) != 0 {
 		t.Fatalf("%d %v, starts %v", code, m, r.rf.starts)

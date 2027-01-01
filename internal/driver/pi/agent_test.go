@@ -101,6 +101,23 @@ func TestParkResumeRestart(t *testing.T) {
 	if got := r.recall(); got != "the first task" || r.spec().Labels[held.LabelSession] != was {
 		t.Fatalf("after the restart: %q", got)
 	}
+}
+
+// What a restart and a park refuse, and a forced one.
+func TestRestartRefuses(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.send(held.NewMessageID(), "the first task", 5*time.Second)
+	r.wait(agent.StatusIdle)
+	// Its session's file is gone: it does not begin an empty one in its place.
+	f := r.spec().Labels[LabelFile]
+	if err := os.Rename(f, f+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.drv.Restart(ctx, r.id, false); !driver.IsCode(err, "session_gone") || !holder.Held(r.dir, r.id) {
+		t.Fatalf("Restart with no session file: %v", err)
+	}
+	_ = os.Rename(f+".away", f)
 	// A turn that runs is not stopped for it.
 	r.send(held.NewMessageID(), "[[long]]", 5*time.Second)
 	if _, err := r.drv.Restart(ctx, r.id, false); !driver.IsCode(err, held.CodeBusy) {

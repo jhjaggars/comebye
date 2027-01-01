@@ -16,6 +16,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/driver"
 	"github.com/jhjaggars/comebye/internal/driver/claude"
 	"github.com/jhjaggars/comebye/internal/driver/held"
+	"github.com/jhjaggars/comebye/internal/driver/pi"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/outbox"
@@ -25,6 +26,9 @@ import (
 // The streamed agents of these tests run in real holders: this test binary
 // is also their comebye (holder ...) and the fake claude they run.
 func init() {
+	if os.Getenv("ACK_TEST_FAKE") == "pi" {
+		os.Exit(pi.RunFake(pi.FakeOptions{Args: os.Args[1:], Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}))
+	}
 	if os.Getenv("ACK_TEST_FAKE") == "1" {
 		os.Exit(claude.RunFake(claude.FakeOptions{Args: os.Args[1:], Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}))
 	}
@@ -33,10 +37,25 @@ func init() {
 	}
 }
 
+// eachKind runs test with streamed claude agents, and again with pi ones: a rig
+// made in it is for the kind the test is named after.
+func eachKind(t *testing.T, test func(*testing.T)) {
+	t.Run("claude", test)
+	t.Run("pi", test)
+}
+
+func rigKind(t *testing.T) string {
+	if strings.HasSuffix(t.Name(), "/pi") {
+		return "pi"
+	}
+	return "claude"
+}
+
 // ackRig is a host with streamed agents. Its holders and agents outlive the
 // comebyes of the test (hub), as they outlive a restarted one.
 type ackRig struct {
 	t    *testing.T
+	kind string // of its agents
 	dir  string // the holders'
 	home string
 	repo string
@@ -51,7 +70,7 @@ func newAckRig(t *testing.T) *ackRig {
 	// The holders and the fake claude are this binary: built with -race, each
 	// would sleep a second as it ends, several times in every start.
 	t.Setenv("GORACE", strings.TrimSpace(os.Getenv("GORACE")+" atexit_sleep_ms=0"))
-	r := &ackRig{t: t, home: t.TempDir(), repo: t.TempDir()}
+	r := &ackRig{t: t, kind: rigKind(t), home: t.TempDir(), repo: t.TempDir()}
 	dir, err := os.MkdirTemp("", "ack") // short: unix socket paths are limited
 	if err != nil {
 		t.Fatal(err)
@@ -85,9 +104,16 @@ func newAckRig(t *testing.T) *ackRig {
 // ackHub is one comebye of the rig; stop ends what it runs by itself.
 type ackHub struct {
 	*Server
-	drv  *claude.Driver
+	drv  rigDriver      // the one of the rig's kind
+	cl   *claude.Driver // claude's
 	fh   *fakeLaunchHerdr
 	stop func()
+}
+
+type rigDriver interface {
+	streamDriver
+	Session(id string) (held.Session, bool)
+	Send(ctx context.Context, target, id, text string, wait time.Duration) (bool, error)
 }
 
 // hub starts a comebye on state directory state, with RunMessages running.
@@ -102,6 +128,8 @@ func (r *ackRig) hub(stateDir string) *ackHub {
 			}
 			return m[0], nil
 		}})
+	p := pi.New(pi.Options{Dir: r.dir, Bin: func() string { return os.Args[0] }, Poll: 20 * time.Millisecond, Logf: r.t.Logf,
+		Env: []string{"ACK_TEST_FAKE=pi", "HOME=" + r.home, "FAKE_PI_LONG=20s"}})
 	fh, client := startFakeLaunchHerdr(r.t)
 	if r.herdr != nil {
 		r.herdr(fh)
@@ -110,25 +138,32 @@ func (r *ackRig) hub(stateDir string) *ackHub {
 	m.SetDebounce(5 * time.Millisecond)
 	m.SetHost("desk")
 	m.AddSource(d)
-	d.OnChange = m.Refresh
+	m.AddSource(p)
+	d.OnChange, p.OnChange = m.Refresh, m.Refresh
 	ctx, cancel := context.WithCancel(context.Background())
 	r.t.Cleanup(cancel)
 	d.Scan(ctx)
 	go d.Run(ctx)
+	p.Scan(ctx)
+	go p.Run(ctx)
 	s := newServer(r.t, Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, HostName: "desk", StateDir: stateDir, AgentToken: testToken, LaunchRoots: r.roots,
-		Stream: StreamConfig{Driver: d}, Drivers: []driver.Driver{d}}, client, m)
+		Stream: StreamConfig{Driver: d, Pi: p}, Drivers: []driver.Driver{d, p}}, client, m)
 	s.ackWait = 5 * time.Second
 	// The rig's claude is this binary: none needs to be installed (CI has none).
-	s.findExec = func(name string) bool { return name == "claude" }
+	s.findExec = func(name string) bool { return name == "claude" || name == "pi" }
 	m.Refresh()
 	go s.RunMessages(ctx)
-	return &ackHub{Server: s, drv: d, fh: fh, stop: cancel}
+	h := &ackHub{Server: s, drv: d, cl: d, fh: fh, stop: cancel}
+	if r.kind == "pi" {
+		h.drv = p
+	}
+	return h
 }
 
 // start starts a streamed agent through h and waits until it is idle.
 func (r *ackRig) start(h *ackHub, name string) herdr.AgentInfo {
 	r.t.Helper()
-	a, lerr := h.startStreamed(context.Background(), "claude", name, r.repo, nil, "[[say]] ready")
+	a, lerr := h.startStreamed(context.Background(), r.kind, name, r.repo, nil, "[[say]] ready")
 	if lerr != nil {
 		r.t.Fatal(lerr.message)
 	}
@@ -150,10 +185,12 @@ func (r *ackRig) idle(h *ackHub, pane string) herdr.AgentInfo {
 // arrived is how many times the agents were given text.
 func (r *ackRig) arrived(text string) (n int) {
 	m, _ := filepath.Glob(filepath.Join(r.home, ".claude", "projects", "*", "*.jsonl"))
+	pis, _ := filepath.Glob(filepath.Join(r.home, ".pi", "agent", "sessions", "*", "*.jsonl"))
+	m = append(m, pis...)
 	for _, f := range m {
 		b, _ := os.ReadFile(f)
 		for _, l := range strings.Split(string(b), "\n") {
-			if strings.Contains(l, `"type":"user"`) && strings.Contains(l, text) {
+			if (strings.Contains(l, `"type":"user"`) || strings.Contains(l, `"role":"user"`)) && strings.Contains(l, text) {
 				n++
 			}
 		}
@@ -218,6 +255,10 @@ func messageOf(t *testing.T, w *httptest.ResponseRecorder) messageView {
 // the app also sends again, having lost the answer), a hub's notice, a
 // queued prompt.
 func TestStreamedMessageArrivesOnceAcrossRestarts(t *testing.T) {
+	eachKind(t, testStreamedMessageArrivesOnceAcrossRestarts)
+}
+
+func testStreamedMessageArrivesOnceAcrossRestarts(t *testing.T) {
 	r := newAckRig(t)
 	for _, step := range stopSteps {
 		for _, kind := range []string{"prompt", "notice", "queue"} {
@@ -274,7 +315,9 @@ func TestStreamedMessageArrivesOnceAcrossRestarts(t *testing.T) {
 
 // comebye stops with a new agent started and its brief not given, or given:
 // the next one sees to it, with nobody asking.
-func TestStreamedBriefSurvivesARestart(t *testing.T) {
+func TestStreamedBriefSurvivesARestart(t *testing.T) { eachKind(t, testStreamedBriefSurvivesARestart) }
+
+func testStreamedBriefSurvivesARestart(t *testing.T) {
 	r := newAckRig(t)
 	for _, step := range []string{"sending", "typed"} {
 		t.Run(step, func(t *testing.T) {
@@ -282,7 +325,7 @@ func TestStreamedBriefSurvivesARestart(t *testing.T) {
 			dir := t.TempDir()
 			h := r.hub(dir)
 			text := "the brief, " + step
-			left := r.killedAt(h, dir, "msg/", step, func() { h.startStreamed(context.Background(), "claude", "brief-"+step, r.repo, nil, text) })
+			left := r.killedAt(h, dir, "msg/", step, func() { h.startStreamed(context.Background(), r.kind, "brief-"+step, r.repo, nil, text) })
 			h2 := r.hub(left)
 			waitUntil(t, "the agent", func() bool { return h2.resolveAgent("brief-"+step) != nil })
 			r.once(h2, h2.resolveAgent("brief-"+step).PaneID, text)
@@ -301,7 +344,9 @@ func TestStreamedBriefSurvivesARestart(t *testing.T) {
 // A message sent while the agent works is not sent until the agent takes
 // it, and comebye settles it then by itself. Nothing is held for a typing
 // user: there is no input box.
-func TestStreamedMessageWhileWorking(t *testing.T) {
+func TestStreamedMessageWhileWorking(t *testing.T) { eachKind(t, testStreamedMessageWhileWorking) }
+
+func testStreamedMessageWhileWorking(t *testing.T) {
 	r := newAckRig(t)
 	h := r.hub(t.TempDir())
 	a := r.start(h, "worker")
@@ -340,14 +385,16 @@ func TestStreamedMessageWhileWorking(t *testing.T) {
 
 // A refused message is not kept: the sender is told, and nothing arrives
 // later. A bad id is refused.
-func TestStreamedMessageRefused(t *testing.T) {
+func TestStreamedMessageRefused(t *testing.T) { eachKind(t, testStreamedMessageRefused) }
+
+func testStreamedMessageRefused(t *testing.T) {
 	r := newAckRig(t)
 	h := r.hub(t.TempDir())
 	a := r.start(h, "asker")
 	if w := postPrompt(h.Server, a.PaneID, `{"text":"x","id":"7"}`); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "bad_message_id") {
 		t.Fatalf("a bad id: %d %s", w.Code, w.Body)
 	}
-	postPrompt(h.Server, a.PaneID, `{"text":"[[permission]] make deploy"}`)
+	postPrompt(h.Server, a.PaneID, `{"text":"`+map[string]string{"claude": "[[permission]]", "pi": "[[ask]]"}[r.kind]+` make deploy"}`)
 	waitUntil(t, "the permission", func() bool {
 		got, _ := h.drv.Get(context.Background(), a.PaneID)
 		return got.Status == herdr.StatusBlocked

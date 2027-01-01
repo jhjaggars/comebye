@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -78,7 +77,9 @@ func (r *moveRig) eachOnce(texts []string) {
 // A message sent while an agent goes from one side to the other is accepted
 // and arrives once, where the agent runs next; or where it came back, when the
 // move does not work.
-func TestMessageDuringAMove(t *testing.T) {
+func TestMessageDuringAMove(t *testing.T) { eachKind(t, testMessageDuringAMove) }
+
+func testMessageDuringAMove(t *testing.T) {
 	const slow = 500 * time.Millisecond
 	for _, c := range []struct {
 		name     string
@@ -90,7 +91,7 @@ func TestMessageDuringAMove(t *testing.T) {
 			r.stream(true)
 			a := r.start(r.h, "w")
 			sid := claudeSession(a)
-			r.rf.sessions["w9:p1"] = &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: sid}
+			r.rf.sessions["w9:p1"] = r.inHerdr(sid)
 			pane := a.PaneID
 			if c.toStream {
 				r.stream(false)
@@ -109,12 +110,7 @@ func TestMessageDuringAMove(t *testing.T) {
 				r.rf.startFail = 1
 			}
 			if c.fails && c.toStream {
-				f, bin := r.session(sid), r.h.drv.Bin
-				r.h.drv.Bin = func() string {
-					_ = os.Rename(f, f+".away")
-					return bin()
-				}
-				defer func() { r.h.drv.Bin = bin }()
+				defer r.h.loses(r.session(sid))()
 			}
 			m, texts := r.sendThrough("sent in a move", pane)
 			set(nil)
@@ -128,6 +124,10 @@ func TestMessageDuringAMove(t *testing.T) {
 
 // A message to an agent that is parked, not moved, is refused as before.
 func TestMessageToAParkedAgentIsRefused(t *testing.T) {
+	eachKind(t, testMessageToAParkedAgentIsRefused)
+}
+
+func testMessageToAParkedAgentIsRefused(t *testing.T) {
 	r, a := streamedW(t)
 	r.must("/api/park", `{"agent":"`+a.PaneID+`","name":"w"}`)
 	waitUntil(t, "it to leave the list", func() bool { return r.h.resolveAgent(a.PaneID) == nil })
@@ -172,7 +172,7 @@ func TestMessageDuringAFreshStartAndAModelSwitch(t *testing.T) {
 	}
 	texts := send("sent in a fresh start", func() {
 		waitUntil(t, "/clear to be asked for", func() bool {
-			_, err := r.h.drv.Clear(context.Background(), a.PaneID, 5*time.Second, r.h.digestLanded)
+			_, err := r.h.cl.Clear(context.Background(), a.PaneID, 5*time.Second, r.h.digestLanded)
 			return err == nil
 		})
 	})
@@ -180,7 +180,7 @@ func TestMessageDuringAFreshStartAndAModelSwitch(t *testing.T) {
 		t.Fatal("no new session")
 	}
 	texts = append(texts, send("sent in a switch", func() {
-		waitUntil(t, "the switch", func() bool { _, err := r.h.drv.SetModel(context.Background(), a.PaneID, "sonnet"); return err == nil })
+		waitUntil(t, "the switch", func() bool { _, err := r.h.cl.SetModel(context.Background(), a.PaneID, "sonnet"); return err == nil })
 	})...)
 	r.eachOnce(texts)
 }
@@ -189,13 +189,17 @@ func TestMessageDuringAFreshStartAndAModelSwitch(t *testing.T) {
 // the next one finishes the move and gives it to the agent, and not to another
 // one that has its old pane by then.
 func TestMessageOutlivesAComebyeStoppedInAMove(t *testing.T) {
+	eachKind(t, testMessageOutlivesAComebyeStoppedInAMove)
+}
+
+func testMessageOutlivesAComebyeStoppedInAMove(t *testing.T) {
 	r, a := streamedW(t)
 	r.stream(false)
 	r.must("/api/restart", `{"agent":"`+a.PaneID+`","name":"w"}`)
 	r.stream(true)
 	r.h.stop()
 	r.h.waitBackground()
-	rec := park.Record{ID: park.NewID(), Name: "w", Kind: "claude", Host: "desk", SessionKind: "id", Session: claudeSession(a),
+	rec := park.Record{ID: park.NewID(), Name: "w", Kind: r.kind, Host: "desk", SessionKind: a.AgentSession.Kind, Session: claudeSession(a),
 		CWD: r.repo, Worktree: r.repo, PaneID: "w9:p1", Why: park.WhyMoved, ParkedAt: time.Now()}
 	if err := r.h.parkStore().Add(rec); err != nil {
 		t.Fatal(err)
@@ -206,7 +210,7 @@ func TestMessageOutlivesAComebyeStoppedInAMove(t *testing.T) {
 	r.herdr = func(fh *fakeLaunchHerdr) {
 		old(fh)
 		fh.set(func(f *fakeLaunchHerdr) {
-			f.agents = []herdr.AgentInfo{{PaneID: "w9:p1", WorkspaceID: "w9", Name: "other", Agent: "claude", Status: herdr.StatusIdle, CWD: "/"}}
+			f.agents = []herdr.AgentInfo{{PaneID: "w9:p1", WorkspaceID: "w9", Name: "other", Agent: r.kind, Status: herdr.StatusIdle, CWD: "/"}}
 		})
 	}
 	r.h = r.newHub()
@@ -221,7 +225,7 @@ func TestMessageOutlivesAComebyeStoppedInAMove(t *testing.T) {
 func movedW(t *testing.T) (*moveRig, herdr.AgentInfo) {
 	t.Helper()
 	r, a := streamedW(t)
-	r.rf.sessions["w9:p1"] = &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: claudeSession(a)}
+	r.rf.sessions["w9:p1"] = r.inHerdr(claudeSession(a))
 	r.stream(false)
 	r.must("/api/restart", `{"agent":"`+a.PaneID+`","name":"w"}`)
 	waitUntil(t, "in herdr", func() bool { return r.h.resolveAgent("w9:p1") != nil })
@@ -232,7 +236,7 @@ func movedW(t *testing.T) (*moveRig, herdr.AgentInfo) {
 // other puts another agent in w's old pane.
 func (r *moveRig) other() {
 	r.h.fh.set(func(f *fakeLaunchHerdr) {
-		f.agents = []herdr.AgentInfo{{PaneID: "w9:p1", WorkspaceID: "w9", Name: "other", Agent: "claude", Status: herdr.StatusIdle, CWD: "/"}}
+		f.agents = []herdr.AgentInfo{{PaneID: "w9:p1", WorkspaceID: "w9", Name: "other", Agent: r.kind, Status: herdr.StatusIdle, CWD: "/"}}
 	})
 	r.h.manager.Refresh()
 	waitUntil(r.t, "the other agent", func() bool { a := r.h.resolveAgent("w9:p1"); return a != nil && a.Name == "other" })
@@ -241,6 +245,10 @@ func (r *moveRig) other() {
 // A message kept for an agent whose move left no record is not another's that
 // runs in its pane by then.
 func TestKeptMessageIsNotTypedIntoAnotherAgent(t *testing.T) {
+	eachKind(t, testKeptMessageIsNotTypedIntoAnotherAgent)
+}
+
+func testKeptMessageIsNotTypedIntoAnotherAgent(t *testing.T) {
 	r, a := movedW(t)
 	r.other()
 	for _, name := range []string{"w", ""} {
@@ -257,7 +265,7 @@ func TestKeptMessageIsNotTypedIntoAnotherAgent(t *testing.T) {
 
 	// One sent to the agent that has the pane now is that agent's, also while the
 	// move of the one before it is being finished.
-	rec := park.Record{ID: park.NewID(), Name: "w", Kind: "claude", Host: "desk", SessionKind: "id", Session: claudeSession(a),
+	rec := park.Record{ID: park.NewID(), Name: "w", Kind: r.kind, Host: "desk", SessionKind: a.AgentSession.Kind, Session: claudeSession(a),
 		CWD: r.repo, Worktree: r.repo, PaneID: "w9:p1", Why: park.WhyMoved, ParkedAt: time.Now()}
 	r.h.starting.Store(rec.ID, true) // so it stays under way
 	if err := r.h.parkStore().Add(rec); err != nil {
@@ -275,7 +283,9 @@ func TestKeptMessageIsNotTypedIntoAnotherAgent(t *testing.T) {
 
 // A message sent as the move begins is typed before it, and then the restart
 // says so, or it is kept; it is never refused.
-func TestMessageAsAMoveBegins(t *testing.T) {
+func TestMessageAsAMoveBegins(t *testing.T) { eachKind(t, testMessageAsAMoveBegins) }
+
+func testMessageAsAMoveBegins(t *testing.T) {
 	for _, off := range []time.Duration{0, 200, 400} {
 		t.Run((off * time.Millisecond).String(), func(t *testing.T) {
 			r, _ := movedW(t)
@@ -305,6 +315,10 @@ func TestMessageAsAMoveBegins(t *testing.T) {
 
 // Messages sent while the next comebye finishes a move that was cut short.
 func TestMessageWhileACutMoveIsFinished(t *testing.T) {
+	eachKind(t, testMessageWhileACutMoveIsFinished)
+}
+
+func testMessageWhileACutMoveIsFinished(t *testing.T) {
 	r, a := streamedW(t)
 	if err := r.h.drv.Park(t.Context(), a.PaneID, false); err != nil {
 		t.Fatal(err)
@@ -312,12 +326,12 @@ func TestMessageWhileACutMoveIsFinished(t *testing.T) {
 	r.stream(false)
 	r.h.stop()
 	r.h.waitBackground()
-	if err := r.h.parkStore().Add(park.Record{ID: park.NewID(), Name: "w", Kind: "claude", Host: "desk", SessionKind: "id", Session: claudeSession(a),
+	if err := r.h.parkStore().Add(park.Record{ID: park.NewID(), Name: "w", Kind: r.kind, Host: "desk", SessionKind: a.AgentSession.Kind, Session: claudeSession(a),
 		CWD: r.repo, Worktree: r.repo, PaneID: a.PaneID, Why: park.WhyMoved, ParkedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	r.h.fh.mu.Lock() // a last call to the stopped hub's herdr may still be answered
-	r.rf.sessions["w9:p1"] = &herdr.AgentSessionInfo{Agent: "claude", Kind: "id", Value: claudeSession(a)}
+	r.rf.sessions["w9:p1"] = r.inHerdr(claudeSession(a))
 	r.slow = map[string]time.Duration{"workspace.create": time.Second, "agent.start": time.Second}
 	r.h.fh.mu.Unlock()
 	r.h = r.newHub()
@@ -342,7 +356,9 @@ func TestMessageWhileACutMoveIsFinished(t *testing.T) {
 }
 
 // Kept in a move that failed, and the agent moved again before it went in.
-func TestKeptMessageFollowsALaterMove(t *testing.T) {
+func TestKeptMessageFollowsALaterMove(t *testing.T) { eachKind(t, testKeptMessageFollowsALaterMove) }
+
+func testKeptMessageFollowsALaterMove(t *testing.T) {
 	r, a := movedW(t)
 	now := paneOfAnswer(r.must("/api/restart", `{"agent":"w9:p1","name":"w","force_schedule":true}`))
 	r.idle(r.h, now)
@@ -354,7 +370,9 @@ func TestKeptMessageFollowsALaterMove(t *testing.T) {
 
 // Two kept messages arrive in the order they were sent, though the first try of
 // the first is held.
-func TestKeptMessagesKeepTheirOrder(t *testing.T) {
+func TestKeptMessagesKeepTheirOrder(t *testing.T) { eachKind(t, testKeptMessagesKeepTheirOrder) }
+
+func testKeptMessagesKeepTheirOrder(t *testing.T) {
 	r, a := movedW(t)
 	keep := 1
 	r.h.fh.set(func(f *fakeLaunchHerdr) {

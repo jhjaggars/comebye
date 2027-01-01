@@ -290,7 +290,7 @@ func TestFreshStartIsFinishedByTheNextComebye(t *testing.T) {
 
 	r.h = r.newHub()
 	waitUntil(t, "the fresh start to be finished", func() bool {
-		return !r.h.drv.IsClearing(a.PaneID) && r.sessionNow(a.PaneID) != before
+		return !r.h.cl.IsClearing(a.PaneID) && r.sessionNow(a.PaneID) != before
 	})
 	now := r.idle(r.h, a.PaneID)
 	waitUntil(t, "the record", func() bool {
@@ -316,7 +316,7 @@ func TestLostAnswerIsRecordedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.h.manager.SetDebounce(time.Hour) // it does not hear of the new session
-	if _, err := r.h.drv.Clear(context.Background(), a.PaneID, 10*time.Second, r.h.digestLanded); err != nil {
+	if _, err := r.h.cl.Clear(context.Background(), a.PaneID, 10*time.Second, r.h.digestLanded); err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {

@@ -315,14 +315,46 @@ func SessionID(file string) (string, error) {
 	return id, nil
 }
 
+// sessionGone refuses to start an agent whose session's file is not there any
+// more: pi would begin an empty session in its place and not say so. One that
+// was never told anything has no file yet.
+func (d *Driver) sessionGone(id string) error {
+	s, err := holder.ReadSpec(d.Dir, id)
+	if err != nil {
+		return nil // the start says so
+	}
+	f, _ := proto{}.SessionFile(s)
+	if _, err := os.Stat(f); f == "" || !errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	evs, _, _, err := holder.ReadJournal(holder.JournalPath(d.Dir, id), 0)
+	if err != nil {
+		return nil
+	}
+	j := held.NewSession(proto{})
+	for _, e := range evs {
+		j.Apply(e)
+	}
+	if j.OnSession != "" && j.OnSession != s.Labels[held.LabelSession] || !slices.ContainsFunc(j.Lines, func(l string) bool { return strings.HasPrefix(l, "> ") }) {
+		return nil
+	}
+	return driver.Errorf(http.StatusConflict, "session_gone", "pi's session file %s is gone: pi would begin an empty session in its place", f)
+}
+
 // Restart and Resume are held's, and note the version of pi that runs now.
 func (d *Driver) Restart(ctx context.Context, id string, force bool) (agent.AgentInfo, error) {
+	if err := d.sessionGone(id); err != nil {
+		return agent.AgentInfo{}, err
+	}
 	a, err := d.Driver.Restart(ctx, id, force)
 	d.noteVersion(ctx, id, err)
 	return a, err
 }
 
 func (d *Driver) Resume(ctx context.Context, id string) (agent.AgentInfo, error) {
+	if err := d.sessionGone(id); err != nil {
+		return agent.AgentInfo{}, err
+	}
 	a, err := d.Driver.Resume(ctx, id)
 	d.noteVersion(ctx, id, err)
 	return a, err
