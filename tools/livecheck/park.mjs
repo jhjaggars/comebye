@@ -56,9 +56,9 @@ async function answer(x) {
   const want = x.setup === "trust" ? /^yes/i : /^no/i, i = d && d.options ? d.options.findIndex((o) => want.test(o.label)) : -1;
   if (i >= 0) await call("POST", `/api/agents/${encodeURIComponent(x.pane_id)}/answer`, { action: "select", index: i, fingerprint: d.fingerprint });
 }
-// settled: idle, and still idle a moment later (a first screen can come late).
+// settled: idle, and still idle a moment later (a first screen can come late). A brief takes claude a minute or two.
 const settled = async (name) => {
-  const idle = () => until(name + " to be idle", async () => { const a = await named(name); await answer(a); return a && (a.agent_status === "idle" || a.agent_status === "done") && a; });
+  const idle = () => until(name + " to be idle", async () => { const a = await named(name); await answer(a); return a && (a.agent_status === "idle" || a.agent_status === "done") && a; }, 240000);
   await idle(); await new Promise((r) => setTimeout(r, 1500)); return idle();
 };
 const said = async (name) => { const a = await named(name); return a ? (await call("GET", `/api/agents/${encodeURIComponent(a.pane_id)}/transcript`)).body.messages || [] : []; };
