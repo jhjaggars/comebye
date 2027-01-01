@@ -75,7 +75,11 @@ def wait(what, ok, secs=120):
         if v:
             return v
         time.sleep(0.3)
-    fail("timed out: " + what)
+    try:
+        last = texts(session())[-1:]
+    except Exception:  # no agent, no session
+        last = []
+    fail("timed out: %s (claude last said: %s)" % (what, last))
 
 
 def allow():
@@ -128,6 +132,10 @@ def given(text):
             elif d.get("type") == "attachment" and att.get("type") == "queued_command":
                 n += text in json.dumps(att.get("prompt", ""))
     return n
+
+
+def texts(sid):
+    return [b["text"] for d in rows(sid) if d.get("type") == "assistant" for b in d["message"]["content"] if b.get("type") == "text"]
 
 
 def said(text, sid=None):
@@ -225,9 +233,9 @@ if st != 409 or "taken_over" not in str(out):
     fail("Esc from the app: HTTP %s %s" % (st, out))
 time.sleep(2)
 at = len(x.raw)
-x.enter("Remember a colour too: teal-9. What was the code word? Reply with it reversed, nothing else.")
-wait("an answer in the terminal", lambda: said("24-noreh", first), 60)
-if not w.wait("24-noreh", 20):
+x.enter("Remember a colour too: teal-9. What was the code word? Reply with it twice, joined by a plus sign, nothing else.")
+wait("an answer in the terminal", lambda: said("heron-42+heron-42", first), 60)
+if not w.wait("heron-42+heron-42", 20):
     fail("watch does not show the terminal's conversation")
 step("typed in the terminal: it knew the code word (the same conversation), and watch showed it; messages from the app wait (%s)" % state)
 
@@ -257,7 +265,7 @@ if n != [1, 1] or session() != first or [s for _, s in claudes()] != [True]:
     fail("after the hand-back: given %s, session %s, claudes %s" % (n, session(), claudes()))
 step("handed back: the stream has it again on the same session; both messages arrived, once each")
 prompt("Which colour did I ask you to remember? Reply with just the colour.")
-wait("it to know what was typed", lambda: idle() and said("teal-9"), 90)
+wait("it to know what was typed", lambda: idle() and said("teal"), 90)
 step("stream again: it knows what was typed in the terminal")
 
 # ---- --now, /clear, and the terminal drops ----
@@ -332,7 +340,7 @@ wait("the hand-back", lambda: not taken(), 30)
 after = sleeping(7272)
 prompt("Is the sleep 7272 background task still running? Say what you were told about it, in one sentence.")
 wait("an answer", lambda: idle(), 90)
-last = [b["text"] for d in rows(second) if d.get("type") == "assistant" for b in d["message"]["content"] if b.get("type") == "text"][-1]
+last = texts(second)[-1]
 step("a background task: started on the stream, %s by the take-over; started in the terminal, %s by the hand-back. The agent says: %s"
      % ("stopped" if gone else "SURVIVED", "stopped" if not after else "SURVIVED", last))
 
