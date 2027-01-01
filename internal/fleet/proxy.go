@@ -131,7 +131,7 @@ var hostProxyOps = map[string]struct {
 	"push-run":     {proxyOp{method: http.MethodPost, maxBody: 8 << 10, timeout: 140 * time.Second}, []string{"api", "push", "run"}, true},
 	// The side panels: an agent's per-file diff and its documents, read on
 	// the agent's host (see the server's panel.go). Hub-only.
-	"panel-diff": {proxyOp{method: http.MethodGet, query: []string{"dir", "since"}, timeout: 40 * time.Second}, []string{"api", "panel", "diff"}, true},
+	"panel-diff": {proxyOp{method: http.MethodGet, query: []string{"dir", "since", "file", "section", "old"}, timeout: 40 * time.Second}, []string{"api", "panel", "diff"}, true},
 	"panel-file": {proxyOp{method: http.MethodGet, query: []string{"dir", "pin", "path", "list", "since", "section", "meta"}, timeout: 30 * time.Second}, []string{"api", "panel", "file"}, true},
 	// The app's upgrade button: the hub asks a peer to upgrade itself, or
 	// for its last upgrade's record, on the user's click (never a browser's

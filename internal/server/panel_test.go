@@ -580,6 +580,10 @@ func TestPanelThroughAPeer(t *testing.T) {
 	if st != 200 || !strings.Contains(b, `"new.txt"`) || !strings.Contains(b, `"branch":"feat"`) {
 		t.Fatalf("diff through the peer: %d %s", st, b)
 	}
+	// One file's diff ("Load diff"): the file asked for reaches the peer.
+	if st, b := get("/api/hosts/kube/agents/wS:p1/diff?section=staged&file=b.go", userHdr); st != 200 || !strings.Contains(b, `"file":{`) || !strings.Contains(b, "var B = 1") {
+		t.Fatalf("one file through the peer: %d %s", st, b)
+	}
 	// The peer agent itself (forwarded by its host), but not a neighbour.
 	if st, _ := get("/api/hosts/kube/agents/wS:p1/diff", forwarded("kube", "wS:p1")); st != 200 {
 		t.Errorf("own panel via forward: %d", st)
