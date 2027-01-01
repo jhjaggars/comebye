@@ -142,14 +142,18 @@ func (d *Driver) inLine(pane, id string, wait bool) bool {
 }
 
 // lineUpBack puts the messages the program gave back a moment ago in front of
-// id, which was not among them: their senders ask again shortly. The caller
-// holds Mu.
+// id, unless id was one of them and written before: their senders ask again
+// shortly. The caller holds Mu.
 func (d *Driver) lineUpBack(pane, id string, s *Session) {
-	if m := s.Msgs[id]; d.P.Again() || m.Back {
+	if d.P.Again() {
 		return
 	}
+	mine := s.Msgs[id]
 	var back []string
 	for x, m := range s.Msgs {
+		if x == id || mine.Back && !m.At.Before(mine.At) {
+			continue
+		}
 		if m.Back && m.Why == "" && time.Since(m.BackAt) < confirmWait && !slices.ContainsFunc(d.queued[pane], func(q queued) bool { return q.id == x }) {
 			back = append(back, x)
 		}

@@ -224,6 +224,7 @@ func TestGivenBackGoesFirst(t *testing.T) {
 	}
 	r.wait(agent.StatusIdle)
 	r.send(c, "C", 0)
+	r.send(b, "B", 0) // its sender comes to it before A's does
 	r.resend([]string{a, b, c}, []string{"A", "B", "C"})
 	r.wait(agent.StatusIdle)
 	if got := r.said(); !slices.Equal(got, []string{"[[long]] build", "A", "B", "C"}) {
