@@ -117,6 +117,8 @@ func (r *ackRig) hub(stateDir string) *ackHub {
 	s := newServer(r.t, Config{AllowLogins: []string{"me@example.com"}, ReadLines: 100, HostName: "desk", StateDir: stateDir, AgentToken: testToken, LaunchRoots: r.roots,
 		Stream: StreamConfig{Driver: d}, Drivers: []driver.Driver{d}}, client, m)
 	s.ackWait = 5 * time.Second
+	// The rig's claude is this binary: none needs to be installed (CI has none).
+	s.findExec = func(name string) bool { return name == "claude" }
 	m.Refresh()
 	go s.RunMessages(ctx)
 	return &ackHub{Server: s, drv: d, fh: fh, stop: cancel}
