@@ -82,8 +82,11 @@ var hostProxyOps = map[string]struct {
 	// a worktree's safety checks, starting a worker in a new or reused
 	// worktree (git plus herdr, up to 150s on the peer), and removing a
 	// worker's session.
-	"repos":  {proxyOp{method: http.MethodGet, timeout: 30 * time.Second}, []string{"api", "repos"}, false},
-	"checks": {proxyOp{method: http.MethodGet, query: []string{"path", "branch", "base", "detail", "diff", "within", "repo", "prev", "hints", "origin"}, timeout: 45 * time.Second}, []string{"api", "checks"}, false},
+	"repos": {proxyOp{method: http.MethodGet, timeout: 30 * time.Second}, []string{"api", "repos"}, false},
+	// Every key the hub's checkOpts.query() can send must be listed: one left
+	// out never reaches the peer, and the check it asks for does not happen
+	// there (TestEveryCheckOptReachesAPeer).
+	"checks": {proxyOp{method: http.MethodGet, query: []string{"path", "branch", "base", "detail", "diff", "within", "repo", "prev", "hints", "origin", "also", "ci", "reverts", "verify", "cihead", "landcmd", "landed"}, timeout: 45 * time.Second}, []string{"api", "checks"}, false},
 	// probe: whether a PR is still open, a pid alive, a k3d cluster or a
 	// path there (the removals review re-checks what a session said keeps
 	// it). Hub-only. Every key a probe kind reads must be listed: one left
@@ -258,8 +261,9 @@ func (f *Fleet) ProxyHost(w http.ResponseWriter, r *http.Request, host, op strin
 
 // CallHost makes one per-host API call (an op of hostProxyOps) to the peer
 // named host on the hub's own behalf, not a browser's: the ledger starting a
-// worker or removing one. Only the op's query parameters are sent. It
-// returns the peer's status and JSON body; a peer that rejects the hub
+// worker or removing one. A query parameter the op does not list is an
+// error, and nothing is sent: dropped in silence, what the hub asked for
+// would just not happen on the peer. It returns the peer's status and JSON body; a peer that rejects the hub
 // (401/403) or redirects is an error, like for Proxy.
 func (f *Fleet) CallHost(ctx context.Context, host, op string, query url.Values, body []byte) (int, []byte, error) {
 	p := f.lookup(host)
@@ -271,10 +275,15 @@ func (f *Fleet) CallHost(ctx context.Context, host, op string, query url.Values,
 		return 0, nil, errors.New("not a proxied operation: " + op)
 	}
 	q := url.Values{}
-	for _, k := range spec.query {
-		if v := query.Get(k); v != "" {
-			q.Set(k, v)
+	for k := range query {
+		v := query.Get(k)
+		if v == "" {
+			continue
 		}
+		if !slices.Contains(spec.query, k) {
+			return 0, nil, fmt.Errorf("operation %s does not forward the parameter %q", op, k)
+		}
+		q.Set(k, v)
 	}
 	return f.call(ctx, p, spec.proxyOp, spec.path, q, body)
 }

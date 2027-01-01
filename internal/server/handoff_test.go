@@ -317,8 +317,15 @@ func TestHostOpAllowlist(t *testing.T) {
 	pu, _ := url.Parse(ps.URL)
 	fl := fleet.New(nil, "desk", []fleet.Peer{{Name: "kube", URLs: []*url.URL{pu}}}, fleet.Options{Logf: func(string, ...any) {}})
 	ctx := context.Background()
-	// Only the op's own query parameters are sent.
-	if code, _, err := fl.CallHost(ctx, "kube", "checks", url.Values{"path": {"/p"}, "branch": {"b"}, "evil": {"1"}}, nil); err != nil || code != 200 {
+	// The hub's own call may pass only the op's query parameters: another
+	// one is an error, and nothing is sent.
+	if _, _, err := fl.CallHost(ctx, "kube", "checks", url.Values{"path": {"/p"}, "evil": {"1"}}, nil); err == nil || !strings.Contains(err.Error(), "evil") {
+		t.Fatalf("unlisted parameter: %v", err)
+	}
+	if got := peer.saw("GET /api/checks"); len(got) != 0 {
+		t.Fatalf("sent anyway: %v", got)
+	}
+	if code, _, err := fl.CallHost(ctx, "kube", "checks", url.Values{"path": {"/p"}, "branch": {"b"}}, nil); err != nil || code != 200 {
 		t.Fatal(code, err)
 	}
 	if got := peer.saw("GET /api/checks"); len(got) != 1 || got[0] != "GET /api/checks?branch=b&path=%2Fp" {
