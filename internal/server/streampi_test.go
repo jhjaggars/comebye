@@ -11,8 +11,19 @@ import (
 
 	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/driver/pi"
+	"github.com/jhjaggars/comebye/internal/holder"
 	"github.com/jhjaggars/comebye/internal/ledger"
 )
+
+// idleHolders is a holders' service of dir that outlives the server of the
+// rig it is made for: that one waits for it, also as the test ends.
+func idleHolders(t *testing.T, dir string) func(context.Context) error {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	return func(context.Context) error {
+		return holder.Daemon(ctx, holder.DaemonOptions{Dir: dir, Logf: func(string, ...any) {}})
+	}
+}
 
 // The stream setting is one choice, off, claude or on; its older name turns
 // claude on and both off, and never takes pi along or away unasked.
@@ -20,7 +31,7 @@ func TestStreamSetting(t *testing.T) {
 	r, _ := newStreamRig(t, func(c *Config) {
 		c.Stream.Pi = pi.New(pi.Options{Dir: t.TempDir(), Bin: func() string { return "" }})
 		c.Stream.Install = func(context.Context) (string, error) { return "", nil }
-		c.Stream.Daemon = func(ctx context.Context) error { <-ctx.Done(); return nil }
+		c.Stream.Daemon = idleHolders(t, c.Stream.Driver.Dir)
 	})
 	for _, x := range []struct{ put, mode string }{
 		{"", streamOff},
@@ -65,7 +76,7 @@ func TestStreamSetting(t *testing.T) {
 func TestStreamSettingChoosesPisRuntime(t *testing.T) {
 	r, d := newStreamRig(t, func(c *Config) {
 		c.Stream.Install = func(context.Context) (string, error) { return "", nil }
-		c.Stream.Daemon = func(ctx context.Context) error { <-ctx.Done(); return nil }
+		c.Stream.Daemon = idleHolders(t, c.Stream.Driver.Dir)
 	})
 	r.s.cfg.Stream.Pi = pi.New(pi.Options{Dir: d.Dir, Bin: func() string { return "/opt/pi" }})
 	if code, body := r.put(t, `{"stream":"on"}`); code != http.StatusOK {

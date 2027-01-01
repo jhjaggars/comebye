@@ -21,7 +21,8 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 . tools/ci/prefer-vm.sh; prefer_vm gotest "$@"
 [ -n "${COMEBYE_CAPPED:-}" ] || exec "$(dirname "${BASH_SOURCE[0]}")/capped.sh" "${BASH_SOURCE[0]}" "$@"
 . "$(dirname "${BASH_SOURCE[0]}")/jobs.sh"
-pflag=(); [ -n "$COMEBYE_GOP" ] && pflag=(-p "$COMEBYE_GOP")
+# internal/server in one piece takes 8 to 9 minutes, and go's own limit for a package is 10.
+pflag=(-timeout 20m); [ -n "$COMEBYE_GOP" ] && pflag+=(-p "$COMEBYE_GOP")
 shard=""
 if [ "${1:-}" = "--shard" ]; then shard="$2"; shift 2; fi
 
