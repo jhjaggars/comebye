@@ -483,6 +483,34 @@ func TestReadOnAfterRestarts(t *testing.T) {
 	}
 }
 
+// A look at whether the service runs takes its lock for a moment: a service
+// that starts just then waits for it, and does not give up.
+func TestDaemonStartsWhileLookedFor(t *testing.T) {
+	dir := shortDir(t)
+	f, err := takeLock(filepath.Join(dir, "daemon.lock"), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- Daemon(ctx, DaemonOptions{Dir: dir, Exe: os.Args[0], Logf: t.Logf}) }()
+	select {
+	case err := <-done:
+		t.Fatalf("it gave up: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	unlock(f)
+	time.Sleep(200 * time.Millisecond)
+	if !DaemonRunning(dir) {
+		t.Error("it did not start")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+}
+
 // comebye holder start waits for the holder, and is content when the
 // agent already came and went.
 func TestStartCommand(t *testing.T) {

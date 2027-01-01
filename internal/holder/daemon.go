@@ -48,7 +48,8 @@ func Daemon(ctx context.Context, o DaemonOptions) error {
 	if err := EnsureDir(o.Dir); err != nil {
 		return err
 	}
-	lock, err := takeLock(filepath.Join(o.Dir, "daemon.lock"), 0)
+	// Not refused at once: DaemonRunning takes the lock for a moment to look.
+	lock, err := takeLock(filepath.Join(o.Dir, "daemon.lock"), time.Second)
 	if err != nil {
 		return err
 	}
