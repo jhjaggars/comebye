@@ -1,10 +1,12 @@
 """The take-over live check (plan "Drop herdr", H9; tools/livecheck/realherdr.sh check --takeover): a real claude,
 streamed on the throwaway hub, is watched (comebye watch) and taken over (comebye attach) on ptys, typed in, handed
 back, dropped and killed, on its own session. Prints a line per step; exits 1 on the first failure. What attach and
-watch drew is kept in ROOT/tmp/takeover-{attach,watch}.txt.
+watch drew is kept in ROOT/tmp/takeover-{attach,watch}.txt. Of a run that fails, what tells why outlives the throwaway
+root, in a directory of its own (under $LIVECHECK_KEEP, else the temporary directory) that the run names: claude's
+transcripts, the holders' journals, the hub's log and what the terminals showed.
 
   takeover.py HUB_URL REPO ROOT"""
-import collections, glob, json, os, re, signal, subprocess, sys, time, urllib.error, urllib.request
+import glob, json, os, shutil, signal, subprocess, sys, tempfile, time, traceback, urllib.error, urllib.request
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -34,9 +36,32 @@ def agent():
     return next((x for x in a["agents"] if x["name"] == name), None)
 
 
+def keep():
+    """Copies what tells why a run failed out of the throwaway root."""
+    d = tempfile.mkdtemp(prefix="takeover-failed.", dir=os.environ.get("LIVECHECK_KEEP") or None)
+    state = root + "/home/.local/state/comebye"
+    for src, dst in ((root + "/home/.claude/projects", "transcripts"), (state + "/holders", "holders")):
+        if os.path.isdir(src):
+            shutil.copytree(src, d + "/" + dst, ignore=lambda at, names: [n for n in names if not (os.path.isdir(at + "/" + n) or os.path.isfile(at + "/" + n))])
+    for src in (root + "/hub.log", state + "/messages.json"):
+        if os.path.isfile(src):
+            shutil.copy(src, d)
+    for t in ("x", "y", "w"):  # the newest attach, the second one, watch
+        if t in globals():
+            open("%s/terminal-%s.txt" % (d, t), "w").write(globals()[t].text())
+    print("kept: " + d, flush=True)
+
+
 def fail(msg):
+    try:
+        keep()
+    except Exception as e:  # the failure itself is still told
+        print("not all kept: %s" % e, flush=True)
     print("FAIL:", msg, flush=True)
     sys.exit(1)
+
+
+sys.excepthook = lambda kind, e, tb: (traceback.print_exception(kind, e, tb), fail("%s: %s" % (kind.__name__, e)))
 
 
 def step(msg):
@@ -128,7 +153,16 @@ def claudes():
 
 
 def sleeping(n):
-    return subprocess.run(["pgrep", "-f", "^sleep %d$" % n], capture_output=True, text=True).stdout.split()
+    """The sleep commands of this run: another may go on beside it."""
+    out = []
+    for p in subprocess.run(["pgrep", "-f", "^sleep %d$" % n], capture_output=True, text=True).stdout.split():
+        try:
+            mine = ("HOME=" + root + "/home").encode() in open("/proc/%s/environ" % p, "rb").read().split(b"\0")
+        except OSError:
+            continue
+        if mine:
+            out.append(p)
+    return out
 
 
 READY = "? for shortcuts"
