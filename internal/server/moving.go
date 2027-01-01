@@ -131,7 +131,9 @@ func (s *Server) findMove(match func(moving) bool) (moving, bool) {
 			}
 		}
 	}
-	return moving{}, false
+	// followStarts takes one from the records into onMove: it may have done so
+	// between the two looks.
+	return s.onMove.find(match)
 }
 
 // moveOf is findMove for an agent's name, or the id it leaves.

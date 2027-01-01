@@ -1460,7 +1460,9 @@ interface (`claude -p --input-format stream-json --output-format
 stream-json`), one agent per holder (`internal/holder`, the
 `comebye-agents` service), driven by `internal/driver/claude`. It is plan
 "Drop herdr", slice H6 (issue 166), and it is off unless a host turns it on
-(see *Turning it on* below).
+(see *Turning it on* below). pi agents can run the same way
+([Pi over the stream](#pi-over-the-stream)); what is said of a streamed agent
+here goes for them too, unless that section says otherwise.
 
 ### The pinned claude
 
@@ -1577,20 +1579,30 @@ other command is left as it is.
 
 ### Turning it on
 
-The host setting `claude_stream` (off by default) chooses where this
-host starts new claude agents. It lives in the host's settings like the
-others:
+The host setting `stream` chooses where this host starts new agents:
+
+| `stream` | new claude agents | new pi agents |
+| --- | --- | --- |
+| `off` (the default) | herdr | herdr |
+| `claude` | the stream | herdr |
+| `on` | the stream | the stream |
+
+It lives in the host's settings like the others:
 
 ```
-comebye settings set --claude-stream on --host HOST --login you@example.com
+comebye settings set --stream claude --host HOST --login you@example.com
 ```
 
-or `PUT /api/settings` with `"claude_stream": true`. Turning it on
-installs the pinned claude when it is missing (checked against the pin's
+or `PUT /api/settings` with `"stream": "claude"`. The older name of the setting,
+`claude_stream` (`--claude-stream on`, `"claude_stream": true`), still works: on
+is `claude`, or leaves `on` as it is, and off is `off`. A host that had it on is
+at `claude` after an upgrade, so its pi agents stay in herdr until you choose
+`on`. Either value but `off` installs the pinned claude when it is missing (checked against the pin's
 SHA-256) and installs and starts the holders' service
 (`~/.config/systemd/user/comebye-agents.service`, enabled with
 `systemctl --user enable --now`); `comebye settings` and
-`GET /api/settings` (`claude_stream`) say whether the host is ready. A
+`GET /api/settings` (`claude_stream`, with the choice as `mode`) say whether the
+host is ready. A
 throwaway or test hub runs the holders' service in its own process instead.
 The service's PATH is the one herdr's panes get on a worker VM
 (`~/.local/bin`, mise's shims, the system's), so an agent finds `comebye`
@@ -1610,8 +1622,8 @@ holder in their directory or worktree, with no herdr workspace: the same
 arguments (model, the worker's `--allowedTools`), hooks, mods and settings
 as a herdr agent, never `--bare`. The status line, a terminal thing, is
 left out. A new claude coordinator starts there too. Chat helpers still
-start in herdr: a helper's token is bound to a pane. Other kinds are not
-affected.
+start in herdr: a helper's token is bound to a pane. Kinds other than claude
+and pi are not affected.
 
 A streamed agent is in the same list and chat as the others, under an id
 of its own (`held-…`, its `$COMEBYE_AGENT_ID`, so its comebye CLI
@@ -1805,15 +1817,15 @@ watching a screen.
   (*Restart now*, `--force`), and says what that cuts off. An agent in herdr that
   is working is refused, as before.
 
-**Between herdr and the stream.** A claude agent comes back where its host's
-`claude_stream` setting says at that moment. On, restarting or resuming one that
+**Between herdr and the stream.** An agent comes back where its host's
+`stream` setting says for its kind at that moment. On, restarting or resuming one that
 was in herdr makes it streamed; off, a streamed one goes back to herdr. This is
 the way in for agents that already run, and the way back: turn the setting off
 and restart them. The session is the same, and the agent is told. This goes for
 coordinators too, each only when you restart or resume it (a bulk restart leaves
 them out). Chat helpers stay in herdr: their token is bound to a pane.
 
-- **Never two claudes on one session.** The new side starts only once the old
+- **Never two processes on one session.** The new side starts only once the old
   one has ended. If it does not start, the agent goes back to where it was, and
   the answer says so. What can be known to fail (claude not installed, signed
   out, no session) is refused before anything stops. A move that a restart of
@@ -1902,6 +1914,83 @@ question, restarts during a long command, kills a holder in the middle of a
 turn, and kills a handed-off agent's claude in one; it switches a model, then
 answers a permission and a question; and it takes a coordinator to the stream,
 gives it a fresh start and takes it back.
+
+## Pi over the stream
+
+With the host setting `stream` at `on` ([Turning it on](#turning-it-on)), new pi
+agents run in a holder too, over pi's RPC mode (`pi --mode rpc`), driven by
+`internal/driver/pi`. They are in the same list and chat, under a `held-…` id, and
+are handed work, prompted, interrupted, answered, parked, resumed, restarted,
+taken over and moved between herdr and the stream as a streamed claude is. What
+is different:
+
+**Which pi.** comebye has no pi of its own: it runs the one the host's herdr
+agents run, found on the same PATH. It supports pi 1, from 1.5.0; 1.5.0 and 1.10.0
+were run against a real model. It asks `pi --version` before a start, and refuses
+one that is older or of another major version, naming both (`comebye settings`
+says it too). A newer 1.x runs. comebye never installs or upgrades pi.
+
+**A message while it works** goes into pi's own follow-up queue, and pi takes it
+when the turn ends. The app shows it as *sending* until pi took it. pi sets no
+limit to that queue; comebye leaves at most 20 messages in it and keeps the rest
+itself, in order, until there is room. While pi compacts its context, messages
+wait in comebye.
+
+**An interrupt** (Esc) takes the queue back first, then aborts the turn and
+cancels what an extension asks. Messages that waited are not lost: they go in
+again, in order, as the next turn.
+
+**pi's own commands** (`/model`, `/compact` and the like) belong to its terminal,
+and pi over RPC would take them for words to the model, so comebye refuses them
+with the way to do it: *Switch model…* for the model and the thinking level, a
+take-over for the rest. An extension's commands, skills and prompt templates work.
+
+**What extensions ask.** A yes or no, a choice, a line or a longer text
+(`ctx.ui.confirm`, `select`, `input`, `editor`) blocks the agent, shows in the chat
+and in To do, and is answered there by its id. One with a time limit goes away when
+pi stops waiting. A notification is a line in the log of the agent's output.
+
+**An extension's own screen** (`ctx.ui.custom`) cannot be drawn over RPC: pi
+answers the extension at once with nothing. comebye's extension for its pi agents
+(`internal/driver/pi/comebye.ts`) makes a question of it, so the agent does not
+pass over it in silence: take the agent over (`comebye attach --now NAME`) and ask
+for the screen again there, or let it go on without. An extension that looks for a
+terminal first (`ctx.hasUI`, `ctx.mode`) may take a way of its own. Widgets,
+footers, headers and key bindings do not show. Before you turn pi on for a host,
+look for `ui.custom` in the extensions it has.
+
+**A project's own pi settings and extensions** (`.pi/`, `.agents/skills`) load
+only in a project you trusted. In a terminal pi asks; over RPC it passes over them
+without a word, so comebye warns when it starts an agent in such a folder. To use
+them, take the agent over, run `/trust` and leave.
+
+**Cut off.** A pi that is killed may leave the command it ran running: the note the
+agent gets when it is back says so. A session file that is gone is not replaced by
+an empty session: the restart is refused (`session_gone`).
+
+**Taking over** opens pi's own interface on the session. Leave with `/quit` or
+Ctrl+D. After `/new` or `/resume` there, the agent comes back on the session you
+left it on.
+
+**herdr's pi extension** does nothing over RPC; the state, the session, the model
+and the tokens come from the stream and the session file. Plan limits are not
+known for pi, in herdr or over the stream.
+
+**Testing.** `internal/driver/pi/fake.go` is a made-up pi (built by
+`tools/smoke/fakepi`), and `internal/driver/pi/recorded` holds what real ones sent, which
+the conformance tests replay against the same parser. To record a new version, with
+that pi and a model of yours (names of models, folders and ids are replaced as
+they are written; read the files before you commit them):
+
+```
+PI_LIVE_BIN=/path/to/pi PI_LIVE_MODEL=PROVIDER/ID PI_LIVE_RECORD=recorded/VERSION \
+  go test ./internal/driver/pi -run TestLive -v
+```
+
+`tools/livecheck/realherdr.sh check --pi` drives the host's real pi, on its configured
+model, through a throwaway hub: a handoff from brief to report, its queue, an
+abort, an extension's questions, a model switch, a park and resume, a pi killed in
+a turn, a take-over, and a move to herdr and back.
 
 ## Do not use tmux
 

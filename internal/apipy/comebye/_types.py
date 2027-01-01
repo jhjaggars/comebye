@@ -1030,6 +1030,9 @@ class Part(Record):
         "question": ("question", "str"),
         "multi": ("multi", "bool"),
         "options": ("options", "[Option]"),
+        "hint": ("hint", "str"),
+        "text": ("text", "str"),
+        "long": ("long", "bool"),
     }
 
 

@@ -688,6 +688,9 @@ Part  (dialog.Part)  One question of a request that asks several at once, or one
   question str
   multi bool
   options [Option]
+  hint str          For a question with no options, answered with a text: Hint is what to write, Text what is there to begin with, and Long that it may have several lines.
+  text str
+  long bool
 
 PlanView  (server.planView)  A plan with its members, for the app and CLI.
   id str

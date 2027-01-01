@@ -191,3 +191,43 @@ func TestSettingsPushlessFetch(t *testing.T) {
 		t.Errorf("--pushless-fetch maybe: exit %d", code)
 	}
 }
+
+// --stream is one choice; an older host, which knows claude's alone, is sent
+// what it knows, and refused what it cannot do.
+func TestSettingsStream(t *testing.T) {
+	with := func(mode string) string {
+		return strings.Replace(settingsJSON, `"launch":`, `"claude_stream":{"claude_version":"2.1.0","installed":true,"holders_running":true,"state":"ready","available":true,"on":true`+mode+`},"launch":`, 1)
+	}
+	set := func(view string, args ...string) (int, string, string) {
+		e, _, errb, reqs := peerEnv(t, map[string]string{"COMEBYE_LOGIN": "me@example.com"}, map[string]answer{"GET /api/settings": {200, view}, "PUT /api/settings": {200, view}})
+		code := run(e, append([]string{"settings", "set"}, args...)...)
+		if n := len(*reqs); n == 0 || (*reqs)[n-1].method != "PUT" {
+			return code, "", errb.String()
+		}
+		return code, (*reqs)[len(*reqs)-1].body, errb.String()
+	}
+	now, old := with(`,"mode":"claude","pi":{"version":"1.5.0","supported":"1.5.0 and later"}`), with("")
+	for _, v := range []string{"off", "claude", "on"} {
+		if code, body, errs := set(now, "--stream", v); code != 0 || !strings.Contains(body, `"stream":"`+v+`"`) || strings.Contains(body, "claude_stream") {
+			t.Errorf("--stream %s: %d %s %s", v, code, body, errs)
+		}
+	}
+	if code, body, _ := set(now, "--claude-stream", "on"); code != 0 || !strings.Contains(body, `"claude_stream":true`) {
+		t.Errorf("--claude-stream on: %d %s", code, body)
+	}
+	if code, body, _ := set(old, "--stream", "claude"); code != 0 || !strings.Contains(body, `"claude_stream":true`) || strings.Contains(body, `"stream":`) {
+		t.Errorf("--stream claude on an older host: %d %s", code, body)
+	}
+	if code, body, errs := set(old, "--stream", "on"); code == 0 || body != "" || !strings.Contains(errs, "too old to stream pi") {
+		t.Errorf("--stream on on an older host: %d %s %s", code, body, errs)
+	}
+	for _, bad := range [][]string{{"--stream", "pi"}, {"--stream", "on", "--claude-stream", "on"}} {
+		if code, body, _ := set(now, bad...); code != 2 || body != "" {
+			t.Errorf("%v: %d %s", bad, code, body)
+		}
+	}
+	e, out, _, _ := peerEnv(t, nil, map[string]answer{"GET /api/settings": {200, strings.Replace(now, `"mode":"claude"`, `"mode":"on"`, 1)}})
+	if code := run(e, "settings"); code != 0 || !strings.Contains(out.String(), "on: new claude and pi agents start over the stream (claude 2.1.0, pi 1.5.0") {
+		t.Errorf("shown: %s", out)
+	}
+}

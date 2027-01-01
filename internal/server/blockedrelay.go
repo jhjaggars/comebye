@@ -624,7 +624,11 @@ func describeBlocked(d *dialog.Dialog, err error) (blockedOn, string) {
 		}
 	case pi.ConfirmDialog, pi.SelectDialog, pi.TextDialog:
 		info = blockedOn{Kind: "question", Label: "question"}
-		if x := first(d.Title, d.Question); x != "" {
+		x := first(d.Title)
+		if d.Kind == pi.TextDialog {
+			x = first(d.Question)
+		}
+		if x != "" {
 			info.Label += " (" + x + ")"
 		}
 	case pi.ScreenDialog:

@@ -22,6 +22,10 @@
 #                                                        was killed in a turn, switches a model, gives a coordinator a fresh start,
 #                                                        and answers what they ask; screenshots in OUT_DIR (tools/livecheck/park.mjs; needs
 #                                                        npm ci in tools/uitest)
+#   tools/livecheck/realherdr.sh check --pi              this machine's pi, on its configured model, over its RPC mode in a holder: a handoff from
+#                                                        brief to report, its queue, an abort, an extension's questions, a take-over, a crash, a
+#                                                        model switch, a move to herdr and back (tools/livecheck/pi.py). LIVECHECK_PI=PATH takes
+#                                                        another pi; the switch needs LIVECHECK_PI_MODEL2=PROVIDER/ID, a second model you may use. It needs no Claude sign-in of its own, though start does
 #   tools/livecheck/realherdr.sh env | url | logs | stop
 #
 # Everything lives under one throwaway root (mktemp), recorded in tools/livecheck/.run (git-ignored):
@@ -35,7 +39,8 @@
 #   - the only things copied in from the real home are the short-lived part of Claude's sign-in (the access token,
 #     its end, its scopes and plan, out of ~/.claude/.credentials.json) and its first-run answers, so the worker is a
 #     real, signed-in Claude (with comebye's mods, written from this build, and this build's comebye first on its
-#     PATH); stop removes the whole root.
+#     PATH); stop removes the whole root. check --pi also copies pi's settings, its model list and those of its sign-ins
+#     that are plain API keys (tools/livecheck/pi_home.py), readable by this user alone.
 #
 # The sign-in (tools/livecheck/signin.py; its tests: python3 -B tools/livecheck/signin_test.py): the renewal token is
 # never copied, as a claude that renewed with a copy of it would sign this machine out. Nothing here renews the real
@@ -159,6 +164,12 @@ PY
   ;;
 check)
   need_root
+  if [ "${1:-}" = --pi ]; then
+    eval "$(python3 -I "$here/pi_home.py" "$(cat "$r/signin-home")" "$r" "${LIVECHECK_PI:-}")"
+    cp "$repo/internal/driver/pi/testdata/live.ts" "$r/home/.pi/agent/extensions/livecheck.ts"
+    env -i HOME="$r/home" PATH="$PATH" herdr integration install pi >/dev/null # a pane's session, as on any host set up for agents
+    exec env PI_MODEL="$PI_MODEL" PI_MODEL2="${LIVECHECK_PI_MODEL2:-}" python3 -u -B "$here/pi.py" "$(cat "$r/url")" "$r/code/proj" "$r"
+  fi
   need="$need_minutes"
   [ "${1:-} ${2:-}" != "--stream long-start" ] || need="$long_need_minutes"
   python3 -I "$here/signin.py" copy "$(cat "$r/signin-home")" "$r/home" "$need"
@@ -185,5 +196,5 @@ env) need_root; echo "export HOME=$r/home TMPDIR=$r/tmp COMEBYE_URL=$(cat "$r/ur
 url) need_root; cat "$r/url" ;;
 logs) need_root; tail -n 40 "$r"/*.log ;;
 stop) do_stop; echo stopped ;;
-*) echo "usage: realherdr.sh start | check [--answer] | check --stream [restarts|long-start|long-end] | check --takeover | check --move | check --hop | check --start | check --park | restart-hub | env | url | logs | stop" >&2; exit 2 ;;
+*) echo "usage: realherdr.sh start | check [--answer] | check --stream [restarts|long-start|long-end] | check --takeover | check --move | check --hop | check --start | check --park | check --pi | restart-hub | env | url | logs | stop" >&2; exit 2 ;;
 esac

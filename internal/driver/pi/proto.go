@@ -113,7 +113,7 @@ func (proto) Dialog(p held.Pending) *dialog.Dialog {
 	switch {
 	case l.Method == "select" && l.Title == screenTitle:
 		d.Kind, d.Title, d.CancelLabel = ScreenDialog, "An extension wants its own screen", ""
-		d.Question = "Only a terminal can show it. Take the agent over there (comebye attach --now AGENT) and start it again, or let the agent go on without it."
+		d.Question = "Only a terminal can show it. Take the agent over (comebye attach --now AGENT) and ask for it again there, or let the agent go on without it."
 	case l.Method == "select":
 		d.Kind, d.Title = SelectDialog, held.OrText(l.Title, "An extension asks")
 	case l.Method == "confirm":
