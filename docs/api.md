@@ -326,6 +326,7 @@ say what each one allows.
 | GET | `/api/plans/{id}` | user, agent |
 | POST | `/api/plans/{id}/cancel` | user, agent |
 | POST | `/api/plans/{id}/issue` | user, agent |
+| POST | `/api/plans/{id}/replaced` | user, agent |
 | POST | `/api/plans/{id}/sendback` | user, agent |
 | POST | `/api/plans/{id}/size` | user, agent |
 | POST | `/api/plans/{id}/slices` | user, agent |
