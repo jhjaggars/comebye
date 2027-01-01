@@ -13,13 +13,13 @@ import (
 
 // A message sent once. Each message has an id, chosen and kept by its
 // sender before it is sent, and the program says when it takes the message
-// (the program echoes the id; pi's answer and its queue tell). Whatever stopped in
+// (claude echoes the id; pi's answer and its queue tell). Whatever stopped in
 // between, what happened to an id can be read back:
 //
 //   - the journal says that it was taken: it arrived;
 //   - the journal has it written to the program that runs now, not taken yet:
 //     the program has it, and comes to it. Written again (when it never said
-//     it read it) only where the same program drops the second copy
+//     it read it) only where the program drops the second copy
 //     (Proto.Again);
 //   - the program gave it back (a refusal, a queue that was cleared): it is
 //     written again;
@@ -243,8 +243,8 @@ func (d *Driver) hand(ctx context.Context, pane, id, text string, wait time.Dura
 	case blocked:
 		return false, driver.ErrDialogOpen
 	case !running && c.Status().State == "starting":
-		// Its holder starts the program, and the journal does not say so yet. A
-		// holder from before this was seen to answer in that gap does.
+		// Its holder is starting the program, and the journal does not say so
+		// yet: the message waits for that.
 		return false, errWithTerminal
 	case !running:
 		return false, driver.Errorf(http.StatusConflict, "agent_not_running", "%s is not running", pane)

@@ -33,7 +33,8 @@ const maxEarlier = 20
 // CodeTaken refuses what needs the holder's program while a terminal has it.
 const CodeTaken = "taken_over"
 
-// ErrTaken is the refusal of what for the agent target.
+// ErrTaken refuses something the agent target cannot do while a terminal has
+// it; what says so ("it cannot be parked").
 func ErrTaken(target, what string) *driver.Error {
 	return driver.Errorf(http.StatusConflict, CodeTaken, "%s is taken over in a terminal (comebye attach), so %s there: comebye has it back when that terminal is done", target, what)
 }

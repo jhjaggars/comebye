@@ -135,8 +135,9 @@ func (s *Session) missed() {
 	}
 }
 
-// readAll gives each event of a journal to apply, and, where its beginning is
-// gone, to with a session in which the messages kept beside it are known.
+// readAll calls apply with each event of a journal. Where its beginning is
+// gone, it also puts the messages kept beside it back into the session, which
+// with hands it, at the event they were true at.
 func (d *Driver) readAll(id string, evs []holder.Event, first uint64, apply func(holder.Event), with func(func(*Session))) {
 	k, ok := d.readMsgs(id)
 	ok = ok && first > 1

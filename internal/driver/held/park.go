@@ -14,8 +14,8 @@ import (
 	"github.com/jhjaggars/comebye/internal/holder"
 )
 
-// Parking, resuming and restarting an agent (docs/agents.md, "Parking
-// and restarting a streamed agent"). Each stops the program and starts it again on
+// Parking, resuming and restarting an agent (docs/agents.md, "Parking and
+// restarting a streamed agent"). Each stops the program or starts it again on
 // its own session under the same id: the spec, the journal and the requests
 // file stay, and only the spec's state says whether the agent is wanted.
 //
@@ -27,8 +27,8 @@ import (
 //
 // A holder decides for itself that nothing has happened since the look the
 // stop rests on (holder's park and restart), as it does for a terminal, so a
-// turn that starts meanwhile is not cut off. A come-back takes the pinned
-// the program (move.go).
+// turn that starts meanwhile is not cut off. The program that comes back may
+// be a newer copy (claude's pinned one: internal/driver/claude/move.go).
 
 // Codes of the refusals.
 const (

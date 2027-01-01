@@ -16,7 +16,7 @@ func NewRequestID() string {
 }
 
 // NewSessionID is a fresh session id (a version 4 UUID, which
-// --session-id requires).
+// claude's --session-id requires).
 func NewSessionID() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
