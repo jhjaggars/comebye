@@ -354,7 +354,7 @@ func exitText(err error) string {
 		return "exited 0"
 	case errors.As(err, &ee):
 		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
-			return "killed by " + ws.Signal().String()
+			return "signal: " + ws.Signal().String()
 		}
 		return fmt.Sprintf("exited %d", ee.ExitCode())
 	}

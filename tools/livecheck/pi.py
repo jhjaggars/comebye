@@ -148,7 +148,7 @@ def commands(line):
 
 def busy(name, secs, then):
     """Has the agent run sleep secs, and returns once it does."""
-    prompt(name, "Run exactly this bash command: sleep %d\nThen reply with just: %s" % (secs, then))
+    prompt(name, "Run exactly this bash command: sleep %d\nThen reply with just: %s\nIf it is cut short, do not run it again." % (secs, then))
     wait("the command to run", lambda: commands("sleep %d" % secs))
 
 
@@ -361,7 +361,7 @@ idle(name)
 pace()
 x = Term(["comebye", "attach", name], env, repo)
 wait("the hub to say it is taken", lambda: agent(name).get("taken"), 40)
-if not x.wait("heron-42", 40):
+if not x.wait("after-the-crash", 40):  # pi draws the end of the conversation
     fail("attach: " + x.text()[-1500:])
 over = [p for p in pis(session) if "--mode" in p[1]]
 if over:
