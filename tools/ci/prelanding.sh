@@ -99,7 +99,7 @@ step "go vet ./..." go vet ./...
 step "node --check web/*.js" node_check
 step "static checks" node tools/ci/static.mjs
 if [ -n "$full" ]; then
-  step "go test -race ./..." go test -race ./...
+  step "go test -race ./..." go test -race -timeout 20m ./... # as gotest.sh: internal/server nears go's own limit of 10
   step "browser checks, both themes" throwaway_run tools/uitest/run.sh "$root" "$out/uitest"
 else
   if grep -q '^tools/ci/' <<< "$changed"; then
