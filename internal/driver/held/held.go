@@ -76,6 +76,13 @@ type Proto interface {
 	// ValidSession reports whether sid can be a session's.
 	ValidSession(sid string) bool
 
+	// Terminal is the command, and what its environment has besides, of the
+	// agent of s in a terminal: the program's own interface on the same
+	// session, which tells exe (this comebye) when it goes to another one
+	// (SetSession). dir is the holders directory; program, when set, is the
+	// copy the holder will start it on again.
+	Terminal(s holder.Spec, dir, exe, program string) (argv, env []string, err error)
+
 	// SessionFile is the file the program keeps its session in, and Row what
 	// one line of it says, as Session.Lines has it.
 	SessionFile(s holder.Spec) (string, error)
@@ -115,6 +122,7 @@ type Driver struct {
 	sendMu sync.Map                      // id -> *sync.Mutex: one writer per agent
 	halts  sync.Map                      // id -> true while it is parked, resumed or restarted (park.go)
 	waits  map[string]*agent.RestartWait // under Mu; SetWaiting
+	queued map[string][]queued           // under Mu; messages that wait for their turn to be written (hand)
 }
 
 var (

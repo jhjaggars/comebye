@@ -52,6 +52,10 @@ type Spec struct {
 	State        string            `json:"state"`
 	Created      time.Time         `json:"created"`
 	JournalLimit int64             `json:"journal_limit,omitempty"`
+	// Skip are the beginnings of output lines that are not journalled: what
+	// an agent writes many times over and nobody reads (pi's partial
+	// messages).
+	Skip []string `json:"skip,omitempty"`
 }
 
 // DefaultDir is the holders directory: $COMEBYE_HOLDERS_DIR, else holders

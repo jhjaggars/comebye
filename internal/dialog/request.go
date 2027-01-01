@@ -23,6 +23,12 @@ type Part struct {
 	Question string   `json:"question"`
 	Multi    bool     `json:"multi,omitempty"`
 	Options  []Option `json:"options,omitempty"`
+	// For a question with no options, answered with a text: Hint is what to
+	// write, Text what is there to begin with, and Long that it may have
+	// several lines.
+	Hint string `json:"hint,omitempty"`
+	Text string `json:"text,omitempty"`
+	Long bool   `json:"long,omitempty"`
 }
 
 // Reply is the user's answer to the request with id Request.

@@ -15,6 +15,7 @@ package holder
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -443,9 +445,22 @@ func (h *holder) pump(r io.Reader, kind string) {
 	// Room for the few bytes of a character carried over from a piece.
 	br := bufio.NewReaderSize(r, maxData-utf8.UTFMax)
 	var carry []byte
+	h.mu.Lock()
+	skip := h.spec.Skip
+	h.mu.Unlock()
+	begins, skipping := true, false
 	for {
 		line, err := br.ReadSlice('\n')
 		full := errors.Is(err, bufio.ErrBufferFull)
+		if begins {
+			skipping = kind == KindOut && slices.ContainsFunc(skip, func(p string) bool { return bytes.HasPrefix(line, []byte(p)) })
+		}
+		if begins = !full; skipping {
+			if err != nil && !full {
+				return
+			}
+			continue
+		}
 		piece := append(carry, line...)
 		carry = nil
 		if full {

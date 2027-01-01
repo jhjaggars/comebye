@@ -18,7 +18,6 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/jhjaggars/comebye/internal/agent"
-	"github.com/jhjaggars/comebye/internal/driver/claude"
 	"github.com/jhjaggars/comebye/internal/driver/held"
 	"github.com/jhjaggars/comebye/internal/holder"
 )
@@ -110,7 +109,7 @@ func heldAgent(e *Env, name string) (dir string, s holder.Spec, err error) {
 	ids, _ := holder.IDs(dir)
 	for _, x := range ids {
 		sp, rerr := holder.ReadSpec(dir, x)
-		if rerr != nil || sp.State != holder.StateRun || sp.Labels[held.LabelDriver] != claude.DriverLabel {
+		if rerr != nil || sp.State != holder.StateRun || held.ProtoOf(sp) == nil {
 			continue
 		}
 		if x == id || sp.Labels[held.LabelName] == name {
@@ -188,7 +187,7 @@ func cmdAttach(e *Env, args []string) error {
 
 	term, err := holder.LockTerm(dir, s.ID)
 	if errors.Is(err, holder.ErrTaken) {
-		return fmt.Errorf("%s is already taken over in another terminal: quit claude there first", name)
+		return fmt.Errorf("%s is already taken over in another terminal: quit it there first", name)
 	}
 	if err != nil {
 		return err
@@ -216,7 +215,7 @@ func cmdAttach(e *Env, args []string) error {
 			}
 		},
 		OK: func(tasks []agent.BackgroundTask) bool {
-			fmt.Fprintf(out, "%s has background work running, and it does not survive a take-over: claude stops it, and you or the agent must start it again.\n", name)
+			fmt.Fprintf(out, "%s has background work running, and it does not survive a take-over: it is stopped, and you or the agent must start it again.\n", name)
 			for _, t := range tasks {
 				fmt.Fprintf(out, "  - %s: %s\n", t.Kind, plainText(t.Label))
 			}
@@ -254,12 +253,16 @@ func cmdAttach(e *Env, args []string) error {
 	return fmt.Errorf("%s did not come back yet: see %s/%s.log on this host", name, dir, s.ID)
 }
 
-// runInTerminal runs id's claude in this terminal until it is quit. program,
+// runInTerminal runs id's program in this terminal until it is quit. program,
 // when set, is the newer copy its holder moves it to at the hand-back.
 func runInTerminal(dir, id, program string, env []string, in, out *os.File, term *holder.Term) error {
 	s, err := holder.ReadSpec(dir, id)
 	if err != nil {
 		return err
+	}
+	p := held.ProtoOf(s)
+	if p == nil {
+		return errors.New("the agent is not one this comebye started")
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -269,18 +272,18 @@ func runInTerminal(dir, id, program string, env []string, in, out *os.File, term
 		fmt.Fprintf(out, "Opening Claude Code %s, which %s runs from the hand-back on. Should the session not resume on it, comebye goes back to the copy it had, on the same session.\n",
 			filepath.Base(filepath.Dir(program)), firstNonEmpty(s.Labels[held.LabelName], s.ID))
 	}
-	argv, err := claude.TerminalArgv(s, program, shellWords(exe, "claude", "session", "--holders", dir, id))
+	argv, more, err := p.Terminal(s, dir, exe, program)
 	if err != nil {
 		return err
 	}
-	// The keys that stop a program go to claude, which reads them itself.
+	// The keys that stop a program go to it, which reads them itself.
 	sigs := make(chan os.Signal, 4)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGQUIT)
 	defer signal.Stop(sigs)
 	modes, merr := unix.IoctlGetTermios(int(in.Fd()), ttyGet)
 
 	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Dir, cmd.Env = s.Dir, append(env, terminalEnv(os.Environ())...)
+	cmd.Dir, cmd.Env = s.Dir, append(append(env, more...), terminalEnv(os.Environ())...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, out
 	cmd.SysProcAttr = holder.TermAttr()
 	// Its death signal fires when the thread that started it ends.
@@ -293,7 +296,7 @@ func runInTerminal(dir, id, program string, env []string, in, out *os.File, term
 		fmt.Fprintf(out, "comebye attach: %v\n", err)
 	}
 	// Removed in the moment before its pid was written down: the holder is
-	// gone and did not see this claude, so it is ended here.
+	// gone and did not see it, so it is ended here.
 	if s, rerr := holder.ReadSpec(dir, id); rerr != nil || s.State != holder.StateRun {
 		_ = cmd.Process.Signal(syscall.SIGTERM)
 	}
@@ -322,14 +325,6 @@ func terminalEnv(env []string) []string {
 		}
 	}
 	return out
-}
-
-// shellWords quotes words for sh.
-func shellWords(words ...string) string {
-	for i, w := range words {
-		words[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
-	}
-	return strings.Join(words, " ")
 }
 
 // confirm asks a yes or no question; anything but yes is no.

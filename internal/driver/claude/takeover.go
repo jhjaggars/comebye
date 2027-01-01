@@ -157,7 +157,7 @@ func sessionHook(dir, id string, stdin io.Reader) error {
 	if err := json.NewDecoder(io.LimitReader(stdin, 1<<20)).Decode(&in); err != nil {
 		return err
 	}
-	return held.SetSession(dir, id, in.SessionID)
+	return held.SetSession(dir, id, in.SessionID, nil)
 }
 
 // holds reports whether r contains want, reading a piece at a time (a

@@ -51,3 +51,12 @@ func OneLine(s string, n int) string {
 	}
 	return s
 }
+
+// ShellWords are words as one command line of a shell.
+func ShellWords(words ...string) string {
+	out := make([]string, len(words))
+	for i, w := range words {
+		out[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
+	}
+	return strings.Join(out, " ")
+}

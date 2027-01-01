@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/jhjaggars/comebye/internal/driver"
@@ -109,16 +110,40 @@ func (s *Session) has(m SentMsg, again bool) bool {
 	return m.Run == s.Runs && !m.Taken && !m.Back && (m.Queued || !again || time.Since(m.At) < confirmWait)
 }
 
-// givenBack reports whether the program gave back a message other than id a
-// moment ago that was not written again yet: it goes in first.
-func (s *Session) givenBack(id string) bool {
-	for k, m := range s.Msgs {
-		if k != id && m.Back && !m.Taken && m.Run == s.Runs && time.Since(m.BackAt) < confirmWait {
-			return true
-		}
-	}
-	return false
+// queued is a message that was not written yet because the agent could not
+// have it (a full queue, a terminal), and when it was last asked about.
+type queued struct {
+	id string
+	at time.Time
 }
+
+// inLine keeps the messages to pane in the order they came: wait puts id in
+// line, or asks again for one that is; else id goes in now, unless another has
+// waited for longer and its sender still asks about it. The caller holds Mu.
+func (d *Driver) inLine(pane, id string, wait bool) bool {
+	line := slices.DeleteFunc(d.queued[pane], func(q queued) bool { return q.id != id && time.Since(q.at) > confirmWait })
+	at := slices.IndexFunc(line, func(q queued) bool { return q.id == id })
+	wait = wait || len(line) > 0 && at != 0
+	switch {
+	case !wait && at == 0:
+		line = line[1:]
+	case wait && at < 0:
+		line = append(line, queued{id, time.Now()})
+	case wait:
+		line[at].at = time.Now()
+	}
+	if d.queued == nil {
+		d.queued = map[string][]queued{}
+	}
+	if d.queued[pane] = line; len(line) == 0 {
+		delete(d.queued, pane)
+	}
+	return !wait
+}
+
+// refusedWait is how long the program is not asked again to take a message it
+// refused.
+const refusedWait = 30 * time.Second
 
 // errWithTerminal: a terminal has the agent, or waits to take it; or it is
 // being stopped or started just now (park.go), or given a fresh start (Gated).
@@ -157,8 +182,8 @@ func (d *Driver) hand(ctx context.Context, pane, id, text string, wait time.Dura
 	spec, blocked, running := t.Spec, len(t.Sess.Pending) > 0, t.Sess.Running
 	lost := sent && m.Run != t.Sess.Runs || !sent && t.Sess.Gapped
 	refused, hold := d.P.Refuse(&t.Sess, text), d.P.Hold(&t.Sess, text)
-	if hold == nil && !m.Back && t.Sess.givenBack(id) {
-		hold = errWithTerminal
+	if m.Back && m.Why != "" && time.Since(m.BackAt) < refusedWait {
+		refused = driver.Errorf(http.StatusConflict, "message_refused", "%s did not take the message: %s", d.P.Kind(), m.Why)
 	}
 	d.Mu.Unlock()
 	if lost {
@@ -184,7 +209,11 @@ func (d *Driver) hand(ctx context.Context, pane, id, text string, wait time.Dura
 		return false, errWithTerminal
 	case !running:
 		return false, driver.Errorf(http.StatusConflict, "agent_not_running", "%s is not running", pane)
-	case hold != nil:
+	}
+	d.Mu.Lock()
+	goes := d.inLine(pane, id, hold != nil)
+	d.Mu.Unlock()
+	if !goes {
 		return false, errWithTerminal // it waits with its sender
 	}
 	seq, err := WriteLine(c, pane, d.P.Message(id, text))

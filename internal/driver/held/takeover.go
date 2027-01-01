@@ -46,8 +46,9 @@ func (d *Driver) IsTaken(id string) bool {
 	return t != nil && t.Sess.Taken
 }
 
-// SetSession records that id's program, in a terminal, is on session sid now.
-func SetSession(dir, id, sid string) error {
+// SetSession records that id's program, in a terminal, is on session sid now;
+// more, when set, changes what else of the spec goes with it.
+func SetSession(dir, id, sid string, more func(*holder.Spec)) error {
 	if !holder.TermHeld(dir, id) {
 		return errors.New("no terminal has this agent")
 	}
@@ -59,11 +60,15 @@ func SetSession(dir, id, sid string) error {
 	switch {
 	case p == nil || !p.ValidSession(sid):
 		return errors.New("not a session id")
-	case s.Labels[LabelSession] == sid:
+	case s.Labels[LabelSession] == sid && more == nil:
 		return nil
+	case s.Labels[LabelSession] != sid:
+		if err := ToSession(p, &s, sid); err != nil {
+			return err
+		}
 	}
-	if err := ToSession(p, &s, sid); err != nil {
-		return err
+	if more != nil {
+		more(&s)
 	}
 	return holder.WriteSpec(dir, s)
 }

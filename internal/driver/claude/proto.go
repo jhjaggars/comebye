@@ -129,6 +129,12 @@ func (p proto) inSession(s holder.Spec, sid, id string) (bool, error) {
 	return holds(f, []byte(id))
 }
 
+// Terminal is TerminalArgv, with `comebye claude session` as the hook.
+func (proto) Terminal(s holder.Spec, dir, exe, program string) (argv, env []string, err error) {
+	argv, err = TerminalArgv(s, program, held.ShellWords(exe, "claude", "session", "--holders", dir, s.ID))
+	return argv, nil, err
+}
+
 func (proto) SessionFile(s holder.Spec) (string, error) { return sessionPath(s) }
 
 // Row is what a row of claude's session file says.

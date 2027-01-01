@@ -396,7 +396,7 @@ func TestTerminalArgv(t *testing.T) {
 func TestSetSessionNeedsTheTerminal(t *testing.T) {
 	r, _ := newSendRig(t)
 	was := r.spec().Labels[held.LabelSession]
-	if err := held.SetSession(r.dir, r.id, held.NewSessionID()); err == nil {
+	if err := held.SetSession(r.dir, r.id, held.NewSessionID(), nil); err == nil {
 		t.Fatal("moved with no terminal")
 	}
 	if got := r.spec().Labels[held.LabelSession]; got != was {

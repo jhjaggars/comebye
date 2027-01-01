@@ -441,7 +441,7 @@ func TestClearBackLeavesATerminalsSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	user := held.NewSessionID()
-	if err := held.SetSession(r.dir, r.id, user); err != nil {
+	if err := held.SetSession(r.dir, r.id, user, nil); err != nil {
 		t.Fatal(err)
 	}
 	waitUntil(t, "it to be taken", 5*time.Second, func() bool { return d.IsTaken(r.id) })
