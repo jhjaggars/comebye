@@ -73,7 +73,11 @@ func (s *Server) handlePlanReplaced(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		status, code := replacedRefusal(err)
-		writeJSONStatus(w, status, apiErr(code, safeText(err.Error())))
+		why := plainText(err.Error(), 200) // it quotes the ids the caller sent
+		if errors.Is(err, ledger.ErrNoMember) {
+			why += "; `comebye plan show " + safeText(p.ID) + "` lists them"
+		}
+		writeJSONStatus(w, status, apiErr(code, why))
 		return
 	}
 	s.evalPlans()

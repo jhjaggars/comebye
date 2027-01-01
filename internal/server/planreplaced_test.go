@@ -42,9 +42,9 @@ func TestPlanReplacedRoute(t *testing.T) {
 	}{
 		{`{"entry":"` + failed + `"}`, 400, "bad_request"},
 		{`{"entry":"` + failed + `","by":"x","undo":true}`, 400, "bad_request"},
-		{`{"entry":"h000","by":"` + did + `"}`, 404, "unknown_handoff"},
+		{`{"entry":"h000","by":"` + did + `"}`, 404, "no such handoff in this plan: h000; `comebye plan show "},
 		{`{"entry":"` + failed + `","by":"h000"}`, 404, "unknown_handoff"},
-		{`{"entry":"` + did + `","by":"` + failed + `"}`, 409, "not_failed"},
+		{`{"entry":"` + did + `","by":"` + failed + `"}`, 409, "only a failed handoff can be replaced: "},
 		{`{"entry":"` + failed + `","by":"` + failed + `"}`, 400, "replacement_self"},
 		{`{"entry":"` + failed + `","undo":true}`, 409, "not_replaced"},
 	} {
@@ -67,7 +67,21 @@ func TestPlanReplacedRoute(t *testing.T) {
 		}
 		return r.Plan
 	}
+	onBoard := func() bool {
+		t.Helper()
+		w := do(s, "GET", "/api/board", userHdr, "")
+		if w.Code != 200 {
+			t.Fatalf("board = %d %s", w.Code, w.Body)
+		}
+		return strings.Contains(w.Body.String(), failed)
+	}
+	if !onBoard() {
+		t.Fatal("the failed handoff is not on the board before the mark")
+	}
 	v := view(mark, agentHdr("w1:p1")) // the owner
+	if onBoard() {
+		t.Fatal("the replaced handoff is still shown as failed on the board")
+	}
 	if len(v.Members) != 1 || v.Members[0].ID != did || len(v.Replaced) != 1 {
 		t.Fatalf("marked = %+v %+v", v.Members, v.Replaced)
 	}

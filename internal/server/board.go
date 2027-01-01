@@ -259,6 +259,9 @@ func (s *Server) handleBoard(w http.ResponseWriter, r *http.Request) {
 				add(landing, it)
 			}
 		case ledger.Failed:
+			if e.Replaced != nil {
+				break // said to be replaced (planreplaced.go): nothing to look at
+			}
 			at := e.CreatedAt
 			if e.FinishedAt != nil {
 				at = *e.FinishedAt

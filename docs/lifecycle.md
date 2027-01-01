@@ -1064,8 +1064,8 @@ repository and branch. For any other second attempt (another branch name,
 another host), `comebye plan replaced P FAILED --by NEW` (`POST
 /api/plans/{id}/replaced` with `{entry, by}`; the user, a coordinator or the
 plan's owner, which is its shepherd once it has one) marks the failed one. It
-is then no member: not shown as failed, counted nowhere, and a slice's state
-does not read it. The plan lists it apart as *replaced*, with its replacement;
+is then no member: not shown as failed (also not under *Failed, recent* on the
+Status page), counted nowhere, and a slice's state does not read it. The plan lists it apart as *replaced*, with its replacement;
 `comebye read FAILED --report` and `comebye ledger` say so too. A plan that had
 already settled as `partial` and no longer stands as settled without the entry
 is open again, and tells the user when the rest is done.
