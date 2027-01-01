@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -134,6 +137,72 @@ func TestStreamedCoordinator(t *testing.T) {
 	r.say(back, "[[tokens]] 170000")
 	if m = r.must("/api/coordinator/reset", `{}`); m["session_before"] != after || m["digest_landed"] != true {
 		t.Errorf("a fresh start after the moves: %v", m)
+	}
+}
+
+// A coordinator whose claude crashes in a turn is cut off and not finished,
+// before and after a fresh start: it takes no fresh start then, and a restart
+// goes on with the session it has, as the same coordinator, told once.
+func TestCrashedCoordinatorIsCutOff(t *testing.T) {
+	r := newMoveRig(t)
+	r.writeHook(true)
+	r.h.cfg.CoordinatorResetTokens = 150000
+	a := r.coordinator()
+	crash := func(session, text string) {
+		t.Helper()
+		r.working(a.PaneID, text)
+		c, err := holder.Dial(r.dir, a.PaneID, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pid := c.Status().AgentPID
+		c.Close()
+		if err := exec.Command("kill", "-9", strconv.Itoa(pid)).Run(); err != nil {
+			t.Fatal(err)
+		}
+		var g herdr.AgentInfo
+		waitUntil(t, "it to show as cut off", func() bool {
+			g, _ = r.h.drv.Get(context.Background(), a.PaneID)
+			return g.Status == herdr.StatusBlocked && g.Cut != nil && !holder.Held(r.dir, a.PaneID)
+		})
+		if g.Cut.Kind != herdr.CutEnded || claudeSession(g) != session {
+			t.Errorf("cut %+v on %s, not %s", g.Cut, claudeSession(g), session)
+		}
+		waitUntil(t, "the list to say so", func() bool { l := r.h.resolveAgent(a.PaneID); return l != nil && l.Cut != nil })
+		if code, m := r.call("/api/coordinator/reset", `{"agent_id":"`+a.ID+`"}`); code == 200 {
+			t.Errorf("a fresh start of a cut-off coordinator: %v", m)
+		}
+		time.Sleep(1200 * time.Millisecond)
+		if g, _ = r.h.drv.Get(context.Background(), a.PaneID); g.Cut == nil || g.Status != herdr.StatusBlocked || holder.Held(r.dir, a.PaneID) {
+			t.Errorf("it did not stay cut off: %s %+v", g.Status, g.Cut)
+		}
+		told := r.arrived("cut off in the middle of a turn")
+		if m := r.must("/api/restart", `{"agent":"`+a.PaneID+`","name":"lead"}`); m["waiting"] != nil || m["session"] != session || paneOfAnswer(m) != a.PaneID {
+			t.Fatalf("the restart: %v", m)
+		}
+		waitUntil(t, "the note", func() bool { return r.arrived("cut off in the middle of a turn") > told })
+		if now := r.idle(r.h, a.PaneID); now.Cut != nil || claudeSession(now) != session || !r.h.isCoordinator(a.ID, "lead") {
+			t.Errorf("after the restart: %+v", now)
+		}
+		if n := r.arrived("cut off in the middle of a turn") - told; n != 1 {
+			t.Errorf("told %d times", n)
+		}
+	}
+	crash(claudeSession(a), "[[long]] before")
+	r.say(a.PaneID, "[[tokens]] 160000")
+	// A fresh start waits for a message on its way, and none stays so.
+	waitUntil(t, "the messages to be settled", func() bool {
+		return !slices.ContainsFunc(r.h.messages.List(), func(m outbox.Record) bool { return m.State != outbox.Sent })
+	})
+	m := r.must("/api/coordinator/reset", `{"agent_id":"`+a.ID+`"}`)
+	after := m["session_after"].(string)
+	if m["digest_landed"] != true || after == claudeSession(a) {
+		t.Fatalf("fresh start: %v", m)
+	}
+	r.idle(r.h, a.PaneID)
+	crash(after, "[[long]] after")
+	if f := r.h.resets.get(); f.Last == nil || f.Last.SessionAfter != after || len(f.Going) != 0 {
+		t.Errorf("kept %+v", f)
 	}
 }
 
