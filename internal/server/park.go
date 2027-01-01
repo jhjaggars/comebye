@@ -418,11 +418,11 @@ func (s *Server) sessionRef(ctx context.Context, a herdr.AgentInfo, live []herdr
 	fail := func(msg string) (string, string, *launchError) {
 		return "", "", &launchError{status: http.StatusConflict, code: "no_session", message: msg + "; nothing was closed"}
 	}
+	if isStreamed(a) && a.AgentSession != nil {
+		return a.AgentSession.Kind, a.AgentSession.Value, nil // comebye chose it; one with no turn yet has no file
+	}
 	switch a.Agent {
 	case "claude":
-		if isStreamed(a) && a.AgentSession != nil {
-			return "id", a.AgentSession.Value, nil // comebye chose it; one with no turn yet has no file
-		}
 		if sess := a.AgentSession; sess != nil && sess.Kind == "id" && sess.Value != "" {
 			if p := transcript.DefaultResolver.SessionFileByID(sess.Value, a.CWD); p != "" {
 				return "id", sess.Value, nil
@@ -565,7 +565,7 @@ type resumeBody struct {
 	ID string `json:"id"`
 	// NoNote skips the catch-up note.
 	NoNote bool `json:"no_note"`
-	// Herdr keeps the agent in herdr whatever the claude_stream setting: a hub
+	// Herdr keeps the agent in herdr whatever the stream setting: a hub
 	// of an earlier version sets it for a coordinator.
 	Herdr bool `json:"herdr,omitempty"`
 }
@@ -647,7 +647,7 @@ func (s *Server) resumeAgent(ctx context.Context, b resumeBody) (*resumeResult, 
 	stream := s.streamsNext(rec.Kind, dir, b.Herdr)
 	// A streamed agent that comes back where it was goes on as its driver says:
 	// one with no turn yet has no session file.
-	kept := s.cfg.Stream.Driver != nil && s.cfg.Stream.Driver.Kept(rec.PaneID)
+	kept := s.cfg.Stream.Driver != nil && s.streamerOf(rec.PaneID).Kept(rec.PaneID)
 	if !stream || !kept {
 		if lerr := s.sessionStillThere(ctx, rec, dir); lerr != nil {
 			return nil, lerr

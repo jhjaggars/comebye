@@ -43,7 +43,7 @@ type restartWaits struct {
 	mu   sync.Mutex
 	path string // "": in memory
 	m    map[string]restartWaiting
-	// show stamps an agent's record (claude.Driver.SetWaiting).
+	// show stamps an agent's record (held.Driver.SetWaiting).
 	show func(id string, w *herdr.RestartWait)
 }
 
@@ -131,7 +131,7 @@ func (s *Server) followRestarts(ctx context.Context) {
 		}
 		a := s.streamedAgent(ctx, id)
 		if a == nil {
-			if !s.cfg.Stream.Driver.Parked(id) && time.Since(w.Since) > messageGone {
+			if !s.streamerOf(id).Parked(id) && time.Since(w.Since) > messageGone {
 				s.waits.drop(id) // its agent is gone
 			}
 			continue

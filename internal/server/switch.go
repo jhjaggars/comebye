@@ -89,9 +89,15 @@ func (s *Server) switchModel(ctx context.Context, target string, b switchBody) (
 		"model": strings.TrimSpace(b.Model), "thinking": strings.TrimSpace(b.Thinking), "commands": cmds,
 	}
 	if isStreamed(*agent) && s.cfg.Stream.Driver != nil {
-		// Asked on the stream: claude answers with the model it runs on, or
-		// that it does not know it, and nothing changes.
-		runs, err := s.cfg.Stream.Driver.SetModel(ctx, agent.PaneID, strings.TrimSpace(b.Model))
+		// Asked on the stream: it answers with the model it runs on, or that it
+		// does not know it, and nothing changes.
+		var runs string
+		var err error
+		if model := strings.TrimSpace(b.Model); agent.Agent == "pi" && s.cfg.Stream.Pi != nil {
+			runs, err = s.cfg.Stream.Pi.SetModel(ctx, agent.PaneID, model, strings.TrimSpace(b.Thinking))
+		} else {
+			runs, err = s.cfg.Stream.Driver.SetModel(ctx, agent.PaneID, model)
+		}
 		if err != nil {
 			return driverFail(err)
 		}

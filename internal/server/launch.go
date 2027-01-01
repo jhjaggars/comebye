@@ -93,6 +93,32 @@ func lookExec(name string) string {
 	return findInDirs(name, home, userBinDirs)
 }
 
+// FindExec is lookExec, for main.
+func FindExec(name string) string { return lookExec(name) }
+
+// AgentPath is the PATH for an agent that comebye starts itself: this process's,
+// and the directories where a user's programs are that it lacks. An agent in
+// herdr has its shell's.
+func AgentPath() string {
+	home, _ := os.UserHomeDir()
+	dirs := filepath.SplitList(os.Getenv("PATH"))
+	for _, d := range userBinDirs {
+		if rest, ok := strings.CutPrefix(d, "~/"); ok {
+			if home == "" {
+				continue
+			}
+			d = filepath.Join(home, rest)
+		}
+		ms, _ := filepath.Glob(d)
+		for _, m := range ms {
+			if fi, err := os.Stat(m); err == nil && fi.IsDir() && !slices.Contains(dirs, m) {
+				dirs = append(dirs, m)
+			}
+		}
+	}
+	return strings.Join(dirs, string(os.PathListSeparator))
+}
+
 // inDirs reports whether an executable file name is in one of dirs ("~/"
 // is home; glob patterns are expanded).
 func inDirs(name, home string, dirs []string) bool {
@@ -692,12 +718,14 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if s.streamsKind(kind) && body.Chat == "" {
-		// claude_stream is on: a holder over stream-json, no herdr pane (stream.go).
+		// As the stream setting says: a holder, no herdr pane (stream.go).
 		// A coordinator's own directory is comebye's, not a folder to ask about.
 		_, own := s.coordDirOf(dir)
-		if lerr := s.askFolderTrust(ctx, dir, body.Trust || own && body.Coordinator); lerr != nil {
-			writeLaunchError(w, lerr)
-			return
+		if kind == "claude" {
+			if lerr := s.askFolderTrust(ctx, dir, body.Trust || own && body.Coordinator); lerr != nil {
+				writeLaunchError(w, lerr)
+				return
+			}
 		}
 		var more func(string, map[string]any)
 		if body.Coordinator {
@@ -707,7 +735,7 @@ func (s *Server) handleLaunch(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		s.launchStreamed(w, ctx, name, dir, args, body.Prompt, choice, more)
+		s.launchStreamed(w, ctx, kind, name, dir, args, body.Prompt, choice, more)
 		return
 	}
 

@@ -33,7 +33,7 @@ import (
 // onSessionNow puts the streamed agent a on the session it is on by now, as the
 // cached list may be behind, and reports whether a fresh start is under way.
 func (s *Server) onSessionNow(a *herdr.AgentInfo) (clearing bool) {
-	if !isStreamed(*a) || s.cfg.Stream.Driver == nil || a.AgentSession == nil {
+	if !isStreamed(*a) || a.Agent != "claude" || s.cfg.Stream.Driver == nil || a.AgentSession == nil {
 		return false
 	}
 	sid, clearing, ok := s.cfg.Stream.Driver.SessionNow(a.PaneID)

@@ -37,11 +37,17 @@ type apiSettings struct {
 	} `json:"settings"`
 	Stream struct {
 		Available bool   `json:"available"`
+		Mode      string `json:"mode"` // off, claude or on; "" from a host that has claude only
 		Version   string `json:"claude_version"`
 		Installed bool   `json:"installed"`
 		Holders   bool   `json:"holders_running"`
 		State     string `json:"state"`
 		Message   string `json:"message"`
+		Pi        *struct {
+			Version   string `json:"version"`
+			Supported string `json:"supported"`
+			Message   string `json:"message"`
+		} `json:"pi"`
 	} `json:"claude_stream"`
 	Effective struct {
 		DefaultKind   string   `json:"default_kind"`
@@ -248,7 +254,7 @@ func printSettings(e *Env, s apiSettings) {
 		fmt.Fprintln(w, "  github dry run: on (the hub records the gh commands that write a plan's issue; `comebye plan show` lists them)")
 	}
 	if s.Stream.Available {
-		fmt.Fprintf(w, "  claude stream: %s\n", streamLabel(s))
+		fmt.Fprintf(w, "  stream:        %s\n", streamLabel(s))
 	}
 	if s.Settings.ReportCheck == "off" {
 		fmt.Fprintln(w, "  report check:  off (the hub records reports not in the handoff's format)")
@@ -343,6 +349,7 @@ type settingsOpts struct {
 	pushHook                           string
 	githubDryRun                       string
 	claudeStream                       string
+	stream                             string
 	reportCheck                        string
 	decider                            string
 	sumOn, sumPersonal, sumWork        string
@@ -372,7 +379,8 @@ func (o *settingsOpts) bind(fs *flag.FlagSet) {
 	fs.StringVar(&o.plHosts, "pushless-hosts", "", "set: the push-less hosts (comma-separated; 'none' empties the list)")
 	fs.StringVar(&o.plVia, "pushless-via", "", "set: the provisioner node to ask ('none': the one that reports the host)")
 	fs.StringVar(&o.decider, "session-decider", "", "set: shadow (the default: the name is from when it only watched) lets the new session decider decide parking, archiving and marking sessions ready to remove, asks the old rules beside it and logs where they differ (`comebye log --kind decision-diff`), and asks it beside the rules in force for removing; old puts the old rules back in charge at once, with no restart, and asks only them")
-	fs.StringVar(&o.claudeStream, "claude-stream", "", "set: on starts this host's new claude agents in a holder over stream-json (comebye's pinned claude) instead of in herdr, and installs and starts the holders' service; off starts them in herdr again (docs/agents.md, \"Claude over the stream\")")
+	fs.StringVar(&o.stream, "stream", "", "set: which new agents of this host start in a holder over the stream instead of in herdr: off (the default), claude (the claude ones, on comebye's pinned claude), or on (the claude and the pi ones, on this host's own pi); any but off installs and starts the holders' service (docs/agents.md, \"Claude over the stream\" and \"Pi over the stream\")")
+	fs.StringVar(&o.claudeStream, "claude-stream", "", "set: the older name of --stream: on is claude (and leaves --stream on as it is), off is off")
 	fs.StringVar(&o.githubDryRun, "github-dry-run", "", "set: on makes the hub record the gh commands that write a plan's tracking issue instead of running them (`comebye plan show` lists them; hub only); off runs them")
 	fs.StringVar(&o.pushHook, "push-hook", "", "set: on puts a pre-push hook into the worktrees this host starts workers in, refusing a forced push, the delete of another branch and a push to the default branch unless landing; off takes it out (at the next start or push)")
 	fs.StringVar(&o.reportCheck, "report-check", "", "set: off makes the hub record a worker's report that is not in the handoff's format instead of refusing it (hub only; on is the default)")
@@ -397,6 +405,7 @@ var settingsSpec = &cmdSpec{
 		"pushless-fetch":     oneOf("on", "off"),
 		"push-hook":          oneOf("on", "off"),
 		"github-dry-run":     oneOf("on", "off"),
+		"stream":             oneOf(streamModes...),
 		"claude-stream":      oneOf("on", "off"),
 		"report-check":       oneOf("on", "off"),
 		"session-decider":    oneOf("shadow", "old"),
@@ -420,7 +429,7 @@ var settingsSpec = &cmdSpec{
 		{name: "show", summary: "the host's settings and where each comes from",
 			examples: []string{`comebye settings show --host myhost`, `comebye settings show --json`}},
 		{name: "set", summary: "change some of them (the user's alone)",
-			flags: []string{"default-kind", "allow", "model", "thinking", "purpose-model", "purpose-thinking", "pin", "pin-until", "max-workers", "shepherd-model", "github-dry-run", "pushless-fetch", "pushless-hosts", "pushless-via", "push-hook", "claude-stream", "report-check", "session-decider",
+			flags: []string{"default-kind", "allow", "model", "thinking", "purpose-model", "purpose-thinking", "pin", "pin-until", "max-workers", "shepherd-model", "github-dry-run", "pushless-fetch", "pushless-hosts", "pushless-via", "push-hook", "stream", "claude-stream", "report-check", "session-decider",
 				"summaries", "summaries-interval", "summaries-call-tokens", "summaries-daily-tokens", "summaries-personal", "summaries-work"},
 			examples: []string{
 				`comebye settings set --allow claude,pi --max-workers 3 --login you@example.com`,
@@ -470,8 +479,8 @@ func cmdSettings(e *Env, args []string) error {
 		return usageErr("--pin-until goes with --pin KIND=MODEL")
 	case verb != "set" && purposeSet:
 		return usageErr("--purpose-model, --purpose-thinking, --pin and --pin-until go with settings set")
-	case verb == "set" && *defKind == "" && *allow == "" && len(models) == 0 && len(thinkings) == 0 && *maxWorkers < 0 && !plSet && !purposeSet && o.pushHook == "" && o.githubDryRun == "" && o.claudeStream == "" && o.shepherdModel == "" && o.reportCheck == "" && o.decider == "" && !o.summariesSet():
-		return usageErr("settings set wants --default-kind, --allow, --model, --thinking, --purpose-model, --pin, --max-workers, --shepherd-model, --push-hook, --github-dry-run, --claude-stream, --report-check, --session-decider, or a --pushless-* or --summaries* flag")
+	case verb == "set" && *defKind == "" && *allow == "" && len(models) == 0 && len(thinkings) == 0 && *maxWorkers < 0 && !plSet && !purposeSet && o.pushHook == "" && o.githubDryRun == "" && o.stream == "" && o.claudeStream == "" && o.shepherdModel == "" && o.reportCheck == "" && o.decider == "" && !o.summariesSet():
+		return usageErr("settings set wants --default-kind, --allow, --model, --thinking, --purpose-model, --pin, --max-workers, --shepherd-model, --push-hook, --github-dry-run, --stream, --report-check, --session-decider, or a --pushless-* or --summaries* flag")
 	case verb != "set" && o.summariesSet():
 		return usageErr("the --summaries* flags go with settings set")
 	case o.reportCheck != "" && o.reportCheck != "on" && o.reportCheck != "off":
@@ -492,6 +501,12 @@ func cmdSettings(e *Env, args []string) error {
 		return usageErr("--github-dry-run goes with settings set")
 	case o.claudeStream != "" && o.claudeStream != "on" && o.claudeStream != "off":
 		return usageErr("--claude-stream is on or off")
+	case o.stream != "" && !slices.Contains(streamModes, o.stream):
+		return usageErr("--stream is off, claude or on")
+	case o.stream != "" && o.claudeStream != "":
+		return usageErr("--claude-stream is the older name of --stream: give one of them")
+	case verb != "set" && o.stream != "":
+		return usageErr("--stream goes with settings set")
 	case verb != "set" && o.shepherdModel != "":
 		return usageErr("--shepherd-model goes with settings set")
 	case verb != "set" && o.claudeStream != "":
@@ -578,6 +593,15 @@ func cmdSettings(e *Env, args []string) error {
 			if o.shepherdModel == "default" {
 				body["shepherd_model"] = ""
 			}
+		}
+		switch {
+		case o.stream == "":
+		case cur.Stream.Mode != "":
+			body["stream"] = o.stream
+		case o.stream == "on":
+			return fmt.Errorf("%s runs a comebye too old to stream pi agents: upgrade it first (--stream claude works there)", dash(cur.Host))
+		default:
+			body["claude_stream"] = o.stream == "claude"
 		}
 		if o.claudeStream != "" {
 			body["claude_stream"] = o.claudeStream == "on"
@@ -734,21 +758,44 @@ func fetchSettings(c *client, host string) *apiSettings {
 	return &s
 }
 
-// streamLabel is the claude_stream setting and how its host stands.
+// streamModes are the values of the stream setting.
+var streamModes = []string{"off", "claude", "on"}
+
+// streamLabel is the stream setting and how its host stands.
 func streamLabel(s apiSettings) string {
-	if s.Settings.ClaudeStream == nil || !*s.Settings.ClaudeStream {
-		return "off (new claude agents start in herdr)"
+	st := s.Stream
+	mode := st.Mode
+	if mode == "" { // a host that has claude only
+		if mode = "off"; s.Settings.ClaudeStream != nil && *s.Settings.ClaudeStream {
+			mode = "claude"
+		}
 	}
-	out := "on: new claude agents start over the stream (claude " + s.Stream.Version
+	out := "claude " + st.Version
+	switch mode {
+	case "claude":
+		out = "claude: new claude agents start over the stream, pi agents in herdr (" + out
+	case "on":
+		out = "on: new claude and pi agents start over the stream (" + out
+		if st.Pi != nil && st.Pi.Version != "" {
+			out += ", pi " + st.Pi.Version
+		}
+	default:
+		return "off (new agents start in herdr)"
+	}
 	switch {
-	case s.Stream.State == "failed":
-		return out + "); not ready: " + s.Stream.Message
-	case s.Stream.State == "preparing":
-		return out + "); preparing (installing claude, starting the holders' service)"
-	case !s.Stream.Installed:
-		return out + "); not ready: claude is not installed"
-	case !s.Stream.Holders:
-		return out + "); not ready: the holders' service is not running"
+	case st.State == "failed":
+		out += "); not ready: " + st.Message
+	case st.State == "preparing":
+		out += "); preparing (installing claude, starting the holders' service)"
+	case !st.Installed:
+		out += "); not ready: claude is not installed"
+	case !st.Holders:
+		out += "); not ready: the holders' service is not running"
+	default:
+		out += ", holders running)"
 	}
-	return out + ", holders running)"
+	if st.Pi != nil && st.Pi.Message != "" {
+		out += "; pi is not ready: " + st.Pi.Message
+	}
+	return out
 }

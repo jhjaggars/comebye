@@ -55,7 +55,7 @@ type restartBody struct {
 	// default waits for it (restartwait.go). Cancel calls a waiting restart off.
 	Force  bool `json:"force,omitempty"`
 	Cancel bool `json:"cancel,omitempty"`
-	// Herdr keeps the agent in herdr whatever the claude_stream setting: a hub
+	// Herdr keeps the agent in herdr whatever the stream setting: a hub
 	// of an earlier version sets it for a coordinator.
 	Herdr bool `json:"herdr,omitempty"`
 }
@@ -81,7 +81,7 @@ type restartResult struct {
 	// Nothing was stopped.
 	Waiting *herdr.RestartWait `json:"waiting,omitempty"`
 	// Moved: the agent went from herdr to the "stream", or back to "herdr",
-	// as the host's claude_stream setting says. Agent has its new id.
+	// as the host's stream setting says. Agent has its new id.
 	Moved string `json:"moved,omitempty"`
 }
 
@@ -238,7 +238,7 @@ func (s *Server) restartAgent(ctx context.Context, b restartBody, by string) (*r
 		// A restart whose old process ended but whose start failed: carry on.
 		if p := s.restart.pendingFor(b.Agent); p != nil && (b.Name == "" || b.Name == p.name) {
 			if p.held != "" && holder.Held(s.cfg.Stream.Driver.Dir, p.held) {
-				return nil, &launchError{status: http.StatusConflict, code: codeStillRuns, message: "what was started over the stream has not ended yet, and two claudes must not run on one session: try again in a moment"}
+				return nil, &launchError{status: http.StatusConflict, code: codeStillRuns, message: "what was started over the stream has not ended yet, and two of them must not run on one session: try again in a moment"}
 			}
 			return s.restartStart(ctx, b.Agent, p, by)
 		}
@@ -330,14 +330,14 @@ func (s *Server) restartAgent(ctx context.Context, b restartBody, by string) (*r
 		return nil, restartRefusal(http.StatusConflict, "not_restartable", err.Error())
 	}
 
-	// Whether claude can come up over the stream is asked before it leaves here.
+	// Whether it can come up over the stream is asked before it leaves here.
 	stream := s.streamsNext(kind, agent.CWD, b.Herdr)
 	if stream {
 		if lerr := s.parkUnavailable(); lerr != nil {
 			return nil, lerr
 		}
-		if err := s.cfg.Stream.Driver.Ready(ctx); err != nil {
-			le := launchErr("claude_stream is on, and the agent cannot run over the stream: ", err)
+		if err := s.streamerFor(kind).Ready(ctx); err != nil {
+			le := launchErr(kind + " agents run over the stream on this host, and this one cannot run over the stream: ", err)
 			return nil, restartRefusal(le.status, le.code, le.message)
 		}
 	}
@@ -412,14 +412,14 @@ func (s *Server) restartAgent(ctx context.Context, b restartBody, by string) (*r
 		}
 		s.auditRestart(by, *agent, p, false, "over the stream: "+lerr.message)
 		if lerr.code == codeStillRuns {
-			lerr.message = "claude did not start over the stream (" + lerr.message + "): the pane is at its shell; send the restart again in a moment"
+			lerr.message = kind + " did not start over the stream (" + lerr.message + "): the pane is at its shell; send the restart again in a moment"
 			return nil, lerr
 		}
 		if res, back := s.restartStart(ctx, agent.PaneID, p, by); back == nil {
-			res.Warn = strings.TrimSpace("claude_stream is on, but claude did not start over the stream (" + lerr.message + "): it runs in herdr again, on the same session. " + res.Warn)
+			res.Warn = strings.TrimSpace(kind + " did not start over the stream, as this host's stream setting says (" + lerr.message + "): it runs in herdr again, on the same session. " + res.Warn)
 			return res, nil
 		} else {
-			back.message = "claude did not start over the stream (" + lerr.message + "), and then: " + back.message
+			back.message = kind + " did not start over the stream (" + lerr.message + "), and then: " + back.message
 			return nil, back
 		}
 	}

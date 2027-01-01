@@ -310,9 +310,9 @@ func (s *Server) startWorker(ctx context.Context, b workerBody) (*workerResult, 
 		choice.Warnings = append(choice.Warnings, w)
 	}
 	if streamed {
-		// claude_stream is on: a holder over stream-json in the worktree,
+		// As the stream setting says: a holder in the worktree,
 		// its brief sent over the stream as it starts (stream.go).
-		return s.startStreamedWorker(ctx, name, branch, base, baseShown, repo, reused, opened, b.Prompt, choice)
+		return s.startStreamedWorker(ctx, kind, name, branch, base, baseShown, repo, reused, opened, b.Prompt, choice)
 	}
 	pane, lerr := s.freePane(ctx, opened, reused)
 	if lerr != nil {
@@ -962,7 +962,7 @@ func (s *Server) removeSession(ctx context.Context, b removeBody) (*removeResult
 	case streamed && (b.keepScratch || b.RecordPark != ""):
 		dctx, cancel := driveCtx(ctx)
 		defer cancel()
-		if err := s.cfg.Stream.Driver.Park(dctx, agent.PaneID, b.AllowWorking); err != nil {
+		if err := s.streamerOf(agent.PaneID).Park(dctx, agent.PaneID, b.AllowWorking); err != nil {
 			return nil, launchErr("", err)
 		}
 		s.waits.drop(agent.PaneID)

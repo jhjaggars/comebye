@@ -283,7 +283,7 @@ func (s *Server) followMessages(ctx context.Context, missing map[string]time.Tim
 		}
 		_, pane, _ := strings.Cut(r.To, "/")
 		a := s.streamedAgent(ctx, pane)
-		if a == nil && s.cfg.Stream.Driver.Parked(pane) {
+		if a == nil && s.streamerOf(pane).Parked(pane) {
 			delete(missing, r.Key)
 			continue
 		}
@@ -307,7 +307,7 @@ func (s *Server) followMessages(ctx context.Context, missing map[string]time.Tim
 			continue
 		}
 		delete(missing, r.Key)
-		_, _ = s.handMessage(ctx, s.cfg.Stream.Driver, *a, r.Tag, r.Text, 0)
+		_, _ = s.handMessage(ctx, s.streamerOf(pane), *a, r.Tag, r.Text, 0)
 	}
 }
 
@@ -326,7 +326,7 @@ func (s *Server) forwardInOrder(pane string, sends []func() bool) {
 }
 
 // forwardMessage gives the message r, which the streamed agent id was sent, to
-// that agent where it runs now. It goes in once: not when claude took it before
+// that agent where it runs now. It goes in once: not when its program took it before
 // it left, and the record says how far an earlier try got. The record stays the
 // old id's, which is how the agent is found again. It reports whether the
 // next one may be tried.
@@ -343,7 +343,7 @@ func (s *Server) forwardMessage(r outbox.Record, id, pane string) bool {
 	msg := strings.TrimPrefix(r.Key, messageKey(""))
 	took, err := false, error(nil)
 	if holder.ValidID(id) { // one kept for an agent that left a pane was not sent there
-		took, err = s.cfg.Stream.Driver.Took(id, msg, r.Text)
+		took, err = s.streamerOf(id).Took(id, msg, r.Text)
 	}
 	if err != nil {
 		log.Printf("message %s to %s: whether it arrived before the agent moved is not known: %v", msg, to.ID, err)

@@ -587,7 +587,7 @@ func New(cfg Config, client *herdr.Client, manager *state.Manager) *Server {
 	if cfg.StateDir != "" {
 		s.messages = outbox.Open(messagesPath(cfg.StateDir))
 		if cfg.Stream.Driver != nil {
-			s.waits.open(restartsPath(cfg.StateDir), cfg.Stream.Driver.SetWaiting)
+			s.waits.open(restartsPath(cfg.StateDir), func(id string, w *herdr.RestartWait) { s.streamerOf(id).SetWaiting(id, w) })
 		}
 		s.kinds = openKinds(kindsPath(cfg.StateDir))
 		s.unrec = newUnrecCapture(cfg.StateDir, s.fleet.LocalName())
@@ -1391,9 +1391,12 @@ func (s *Server) handlePrompt(w http.ResponseWriter, r *http.Request) {
 	// forwarded from another host arrives at this handler), and for any
 	// target herdr knows, cached or not.
 	a := s.resolveAgent(target)
-	if a == nil && s.cfg.Stream.Driver != nil {
+	for _, d := range s.streamers() {
+		if a != nil {
+			break
+		}
 		// Not in the list yet: comebye has only just started.
-		if got, err := s.cfg.Stream.Driver.Get(ctx, target); err == nil {
+		if got, err := d.Get(ctx, target); err == nil {
 			a = &got
 		}
 	}

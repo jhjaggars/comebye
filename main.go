@@ -32,6 +32,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/codexlimits"
 	"github.com/jhjaggars/comebye/internal/driver"
 	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/pi"
 	"github.com/jhjaggars/comebye/internal/fleet"
 	"github.com/jhjaggars/comebye/internal/gitfetch"
 	"github.com/jhjaggars/comebye/internal/herdr"
@@ -77,6 +78,10 @@ func main() {
 	// run (internal/driver/claude): install it, find it, the fake.
 	if len(os.Args) > 1 && os.Args[1] == "claude" {
 		os.Exit(claude.Main(os.Args[2:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
+	}
+	// comebye pi: what comebye's own pi extension calls (internal/driver/pi).
+	if len(os.Args) > 1 && os.Args[1] == "pi" {
+		os.Exit(pi.Main(os.Args[2:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 	}
 	os.Exit(cli.Front(os.Args[1:], cli.OSEnv(), func(args []string, bare bool) int {
 		serverMain(args, bare)
@@ -510,14 +515,16 @@ func serverMain(args []string, bare bool) {
 			drivers = append(drivers, oc)
 		}
 	}
-	// Streamed claude agents (internal/driver/claude, docs/agents.md
-	// "Claude over the stream"): listed whatever the claude_stream setting
-	// says, so one started while it was on stays in sight once it is off.
+	// Streamed agents (internal/driver/claude and internal/driver/pi,
+	// docs/agents.md "Claude over the stream" and "Pi over the stream"): listed
+	// whatever the stream setting says, so one started while it was on stays in
+	// sight once it is off.
 	var stream server.StreamConfig
 	if !*hubOnly {
 		stream = newStream(expandHome(*stateDir), *addr, *throwawayRoot != "" || *testMode, manager)
 		manager.AddSource(stream.Driver)
-		drivers = append(drivers, stream.Driver)
+		manager.AddSource(stream.Pi)
+		drivers = append(drivers, stream.Driver, stream.Pi)
 	}
 	if !*hubOnly {
 		go func() {
@@ -728,10 +735,13 @@ func serverMain(args []string, bare bool) {
 			default:
 			}
 		}
+		stream.Pi.OnChange = d.OnChange
 		d.OnLimits = func(_ string, info claude.RateLimitInfo, at time.Time) { srv.StreamLimits(info, at) }
 		d.ExpectSubscription = srv.ExpectSubscription
 		d.Scan(context.Background()) // its agents are known before the first request
 		go d.Run(context.Background())
+		stream.Pi.Scan(context.Background())
+		go stream.Pi.Run(context.Background())
 		go srv.RunMessages(context.Background())             // messages streamed agents have not taken yet
 		go srv.RunStreamHolds(context.Background(), changed) // a host running a streamed agent never stops under it
 	}
@@ -1374,10 +1384,10 @@ func startOpenClaw(conf, stateDir, mirrorDir, version string, manager *state.Man
 	return out
 }
 
-// newStream is this host's streamed claude agents' driver: holders in
-// $COMEBYE_HOLDERS_DIR, else <state-dir>/holders; comebye's pinned claude
-// ($COMEBYE_CLAUDE_BIN overrides it: the fake claude, in the dev harness
-// and the browser tests). A throwaway or test hub runs the holders'
+// newStream is this host's drivers of streamed agents: holders in
+// $COMEBYE_HOLDERS_DIR, else <state-dir>/holders; comebye's pinned claude and
+// the host's own pi ($COMEBYE_CLAUDE_BIN and $COMEBYE_PI_BIN override them: the
+// fakes, in the dev harness and the browser tests). A throwaway or test hub runs the holders'
 // service itself; a real host installs comebye-agents.service.
 func newStream(stateDir, addr string, inProcess bool, manager *state.Manager) server.StreamConfig {
 	dir := os.Getenv("COMEBYE_HOLDERS_DIR")
@@ -1388,6 +1398,8 @@ func newStream(stateDir, addr string, inProcess bool, manager *state.Manager) se
 	if err != nil || host == "" || host == "0.0.0.0" || host == "::" {
 		host = "127.0.0.1"
 	}
+	// The agent's own comebye CLI finds this host's comebye.
+	env := []string{"COMEBYE_URL=http://" + net.JoinHostPort(host, port), "COMEBYE_STATE_DIR=" + stateDir}
 	d := claude.New(claude.Options{
 		Dir: dir,
 		Bin: func() string {
@@ -1396,10 +1408,20 @@ func newStream(stateDir, addr string, inProcess bool, manager *state.Manager) se
 			}
 			return claude.BinPath(os.Getenv)
 		},
-		// The agent's own comebye CLI finds this host's comebye.
-		Env: []string{"COMEBYE_URL=http://" + net.JoinHostPort(host, port), "COMEBYE_STATE_DIR=" + stateDir},
+		Env: env,
 	})
-	sc := server.StreamConfig{Driver: d, Unit: holderUnit}
+	p := pi.New(pi.Options{
+		Dir: dir,
+		Bin: func() string {
+			if b := os.Getenv("COMEBYE_PI_BIN"); b != "" {
+				return b
+			}
+			return server.FindExec("pi")
+		},
+		Path: server.AgentPath,
+		Env:  env,
+	})
+	sc := server.StreamConfig{Driver: d, Pi: p, Unit: holderUnit}
 	if inProcess {
 		sc.Daemon = func(ctx context.Context) error {
 			exe, err := os.Executable()

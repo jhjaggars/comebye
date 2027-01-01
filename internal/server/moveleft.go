@@ -67,20 +67,20 @@ func (s *Server) followStarts(ctx context.Context, seen map[string]time.Time) {
 // false to be asked again; resume says that the agent is parked and is to be
 // resumed.
 func (s *Server) followStart(ctx context.Context, id string, seen map[string]time.Time) (done, resume bool) {
-	d, ps := s.cfg.Stream.Driver, s.parkStore()
+	ps := s.parkStore()
 	// Read again: it was listed before the claim.
 	rec, ok := ps.Get(id)
 	moved := rec.Why == park.WhyMoved
 	if !ok || !rec.Parked() || rec.Going == "" && !moved {
 		return true, false
 	}
-	switch {
+	switch d := s.streamerOf(rec.Going); {
 	case holder.ValidID(rec.Going):
 		if d.ToRun(rec.Going) {
 			s.finishStart(ctx, rec, rec.Going, moved)
 			return true, false
 		}
-		if holder.Held(d.Dir, rec.Going) {
+		if holder.Held(s.cfg.Stream.Driver.Dir, rec.Going) {
 			return false, false // it is ending
 		}
 		if rec.Going == rec.PaneID {
@@ -111,7 +111,7 @@ func (s *Server) followStart(ctx context.Context, id string, seen map[string]tim
 			return false, false
 		}
 	}
-	if moved && d.ToRun(rec.PaneID) {
+	if moved && s.streamerOf(rec.PaneID).ToRun(rec.PaneID) {
 		_ = ps.Delete(rec.ID) // it was never stopped
 		return true, false
 	}
@@ -186,11 +186,11 @@ func (s *Server) closeLeftPane(ctx context.Context, pane string) {
 // in herdr now, when a turn of it was cut off there; "" when none was. In herdr
 // its record cannot carry the cut, so this is the one time it is told.
 func (s *Server) leaveCut(id string) string {
-	c := s.cfg.Stream.Driver.CutOf(id)
+	c := s.streamerOf(id).CutOf(id)
 	if c == nil {
 		return ""
 	}
 	key := messageKey(cutMessageID(herdr.AgentInfo{PaneID: id, Cut: c}))
 	s.messages.Drop(key) // else it would follow the agent and say it again
-	return cutNoteHerdr(*c)
+	return cutNoteHerdr(streamKind(s.cfg.Stream.Driver.Dir, id), *c)
 }

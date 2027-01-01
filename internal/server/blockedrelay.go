@@ -12,6 +12,7 @@ import (
 	"github.com/jhjaggars/comebye/internal/dialog"
 	"github.com/jhjaggars/comebye/internal/driver"
 	"github.com/jhjaggars/comebye/internal/driver/claude"
+	"github.com/jhjaggars/comebye/internal/driver/pi"
 	"github.com/jhjaggars/comebye/internal/herdr"
 	"github.com/jhjaggars/comebye/internal/ledger"
 	"github.com/jhjaggars/comebye/internal/outbox"
@@ -621,6 +622,13 @@ func describeBlocked(d *dialog.Dialog, err error) (blockedOn, string) {
 		if x := first(strings.TrimLeft(d.Plan, "# \n")); x != "" {
 			info.Label += " (" + x + ")"
 		}
+	case pi.ConfirmDialog, pi.SelectDialog, pi.TextDialog:
+		info = blockedOn{Kind: "question", Label: "question"}
+		if x := first(d.Title, d.Question); x != "" {
+			info.Label += " (" + x + ")"
+		}
+	case pi.ScreenDialog:
+		info = blockedOn{Kind: "choice", Label: "an extension's screen, which shows only in a terminal"}
 	case dialog.KindConfirm:
 		info = blockedOn{Kind: "confirm", Label: "confirmation"}
 		if x := first(d.Question); x != "" {

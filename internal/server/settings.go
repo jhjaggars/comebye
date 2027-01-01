@@ -139,6 +139,11 @@ type hostSettings struct {
 	// ClaudeStream starts this host's new claude agents in a holder over
 	// stream-json instead of in herdr (stream.go): nil is off.
 	ClaudeStream *bool `json:"claude_stream,omitempty"`
+	// PiStream does the same for its new pi agents (over pi's RPC mode), and
+	// only together with ClaudeStream: one setting, stream, says both (off,
+	// claude, on). A host that had claude_stream on before there was pi
+	// keeps its pi agents in herdr until the user sets stream to on.
+	PiStream *bool `json:"pi_stream,omitempty"`
 	// GitHubDryRun makes the hub record the gh commands that write a plan's
 	// tracking issue (planissue.go) instead of running them: nil is off.
 	// Hub-wide, the user's alone.
@@ -280,6 +285,10 @@ func copySettings(h hostSettings) hostSettings {
 	if h.ClaudeStream != nil {
 		v := *h.ClaudeStream
 		h.ClaudeStream = &v
+	}
+	if h.PiStream != nil {
+		v := *h.PiStream
+		h.PiStream = &v
 	}
 	h.Rollout = rollout.CopyRolloutSettings(h.Rollout)
 	h.Summaries = copySummaries(h.Summaries)
@@ -670,7 +679,11 @@ type settingsBody struct {
 	// given, it replaces the block.
 	Summaries *summariesSettings `json:"summaries"`
 	// ClaudeStream: absent keeps what is set; true or false sets it.
+	// It is the older name of stream, from before there was pi: false is off,
+	// true leaves stream at on or makes it claude.
 	ClaudeStream *bool `json:"claude_stream"`
+	// Stream: absent keeps what is set; "off", "claude" or "on" sets it.
+	Stream *string `json:"stream"`
 	// ShepherdModel: absent keeps what is set; "" puts the start value back.
 	ShepherdModel *string `json:"shepherd_model"`
 	// Rev, when given, must be the revision read; a later one is a 409.
@@ -752,14 +765,33 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		sums = b.Summaries
 	}
-	stream := s.settings.get().ClaudeStream
-	if b.ClaudeStream != nil {
-		if *b.ClaudeStream && s.cfg.Stream.Driver == nil {
-			badSettings(w, "claude_stream: this host cannot run streamed agents (it runs no agents)")
+	cur := s.settings.get()
+	stream, piStream := cur.ClaudeStream, cur.PiStream
+	field := "stream"
+	if b.ClaudeStream != nil && b.Stream == nil {
+		field = "claude_stream"
+		v := streamOff
+		if *b.ClaudeStream {
+			if v = cur.streamMode(); v == streamOff {
+				v = streamClaude
+			}
+		}
+		b.Stream = &v
+	}
+	if b.Stream != nil {
+		v := *b.Stream
+		if v != streamOff && v != streamClaude && v != streamAll {
+			badSettings(w, `stream: want "off", "claude" or "on"`)
 			return
 		}
-		v := *b.ClaudeStream
-		stream = &v
+		if v != streamOff && s.cfg.Stream.Driver == nil {
+			badSettings(w, field+": this host cannot run streamed agents (it runs no agents)")
+			return
+		}
+		c, p := v != streamOff, v == streamAll
+		if stream, piStream = &c, &p; !p {
+			piStream = nil
+		}
 	}
 	shepherdModel := s.settings.get().ShepherdModel
 	if b.ShepherdModel != nil {
@@ -769,7 +801,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	n := normalizeSettings(hostSettings{ShepherdModel: shepherdModel, Summaries: sums, DefaultKind: b.DefaultKind, AllowedKinds: b.AllowedKinds, Kinds: b.Kinds, MaxWorkersPerRepo: b.MaxWorkersPerRepo, SweepLoop: sweepLoop, PushlessFetch: pushless, AutoRollout: autoRollout, PushHook: pushHook, GitHubDryRun: ghDry, Rollout: roll, ReportCheck: reportCheck, SessionDecider: decider, ClaudeStream: stream})
+	n := normalizeSettings(hostSettings{ShepherdModel: shepherdModel, Summaries: sums, DefaultKind: b.DefaultKind, AllowedKinds: b.AllowedKinds, Kinds: b.Kinds, MaxWorkersPerRepo: b.MaxWorkersPerRepo, SweepLoop: sweepLoop, PushlessFetch: pushless, AutoRollout: autoRollout, PushHook: pushHook, GitHubDryRun: ghDry, Rollout: roll, ReportCheck: reportCheck, SessionDecider: decider, ClaudeStream: stream, PiStream: piStream})
 	if b.SweepLoop != nil && b.SweepLoop.EveryMinutes != nil && (*b.SweepLoop.EveryMinutes < int(minSweepEvery/time.Minute) || *b.SweepLoop.EveryMinutes > int(maxSweepEvery/time.Minute)) {
 		badSettings(w, fmt.Sprintf("sweep_loop.every_minutes: want %d to %d", int(minSweepEvery/time.Minute), int(maxSweepEvery/time.Minute)))
 		return

@@ -23,13 +23,13 @@ import (
 // Parking, resuming and restarting streamed agents (docs/agents.md, "Parking
 // and restarting a streamed agent"). A streamed agent is stopped and started
 // by its driver, on its own session and under the id it has. A resume and a
-// restart follow the host's claude_stream setting, so either can move a claude
+// restart follow the host's stream setting, so either can move an
 // agent between herdr and the stream. A move changes its id (a held id is
 // never a pane's), and always goes in this order:
 //
 //  1. a park record names the agent, its session and its old id: whatever
 //     stops the move, the agent can be resumed from it;
-//  2. the old side stops, and is seen to have stopped: two claudes on one
+//  2. the old side stops, and is seen to have stopped: two programs on one
 //     session would each write their own end of it;
 //  3. the new side starts. If it does not, the old one starts again and the
 //     answer says so;
@@ -38,7 +38,7 @@ import (
 //     stops in between finishes the move when it is back (moveleft.go).
 
 // driveWait bounds one stop or start of a streamed agent. It does not end with
-// the request that asked: a newer claude that does not come up is given up for
+// the request that asked: a newer version that does not come up is given up for
 // the one before (holder.TrialWait), and that takes longer than a request.
 const driveWait = 5 * time.Minute
 
@@ -52,11 +52,7 @@ func (s *Server) hereAgents(ctx context.Context) ([]herdr.AgentInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	if d := s.cfg.Stream.Driver; d != nil {
-		as, _ := d.List(ctx)
-		live = append(live, as...)
-	}
-	return live, nil
+	return append(live, s.streamedAgents(ctx)...), nil
 }
 
 // launchErr is a driver's error as an answer.
@@ -81,7 +77,7 @@ func (s *Server) parkBusy(a herdr.AgentInfo, auto bool) *launchError {
 	no := func(msg string) *launchError {
 		return &launchError{status: http.StatusConflict, code: "agent_working", message: msg}
 	}
-	if doing := s.cfg.Stream.Driver.Busy(a.PaneID); len(doing) > 0 {
+	if doing := s.streamerOf(a.PaneID).Busy(a.PaneID); len(doing) > 0 {
 		return no("the agent is busy (" + strings.Join(doing, "; ") + "); park it when it is idle")
 	}
 	switch {
@@ -99,7 +95,7 @@ func (s *Server) parkBusy(a herdr.AgentInfo, auto bool) *launchError {
 // that name may have been a herdr agent's before.
 func (s *Server) launchArgsOf(a herdr.AgentInfo) []string {
 	if isStreamed(a) {
-		args, _ := s.cfg.Stream.Driver.CallerArgs(a.PaneID)
+		args, _ := s.streamerOf(a.PaneID).CallerArgs(a.PaneID)
 		return args
 	}
 	l, _ := s.parkStore().LaunchOf(a.Name)
@@ -120,7 +116,7 @@ func (s *Server) streamsNext(kind, dir string, keep bool) bool {
 // startOnStream starts rec's session as a streamed agent in dir: under the id
 // it had there when it was one, else a new one.
 func (s *Server) startOnStream(ctx context.Context, rec park.Record, dir string) (herdr.AgentInfo, *launchError) {
-	d := s.cfg.Stream.Driver
+	d := s.streamerFor(rec.Kind)
 	ctx, cancel := driveCtx(ctx)
 	defer cancel()
 	if lerr := s.oldSideGone(rec); lerr != nil {
@@ -135,15 +131,17 @@ func (s *Server) startOnStream(ctx context.Context, rec park.Record, dir string)
 		}
 		return a, nil
 	}
-	if err := trustClaudeFolder(dir); err != nil {
-		log.Printf("stream: could not pre-trust %s: %v", dir, err)
+	if rec.Kind == "claude" {
+		if err := trustClaudeFolder(dir); err != nil {
+			log.Printf("stream: could not pre-trust %s: %v", dir, err)
+		}
 	}
 	id := holder.NewID()
 	s.setGoing(rec.ID, id)
-	a, err := d.Start(ctx, driver.StartRequest{ID: id, Name: rec.Name, Kind: "claude", Dir: dir,
+	a, err := d.Start(ctx, driver.StartRequest{ID: id, Name: rec.Name, Kind: rec.Kind, Dir: dir,
 		Session: rec.Session, Args: statusline.WithoutTap(rec.LaunchArgs)})
 	if err != nil {
-		if a.PaneID = id; holder.Held(d.Dir, id) {
+		if a.PaneID = id; holder.Held(s.cfg.Stream.Driver.Dir, id) {
 			return a, &launchError{status: http.StatusBadGateway, code: codeStillRuns, message: errMessage(err) + ", and what was started has not ended"}
 		}
 		s.setGoing(rec.ID, "")
@@ -152,13 +150,13 @@ func (s *Server) startOnStream(ctx context.Context, rec park.Record, dir string)
 	return a, nil
 }
 
-// codeStillRuns: a claude still has the session, so no other may be started.
+// codeStillRuns: a program still has the session, so no other may be started.
 const codeStillRuns = "still_running"
 
 // oldSideGone refuses to start rec's session while a holder still has it.
 func (s *Server) oldSideGone(rec park.Record) *launchError {
 	if d := s.cfg.Stream.Driver; d != nil && holder.ValidID(rec.PaneID) && holder.Held(d.Dir, rec.PaneID) {
-		return &launchError{status: http.StatusConflict, code: codeStillRuns, message: "its old process has not ended yet, and two claudes must not run on one session: try again in a moment"}
+		return &launchError{status: http.StatusConflict, code: codeStillRuns, message: "its old process has not ended yet, and two of them must not run on one session: try again in a moment"}
 	}
 	return nil
 }
@@ -172,7 +170,7 @@ func (s *Server) wentTo(rec park.Record, pane string) park.Record {
 		log.Printf("park: record %s after resume: %v", rec.ID, err)
 		upd = rec
 	}
-	if d := s.cfg.Stream.Driver; d != nil && pane != rec.PaneID && holder.ValidID(rec.PaneID) {
+	if d := s.streamerOf(rec.PaneID); d != nil && pane != rec.PaneID && holder.ValidID(rec.PaneID) {
 		d.Forget(rec.PaneID)
 	}
 	if s.manager != nil {
@@ -236,9 +234,9 @@ const (
 // restartLoses is what a restart of the streamed agent a would end, one line
 // each; nil when it can be restarted now.
 func (s *Server) restartLoses(a herdr.AgentInfo, schedules bool) []string {
-	doing := s.cfg.Stream.Driver.Busy(a.PaneID)
-	// A claude that has ended has no loop or wakeup left to lose.
-	if len(doing) == 0 && schedules && a.InteractiveReady && a.AgentSession != nil {
+	doing := s.streamerOf(a.PaneID).Busy(a.PaneID)
+	// A claude that has ended has no loop or wakeup left to lose, and pi has none.
+	if len(doing) == 0 && schedules && a.Agent == "claude" && a.InteractiveReady && a.AgentSession != nil {
 		path := transcript.DefaultResolver.SessionFileByID(a.AgentSession.Value, a.CWD)
 		if path != "" {
 			if pend, err := pendingSchedule(path, time.Now()); err == nil && pend {
@@ -269,7 +267,7 @@ func (s *Server) restartStreamed(ctx context.Context, a herdr.AgentInfo, b resta
 		s.auditStreamRestart(by, a, true, "the waiting restart was called off")
 		return res, nil
 	}
-	rec := park.Record{ID: park.NewID(), Name: a.Name, Kind: a.Agent, Host: host, SessionKind: "id", Session: a.AgentSession.Value,
+	rec := park.Record{ID: park.NewID(), Name: a.Name, Kind: a.Agent, Host: host, SessionKind: a.AgentSession.Kind, Session: a.AgentSession.Value,
 		CWD: a.CWD, Worktree: a.CWD, LaunchArgs: args, PaneID: a.PaneID, Why: park.WhyMoved, By: by, LastStatus: string(a.Status)}
 	toHerdr := !s.streamsNext(a.Agent, a.CWD, b.Herdr)
 	var herdrArgs []string
@@ -289,7 +287,7 @@ func (s *Server) restartStreamed(ctx context.Context, a herdr.AgentInfo, b resta
 		}
 	}
 	// What would stop it from coming back is said before anything stops.
-	if err := s.cfg.Stream.Driver.Ready(ctx); err != nil && !toHerdr {
+	if err := s.streamerOf(a.PaneID).Ready(ctx); err != nil && !toHerdr {
 		return nil, launchErr("", err)
 	}
 	loses := s.restartLoses(a, !b.ForceSchedule)
@@ -340,7 +338,7 @@ func (s *Server) restartStreamed(ctx context.Context, a herdr.AgentInfo, b resta
 			res.Moved = movedToHerdr
 		}
 	} else {
-		got, err := s.cfg.Stream.Driver.Restart(dctx, a.PaneID, b.Force)
+		got, err := s.streamerOf(a.PaneID).Restart(dctx, a.PaneID, b.Force)
 		if err != nil {
 			if driver.IsCode(err, held.CodeBusy) && !b.Force {
 				return wait([]string{"the turn it has just begun"})
@@ -374,7 +372,7 @@ func (s *Server) restartStreamed(ctx context.Context, a herdr.AgentInfo, b resta
 // it was cut off, else what a restart means.
 func (s *Server) tellRestarted(ctx context.Context, a herdr.AgentInfo, res *restartResult) {
 	if a.Cut != nil && s.tellCut(ctx, a) {
-		res.Note = cutNote(*a.Cut)
+		res.Note = cutNote(a.Agent, *a.Cut)
 		return
 	}
 	if queued, err := s.deliverOrQueue(ctx, res.Agent.ID, orDefault(a.Name, a.PaneID), res.Note); err != nil {
@@ -395,7 +393,7 @@ func streamRestartNote(moved string) string {
 	return "Comebye: " + where + ". A new process runs your session, so nothing you had running survived: check any background task, loop, wakeup or dev server you started."
 }
 
-// streamPID is the process of a streamed agent's claude, 0 when unknown.
+// streamPID is the process of a streamed agent's program, 0 when unknown.
 func (s *Server) streamPID(id string) int {
 	c, err := holder.Dial(s.cfg.Stream.Driver.Dir, id, 2*time.Second)
 	if err != nil {
@@ -416,7 +414,7 @@ func (s *Server) auditStreamRestart(by string, a herdr.AgentInfo, ok bool, detai
 // agent says it did not work and a runs as before; without one, that a is
 // parked, or was not stopped at all (the message says which).
 func (s *Server) streamToHerdr(ctx context.Context, a herdr.AgentInfo, rec park.Record, args []string, force bool) (*herdr.AgentInfo, *launchError) {
-	d, ps := s.cfg.Stream.Driver, s.parkStore()
+	d, ps := s.streamerOf(a.PaneID), s.parkStore()
 	rec.ParkedAt = time.Now().UTC()
 	s.starting.Store(rec.ID, true)
 	defer s.starting.Delete(rec.ID)
@@ -450,7 +448,7 @@ func (s *Server) streamToHerdr(ctx context.Context, a herdr.AgentInfo, rec park.
 		if err := s.closeWorkspace(ctx, lerr.workspace); err != nil {
 			parked()
 			return nil, &launchError{status: lerr.status, code: lerr.code, workspace: lerr.workspace, message: failed +
-				", and the workspace it was tried in did not close (" + errMessage(err) + "): the agent is parked, so that no two claudes run on its session. Close the workspace, then resume it"}
+				", and the workspace it was tried in did not close (" + errMessage(err) + "): the agent is parked, so that no two of them run on its session. Close the workspace, then resume it"}
 		}
 		if !s.nameGone(ctx, a.Name) {
 			parked()
@@ -470,7 +468,7 @@ func (s *Server) streamToHerdr(ctx context.Context, a herdr.AgentInfo, rec park.
 // agent was on when it stopped: it may have gone to another session (/clear) or
 // model since it was listed.
 func (s *Server) asParked(rec park.Record, args []string) (park.Record, []string, error) {
-	sid, launch, ok := s.cfg.Stream.Driver.RunsWith(rec.PaneID)
+	sid, launch, ok := s.streamerOf(rec.PaneID).RunsWith(rec.PaneID)
 	if !ok || sid == rec.Session && slices.Equal(launch, rec.LaunchArgs) {
 		return rec, args, nil
 	}
@@ -498,7 +496,7 @@ func (s *Server) nameGone(ctx context.Context, name string) bool {
 }
 
 // herdrToStream starts the agent whose process in pane has just ended over
-// the stream instead, and closes the pane. When claude does not come up there
+// the stream instead, and closes the pane. When it does not come up there
 // it answers the reason, and the caller starts it in the pane again.
 func (s *Server) herdrToStream(ctx context.Context, pane string, p *restartPending, cwd, by string) (*herdr.AgentInfo, *launchError) {
 	ps := s.parkStore()

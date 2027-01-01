@@ -204,7 +204,7 @@ func (s *Server) promptMoving(w http.ResponseWriter, mv moving, a *herdr.AgentIn
 		s.typed.recordID(id, originAgent, from, to, body.Text)
 	}
 	if a == nil {
-		a = &herdr.AgentInfo{PaneID: mv.Pane, Name: mv.Name, Agent: claude.Kind, Status: herdr.StatusUnknown}
+		a = &herdr.AgentInfo{PaneID: mv.Pane, Name: mv.Name, Agent: s.moveKind(mv), Status: herdr.StatusUnknown}
 	}
 	v, _ := s.messageHere(id)
 	writeJSON(w, map[string]any{"agent": *a, "message": v})
@@ -268,3 +268,16 @@ func (s *Server) whereNow(r outbox.Record, pane string) (to *herdr.AgentInfo, wa
 // errOnTheMove holds what comebye itself types for an agent that is on the
 // move, as while the user types: the sender keeps it and asks again.
 var errOnTheMove = &herdr.Error{Code: "input_busy", Message: "the agent is being moved between herdr and the stream"}
+
+// moveKind is the kind of the agent of a move, for one that is listed nowhere.
+func (s *Server) moveKind(mv moving) string {
+	if ps := s.parkStore(); ps != nil {
+		if rec, ok := ps.Get(mv.ID); ok && rec.Kind != "" {
+			return rec.Kind
+		}
+	}
+	if k := streamKind(s.cfg.Stream.Driver.Dir, mv.Pane); k != "" {
+		return k
+	}
+	return claude.Kind
+}

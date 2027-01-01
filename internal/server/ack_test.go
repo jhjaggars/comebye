@@ -128,7 +128,7 @@ func (r *ackRig) hub(stateDir string) *ackHub {
 // start starts a streamed agent through h and waits until it is idle.
 func (r *ackRig) start(h *ackHub, name string) herdr.AgentInfo {
 	r.t.Helper()
-	a, lerr := h.startStreamed(context.Background(), name, r.repo, nil, "[[say]] ready")
+	a, lerr := h.startStreamed(context.Background(), "claude", name, r.repo, nil, "[[say]] ready")
 	if lerr != nil {
 		r.t.Fatal(lerr.message)
 	}
@@ -282,7 +282,7 @@ func TestStreamedBriefSurvivesARestart(t *testing.T) {
 			dir := t.TempDir()
 			h := r.hub(dir)
 			text := "the brief, " + step
-			left := r.killedAt(h, dir, "msg/", step, func() { h.startStreamed(context.Background(), "brief-"+step, r.repo, nil, text) })
+			left := r.killedAt(h, dir, "msg/", step, func() { h.startStreamed(context.Background(), "claude", "brief-"+step, r.repo, nil, text) })
 			h2 := r.hub(left)
 			waitUntil(t, "the agent", func() bool { return h2.resolveAgent("brief-"+step) != nil })
 			r.once(h2, h2.resolveAgent("brief-"+step).PaneID, text)
