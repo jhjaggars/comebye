@@ -651,7 +651,11 @@ func (s *Server) watchWorkers(ctx context.Context, p ledger.Plan, agents []herdr
 }
 
 // goneWatched: m is a slice's worker whose death the plan's owner is told of.
+// One removed with its work on the base left nothing to hand to another.
 func goneWatched(p ledger.Plan, members []ledger.Entry, m ledger.Entry) bool {
+	if m.Status == ledger.Removed && ledger.InBase(m) {
+		return false
+	}
 	return m.Slice != "" && m.Lands == "" && p.SliceApproved(m.Slice) &&
 		p.SliceState(m.Slice, members) != ledger.SliceLanded && !replacedWorker(members, m)
 }

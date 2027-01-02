@@ -373,7 +373,7 @@ func (p Plan) SliceStateIn(env *WaitEnv, id string, members []Entry) string {
 		switch {
 		case SliceLandedBy(e, id):
 			st = SliceLanded
-		case !p.Lifecycle && (e.FinishedAt != nil || e.Status == Landing):
+		case !p.Lifecycle && (e.FinishedAt != nil || e.Status == Landing || savedByProof(e)):
 			st = SliceReported // a plan from before the hub followed it: as it was
 		case p.Lifecycle && reportedBy(&p, *newest):
 			st = SliceReported

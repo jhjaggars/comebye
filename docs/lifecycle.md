@@ -677,6 +677,21 @@ approved from this version on (`lifecycle`), reporting is not the end:
 A plan without a table, and a plan approved before, keeps the earlier
 meaning: done when its workers have reported.
 
+**Landed work stays finished.** A member whose work is proved to be on the
+base counts as finished also once it is marked, removed or archived, though it
+never reported again (a lander landed it, so it has no finish time). The proof
+is the hub's landing check on the entry, or the record of an automatic removal
+that names the commits found in the base ("every commit is in …", "merged as PR
+#N", a rebase); "no commits beyond …" is none, and neither is the status. A
+landing known to be reverted does not count. Without proof, a removed worker
+that never finished still counts as failed.
+
+A plan settled as `partial` only because such members read as failed goes back
+by itself: open while slices remain, else `done`, with no second push or
+notice. Its queued steps the hub had skipped for that reason stay failed
+(nothing old starts by itself) and do not count against the plan: hand their
+slice off again.
+
 **A dead shepherd or worker** (#172, slice M9; `lifecycle` plans only). An
 agent is **gone** only when all of these hold:
 
@@ -712,8 +727,9 @@ stays listed). A queued or failed handoff, and an agent that ended with
   from the old one's base. The old branch and worktree are not touched, and
   the old entry's loop is cleared. Open to-dos that waited on the old agent
   move to the new one. If it cannot start, the to-do is filed again saying why.
-- **A worker.** When a slice's worker is gone without a report, the plan's
-  owner is told once, at once, with what to do.
+- **A worker.** When a slice's worker is gone without a report (one removed
+  with its work proved on the base is not), the plan's owner is told once, at
+  once, with what to do.
 
 **The slice table** (#172, slice M5). The planner files the plan's slices
 as data beside its Page, so the hub (and a shepherd whose context was

@@ -1,0 +1,376 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "h8d0585d6de32",
+      "host": "desk",
+      "repo": "/x/proj",
+      "repo_name": "proj",
+      "branch": "a1",
+      "brief": "",
+      "status": "removed",
+      "created_at": "2027-01-02T00:09:21.389964163Z",
+      "final_report": "done",
+      "report_source": "explicit",
+      "plan_id": "ha50d6ce63fa6",
+      "slice": "P1",
+      "reply_to": {
+        "agent_id": "desk/w1:p1"
+      },
+      "removed_at": "2027-01-02T00:09:21.389646039Z",
+      "approval": {
+        "at": "2027-01-02T00:09:21.389646039Z",
+        "reported_at": "2027-01-02T00:09:21.389646039Z"
+      },
+      "land_check": {
+        "at": "2027-01-02T00:09:21.389646039Z",
+        "ok": true,
+        "verdict": "",
+        "state": "landed",
+        "unmerged": 0,
+        "unpushed": 0
+      }
+    },
+    {
+      "id": "h27bd335fbf53",
+      "host": "desk",
+      "repo": "/x/proj",
+      "repo_name": "proj",
+      "branch": "a2",
+      "brief": "",
+      "status": "failed",
+      "error": "skipped: the earlier step on a1 failed or was removed unfinished",
+      "created_at": "2027-01-02T00:09:21.390229703Z",
+      "after": [
+        "h8d0585d6de32"
+      ],
+      "plan_id": "ha50d6ce63fa6",
+      "slice": "P2"
+    },
+    {
+      "id": "h67d8fd942b0b",
+      "host": "desk",
+      "repo": "/x/proj",
+      "repo_name": "proj",
+      "branch": "a3",
+      "brief": "",
+      "status": "removed",
+      "created_at": "2027-01-02T00:09:21.390270937Z",
+      "final_report": "done",
+      "report_source": "explicit",
+      "plan_id": "ha50d6ce63fa6",
+      "slice": "P3",
+      "reply_to": {
+        "agent_id": "desk/w1:p1"
+      },
+      "removed_at": "2027-01-02T00:09:21.389646039Z",
+      "approval": {
+        "at": "2027-01-02T00:09:21.389646039Z",
+        "reported_at": "2027-01-02T00:09:21.389646039Z"
+      },
+      "land_check": {
+        "at": "2027-01-02T00:09:21.389646039Z",
+        "ok": true,
+        "verdict": "",
+        "state": "landed",
+        "unmerged": 0,
+        "unpushed": 0
+      }
+    },
+    {
+      "id": "hd6e2bd648e6e",
+      "host": "desk",
+      "repo": "/x/proj",
+      "repo_name": "proj",
+      "branch": "b1",
+      "brief": "",
+      "status": "removed",
+      "created_at": "2027-01-02T00:09:21.390433658Z",
+      "final_report": "done",
+      "report_source": "explicit",
+      "plan_id": "hb49cd0951740",
+      "slice": "P1",
+      "reply_to": {
+        "agent_id": "desk/w1:p1"
+      },
+      "removed_at": "2027-01-02T00:09:21.389646039Z",
+      "approval": {
+        "at": "2027-01-02T00:09:21.389646039Z",
+        "reported_at": "2027-01-02T00:09:21.389646039Z"
+      },
+      "land_check": {
+        "at": "2027-01-02T00:09:21.389646039Z",
+        "ok": true,
+        "verdict": "",
+        "state": "landed",
+        "unmerged": 0,
+        "unpushed": 0
+      }
+    },
+    {
+      "id": "h3f2a7c429585",
+      "host": "desk",
+      "repo": "/x/proj",
+      "repo_name": "proj",
+      "branch": "b2",
+      "brief": "",
+      "status": "removed",
+      "created_at": "2027-01-02T00:09:21.39057168Z",
+      "final_report": "done",
+      "report_source": "explicit",
+      "plan_id": "hb49cd0951740",
+      "slice": "P2",
+      "reply_to": {
+        "agent_id": "desk/w1:p1"
+      },
+      "removed_at": "2027-01-02T00:09:21.389646039Z",
+      "approval": {
+        "at": "2027-01-02T00:09:21.389646039Z",
+        "reported_at": "2027-01-02T00:09:21.389646039Z"
+      },
+      "land_check": {
+        "at": "2027-01-02T00:09:21.389646039Z",
+        "ok": true,
+        "verdict": "",
+        "state": "landed",
+        "unmerged": 0,
+        "unpushed": 0
+      }
+    },
+    {
+      "id": "hbb23ac32860a",
+      "host": "desk",
+      "repo": "/x/proj",
+      "repo_name": "proj",
+      "branch": "c1",
+      "brief": "",
+      "status": "removed",
+      "created_at": "2027-01-02T00:09:21.390781248Z",
+      "final_report": "done",
+      "report_source": "explicit",
+      "plan_id": "h140bbb9fb87b",
+      "slice": "P1",
+      "reply_to": {
+        "agent_id": "desk/w1:p1"
+      },
+      "removed_at": "2027-01-02T00:09:21.389646039Z",
+      "approval": {
+        "at": "2027-01-02T00:09:21.389646039Z",
+        "reported_at": "2027-01-02T00:09:21.389646039Z"
+      },
+      "land_check": {
+        "at": "2027-01-02T00:09:21.389646039Z",
+        "ok": true,
+        "verdict": "",
+        "state": "landed",
+        "unmerged": 0,
+        "unpushed": 0
+      }
+    },
+    {
+      "id": "h7e1e38f75b9c",
+      "host": "desk",
+      "repo": "/x/proj",
+      "repo_name": "proj",
+      "branch": "c2",
+      "brief": "",
+      "status": "removed",
+      "created_at": "2027-01-02T00:09:21.390880375Z",
+      "final_report": "done",
+      "report_source": "explicit",
+      "plan_id": "h140bbb9fb87b",
+      "slice": "P2",
+      "reply_to": {
+        "agent_id": "desk/w1:p1"
+      },
+      "removed_at": "2027-01-02T00:09:21.389646039Z",
+      "approval": {
+        "at": "2027-01-02T00:09:21.389646039Z",
+        "reported_at": "2027-01-02T00:09:21.389646039Z"
+      }
+    },
+    {
+      "id": "ha93e1fc18445",
+      "host": "desk",
+      "repo": "/x/proj",
+      "repo_name": "proj",
+      "branch": "d1",
+      "brief": "",
+      "status": "running",
+      "created_at": "2027-01-02T00:09:21.391504936Z",
+      "plan_id": "h27b797d283b5",
+      "slice": "P1",
+      "reply_to": {
+        "agent_id": "desk/w1:p1"
+      }
+    },
+    {
+      "id": "hf65a3ab6bc29",
+      "host": "desk",
+      "repo": "/x/proj",
+      "repo_name": "proj",
+      "branch": "d2",
+      "brief": "",
+      "status": "waiting",
+      "created_at": "2027-01-02T00:09:21.391567891Z",
+      "plan_id": "h27b797d283b5",
+      "slice": "P2"
+    }
+  ],
+  "marks": null,
+  "plans": [
+    {
+      "id": "ha50d6ce63fa6",
+      "title": "open",
+      "size": 3,
+      "reply_to": {
+        "agent_id": "desk/w1:p1"
+      },
+      "created_at": "2027-01-02T00:09:21.389657Z",
+      "outcome": "partial",
+      "settled_at": "2027-01-02T00:09:21.391066293Z",
+      "notified": true,
+      "callback": {
+        "state": "delivered",
+        "at": "2027-01-02T00:09:21.391066293Z",
+        "tries": 1,
+        "to": "desk/w1:p1",
+        "delivered_at": "2027-01-02T00:09:21.389646039Z"
+      },
+      "slices": [
+        {
+          "id": "P1",
+          "title": "Slice P1"
+        },
+        {
+          "id": "P2",
+          "title": "Slice P2",
+          "waits_for": [
+            "P1"
+          ]
+        },
+        {
+          "id": "P3",
+          "title": "Slice P3",
+          "waits_for": [
+            "P1"
+          ]
+        }
+      ],
+      "approved": [
+        "P1",
+        "P2",
+        "P3"
+      ],
+      "approved_at": "2027-01-02T00:09:21.389646039Z",
+      "ready_notices": true,
+      "lifecycle": true
+    },
+    {
+      "id": "hb49cd0951740",
+      "title": "alldone",
+      "size": 2,
+      "reply_to": {
+        "agent_id": "desk/w1:p1"
+      },
+      "created_at": "2027-01-02T00:09:21.390341506Z",
+      "outcome": "partial",
+      "settled_at": "2027-01-02T00:09:21.391066293Z",
+      "notified": true,
+      "callback": {
+        "state": "delivered",
+        "at": "2027-01-02T00:09:21.391066293Z",
+        "tries": 1,
+        "to": "desk/w1:p1",
+        "delivered_at": "2027-01-02T00:09:21.389646039Z"
+      },
+      "slices": [
+        {
+          "id": "P1",
+          "title": "Slice P1"
+        },
+        {
+          "id": "P2",
+          "title": "Slice P2",
+          "waits_for": [
+            "P1"
+          ]
+        }
+      ],
+      "approved": [
+        "P1",
+        "P2"
+      ],
+      "approved_at": "2027-01-02T00:09:21.389646039Z",
+      "ready_notices": true
+    },
+    {
+      "id": "h140bbb9fb87b",
+      "title": "real",
+      "size": 2,
+      "reply_to": {
+        "agent_id": "desk/w1:p1"
+      },
+      "created_at": "2027-01-02T00:09:21.390679656Z",
+      "outcome": "partial",
+      "settled_at": "2027-01-02T00:09:21.391066293Z",
+      "notified": true,
+      "callback": {
+        "state": "delivered",
+        "at": "2027-01-02T00:09:21.391066293Z",
+        "tries": 1,
+        "to": "desk/w1:p1",
+        "delivered_at": "2027-01-02T00:09:21.389646039Z"
+      },
+      "slices": [
+        {
+          "id": "P1",
+          "title": "Slice P1"
+        },
+        {
+          "id": "P2",
+          "title": "Slice P2",
+          "waits_for": [
+            "P1"
+          ]
+        }
+      ],
+      "approved": [
+        "P1",
+        "P2"
+      ],
+      "approved_at": "2027-01-02T00:09:21.389646039Z",
+      "ready_notices": true,
+      "lifecycle": true
+    },
+    {
+      "id": "h27b797d283b5",
+      "title": "queued",
+      "size": 2,
+      "reply_to": {
+        "agent_id": "desk/w1:p1"
+      },
+      "created_at": "2027-01-02T00:09:21.391374459Z",
+      "slices": [
+        {
+          "id": "P1",
+          "title": "Slice P1"
+        },
+        {
+          "id": "P2",
+          "title": "Slice P2",
+          "waits_for": [
+            "P1"
+          ]
+        }
+      ],
+      "approved": [
+        "P1",
+        "P2"
+      ],
+      "approved_at": "2027-01-02T00:09:21.389646039Z",
+      "ready_notices": true,
+      "lifecycle": true
+    }
+  ]
+}

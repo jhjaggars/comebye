@@ -246,19 +246,19 @@ const (
 	MemberMoved = "moved"
 )
 
-// MemberOutcome says where a plan member stands: ok once it finished
-// (a finished worker that was marked or removed afterwards is still ok),
-// failed when its handoff failed or it was removed without finishing,
-// pending otherwise.
+// MemberOutcome says where a plan member stands: ok once it finished or its
+// work is proved to be on the base (InBase; marked, removed or archived
+// afterwards it is still ok), failed when its handoff failed or it was removed
+// without either, pending otherwise.
 func MemberOutcome(e Entry) string {
 	switch {
-	case e.Status == Failed, e.Status == Removed && e.FinishedAt == nil:
+	case e.Status == Failed, e.Status == Removed && e.FinishedAt == nil && !InBase(e):
 		return MemberFailed
 	case e.Status == Landing, e.Status == Landed:
 		return MemberOK // it reported before it was approved to land
 	case e.Status == Running:
 		return MemberPending
-	case e.FinishedAt != nil:
+	case e.FinishedAt != nil, InBase(e):
 		return MemberOK
 	}
 	return MemberPending
@@ -373,6 +373,10 @@ func (s *Store) EvalPlans(now time.Time, building func(Plan) bool, landed ...fun
 		if p.Size < 1 || !ready[p.ID] {
 			continue // not building yet: its members may still be queued or unnamed
 		}
+		if s.rejudgeLocked(p, green) {
+			changed = true
+			continue
+		}
 		outcome, moved := s.planOutcomeLocked(p, green)
 		if outcome == "" {
 			continue
@@ -414,8 +418,8 @@ func (s *Store) planOutcomeLocked(p *Plan, green func(Entry) bool) (outcome stri
 		if e.PlanID != p.ID {
 			continue
 		}
-		if s.droppedLocked(e) {
-			continue // handed off again since; the new entry counts
+		if s.uncountedLocked(e) {
+			continue // handed off again since, or never run for landed work read as failed
 		}
 		members++
 		o := MemberOutcome(*e)
@@ -464,7 +468,7 @@ func (s *Store) approvedLandedLocked(p *Plan, green func(Entry) bool) (all, lost
 	for _, id := range p.Approved {
 		landed, workers, failed := false, 0, 0
 		for _, e := range s.data.Entries {
-			if e.PlanID != p.ID || e.Slice != id || s.droppedLocked(e) {
+			if e.PlanID != p.ID || e.Slice != id || s.uncountedLocked(e) {
 				continue
 			}
 			workers++
@@ -559,6 +563,8 @@ func reportedBy(p *Plan, e Entry) bool {
 	switch {
 	case e.Status == Landing, e.Status == Landed:
 		return true // it reported before it was approved to land
+	case savedByProof(e):
+		return true // proved on the base, by a removal that had no check to show
 	case MemberOutcome(e) == MemberFailed, e.FinishedAt == nil, e.GoneAt != nil:
 		return false
 	case e.OwnReport():
