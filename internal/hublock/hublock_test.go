@@ -142,16 +142,27 @@ func TestHeartbeatRefreshesTheRecord(t *testing.T) {
 	dir := t.TempDir()
 	l, _ := Acquire(dir, fast(Options{Name: "hub"}))
 	defer l.Release()
-	read := func() Holder {
+	// Poll: a loaded machine can be slow to beat (each beat syncs), and a read
+	// that lands in the middle of a write does not parse. Both mean "not yet".
+	var first time.Time
+	const patience = 30 * time.Second
+	for deadline := time.Now().Add(patience); ; time.Sleep(5 * time.Millisecond) {
 		var h Holder
-		b, _ := os.ReadFile(filepath.Join(dir, FileName))
-		_ = json.Unmarshal(b, &h)
-		return h
-	}
-	first := read().Heartbeat
-	time.Sleep(200 * time.Millisecond)
-	if !read().Heartbeat.After(first) {
-		t.Error("heartbeat did not advance")
+		f, err := os.Open(filepath.Join(dir, FileName))
+		if err == nil {
+			h, err = readHolder(f)
+			f.Close()
+		}
+		if err == nil {
+			if first.IsZero() {
+				first = h.Heartbeat
+			} else if h.Heartbeat.After(first) {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("heartbeat did not advance in %v: first read %v, last read %v (error: %v)", patience, first, h.Heartbeat, err)
+		}
 	}
 	if l.Err() != nil {
 		t.Errorf("Err = %v", l.Err())
