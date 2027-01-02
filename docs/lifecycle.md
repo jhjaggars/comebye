@@ -371,6 +371,22 @@ sweep comes first. The mark says that the approved work (or the landed
 commits) is in `origin/<default>`. The archive's daily proof does not do
 this.
 
+### What the worktree has checked out
+
+The checks count from the branch recorded for the session, and look at the
+worktree's HEAD as well. When HEAD is on another branch, or on none, and holds
+commits that neither the recorded branch nor the default branch has, the
+session is kept and shown as "needs a look", with where the worktree is and
+how many commits are only there. HEAD is proven as the recorded branch is for
+a mark (the same commits, squash-merged, rebased, or a merged pull request at
+its tip), against the default branch; a HEAD that cannot be compared keeps the
+session. This holds for the sweep, for the automatic removal and clean-up (also
+for a session marked before the commits appeared), and for the host's own look
+right before it removes. The removals review warns as for other unmerged work.
+A landing check is about its branch: follow-up commits on HEAD are a note
+there and do not fail it. A host older than this says nothing about HEAD, and
+is judged by the recorded branch alone, as before.
+
 ### The scheduled sweep
 
 The hub runs `comebye sweep` for you and cleans up what it proves safe

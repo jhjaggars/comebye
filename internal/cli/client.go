@@ -616,6 +616,10 @@ type apiEntry struct {
 		Unmerged int    `json:"unmerged_commits"`
 		BaseUsed string `json:"base_used"`
 		Own      *int   `json:"own_commits"`
+		OffHead  *struct {
+			Branch  string `json:"branch"`
+			Commits int    `json:"commits"`
+		} `json:"off_head"`
 	} `json:"checks"`
 }
 

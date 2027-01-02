@@ -623,7 +623,7 @@ func (s *Server) landingChecks(ctx context.Context, e ledger.Entry) *removal {
 		}
 	}
 	it := &removal{ID: e.AgentID, Host: e.Host, EntryID: e.ID, Repo: e.RepoName, Branch: landBranch(e), Base: base,
-		Worktree: e.Worktree, Warnings: []string{}, Notes: []string{}, opts: opts}
+		Worktree: e.Worktree, Warnings: []string{}, Notes: []string{}, opts: opts, landing: true}
 	s.checkRemoval(ctx, it)
 	return it
 }

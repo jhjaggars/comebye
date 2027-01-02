@@ -112,6 +112,8 @@ func workProven(it *removal) (ok bool, why string) {
 		return false, "its worktree is not in a state to remove"
 	case c.Dirty || c.DirtyFiles > 0:
 		return false, "the worktree has uncommitted or untracked files"
+	case c.OffHead != nil:
+		return false, c.OffHead.text()
 	case len(it.Warnings) > 0:
 		return false, it.Warnings[0]
 	}

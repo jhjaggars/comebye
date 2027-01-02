@@ -38,6 +38,7 @@ type twoHosts struct {
 
 	mu      sync.Mutex
 	strip   []string     // query keys the peer does not get
+	dropped string       // a field the peer's checks answer lacks (see old)
 	checks  []url.Values // checks calls as the peer received them
 	prompts []string     // "pane: text" typed on the peer
 }
@@ -61,14 +62,18 @@ func newTwoHosts(t *testing.T, agents, hubAgents []string) *twoHosts {
 // (sweepOf) or recheck; the checks fetch the repository's origin, which
 // writes its remote-tracking refs, and gh is stubbed by TestMain
 // (ghRuns = realGhRuns for the real one).
-func twoHostsOver(t *testing.T, repo string, e ledger.Entry, agents, hubAgents []string) (*twoHosts, ledger.Entry) {
+func twoHostsOver(t *testing.T, repo string, e ledger.Entry, agents, hubAgents []string, peerHerdr ...*herdr.Client) (*twoHosts, ledger.Entry) {
 	t.Helper()
 	h := &twoHosts{t: t}
 	root := []string{filepath.Dir(repo)}
 	if e.Worktree != "" && filepath.Dir(e.Worktree) != root[0] {
 		root = append(root, filepath.Dir(e.Worktree))
 	}
-	h.peer = newServer(t, Config{ReadLines: 100, HostName: "kube", StateDir: t.TempDir(), LaunchRoots: root}, nil, nil)
+	var pc *herdr.Client // without one the peer answers checks, and removes nothing
+	if len(peerHerdr) > 0 {
+		pc = peerHerdr[0]
+	}
+	h.peer = newServer(t, Config{ReadLines: 100, HostName: "kube", StateDir: t.TempDir(), LaunchRoots: root}, pc, nil)
 	ph := h.peer.Handler()
 	ps := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -99,7 +104,20 @@ func twoHostsOver(t *testing.T, repo string, e ledger.Entry, agents, hubAgents [
 			h.checks = append(h.checks, q)
 			h.mu.Unlock()
 			r.URL.RawQuery = q.Encode()
-			ph.ServeHTTP(w, r)
+			h.mu.Lock()
+			drop := h.dropped
+			h.mu.Unlock()
+			if drop == "" {
+				ph.ServeHTTP(w, r)
+				return
+			}
+			r.Header.Del("Accept-Encoding")
+			rec := httptest.NewRecorder()
+			ph.ServeHTTP(rec, r)
+			var m map[string]any
+			json.Unmarshal(rec.Body.Bytes(), &m)
+			delete(m, drop)
+			writeJSONStatus(w, rec.Code, m)
 		default:
 			ph.ServeHTTP(w, r)
 		}
@@ -148,6 +166,14 @@ func (h *twoHosts) without(keys ...string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.strip = keys
+}
+
+// old makes the peer answer its checks without field from now on, as one
+// from before it would.
+func (h *twoHosts) old(field string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.dropped = field
 }
 
 // asked lists the values of key in the checks calls the peer received.

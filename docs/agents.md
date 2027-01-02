@@ -338,6 +338,8 @@ day and the check goes on with what it has) and classified:
   through the normal mark, so the session is asked what is left to finish;
 - **needs a look**: not marked, with why: the agent is working or blocked,
   uncommitted changes, an unfinished rebase or merge, commits on no remote,
+  commits checked out in the worktree that only it holds (another branch, or a
+  detached HEAD),
   commits **pushed but not merged** (an open PR is active work), a gone
   worktree whose branch or recorded commits are not in the base (a gone
   worktree with nothing unmerged is ready), or the checks failed;
@@ -393,7 +395,8 @@ holds it (see [lifecycle: Holds](lifecycle.md#holds); a follow-up to-do is the
 user's and does not count); it is not a coordinator and is not working or
 blocked. Anything else stays in
 the review as before. The removal keeps the worktree whenever anything is
-unmerged; when the worktree goes, its local branch goes with it (every commit
+unmerged, on the recorded branch or only on what the worktree has checked out
+([lifecycle](lifecycle.md#what-the-worktree-has-checked-out)); when the worktree goes, its local branch goes with it (every commit
 is in the base), and the remote branch is not touched. Each one writes an audit entry
 (`worker.auto_remove`), puts "removed X automatically: landed, clean, SAFE" in
 the coordinator's digest, and is listed in the review for a day with an
@@ -422,7 +425,8 @@ the same host routes; a peer too old to answer the origin check stays in the
 review.
 
 **Discarding.** When a marked session's worktree has work a removal would
-keep (uncommitted changes, unmerged commits, an unfinished rebase or
+keep (uncommitted changes, unmerged commits, commits only on what it has
+checked out, an unfinished rebase or
 merge), the review lists what would be lost: the unmerged commits (and how
 many are on no remote, i.e. exist only there), the uncommitted files and
 the branch, and offers **Discard work…**. Only after you confirm, it

@@ -914,6 +914,16 @@ class NudgeRecord(Record):
     }
 
 
+class OffHead(Record):
+    "What a worktree has checked out beside the branch the checks counted from. (Go: server.offHead)"
+    _go = "server.offHead"
+    _fields = {
+        "branch": ("branch", "str"),
+        "commits": ("commits", "int"),
+        "base": ("base", "str"),
+    }
+
+
 class Option(Record):
     "One row of a dialog. (Go: dialog.Option)"
     _go = "dialog.Option"
@@ -1998,6 +2008,7 @@ class WorktreeChecks(Record):
         "repo_note": ("repo_note", "str"),
         "gone_in_origin": ("gone_in_origin", "str"),
         "tip": ("tip", "str"),
+        "off_head": ("off_head", "OffHead?"),
         "in_progress": ("in_progress", "str"),
         "error": ("error", "str"),
         "detail": ("detail", "WorktreeDetail?"),
@@ -2097,6 +2108,7 @@ RECORDS = {
     "MemberView": MemberView,
     "MovedView": MovedView,
     "NudgeRecord": NudgeRecord,
+    "OffHead": OffHead,
     "Option": Option,
     "OriginCheck": OriginCheck,
     "Page": Page,

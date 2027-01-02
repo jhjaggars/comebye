@@ -615,6 +615,11 @@ NudgeRecord  (ledger.NudgeRecord)  The hub's one nudge to a plan's worker, and w
   resumed bool  The worker worked again after the nudge.
   told time?    The plan's owner was told it went idle again without a report.
 
+OffHead  (server.offHead)  What a worktree has checked out beside the branch the checks counted from.
+  branch str   The branch HEAD is on; "" when it is detached.
+  commits int  Counts those only HEAD leads to; -1: HEAD could not be compared.
+  base str     The default branch HEAD was compared with.
+
 Option  (dialog.Option)  One row of a dialog.
   label str
   description str
@@ -1341,6 +1346,7 @@ WorktreeChecks  (server.worktreeChecks)  The safety checks before a worker's wor
   repo_note str
   gone_in_origin str      Is, for a gone worktree with records, origin's copy of the base ("origin/main") when every record has all its commits in it: what an automatic removal...
   tip str                 The commit the checks looked at (the branch, else HEAD); a discard is refused if it moved since the user reviewed it.
+  off_head OffHead?       The worktree's HEAD holds commits that are neither on the branch the checks looked at nor in the default branch.
   in_progress str         Names an unfinished git operation in the worktree: rebase, merge, cherry-pick, revert or bisect.
   error str
   detail WorktreeDetail?  Filled in for an inspection (checks?detail=1).

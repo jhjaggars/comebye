@@ -782,6 +782,8 @@ func (s *Server) recheckCommits(ctx context.Context, it *removal, item ledger.As
 		return unchecked("the worktree is gone")
 	case c.Unmerged < 0 || c.Error != "":
 		return unchecked(orDefault(c.Error, "the branch could not be checked"))
+	case item.Branch == "" && c.OffHead != nil: // "commits" that name no branch
+		return itemOpen, "are not safe (" + c.OffHead.text() + ")", nil
 	case c.Unmerged == 0:
 		return itemResolved, "are all in " + orDefault(c.BaseUsed, "the base"), nil
 	case c.Equivalent != "":

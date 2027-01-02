@@ -148,6 +148,9 @@ func (g gen) checks() (*worktreeChecks, string) {
 	if g.one(4) {
 		c.Equivalent = "squashed"
 	}
+	if g.one(5) {
+		c.OffHead = &offHead{Branch: g.pick("", "next"), Commits: g.intIn(-1, 2), Base: "main"}
+	}
 	for range g.r.Intn(3) {
 		c.Records = append(c.Records, "fix/x")
 	}
@@ -264,6 +267,9 @@ func (g gen) nearlyClean() *removal {
 	}
 	if f() {
 		c.Primary = true
+	}
+	if f() {
+		c.OffHead = &offHead{Commits: 1, Base: "main"}
 	}
 	if f() {
 		c.Error = "boom"

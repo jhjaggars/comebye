@@ -976,7 +976,10 @@ func printLedger(e *Env, o *outOpts, lg *ledgerResp, entries []apiEntry, total s
 			if en.Checks.Unmerged > 0 {
 				notes = append(notes, fmt.Sprintf("not merged: %d commits not in %s", en.Checks.Unmerged, dash(en.Checks.BaseUsed)))
 			}
-			if en.Checks.Unmerged == 0 && en.Checks.Own != nil && *en.Checks.Own == 0 {
+			if en.Checks.OffHead != nil {
+				notes = append(notes, "commits checked out in the worktree are not in the default branch")
+			}
+			if en.Checks.Unmerged == 0 && en.Checks.OffHead == nil && en.Checks.Own != nil && *en.Checks.Own == 0 {
 				notes = append(notes, "no commits of its own: follows the idle clock")
 			}
 		}
@@ -1526,7 +1529,11 @@ type apiInspection struct {
 		} `json:"landed"`
 		InProgress string `json:"in_progress"`
 		Error      string `json:"error"`
-		Detail     *struct {
+		OffHead    *struct {
+			Branch  string `json:"branch"`
+			Commits int    `json:"commits"`
+		} `json:"off_head"`
+		Detail *struct {
 			Status  []string `json:"status"`
 			Commits []struct {
 				SHA     string `json:"sha"`
@@ -1656,6 +1663,17 @@ func cmdInspect(e *Env, args []string) error {
 	fmt.Fprintf(w, "branch:   %s (tip %s)\n", dash(ch.Branch), dash(shortTip(ch.Tip)))
 	if ch.InProgress != "" {
 		fmt.Fprintf(w, "WARNING:  a %s is in progress\n", ch.InProgress)
+	}
+	if o := ch.OffHead; o != nil {
+		where := "no branch (detached HEAD)"
+		if o.Branch != "" {
+			where = "another branch, " + o.Branch
+		}
+		n := "commits that could not be compared"
+		if o.Commits >= 0 {
+			n = fmt.Sprintf("%d %s only there, not in the default branch", o.Commits, map[bool]string{true: "commit", false: "commits"}[o.Commits == 1])
+		}
+		fmt.Fprintf(w, "WARNING:  the worktree is on %s: %s\n", where, n)
 	}
 	if ch.Error != "" {
 		fmt.Fprintf(w, "error:    %s\n", ch.Error)

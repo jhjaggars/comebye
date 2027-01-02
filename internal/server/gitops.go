@@ -269,6 +269,11 @@ type worktreeChecks struct {
 	// Tip is the commit the checks looked at (the branch, else HEAD); a
 	// discard is refused if it moved since the user reviewed it.
 	Tip string `json:"tip,omitempty"`
+	// OffHead: the worktree's HEAD holds commits that are neither on the
+	// branch the checks looked at nor in the default branch. Everything
+	// above is counted from that branch, so it says nothing about them. nil:
+	// none, or a host from before this field.
+	OffHead *offHead `json:"off_head,omitempty"`
 	// InProgress names an unfinished git operation in the worktree:
 	// rebase, merge, cherry-pick, revert or bisect.
 	InProgress string `json:"in_progress,omitempty"`
@@ -489,6 +494,8 @@ func (c worktreeChecks) Removable() (bool, string) {
 		return false, "a " + c.InProgress + " is in progress in it"
 	case c.Dirty:
 		return false, fmt.Sprintf("it has uncommitted changes (%d files)", c.DirtyFiles)
+	case c.OffHead != nil:
+		return false, c.OffHead.text()
 	case landed.ForMarking.Accepts(c.work()):
 		return true, ""
 	case c.Unmerged != 0:
@@ -655,7 +662,78 @@ func checkWorktree(ctx context.Context, path, branch, base string) worktreeCheck
 		logs = append(logs, tip)
 	}
 	c.OwnCommits = ownCommits(ctx, path, c.Tip, logs, c.Landed)
+	if c.InProgress == "" { // an unfinished operation keeps the worktree anyway
+		counted := c.Tip
+		if tip == "HEAD" && head != branch {
+			counted = "" // the recorded branch is not here: HEAD is another's
+		}
+		c.OffHead = checkOffHead(ctx, path, head, counted)
+	}
 	return c
+}
+
+// offHead is what a worktree has checked out beside the branch the checks
+// counted from.
+type offHead struct {
+	// Branch is the branch HEAD is on; "" when it is detached.
+	Branch string `json:"branch,omitempty"`
+	// Commits counts those only HEAD leads to; -1: HEAD could not be compared.
+	Commits int `json:"commits"`
+	// Base is the default branch HEAD was compared with.
+	Base string `json:"base,omitempty"`
+}
+
+// checkOffHead judges the worktree's HEAD (on branch head, "" detached) when
+// it is not at, or behind, tip: the commit the checks counted from. The proof
+// is the one a mark accepts, against the default branch. nil: nothing there
+// that the checks of tip do not cover.
+func checkOffHead(ctx context.Context, path, head, tip string) *offHead {
+	o := &offHead{Branch: head, Commits: -1}
+	sha, err := runGit(ctx, path, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
+	if err != nil || sha == "" {
+		return o
+	}
+	if sha == tip {
+		return nil
+	}
+	if _, err := runGit(ctx, path, "merge-base", "--is-ancestor", sha, tip); err == nil {
+		return nil
+	}
+	def := defaultBranch(ctx, path)
+	if def == "" {
+		return o
+	}
+	best := compareToBase(ctx, path, sha, def)
+	if best.n < 0 {
+		return o
+	}
+	o.Base = best.name
+	if best.n == 0 || landed.ForMarking.Accepts(markingVerdict(ctx, path, head, sha, best.ref, best.name, best.plus)) {
+		return nil
+	}
+	n := 0
+	for _, p := range best.plus {
+		if _, err := runGit(ctx, path, "merge-base", "--is-ancestor", p, tip); err != nil {
+			n++ // not one of the branch's, which are counted already
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	o.Commits = n
+	return o
+}
+
+// text says where the worktree is and what only it holds.
+func (o *offHead) text() string {
+	where := "on no branch (detached HEAD)"
+	if o.Branch != "" {
+		where = "on another branch, " + o.Branch
+	}
+	if o.Commits < 0 {
+		return "the worktree is " + where + ", whose commits could not be compared with " + orDefault(o.Base, "the default branch")
+	}
+	return fmt.Sprintf("the worktree is %s, with %d %s only there (not in %s)", where, o.Commits, plural(o.Commits, "commit", "commits"), o.Base)
 }
 
 // maxOwnLooked bounds how many reflog commits are checked against the tip.

@@ -229,6 +229,8 @@ func sweepClassify(e ledger.Entry, live *herdr.AgentInfo, c *worktreeChecks, che
 		return SweepNeedsLook, "checks failed: " + c.Error
 	case c.Unmerged < 0 && !c.Dirty:
 		return SweepNeedsLook, "could not tell whether its branch is merged"
+	case c.OffHead != nil:
+		return SweepNeedsLook, c.OffHead.text()
 	case sweepDelivered(e, c):
 		return SweepDelivered, deliveredReason(c)
 	case c.Dirty:

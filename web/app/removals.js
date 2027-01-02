@@ -824,7 +824,7 @@ function reviewItemHTML(it) {
   const m = it.mark || {};
   const marked = `Marked${m.by ? " by " + esc(m.by) : ""}${m.at ? " · " + esc(fmtAgo(Date.parse(m.at))) + " ago" : ""}${m.reason ? ": " + esc(m.reason) : ""}`;
   const c = it.checks;
-  const ok = c && c.exists && !c.primary && !c.dirty && c.unmerged_commits === 0 && !c.error
+  const ok = c && c.exists && !c.primary && !c.dirty && c.unmerged_commits === 0 && !c.error && !c.off_head
     ? `<li>Clean, and merged into ${esc(c.base_used || "its base")}: the worktree and its local branch will be removed</li>` : "";
   const ask = m.ask || {};
   const said = ask.state === "safe"
@@ -941,6 +941,8 @@ function lossHTML(it) {
       commits.slice(0, 8).map((cm) => `<li><code>${esc(cm.sha.slice(0, 9))}</code> ${esc(cm.subject)}</li>`).join("") +
       (commits.length > 8 ? `<li>… and ${commits.length - 8} more</li>` : "") + "</ul></li>");
   }
+  const off = c.off_head;
+  if (off && !off.branch) rows.push(`<li>${off.commits < 0 ? "any" : off.commits} commit${off.commits === 1 ? "" : "s"} on no branch (detached HEAD)</li>`);
   if (files.length) {
     rows.push(`<li>${c.dirty_files || files.length} uncommitted file${(c.dirty_files || files.length) === 1 ? "" : "s"}:<ul class="rv-commits">` +
       files.slice(0, 8).map((f) => `<li><code>${esc(f)}</code></li>`).join("") +

@@ -173,6 +173,7 @@ func treeFacts(c *worktreeChecks, checkErr string) lifecycle.Tree {
 	t.Exists, t.Primary, t.Gone = c.Exists, c.Primary, c.Gone
 	t.Records, t.GoneInOrigin, t.RepoMissing = len(c.Records), c.GoneInOrigin != "", c.RepoMissing != ""
 	t.InProgress, t.Error = c.InProgress, c.Error
+	t.OffHead = c.OffHead != nil
 	t.Dirty, t.DirtyFiles = c.Dirty, c.DirtyFiles
 	t.Unmerged, t.Equivalent = c.Unmerged, c.Equivalent != ""
 	if c.Detail != nil {

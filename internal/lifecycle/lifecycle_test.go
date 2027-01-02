@@ -58,7 +58,7 @@ func randFacts(r *rand.Rand, now time.Time) Facts {
 	f.Entry = e
 	f.Tree = Tree{Checked: !one(5), Exists: !one(5), Primary: one(15), Gone: one(3), Records: n(0, 2), GoneInOrigin: one(2), RepoMissing: one(6),
 		InProgress: []string{"", "", "", "rebase"}[r.Intn(4)], Error: []string{"", "", "", "", "boom"}[r.Intn(5)], Dirty: one(3), DirtyFiles: n(0, 1),
-		Unmerged: n(-1, 2), Equivalent: one(4), Unpushed: n(-1, 2), OwnCommits: n(-1, 2)}
+		Unmerged: n(-1, 2), Equivalent: one(4), OffHead: one(5), Unpushed: n(-1, 2), OwnCommits: n(-1, 2)}
 	if !one(4) {
 		f.Tree.Origin = &Origin{Ref: "origin/main", Fetched: !one(4), Unmerged: n(-1, 2), MergedPR: n(0, 1), Rebased: one(4), Records: !one(6)}
 	}
@@ -112,6 +112,8 @@ func TestDecideInvariants(t *testing.T) {
 			t.Fatalf("worktree unknown, but %v: %+v", d, f)
 		case t2.Checked && t2.Exists && t2.Dirty && hubDown:
 			t.Fatalf("dirty, but %v: %+v", d, f)
+		case t2.Checked && t2.Exists && t2.OffHead && (d.Do == Remove || d.Do == Mark && d.By == Hub && d.Code != "host.gone"):
+			t.Fatalf("commits only on HEAD, but %v: %+v", d, f)
 		case t2.Checked && t2.Exists && t2.Unmerged < 0 && d.Do == Mark && d.By == Hub:
 			t.Fatalf("merged unknown, but %v: %+v", d, f)
 		case t2.Exists && d.Do == Remove && t2.Origin != nil && t2.Origin.Unmerged < 0:

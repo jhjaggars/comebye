@@ -136,6 +136,9 @@ type Tree struct {
 	// RepoMissing: the repository it came from is gone too.
 	RepoMissing bool
 
+	// OffHead: HEAD holds commits that neither the checked branch nor the
+	// default branch has (another branch, or detached).
+	OffHead    bool
 	InProgress string // a rebase, merge, … in progress
 	Error      string
 	Dirty      bool
@@ -474,6 +477,8 @@ func decideSweep(f Facts, now time.Time) Decision {
 		return look("unknown.tree", "checks failed: "+t.Error)
 	case t.Unmerged < 0 && !t.Dirty:
 		return look("unknown.merged", "could not tell whether its branch is merged")
+	case t.OffHead:
+		return look("work.offhead", offHeadWhy)
 	case sweepDelivered(e, t):
 		return Decision{Do: Mark, By: User, Code: "mark.delivered", Why: "work delivered in the report; the branch is the user's to discard"}
 	case t.Dirty:
@@ -493,6 +498,8 @@ func decideSweep(f Facts, now time.Time) Decision {
 	}
 	return Decision{Do: Mark, By: Hub, Code: "mark.merged", Why: "worktree clean; every commit is in the base; nothing unpushed"}
 }
+
+const offHeadWhy = "the worktree has commits checked out that only it holds"
 
 // sweepDelivered: a report-only worker that reported, whose branch holds
 // work the base lacks.
@@ -584,6 +591,8 @@ func workProven(t Tree) (Decision, bool) {
 		return look("tree.state", "its worktree is not in a state to remove"), false
 	case t.Dirty || t.DirtyFiles > 0:
 		return look("work.dirty", "the worktree has uncommitted or untracked files"), false
+	case t.OffHead:
+		return look("work.offhead", offHeadWhy), false
 	case t.Warning != "":
 		return look("review.warning", t.Warning), false
 	}

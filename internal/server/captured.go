@@ -261,6 +261,9 @@ func (v *deliveredView) recordLost(c *worktreeChecks, lostCommits bool) (note st
 	if lostCommits {
 		v.Commits = c.Unmerged
 	}
+	if o := c.OffHead; o != nil && o.Branch == "" && o.Commits > 0 {
+		v.Commits += o.Commits // detached: no ref keeps them
+	}
 	var titles []string
 	for _, p := range v.Pages {
 		titles = append(titles, "\u201c"+p.Title+"\u201d")

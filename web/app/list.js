@@ -966,7 +966,7 @@ function ledgerChip(a) {
     if (e.candidate) return '<span class="lg-chip candidate" title="Finished; its worktree is clean and merged">finished · merged</span>';
     // An empty branch is not merged work (#154): it follows the idle clock.
     const c = e.checks;
-    if (c && c.exists && c.unmerged_commits === 0 && c.own_commits === 0)
+    if (c && c.exists && c.unmerged_commits === 0 && c.own_commits === 0 && !c.off_head)
       return '<span class="lg-chip finished" title="Finished with no commits of its own: nothing marks it as merged; it parks and archives by idle time">finished · no commits</span>';
     return '<span class="lg-chip finished">finished</span>';
   }

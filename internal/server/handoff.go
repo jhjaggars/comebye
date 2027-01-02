@@ -985,7 +985,7 @@ func (s *Server) handleLedger(w http.ResponseWriter, r *http.Request) {
 		if e.Reported() && e.Worktree != "" {
 			if c := s.cachedChecks(e); c != nil {
 				v.Checks = c
-				v.Candidate = e.FinalReport != "" && c.Exists && !c.Primary && !c.Dirty && c.Unmerged == 0 && c.Error == "" && !noOwnCommits(c)
+				v.Candidate = e.FinalReport != "" && c.Exists && !c.Primary && !c.Dirty && c.Unmerged == 0 && c.Error == "" && c.OffHead == nil && !noOwnCommits(c)
 			}
 		}
 		views = append(views, v)
@@ -1236,6 +1236,9 @@ type removal struct {
 	DeliveredDiscard bool           `json:"delivered_discard,omitempty"`
 	// captured: set before checkRemoval when the delivery holds.
 	captured bool
+	// landing: the checks are a landing's, which is about its branch alone
+	// (see checkRemoval on OffHead).
+	landing bool
 	// Coordinator: the agent is a coordinator; removing it needs its id
 	// in the confirmation's coordinators as well.
 	Coordinator bool `json:"coordinator,omitempty"`
@@ -1372,7 +1375,7 @@ func (s *Server) checkRemoval(ctx context.Context, it *removal) {
 				}
 				// Work captured in Pages is a note, not a warning, but only when
 				// the discard can be offered (a tip to confirm against).
-				down := it.captured && c.Tip != "" && c.InProgress == "" && c.Error == "" && c.Unmerged >= 0
+				down := it.captured && c.Tip != "" && c.InProgress == "" && c.Error == "" && c.Unmerged >= 0 && c.OffHead == nil
 				if c.Dirty && !down {
 					it.Warnings = append(it.Warnings, "uncommitted changes ("+itoa(c.DirtyFiles)+" files): the worktree will be kept")
 				}
@@ -1388,7 +1391,14 @@ func (s *Server) checkRemoval(ctx context.Context, it *removal) {
 				} else if c.Unmerged < 0 || c.Error != "" {
 					it.Warnings = append(it.Warnings, "could not check the branch ("+c.Error+"): the worktree will be kept")
 				}
-				it.Discardable = c.Tip != "" && (c.Dirty || c.InProgress != "" || (c.Unmerged != 0 && c.Equivalent == ""))
+				if c.OffHead != nil && it.landing {
+					// A landing is about its branch: work that moved on in the
+					// worktree does not fail it. The removal still sees it.
+					it.Notes = append(it.Notes, c.OffHead.text())
+				} else if c.OffHead != nil {
+					it.Warnings = append(it.Warnings, c.OffHead.text()+": the worktree will be kept")
+				}
+				it.Discardable = c.Tip != "" && (c.Dirty || c.InProgress != "" || c.OffHead != nil || (c.Unmerged != 0 && c.Equivalent == ""))
 				if down && it.Discardable {
 					it.Notes = append(it.Notes, it.Delivered.recordLost(c, lostCommits))
 					it.DeliveredDiscard = true
