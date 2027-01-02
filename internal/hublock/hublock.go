@@ -44,6 +44,13 @@ const (
 	DefaultHeartbeat = 5 * time.Second
 )
 
+// How often, and how far apart, a record that does not parse is read again
+// before it counts as damaged.
+const (
+	rereads     = 10
+	rereadPause = 50 * time.Millisecond
+)
+
 // Holder is what the lock file says about the process that holds it.
 type Holder struct {
 	PID       int       `json:"pid"`
@@ -90,6 +97,7 @@ type Options struct {
 
 	hostname func() (string, error) // tests
 	now      func() time.Time       // tests
+	pause    func(time.Duration)    // tests
 }
 
 // Lock is a held state-directory lock.
@@ -136,6 +144,9 @@ func Acquire(dir string, opt Options) (*Lock, error) {
 	if opt.now == nil {
 		opt.now = time.Now
 	}
+	if opt.pause == nil {
+		opt.pause = time.Sleep
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("state directory: %w", err)
 	}
@@ -163,7 +174,7 @@ func tryAcquire(path, host string, opt Options) (*Lock, error) {
 		return nil, fmt.Errorf("lock file: %w", err)
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		prev, _ := readHolder(f)
+		prev, _ := settledHolder(f, opt.pause)
 		f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil, &HeldError{Path: path, Holder: prev, Why: "flock"}
@@ -171,7 +182,10 @@ func tryAcquire(path, host string, opt Options) (*Lock, error) {
 		return nil, fmt.Errorf("lock file: %w", err)
 	}
 	// We hold the flock. Look at who wrote the record last.
-	prev, perr := readHolder(f)
+	prev, perr := settledHolder(f, opt.pause)
+	if perr != nil && !errors.Is(perr, io.EOF) {
+		opt.Logf("state directory: taking over a lock whose record stays unreadable (%v)", perr)
+	}
 	if perr == nil && prev.PID != 0 {
 		age := opt.now().Sub(prev.Heartbeat)
 		switch {
@@ -201,16 +215,27 @@ func tryAcquire(path, host string, opt Options) (*Lock, error) {
 	return l, nil
 }
 
+// settledHolder is readHolder for a record that may be being written at this
+// moment: one that does not parse is read again. An empty record (io.EOF:
+// released, or a new file) is final.
+func settledHolder(f *os.File, pause func(time.Duration)) (Holder, error) {
+	h, err := readHolder(f)
+	for i := 0; i < rereads && err != nil && !errors.Is(err, io.EOF); i++ {
+		pause(rereadPause)
+		h, err = readHolder(f)
+	}
+	return h, err
+}
+
+// readHolder parses the first JSON value in the file and ignores what follows
+// it: between write's two steps, a shorter record is followed by the end of
+// the longer one it replaces.
 func readHolder(f *os.File) (Holder, error) {
 	var h Holder
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return h, err
 	}
-	b, err := io.ReadAll(io.LimitReader(f, 4096))
-	if err != nil {
-		return h, err
-	}
-	if err := json.Unmarshal(b, &h); err != nil {
+	if err := json.NewDecoder(io.LimitReader(f, 4096)).Decode(&h); err != nil {
 		return Holder{}, err
 	}
 	return h, nil

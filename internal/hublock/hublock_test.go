@@ -131,11 +131,52 @@ func TestExpiredLeaseFromAnotherMachineIsTakenOver(t *testing.T) {
 func TestGarbageRecordIsIgnored(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, FileName), []byte("not json"), 0o600)
-	l, err := Acquire(dir, fast(Options{}))
+	var logged string
+	l, err := Acquire(dir, fast(Options{Logf: func(f string, a ...any) { logged += f }}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	l.Release()
+	if !strings.Contains(logged, "unreadable") {
+		t.Errorf("no notice: %q", logged)
+	}
+}
+
+// A read between the two steps of the holder's write: the new record, then the
+// end of the longer one it replaces. The lease in it still counts.
+func TestHalfWrittenRecordFromAnotherMachineRefuses(t *testing.T) {
+	dir := t.TempDir()
+	writeRecord(t, dir, Holder{PID: 7, Host: "pod-a", Started: time.Now(), Heartbeat: time.Now()})
+	f, err := os.OpenFile(filepath.Join(dir, FileName), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WriteString("\n\"}\n")
+	f.Close()
+	_, err = Acquire(dir, fast(Options{hostname: func() (string, error) { return "pod-b", nil }}))
+	var held *HeldError
+	if !errors.As(err, &held) || held.Why != "lease" || held.Holder.Host != "pod-a" {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// A record that is cut off is read again, and counts once it is whole.
+func TestCutOffRecordIsReadAgain(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, FileName)
+	if err := os.WriteFile(path, []byte(`{"pid":7,"host":"pod-a"`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Acquire(dir, fast(Options{
+		hostname: func() (string, error) { return "pod-b", nil },
+		pause: func(time.Duration) {
+			writeRecord(t, dir, Holder{PID: 7, Host: "pod-a", Started: time.Now(), Heartbeat: time.Now()})
+		},
+	}))
+	var held *HeldError
+	if !errors.As(err, &held) || held.Why != "lease" {
+		t.Fatalf("got %v", err)
+	}
 }
 
 func TestHeartbeatRefreshesTheRecord(t *testing.T) {
